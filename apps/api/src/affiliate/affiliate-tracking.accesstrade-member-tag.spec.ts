@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { AccesstradeAffiliateProvider } from '../accesstrade/accesstrade.provider';
 import { MongoAccesstradeAdapter } from '../accesstrade/accesstrade.mongo.adapter';
 import { AccesstradeService } from '../accesstrade/accesstrade.service';
+import { lifecycleAdapterFromModels } from './affiliate-lifecycle-test-support';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
 import { BACKUP_PARTNER_ENABLED_ENV } from './backup-partner';
 
@@ -123,7 +124,7 @@ describe('AccessTrade member tag through the mint funnel (#3111)', () => {
       }),
     };
     const service = new AffiliateTrackingService(
-      offerModel as never,
+      lifecycleAdapterFromModels(offerModel),
       registry as never,
       undefined,
       backupPartners as never,

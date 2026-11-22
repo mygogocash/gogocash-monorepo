@@ -4,6 +4,7 @@ import { MongoTrackingTapDropCountAdapter } from 'src/tracking-tap/tracking-tap-
 import { MongoTrackingTapAdapter } from 'src/tracking-tap/tracking-tap.mongo.adapter';
 import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 
+import { lifecycleAdapterFromModels } from './affiliate-lifecycle-test-support';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
 
 /**
@@ -70,7 +71,7 @@ describe('AffiliateTrackingService tracking taps (#2873)', () => {
             ),
           };
     const service = new AffiliateTrackingService(
-      offerModel as never,
+      lifecycleAdapterFromModels(offerModel),
       { providerFor: () => provider } as never,
       taps as never,
     );
@@ -236,7 +237,7 @@ describe('AffiliateTrackingService tap ID slot (#3109)', () => {
       new MongoTrackingTapDropCountAdapter(tapModel),
     );
     const service = new AffiliateTrackingService(
-      offerModel as never,
+      lifecycleAdapterFromModels(offerModel),
       { providerFor: () => provider } as never,
       taps,
     );

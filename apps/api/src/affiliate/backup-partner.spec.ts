@@ -8,6 +8,7 @@ import {
 import { Types } from 'mongoose';
 import { programmeRows } from 'src/test-support/offer-programme-rows';
 
+import { lifecycleAdapterFromModels } from './affiliate-lifecycle-test-support';
 import {
   BACKUP_PARTNER_ENABLED_ENV,
   BackupPartnerResolver,
@@ -205,8 +206,10 @@ describe('BackupPartnerResolver (#2880)', () => {
           : { source, isEnabled: () => true },
     };
     const resolver = new BackupPartnerResolver(
-      { findOne: offerFindOne, find: offerFind, exists: offerExists } as never,
-      { findById: brandFindById } as never,
+      lifecycleAdapterFromModels(
+        { findOne: offerFindOne, find: offerFind, exists: offerExists },
+        { findById: brandFindById },
+      ),
       providers as never,
     );
     return { resolver, offerFind, offerFindOne, offerExists };

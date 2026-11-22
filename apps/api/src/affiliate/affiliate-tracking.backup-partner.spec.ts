@@ -8,6 +8,7 @@ import { Types } from 'mongoose';
 import { isActiveOffer } from 'src/offer/active-offer-filter';
 import { programmeRows } from 'src/test-support/offer-programme-rows';
 
+import { lifecycleAdapterFromModels } from './affiliate-lifecycle-test-support';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
 import {
   BACKUP_PARTNER_ENABLED_ENV,
@@ -145,7 +146,7 @@ describe('AffiliateTrackingService backup partner (#2880)', () => {
         .mockResolvedValue(opts.backupFound === false ? null : backupTarget),
     };
     const service = new AffiliateTrackingService(
-      offerModel as never,
+      lifecycleAdapterFromModels(offerModel),
       providers as never,
       taps as never,
       resolver as never,
@@ -691,13 +692,12 @@ describe('AffiliateTrackingService backup partner (#2880)', () => {
         observe: jest.fn((...args: unknown[]) => Promise.resolve(args[1])),
         hasRecentFailure: jest.fn().mockResolvedValue(true),
       };
-      const resolver = new BackupPartnerResolver(
-        offerModel as never,
-        { findById: () => query({}) } as never,
-        providers as never,
-      );
+      const lifecycle = lifecycleAdapterFromModels(offerModel, {
+        findById: () => query({}),
+      });
+      const resolver = new BackupPartnerResolver(lifecycle, providers as never);
       const service = new AffiliateTrackingService(
-        offerModel as never,
+        lifecycle,
         providers as never,
         taps as never,
         resolver,

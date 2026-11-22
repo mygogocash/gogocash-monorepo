@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 
 import { ACTIVE_OFFER_FILTER } from '../offer/active-offer-filter';
+import { lifecycleAdapterFromModels } from './affiliate-lifecycle-test-support';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
 
 describe('AffiliateTrackingService', () => {
@@ -36,7 +37,9 @@ describe('AffiliateTrackingService', () => {
             merchant_domains: ['merchant.example'],
           }
         : overrides.offer;
-    const lean = jest.fn().mockResolvedValue(offer);
+    const lean = jest.fn().mockReturnValue({
+      exec: jest.fn().mockResolvedValue(offer),
+    });
     const select = jest.fn().mockReturnValue({ lean });
     const offerModel = { findOne: jest.fn().mockReturnValue({ select }) };
     const provider = {
@@ -53,7 +56,7 @@ describe('AffiliateTrackingService', () => {
       offerModel,
       provider,
       service: new AffiliateTrackingService(
-        offerModel as never,
+        lifecycleAdapterFromModels(offerModel),
         registry as never,
       ),
     };
@@ -139,7 +142,7 @@ describe('AffiliateTrackingService', () => {
       ),
     };
     const service = new AffiliateTrackingService(
-      offerModel as never,
+      lifecycleAdapterFromModels(offerModel),
       registry as never,
     );
 
@@ -166,7 +169,7 @@ describe('AffiliateTrackingService', () => {
     const offerModel = { findOne: jest.fn().mockReturnValue({ select }) };
     const registry = { providerFor: jest.fn().mockReturnValue(null) };
     const service = new AffiliateTrackingService(
-      offerModel as never,
+      lifecycleAdapterFromModels(offerModel),
       registry as never,
     );
 
@@ -194,7 +197,7 @@ describe('AffiliateTrackingService', () => {
       providerFor: jest.fn().mockReturnValue({ isEnabled: () => true }),
     };
     const service = new AffiliateTrackingService(
-      offerModel as never,
+      lifecycleAdapterFromModels(offerModel),
       registry as never,
     );
 
@@ -217,7 +220,7 @@ describe('AffiliateTrackingService', () => {
     const offerModel = { findOne: jest.fn() };
     const registry = { providerFor: jest.fn() };
     const service = new AffiliateTrackingService(
-      offerModel as never,
+      lifecycleAdapterFromModels(offerModel),
       registry as never,
     );
 
@@ -951,7 +954,7 @@ describe('AffiliateTrackingService', () => {
       return {
         provider,
         service: new AffiliateTrackingService(
-          offerModel as never,
+          lifecycleAdapterFromModels(offerModel),
           { providerFor: jest.fn().mockReturnValue(provider) } as never,
         ),
       };

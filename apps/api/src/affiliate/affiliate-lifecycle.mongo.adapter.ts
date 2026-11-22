@@ -1,3 +1,5 @@
+import { Injectable, type Provider } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
 
 import type { BrandMainLink } from 'src/brand/schemas/brand.schema';
@@ -8,6 +10,7 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import type { CreateTrackingLinkDto } from './dto/create-tracking-link.dto';
 import type { NetworkSource } from './affiliate-provider.interface';
 import type { BackupMintRequest } from './backup-partner';
+import { AffiliateLifecyclePort } from './affiliate-lifecycle.port';
 
 /** Row shape the backup lookup reads from Offer. */
 export type BackupLinkRow = {
@@ -257,3 +260,117 @@ export async function mongoAutoLiveFindBrandLogos(
     .lean()
     .exec() as unknown as Promise<Record<string, unknown>[]>;
 }
+
+@Injectable()
+export class MongoAffiliateLifecycleAdapter extends AffiliateLifecyclePort {
+  constructor(
+    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
+  ) {
+    super();
+  }
+
+  backupFindPrimaryRow(
+    primary: BackupMintRequest,
+    maxTimeMs: number,
+  ): Promise<BackupLinkRow | null> {
+    return mongoBackupFindPrimaryRow(this.offerModel, primary, maxTimeMs);
+  }
+
+  backupFindCandidateRows(
+    input: Parameters<AffiliateLifecyclePort['backupFindCandidateRows']>[0],
+  ): Promise<BackupLinkRow[]> {
+    return mongoBackupFindCandidateRows(this.offerModel, input);
+  }
+
+  backupFindBrandMainLinks(
+    brandId: Types.ObjectId,
+    maxTimeMs: number,
+  ): Promise<{ main_links?: BrandMainLink[] } | null> {
+    return mongoBackupFindBrandMainLinks(this.brandModel, brandId, maxTimeMs);
+  }
+
+  backupCashbackRefusedExists(
+    primary: BackupMintRequest,
+    programmeIds: number[],
+    maxTimeMs: number,
+  ): Promise<boolean> {
+    return mongoBackupCashbackRefusedExists(
+      this.offerModel,
+      primary,
+      programmeIds,
+      maxTimeMs,
+    );
+  }
+
+  trackingFindActiveOffer(
+    request: Pick<CreateTrackingLinkDto, 'source' | 'offer_id' | 'merchant_id'>,
+  ): Promise<TrackingActiveOfferRow | null> {
+    return mongoTrackingFindActiveOffer(this.offerModel, request);
+  }
+
+  trackingFindUnmanagedOffer(
+    request: Pick<CreateTrackingLinkDto, 'offer_id' | 'merchant_id'>,
+  ): Promise<{ source?: unknown } | null> {
+    return mongoTrackingFindUnmanagedOffer(this.offerModel, request);
+  }
+
+  autoReturnFindCandidates(
+    filter: Record<string, unknown>,
+    limit: number,
+  ): Promise<AutoReturnCandidate[]> {
+    return mongoAutoReturnFindCandidates(this.offerModel, filter, limit);
+  }
+
+  autoReturnCompareSetReturn(
+    filter: Record<string, unknown>,
+    update: Record<string, unknown>,
+  ): Promise<number> {
+    return mongoAutoReturnCompareSetReturn(this.offerModel, filter, update);
+  }
+
+  autoReturnUpdateHopProbe(
+    id: Types.ObjectId,
+    update: Record<string, unknown>,
+  ): Promise<void> {
+    return mongoAutoReturnUpdateHopProbe(this.offerModel, id, update);
+  }
+
+  autoReturnReadReturnLanded(
+    id: Types.ObjectId,
+  ): ReturnType<AffiliateLifecyclePort['autoReturnReadReturnLanded']> {
+    return mongoAutoReturnReadReturnLanded(this.offerModel, id);
+  }
+
+  autoLiveFindWaitingCandidates(
+    offerIds: number[],
+    waitingRow: Record<string, unknown>,
+    projection: string,
+  ): Promise<Record<string, unknown>[]> {
+    return mongoAutoLiveFindWaitingCandidates(
+      this.offerModel,
+      offerIds,
+      waitingRow,
+      projection,
+    );
+  }
+
+  autoLiveCompareSetLive(
+    id: Types.ObjectId,
+    waitingRow: Record<string, unknown>,
+  ): Promise<number> {
+    return mongoAutoLiveCompareSetLive(this.offerModel, id, waitingRow);
+  }
+
+  autoLiveFindBrandLogos(
+    ids: Types.ObjectId[],
+    projection: string,
+  ): Promise<Record<string, unknown>[]> {
+    return mongoAutoLiveFindBrandLogos(this.brandModel, ids, projection);
+  }
+}
+
+export const AFFILIATE_LIFECYCLE_PORT_PROVIDER: Provider = {
+  provide: AffiliateLifecyclePort,
+  useClass: MongoAffiliateLifecycleAdapter,
+};

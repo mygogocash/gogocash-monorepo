@@ -20,6 +20,7 @@ import {
 } from 'src/test-support/recorded-service-call';
 
 import {
+  MongoAffiliateLifecycleAdapter,
   mongoAutoLiveCompareSetLive,
   mongoAutoLiveFindBrandLogos,
   mongoAutoLiveFindWaitingCandidates,
@@ -615,7 +616,8 @@ describeLocalMongo(
             isEnabled: () => true,
           }),
         } as unknown as AffiliateProviderRegistry;
-        const resolver = new BackupPartnerResolver(offers, brands, providers);
+        const lifecycle = new MongoAffiliateLifecycleAdapter(offers, brands);
+        const resolver = new BackupPartnerResolver(lifecycle, providers);
         return resolver.findBackup(
           {
             source: 'involve',

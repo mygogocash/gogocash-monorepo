@@ -7,13 +7,9 @@ import {
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
-import {
-  mongoTrackingFindActiveOffer,
-  mongoTrackingFindUnmanagedOffer,
-} from './affiliate-lifecycle.mongo.adapter';
+import { Types } from 'mongoose';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { AffiliateLifecyclePort } from './affiliate-lifecycle.port';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 import {
   TrackingTapContext,
@@ -274,7 +270,7 @@ export class AffiliateTrackingService {
   private readonly shopNowPageRefusedDay = new Map<string, string>();
 
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    private readonly lifecycle: AffiliateLifecyclePort,
     private readonly providers: AffiliateProviderRegistry,
     // #2873 — optional: an unwired recorder means "not recorded", never a
     // failed click-out.
@@ -833,7 +829,7 @@ export class AffiliateTrackingService {
         'deeplink must be empty or a safe HTTP(S) URL',
       );
     }
-    const offer = await mongoTrackingFindActiveOffer(this.offerModel, request);
+    const offer = await this.lifecycle.trackingFindActiveOffer(request);
     if (!offer) {
       // A brand created through admin's "Paste tracking URL" mode is stored as
       // `source: 'manual'` with `sync_mode: 'manual'` (brand.service.ts —
@@ -848,10 +844,8 @@ export class AffiliateTrackingService {
       // the unique `{source, offer_id}` index (source is the prefix and is
       // exactly what we must not constrain here), but the offer catalogue is
       // operator-curated and bounded in the low thousands, not user-scale.
-      const unmanaged = await mongoTrackingFindUnmanagedOffer(
-        this.offerModel,
-        request,
-      );
+      const unmanaged =
+        await this.lifecycle.trackingFindUnmanagedOffer(request);
       if (
         unmanaged &&
         !this.providers.providerFor(String(unmanaged.source ?? ''))

@@ -1,6 +1,5 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
@@ -8,18 +7,13 @@ import {
   goLiveLinkCanCarryMemberTag,
 } from 'src/affiliate/member-tag';
 import { projectBrandPresentation } from 'src/brand/brand-presentation';
-import { Brand } from 'src/brand/schemas/brand.schema';
+import type { Brand } from 'src/brand/schemas/brand.schema';
 import { hasMemberRate, MEMBER_RATE_MISSING } from 'src/offer/member-rate-rule';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
 
 import { involveTermsAllowCashback } from './programme-intake-rules';
-import {
-  mongoAutoLiveCompareSetLive,
-  mongoAutoLiveFindBrandLogos,
-  mongoAutoLiveFindWaitingCandidates,
-} from './affiliate-lifecycle.mongo.adapter';
+import { AffiliateLifecyclePort } from './affiliate-lifecycle.port';
 
 const PROGRAMME_AUTO_LIVE_ENV = 'PROGRAMME_AUTO_LIVE_ENABLED';
 export type ProgrammeAutoLiveMode = 'off' | 'dry-run' | 'apply';
@@ -120,8 +114,7 @@ export class ProgrammeAutoLiveService {
   private readonly logger = new Logger(ProgrammeAutoLiveService.name);
 
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
-    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
+    private readonly lifecycle: AffiliateLifecyclePort,
     private readonly programmeRules: ProgrammeRulesService,
     private readonly adminActivity: AdminActivityService,
   ) {}
@@ -159,8 +152,7 @@ export class ProgrammeAutoLiveService {
   ): Promise<void> {
     const feed = feedById(feedRows);
     if (feed.size === 0) return;
-    const rows = (await mongoAutoLiveFindWaitingCandidates(
-      this.offerModel,
+    const rows = (await this.lifecycle.autoLiveFindWaitingCandidates(
       [...feed.keys()],
       WAITING_ROW,
       CANDIDATE_FIELDS,
@@ -212,11 +204,7 @@ export class ProgrammeAutoLiveService {
     let matched = false;
     try {
       matched =
-        (await mongoAutoLiveCompareSetLive(
-          this.offerModel,
-          row._id,
-          WAITING_ROW,
-        )) > 0;
+        (await this.lifecycle.autoLiveCompareSetLive(row._id, WAITING_ROW)) > 0;
     } catch (error) {
       this.logger.warn(
         `Programme auto-live could not take ${offerId} live: ${errorMessage(error)}`,
@@ -325,8 +313,7 @@ export class ProgrammeAutoLiveService {
       ),
     ];
     if (ids.length === 0) return brands;
-    const found = (await mongoAutoLiveFindBrandLogos(
-      this.brandModel,
+    const found = (await this.lifecycle.autoLiveFindBrandLogos(
       ids.map((id) => new Types.ObjectId(id)),
       BRAND_LOGO_FIELDS,
     )) as unknown as BrandLogoRow[];

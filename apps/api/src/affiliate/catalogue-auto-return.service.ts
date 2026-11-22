@@ -1,6 +1,5 @@
 import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
@@ -27,10 +26,7 @@ import {
 } from 'src/offer/cashback-allowed';
 import { hasMemberRate, MEMBER_RATE_MISSING } from 'src/offer/member-rate-rule';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
-import {
-  Offer,
-  type PartnerHiddenReason,
-} from 'src/offer/schemas/offer.schema';
+import type { PartnerHiddenReason } from 'src/offer/schemas/offer.schema';
 import { probeOptimiseTrackingHop } from 'src/optimise/optimise-tracking-hop';
 import { dispatchCatalogueVisibilityAlert } from 'src/ops-alert/catalogue-visibility-alert';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
@@ -44,12 +40,7 @@ import {
   type CatalogueActor,
   type CatalogueVisibilityRow,
 } from './catalogue-visibility';
-import {
-  mongoAutoReturnCompareSetReturn,
-  mongoAutoReturnFindCandidates,
-  mongoAutoReturnReadReturnLanded,
-  mongoAutoReturnUpdateHopProbe,
-} from './affiliate-lifecycle.mongo.adapter';
+import { AffiliateLifecyclePort } from './affiliate-lifecycle.port';
 
 /** Networks whose catalogue sync can bring a hidden programme back. */
 export type AutoReturnNetwork = 'involve' | 'optimise';
@@ -231,7 +222,7 @@ export class CatalogueAutoReturnService {
   private readonly logger = new Logger(CatalogueAutoReturnService.name);
 
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    private readonly lifecycle: AffiliateLifecyclePort,
     private readonly programmeRules: ProgrammeRulesService,
     @Optional() private readonly adminActivity?: AdminActivityService,
     @Optional() private readonly opsAlerts?: OpsAlertService,
@@ -310,8 +301,7 @@ export class CatalogueAutoReturnService {
       tracking_link: { $type: 'string' },
       $and: andClauses,
     };
-    const selected = (await mongoAutoReturnFindCandidates(
-      this.offerModel,
+    const selected = (await this.lifecycle.autoReturnFindCandidates(
       filter,
       AUTO_RETURN_MAX_PER_RUN,
     )) as unknown as Candidate[];
@@ -392,7 +382,7 @@ export class CatalogueAutoReturnService {
       let matched: boolean;
       try {
         matched =
-          (await mongoAutoReturnCompareSetReturn(this.offerModel, unchanged, {
+          (await this.lifecycle.autoReturnCompareSetReturn(unchanged, {
             $set: {
               partner_availability: 'available',
               ...PARTNER_HIDDEN_CLEARED,
@@ -466,7 +456,7 @@ export class CatalogueAutoReturnService {
     const offerId = String(row._id);
     if (report.enabled) {
       try {
-        await mongoAutoReturnUpdateHopProbe(this.offerModel, row._id, {
+        await this.lifecycle.autoReturnUpdateHopProbe(row._id, {
           $set: trackingHopPersistFields(observation, now),
         });
       } catch (error) {
@@ -532,7 +522,7 @@ export class CatalogueAutoReturnService {
     actor: CatalogueActor,
   ): Promise<boolean> {
     try {
-      const row = await mongoAutoReturnReadReturnLanded(this.offerModel, id);
+      const row = await this.lifecycle.autoReturnReadReturnLanded(id);
       const appliedAt = row?.tracking_liveness_applied_at;
       return (
         row?.partner_availability === 'available' &&

@@ -4,6 +4,7 @@ import { Types } from 'mongoose';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { BrandService } from 'src/brand/brand.service';
 
+import { lifecycleAdapterFromModels } from './affiliate-lifecycle-test-support';
 import {
   ProgrammeAutoLiveService,
   programmeAutoLiveMode,
@@ -121,8 +122,7 @@ function setup(scenario: Scenario = {}) {
     appendRequired: jest.fn(),
   };
   const service = new ProgrammeAutoLiveService(
-    offerModel as never,
-    brandModel as never,
+    lifecycleAdapterFromModels(offerModel, brandModel),
     programmeRules as never,
     adminActivity as never,
   );
@@ -720,8 +720,10 @@ describe('person_decided on the audit rows a person writes (#3884 slice 2, revie
     expect(activity.create).toHaveBeenCalledTimes(1);
 
     const service = new ProgrammeAutoLiveService(
-      { find: jest.fn(() => queryOf([takenDown])) } as never,
-      { find: jest.fn(() => queryOf([brand])) } as never,
+      lifecycleAdapterFromModels(
+        { find: jest.fn(() => queryOf([takenDown])) },
+        { find: jest.fn(() => queryOf([brand])) },
+      ),
       {
         assertAutoLiveAllowed: jest.fn(() => settle({ viaPartnerTerms: true })),
       } as never,

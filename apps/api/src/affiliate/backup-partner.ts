@@ -1,24 +1,17 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import {
   isWorldwideLink,
   linkCountries,
 } from 'src/admin/brand-pages/brand-page.util';
-import { Brand, type BrandMainLink } from 'src/brand/schemas/brand.schema';
+import type { BrandMainLink } from 'src/brand/schemas/brand.schema';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
-import { Offer } from 'src/offer/schemas/offer.schema';
 
 import type { NetworkSource } from './affiliate-provider.interface';
 import { AffiliateProviderRegistry } from './affiliate-provider.registry';
-import {
-  mongoBackupCashbackRefusedExists,
-  mongoBackupFindBrandMainLinks,
-  mongoBackupFindCandidateRows,
-  mongoBackupFindPrimaryRow,
-  type BackupLinkRow,
-} from './affiliate-lifecycle.mongo.adapter';
+import type { BackupLinkRow } from './affiliate-lifecycle.mongo.adapter';
+import { AffiliateLifecyclePort } from './affiliate-lifecycle.port';
 
 /**
  * #2880 — same-tap backup partner.
@@ -193,8 +186,7 @@ export class BackupPartnerResolver {
   private readonly logger = new Logger(BackupPartnerResolver.name);
 
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
-    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
+    private readonly lifecycle: AffiliateLifecyclePort,
     private readonly providers: AffiliateProviderRegistry,
   ) {}
 
@@ -222,8 +214,7 @@ export class BackupPartnerResolver {
     primary: BackupMintRequest,
     maxTimeMs: number,
   ): Promise<BackupMintRequest | null> {
-    const primaryRow = await mongoBackupFindPrimaryRow(
-      this.offerModel,
+    const primaryRow = await this.lifecycle.backupFindPrimaryRow(
       primary,
       maxTimeMs,
     );
@@ -242,7 +233,7 @@ export class BackupPartnerResolver {
 
     const primarySource = sourceOf(primaryRow);
     const otherSources = MINTABLE_SOURCES.filter((s) => s !== primarySource);
-    const rows = await mongoBackupFindCandidateRows(this.offerModel, {
+    const rows = await this.lifecycle.backupFindCandidateRows({
       brandId: primaryRow.brand_id as Types.ObjectId,
       primaryId: primaryRow._id,
       primarySource,
@@ -264,8 +255,7 @@ export class BackupPartnerResolver {
     });
     if (candidates.length === 0) return null;
 
-    const brand = await mongoBackupFindBrandMainLinks(
-      this.brandModel,
+    const brand = await this.lifecycle.backupFindBrandMainLinks(
       primaryRow.brand_id as Types.ObjectId,
       maxTimeMs,
     );
@@ -321,8 +311,7 @@ export class BackupPartnerResolver {
     if (wrapped !== null && wrapped !== primary.offer_id) {
       programmeIds.push(wrapped);
     }
-    return mongoBackupCashbackRefusedExists(
-      this.offerModel,
+    return this.lifecycle.backupCashbackRefusedExists(
       primary,
       programmeIds,
       maxTimeMs,

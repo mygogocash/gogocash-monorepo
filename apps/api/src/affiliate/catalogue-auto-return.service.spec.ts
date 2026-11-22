@@ -12,6 +12,7 @@ import {
   type ProgrammeRulesState,
 } from 'src/programme-rules/programme-rules.policy';
 
+import { lifecycleAdapterFromModels } from './affiliate-lifecycle-test-support';
 import {
   AUTO_RETURN_MAX_PER_RUN,
   CatalogueAutoReturnService,
@@ -141,7 +142,7 @@ function setup(
   const adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
   const opsAlerts = { dispatch: jest.fn().mockResolvedValue({}) };
   const service = new CatalogueAutoReturnService(
-    offerModel as never,
+    lifecycleAdapterFromModels(offerModel),
     programmeRules as never,
     adminActivity as never,
     opsAlerts as never,

@@ -34,6 +34,7 @@ import {
   PartnerFeedBaselineSchema,
 } from './schemas/partner-feed-baseline.schema';
 import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from './affiliate-catalogue.mongo.adapter';
+import { AFFILIATE_LIFECYCLE_PORT_PROVIDER } from './affiliate-lifecycle.mongo.adapter';
 
 /**
  * The affiliate provider seam.
@@ -109,6 +110,7 @@ import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from './affiliate-catalogue.mongo.a
     // #3884 slice 2: the auto-live step (dry-run or apply behind the switch).
     ProgrammeAutoLiveService,
     AFFILIATE_CATALOGUE_PORT_PROVIDER,
+    AFFILIATE_LIFECYCLE_PORT_PROVIDER,
     JwtService,
     RateLimitGuard,
   ],
