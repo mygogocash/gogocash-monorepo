@@ -1,0 +1,27 @@
+{
+  "call": {
+    "method": "list"
+  },
+  "output": {
+    "ok": true,
+    "value": []
+  },
+  "effects": {
+    "flushAsync": null,
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_apps",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "partnerApps": [],
+    "partnerCredentials": [],
+    "partnerReceipts": [],
+    "breakerEvents": []
+  }
+}

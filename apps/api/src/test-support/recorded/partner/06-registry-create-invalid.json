@@ -1,0 +1,59 @@
+{
+  "call": {
+    "method": "create",
+    "partner_key": "badcontract"
+  },
+  "output": {
+    "ok": false,
+    "name": "BadRequestException",
+    "message": "PartnerAction.rank_bearing=true requires verification_mode='chain_receipt'; partner_attested actions are display-only",
+    "status": 400,
+    "response": {
+      "message": "PartnerAction.rank_bearing=true requires verification_mode='chain_receipt'; partner_attested actions are display-only",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "flushAsync": null,
+    "logs": [],
+    "commands": [],
+    "partnerApps": [
+      {
+        "partner_key": "demoapp",
+        "status": "draft",
+        "display_name": "Demo App",
+        "identity": {
+          "primary": "wallet_address"
+        },
+        "auth_mode": "hmac",
+        "actions": [
+          {
+            "action_key": "ping",
+            "verification_mode": "first_party",
+            "rank_bearing": false,
+            "value_kind": "count",
+            "settlement_hold_hours": 0,
+            "per_user_cap": null,
+            "enabled": true
+          }
+        ],
+        "chain_config": null,
+        "ingest_limits": {
+          "max_batch": 100,
+          "max_body_bytes": 262144,
+          "replay_window_hours": 24
+        },
+        "deeplink_key": "demoapp",
+        "daily_point_cap": null,
+        "config_revision": 0,
+        "createdAt": "2026-11-22T05:03:00.000Z",
+        "updatedAt": "2026-11-22T05:03:00.000Z",
+        "__v": 0
+      }
+    ],
+    "partnerCredentials": [],
+    "partnerReceipts": [],
+    "breakerEvents": []
+  }
+}
