@@ -39,14 +39,14 @@ describeLocalMongo(
     jest.setTimeout(60_000);
     const database = `data_access_involve_xtra_${process.pid}_${Date.now()}`;
     let connection: Connection;
-  let shops: Model<unknown>;
-  let campaigns: Model<unknown>;
-  let offers: Model<unknown>;
-  let fees: Model<unknown>;
-  let brokenShops: Model<unknown>;
-  let brokenCampaigns: Model<unknown>;
-  let brokenOffers: Model<unknown>;
-  let brokenFees: Model<unknown>;
+    let shops: Model<unknown>;
+    let campaigns: Model<unknown>;
+    let offers: Model<unknown>;
+    let fees: Model<unknown>;
+    let brokenShops: Model<unknown>;
+    let brokenCampaigns: Model<unknown>;
+    let brokenOffers: Model<unknown>;
+    let brokenFees: Model<unknown>;
 
     beforeAll(async () => {
       connection = await mongoose
@@ -55,19 +55,22 @@ describeLocalMongo(
           autoCreate: false,
         })
         .asPromise();
-    shops = connection.model(
-      InvolveShop.name,
-      InvolveShopSchema,
-    ) as unknown as Model<unknown>;
-    campaigns = connection.model(
-      InvolveCampaign.name,
-      InvolveCampaignSchema,
-    ) as unknown as Model<unknown>;
-    offers = connection.model(Offer.name, OfferSchema) as unknown as Model<unknown>;
-    fees = connection.model(
-      FeeRate.name,
-      FeeRateSchema,
-    ) as unknown as Model<unknown>;
+      shops = connection.model(
+        InvolveShop.name,
+        InvolveShopSchema,
+      ) as unknown as Model<unknown>;
+      campaigns = connection.model(
+        InvolveCampaign.name,
+        InvolveCampaignSchema,
+      ) as unknown as Model<unknown>;
+      offers = connection.model(
+        Offer.name,
+        OfferSchema,
+      ) as unknown as Model<unknown>;
+      fees = connection.model(
+        FeeRate.name,
+        FeeRateSchema,
+      ) as unknown as Model<unknown>;
       await shops.createCollection();
       await campaigns.createCollection();
       await offers.createCollection();
@@ -82,29 +85,29 @@ describeLocalMongo(
       ] as const) {
         await createFailingView(connection, base, name);
       }
-    brokenShops = connection.model(
-      `${InvolveShop.name}Failing`,
-      InvolveShopSchema,
-      'involve_shops_failing',
-    ) as unknown as Model<unknown>;
-    brokenCampaigns = connection.model(
-      `${InvolveCampaign.name}Failing`,
-      InvolveCampaignSchema,
-      'involve_campaigns_failing',
-    ) as unknown as Model<unknown>;
-    brokenOffers = connection.model(
-      `${Offer.name}Failing`,
-      OfferSchema,
-      'offers_xtra_failing',
-    ) as unknown as Model<unknown>;
-    brokenFees = connection.model(
-      `${FeeRate.name}Failing`,
-      FeeRateSchema,
-      'feerates_xtra_failing',
-    ) as unknown as Model<unknown>;
-  });
+      brokenShops = connection.model(
+        `${InvolveShop.name}Failing`,
+        InvolveShopSchema,
+        'involve_shops_failing',
+      ) as unknown as Model<unknown>;
+      brokenCampaigns = connection.model(
+        `${InvolveCampaign.name}Failing`,
+        InvolveCampaignSchema,
+        'involve_campaigns_failing',
+      ) as unknown as Model<unknown>;
+      brokenOffers = connection.model(
+        `${Offer.name}Failing`,
+        OfferSchema,
+        'offers_xtra_failing',
+      ) as unknown as Model<unknown>;
+      brokenFees = connection.model(
+        `${FeeRate.name}Failing`,
+        FeeRateSchema,
+        'feerates_xtra_failing',
+      ) as unknown as Model<unknown>;
+    });
 
-  afterAll(async () => {
+    afterAll(async () => {
       await connection?.dropDatabase().catch(() => undefined);
       await connection?.close();
     });
@@ -115,12 +118,12 @@ describeLocalMongo(
       offerModel = offers,
       feeModel: Model<unknown> | undefined = fees,
     ) {
-    return new MongoInvolveXtraAdapter(
-      shopModel as never,
-      campaignModel as never,
-      offerModel as never,
-      feeModel as never,
-    );
+      return new MongoInvolveXtraAdapter(
+        shopModel as never,
+        campaignModel as never,
+        offerModel as never,
+        feeModel as never,
+      );
     }
 
     function brokenAdapter(
@@ -170,12 +173,12 @@ describeLocalMongo(
       seedFee: async (doc) => {
         await fees.collection.insertOne(withObjectId(doc, ['_id']));
       },
-    shops: () =>
-      shops.find({}).lean().exec() as Promise<Record<string, unknown>[]>,
-    campaigns: () =>
-      campaigns.find({}).lean().exec() as Promise<Record<string, unknown>[]>,
-    offers: () =>
-      offers.find({}).lean().exec() as Promise<Record<string, unknown>[]>,
+      shops: () =>
+        shops.find({}).lean().exec() as Promise<Record<string, unknown>[]>,
+      campaigns: () =>
+        campaigns.find({}).lean().exec() as Promise<Record<string, unknown>[]>,
+      offers: () =>
+        offers.find({}).lean().exec() as Promise<Record<string, unknown>[]>,
       broken: (fault) => brokenAdapter(fault),
       absentFeePort: () => adapter(shops, campaigns, offers, undefined),
     }));
