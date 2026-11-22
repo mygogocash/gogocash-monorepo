@@ -76,6 +76,11 @@ import {
   recordReferralVisitStep,
 } from './referral-visit';
 import { normalizeUserLocale, type UserLocale } from '@gogocash/contracts';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import {
+  UserAccountPort,
+  type UserAccountWriteOptions,
+} from './user-account.port';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import {
   getAdminAuth,
@@ -144,7 +149,7 @@ import {
   type MergeLinkRow,
   type MergedListRow,
 } from './merged-account';
-import { Model, Types, isValidObjectId } from 'mongoose';
+import { Model, Query, Types, isValidObjectId } from 'mongoose';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { UserIdentityService } from './user-identity.service';
 import { resolveLinkedMyCashbackIds } from './mycashback-link';
@@ -550,7 +555,120 @@ export class UserService {
     @Optional()
     @InjectModel(DataExportClaim.name)
     private readonly dataExportClaimModel?: Model<DataExportClaim>,
+    /**
+     * #6399 Part 7a. Optional and last, so every `new UserService(...)`
+     * keeps the arguments it already passes. UserModule provides it.
+     * Absent, these paths call the User model as they did before the move.
+     */
+    @Optional()
+    @Inject(UserAccountPort)
+    private readonly userAccountPort?: UserAccountPort | null,
   ) {}
+
+  private readUser(
+    filter: Record<string, unknown>,
+  ): Query<UserDocument | null, UserDocument> {
+    if (this.userAccountPort) {
+      return this.userAccountPort.findOne(filter) as unknown as Query<
+        UserDocument | null,
+        UserDocument
+      >;
+    }
+    return this.userModel.findOne(filter);
+  }
+
+  private readUserById(
+    id: unknown,
+  ): Query<UserDocument | null, UserDocument> {
+    if (this.userAccountPort) {
+      return this.userAccountPort.findById(id) as unknown as Query<
+        UserDocument | null,
+        UserDocument
+      >;
+    }
+    return this.userModel.findById(id);
+  }
+
+  private countUsers(
+    filter: { [key: string]: string | Types.ObjectId },
+    limit: number,
+  ) {
+    if (this.userAccountPort) return this.userAccountPort.count(filter, limit);
+    return this.userModel.countDocuments(filter, { limit }).exec();
+  }
+
+  private userExists(filter: Record<string, unknown>, hint?: string) {
+    if (this.userAccountPort) return this.userAccountPort.exists(filter, hint);
+    const query = this.userModel.exists(filter);
+    return hint ? query.hint(hint) : query;
+  }
+
+  private accountWriteOptions(options: UserAccountWriteOptions) {
+    const out: {
+      upsert?: boolean;
+      returnDocument?: 'before' | 'after';
+      runValidators?: boolean;
+    } = {};
+    if (options.upsert !== undefined) out.upsert = options.upsert;
+    if (options.returnDocument !== undefined) {
+      out.returnDocument = options.returnDocument;
+    }
+    if (options.runValidators !== undefined) {
+      out.runValidators = options.runValidators;
+    }
+    return out;
+  }
+
+  private writeUserById(
+    id: unknown,
+    update: object,
+    options: UserAccountWriteOptions,
+  ): Query<UserDocument | null, UserDocument> {
+    if (this.userAccountPort) {
+      return this.userAccountPort.modifyById(
+        id,
+        update as Record<string, unknown>,
+        options,
+      ) as unknown as Query<UserDocument | null, UserDocument>;
+    }
+    const query = this.userModel.findByIdAndUpdate(
+      id,
+      update,
+      this.accountWriteOptions(options),
+    );
+    return (
+      options.lean ? query.lean().exec() : query
+    ) as Query<UserDocument | null, UserDocument>;
+  }
+
+  private writeUserOne(
+    filter: Record<string, unknown>,
+    update: object,
+    options: UserAccountWriteOptions,
+  ): Query<UserDocument | null, UserDocument> {
+    if (this.userAccountPort) {
+      return this.userAccountPort.modifyOne(
+        filter,
+        update as Record<string, unknown>,
+        options,
+      ) as unknown as Query<UserDocument | null, UserDocument>;
+    }
+    const query = this.userModel.findOneAndUpdate(
+      filter,
+      update,
+      this.accountWriteOptions(options),
+    );
+    return (
+      options.lean ? query.lean().exec() : query
+    ) as Query<UserDocument | null, UserDocument>;
+  }
+
+  private duplicateKey(error: unknown): boolean {
+    return (
+      error instanceof DuplicateKeyError ||
+      (error as { code?: number })?.code === 11000
+    );
+  }
 
   /**
    * Write down that a member sent their invite link.
@@ -1377,7 +1495,7 @@ export class UserService {
       });
     }
     // Find or create the user in the database
-    const user = await this.userModel.findOneAndUpdate(
+    const user = await this.writeUserOne(
       { id_firebase: createUserDto.id_firebase },
       withCanonicalCountry(createUserDto),
       { upsert: true, returnDocument: 'after' },
@@ -1463,7 +1581,7 @@ export class UserService {
   }
 
   findOne(data: { [key: string]: string | Types.ObjectId }) {
-    return this.userModel.findOne(data);
+    return this.readUser(data);
   }
 
   /**
@@ -1493,7 +1611,7 @@ export class UserService {
     data: { [key: string]: string | Types.ObjectId },
     limit = 2,
   ): Promise<number> {
-    return this.userModel.countDocuments(data, { limit }).exec();
+    return this.countUsers(data, limit);
   }
 
   /**
@@ -1540,7 +1658,7 @@ export class UserService {
     }
     const passwordId = passwordUid?.trim() ?? '';
     try {
-      return await this.userModel.findByIdAndUpdate(
+      return await this.writeUserById(
         id,
         {
           $set: {
@@ -1555,7 +1673,7 @@ export class UserService {
         { returnDocument: 'after', runValidators: true },
       );
     } catch (error) {
-      if ((error as { code?: number })?.code === 11000) {
+      if (this.duplicateKey(error)) {
         throw new ConflictException(
           'This email is already linked to another account. Sign in with that account or use a different email.',
         );
@@ -1626,7 +1744,7 @@ export class UserService {
     }
     const provenAt = endSessionsAt ?? new Date();
     try {
-      return await this.userModel.findOneAndUpdate(
+      return await this.writeUserOne(
         { _id: id, email: expectedEmail, email_verified: true },
         {
           $set: {
@@ -1646,7 +1764,7 @@ export class UserService {
         { returnDocument: 'after', runValidators: true },
       );
     } catch (error) {
-      if ((error as { code?: number })?.code === 11000) {
+      if (this.duplicateKey(error)) {
         throw new ConflictException({
           code: 'EMAIL_ALREADY_LINKED',
           message:
@@ -1681,7 +1799,7 @@ export class UserService {
   ) {
     const phoneLogin = phoneLoginUid?.trim();
     try {
-      const updated = await this.userModel.findByIdAndUpdate(
+      const updated = await this.writeUserById(
         id,
         {
           $set: {
@@ -1709,7 +1827,7 @@ export class UserService {
       }
       return updated;
     } catch (error) {
-      if ((error as { code?: number })?.code === 11000) {
+      if (this.duplicateKey(error)) {
         throw new ConflictException(
           'This phone number is already linked to another account. Sign in with that account or use a different phone number.',
         );
@@ -1857,7 +1975,7 @@ export class UserService {
     firebaseUid: string,
     fields: readonly FirebaseLoginField[] = FIREBASE_LOGIN_FIELDS,
   ): Promise<boolean> {
-    const holder = await this.userModel.exists({
+    const holder = await this.userExists({
       _id: { $ne: userId },
       $or: UserService.firebaseLoginClauses(firebaseUid, fields),
     });
@@ -1865,12 +1983,13 @@ export class UserService {
     if (!isRetiredPasswordUidsIndexReady()) return false;
     let retiredHolder: unknown;
     try {
-      retiredHolder = await this.userModel
-        .exists({
+      retiredHolder = await this.userExists(
+        {
           _id: { $ne: userId },
           ...retiredPasswordUidFilter(firebaseUid),
-        })
-        .hint(RETIRED_PASSWORD_UIDS_INDEX.name);
+        },
+        RETIRED_PASSWORD_UIDS_INDEX.name,
+      );
     } catch (error) {
       // The driver's message can quote the query, uid included, so only the
       // error's name is logged, as the registration lookup does.
@@ -1905,16 +2024,17 @@ export class UserService {
    * out. Until the flag is exactly `true` neither check asks the list.
    */
   async firebaseLoginHeldByAnyAccount(firebaseUid: string): Promise<boolean> {
-    const holder = await this.userModel.exists({
+    const holder = await this.userExists({
       $or: UserService.firebaseLoginClauses(firebaseUid),
     });
     if (holder) return true;
     if (!isRetiredPasswordUidsIndexReady()) return false;
     let retiredHolder: unknown;
     try {
-      retiredHolder = await this.userModel
-        .exists(retiredPasswordUidFilter(firebaseUid))
-        .hint(RETIRED_PASSWORD_UIDS_INDEX.name);
+      retiredHolder = await this.userExists(
+        retiredPasswordUidFilter(firebaseUid),
+        RETIRED_PASSWORD_UIDS_INDEX.name,
+      );
     } catch (error) {
       // The driver's message can quote the query, uid included, so only the
       // error's name is logged, as the order-key search does.
@@ -1945,13 +2065,13 @@ export class UserService {
     value: string,
   ) {
     try {
-      return await this.userModel.findByIdAndUpdate(
+      return await this.writeUserById(
         id,
         { $set: { [field]: value } },
         { returnDocument: 'after', runValidators: true },
       );
     } catch (error) {
-      if ((error as { code?: number })?.code === 11000) {
+      if (this.duplicateKey(error)) {
         // Same coded conflict as the pre-check. A message-only ConflictException
         // reaches the client without a code the app can branch on (#4542).
         throw new ConflictException({
@@ -1974,7 +2094,7 @@ export class UserService {
     id: Types.ObjectId | string,
     field: 'id_google' | 'id_facebook' | 'id_line' | 'id_telegram',
   ) {
-    return this.userModel.findByIdAndUpdate(
+    return this.writeUserById(
       id,
       { $unset: { [field]: '' } },
       { returnDocument: 'after' },
@@ -1998,17 +2118,14 @@ export class UserService {
   ): Promise<number | null> {
     // SEC-7: the revocation time rides on the same write as the version bump,
     // so the Firebase-token half of the revocation can never lag the JWT half.
-    const updated = await this.userModel
-      .findByIdAndUpdate(
-        id,
-        {
-          $inc: { session_version: 1 },
-          $set: { sessions_revoked_at: revokedAt },
-        },
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
+    const updated = await this.writeUserById(
+      id,
+      {
+        $inc: { session_version: 1 },
+        $set: { sessions_revoked_at: revokedAt },
+      },
+      { returnDocument: 'after', lean: true },
+    );
     const next = (updated as { session_version?: unknown } | null)
       ?.session_version;
     return typeof next === 'number' && Number.isSafeInteger(next) ? next : null;
@@ -2028,7 +2145,7 @@ export class UserService {
     // #2812 — a blank email / mobile / verified_phone_e164 (for example
     // `doc.email || data.email` with both sides empty) is removed, never
     // written as '': production's UNIQUE sparse indexes treat '' as a key.
-    return this.userModel.findByIdAndUpdate(
+    return this.writeUserById(
       id,
       routeBlankContactsToUnset(
         withCanonicalCountry(updateUserDto) as Record<string, unknown>,
@@ -2059,13 +2176,13 @@ export class UserService {
     const safe = validateCanonicalSelfEditableFields(
       pickSelfEditableFields(body),
     );
-    return this.userModel.findByIdAndUpdate(id, withCanonicalCountry(safe), {
+    return this.writeUserById(id, withCanonicalCountry(safe), {
       returnDocument: 'after',
     });
   }
 
   async uploadProfileAvatar(id: Types.ObjectId, file: Express.Multer.File) {
-    const user = await this.userModel.findById(id);
+    const user = await this.readUserById(id);
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
@@ -2085,15 +2202,11 @@ export class UserService {
         : undefined,
     );
 
-    return this.userModel.findByIdAndUpdate(
-      id,
-      { avatar_url },
-      { returnDocument: 'after' },
-    );
+    return this.writeUserById(id, { avatar_url }, { returnDocument: 'after' });
   }
 
   async streamProfileAvatar(id: Types.ObjectId, ref: string) {
-    const user = await this.userModel.findById(id);
+    const user = await this.readUserById(id);
     if (!user?.avatar_url || user.avatar_url !== ref.trim()) {
       throw new UnauthorizedException('Avatar not found');
     }
@@ -3923,21 +4036,22 @@ export class UserService {
       throw new BadRequestException('Invalid user id');
     }
     const normalized = normalizeUserLocale(locale);
-    const updated = await this.userModel
-      .findOneAndUpdate(
-        { _id: new Types.ObjectId(trimmed) },
-        { $set: { locale: normalized } },
-        { returnDocument: 'after' },
-      )
-      .lean();
+    const updated = await this.writeUserOne(
+      { _id: new Types.ObjectId(trimmed) },
+      { $set: { locale: normalized } },
+      { returnDocument: 'after', lean: true },
+    );
     if (!updated) {
       throw new UnauthorizedException('User not found');
     }
-    return { locale: normalizeUserLocale(updated.locale) };
+    const stored = (updated as { locale?: unknown }).locale;
+    return {
+      locale: normalizeUserLocale(typeof stored === 'string' ? stored : undefined),
+    };
   }
 
   updateCountry(updateCountryDto: UpdateCountryDto, id: string) {
-    return this.userModel.findOneAndUpdate(
+    return this.writeUserOne(
       { _id: new Types.ObjectId(id) },
       { country: toIso2Server(updateCountryDto.country) },
       { returnDocument: 'after' },

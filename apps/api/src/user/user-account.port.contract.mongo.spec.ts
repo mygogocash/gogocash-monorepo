@@ -1,0 +1,211 @@
+import mongoose, { Types, type Connection, type Model } from 'mongoose';
+
+import {
+  localMongoDatabaseUri,
+  optionalLocalMongoUri,
+} from 'src/test-support/local-mongo-uri';
+
+import { RETIRED_PASSWORD_UIDS_INDEX } from './retired-password-uids-index.migration';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+
+import { User, UserSchema } from './schemas/user.schema';
+import { MongoUserAccountAdapter } from './user-account.mongo.adapter';
+import {
+  describeUserAccountPortContract,
+  type UserAccountContractHarness,
+} from './user-account.port.contract';
+import type { UserAccountPort } from './user-account.port';
+
+/**
+ * #6399 Part 7a: the account port on a real MongoDB replica set.
+ * Skipped unless QA_LOCAL_MONGO_URI is a loopback URI (`npm run test:mongo`).
+ */
+const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
+const describeLocalMongo = baseMongoUri ? describe : describe.skip;
+
+describeLocalMongo('MongoUserAccountAdapter on a real MongoDB (#6399)', () => {
+  jest.setTimeout(60_000);
+  const database = `data_access_user_account_${process.pid}_${Date.now()}`;
+  let connection: Connection;
+  let users: Model<User>;
+  let port: UserAccountPort;
+
+  beforeAll(async () => {
+    connection = await mongoose
+      .createConnection(localMongoDatabaseUri(baseMongoUri!, database), {
+        autoIndex: false,
+        autoCreate: false,
+        monitorCommands: true,
+        serverSelectionTimeoutMS: 10_000,
+      })
+      .asPromise();
+    users = connection.model(User.name, UserSchema);
+    await users.createCollection();
+    await users.createIndexes();
+    await users.collection.createIndex(
+      { email: 1 },
+      { name: 'email_1', unique: true, sparse: true },
+    );
+    await users.collection.createIndex(RETIRED_PASSWORD_UIDS_INDEX.key, {
+      name: RETIRED_PASSWORD_UIDS_INDEX.name,
+      partialFilterExpression:
+        RETIRED_PASSWORD_UIDS_INDEX.partialFilterExpression,
+    });
+    port = new MongoUserAccountAdapter(users);
+  });
+
+  afterAll(async () => {
+    await connection?.dropDatabase().catch(() => undefined);
+    await connection?.close();
+  });
+
+  const harness: UserAccountContractHarness = {
+    port: () => port,
+    reset: async () => {
+      await users.deleteMany({});
+    },
+    stored: async () => {
+      const docs = await users.find().lean().exec();
+      return docs as unknown as Record<string, unknown>[];
+    },
+    seed: async (row) => {
+      await users.collection.insertOne(row as never);
+    },
+    brokenPort: () => {
+      const down = Object.assign(new Error('users store is down'), {
+        name: 'MongoServerError',
+      });
+      const reject = () => Promise.reject(down);
+      const model = {
+        findOne: reject,
+        findById: reject,
+        countDocuments: () => ({ exec: reject }),
+        exists: () => ({ hint: () => Promise.reject(down), then: reject }),
+        findByIdAndUpdate: reject,
+        findOneAndUpdate: reject,
+      };
+      return new MongoUserAccountAdapter(model as never);
+    },
+  };
+
+  describeUserAccountPortContract('mongo', harness);
+
+  it('a bad id throws the cast the model throws today', async () => {
+    await expect(port.findById('not-an-id')).rejects.toThrow(
+      /Cast to ObjectId/,
+    );
+  });
+
+  it('a legacy row with no __v still reads', async () => {
+    await users.deleteMany({});
+    await connection.collection('users').insertOne({
+      _id: new Types.ObjectId('639907a00000000000000001'),
+      id_firebase: 'legacy',
+    });
+    const found = await port.findOne({ id_firebase: 'legacy' });
+    expect(found).toMatchObject({ id_firebase: 'legacy' });
+  });
+
+  it('findOne adds no field the stored row does not hold', async () => {
+    await users.deleteMany({});
+    await connection.collection('users').insertOne({
+      _id: new Types.ObjectId('639907a00000000000000001'),
+      id_firebase: 'plain',
+      email: 'plain@example.test',
+    });
+    const found = await port.findOne({ id_firebase: 'plain' });
+    expect(found).not.toHaveProperty('password');
+    expect(Object.getPrototypeOf(found)).toBe(Object.prototype);
+  });
+
+  it('findOne sends no projection and no sort', async () => {
+    const seen: Record<string, unknown>[] = [];
+    const listener = (event: {
+      commandName: string;
+      command: Record<string, unknown>;
+    }) => {
+      if (event.commandName === 'find' && event.command.find === 'users') {
+        seen.push(event.command);
+      }
+    };
+    connection.on('commandStarted', listener);
+    try {
+      await port.findOne({ id_firebase: 'nobody' });
+    } finally {
+      connection.off('commandStarted', listener);
+    }
+    const find = seen.find((command) => command.filter);
+    expect(find?.projection).toBeUndefined();
+    expect(find?.sort).toBeUndefined();
+  });
+
+  it('matches the model on found, missing, bad id, legacy, duplicate and store down', async () => {
+    await users.deleteMany({});
+    const id = new Types.ObjectId('639907a00000000000000009');
+    await connection.collection('users').insertOne({
+      _id: id,
+      id_firebase: 'probe',
+      email: 'probe@example.test',
+    });
+    const throughPort = await port.findOne({ id_firebase: 'probe' });
+    const throughModel = await users.findOne({ id_firebase: 'probe' });
+    expect(throughPort).toEqual(throughModel?.toJSON());
+    expect(await port.findOne({ id_firebase: 'missing' })).toBeNull();
+    expect(await users.findOne({ id_firebase: 'missing' })).toBeNull();
+
+    const badPort = await port.findById('not-an-id').then(
+      () => null,
+      (error: unknown) => error,
+    );
+    const badModel = await users.findById('not-an-id').then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(badPort).toBeInstanceOf(Error);
+    expect((badPort as Error).name).toBe((badModel as Error).name);
+    expect((badPort as Error).message).toBe((badModel as Error).message);
+
+    await connection.collection('users').insertOne({
+      _id: new Types.ObjectId('639907a00000000000000008'),
+      id_firebase: 'legacy-probe',
+    });
+    const legacy = await port.findOne({ id_firebase: 'legacy-probe' });
+    expect(legacy).toMatchObject({ id_firebase: 'legacy-probe' });
+    expect(legacy).not.toHaveProperty('__v');
+
+    const duplicate = await port
+      .modifyOne(
+        { id_firebase: 'other-probe' },
+        { id_firebase: 'other-probe', email: 'probe@example.test' },
+        { upsert: true, returnDocument: 'after' },
+      )
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(duplicate).toBeInstanceOf(DuplicateKeyError);
+    const direct = await users
+      .findOneAndUpdate(
+        { id_firebase: 'other-probe' },
+        { id_firebase: 'other-probe', email: 'probe@example.test' },
+        { upsert: true, returnDocument: 'after' },
+      )
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect((direct as { code?: number }).code).toBe(11000);
+
+    const down = Object.assign(new Error('users store is down'), {
+      name: 'MongoServerError',
+    });
+    const broken = new MongoUserAccountAdapter({
+      findOne: () => Promise.reject(down),
+    } as never);
+    const storeDown = await broken.findOne({ id_firebase: 'probe' }).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(storeDown).toBe(down);
+  });
+});
