@@ -14,8 +14,8 @@ import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
 import type { UserAccountPort } from './user-account.port';
 
-export const MEMBER = new Types.ObjectId('639907a00000000000000001');
-export const OTHER = new Types.ObjectId('639907a00000000000000002');
+const MEMBER = new Types.ObjectId('639907a00000000000000001');
+const OTHER = new Types.ObjectId('639907a00000000000000002');
 
 export type UserAccountContractHarness = {
   port(): UserAccountPort;
