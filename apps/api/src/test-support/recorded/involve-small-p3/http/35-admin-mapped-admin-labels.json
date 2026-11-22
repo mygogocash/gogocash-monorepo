@@ -1,0 +1,173 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rejection-reasons/mapped?limit=2"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "413",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"19d-XRw/uFBTDsFplcktx25FUZnnVi0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "note_key": "list mapped 1",
+          "sample_note": null,
+          "source": null,
+          "type": "other",
+          "mapped_by": "6398d1000000000000000001",
+          "mapped_by_label": "recorder@gogocash.co",
+          "mapped_at": "2026-11-21T05:00:00.000Z",
+          "sightings": 0
+        },
+        {
+          "note_key": "list mapped 2",
+          "sample_note": null,
+          "source": null,
+          "type": "other",
+          "mapped_by": "6398d10000000000000000ff",
+          "mapped_by_label": null,
+          "mapped_at": "2026-11-20T05:00:00.000Z",
+          "sightings": 0
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "unmapped_rejection_notes",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "rejection_reason_note_maps",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "affiliate_mint_reservations",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "rejection_reason_note_maps",
+        "filter": {},
+        "limit": 2,
+        "sort": [
+          [
+            "mapped_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "note_key": {
+            "$in": [
+              "list mapped 1",
+              "list mapped 2"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {}
+  }
+}

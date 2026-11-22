@@ -1,0 +1,125 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rejection-reasons/unmapped"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "170",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"aa-tFM8fMtYQG/wRcvkmbSmCASM7Ec\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Unsorted rejection notes are for head-office admins only.",
+      "timestamp": "2026-11-22T05:34:00.000Z",
+      "path": "/admin/rejection-reasons/unmapped"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "unmapped_rejection_notes",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "rejection_reason_note_maps",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "affiliate_mint_reservations",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {}
+  }
+}

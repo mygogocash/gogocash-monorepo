@@ -1,0 +1,172 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rejection-reasons/unmapped?limit=3"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "617",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"269-oyiItwS6F9mZgMtIT3RnT32pIHk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "note_key": "list open 1",
+          "sample_note": "List open 1",
+          "source": "involve",
+          "sightings": 1,
+          "first_seen_at": "2026-11-17T05:00:00.000Z",
+          "last_seen_at": "2026-11-22T05:00:00.000Z",
+          "example_conversion_ids": [
+            1
+          ]
+        },
+        {
+          "note_key": "list open 2",
+          "sample_note": "List open 2",
+          "source": "involve",
+          "sightings": 2,
+          "first_seen_at": "2026-11-16T05:00:00.000Z",
+          "last_seen_at": "2026-11-21T05:00:00.000Z",
+          "example_conversion_ids": [
+            2
+          ]
+        },
+        {
+          "note_key": "list open 3",
+          "sample_note": "List open 3",
+          "source": "involve",
+          "sightings": 3,
+          "first_seen_at": "2026-11-15T05:00:00.000Z",
+          "last_seen_at": "2026-11-20T05:00:00.000Z",
+          "example_conversion_ids": [
+            3
+          ]
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "unmapped_rejection_notes",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "rejection_reason_note_maps",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "affiliate_mint_reservations",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "open": true
+        },
+        "limit": 3,
+        "sort": [
+          [
+            "last_seen_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {}
+  }
+}

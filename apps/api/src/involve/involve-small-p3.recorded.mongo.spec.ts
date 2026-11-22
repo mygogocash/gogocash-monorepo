@@ -110,8 +110,13 @@ const RES_TRUNC_A = oid('c1', 5);
 const RES_TRUNC_B = oid('c1', 6);
 const RES_TRUNC_C = oid('c1', 7);
 const RES_RELINK = oid('c1', 8);
+const RES_OWN_PROVIDER = oid('c1', 9);
 
 const ADMIN_ID = oid('d1', 1);
+const TH_SCOPE = {
+  role: 'viewer',
+  scope: { kind: 'country', countryCodes: ['TH'] },
+} as const;
 
 const UNMAPPED = UNMAPPED_REJECTION_NOTE_COLLECTION;
 const MAPS = REJECTION_REASON_NOTE_MAP_COLLECTION;
@@ -1392,6 +1397,190 @@ describeLocalMongo(
           });
         },
       ));
+
+    it('33-load-overrides-cache-expires', () =>
+      step(
+        '33-load-overrides-cache-expires',
+        call('RejectionReasonService', 'loadOverrides', {}),
+        async () => {
+          await maps.collection.insertOne({
+            note_key: 'before ttl',
+            type: 'other',
+            mapped_by: 'admin-1',
+            mapped_at: at(-2),
+          });
+          await rejection.loadOverrides();
+          jest.advanceTimersByTime(61_000);
+          await maps.collection.insertOne({
+            note_key: 'after ttl',
+            type: 'cancel',
+            mapped_by: 'admin-2',
+            mapped_at: at(-1),
+          });
+          return rejection.loadOverrides();
+        },
+      ));
+
+    it('34-stamp-default-source-involve', () =>
+      step(
+        '34-stamp-default-source-involve',
+        call('RejectionReasonService', 'stampAndQueue', {
+          status: 'rejected',
+          note: 'Default source path',
+        }),
+        async () => {
+          const conversion: Row = {
+            conversion_id: 7010,
+            conversion_status: 'rejected',
+            affiliate_remarks: 'Default source path',
+          };
+          await rejection.stampAndQueue(conversion);
+          const row = await unmapped
+            .findOne({ note_key: 'Default source path' })
+            .lean();
+          return { source: row?.source ?? null };
+        },
+      ));
+
+    it('35-quota-assert-cap-zero', () =>
+      step(
+        '35-quota-assert-cap-zero',
+        call('InvolveMintQuotaService', 'assertAllows', {
+          userId: QUOTA_USER.toHexString(),
+          merchantId: 501,
+        }),
+        async () => {
+          const prevCap = process.env.INVOLVE_MINT_QUOTA_CAP;
+          process.env.INVOLVE_MINT_QUOTA_CAP = '0';
+          try {
+            await quota.assertAllows(QUOTA_USER.toHexString(), 501);
+            return { ok: true };
+          } finally {
+            if (prevCap === undefined)
+              delete process.env.INVOLVE_MINT_QUOTA_CAP;
+            else process.env.INVOLVE_MINT_QUOTA_CAP = prevCap;
+          }
+        },
+        async () => {
+          await deeplinks.collection.insertOne({
+            user_id: QUOTA_USER,
+            merchant_id: 1,
+            source: 'involve',
+            createdAt: at(-1),
+          });
+        },
+      ));
+
+    it('36-quota-snapshot-rationing', () =>
+      step(
+        '36-quota-snapshot-rationing',
+        call('InvolveMintQuotaService', 'snapshot', {}),
+        async () => {
+          const prevCap = process.env.INVOLVE_MINT_QUOTA_CAP;
+          const prevHigh = process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT;
+          process.env.INVOLVE_MINT_QUOTA_CAP = '100';
+          process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT = '85';
+          try {
+            const snap = await quota.snapshot();
+            return {
+              rationing: snap.rationing,
+              used: snap.used,
+              cap: snap.cap,
+            };
+          } finally {
+            if (prevCap === undefined)
+              delete process.env.INVOLVE_MINT_QUOTA_CAP;
+            else process.env.INVOLVE_MINT_QUOTA_CAP = prevCap;
+            if (prevHigh === undefined) {
+              delete process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT;
+            } else process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT = prevHigh;
+          }
+        },
+        async () => {
+          const rows = Array.from({ length: 85 }, (_, i) => ({
+            user_id: i % 2 === 0 ? QUOTA_USER : OTHER,
+            merchant_id: 1000 + i,
+            source: 'involve' as const,
+            createdAt: at(-2),
+          }));
+          await deeplinks.collection.insertMany(rows);
+        },
+      ));
+
+    it('37-quota-assert-rationed-message', () =>
+      step(
+        '37-quota-assert-rationed-message',
+        call('InvolveMintQuotaService', 'assertAllows', {
+          userId: QUOTA_USER.toHexString(),
+          merchantId: 88,
+        }),
+        async () => {
+          const prevCap = process.env.INVOLVE_MINT_QUOTA_CAP;
+          const prevHigh = process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT;
+          process.env.INVOLVE_MINT_QUOTA_CAP = '10';
+          process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT = '80';
+          try {
+            await quota.assertAllows(QUOTA_USER.toHexString(), 88);
+            return { ok: true };
+          } catch (error) {
+            const response = (error as { response?: Row }).response;
+            return {
+              code: response?.code ?? null,
+              message: response?.message ?? null,
+            };
+          } finally {
+            if (prevCap === undefined)
+              delete process.env.INVOLVE_MINT_QUOTA_CAP;
+            else process.env.INVOLVE_MINT_QUOTA_CAP = prevCap;
+            if (prevHigh === undefined) {
+              delete process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT;
+            } else process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT = prevHigh;
+          }
+        },
+        async () => {
+          const rows = Array.from({ length: 9 }, (_, i) => ({
+            user_id: QUOTA_USER,
+            merchant_id: i + 1,
+            source: 'involve',
+            createdAt: at(-2),
+          }));
+          await deeplinks.collection.insertMany(rows);
+        },
+      ));
+
+    it('38-sweep-direct-first-own-mint', () =>
+      step(
+        '38-sweep-direct-first-own-mint',
+        call('MintLedgerRetentionService', 'sweep', { apply: true }),
+        () => retention.sweep({ apply: true, now: RECORDED_AT }),
+        async () => {
+          await seedLiveUsers();
+          await offers.collection.insertOne({
+            offer_id: 9001,
+            merchant_id: 1001,
+            source: 'involve',
+            provider_offer_id: 501,
+            provider_merchant_id: 777,
+          });
+          await reservations.collection.insertMany([
+            reservation(RES_RELINK, MEMBER, { offer_id: 9001 }) as never,
+            reservation(RES_OWN_PROVIDER, MEMBER, {
+              offer_id: 501,
+              merchant_id: 777,
+              created_at: at(-95),
+              expires_at: at(40),
+            }) as never,
+          ]);
+          await conversions.collection.insertOne({
+            user_id: MEMBER,
+            offer_id: 501,
+            merchant_id: 777,
+            source: 'involve',
+            conversion_status: 'pending',
+            datetime_conversion: at(-80),
+          });
+        },
+      ));
   },
 );
 
@@ -1442,6 +1631,19 @@ describeLocalMongo(
       method: 'GET',
       path: '/admin/affiliate/involve-quota',
     };
+    const unmappedLimit: RecordedRequest = {
+      method: 'GET',
+      path: '/admin/rejection-reasons/unmapped?limit=3',
+    };
+    const mappedLimit: RecordedRequest = {
+      method: 'GET',
+      path: '/admin/rejection-reasons/mapped?limit=2',
+    };
+    const mapDtoInvalid: RecordedRequest = {
+      method: 'POST',
+      path: '/admin/rejection-reasons/map',
+      body: { note: 'Dto invalid type', type: 'bogus_type' },
+    };
 
     async function seedAdminData() {
       const unmapped = connection().model(
@@ -1489,6 +1691,49 @@ describeLocalMongo(
       });
     }
 
+    async function seedAdminListRows() {
+      const unmapped = connection().model(
+        UnmappedRejectionNote.name,
+        UnmappedRejectionNoteSchema,
+      );
+      const maps = connection().model(
+        RejectionReasonNoteMap.name,
+        RejectionReasonNoteMapSchema,
+      );
+      const admins = connection().model(UserAdmin.name, UserAdminSchema);
+      await Promise.all([
+        unmapped.deleteMany({}),
+        maps.deleteMany({}),
+        admins.deleteMany({}),
+      ]);
+      await unmapped.collection.insertMany(
+        Array.from({ length: 5 }, (_, i) => ({
+          note_key: `list open ${i + 1}`,
+          sample_note: `List open ${i + 1}`,
+          source: 'involve',
+          sightings: i + 1,
+          first_seen_at: at(-(i + 5)),
+          last_seen_at: at(-i),
+          open: true,
+          example_conversion_ids: [i + 1],
+        })),
+      );
+      await maps.collection.insertMany(
+        Array.from({ length: 4 }, (_, i) => ({
+          note_key: `list mapped ${i + 1}`,
+          type: 'other',
+          mapped_by:
+            i === 0 ? ADMIN_ID.toHexString() : '6398d10000000000000000ff',
+          mapped_at: at(-(i + 1)),
+        })),
+      );
+      await admins.collection.insertOne({
+        _id: ADMIN_ID,
+        email: 'recorder@gogocash.co',
+        username: 'recorder',
+      });
+    }
+
     beforeEach(() => {
       delete process.env.INVOLVE_MINT_QUOTA_CAP;
       delete process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT;
@@ -1503,6 +1748,13 @@ describeLocalMongo(
       pinObjectIds();
       setStepClock(name, RECORDED_AT);
       await seedAdminData();
+      return replay(name, req);
+    };
+
+    const httpListStep = async (name: string, req: RecordedRequest) => {
+      pinObjectIds();
+      setStepClock(name, RECORDED_AT);
+      await seedAdminListRows();
       return replay(name, req);
     };
 
@@ -1527,6 +1779,31 @@ describeLocalMongo(
     it('30-admin-involve-quota', () =>
       asCaller(caller, VIEWER, () =>
         httpStep('30-admin-involve-quota', quotaGet),
+      ));
+
+    it('31-admin-unmapped-limit', () =>
+      asCaller(caller, VIEWER, () =>
+        httpListStep('31-admin-unmapped-limit', unmappedLimit),
+      ));
+
+    it('32-admin-mapped-limit', () =>
+      asCaller(caller, VIEWER, () =>
+        httpListStep('32-admin-mapped-limit', mappedLimit),
+      ));
+
+    it('33-admin-map-dto-invalid', () =>
+      asCaller(caller, APPROVER, () =>
+        httpStep('33-admin-map-dto-invalid', mapDtoInvalid),
+      ));
+
+    it('34-admin-rejection-non-hq', () =>
+      asCaller(caller, TH_SCOPE, () =>
+        httpStep('34-admin-rejection-non-hq', unmappedList),
+      ));
+
+    it('35-admin-mapped-admin-labels', () =>
+      asCaller(caller, VIEWER, () =>
+        httpListStep('35-admin-mapped-admin-labels', mappedLimit),
       ));
   },
 );
