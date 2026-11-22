@@ -368,12 +368,20 @@ describeLocalMongo(
           {
             provide: StoredMediaService,
             useValue: {
-              replace: async () => 'local-media:avatar-p7a.jpg',
+              replace: async (
+                _file: unknown,
+                _folder: unknown,
+                previous?: string,
+              ) =>
+                previous
+                  ? 'local-media:avatar-p7a.jpg'
+                  : 'local-media:avatar-p7a-fresh.jpg',
               getReadableStream: async () => ({
                 contentType: 'image/jpeg',
                 stream: { kind: 'stub-stream' },
               }),
-              isStoredInFolder: () => true,
+              isStoredInFolder: (stored: unknown) =>
+                typeof stored === 'string' && stored.startsWith('local-media:'),
             },
           },
           {
@@ -1439,6 +1447,57 @@ describeLocalMongo(
           originalname: 'a.jpg',
         } as never),
       () => seedUsers({ avatar_url: 'local-media:old-avatar.jpg' }),
+    );
+
+    itStep(
+      '75-firebase-any-retired-lookup-down',
+      'a failed any-account retired lookup is refused, not answered as free',
+      'firebaseLoginHeldByAnyAccount',
+      { uid: 'uid-retired', ready: true },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: 'true' }, () =>
+          retiredDown.firebaseLoginHeldByAnyAccount('uid-retired'),
+        ),
+    );
+
+    itStep(
+      '76-update-legacy-envelope',
+      'a wrapped data envelope is unwrapped before the write',
+      'update',
+      { id: MEMBER.toHexString(), username: 'enveloped' },
+      () =>
+        service.update(MEMBER, {
+          data: { username: 'enveloped' },
+        } as never),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '77-update-profile-legacy-envelope',
+      'a self-service profile unwraps a data envelope and still drops privilege',
+      'updateProfile',
+      {
+        id: MEMBER.toHexString(),
+        username: 'enveloped-self',
+        privilege: 'root',
+      },
+      () =>
+        service.updateProfile(MEMBER, {
+          data: { username: 'enveloped-self', privilege: 'root' },
+        } as never),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '78-avatar-foreign-ref',
+      'a foreign avatar url is replaced without deleting that ref',
+      'uploadProfileAvatar',
+      { id: MEMBER.toHexString() },
+      () =>
+        service.uploadProfileAvatar(MEMBER, {
+          originalname: 'a.jpg',
+        } as never),
+      () => seedUsers({ avatar_url: 'https://cdn.example.test/not-ours.jpg' }),
     );
   },
 );
