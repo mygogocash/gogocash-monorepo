@@ -1,0 +1,187 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/affiliate/involve-quota"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "189",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bd-44/EnRx/iCqCf+19RNmgrLwb+0o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "cap": 10,
+      "used": 1,
+      "used_pct": 10,
+      "warn_pct": 70,
+      "high_water_pct": 80,
+      "rationing": false,
+      "window_days": 30,
+      "floors": {
+        "regular": 55,
+        "new": 25,
+        "top": 20
+      },
+      "used_by_tier": {
+        "new": 1,
+        "regular": 0,
+        "top": 0
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "unmapped_rejection_notes",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "rejection_reason_note_maps",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "affiliate_mint_reservations",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "deeplinks",
+        "pipeline": [
+          {
+            "$match": {
+              "source": {
+                "$ne": "involve_xtra_click"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$user_id",
+              "merchants": {
+                "$addToSet": "$merchant_id"
+              }
+            }
+          },
+          {
+            "$project": {
+              "n": {
+                "$size": "$merchants"
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": {
+            "$ne": "involve_xtra_click"
+          },
+          "createdAt": {
+            "$gte": {
+              "$date": "2026-10-23T05:30:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "user_id": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {}
+  }
+}

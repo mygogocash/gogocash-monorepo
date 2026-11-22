@@ -1,0 +1,153 @@
+{
+  "call": {
+    "service": "RejectionReasonService",
+    "method": "listOpen",
+    "limit": 10
+  },
+  "output": {
+    "result": [
+      {
+        "note_key": "open newest",
+        "sample_note": "Open newest",
+        "source": "involve",
+        "sightings": 1,
+        "first_seen_at": "2026-11-20T05:00:00.000Z",
+        "last_seen_at": "2026-11-21T05:00:00.000Z",
+        "example_conversion_ids": [
+          1
+        ]
+      },
+      {
+        "note_key": "open older",
+        "sample_note": "Open older",
+        "source": "involve",
+        "sightings": 3,
+        "first_seen_at": "2026-11-02T05:00:00.000Z",
+        "last_seen_at": "2026-11-12T05:00:00.000Z",
+        "example_conversion_ids": [
+          2,
+          3
+        ]
+      }
+    ]
+  },
+  "effects": {
+    "warnings": [],
+    "unmapped_rejection_notes": [],
+    "rejection_reason_note_maps": [],
+    "affiliate_mint_reservations": [],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "open": true
+        },
+        "limit": 10,
+        "sort": [
+          [
+            "last_seen_at",
+            -1
+          ]
+        ],
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "unmapped_rejection_notes",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "rejection_reason_note_maps",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "affiliate_mint_reservations",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null
+      }
+    ],
+    "opsAlertCalls": []
+  }
+}

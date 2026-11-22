@@ -1,0 +1,216 @@
+{
+  "call": {
+    "service": "RejectionReasonService",
+    "method": "mapNote",
+    "note": "  Weird partner wording ",
+    "type": "item_no_earn",
+    "actorId": "6398d1000000000000000001"
+  },
+  "output": {
+    "result": {
+      "note_key": "weird partner wording",
+      "type": "item_no_earn",
+      "previous_type": "other"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "unmapped_rejection_notes": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6b0279dc0305060402000002"
+          },
+          "note_key": "weird partner wording",
+          "sample_note": "Weird partner wording",
+          "source": "involve",
+          "open": false,
+          "sightings": 1,
+          "first_seen_at": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "last_seen_at": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "example_conversion_ids": [],
+          "mapped_at": {
+            "$date": "2026-11-22T05:13:00.000Z"
+          },
+          "mapped_by": "6398d1000000000000000001",
+          "mapped_type": "item_no_earn",
+          "updatedAt": {
+            "$date": "2026-11-22T05:13:00.000Z"
+          }
+        }
+      }
+    ],
+    "rejection_reason_note_maps": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6b0279dc0305060402000001"
+          },
+          "note_key": "weird partner wording",
+          "type": "item_no_earn",
+          "mapped_by": "6398d1000000000000000001",
+          "mapped_at": {
+            "$date": "2026-11-22T05:13:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T05:13:00.000Z"
+          }
+        }
+      }
+    ],
+    "affiliate_mint_reservations": [],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "rejection_reason_note_maps",
+        "filter": {
+          "note_key": "weird partner wording"
+        },
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2026-11-22T05:13:00.000Z"
+            },
+            "__v": 0
+          },
+          "$set": {
+            "type": "item_no_earn",
+            "mapped_by": "6398d1000000000000000001",
+            "mapped_at": {
+              "$date": "2026-11-22T05:13:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-22T05:13:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": false
+      },
+      {
+        "op": "update",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "note_key": "weird partner wording"
+        },
+        "update": {
+          "$set": {
+            "open": false,
+            "mapped_type": "item_no_earn",
+            "mapped_by": "6398d1000000000000000001",
+            "mapped_at": {
+              "$date": "2026-11-22T05:13:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-22T05:13:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "find",
+        "collection": "unmapped_rejection_notes",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "rejection_reason_note_maps",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "affiliate_mint_reservations",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": null
+      }
+    ],
+    "opsAlertCalls": []
+  }
+}
