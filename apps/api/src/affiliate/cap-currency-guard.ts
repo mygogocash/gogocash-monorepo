@@ -2,6 +2,19 @@ import { Logger } from '@nestjs/common';
 import type { ClientSession } from 'mongoose';
 
 import {
+  mongoCapFindPrograms,
+  mongoCapGuardedCurrencyWrite,
+  mongoCapHeldMarkUnset,
+  mongoCapHeldMarkWrite,
+  mongoCapRecordCapCurrency,
+  mongoCapRecordPartnerHeld,
+  mongoCapUnsetHeld,
+  PARTNER_CURRENCY_HELD_FIELD as HELD_FIELD,
+  type CapCurrencyProgramReader,
+  type CapCurrencyWriter,
+} from './affiliate-catalogue.mongo.adapter';
+
+import {
   adminV2MaxCapCurrency,
   adminV2ProgramCapCurrency,
   type AdminV2MaxCapCurrency,
@@ -255,13 +268,7 @@ export type HeldCapCurrency = {
   };
 };
 
-type CapCurrencyWriter = {
-  updateOne(
-    filter: Record<string, unknown>,
-    update: Record<string, unknown>,
-    options?: Record<string, unknown>,
-  ): PromiseLike<{ matchedCount?: number } | null | undefined>;
-};
+export type { CapCurrencyWriter, CapCurrencyProgramReader };
 
 /**
  * #5438 slice 3: the partner currency a capped program was kept out of, as
@@ -271,12 +278,7 @@ type CapCurrencyWriter = {
  * from it (`adminV2PartnerCurrencyHeldOf`), and the guard reports a change
  * once, when it first records it.
  */
-export const PARTNER_CURRENCY_HELD_FIELD = 'partner_currency_held';
-
-/** A Mongo filter on the stored currency: a missing one reads as null. */
-function storedCurrencyFilter(value: unknown): unknown {
-  return value === undefined ? null : value;
-}
+export const PARTNER_CURRENCY_HELD_FIELD = HELD_FIELD;
 
 /**
  * After the sync's own write: the compare-and-set that writes a guarded
@@ -304,11 +306,7 @@ export async function settleCapCurrency(
   const options = session ? { session } : {};
   const program = { ...before, ...plan.$set };
   if (plan.clearHeld) {
-    await offers.updateOne(
-      { _id: before._id },
-      { $unset: { [PARTNER_CURRENCY_HELD_FIELD]: 1 } },
-      options,
-    );
+    await mongoCapUnsetHeld(offers, before._id, options);
   }
   if (plan.wouldHold) {
     // #5438 slice 2: dry-run saves the partner's currency, so the program
@@ -327,16 +325,10 @@ export async function settleCapCurrency(
     return {};
   }
   if (!plan.guarded) return {};
-  const written = await offers.updateOne(
-    { _id: before._id, ...PROGRAM_HAS_NO_CAP_FILTER },
-    {
-      $set: { currency: plan.guarded.partnerCurrency },
-      // No cap is left to describe, and nothing is held.
-      $unset: {
-        [CAP_CURRENCY_FIELD]: 1,
-        [PARTNER_CURRENCY_HELD_FIELD]: 1,
-      },
-    },
+  const written = await mongoCapGuardedCurrencyWrite(
+    offers,
+    before._id,
+    plan.guarded.partnerCurrency,
     options,
   );
   if ((written?.matchedCount ?? 0) > 0) {
@@ -356,26 +348,10 @@ export async function settleCapCurrency(
     if (first) held.push({ mode: 'on', program, change: plan.guarded });
     return {};
   }
-  const recorded = await offers.updateOne(
-    {
-      _id: before._id,
-      currency: storedCurrencyFilter(before.currency),
-      $nor: [
-        {
-          [`${PARTNER_CURRENCY_HELD_FIELD}.currency`]: to,
-          [`${PARTNER_CURRENCY_HELD_FIELD}.kept`]: from,
-        },
-      ],
-    },
-    {
-      $set: {
-        [PARTNER_CURRENCY_HELD_FIELD]: {
-          currency: to,
-          kept: from,
-          since: new Date(),
-        },
-      },
-    },
+  const recorded = await mongoCapRecordPartnerHeld(
+    offers,
+    before,
+    plan.guarded,
     options,
   );
   // Review round 1, L7, and round 3, L1 and L2: a change recorded by an
@@ -414,12 +390,12 @@ async function recordCapCurrency(
   change: CapCurrencySwitch,
   options: Record<string, unknown>,
 ): Promise<boolean> {
-  const written = await offers.updateOne(
-    { _id: before._id, [CAP_CURRENCY_FIELD]: { $in: [null] } },
-    { $set: { [CAP_CURRENCY_FIELD]: change.capCurrency } },
+  return mongoCapRecordCapCurrency(
+    offers,
+    before._id,
+    change.capCurrency,
     options,
   );
-  return (written?.matchedCount ?? 0) > 0;
 }
 
 /**
@@ -442,14 +418,6 @@ function isNewChange(change: CapCurrencySwitch, firstRecord: boolean): boolean {
 export type CapCurrencyMismatch = {
   capCurrency: AdminV2MaxCapCurrency;
   purchaseCapCurrency: AdminV2MaxCapCurrency;
-};
-
-/** The one read `capCurrencyMismatchFor` makes; a Mongoose Offer model fits. */
-export type CapCurrencyProgramReader = {
-  find(
-    filter: Record<string, unknown>,
-    projection: Record<string, 1>,
-  ): { lean(): PromiseLike<unknown[]> };
 };
 
 /**
@@ -548,15 +516,10 @@ export async function capCurrencyMismatchFor(
         ? Number(raw)
         : Number.NaN;
   if (!Number.isSafeInteger(offerId) || offerId <= 0) return null;
-  const programs = (await offers
-    .find(
-      {
-        offer_id: offerId,
-        source: { $in: source === 'involve' ? ['involve', null] : [source] },
-      },
-      { currency: 1, cap_currency: 1, max_cap: 1, upsize_max_cap: 1 },
-    )
-    .lean()) as Record<string, unknown>[];
+  const programs = await mongoCapFindPrograms(offers, {
+    offer_id: offerId,
+    source: { $in: source === 'involve' ? ['involve', null] : [source] },
+  });
   if (!programs || programs.length === 0) return null;
   const inForce = await offerCapInForce(history, purchase, {
     source,
@@ -635,9 +598,10 @@ function heldMarks(offers: CapCurrencyWriter, now: Date) {
     );
   const release = async (entry: HeldCapCurrency, mark: HeldMark) => {
     try {
-      await offers.updateOne(
+      await mongoCapHeldMarkUnset(
+        offers,
         { ...recordOf(entry), [`${PARTNER_CURRENCY_HELD_FIELD}.${mark}`]: now },
-        { $unset: { [`${PARTNER_CURRENCY_HELD_FIELD}.${mark}`]: 1 } },
+        `${PARTNER_CURRENCY_HELD_FIELD}.${mark}`,
       );
     } catch (error) {
       failed('released', entry, mark, error);
@@ -648,7 +612,8 @@ function heldMarks(offers: CapCurrencyWriter, now: Date) {
     mark: HeldMark,
   ): Promise<boolean> => {
     try {
-      const written = await offers.updateOne(
+      const written = await mongoCapHeldMarkWrite(
+        offers,
         {
           ...recordOf(entry),
           [`${PARTNER_CURRENCY_HELD_FIELD}.${mark}`]: { $in: [null] },

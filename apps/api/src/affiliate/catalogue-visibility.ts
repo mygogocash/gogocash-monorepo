@@ -1,10 +1,15 @@
 import { Logger } from '@nestjs/common';
 import type { ClientSession, Model, Types } from 'mongoose';
 
-import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
+import {
+  mongoHideProgrammesMissingFromFeed,
+  mongoReadFeedBaselineDoc,
+  mongoRecordFeedVerdict as mongoWriteFeedVerdict,
+  type OfferSweepModel,
+} from './affiliate-catalogue.mongo.adapter';
+import { brandIdOf } from 'src/admin/activity/offer-programme-activity';
 import type { PartnerHiddenReason } from 'src/offer/schemas/offer.schema';
 import {
-  brandIdOf,
   diffOfferProgrammeFields,
   offerProgrammeActivityMetadata,
   PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS,
@@ -213,10 +218,7 @@ export async function readFeedBaseline(
 ): Promise<{ count: number | null; unavailable: boolean }> {
   if (!model) return { count: null, unavailable: true };
   try {
-    const doc = await model
-      .findOne({ _id: source })
-      .lean<{ last_good_count?: unknown } | null>()
-      .exec();
+    const doc = await mongoReadFeedBaselineDoc(model, source);
     return { count: wholeCount(doc?.last_good_count), unavailable: false };
   } catch (error) {
     logger.error(
@@ -249,7 +251,7 @@ export async function recordFeedVerdict(
       }
     : { last_good_count: verdict.feedCount, last_good_at: now };
   try {
-    await model.updateOne({ _id: source }, { $set }, { upsert: true }).exec();
+    await mongoWriteFeedVerdict(model, source, verdict, now, $set);
   } catch (error) {
     logger.error(
       `Short-list guard: could not save the ${source} run: ${
@@ -347,55 +349,10 @@ export async function hideProgrammesMissingFromFeed(input: {
   now: Date;
   session?: ClientSession;
 }): Promise<CatalogueVisibilityRow[]> {
-  // Writes carry the session only when there is one, so the old sweep's
-  // call is exactly what it was before #3112.
-  const extra = input.session ? [{ session: input.session }] : [];
-  const newlyHidden = (await input.offerModel
-    .find(
-      { ...input.filter, partner_availability: { $ne: 'unavailable' } },
-      '_id offer_id source brand_id offer_name offer_name_display status disabled cashback_allowed',
-      ...extra,
-    )
-    .lean()) as SweepCandidate[] | undefined;
-  const rows = Array.isArray(newlyHidden) ? newlyHidden : [];
-  if (rows.length > 0) {
-    const ids = rows.map((row) => row._id);
-    await input.offerModel.updateMany(
-      { _id: { $in: ids }, ...ACTIVE_OFFER_FILTER },
-      {
-        $set: {
-          ...input.patch,
-          ...partnerHiddenFields(
-            'partner_dropped',
-            input.actor,
-            input.now,
-            true,
-          ),
-        },
-      },
-      ...extra,
-    );
-    await input.offerModel.updateMany(
-      { _id: { $in: ids }, partner_availability: { $ne: 'unavailable' } },
-      {
-        $set: {
-          ...input.patch,
-          ...partnerHiddenFields(
-            'partner_dropped',
-            input.actor,
-            input.now,
-            false,
-          ),
-        },
-      },
-      ...extra,
-    );
-  }
-  await input.offerModel.updateMany(
-    input.filter,
-    { $set: input.patch },
-    ...extra,
-  );
+  const rows = await mongoHideProgrammesMissingFromFeed({
+    ...input,
+    offerModel: input.offerModel as OfferSweepModel,
+  });
   return rows.map((row) => ({
     _id: row._id,
     offer_id: row.offer_id,
