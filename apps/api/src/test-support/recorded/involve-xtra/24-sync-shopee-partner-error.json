@@ -1,0 +1,311 @@
+{
+  "call": {
+    "method": "syncShopeeXtra",
+    "partnerError": true
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "source": "involve_shopeextra",
+      "pages": 1,
+      "fetched": 3,
+      "upserted": 2,
+      "skipped": 1,
+      "softDeleted": 1
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "log",
+        "message": "involve-xtra sync involve_shopeextra: fetched=3 upserted=2 skipped=1 softDeleted=1 pages=1"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "offer_name": "Shopee Thailand"
+            },
+            {
+              "offer_name_display": "Shopee Thailand"
+            }
+          ],
+          "countries": {
+            "$regex": "Thailand",
+            "$options": "i"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "offer_name": "Shopee Thailand"
+            },
+            {
+              "offer_name_display": "Shopee Thailand"
+            }
+          ],
+          "countries": {
+            "$regex": "Thailand",
+            "$options": "i"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "involve_shops",
+        "filter": {
+          "source": "involve_shopeextra",
+          "shopId": 1001
+        },
+        "update": {
+          "$setOnInsert": {
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T05:24:00.000Z"
+            }
+          },
+          "$set": {
+            "source": "involve_shopeextra",
+            "shopId": 1001,
+            "marketplace": "shopee",
+            "shopName": "Alpha Mall Store",
+            "shopType": "mall",
+            "shopLink": "https://shopee.co.th/alpha",
+            "shopImage": "https://cf.shopee.co.th/file/alpha-logo",
+            "shopBanner": [
+              "https://cf.shopee.co.th/file/alpha-banner"
+            ],
+            "parentOfferName": "Shopee Thailand",
+            "country": "Thailand",
+            "cashbackRate": 0.015,
+            "commissionRateRaw": "0.0150",
+            "periodStart": {
+              "$date": "2026-07-01T00:00:00.000Z"
+            },
+            "periodEnd": {
+              "$date": "2026-12-31T23:59:59.000Z"
+            },
+            "trackingLink": "https://invl.me/alpha",
+            "categoryKey": null,
+            "sourceHash": "84272fba01cd979031b6715621217dc1cae0a47b21103ebf8ffd4dcf60ed64bd",
+            "offerId": {
+              "$oid": "65c000000000000000000001"
+            },
+            "active": true,
+            "syncedAt": {
+              "$date": "2026-11-15T05:24:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:24:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "involve_shops",
+        "filter": {
+          "source": "involve_shopeextra",
+          "shopId": 1002
+        },
+        "update": {
+          "$setOnInsert": {
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T05:24:00.000Z"
+            }
+          },
+          "$set": {
+            "source": "involve_shopeextra",
+            "shopId": 1002,
+            "marketplace": "shopee",
+            "shopName": "Beta Preferred Store",
+            "shopType": "preferred",
+            "shopLink": "https://shopee.co.th/beta",
+            "shopImage": "https://cf.shopee.co.th/file/beta-logo",
+            "shopBanner": [],
+            "parentOfferName": "Shopee Thailand",
+            "country": "Thailand",
+            "cashbackRate": 0.0325,
+            "commissionRateRaw": "0.0325",
+            "periodStart": {
+              "$date": "2026-07-01T00:00:00.000Z"
+            },
+            "periodEnd": {
+              "$date": "2026-12-31T23:59:59.000Z"
+            },
+            "trackingLink": "https://invl.me/beta",
+            "categoryKey": null,
+            "sourceHash": "8892f1b1a2c5f874665a27e81e63cbd31888563eeccf464813aa7c7c08837255",
+            "offerId": {
+              "$oid": "65c000000000000000000001"
+            },
+            "active": true,
+            "syncedAt": {
+              "$date": "2026-11-15T05:24:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:24:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "involve_shops",
+        "filter": {
+          "source": "involve_shopeextra",
+          "shopId": {
+            "$nin": [
+              1001,
+              1002
+            ]
+          },
+          "active": true
+        },
+        "update": {
+          "$set": {
+            "active": false,
+            "syncedAt": {
+              "$date": "2026-11-15T05:24:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:24:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true
+      }
+    ],
+    "shopRows": [
+      {
+        "shopId": 1001,
+        "source": "involve_shopeextra",
+        "__v": 0,
+        "active": true,
+        "cashbackRate": 0.015,
+        "categoryKey": null,
+        "commissionRateRaw": "0.0150",
+        "country": "Thailand",
+        "createdAt": "2026-11-15T05:24:00.000Z",
+        "marketplace": "shopee",
+        "offerId": "65c000000000000000000001",
+        "parentOfferName": "Shopee Thailand",
+        "periodEnd": "2026-12-31T23:59:59.000Z",
+        "periodStart": "2026-07-01T00:00:00.000Z",
+        "shopBanner": [
+          "https://cf.shopee.co.th/file/alpha-banner"
+        ],
+        "shopImage": "https://cf.shopee.co.th/file/alpha-logo",
+        "shopLink": "https://shopee.co.th/alpha",
+        "shopName": "Alpha Mall Store",
+        "shopType": "mall",
+        "sourceHash": "84272fba01cd979031b6715621217dc1cae0a47b21103ebf8ffd4dcf60ed64bd",
+        "syncedAt": "2026-11-15T05:24:00.000Z",
+        "trackingLink": "https://invl.me/alpha",
+        "updatedAt": "2026-11-15T05:24:00.000Z"
+      },
+      {
+        "source": "involve_shopeextra",
+        "shopId": 1002,
+        "__v": 0,
+        "active": true,
+        "cashbackRate": 0.0325,
+        "categoryKey": null,
+        "commissionRateRaw": "0.0325",
+        "country": "Thailand",
+        "createdAt": "2026-11-15T05:24:00.000Z",
+        "marketplace": "shopee",
+        "offerId": "65c000000000000000000001",
+        "parentOfferName": "Shopee Thailand",
+        "periodEnd": "2026-12-31T23:59:59.000Z",
+        "periodStart": "2026-07-01T00:00:00.000Z",
+        "shopBanner": [],
+        "shopImage": "https://cf.shopee.co.th/file/beta-logo",
+        "shopLink": "https://shopee.co.th/beta",
+        "shopName": "Beta Preferred Store",
+        "shopType": "preferred",
+        "sourceHash": "8892f1b1a2c5f874665a27e81e63cbd31888563eeccf464813aa7c7c08837255",
+        "syncedAt": "2026-11-15T05:24:00.000Z",
+        "trackingLink": "https://invl.me/beta",
+        "updatedAt": "2026-11-15T05:24:00.000Z"
+      },
+      {
+        "source": "involve_shopeextra",
+        "shopId": 9001,
+        "active": false,
+        "shopName": "Old Shop",
+        "marketplace": "shopee",
+        "shopLink": "https://shopee.co.th/old",
+        "country": "Thailand",
+        "cashbackRate": 0.01,
+        "trackingLink": "https://invl.me/old",
+        "syncedAt": "2026-11-15T05:24:00.000Z",
+        "updatedAt": "2026-11-15T05:24:00.000Z"
+      }
+    ],
+    "campaignRows": [
+      {
+        "source": "involve_campaigns",
+        "campaignBannerId": 8001,
+        "active": true,
+        "country": "Thailand",
+        "trackingLink": "https://invl.me/old-deal",
+        "voucherCode": "OLD"
+      }
+    ],
+    "partnerCalls": [
+      {
+        "url": "https://api.involve.asia/api/shopeextra/all",
+        "body": {
+          "filters": {
+            "country": "Thailand",
+            "sort_type": "default"
+          },
+          "limit": 200,
+          "page": 1
+        }
+      }
+    ],
+    "analyticsCalls": [
+      [
+        "involve_xtra_sync",
+        {
+          "platform": "api",
+          "anonymousId": "system:involve-xtra"
+        },
+        {
+          "source": "involve_shopeextra",
+          "pages": 1,
+          "fetched": 3,
+          "upserted": 2,
+          "skipped": 1,
+          "soft_deleted": 1
+        }
+      ]
+    ]
+  }
+}

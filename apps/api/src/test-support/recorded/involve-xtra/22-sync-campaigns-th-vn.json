@@ -159,6 +159,65 @@
         "multi": true
       }
     ],
+    "shopRows": [
+      {
+        "source": "involve_shopeextra",
+        "shopId": 9001,
+        "active": true,
+        "shopName": "Old Shop",
+        "marketplace": "shopee",
+        "shopLink": "https://shopee.co.th/old",
+        "country": "Thailand",
+        "cashbackRate": 0.01,
+        "trackingLink": "https://invl.me/old"
+      }
+    ],
+    "campaignRows": [
+      {
+        "source": "involve_campaigns",
+        "campaignBannerId": 55,
+        "__v": 0,
+        "active": true,
+        "categoryKey": null,
+        "country": "Thailand",
+        "createdAt": "2026-11-15T05:22:00.000Z",
+        "offerId": null,
+        "offerName": "Shopee Thailand",
+        "sourceHash": "0438d71ef23e9b17afd4796cb3f24a4832aad7259e89d88b6f76535b2538c3d9",
+        "syncedAt": "2026-11-15T05:22:00.000Z",
+        "trackingLink": "https://invl.me/deal",
+        "updatedAt": "2026-11-15T05:22:00.000Z",
+        "voucherCode": "SAVE20",
+        "withBanner": false
+      },
+      {
+        "campaignBannerId": 77,
+        "source": "involve_campaigns",
+        "__v": 0,
+        "active": true,
+        "categoryKey": null,
+        "country": "Vietnam",
+        "createdAt": "2026-11-15T05:22:00.000Z",
+        "offerId": null,
+        "offerName": "Shopee Vietnam",
+        "sourceHash": "0438d71ef23e9b17afd4796cb3f24a4832aad7259e89d88b6f76535b2538c3d9",
+        "syncedAt": "2026-11-15T05:22:00.000Z",
+        "trackingLink": "https://invl.me/deal",
+        "updatedAt": "2026-11-15T05:22:00.000Z",
+        "voucherCode": "SAVE20",
+        "withBanner": false
+      },
+      {
+        "source": "involve_campaigns",
+        "campaignBannerId": 8001,
+        "active": false,
+        "country": "Thailand",
+        "trackingLink": "https://invl.me/old-deal",
+        "voucherCode": "OLD",
+        "syncedAt": "2026-11-15T05:22:00.000Z",
+        "updatedAt": "2026-11-15T05:22:00.000Z"
+      }
+    ],
     "partnerCalls": [
       {
         "url": "https://api.involve.asia/api/campaigns/all",
