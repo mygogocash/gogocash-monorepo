@@ -9,13 +9,13 @@
     "headers": {
       "content-length": "132",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"84-IdKefUEL0JqTYQOEflLmmoKtPv8\"",
+      "etag": "W/\"84-IHCb5ZuwWSka1v0IOa5Fsirt7g0\"",
       "x-powered-by": "Express"
     },
     "body": {
       "statusCode": 400,
       "message": "Screenshot recovery is disabled",
-      "timestamp": "2026-11-15T05:00:00.000Z",
+      "timestamp": "2099-11-15T05:00:00.000Z",
       "path": "/gototrack/screenshot"
     }
   },

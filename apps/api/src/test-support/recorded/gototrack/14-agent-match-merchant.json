@@ -4,23 +4,31 @@
     "path": "/agent/v1/gototrack/match-merchant",
     "body": {
       "packageName": "com.shopee.th",
-      "observedAt": "2026-11-15T05:06:00.000Z",
       "platform": "android"
     }
   },
   "response": {
-    "status": 400,
+    "status": 201,
     "headers": {
-      "content-length": "150",
+      "content-length": "314",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"96-Ygfkc+KfHkAY0bLV8zdTk9pld1M\"",
+      "etag": "W/\"13a-c/eXREBTq6j8igv2mWUfd56g0eI\"",
       "x-powered-by": "Express"
     },
     "body": {
-      "statusCode": 400,
-      "message": "property observedAt should not exist",
-      "timestamp": "2026-11-15T05:00:00.000Z",
-      "path": "/agent/v1/gototrack/match-merchant"
+      "type": "gototrack_merchant_match",
+      "matched": true,
+      "detectionEventId": "f448a6d00401050902000002",
+      "option": {
+        "merchantId": "merchant-shopee",
+        "merchantName": "Shopee",
+        "brandSlug": "shopee",
+        "offerId": 5031,
+        "networkMerchantId": 103877,
+        "cashbackRate": "7.5%",
+        "recommendedAction": "activate"
+      },
+      "nextAction": "ask_user_to_continue"
     }
   },
   "effects": {
@@ -78,7 +86,7 @@
                     "cond": {
                       "$gt": [
                         "$$h",
-                        1794718740000
+                        4098401940000
                       ]
                     }
                   }
@@ -105,18 +113,18 @@
                       "cond": {
                         "$gt": [
                           "$$h",
-                          1794718740000
+                          4098401940000
                         ]
                       }
                     }
                   },
                   [
-                    1794718800000
+                    4098402000000
                   ]
                 ]
               },
               "expiresAt": {
-                "$date": "2026-11-15T06:00:00.000Z"
+                "$date": "2099-11-15T06:00:00.000Z"
               }
             }
           }
@@ -139,18 +147,129 @@
         "collection": "rate_limit_hits",
         "document": {
           "hits": [
-            1794718800000
+            4098402000000
           ],
           "expiresAt": {
-            "$date": "2026-11-15T06:00:00.000Z"
+            "$date": "2099-11-15T06:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_user_settings",
+        "filter": {
+          "user_id": "64b000000000000000000001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_merchants",
+        "filter": {
+          "enabled": true
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "gogosense_detection_events",
+        "document": {
+          "user_id": "64b000000000000000000001",
+          "detection_method": "manual",
+          "merchant_id": "merchant-shopee",
+          "merchant_name": "Shopee",
+          "brand_slug": "shopee",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "cashback_rate": "7.5%",
+          "confidence_score": 1,
+          "matched": true,
+          "package_name": "com.shopee.th",
+          "observed_at": {
+            "$date": "2099-11-15T05:00:00.000Z"
+          },
+          "platform": "android",
+          "recommended_action": "activate",
+          "expires_at": {
+            "$date": "2100-02-13T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2099-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "AnalyticsService.capture": [
+      [
+        [
+          "gototrack_merchant_detected",
+          {
+            "platform": "api",
+            "userId": "64b000000000000000000001"
+          },
+          {
+            "merchant_id": "merchant-shopee",
+            "detection_method": "manual",
+            "confidence": 1
+          }
+        ]
+      ],
+      [
+        [
+          "gototrack_agent_merchant_matched",
+          {
+            "platform": "api",
+            "userId": "64b000000000000000000001"
+          },
+          {
+            "matched": true,
+            "merchant_id": "merchant-shopee"
+          }
+        ]
+      ]
+    ],
+    "TrackingTapService": [],
+    "rows:gogosense_user_settings": [],
+    "rows:gogosense_detection_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "user_id": "64b000000000000000000001",
+          "detection_method": "manual",
+          "merchant_id": "merchant-shopee",
+          "merchant_name": "Shopee",
+          "brand_slug": "shopee",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "cashback_rate": "7.5%",
+          "confidence_score": 1,
+          "matched": true,
+          "package_name": "com.shopee.th",
+          "observed_at": {
+            "$date": "2099-11-15T05:00:00.000Z"
+          },
+          "platform": "android",
+          "recommended_action": "activate",
+          "expires_at": {
+            "$date": "2100-02-13T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2099-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-15T05:00:00.000Z"
           }
         }
       }
     ],
-    "AnalyticsService.capture": [],
-    "TrackingTapService": [],
-    "rows:gogosense_user_settings": [],
-    "rows:gogosense_detection_events": [],
     "rows:gogosense_activation_events": [],
     "rows:gogosense_screenshot_jobs": []
   }

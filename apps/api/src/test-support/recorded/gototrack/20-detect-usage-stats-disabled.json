@@ -5,7 +5,7 @@
     "body": {
       "method": "android_package",
       "packageName": "com.shopee.th",
-      "observedAt": "2026-11-15T05:05:01.000Z",
+      "observedAt": "2099-11-15T05:05:01.000Z",
       "platform": "android"
     }
   },
@@ -14,13 +14,13 @@
     "headers": {
       "content-length": "131",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"83-hS+6/V5gVPITT3+T9x9PDATJwv4\"",
+      "etag": "W/\"83-ZSTJv5BVAA3xUafBNTRuFYGsJnE\"",
       "x-powered-by": "Express"
     },
     "body": {
       "statusCode": 400,
       "message": "Usage access detection is disabled",
-      "timestamp": "2026-11-15T05:00:00.000Z",
+      "timestamp": "2099-11-15T05:00:00.000Z",
       "path": "/gototrack/detect"
     }
   },
@@ -79,7 +79,7 @@
                     "cond": {
                       "$gt": [
                         "$$h",
-                        1794718740000
+                        4098401940000
                       ]
                     }
                   }
@@ -106,18 +106,18 @@
                       "cond": {
                         "$gt": [
                           "$$h",
-                          1794718740000
+                          4098401940000
                         ]
                       }
                     }
                   },
                   [
-                    1794718800000
+                    4098402000000
                   ]
                 ]
               },
               "expiresAt": {
-                "$date": "2026-11-15T06:00:00.000Z"
+                "$date": "2099-11-15T06:00:00.000Z"
               }
             }
           }
@@ -140,10 +140,10 @@
         "collection": "rate_limit_hits",
         "document": {
           "hits": [
-            1794718800000
+            4098402000000
           ],
           "expiresAt": {
-            "$date": "2026-11-15T06:00:00.000Z"
+            "$date": "2099-11-15T06:00:00.000Z"
           }
         }
       },

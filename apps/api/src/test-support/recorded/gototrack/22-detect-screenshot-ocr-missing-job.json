@@ -4,7 +4,7 @@
     "path": "/gototrack/detect",
     "body": {
       "method": "screenshot_ocr",
-      "observedAt": "2026-11-15T05:05:03.000Z",
+      "observedAt": "2099-11-15T05:05:03.000Z",
       "platform": "android"
     }
   },
@@ -13,13 +13,13 @@
     "headers": {
       "content-length": "161",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"a1-6kkDvaItGnMY58qBVdZBt0JLPWs\"",
+      "etag": "W/\"a1-ddGcR6pXOUJdr8C3xcMrApOjEaE\"",
       "x-powered-by": "Express"
     },
     "body": {
       "statusCode": 400,
       "message": "Screenshot recovery job is required for screenshot OCR detection",
-      "timestamp": "2026-11-15T05:00:00.000Z",
+      "timestamp": "2099-11-15T05:00:00.000Z",
       "path": "/gototrack/detect"
     }
   },
@@ -78,7 +78,7 @@
                     "cond": {
                       "$gt": [
                         "$$h",
-                        1794718740000
+                        4098401940000
                       ]
                     }
                   }
@@ -105,18 +105,18 @@
                       "cond": {
                         "$gt": [
                           "$$h",
-                          1794718740000
+                          4098401940000
                         ]
                       }
                     }
                   },
                   [
-                    1794718800000
+                    4098402000000
                   ]
                 ]
               },
               "expiresAt": {
-                "$date": "2026-11-15T06:00:00.000Z"
+                "$date": "2099-11-15T06:00:00.000Z"
               }
             }
           }
@@ -139,10 +139,10 @@
         "collection": "rate_limit_hits",
         "document": {
           "hits": [
-            1794718800000
+            4098402000000
           ],
           "expiresAt": {
-            "$date": "2026-11-15T06:00:00.000Z"
+            "$date": "2099-11-15T06:00:00.000Z"
           }
         }
       },

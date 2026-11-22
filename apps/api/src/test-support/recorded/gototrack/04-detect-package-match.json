@@ -5,7 +5,7 @@
     "body": {
       "method": "android_package",
       "packageName": "com.shopee.th",
-      "observedAt": "2026-11-15T05:05:00.000Z",
+      "observedAt": "2099-11-15T05:05:00.000Z",
       "platform": "android"
     }
   },
@@ -14,7 +14,7 @@
     "headers": {
       "content-length": "253",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"fd-9wTghTOIaYJsbJ4fmaANAB4bmOs\"",
+      "etag": "W/\"fd-1hYUmp/N+sWBxb+N2HwJSyDTwpM\"",
       "x-powered-by": "Express"
     },
     "body": {
@@ -27,7 +27,7 @@
       "cashbackRate": "7.5%",
       "confidenceScore": 1,
       "recommendedAction": "activate",
-      "detectionEventId": "6af93c500401050902000002"
+      "detectionEventId": "f448a6d00401050902000002"
     }
   },
   "effects": {
@@ -85,7 +85,7 @@
                     "cond": {
                       "$gt": [
                         "$$h",
-                        1794718740000
+                        4098401940000
                       ]
                     }
                   }
@@ -112,18 +112,18 @@
                       "cond": {
                         "$gt": [
                           "$$h",
-                          1794718740000
+                          4098401940000
                         ]
                       }
                     }
                   },
                   [
-                    1794718800000
+                    4098402000000
                   ]
                 ]
               },
               "expiresAt": {
-                "$date": "2026-11-15T06:00:00.000Z"
+                "$date": "2099-11-15T06:00:00.000Z"
               }
             }
           }
@@ -146,10 +146,10 @@
         "collection": "rate_limit_hits",
         "document": {
           "hits": [
-            1794718800000
+            4098402000000
           ],
           "expiresAt": {
-            "$date": "2026-11-15T06:00:00.000Z"
+            "$date": "2099-11-15T06:00:00.000Z"
           }
         }
       },
@@ -189,24 +189,39 @@
           "matched": true,
           "package_name": "com.shopee.th",
           "observed_at": {
-            "$date": "2026-11-15T05:05:00.000Z"
+            "$date": "2099-11-15T05:05:00.000Z"
           },
           "platform": "android",
           "recommended_action": "activate",
           "expires_at": {
-            "$date": "2027-02-13T05:05:00.000Z"
+            "$date": "2100-02-13T05:05:00.000Z"
           },
           "createdAt": {
-            "$date": "2026-11-15T05:00:00.000Z"
+            "$date": "2099-11-15T05:00:00.000Z"
           },
           "updatedAt": {
-            "$date": "2026-11-15T05:00:00.000Z"
+            "$date": "2099-11-15T05:00:00.000Z"
           },
           "__v": 0
         }
       }
     ],
-    "AnalyticsService.capture": [],
+    "AnalyticsService.capture": [
+      [
+        [
+          "gototrack_merchant_detected",
+          {
+            "platform": "api",
+            "userId": "64b000000000000000000001"
+          },
+          {
+            "merchant_id": "merchant-shopee",
+            "detection_method": "android_package",
+            "confidence": 1
+          }
+        ]
+      ]
+    ],
     "TrackingTapService": [],
     "rows:gogosense_user_settings": [],
     "rows:gogosense_detection_events": [
@@ -225,18 +240,18 @@
           "matched": true,
           "package_name": "com.shopee.th",
           "observed_at": {
-            "$date": "2026-11-15T05:05:00.000Z"
+            "$date": "2099-11-15T05:05:00.000Z"
           },
           "platform": "android",
           "recommended_action": "activate",
           "expires_at": {
-            "$date": "2027-02-13T05:05:00.000Z"
+            "$date": "2100-02-13T05:05:00.000Z"
           },
           "createdAt": {
-            "$date": "2026-11-15T05:00:00.000Z"
+            "$date": "2099-11-15T05:00:00.000Z"
           },
           "updatedAt": {
-            "$date": "2026-11-15T05:00:00.000Z"
+            "$date": "2099-11-15T05:00:00.000Z"
           }
         }
       }

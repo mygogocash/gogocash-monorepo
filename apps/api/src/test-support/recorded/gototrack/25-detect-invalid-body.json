@@ -4,7 +4,7 @@
     "path": "/gototrack/detect",
     "body": {
       "method": "not_a_method",
-      "observedAt": "2026-11-15T05:05:06.000Z",
+      "observedAt": "2099-11-15T05:05:06.000Z",
       "platform": "android"
     }
   },
@@ -13,13 +13,13 @@
     "headers": {
       "content-length": "207",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"cf-jZ+IybFHHudx/Z2CdYj39XraGdk\"",
+      "etag": "W/\"cf-PRde3vM6vjAuxB0s2QAsEf9WoCI\"",
       "x-powered-by": "Express"
     },
     "body": {
       "statusCode": 400,
       "message": "method must be one of the following values: android_package, browser_url, notification, screenshot_ocr, manual",
-      "timestamp": "2026-11-15T05:00:00.000Z",
+      "timestamp": "2099-11-15T05:00:00.000Z",
       "path": "/gototrack/detect"
     }
   },
@@ -78,7 +78,7 @@
                     "cond": {
                       "$gt": [
                         "$$h",
-                        1794718740000
+                        4098401940000
                       ]
                     }
                   }
@@ -105,18 +105,18 @@
                       "cond": {
                         "$gt": [
                           "$$h",
-                          1794718740000
+                          4098401940000
                         ]
                       }
                     }
                   },
                   [
-                    1794718800000
+                    4098402000000
                   ]
                 ]
               },
               "expiresAt": {
-                "$date": "2026-11-15T06:00:00.000Z"
+                "$date": "2099-11-15T06:00:00.000Z"
               }
             }
           }
@@ -139,10 +139,10 @@
         "collection": "rate_limit_hits",
         "document": {
           "hits": [
-            1794718800000
+            4098402000000
           ],
           "expiresAt": {
-            "$date": "2026-11-15T06:00:00.000Z"
+            "$date": "2099-11-15T06:00:00.000Z"
           }
         }
       }
