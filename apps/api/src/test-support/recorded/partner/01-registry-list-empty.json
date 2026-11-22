@@ -4,7 +4,46 @@
   },
   "output": {
     "ok": true,
-    "value": []
+    "value": [
+      {
+        "partner_key": "aaa_decoy",
+        "display_name": "AAA",
+        "status": "live",
+        "identity": {
+          "primary": "wallet_address"
+        },
+        "auth_mode": "hmac",
+        "actions": [],
+        "deeplink_key": "aaa_decoy",
+        "daily_point_cap": null,
+        "config_revision": 1,
+        "chain_config": null,
+        "ingest_limits": {
+          "max_batch": 100,
+          "max_body_bytes": 262144,
+          "replay_window_hours": 24
+        }
+      },
+      {
+        "partner_key": "zzz_decoy",
+        "display_name": "ZZZ",
+        "status": "live",
+        "identity": {
+          "primary": "wallet_address"
+        },
+        "auth_mode": "hmac",
+        "actions": [],
+        "deeplink_key": "zzz_decoy",
+        "daily_point_cap": null,
+        "config_revision": 1,
+        "chain_config": null,
+        "ingest_limits": {
+          "max_batch": 100,
+          "max_body_bytes": 262144,
+          "replay_window_hours": 24
+        }
+      }
+    ]
   },
   "effects": {
     "flushAsync": null,
