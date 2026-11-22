@@ -157,7 +157,7 @@ export abstract class GototrackPort {
   ): Promise<Record<string, unknown>>;
 
   /**
-   * The offer-module reader the shared Involve cashback guard uses — same
+   * The offer-module reader the shared Involve cashback guard uses - same
    * three reads as `OfferCashbackAllowedPort` defines them. Building it reads
    * nothing.
    */

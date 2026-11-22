@@ -4,7 +4,7 @@ import type { GototrackPort } from './gototrack.port';
 import { GototrackService } from './gototrack.service';
 
 /**
- * #6398 Part 6: DI traps — the service calls the port in order and does not
+ * #6398 Part 6: DI traps - the service calls the port in order and does not
  * swallow store failures.
  */
 const USER = '507f1f77bcf86cd799439011';
@@ -65,7 +65,7 @@ describe('GototrackService on GototrackPort (#6398 Part 6)', () => {
     expect(port.insertDetectionEvent).not.toHaveBeenCalled();
   });
 
-  it('M12 — awaits insertDetectionEvent (no fire-and-forget create)', async () => {
+  it('M12 - awaits insertDetectionEvent (no fire-and-forget create)', async () => {
     const answer = deferred<Record<string, unknown>>();
     const port: Partial<GototrackPort> = {
       readUserSettings: jest.fn(async () => ({ enabled: true })),

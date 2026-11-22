@@ -1,6 +1,6 @@
 /**
  * #6398 Part 6 step 4: command replay for the write that replaced a direct
- * `findOneAndUpdate` on settings — the port method must send the same command
+ * `findOneAndUpdate` on settings - the port method must send the same command
  * the service sent before the move. Pins live in the adapter spec too; this
  * file names the replay explicitly for the Part handoff.
  */
@@ -9,7 +9,7 @@ import { MongoGototrackAdapter } from './gototrack.mongo.adapter';
 const USER = '64b000000000000000000099';
 
 describe('Gototrack settings upsert command replay (#6398 Part 6)', () => {
-  it('replays main’s findOneAndUpdate filter, $set, returnDocument and upsert', async () => {
+  it("replays main's findOneAndUpdate filter, $set, returnDocument and upsert", async () => {
     const calls: unknown[][] = [];
     const findOneAndUpdate = jest.fn((...args: unknown[]) => {
       calls.push(args);
@@ -38,7 +38,7 @@ describe('Gototrack settings upsert command replay (#6398 Part 6)', () => {
     ]);
   });
 
-  it('replays main’s detection create payload as given', async () => {
+  it("replays main's detection create payload as given", async () => {
     const row = {
       user_id: USER,
       detection_method: 'android_package',

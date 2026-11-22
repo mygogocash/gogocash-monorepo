@@ -1,5 +1,5 @@
 /**
- * #6398 Part 6: mutants the adapter pins — each row names what breaks if the
+ * #6398 Part 6: mutants the adapter pins - each row names what breaks if the
  * matching test is removed.
  *
  * | ID | Mutant | Killed by |
@@ -23,7 +23,7 @@ import { OfferCashbackAllowedPort } from 'src/offer/offer-cashback-allowed.port'
 import { MongoGototrackAdapter } from './gototrack.mongo.adapter';
 
 describe('Gototrack adapter mutant table (#6398 Part 6)', () => {
-  it('M10 — offerCashbackAllowedReads is an OfferCashbackAllowedPort', () => {
+  it('M10 - offerCashbackAllowedReads is an OfferCashbackAllowedPort', () => {
     const adapter = new MongoGototrackAdapter(
       {} as never,
       {} as never,
