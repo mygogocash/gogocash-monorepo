@@ -42,23 +42,33 @@
     ],
     "activityCalls": [],
     "alertCalls": [],
+    "offerChanges": [],
+    "baselineChanges": [],
     "offerRows": [],
     "baselineRows": [
+      {
+        "_id": "accesstrade",
+        "last_good_count": 2,
+        "last_good_at": "2026-10-01T00:00:00.000Z",
+        "__v": 0,
+        "createdAt": "2026-11-17T05:03:00.000Z",
+        "updatedAt": "2026-11-17T05:03:00.000Z"
+      },
       {
         "_id": "involve",
         "last_good_count": 9,
         "last_good_at": "2026-10-01T00:00:00.000Z",
         "__v": 0,
-        "createdAt": "2026-11-17T05:00:00.000Z",
-        "updatedAt": "2026-11-17T05:00:00.000Z"
+        "createdAt": "2026-11-17T05:03:00.000Z",
+        "updatedAt": "2026-11-17T05:03:00.000Z"
       },
       {
         "_id": "optimise",
         "last_good_count": 4,
         "last_good_at": "2026-10-01T00:00:00.000Z",
         "__v": 0,
-        "createdAt": "2026-11-17T05:00:00.000Z",
-        "updatedAt": "2026-11-17T05:00:00.000Z"
+        "createdAt": "2026-11-17T05:03:00.000Z",
+        "updatedAt": "2026-11-17T05:03:00.000Z"
       }
     ]
   }

@@ -57,12 +57,12 @@
           "$set": {
             "partner_availability": "unavailable",
             "partner_last_synced_at": {
-              "$date": "2026-11-17T05:00:00.000Z"
+              "$date": "2026-11-17T05:11:00.000Z"
             },
             "partner_last_sync_state": "succeeded",
             "partner_last_sync_error": null,
             "updatedAt": {
-              "$date": "2026-11-17T05:00:00.000Z"
+              "$date": "2026-11-17T05:11:00.000Z"
             }
           }
         },
@@ -72,6 +72,8 @@
     ],
     "activityCalls": [],
     "alertCalls": [],
+    "offerChanges": [],
+    "baselineChanges": [],
     "offerRows": [
       {
         "_id": "fixed:65e100000000000000000002",
@@ -105,20 +107,11 @@
         "is_global": false,
         "is_platform": false,
         "competitor_rates": [],
-        "createdAt": "2026-11-17T05:00:00.000Z",
-        "updatedAt": "2026-11-17T05:00:00.000Z",
+        "createdAt": "2026-11-17T05:11:00.000Z",
+        "updatedAt": "2026-11-17T05:11:00.000Z",
         "__v": 0
       }
     ],
-    "baselineRows": [
-      {
-        "_id": "involve",
-        "last_good_count": 4,
-        "last_good_at": "2026-10-01T00:00:00.000Z",
-        "createdAt": "2026-11-17T05:00:00.000Z",
-        "updatedAt": "2026-11-17T05:00:00.000Z",
-        "__v": 0
-      }
-    ]
+    "baselineRows": []
   }
 }

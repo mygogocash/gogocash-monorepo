@@ -17,7 +17,12 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 import { createFailingView } from 'src/test-support/mongo-port-contract';
+import {
+  checkEveryStepReplayed,
+  jestRunFilter,
+} from 'src/test-support/recorded-boot';
 import type { EffectSource } from 'src/test-support/recorded-response';
+import { changedRowsIn } from 'src/test-support/recorded-rows';
 import {
   recordedServiceCalls,
   summarizeMongoCommand,
@@ -49,11 +54,19 @@ import {
  * Nest log lines, the driver commands on `offers` and `partner_feed_baselines`,
  * and the rows left behind.
  *
- * The clock is frozen at 12:00 on 17 Nov 2026 in Bangkok. A failing store is a
- * spy on the real model that rejects once, or a failing view the contract
- * helper builds. `recordedServiceCalls` keeps no `maxTimeMS`.
+ * Each step sets the clock from its two-digit prefix before seeding, restores
+ * `process.env` after any env-touching step, and seeds decoys so predicates and
+ * gates are visible in row effects — not only the command log (accesstrade
+ * #6711/#6723 shape). Run one step alone with
+ * `npm run test:mongo -w gogocash-api -- -t '01-read-baseline-no-row'`.
  */
-const RECORDED_NOW = new Date('2026-11-17T05:00:00.000Z');
+const BASE_CLOCK = new Date('2026-11-17T05:00:00.000Z');
+const RECORDINGS_DIR = `${__dirname}/../test-support/recorded/affiliate-p7a`;
+
+function clockOf(stepName: string): Date {
+  const n = Number.parseInt(stepName.slice(0, 2), 10);
+  return new Date(BASE_CLOCK.getTime() + n * 60_000);
+}
 const OLD_AT = new Date('2026-10-01T00:00:00.000Z');
 
 const INVOLVE = '65e100000000000000000001';
@@ -145,56 +158,69 @@ describeLocalMongo(
     let baselines: Model<PartnerFeedBaseline>;
     let brokenBaselines: Model<PartnerFeedBaseline>;
     let transactions = false;
+    let reader: Connection;
     const activityCalls: unknown[] = [];
     const alertCalls: unknown[] = [];
     let updateManySpies: jest.SpyInstance[] = [];
+    const OLD_ENV = { ...process.env };
 
-    const replay = recordedServiceCalls(
-      `${__dirname}/../test-support/recorded/affiliate-p7a`,
-      {
-        effects: {
-          logs: loggerLines(),
-          commands: commandLog(() => connection, WATCHED),
-          activityCalls: collected(activityCalls),
-          alertCalls: collected(alertCalls),
-          offerRows: {
-            async begin() {
-              return undefined;
-            },
-            async end() {
-              return rowsOf(
-                offers as unknown as Model<unknown>,
-                { offer_id: 1, source: 1 },
-                FIXED_OFFERS,
-              );
-            },
+    const replay = recordedServiceCalls(RECORDINGS_DIR, {
+      effects: {
+        logs: loggerLines(),
+        commands: commandLog(() => connection, WATCHED),
+        activityCalls: collected(activityCalls),
+        alertCalls: collected(alertCalls),
+        offerChanges: changedRowsIn(() => reader, 'offers'),
+        baselineChanges: changedRowsIn(() => reader, 'partner_feed_baselines'),
+        offerRows: {
+          async begin() {
+            return undefined;
           },
-          baselineRows: {
-            async begin() {
-              return undefined;
-            },
-            async end() {
-              return connection
-                .collection('partner_feed_baselines')
-                .find()
-                .sort({ _id: 1 })
-                .toArray();
-            },
+          async end() {
+            return rowsOf(
+              offers as unknown as Model<unknown>,
+              { offer_id: 1, source: 1 },
+              FIXED_OFFERS,
+            );
+          },
+        },
+        baselineRows: {
+          async begin() {
+            return undefined;
+          },
+          async end() {
+            return connection
+              .collection('partner_feed_baselines')
+              .find()
+              .sort({ _id: 1 })
+              .toArray();
           },
         },
       },
-    );
+    });
 
-    const step = (
+    const recordStep = (
       name: string,
       call: unknown,
       run: () => Promise<unknown>,
       prepare?: () => Promise<void>,
-    ) => replay(name, call, () => caught(run), prepare);
+    ) => {
+      it(name, async () => {
+        await replay(name, call, () => caught(run), async () => {
+          jest.setSystemTime(clockOf(name));
+          for (const spy of updateManySpies.splice(0)) spy.mockRestore();
+          activityCalls.length = 0;
+          alertCalls.length = 0;
+          await offers.deleteMany({});
+          await baselines.deleteMany({});
+          if (prepare) await prepare();
+        });
+      });
+    };
 
     beforeAll(async () => {
       jest.useFakeTimers({
-        now: RECORDED_NOW,
+        now: BASE_CLOCK,
         doNotFake: [
           'hrtime',
           'nextTick',
@@ -235,23 +261,20 @@ describeLocalMongo(
         PartnerFeedBaselineSchema,
         'partner_feed_baselines_failing',
       );
+      const databaseName = connection.db!.databaseName;
+      reader = await mongoose
+        .createConnection(localMongoDatabaseUri(baseMongoUri!, databaseName))
+        .asPromise();
     });
 
     afterAll(async () => {
       for (const spy of updateManySpies.splice(0)) spy.mockRestore();
+      process.env = { ...OLD_ENV };
+      await reader?.close();
       await connection?.dropDatabase().catch(() => undefined);
       await connection?.close();
       jest.useRealTimers();
-      const orphans = replay.unreplayed();
-      if (orphans.length > 0) {
-        throw new Error(`No step replayed ${orphans.join(', ')}`);
-      }
-    });
-
-    beforeEach(async () => {
-      for (const spy of updateManySpies.splice(0)) spy.mockRestore();
-      await offers.deleteMany({});
-      await baselines.deleteMany({});
+      checkEveryStepReplayed(replay.unreplayed(), RECORDINGS_DIR, jestRunFilter());
     });
 
     async function seedHideWorld() {
@@ -317,6 +340,38 @@ describeLocalMongo(
           partner_availability: 'available',
           cashback_allowed: true,
         },
+        // Decoys: wrong source, in the $nin feed set, disabled, rejected, unavailable.
+        {
+          _id: oid('65e10000000000000000000f'),
+          source: 'optimise',
+          offer_id: 3001,
+          merchant_id: 30011,
+          offer_name: 'Decoy In Feed Dup',
+          status: 'approved',
+          disabled: true,
+          partner_availability: 'available',
+        },
+        {
+          _id: oid('65e100000000000000000010'),
+          source: 'optimise',
+          offer_id: 2999,
+          merchant_id: 29990,
+          offer_name: 'Decoy Rejected',
+          status: 'rejected',
+          disabled: false,
+          partner_availability: 'available',
+        },
+        {
+          _id: oid('65e100000000000000000011'),
+          source: 'optimise',
+          offer_id: 2998,
+          merchant_id: 29980,
+          offer_name: 'Decoy Already Unavailable',
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'unavailable',
+          partner_hidden_reason: 'link_paused',
+        },
       ] as never);
     }
 
@@ -329,28 +384,39 @@ describeLocalMongo(
       await offers.create(doc as never);
     }
 
-    it('records the catalogue-visibility store entry points', async () => {
-      await step(
-        '01-read-baseline-no-row',
+    recordStep(
+      '01-read-baseline-no-row',
         { fn: 'readFeedBaseline', source: 'involve' },
         () => readFeedBaseline(baselines, 'involve'),
       );
 
-      await step(
+      recordStep(
         '02-read-baseline-involve',
         { fn: 'readFeedBaseline', source: 'involve' },
         () => readFeedBaseline(baselines, 'involve'),
         async () => {
           await baselines.deleteMany({});
-          await baselines.create({
-            _id: 'involve',
-            last_good_count: 141,
-            last_good_at: OLD_AT,
-          });
+          await baselines.insertMany([
+            {
+              _id: 'involve',
+              last_good_count: 141,
+              last_good_at: OLD_AT,
+            },
+            {
+              _id: 'optimise',
+              last_good_count: 88,
+              last_good_at: OLD_AT,
+            },
+            {
+              _id: 'accesstrade',
+              last_good_count: 5,
+              last_good_at: OLD_AT,
+            },
+          ] as never);
         },
       );
 
-      await step(
+      recordStep(
         '03-read-baseline-optimise-not-involve',
         { fn: 'readFeedBaseline', source: 'optimise' },
         async () => ({
@@ -362,17 +428,18 @@ describeLocalMongo(
           await baselines.insertMany([
             { _id: 'involve', last_good_count: 9, last_good_at: OLD_AT },
             { _id: 'optimise', last_good_count: 4, last_good_at: OLD_AT },
+            { _id: 'accesstrade', last_good_count: 2, last_good_at: OLD_AT },
           ] as never);
         },
       );
 
-      await step(
+      recordStep(
         '04-read-baseline-unavailable-no-model',
         { fn: 'readFeedBaseline', source: 'involve', model: 'absent' },
         () => readFeedBaseline(undefined, 'involve'),
       );
 
-      await step(
+      recordStep(
         '05-read-baseline-unavailable-read-fails',
         { fn: 'readFeedBaseline', source: 'optimise', broken: true },
         () => readFeedBaseline(brokenBaselines, 'optimise'),
@@ -386,7 +453,7 @@ describeLocalMongo(
         },
       );
 
-      await step(
+      recordStep(
         '06-record-feed-verdict-good-optimise',
         { fn: 'recordFeedVerdict', verdict: 'good' },
         async () => {
@@ -394,7 +461,7 @@ describeLocalMongo(
             baselines,
             'optimise',
             GOOD_VERDICT,
-            RECORDED_NOW,
+            new Date(),
           );
           return baselines.findById('optimise').lean();
         },
@@ -407,7 +474,7 @@ describeLocalMongo(
         },
       );
 
-      await step(
+      recordStep(
         '07-record-feed-verdict-refused-involve',
         { fn: 'recordFeedVerdict', verdict: 'refused' },
         async () => {
@@ -415,7 +482,7 @@ describeLocalMongo(
             baselines,
             'involve',
             REFUSED_VERDICT,
-            RECORDED_NOW,
+            new Date(),
           );
           return baselines.findById('involve').lean();
         },
@@ -429,7 +496,7 @@ describeLocalMongo(
         },
       );
 
-      await step(
+      recordStep(
         '08-record-feed-verdict-baseline-unavailable-skips',
         { fn: 'recordFeedVerdict', verdict: 'baseline_unavailable' },
         async () => {
@@ -437,7 +504,7 @@ describeLocalMongo(
             baselines,
             'optimise',
             BASELINE_DOWN,
-            RECORDED_NOW,
+            new Date(),
           );
           return baselines.findById('optimise').lean();
         },
@@ -451,7 +518,7 @@ describeLocalMongo(
         },
       );
 
-      await step(
+      recordStep(
         '09-record-feed-verdict-write-fails',
         { fn: 'recordFeedVerdict', broken: 'write' },
         async () => {
@@ -467,7 +534,7 @@ describeLocalMongo(
               baselines,
               'involve',
               GOOD_VERDICT,
-              RECORDED_NOW,
+              new Date(),
             );
           } finally {
             spy.mockRestore();
@@ -484,17 +551,17 @@ describeLocalMongo(
         },
       );
 
-      await step(
+      recordStep(
         '10-hide-missing-live-and-draft',
         { fn: 'hideProgrammesMissingFromFeed' },
         async () => {
-          const patch = unavailableAffiliateSyncPatch(RECORDED_NOW);
+          const patch = unavailableAffiliateSyncPatch(new Date());
           const hidden = await hideProgrammesMissingFromFeed({
             offerModel: offers,
             filter: { source: 'optimise', offer_id: { $nin: [3001] } },
             patch,
             actor: ACTOR,
-            now: RECORDED_NOW,
+            now: new Date(),
           });
           return {
             hidden: hidden.map((row) => ({
@@ -513,11 +580,11 @@ describeLocalMongo(
         seedHideWorld,
       );
 
-      await step(
+      recordStep(
         '11-hide-missing-already-hidden-only-stamp',
         { fn: 'hideProgrammesMissingFromFeed', alreadyHidden: true },
         async () => {
-          const patch = unavailableAffiliateSyncPatch(RECORDED_NOW);
+          const patch = unavailableAffiliateSyncPatch(new Date());
           return hideProgrammesMissingFromFeed({
             offerModel: offers,
             filter: {
@@ -526,7 +593,7 @@ describeLocalMongo(
             },
             patch,
             actor: ACTOR,
-            now: RECORDED_NOW,
+            now: new Date(),
           });
         },
         async () => {
@@ -544,12 +611,12 @@ describeLocalMongo(
         },
       );
 
-      await step(
+      recordStep(
         '12-hide-missing-with-session',
         { fn: 'hideProgrammesMissingFromFeed', session: true },
         async () => {
           if (!transactions) return { skipped: 'no replica set' };
-          const patch = unavailableAffiliateSyncPatch(RECORDED_NOW);
+          const patch = unavailableAffiliateSyncPatch(new Date());
           const session = await connection.startSession();
           try {
             let hidden: unknown = [];
@@ -559,7 +626,7 @@ describeLocalMongo(
                 filter: { source: 'involve', offer_id: { $nin: [9001] } },
                 patch,
                 actor: INVOLVE_ACTOR,
-                now: RECORDED_NOW,
+                now: new Date(),
                 session,
               });
             });
@@ -584,18 +651,18 @@ describeLocalMongo(
         },
       );
 
-      await step(
+      recordStep(
         '13-hide-missing-first-write-fails',
         { fn: 'hideProgrammesMissingFromFeed', broken: 'hide-1' },
         async () => {
-          const patch = unavailableAffiliateSyncPatch(RECORDED_NOW);
+          const patch = unavailableAffiliateSyncPatch(new Date());
           try {
             await hideProgrammesMissingFromFeed({
               offerModel: offers,
               filter: { source: 'optimise', offer_id: { $nin: [3001] } },
               patch,
               actor: ACTOR,
-              now: RECORDED_NOW,
+              now: new Date(),
             });
             return { ok: true };
           } catch (error) {
@@ -615,18 +682,18 @@ describeLocalMongo(
         },
       );
 
-      await step(
+      recordStep(
         '14-hide-missing-second-write-fails',
         { fn: 'hideProgrammesMissingFromFeed', broken: 'hide-2' },
         async () => {
-          const patch = unavailableAffiliateSyncPatch(RECORDED_NOW);
+          const patch = unavailableAffiliateSyncPatch(new Date());
           try {
             await hideProgrammesMissingFromFeed({
               offerModel: offers,
               filter: { source: 'optimise', offer_id: { $nin: [3001] } },
               patch,
               actor: ACTOR,
-              now: RECORDED_NOW,
+              now: new Date(),
             });
             return { ok: true };
           } catch (error) {
@@ -651,18 +718,18 @@ describeLocalMongo(
         },
       );
 
-      await step(
+      recordStep(
         '15-hide-missing-third-write-fails',
         { fn: 'hideProgrammesMissingFromFeed', broken: 'hide-3' },
         async () => {
-          const patch = unavailableAffiliateSyncPatch(RECORDED_NOW);
+          const patch = unavailableAffiliateSyncPatch(new Date());
           try {
             await hideProgrammesMissingFromFeed({
               offerModel: offers,
               filter: { source: 'optimise', offer_id: { $nin: [3001] } },
               patch,
               actor: ACTOR,
-              now: RECORDED_NOW,
+              now: new Date(),
             });
             return { ok: true };
           } catch (error) {
@@ -690,10 +757,8 @@ describeLocalMongo(
           );
         },
       );
-    });
 
-    it('records the cap-currency-guard store entry points', async () => {
-      await step(
+      recordStep(
         '16-settle-no-before-row',
         { fn: 'settleCapCurrency', before: null },
         async () => {
@@ -708,7 +773,7 @@ describeLocalMongo(
         },
       );
 
-      await step(
+      recordStep(
         '17-settle-uncapped-writes-partner-currency',
         { fn: 'settleCapCurrency', capped: false },
         async () => {
@@ -746,7 +811,7 @@ describeLocalMongo(
           }),
       );
 
-      await step(
+      recordStep(
         '18-settle-capped-keeps-currency',
         { fn: 'settleCapCurrency', capped: true },
         async () => {
@@ -774,7 +839,7 @@ describeLocalMongo(
           }),
       );
 
-      await step(
+      recordStep(
         '19-settle-dry-run-records-cap-currency',
         { fn: 'settleCapCurrency', mode: 'dry-run' },
         async () => {
@@ -801,7 +866,7 @@ describeLocalMongo(
           }),
       );
 
-      await step(
+      recordStep(
         '20-settle-clear-held',
         { fn: 'settleCapCurrency', clearHeld: true },
         async () => {
@@ -829,7 +894,7 @@ describeLocalMongo(
           }),
       );
 
-      await step(
+      recordStep(
         '21-settle-cap-race-after-read',
         { fn: 'settleCapCurrency', race: 'admin-cap' },
         async () => {
@@ -856,7 +921,7 @@ describeLocalMongo(
           }),
       );
 
-      await step(
+      recordStep(
         '22-report-held-empty',
         { fn: 'reportHeldCapCurrencies', held: 0 },
         async () => {
@@ -864,14 +929,14 @@ describeLocalMongo(
             source: 'optimise',
             actor: ACTOR,
             held: [],
-            now: RECORDED_NOW,
+            now: new Date(),
             offers,
           });
           return { activityCalls: activityCalls.length };
         },
       );
 
-      await step(
+      recordStep(
         '23-report-held-on-with-activity',
         { fn: 'reportHeldCapCurrencies', mode: 'on' },
         async () => {
@@ -901,7 +966,7 @@ describeLocalMongo(
               source: 'optimise',
               actor: ACTOR,
               held,
-              now: RECORDED_NOW,
+              now: new Date(),
               offers,
             },
           );
@@ -922,7 +987,7 @@ describeLocalMongo(
           }),
       );
 
-      await step(
+      recordStep(
         '24-upsert-with-cap-plan-capped',
         { fn: 'withCapCurrencyPlan', upsert: 'capped' },
         async () => {
@@ -953,7 +1018,7 @@ describeLocalMongo(
           }),
       );
 
-      await step(
+      recordStep(
         '25-upsert-with-cap-plan-insert',
         { fn: 'withCapCurrencyPlan', upsert: 'insert' },
         async () => {
@@ -983,7 +1048,7 @@ describeLocalMongo(
         },
       );
 
-      await step(
+      recordStep(
         '26-settle-with-session',
         { fn: 'settleCapCurrency', session: true },
         async () => {
@@ -1020,7 +1085,6 @@ describeLocalMongo(
             max_cap: 0,
           }),
       );
-    });
   },
 );
 

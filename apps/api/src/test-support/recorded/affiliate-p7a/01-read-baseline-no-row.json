@@ -26,6 +26,8 @@
     ],
     "activityCalls": [],
     "alertCalls": [],
+    "offerChanges": [],
+    "baselineChanges": [],
     "offerRows": [],
     "baselineRows": []
   }

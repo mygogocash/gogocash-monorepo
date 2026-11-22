@@ -9,10 +9,10 @@
       "_id": "involve",
       "last_good_count": 4,
       "last_good_at": "2026-10-01T00:00:00.000Z",
-      "createdAt": "2026-11-17T05:00:00.000Z",
-      "updatedAt": "2026-11-17T05:00:00.000Z",
+      "createdAt": "2026-11-17T05:07:00.000Z",
+      "updatedAt": "2026-11-17T05:07:00.000Z",
       "__v": 0,
-      "last_refused_at": "2026-11-17T05:00:00.000Z",
+      "last_refused_at": "2026-11-17T05:07:00.000Z",
       "last_refused_count": 1,
       "last_refused_why": "short_list"
     }
@@ -30,17 +30,17 @@
           "$setOnInsert": {
             "__v": 0,
             "createdAt": {
-              "$date": "2026-11-17T05:00:00.000Z"
+              "$date": "2026-11-17T05:07:00.000Z"
             }
           },
           "$set": {
             "last_refused_count": 1,
             "last_refused_at": {
-              "$date": "2026-11-17T05:00:00.000Z"
+              "$date": "2026-11-17T05:07:00.000Z"
             },
             "last_refused_why": "short_list",
             "updatedAt": {
-              "$date": "2026-11-17T05:00:00.000Z"
+              "$date": "2026-11-17T05:07:00.000Z"
             }
           }
         },
@@ -60,16 +60,40 @@
     ],
     "activityCalls": [],
     "alertCalls": [],
+    "offerChanges": [],
+    "baselineChanges": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": "involve",
+          "last_good_count": 4,
+          "last_good_at": {
+            "$date": "2026-10-01T00:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-17T05:07:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T05:07:00.000Z"
+          },
+          "last_refused_at": {
+            "$date": "2026-11-17T05:07:00.000Z"
+          },
+          "last_refused_count": 1,
+          "last_refused_why": "short_list"
+        }
+      }
+    ],
     "offerRows": [],
     "baselineRows": [
       {
         "_id": "involve",
         "last_good_count": 4,
         "last_good_at": "2026-10-01T00:00:00.000Z",
-        "createdAt": "2026-11-17T05:00:00.000Z",
-        "updatedAt": "2026-11-17T05:00:00.000Z",
+        "createdAt": "2026-11-17T05:07:00.000Z",
+        "updatedAt": "2026-11-17T05:07:00.000Z",
         "__v": 0,
-        "last_refused_at": "2026-11-17T05:00:00.000Z",
+        "last_refused_at": "2026-11-17T05:07:00.000Z",
         "last_refused_count": 1,
         "last_refused_why": "short_list"
       }
