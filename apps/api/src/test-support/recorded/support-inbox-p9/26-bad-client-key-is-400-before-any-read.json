@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/customer-inbox/64f100000000000000000001/send",
+    "body": {
+      "body": "made up reply",
+      "client_request_id": "not-a-uuid"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "163",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a3-i9sdKq1L5i/t+2L5cR5SV61ja5c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "client_request_id must be a UUID",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/64f100000000000000000001/send"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /admin/customer-inbox/64f100000000000000000001/send → 400: Bad Request Exception"
+      ]
+    ],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "provider": [],
+    "commands": []
+  }
+}

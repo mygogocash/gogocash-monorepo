@@ -1,0 +1,89 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/customer-inbox/64f100000000000000000001/send",
+    "body": {
+      "body": "made up failed reply",
+      "client_request_id": "44444444-4444-4444-8444-444444444444"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "180",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b4-ARbGPCLVc2O5vtZeBFxCSIQ/viE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": true,
+      "providerMessageId": "out:64f100000000000000000001:44444444-4444-4444-8444-444444444444",
+      "messageId": "64f200000000000000000016",
+      "deliveryState": "failed",
+      "duplicate": true
+    }
+  },
+  "effects": {
+    "logs": [],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "support_inbox.reply_sent",
+          "entity_type": "support_thread",
+          "entity_id": "64f100000000000000000001",
+          "summary": "Sent a customer inbox reply",
+          "metadata": {
+            "message_id": "64f200000000000000000016",
+            "body_length": 20,
+            "duplicate": true,
+            "delivery_state": "failed"
+          }
+        }
+      }
+    ],
+    "threads": [],
+    "messages": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64f200000000000000000016"
+          },
+          "thread_id": {
+            "$oid": "64f100000000000000000001"
+          },
+          "channel": "in_app",
+          "provider_message_id": "out:64f100000000000000000001:44444444-4444-4444-8444-444444444444",
+          "direction": "outbound",
+          "body": "made up failed reply",
+          "sent_by_admin_id": "recorder-admin",
+          "kind": "text",
+          "delivery_state": "sent",
+          "createdAt": {
+            "$date": "2026-11-15T04:35:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T04:35:00.000Z"
+          },
+          "delivery_kind": "in_app",
+          "provider_retry_key": "00000000-0000-4000-8000-000000000022"
+        }
+      }
+    ],
+    "provider": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"channel\":\"in_app\",\"provider_message_id\":\"out:64f100000000000000000001:44444444-4444-4444-8444-444444444444\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"findAndModify\":\"support_messages\",\"query\":{\"_id\":{\"$oid\":\"64f200000000000000000016\"},\"delivery_state\":\"failed\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"delivery_state\":\"pending\",\"sent_by_admin_id\":\"recorder-admin\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}",
+      "{\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@gogocash.co\",\"action\":\"support_inbox.reply_sent\",\"entity_type\":\"support_thread\",\"entity_id\":\"64f100000000000000000001\",\"summary\":\"Sent a customer inbox reply\",\"metadata\":{\"message_id\":\"64f200000000000000000016\",\"body_length\":20,\"duplicate\":true,\"delivery_state\":\"failed\"},\"_id\":{\"$oid\":\"6af93c500102030405000001\"},\"__v\":0}],\"ordered\":true}"
+    ]
+  }
+}

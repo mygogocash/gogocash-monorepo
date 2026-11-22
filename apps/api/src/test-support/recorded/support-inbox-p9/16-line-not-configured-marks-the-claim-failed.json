@@ -1,0 +1,123 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/customer-inbox/64f100000000000000000002/send",
+    "body": {
+      "body": "made up reply",
+      "client_request_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "164",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a4-OtZC/HkF5k+Apwpd70ZY10t0SQA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "LINE Messaging is not configured.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/64f100000000000000000002/send"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /admin/customer-inbox/64f100000000000000000002/send → 503: LINE Messaging is not configured."
+      ]
+    ],
+    "activity": [],
+    "threads": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64f100000000000000000002"
+          },
+          "gogocash_user_id": null,
+          "linked_how": null,
+          "messaging_window_ends_at": null,
+          "member_last_read_at": null,
+          "member_last_read_id": null,
+          "staff_last_read_at": null,
+          "last_member_push_at": null,
+          "last_auto_ack_at": null,
+          "closed_at": null,
+          "closed_by_admin_id": null,
+          "resolved_via": null,
+          "csat": null,
+          "support_blocked_until": null,
+          "support_block": null,
+          "staff_marked_unread": null,
+          "staff_following": null,
+          "staff_alerts_muted": null,
+          "retain_until": {
+            "$date": "2028-11-14T05:00:00.000Z"
+          },
+          "assigned_admin_id": null,
+          "createdAt": {
+            "$date": "2026-11-08T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "channel": "line_oa",
+          "channel_user_id": "U-made-up-line",
+          "status": "open",
+          "last_inbound_at": {
+            "$date": "2026-11-15T04:40:00.000Z"
+          },
+          "last_message_at": {
+            "$date": "2026-11-15T04:40:00.000Z"
+          }
+        }
+      }
+    ],
+    "messages": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000001"
+          },
+          "thread_id": {
+            "$oid": "64f100000000000000000002"
+          },
+          "channel": "line_oa",
+          "provider_message_id": "out:64f100000000000000000002:dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          "provider_retry_key": "00000000-0000-4000-8000-000000000001",
+          "direction": "outbound",
+          "body": "made up reply",
+          "sent_by_admin_id": "recorder-admin",
+          "kind": "text",
+          "system_code": null,
+          "system_vars": null,
+          "topic": null,
+          "context": null,
+          "outcome": null,
+          "sender_display_name": null,
+          "delivery_kind": "line_push",
+          "delivery_state": "failed",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "provider": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"channel\":\"line_oa\",\"provider_message_id\":\"out:64f100000000000000000002:dddddddd-dddd-4ddd-8ddd-dddddddddddd\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64f100000000000000000002\"}},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$max\":{\"retain_until\":{\"$date\":\"2028-11-14T05:00:00.000Z\"}}}}],\"ordered\":true}",
+      "{\"insert\":\"support_messages\",\"documents\":[{\"thread_id\":{\"$oid\":\"64f100000000000000000002\"},\"channel\":\"line_oa\",\"provider_message_id\":\"out:64f100000000000000000002:dddddddd-dddd-4ddd-8ddd-dddddddddddd\",\"provider_retry_key\":\"00000000-0000-4000-8000-000000000001\",\"direction\":\"outbound\",\"body\":\"made up reply\",\"sent_by_admin_id\":\"recorder-admin\",\"kind\":\"text\",\"system_code\":null,\"system_vars\":null,\"topic\":null,\"context\":null,\"outcome\":null,\"sender_display_name\":null,\"delivery_kind\":\"line_push\",\"delivery_state\":\"pending\",\"_id\":{\"$oid\":\"6af93c500102030405000001\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "{\"update\":\"support_messages\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"6af93c500102030405000001\"}},\"u\":{\"$set\":{\"delivery_state\":\"failed\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}"
+    ]
+  }
+}

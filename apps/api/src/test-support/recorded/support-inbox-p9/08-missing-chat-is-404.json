@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/customer-inbox/64f100000000000000000abc/send",
+    "body": {
+      "body": "made up reply",
+      "client_request_id": "11111111-1111-4111-8111-111111111111"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "156",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9c-bFjAXDyIZ+alEAEzBJ/TpvEhlDI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Support thread not found.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/64f100000000000000000abc/send"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /admin/customer-inbox/64f100000000000000000abc/send → 404: Support thread not found."
+      ]
+    ],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "provider": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000abc\"}},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}
