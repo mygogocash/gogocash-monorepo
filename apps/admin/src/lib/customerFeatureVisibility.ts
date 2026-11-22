@@ -10,7 +10,7 @@ export type GatedFeatureVisibility = {
 
 /**
  * Country chrome AND product-access. Admin On is not enough: Off / empty
- * allowlist still means nobody sees Spend or Compare.
+ * allowlist still means nobody sees Compare.
  */
 export function gatedFeatureCustomerCopy(input: {
   productLabel: string;

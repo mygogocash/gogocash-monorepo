@@ -31,9 +31,11 @@ Collection: `market_app_chrome`, one row per `(market, slot)`.
 
 Derived: desktop Quest pill and Profile → GoGoQuest History follow **GoGoQuest on**, not the 4th tab. Favorite Brands always stays in Profile.
 
-Who can use Spend/Compare (Off / Allowlist / Everyone) is on the same country App menu block as the On/Off radios, and also on **Markets → Product access** (`/product-access`) for named grants. Empty allowlist means nobody. Country On plus who Off still means nobody. Save the country radios; Who PATCHes immediately.
+Who can use Compare (Off / Allowlist / Everyone) is on the same country App menu block as the On/Off radios, and also on **Markets → Product access** (`/product-access`) for named grants. Empty allowlist means nobody. Country On plus who Off still means nobody. Save the country radios; Who PATCHes immediately.
 
-Rails: cannot put Quest on the 4th tab while GoGoQuest is off (409). Home, Wallet, Profile never move. No 6th tab. `EXPO_PUBLIC_ENABLE_GOLINK=0` still hides GoGoLink everywhere. The same ceiling applies to GoGoPass, GoGoTrack, referral reward, credit score, missing-order evidence, GoGoSpend, and GoGoCompare — admin country On cannot override a binary hide.
+`feature.spend` is no longer set from this page: the GoGoSpend radio, its Who control and its Beta badge left the admin in #6834 step 3, and Save sends no `spend` key, so a stored value stays as it is. The API keeps the slot and the `spend` product key until a later step drops them.
+
+Rails: cannot put Quest on the 4th tab while GoGoQuest is off (409). Home, Wallet, Profile never move. No 6th tab. `EXPO_PUBLIC_ENABLE_GOLINK=0` still hides GoGoLink everywhere. The same ceiling applies to GoGoPass, GoGoTrack, referral reward, credit score, missing-order evidence, and GoGoCompare — admin country On cannot override a binary hide.
 
 ## First-launch onboarding
 
