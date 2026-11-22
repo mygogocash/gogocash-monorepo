@@ -116,7 +116,7 @@
 
 {"module":"email/resend-webhook","calls":5,"passingSession":0,"movedCalls":2,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":3,"files":2,"models":[{"model":"NotificationDelivery","calls":2,"passingSession":0},{"model":"ResendWebhookEvent","calls":2,"passingSession":0},{"model":"OpsAlertDelivery","calls":1,"passingSession":0}]}
 
-{"module":"flash-sale","calls":14,"passingSession":6,"movedCalls":0,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":5,"files":2,"models":[{"model":"FlashSaleCampaignRecord","calls":7,"passingSession":5},{"model":"Coupon","calls":2,"passingSession":0},{"model":"FlashSaleMarketLock","calls":2,"passingSession":1},{"model":"Offer","calls":2,"passingSession":0},{"model":"Brand","calls":1,"passingSession":0}]}
+{"module":"flash-sale","calls":14,"passingSession":6,"movedCalls":14,"movedPassingSession":6,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":5,"files":1,"models":[{"model":"FlashSaleCampaignRecord","calls":7,"passingSession":5},{"model":"Coupon","calls":2,"passingSession":0},{"model":"FlashSaleMarketLock","calls":2,"passingSession":1},{"model":"Offer","calls":2,"passingSession":0},{"model":"Brand","calls":1,"passingSession":0}]}
 
 {"module":"floating-widget","calls":2,"passingSession":2,"movedCalls":2,"movedPassingSession":2,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":1,"files":1,"models":[{"model":"FloatingWidgetSet","calls":2,"passingSession":2}]}
 

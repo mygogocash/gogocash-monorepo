@@ -6,10 +6,10 @@
     "unresolved": "A site where no model and no raw collection is visible in the transaction's work (the callback, a hook, or a function of the same file passed by name), nor, one step on, in a method or function of the same file that the work hands the session to. `sessionPassedTo` names real destinations only: a call that is given the session; a function passed as the work; `name (work passed in)` for work the enclosing function received as a parameter; and `callee (no session)` for a call the work makes when it never uses the session itself. In a `TransactionPort.run` callback a call on a port with the token is read through the same method of the port's MongoDB adapter (the one `*.mongo.adapter.ts` class that extends the port and imports it from the same file as the service); `Port.method (no adapter found)`, `Port.method (more than one adapter)` and `Port.method (no adapter method found)` say why one is not, and list no models. A receiver is read from its own class or function; one with no declaration there (a call result, an alias, a subclass type) is not followed."
   },
   "counts": {
-    "opening": 58,
-    "wrapper": 45,
-    "wrapper-caller": 92,
-    "unresolved": 64
+    "opening": 61,
+    "wrapper": 44,
+    "wrapper-caller": 89,
+    "unresolved": 63
   },
   "wrappers": [
     {
@@ -96,11 +96,6 @@
       "name": "run",
       "file": "data-access/transaction.mongo.adapter.ts",
       "reach": "public"
-    },
-    {
-      "name": "inTransaction",
-      "file": "flash-sale/flash-sale-admin.service.ts",
-      "reach": "private"
     },
     {
       "name": "attachClaimMemberToUnattributedConversion",
@@ -1644,34 +1639,41 @@
       "unresolved": true
     },
     {
-      "kind": "wrapper-caller",
+      "kind": "opening",
       "file": "flash-sale/flash-sale-admin.service.ts",
       "enclosing": "FlashSaleAdminService.create",
-      "via": "inTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "campaignModel",
-        "lockModel"
+        "campaigns",
+        "locks"
       ],
       "collections": [],
       "sessionPassedTo": [
+        "FlashSalePort.bumpMarketLock",
+        "FlashSalePort.findEnabledOverlap",
+        "FlashSalePort.insertCampaign",
         "this.activity.appendRequired",
         "this.assertNoOverlap"
       ],
       "unresolved": false
     },
     {
-      "kind": "wrapper-caller",
+      "kind": "opening",
       "file": "flash-sale/flash-sale-admin.service.ts",
       "enclosing": "FlashSaleAdminService.update",
-      "via": "inTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "campaignModel",
-        "lockModel"
+        "campaigns",
+        "locks"
       ],
       "collections": [],
       "sessionPassedTo": [
+        "FlashSalePort.bumpMarketLock",
+        "FlashSalePort.findCampaignById",
+        "FlashSalePort.findEnabledOverlap",
+        "FlashSalePort.replaceCampaign",
         "this.activity.appendRequired",
         "this.assertNoOverlap",
         "this.findExisting"
@@ -1679,33 +1681,22 @@
       "unresolved": false
     },
     {
-      "kind": "wrapper-caller",
+      "kind": "opening",
       "file": "flash-sale/flash-sale-admin.service.ts",
       "enclosing": "FlashSaleAdminService.remove",
-      "via": "inTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "campaignModel"
+        "campaigns"
       ],
       "collections": [],
       "sessionPassedTo": [
+        "FlashSalePort.deleteCampaign",
+        "FlashSalePort.findCampaignById",
         "this.activity.appendRequired",
         "this.findExisting"
       ],
       "unresolved": false
-    },
-    {
-      "kind": "wrapper",
-      "file": "flash-sale/flash-sale-admin.service.ts",
-      "enclosing": "FlashSaleAdminService.inTransaction",
-      "via": "withTransaction",
-      "ordinal": 1,
-      "models": [],
-      "collections": [],
-      "sessionPassedTo": [
-        "work"
-      ],
-      "unresolved": true
     },
     {
       "kind": "opening",

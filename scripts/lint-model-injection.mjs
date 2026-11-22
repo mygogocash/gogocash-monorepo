@@ -156,6 +156,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'member-sign-in',
   // #6396 Part 3
   'market-availability',
+  // #6396 Part 6
+  'flash-sale',
   'programme-rules',
   // #6399 Part 3: consent and export. #6399 Part 4: the gather's 20 reads of
   // other modules' records, in its own adapter (option A, no exception).
@@ -504,6 +506,26 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(BrandTermsVersion.name)',
     ticket: '#6466',
     why: 'The service only hands the brand-terms history to stampPurchaseTermsSnapshot, for which the Plan names no Part.',
+  },
+  // #6396 Part 6. One exception excuses one call, and create, update and
+  // delete each pass the session to appendRequired.
+  {
+    file: 'flash-sale/flash-sale-admin.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6396',
+    why: 'Creating a campaign writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the campaign write. The admin activity module moves behind the layer in #6402 Part 3.',
+  },
+  {
+    file: 'flash-sale/flash-sale-admin.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6396',
+    why: 'Updating a campaign writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the campaign write. The admin activity module moves behind the layer in #6402 Part 3.',
+  },
+  {
+    file: 'flash-sale/flash-sale-admin.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6396',
+    why: 'Deleting a campaign writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the campaign write. The admin activity module moves behind the layer in #6402 Part 3.',
   },
   // #6402 Part 22b
   {

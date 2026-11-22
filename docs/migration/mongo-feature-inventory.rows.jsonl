@@ -248,7 +248,7 @@
 
 {"file":"apps/api/src/email/resend-webhook/schemas/resend-webhook-event.schema.ts","expiryIndexes":[{"enclosing":"(module)","ordinal":1,"on":"ResendWebhookEventSchema","fields":["createdAt"],"time":"RESEND_WEBHOOK_EVENT_TTL_SECONDS","resolvedTime":"35 * 24 * 60 * 60","partialFilter":""}]}
 
-{"file":"apps/api/src/flash-sale/flash-sale-admin.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"FlashSaleAdminService.update","count":1},{"kind":"increment","enclosing":"FlashSaleAdminService.assertNoOverlap","count":1},{"kind":"upsert","enclosing":"FlashSaleAdminService.assertNoOverlap","count":1},{"kind":"upsert","enclosing":"FlashSaleAdminService.provisionMarketLock","count":2}]}
+{"file":"apps/api/src/flash-sale/flash-sale.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoFlashSaleAdapter.replaceCampaign","count":1},{"kind":"increment","enclosing":"MongoFlashSaleAdapter.bumpMarketLock","count":1},{"kind":"upsert","enclosing":"MongoFlashSaleAdapter.bumpMarketLock","count":1},{"kind":"upsert","enclosing":"MongoFlashSaleAdapter.provisionMarketLock","count":2}]}
 
 {"file":"apps/api/src/flash-sale/schemas/flash-sale-campaign.schema.ts","countedUses":[{"kind":"free-form-field","enclosing":"FlashSaleCampaignRecord","count":1}]}
 
