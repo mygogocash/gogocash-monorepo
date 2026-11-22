@@ -336,7 +336,9 @@ describeLocalMongo(
       jest
         .spyOn(hopTools, 'mapPool')
         .mockImplementation(async (rows, _concurrency, worker) => {
-          for (const row of rows) await worker(row);
+          const results: unknown[] = [];
+          for (const row of rows) results.push(await worker(row));
+          return results;
         });
       feedWarm = false;
       await side.collection('offers').deleteMany({});
@@ -364,7 +366,16 @@ describeLocalMongo(
       prep?: () => void | Promise<void>,
     ) {
       setStepClock(name, STEP_BASE);
-      await replayCall(name, call, run, prep);
+      await replayCall(
+        name,
+        call,
+        run,
+        prep
+          ? async () => {
+              await prep();
+            }
+          : undefined,
+      );
     }
 
     it('01-list-empty', () =>
