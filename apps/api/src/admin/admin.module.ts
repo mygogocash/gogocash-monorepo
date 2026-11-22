@@ -157,6 +157,7 @@ import {
   ShopLinkSchema,
 } from './shop-links/schemas/shop-link.schema';
 import { ShopLinksController } from './shop-links/shop-links.controller';
+import { SHOP_LINKS_PORT_PROVIDER } from './shop-links/shop-links.mongo.adapter';
 import { ShopLinksService } from './shop-links/shop-links.service';
 import { ShopLinksXtraImportService } from './shop-links/shop-links-xtra-import.service';
 import {
@@ -666,6 +667,10 @@ import {
     CATEGORY_ORDER_PORT_PROVIDER,
     ShopLinksService,
     ShopLinksXtraImportService,
+    // #6402 Part 30: the shop links' port (ShopLink, Offer, Conversion and
+    // InvolveShop models); the Xtra import's apply runs in
+    // TRANSACTION_PORT_PROVIDER, listed below.
+    SHOP_LINKS_PORT_PROVIDER,
     AffiliateCatalogAdminService,
     // #6402 Part 41: the catalogue coverage read's port (Offer model).
     AFFILIATE_CATALOG_PORT_PROVIDER,

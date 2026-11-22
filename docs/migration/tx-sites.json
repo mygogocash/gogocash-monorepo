@@ -1105,14 +1105,15 @@
       "kind": "opening",
       "file": "admin/shop-links/shop-links-xtra-import.service.ts",
       "enclosing": "ShopLinksXtraImportService.apply",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "shopLinkModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired",
+        "ShopLinksPort.importXtraShops",
+        "this.appendImportActivity",
         "this.write"
       ],
       "unresolved": false

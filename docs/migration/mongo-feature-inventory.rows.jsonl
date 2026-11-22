@@ -130,9 +130,7 @@
 
 {"file":"apps/api/src/admin/shop-links/shop-link-index.migration.ts","rawDriverCalls":[{"enclosing":"migrateShopLinkIndexes","ordinal":1,"via":"collection()","target":"SHOP_LINK_COLLECTION"}]}
 
-{"file":"apps/api/src/admin/shop-links/shop-links-xtra-import.service.ts","rawDriverCalls":[{"enclosing":"ShopLinksXtraImportService.assertUniqueIndexesReady","ordinal":1,"via":"collection kept","target":""}],"countedUses":[{"kind":"bulk-write","enclosing":"ShopLinksXtraImportService.write","count":1}]}
-
-{"file":"apps/api/src/admin/shop-links/shop-links.service.ts","aggregations":[{"enclosing":"ShopLinksService.orderCountsByShopId","ordinal":1,"stages":["$match","$group","$group"],"nestedStages":[],"pipeline":"followed"}],"rawDriverCalls":[{"enclosing":"ShopLinksService.assertUniqueIndexesReady","ordinal":1,"via":"collection kept","target":""}],"countedUses":[{"kind":"find-and-update","enclosing":"ShopLinksService.update","count":1},{"kind":"pattern-match","enclosing":"ShopLinksService.list","count":1}]}
+{"file":"apps/api/src/admin/shop-links/shop-links.mongo.adapter.ts","aggregations":[{"enclosing":"MongoShopLinksAdapter.countShopOrders","ordinal":1,"stages":["$match","$group","$group"],"nestedStages":[],"pipeline":"followed"}],"rawDriverCalls":[{"enclosing":"MongoShopLinksAdapter.uniqueIndexesReady","ordinal":1,"via":"collection kept","target":""}],"countedUses":[{"kind":"bulk-write","enclosing":"MongoShopLinksAdapter.importXtraShops","count":1},{"kind":"find-and-update","enclosing":"MongoShopLinksAdapter.updateShopLink","count":1},{"kind":"pattern-match","enclosing":"criteriaFilter","count":1}]}
 
 {"file":"apps/api/src/admin/stuck-reservations/stuck-reservation-admin.service.ts","rawDriverCalls":[{"enclosing":"StuckReservationAdminService.reservations","ordinal":1,"via":"collection()","target":"AFFILIATE_MINT_RESERVATION_COLLECTION"},{"enclosing":"StuckReservationAdminService.cachedDeeplinkEvidence","ordinal":1,"via":"find","target":""}]}
 

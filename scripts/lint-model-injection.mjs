@@ -301,6 +301,15 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // the tracer and the partner record sync still inject models until #6402
   // Part 34, which lists the folder instead.
   'admin/missing-orders/missing-orders.service.ts',
+  // #6402 Part 30: the admin Shops page and its Commissions Xtra import. The
+  // shop links, programmes, order counts and feed are behind ShopLinksPort;
+  // ShopLink is admin's own, Offer, Conversion and InvolveShop are owned by
+  // other modules, and all four are injected only inside the adapter (#6402
+  // question 2, option A). The import's activity event is the one named
+  // exception below. `shop-link-index.migration.ts` takes a raw database
+  // handle and injects nothing. (The `shop-links` entry above is the member
+  // folder of #6397, another path.)
+  'admin/shop-links',
 ]);
 
 /**
@@ -540,6 +549,13 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "A claim's hand-off or note writes its activity row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the claim write (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6402 Part 30
+  {
+    file: 'admin/shop-links/shop-links-xtra-import.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "An Xtra import's apply writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the import's writes (appendImportActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
 ]);
 
