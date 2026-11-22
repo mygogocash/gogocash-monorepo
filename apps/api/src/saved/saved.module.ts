@@ -4,6 +4,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { INVOLVE_XTRA_PORT_PROVIDER } from 'src/involve-xtra/involve-xtra.mongo.adapter';
 import { ExploreService } from 'src/involve-xtra/explore.service';
 import {
   InvolveCampaign,
@@ -48,6 +49,7 @@ import { SavedItem, SavedItemSchema } from './schemas/saved-item.schema';
   controllers: [SavedController],
   providers: [
     SAVED_ITEMS_PORT_PROVIDER,
+    INVOLVE_XTRA_PORT_PROVIDER,
     SavedItemsService,
     ExploreService,
     FirebaseAuthGuard,

@@ -25,6 +25,7 @@ import { CommissionsXtraScheduler } from './commissions-xtra.scheduler';
 import { CommissionsXtraSyncService } from './commissions-xtra-sync.service';
 import { ExploreController } from './explore.controller';
 import { ExploreService } from './explore.service';
+import { MongoInvolveXtraAdapter } from './involve-xtra.mongo.adapter';
 import {
   INVOLVE_CAMPAIGN_SOURCE,
   InvolveCampaign,
@@ -41,7 +42,9 @@ import {
  * #6398 Part 8. Every database call the Involve Xtra explore and sync paths
  * make today, before the module moves behind the data-access layer.
  */
+/** Fixture date strings have no zone; pin UTC so replay matches the recording. */
 const RECORDED_NOW = new Date('2026-11-15T05:00:00.000Z');
+const RECORDED_TZ = 'UTC';
 const RECORD_DIR = `${__dirname}/../test-support/recorded/involve-xtra`;
 const WATCHED = [
   'involve_shops',
@@ -135,7 +138,7 @@ function pinObjectId() {
 type PartnerMode = 'shopeextra' | 'empty-shops' | 'empty-campaigns' | 'error';
 
 describeLocalMongo(
-  'involve-xtra, recorded before the port (#6398 Part 8)',
+  'involve-xtra, recorded behind the port (#6398 Part 8)',
   () => {
     jest.setTimeout(180_000);
     let connection: Connection;
@@ -239,12 +242,17 @@ describeLocalMongo(
       }
     };
 
-    function buildExplore(feeModel: unknown = feeRates) {
-      return new ExploreService(
+    function buildStore(feeModel: unknown = feeRates) {
+      return new MongoInvolveXtraAdapter(
         shops as never,
         campaigns as never,
+        offers as never,
         feeModel as never,
       );
+    }
+
+    function buildExplore(feeModel: unknown = feeRates) {
+      return new ExploreService(buildStore(feeModel));
     }
 
     function buildSync() {
@@ -258,9 +266,7 @@ describeLocalMongo(
         },
       };
       return new CommissionsXtraSyncService(
-        shops as never,
-        campaigns as never,
-        offers as never,
+        buildStore(),
         involve as never,
         analytics as never,
       );
@@ -480,6 +486,7 @@ describeLocalMongo(
     }
 
     beforeAll(async () => {
+      process.env.TZ = RECORDED_TZ;
       jest.useFakeTimers({
         now: RECORDED_NOW,
         doNotFake: [

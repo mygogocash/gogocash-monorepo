@@ -1,19 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import axios from 'axios';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { AnalyticsService } from '../analytics/analytics.service';
 import { InvolveService } from '../involve/involve.service';
-import { Offer } from '../offer/schemas/offer.schema';
-import {
-  INVOLVE_CAMPAIGN_SOURCE,
-  InvolveCampaign,
-} from './schemas/involve-campaign.schema';
-import {
-  INVOLVE_SHOP_SOURCE,
-  InvolveShop,
-} from './schemas/involve-shop.schema';
+import { INVOLVE_CAMPAIGN_SOURCE } from './schemas/involve-campaign.schema';
+import { INVOLVE_SHOP_SOURCE } from './schemas/involve-shop.schema';
+import { InvolveXtraPort } from './involve-xtra.port';
 import {
   type CampaignRow,
   mapCampaignRow,
@@ -83,11 +76,7 @@ export class CommissionsXtraSyncService {
   private readonly logger = new Logger(CommissionsXtraSyncService.name);
 
   constructor(
-    @InjectModel(InvolveShop.name)
-    private readonly shopModel: Model<InvolveShop>,
-    @InjectModel(InvolveCampaign.name)
-    private readonly campaignModel: Model<InvolveCampaign>,
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    private readonly store: InvolveXtraPort,
     private readonly involve: InvolveService,
     private readonly analytics: AnalyticsService,
   ) {}
@@ -124,10 +113,10 @@ export class CommissionsXtraSyncService {
           mapped.parentOfferName,
           mapped.country,
         );
-        await this.shopModel.updateOne(
+        await this.store.upsertShop(
           { source: mapped.source, shopId: mapped.shopId },
           { $set: { ...mapped, offerId, active: true, syncedAt: now } },
-          { upsert: true },
+          true,
         );
         seenShopIds.push(mapped.shopId);
         upserted += 1;
@@ -179,10 +168,10 @@ export class CommissionsXtraSyncService {
           continue;
         }
         const offerId = await this.resolveOfferId(mapped.offerName, undefined);
-        await this.campaignModel.updateOne(
+        await this.store.upsertCampaign(
           { source: mapped.source, campaignBannerId: mapped.campaignBannerId },
           { $set: { ...mapped, offerId, active: true, syncedAt: now } },
-          { upsert: true },
+          true,
         );
         seenIds.push(mapped.campaignBannerId);
         upserted += 1;
@@ -214,7 +203,7 @@ export class CommissionsXtraSyncService {
       );
       return 0;
     }
-    const res = await this.shopModel.updateMany(
+    return this.store.softDeleteShops(
       {
         source: INVOLVE_SHOP_SOURCE,
         shopId: { $nin: seenShopIds },
@@ -222,7 +211,6 @@ export class CommissionsXtraSyncService {
       },
       { $set: { active: false, syncedAt: now } },
     );
-    return res.modifiedCount ?? 0;
   }
 
   private async softDeleteMissingCampaigns(
@@ -235,7 +223,7 @@ export class CommissionsXtraSyncService {
       );
       return 0;
     }
-    const res = await this.campaignModel.updateMany(
+    return this.store.softDeleteCampaigns(
       {
         source: INVOLVE_CAMPAIGN_SOURCE,
         campaignBannerId: { $nin: seenIds },
@@ -243,7 +231,6 @@ export class CommissionsXtraSyncService {
       },
       { $set: { active: false, syncedAt: now } },
     );
-    return res.modifiedCount ?? 0;
   }
 
   // REQ-DM-3 — resolve the parent Offer's ObjectId by name (+ country when known).
@@ -260,12 +247,8 @@ export class CommissionsXtraSyncService {
       ],
     };
     if (country) filter.countries = new RegExp(country, 'i');
-    const offer = await this.offerModel
-      .findOne(filter)
-      .select('_id')
-      .lean<{ _id: Types.ObjectId }>()
-      .exec();
-    return offer?._id ?? null;
+    const hex = await this.store.resolveOfferObjectId(filter);
+    return hex ? new Types.ObjectId(hex) : null;
   }
 
   private async fetchAllPages<T>(

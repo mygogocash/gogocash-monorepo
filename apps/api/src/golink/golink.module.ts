@@ -3,6 +3,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { INVOLVE_XTRA_PORT_PROVIDER } from 'src/involve-xtra/involve-xtra.mongo.adapter';
 import { ExploreService } from 'src/involve-xtra/explore.service';
 import {
   InvolveCampaign,
@@ -46,6 +47,7 @@ import { GOLINK_PORT_PROVIDER } from './golink.mongo.adapter';
   controllers: [GolinkController],
   providers: [
     GOLINK_PORT_PROVIDER,
+    INVOLVE_XTRA_PORT_PROVIDER,
     GolinkPreviewService,
     GolinkResolveService,
     ExploreService,

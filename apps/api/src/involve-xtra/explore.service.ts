@@ -1,27 +1,22 @@
-import { Injectable, Optional } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Injectable } from '@nestjs/common';
+import { Types } from 'mongoose';
 import {
   DEFAULT_SYSTEM_FEE_PERCENT,
   resolveMemberRateFeePercent,
   xtraPartnerFractionFloor,
 } from 'src/offer/member-rate-rule';
-import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { countryExactMatchRegex } from 'src/utils/country';
 
 // mongoose 9 does not root-export FilterQuery; the codebase types query filters
 // as plain objects. Keep that idiom + cast at the model call sites.
 type QueryFilter = Record<string, unknown>;
 
-import {
-  INVOLVE_CAMPAIGN_SOURCE,
-  InvolveCampaign,
-} from './schemas/involve-campaign.schema';
+import { INVOLVE_CAMPAIGN_SOURCE } from './schemas/involve-campaign.schema';
 import {
   INVOLVE_SHOP_MARKETPLACE,
   INVOLVE_SHOP_SOURCE,
-  InvolveShop,
 } from './schemas/involve-shop.schema';
+import { InvolveXtraPort } from './involve-xtra.port';
 import { resolveXtraMarketCountry } from './involve-xtra.markets';
 import {
   orderXtraShopsByMemberRate,
@@ -119,30 +114,16 @@ function emptyEnvelope(
 
 @Injectable()
 export class ExploreService {
-  constructor(
-    @InjectModel(InvolveShop.name)
-    private readonly shopModel: Model<InvolveShop>,
-    @InjectModel(InvolveCampaign.name)
-    private readonly campaignModel: Model<InvolveCampaign>,
-    // Optional so a module that only renders shops still serves the 30%
-    // fallback. Production modules register FeeRate and read Fee Structure.
-    @Optional()
-    @InjectModel(FeeRate.name)
-    private readonly feeRateModel?: Model<FeeRate>,
-  ) {}
+  constructor(private readonly store: InvolveXtraPort) {}
 
   /**
    * Fee Structure's `system` percent, the same fee payouts take. Missing or
    * unusable counts as 30% (members keep 70%).
    */
   async memberRateFeePercent(): Promise<number> {
-    if (!this.feeRateModel) return DEFAULT_SYSTEM_FEE_PERCENT;
-    const fee = (await this.feeRateModel
-      .findOne()
-      .select('system')
-      .lean()
-      .exec()) as { system?: unknown } | null;
-    return resolveMemberRateFeePercent(fee?.system);
+    const feeSystem = await this.store.readSystemFeePercent();
+    if (feeSystem === undefined) return DEFAULT_SYSTEM_FEE_PERCENT;
+    return resolveMemberRateFeePercent(feeSystem);
   }
 
   async listShops(
@@ -163,8 +144,7 @@ export class ExploreService {
           ? ({ cashbackRate: 1, _id: 1 } as const)
           : ({ cashbackRate: -1, _id: 1 } as const);
 
-    const page = await this.paginate(
-      this.shopModel,
+    const page = await this.paginateShops(
       filter,
       sort,
       PUBLIC_SHOP_FIELDS,
@@ -188,13 +168,13 @@ export class ExploreService {
     shopId: number,
     now: Date = new Date(),
   ): Promise<XtraShopCoverageRow | null> {
-    const rows = (await this.shopModel
-      .find(this.shopFilter({ shopId, country: DEFAULT_COUNTRY }, now) as never)
-      .select(XTRA_SHOP_COVERAGE_FIELDS)
-      .sort({ cashbackRate: -1, _id: 1 })
-      .limit(1)
-      .lean()
-      .exec()) as unknown as XtraShopCoverageRow[];
+    const rows = (await this.store.findShops(
+      this.shopFilter({ shopId, country: DEFAULT_COUNTRY }, now),
+      XTRA_SHOP_COVERAGE_FIELDS,
+      { cashbackRate: -1, _id: 1 },
+      0,
+      1,
+    )) as unknown as XtraShopCoverageRow[];
     return rows[0] ?? null;
   }
 
@@ -258,11 +238,10 @@ export class ExploreService {
       ...this.shopFilter({ country }, now, feePercent),
       shopId: { $in: [...shopIds] },
     };
-    const rows = (await this.shopModel
-      .find(filter as never)
-      .select(PUBLIC_SHOP_FIELDS)
-      .lean()
-      .exec()) as unknown as Record<string, unknown>[];
+    const rows = (await this.store.findShopsUnpaged(
+      filter,
+      PUBLIC_SHOP_FIELDS,
+    )) as unknown as Record<string, unknown>[];
     const byShopId = new Map<unknown, Record<string, unknown>>();
     for (const row of rows) {
       if (!byShopId.has(row.shopId)) byShopId.set(row.shopId, row);
@@ -324,18 +303,16 @@ export class ExploreService {
       filter.offerId = new Types.ObjectId(query.platformOfferId);
     }
 
-    return this.paginate(
-      this.campaignModel,
+    return this.paginateCampaigns(
       filter,
-      { dateEnd: -1 } as const,
+      { dateEnd: -1 },
       PUBLIC_CAMPAIGN_FIELDS,
       query.page,
       query.limit,
     );
   }
 
-  private async paginate<T>(
-    model: Model<T>,
+  private async paginateShops(
     filter: QueryFilter,
     sort: Record<string, 1 | -1>,
     projection: string,
@@ -344,22 +321,42 @@ export class ExploreService {
   ): Promise<Envelope<Record<string, unknown>>> {
     const { page, limit } = resolvePaging(pageInput, limitInput);
     const [total, data] = await Promise.all([
-      model.countDocuments(filter as never),
-      model
-        .find(filter as never)
-        .select(projection)
-        .sort(sort)
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .lean()
-        .exec(),
+      this.store.countShops(filter),
+      this.store.findShops(filter, projection, sort, (page - 1) * limit, limit),
     ]);
     return {
       page,
       limit,
       total,
       totalPages: Math.ceil(total / limit),
-      data: data as Record<string, unknown>[],
+      data,
+    };
+  }
+
+  private async paginateCampaigns(
+    filter: QueryFilter,
+    sort: Record<string, 1 | -1>,
+    projection: string,
+    pageInput?: number,
+    limitInput?: number,
+  ): Promise<Envelope<Record<string, unknown>>> {
+    const { page, limit } = resolvePaging(pageInput, limitInput);
+    const [total, data] = await Promise.all([
+      this.store.countCampaigns(filter),
+      this.store.findCampaigns(
+        filter,
+        projection,
+        sort,
+        (page - 1) * limit,
+        limit,
+      ),
+    ]);
+    return {
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit),
+      data,
     };
   }
 }

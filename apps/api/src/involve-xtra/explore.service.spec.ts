@@ -1,4 +1,5 @@
 import { ExploreService } from './explore.service';
+import type { InvolveXtraPort } from './involve-xtra.port';
 import {
   xtraMemberRate,
   xtraPartnerFractionFloor,
@@ -52,13 +53,60 @@ function chainModel(rows: unknown[], total: number) {
 
 const NOW = new Date('2026-07-24T00:00:00Z');
 
+function makeExplorePort(
+  shopModel: ReturnType<typeof chainModel>,
+  campaignModel: ReturnType<typeof chainModel>,
+  feeModel?: { findOne: jest.Mock },
+): InvolveXtraPort {
+  return {
+    async readSystemFeePercent() {
+      if (!feeModel) return undefined;
+      const fee = await feeModel.findOne().select('system').lean().exec();
+      return (fee as { system?: unknown } | null)?.system as number | undefined;
+    },
+    countShops: (filter) => shopModel.countDocuments(filter),
+    async findShops(filter, projection, sort, skip, limit) {
+      shopModel.find(filter);
+      shopModel.__chain.select(projection);
+      shopModel.__chain.sort(sort);
+      shopModel.__chain.skip(skip);
+      shopModel.__chain.limit(limit);
+      return shopModel.__chain.exec();
+    },
+    async findShopsUnpaged(filter, projection) {
+      shopModel.find(filter);
+      shopModel.__chain.select(projection);
+      return shopModel.__chain.exec();
+    },
+    countCampaigns: (filter) => campaignModel.countDocuments(filter),
+    async findCampaigns(filter, projection, sort, skip, limit) {
+      campaignModel.find(filter);
+      campaignModel.__chain.select(projection);
+      campaignModel.__chain.sort(sort);
+      campaignModel.__chain.skip(skip);
+      campaignModel.__chain.limit(limit);
+      return campaignModel.__chain.exec();
+    },
+    async upsertShop() {},
+    async softDeleteShops() {
+      return 0;
+    },
+    async upsertCampaign() {},
+    async softDeleteCampaigns() {
+      return 0;
+    },
+    async resolveOfferObjectId() {
+      return null;
+    },
+  };
+}
+
 describe('ExploreService.listShops', () => {
   it('applies the active-window + country + default paging and cashback sort', async () => {
     const shopModel = chainModel([{ shopId: 1 }, { shopId: 2 }], 42);
     const campaignModel = chainModel([], 0);
     const service = new ExploreService(
-      shopModel as never,
-      campaignModel as never,
+      makeExplorePort(shopModel, campaignModel),
     );
 
     const res = await service.listShops({}, NOW);
@@ -91,8 +139,7 @@ describe('ExploreService.listShops', () => {
   it('adds shopType / cashbackMin / search filters and honors sort=latest + paging', async () => {
     const shopModel = chainModel([], 0);
     const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
+      makeExplorePort(shopModel, chainModel([], 0)),
     );
 
     await service.listShops(
@@ -126,8 +173,7 @@ describe('ExploreService.listShops', () => {
   it('escapes regex metacharacters in search', async () => {
     const shopModel = chainModel([], 0);
     const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
+      makeExplorePort(shopModel, chainModel([], 0)),
     );
 
     await service.listShops({ search: 'a.*b' }, NOW);
@@ -141,8 +187,7 @@ describe('ExploreService.listShops', () => {
   it('filters by platformOfferId (offerId) when given', async () => {
     const shopModel = chainModel([], 0);
     const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
+      makeExplorePort(shopModel, chainModel([], 0)),
     );
     const platformId = '6a49f3e6ce2e0da81d6dc375';
 
@@ -155,8 +200,7 @@ describe('ExploreService.listShops', () => {
   it('omits the offerId filter when no platformOfferId is given', async () => {
     const shopModel = chainModel([], 0);
     const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
+      makeExplorePort(shopModel, chainModel([], 0)),
     );
 
     await service.listShops({}, NOW);
@@ -168,8 +212,7 @@ describe('ExploreService.listShops', () => {
   it('filters by exact numeric shopId when given', async () => {
     const shopModel = chainModel([], 0);
     const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
+      makeExplorePort(shopModel, chainModel([], 0)),
     );
 
     await service.listShops({ shopId: 2422275 }, NOW);
@@ -180,8 +223,7 @@ describe('ExploreService.listShops', () => {
   it('omits the shopId filter when shopId is absent', async () => {
     const shopModel = chainModel([], 0);
     const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
+      makeExplorePort(shopModel, chainModel([], 0)),
     );
 
     await service.listShops({}, NOW);
@@ -194,8 +236,7 @@ describe('ExploreService.listDeals', () => {
   it('filters active campaigns by category with the date window', async () => {
     const campaignModel = chainModel([{ campaignBannerId: 5 }], 1);
     const service = new ExploreService(
-      chainModel([], 0) as never,
-      campaignModel as never,
+      makeExplorePort(chainModel([], 0), campaignModel),
     );
 
     const res = await service.listDeals({ category: 'fashion' }, NOW);
@@ -213,8 +254,7 @@ describe('ExploreService.listDeals', () => {
   it('filters by platformOfferId (offerId) when given', async () => {
     const campaignModel = chainModel([], 0);
     const service = new ExploreService(
-      chainModel([], 0) as never,
-      campaignModel as never,
+      makeExplorePort(chainModel([], 0), campaignModel),
     );
     const platformId = '6a49f3e6ce2e0da81d6dc375';
 
@@ -227,8 +267,7 @@ describe('ExploreService.listDeals', () => {
   it('omits the offerId filter when no platformOfferId is given', async () => {
     const campaignModel = chainModel([], 0);
     const service = new ExploreService(
-      chainModel([], 0) as never,
-      campaignModel as never,
+      makeExplorePort(chainModel([], 0), campaignModel),
     );
 
     await service.listDeals({}, NOW);
@@ -250,8 +289,7 @@ describe('ExploreService.listDeals', () => {
   it('scopes to Thailand by default with an index-usable exact match', async () => {
     const campaignModel = chainModel([], 0);
     const service = new ExploreService(
-      chainModel([], 0) as never,
-      campaignModel as never,
+      makeExplorePort(chainModel([], 0), campaignModel),
     );
 
     await service.listDeals({}, NOW);
@@ -269,8 +307,7 @@ describe('ExploreService.listDeals', () => {
     for (const spelling of ['VN', 'vn', 'Vietnam', 'vietnam', ' VN ']) {
       const campaignModel = chainModel([], 0);
       const service = new ExploreService(
-        chainModel([], 0) as never,
-        campaignModel as never,
+        makeExplorePort(chainModel([], 0), campaignModel),
       );
 
       await service.listDeals({ country: spelling }, NOW);
@@ -287,8 +324,7 @@ describe('ExploreService.listDeals', () => {
   it('returns an empty envelope for a market Xtra does not serve, never Thai deals', async () => {
     const campaignModel = chainModel([{ campaignBannerId: 5 }], 1);
     const service = new ExploreService(
-      chainModel([], 0) as never,
-      campaignModel as never,
+      makeExplorePort(chainModel([], 0), campaignModel),
     );
 
     const res = await service.listDeals(
@@ -314,8 +350,7 @@ describe('ExploreService.listDeals', () => {
   it('returns an empty envelope for a supported market with no rows yet', async () => {
     const campaignModel = chainModel([], 0);
     const service = new ExploreService(
-      chainModel([], 0) as never,
-      campaignModel as never,
+      makeExplorePort(chainModel([], 0), campaignModel),
     );
 
     const res = await service.listDeals({ country: 'PH' }, NOW);
@@ -335,8 +370,7 @@ describe('ExploreService.listShops lowest_cashback (design mix shop page)', () =
   it("honors sort=lowest_cashback (the shop page's lowest-to-highest sort), ties broken by _id", async () => {
     const shopModel = chainModel([], 0);
     const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
+      makeExplorePort(shopModel, chainModel([], 0)),
     );
 
     await service.listShops({ sort: 'lowest_cashback' }, NOW);
@@ -356,8 +390,7 @@ describe('ExploreService.listShops lowest_cashback (design mix shop page)', () =
       2,
     );
     const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
+      makeExplorePort(shopModel, chainModel([], 0)),
     );
 
     const res = await service.listShops({ sort: 'highest_cashback' }, NOW);
@@ -382,8 +415,7 @@ describe('ExploreService.listShops lowest_cashback (design mix shop page)', () =
       2,
     );
     const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
+      makeExplorePort(shopModel, chainModel([], 0)),
     );
 
     const res = await service.listShops({ sort: 'lowest_cashback' }, NOW);
@@ -399,9 +431,7 @@ describe('ExploreService.listShops lowest_cashback (design mix shop page)', () =
     const feeRateModel = { findOne: jest.fn().mockReturnValue({ select }) };
     const shopModel = chainModel([], 0);
     const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
-      feeRateModel as never,
+      makeExplorePort(shopModel, chainModel([], 0), feeRateModel),
     );
 
     await service.listShops({ cashbackMin: 0.02 }, NOW);
@@ -440,8 +470,7 @@ describe('ExploreService.listShopsByIds', () => {
     // Mongo returns rows in its own order; the saved order must win.
     const shopModel = chainModel([LIVE_A, LIVE_B], 2);
     const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
+      makeExplorePort(shopModel, chainModel([], 0)),
     );
 
     const rows = await service.listShopsByIds([202, 999, 101], undefined, NOW);
@@ -460,8 +489,7 @@ describe('ExploreService.listShopsByIds', () => {
   it('listShopsByIds > given a country > then applies the same servable filter as listShops, scoped to the ids', async () => {
     const shopModel = chainModel([], 0);
     const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
+      makeExplorePort(shopModel, chainModel([], 0)),
     );
 
     await service.listShopsByIds([101, 202], 'VN', NOW);
@@ -484,8 +512,7 @@ describe('ExploreService.listShopsByIds', () => {
   it('listShopsByIds > given no ids > then answers empty without a query', async () => {
     const shopModel = chainModel([LIVE_A], 1);
     const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
+      makeExplorePort(shopModel, chainModel([], 0)),
     );
 
     await expect(service.listShopsByIds([], undefined, NOW)).resolves.toEqual(
@@ -523,8 +550,7 @@ describe('ExploreService raw partner link (#3130)', () => {
       1,
     );
     const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
+      makeExplorePort(shopModel, chainModel([], 0)),
     );
 
     const res = await service.listShops({}, NOW);
@@ -555,8 +581,7 @@ describe('ExploreService raw partner link (#3130)', () => {
       1,
     );
     const service = new ExploreService(
-      chainModel([], 0) as never,
-      campaignModel as never,
+      makeExplorePort(chainModel([], 0), campaignModel),
     );
 
     const res = await service.listDeals({}, NOW);
@@ -589,8 +614,7 @@ describe('ExploreService raw partner link (#3130)', () => {
       1,
     );
     const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
+      makeExplorePort(shopModel, chainModel([], 0)),
     );
 
     const row = await service.findShopCoverage(2422275, NOW);
@@ -617,8 +641,7 @@ describe('ExploreService raw partner link (#3130)', () => {
 
   it('findShopCoverage resolves null when no active row matches', async () => {
     const service = new ExploreService(
-      chainModel([], 0) as never,
-      chainModel([], 0) as never,
+      makeExplorePort(chainModel([], 0), chainModel([], 0)),
     );
 
     await expect(service.findShopCoverage(1, NOW)).resolves.toBeNull();
