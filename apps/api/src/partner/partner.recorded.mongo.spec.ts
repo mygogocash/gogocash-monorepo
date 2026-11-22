@@ -566,16 +566,19 @@ describeLocalMongo(
       });
     }
 
+    type PrepareOpts = { registryDecoys?: boolean };
+
     async function prepareStep(
       minute: number,
       extra?: () => Promise<void>,
+      opts?: PrepareOpts,
     ): Promise<void> {
       stepClock(minute);
       pinObjectIds(minute);
       credentialSeq = 0;
       saltSeq = 0;
       await clearPartnerCollections();
-      await insertRegistrySortDecoys();
+      if (opts?.registryDecoys !== false) await insertRegistrySortDecoys();
       if (extra) await extra();
     }
 
@@ -619,7 +622,8 @@ describeLocalMongo(
             '01-registry-list-empty',
             { method: 'list' },
             () => caught(() => registry.list()),
-            async () => prepareStep(minute),
+            async () =>
+              prepareStep(minute, undefined, { registryDecoys: false }),
           );
           break;
         case '02-registry-get-missing':
@@ -752,10 +756,13 @@ describeLocalMongo(
             { method: 'listForPartner', partnerKey: 'minipay' },
             () => caught(() => credentials.listForPartner('minipay')),
             async () =>
-              prepareStep(minute, async () => {
-                await seedMinipayLive();
-                await insertCredentialListDecoys();
-              }),
+              prepareStep(
+                minute,
+                async () => {
+                  await seedMinipayLive();
+                },
+                { registryDecoys: false },
+              ),
           );
           break;
         case '12-credential-issue-sandbox':
@@ -1662,6 +1669,33 @@ describeLocalMongo(
               }),
           );
           break;
+        case '49-registry-list-sorted-three':
+          await replayRaw(
+            '49-registry-list-sorted-three',
+            { method: 'list', note: 'aaa + demoapp + zzz decoys' },
+            () => caught(() => registry.list()),
+            async () => prepareStep(minute, async () => seedDemoApp()),
+          );
+          break;
+        case '50-credential-list-sandbox-env-filter':
+          await replayRaw(
+            '50-credential-list-sandbox-env-filter',
+            { method: 'listForPartner', partnerKey: 'minipay', env: 'sandbox' },
+            () =>
+              caught(() => credentials.listForPartner('minipay', 'sandbox')),
+            async () =>
+              prepareStep(
+                minute,
+                async () => {
+                  await seedMinipayLive();
+                  await insertCredentialListDecoys();
+                  await credentials.issue('minipay', 'sandbox');
+                  await credentials.issue('minipay', 'live');
+                },
+                { registryDecoys: false },
+              ),
+          );
+          break;
         default:
           throw new Error(`Unknown step ${name}`);
       }
@@ -1716,6 +1750,8 @@ describeLocalMongo(
       '46-ingest-daily-cap-exhausted',
       '47-ingest-duplicate-e11000-on-create',
       '48-credential-verify-revoked',
+      '49-registry-list-sorted-three',
+      '50-credential-list-sandbox-env-filter',
     ] as const;
 
     it.each(STEP_NAMES)('%s', async (name) => {
