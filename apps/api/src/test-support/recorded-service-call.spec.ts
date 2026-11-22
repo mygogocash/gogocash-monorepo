@@ -349,11 +349,118 @@ describe('summarizeMongoCommand (#6396)', () => {
         multi: true,
       },
     ]);
-    expect(() =>
+    expect(
       summarizeMongoCommand('update', {
         update: 'referralvisits',
         updates: [{ q: { _id: '1' }, u: { $set: cycle }, multi: false }],
       }),
-    ).not.toThrow();
+    ).toEqual([
+      {
+        op: 'update',
+        collection: 'referralvisits',
+        filter: { _id: '1' },
+        update: { $set: { step: 'phone_verified' } },
+        upsert: false,
+        multi: false,
+      },
+    ]);
+  });
+
+  it('keeps a repeated instance that is not an ancestor', () => {
+    const oid = {
+      _bsontype: 'ObjectId',
+      toHexString: () => '65b004000000000000000001',
+    };
+    const shared = { step: 'phone_verified' };
+    expect(
+      summarizeMongoCommand('find', {
+        find: 'users',
+        filter: { user_id: { $in: [oid, oid] } },
+      }),
+    ).toEqual([
+      {
+        op: 'find',
+        collection: 'users',
+        filter: {
+          user_id: {
+            $in: [
+              { $oid: '65b004000000000000000001' },
+              { $oid: '65b004000000000000000001' },
+            ],
+          },
+        },
+        limit: null,
+        sort: null,
+        projection: null,
+      },
+    ]);
+    expect(
+      summarizeMongoCommand('update', {
+        update: 'users',
+        updates: [
+          {
+            q: { _id: '1' },
+            u: { $set: { first: oid, second: oid } },
+            multi: false,
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        op: 'update',
+        collection: 'users',
+        filter: { _id: '1' },
+        update: {
+          $set: {
+            first: { $oid: '65b004000000000000000001' },
+            second: { $oid: '65b004000000000000000001' },
+          },
+        },
+        upsert: false,
+        multi: false,
+      },
+    ]);
+    expect(
+      summarizeMongoCommand('aggregate', {
+        aggregate: 'users',
+        pipeline: [{ $match: { user_id: oid } }, { $match: { user_id: oid } }],
+      }),
+    ).toEqual([
+      {
+        op: 'aggregate',
+        collection: 'users',
+        pipeline: [
+          { $match: { user_id: { $oid: '65b004000000000000000001' } } },
+          { $match: { user_id: { $oid: '65b004000000000000000001' } } },
+        ],
+      },
+    ]);
+    expect(
+      summarizeMongoCommand('update', {
+        update: 'referralvisits',
+        updates: [
+          {
+            q: { _id: '1' },
+            u: { $push: { trail: { $each: [shared, shared] } } },
+            multi: true,
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        op: 'update',
+        collection: 'referralvisits',
+        filter: { _id: '1' },
+        update: {
+          $push: {
+            trail: {
+              $each: [{ step: 'phone_verified' }, { step: 'phone_verified' }],
+            },
+          },
+        },
+        upsert: false,
+        multi: true,
+      },
+    ]);
   });
 });

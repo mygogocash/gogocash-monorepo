@@ -79,59 +79,62 @@ export function recordedServiceCalls(dir: string, options: ReplayOptions = {}) {
   return Object.assign(replay, { unreplayed });
 }
 
-function plain(value: unknown, seen = new WeakSet<object>()): unknown {
+function plain(value: unknown, ancestors = new WeakSet<object>()): unknown {
   if (value instanceof Date) return { $date: value.toISOString() };
   if (typeof value === 'bigint') return { $bigint: value.toString() };
   if (value instanceof RegExp) {
     return { $regex: value.source, $options: value.flags };
   }
-  if (value && typeof value === 'object') {
-    if (seen.has(value)) return undefined;
-    seen.add(value);
+  if (!value || typeof value !== 'object') return value;
+
+  // Leaves. The same ObjectId instance may appear twice in one $in, one
+  // document, or two pipeline stages. That is a repeat, not a cycle.
+  const bson = value as {
+    _bsontype?: string;
+    toHexString?: () => string;
+    pattern?: string;
+    options?: string;
+  };
+  if (bson._bsontype === 'ObjectId' && typeof bson.toHexString === 'function') {
+    return { $oid: bson.toHexString() };
+  }
+  if (bson._bsontype === 'BSONRegExp' || bson._bsontype === 'RegExp') {
+    return { $regex: bson.pattern ?? '', $options: bson.options ?? '' };
+  }
+  if (bson._bsontype === 'Long' || bson._bsontype === 'Timestamp') {
+    return { $bson: bson._bsontype, value: String(value) };
+  }
+
+  // Ancestors of this node only. A real cycle is skipped. A second
+  // occurrence of an object that is not on the path from the root is kept.
+  if (ancestors.has(value)) return undefined;
+  ancestors.add(value);
+  try {
     const doc = value as { $__?: unknown; toObject?: () => unknown };
     // A cast sub-document. The driver stores `_doc`, not `$__` or `activePaths`.
     if (doc.$__ && typeof doc.toObject === 'function') {
-      return plain(doc.toObject(), seen);
+      return plain(doc.toObject(), ancestors);
     }
-  }
-  // Index the array. A mongoose array's own `map` walks back into the
-  // document, overflows, and the listener throw fails the write.
-  if (Array.isArray(value)) {
-    const out: unknown[] = [];
-    for (let i = 0; i < value.length; i += 1) {
-      out.push(plain(value[i], seen));
-    }
-    return out;
-  }
-  if (value && typeof value === 'object') {
-    const bson = value as {
-      _bsontype?: string;
-      toHexString?: () => string;
-      pattern?: string;
-      options?: string;
-    };
-    if (
-      bson._bsontype === 'ObjectId' &&
-      typeof bson.toHexString === 'function'
-    ) {
-      return { $oid: bson.toHexString() };
-    }
-    if (bson._bsontype === 'BSONRegExp' || bson._bsontype === 'RegExp') {
-      return { $regex: bson.pattern ?? '', $options: bson.options ?? '' };
-    }
-    if (bson._bsontype === 'Long' || bson._bsontype === 'Timestamp') {
-      return { $bson: bson._bsontype, value: String(value) };
+    // Index the array. A mongoose array's own `map` walks back into the
+    // document, overflows, and the listener throw fails the write.
+    if (Array.isArray(value)) {
+      const out: unknown[] = [];
+      for (let i = 0; i < value.length; i += 1) {
+        out.push(plain(value[i], ancestors));
+      }
+      return out;
     }
     const out: Record<string, unknown> = {};
     for (const [key, inner] of Object.entries(
       value as Record<string, unknown>,
     )) {
-      const encoded = plain(inner, seen);
+      const encoded = plain(inner, ancestors);
       if (encoded !== undefined) out[key] = encoded;
     }
     return out;
+  } finally {
+    ancestors.delete(value);
   }
-  return value;
 }
 
 /**
