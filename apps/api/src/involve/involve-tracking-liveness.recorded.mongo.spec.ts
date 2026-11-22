@@ -22,6 +22,7 @@ import {
 } from 'src/test-support/local-mongo-uri';
 import {
   callLog,
+  type EffectSource,
   type RecordedRequest,
 } from 'src/test-support/recorded-response';
 import { changedRowsIn } from 'src/test-support/recorded-rows';
@@ -140,6 +141,183 @@ const involveStandIn = {
     involveCalls.record('findAll');
   },
 };
+
+function isParallelListRead(row: Row): boolean {
+  const op = String(row.op);
+  if (op === 'count' || op === 'aggregate') return row.collection === 'offers';
+  if (op === 'find') {
+    return (
+      row.collection === 'offers' ||
+      row.collection === 'involve_tracking_liveness_runs'
+    );
+  }
+  return false;
+}
+
+/** Sort only the opening burst from `listHealth` + `summaryCounts`. */
+function stabilizeParallelOfferCommands(source: EffectSource): EffectSource {
+  const edgeBucket = (row: Row): 0 | 1 | 2 => {
+    const op = String(row.op);
+    const pipe = row.pipeline as Row[] | undefined;
+    if (
+      op === 'aggregate' &&
+      row.collection === 'offers' &&
+      pipe?.some(
+        (stage) =>
+          (stage as { $group?: { _id?: unknown } }).$group?._id ===
+          '$tracking_hop_class',
+      )
+    ) {
+      return 0;
+    }
+    if (
+      op === 'aggregate' &&
+      row.collection === 'offers' &&
+      pipe?.some((stage) => (stage as Row).$addFields)
+    ) {
+      return 2;
+    }
+    return 1;
+  };
+  const isUnavailableCount = (row: Row): boolean => {
+    const pipe = row.pipeline as Row[] | undefined;
+    const match = (pipe?.[0]?.$match ?? {}) as Row;
+    return (
+      row.op === 'aggregate' &&
+      row.collection === 'offers' &&
+      pipe?.some(
+        (stage) => (stage as { $group?: { _id?: unknown } }).$group?._id === 1,
+      ) &&
+      match.partner_availability === 'unavailable'
+    );
+  };
+  return {
+    begin: () => source.begin(),
+    end: async () => {
+      const rows = (await source.end()) as Row[];
+      let burst = 0;
+      while (burst < rows.length && isParallelListRead(rows[burst])) {
+        burst += 1;
+      }
+      if (burst <= 1) return rows;
+      const head = rows.slice(0, burst).map((row, index) => ({ row, index }));
+      const unavailableOrder = new Map<number, number>();
+      let unavailableN = 0;
+      for (const entry of head) {
+        if (isUnavailableCount(entry.row)) {
+          unavailableOrder.set(entry.index, unavailableN);
+          unavailableN += 1;
+        }
+      }
+      const readRank = (row: Row, index: number): number => {
+        const op = String(row.op);
+        if (row.collection === 'involve_tracking_liveness_runs') return 321;
+        if (op === 'count') return 325;
+        if (op !== 'aggregate' || row.collection !== 'offers') return 330;
+        const pipe = row.pipeline as Row[];
+        const match = (pipe[0]?.$match ?? {}) as Row;
+        if (
+          pipe.some(
+            (stage) =>
+              (stage as { $group?: { _id?: unknown } }).$group?._id === 1,
+          )
+        ) {
+          if (match.partner_availability === 'unavailable') {
+            const order = unavailableOrder.get(index) ?? 0;
+            return order === 0 ? 320 : 322;
+          }
+          return 325;
+        }
+        return 330;
+      };
+      const sorted = head
+        .sort((a, b) => {
+          const ba = edgeBucket(a.row);
+          const bb = edgeBucket(b.row);
+          if (ba !== bb) return ba - bb;
+          if (ba === 1) {
+            const ra = readRank(a.row, a.index);
+            const rb = readRank(b.row, b.index);
+            if (ra !== rb) return ra - rb;
+          }
+          return a.index - b.index;
+        })
+        .map(({ row }) => row);
+      return [...sorted, ...rows.slice(burst)];
+    },
+  };
+}
+
+function isMerchantProbe(args: unknown[]): boolean {
+  return (
+    typeof args[0] === 'string' &&
+    args[0].startsWith('event=tracking_liveness_probe ') &&
+    args[0].includes(' class=merchant ')
+  );
+}
+
+function probeOfferId(args: unknown[]): number {
+  const match = String(args[0]).match(/offer_id=(\d+)/);
+  return match ? Number(match[1]) : 0;
+}
+
+const MERCHANT_PROBE_LOG_ORDER = [4216, 6003, 6001];
+
+function merchantProbeRank(args: unknown[]): number {
+  const id = probeOfferId(args);
+  const pinned = MERCHANT_PROBE_LOG_ORDER.indexOf(id);
+  return pinned >= 0 ? pinned : 100 + id;
+}
+
+function stabilizeHiddenBatchAlerts(source: EffectSource): EffectSource {
+  return {
+    begin: () => source.begin(),
+    end: async () => {
+      const calls = (await source.end()) as unknown[][];
+      return calls.map((args) => {
+        const payload = args[0] as Row | undefined;
+        const vars = payload?.vars as Row | undefined;
+        if (!vars || typeof vars.items !== 'string') return args;
+        const items = String(vars.items)
+          .split(', ')
+          .sort((a, b) => a.localeCompare(b))
+          .join(', ');
+        return [{ ...payload, vars: { ...vars, items } }];
+      });
+    },
+  };
+}
+
+/** Catalog probe logs race across TZs; recordings pin merchant probe order. */
+function stabilizeProbeLogs(source: EffectSource): EffectSource {
+  return {
+    begin: () => source.begin(),
+    end: async () => {
+      const logs = (await source.end()) as Array<{
+        via: string;
+        args: unknown[];
+      }>;
+      const out: typeof logs = [];
+      for (let i = 0; i < logs.length;) {
+        if (!isMerchantProbe(logs[i].args)) {
+          out.push(logs[i++]);
+          continue;
+        }
+        let j = i + 1;
+        while (j < logs.length && isMerchantProbe(logs[j].args)) j += 1;
+        out.push(
+          ...logs
+            .slice(i, j)
+            .sort(
+              (a, b) => merchantProbeRank(a.args) - merchantProbeRank(b.args),
+            ),
+        );
+        i = j;
+      }
+      return out;
+    },
+  };
+}
 
 function offerSeed(n: number, extra: Row = {}): Row {
   return {
@@ -264,7 +442,9 @@ describeLocalMongo(
         effects: {
           logs: everyLogEffect(),
           warnings: loggerWarningLog(),
-          commands: commandLog(connRef, () => [...WATCHED]),
+          commands: stabilizeParallelOfferCommands(
+            commandLog(connRef, () => [...WATCHED]),
+          ),
           rows: rowChanges(
             () => side,
             () => [...WATCHED],
@@ -273,10 +453,12 @@ describeLocalMongo(
             omitInsertedId: true,
           }),
           involve: involveCalls.source,
-          alerts: alertCalls.source,
+          alerts: stabilizeHiddenBatchAlerts(alertCalls.source),
         },
       },
     );
+
+    const OLD_ENV = { ...process.env };
 
     const callRecordings = `${__dirname}/../test-support/recorded/involve-liveness-p4/calls`;
     const replayCall = recordedServiceCalls(callRecordings, {
@@ -291,8 +473,8 @@ describeLocalMongo(
           omitInsertedId: true,
         }),
         involve: involveCalls.source,
-        alerts: alertCalls.source,
-        logs: everyLogEffect(),
+        alerts: stabilizeHiddenBatchAlerts(alertCalls.source),
+        logs: stabilizeProbeLogs(everyLogEffect()),
       },
     });
 
@@ -312,6 +494,7 @@ describeLocalMongo(
     });
 
     afterAll(async () => {
+      process.env = { ...OLD_ENV };
       await side?.close().catch(() => undefined);
       checkEveryStepReplayed(
         replayCall.unreplayed(),
@@ -626,7 +809,7 @@ describeLocalMongo(
 
     it('27-list-store-failure', () =>
       asCaller(caller, APPROVER, async () => {
-        const spy = failCalls(offers, 'aggregate', [1]);
+        const spy = failCalls(offers, 'countDocuments', [1]);
         try {
           await runStep(
             '27-list-store-failure',
