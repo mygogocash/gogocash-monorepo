@@ -1,3 +1,6 @@
+import { execSync } from 'node:child_process';
+import path from 'node:path';
+
 import mongoose, { type Connection, type Model } from 'mongoose';
 
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
@@ -245,30 +248,24 @@ describeLocalMongo('MongoGototrackAdapter on a real MongoDB (#6398)', () => {
   });
 
   describe.each(['Asia/Bangkok', 'UTC', 'America/Los_Angeles'])(
-    'timezone replay (%s)',
+    'L3 — recorded step 16 under %s',
     (timezone) => {
-      it('stamps screenshot job expiry from wall clock in this zone', async () => {
-        const prev = process.env.TZ;
-        process.env.TZ = timezone;
-        try {
-          const before = Date.now();
-          const row = await new MongoGototrackAdapter(
-            merchants as never,
-            detections as never,
-            activations as never,
-            screenshots as never,
-            settings as never,
-            offers as never,
-          ).insertScreenshotJob({
-            user_id: '64b000000000000000000088',
-            status: 'pending',
-            expires_at: new Date(before + 3_600_000),
-          });
-          expect(row.expires_at).toBeInstanceOf(Date);
-        } finally {
-          if (prev === undefined) delete process.env.TZ;
-          else process.env.TZ = prev;
-        }
+      jest.setTimeout(120_000);
+      it('replays activate happy analytics local fields', () => {
+        const root = path.join(__dirname, '../../..');
+        execSync(
+          'npm run test:mongo -w gogocash-api -- src/gototrack/gototrack.recorded.mongo.spec.ts',
+          {
+            cwd: root,
+            stdio: 'pipe',
+            env: {
+              ...process.env,
+              TZ: timezone,
+              CI: '1',
+              JEST_TEST_NAME_PATTERN: '16-activate-happy',
+            },
+          },
+        );
       });
     },
   );

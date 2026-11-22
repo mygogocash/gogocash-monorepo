@@ -2,11 +2,16 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { MODULE_METADATA } from '@nestjs/common/constants';
+import { Test } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 
 import { Offer } from 'src/offer/schemas/offer.schema';
 
 import { GototrackModule } from './gototrack.module';
+import {
+  GOTOTRACK_PORT_PROVIDER,
+  MongoGototrackAdapter,
+} from './gototrack.mongo.adapter';
 import { GototrackPort } from './gototrack.port';
 import { GototrackService } from './gototrack.service';
 import { GototrackActivationEvent } from './schemas/gototrack-activation-event.schema';
@@ -47,6 +52,112 @@ describe('GototrackModule wiring (#6398 Part 6)', () => {
       ...list.replace(/\/\/.*$/gm, '').matchAll(/'([^']+)'/g),
     ].map((match) => match[1]);
     expect(entries).toContain('gototrack');
+  });
+
+  function throwingModel(label: string) {
+    const fail = (method: string) => () => {
+      throw new Error(`unexpected ${method} on ${label}`);
+    };
+    return {
+      find: fail('find'),
+      findOne: fail('findOne'),
+      create: fail('create'),
+      findOneAndUpdate: fail('findOneAndUpdate'),
+      findByIdAndUpdate: fail('findByIdAndUpdate'),
+      deleteOne: fail('deleteOne'),
+    };
+  }
+
+  function merchantsModel() {
+    return {
+      find: jest.fn(() => ({
+        lean: jest.fn().mockResolvedValue([]),
+      })),
+    };
+  }
+
+  function offersModel() {
+    return {
+      find: jest.fn(() => ({
+        select: jest.fn(() => ({
+          lean: jest.fn().mockResolvedValue([]),
+        })),
+      })),
+    };
+  }
+
+  it('D04 — each @InjectModel token is distinct so a crossed wire fails', async () => {
+    const merchants = merchantsModel();
+    const offers = offersModel();
+    const detection = throwingModel(GototrackDetectionEvent.name);
+    const activation = throwingModel(GototrackActivationEvent.name);
+    const screenshot = throwingModel(GototrackScreenshotJob.name);
+    const userSettings = throwingModel(GototrackUserSettings.name);
+  const swappedOffers = throwingModel(Offer.name);
+
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        GOTOTRACK_PORT_PROVIDER,
+        {
+          provide: getModelToken(GototrackMerchant.name),
+          useValue: merchants,
+        },
+        {
+          provide: getModelToken(GototrackDetectionEvent.name),
+          useValue: detection,
+        },
+        {
+          provide: getModelToken(GototrackActivationEvent.name),
+          useValue: activation,
+        },
+        {
+          provide: getModelToken(GototrackScreenshotJob.name),
+          useValue: screenshot,
+        },
+        {
+          provide: getModelToken(GototrackUserSettings.name),
+          useValue: userSettings,
+        },
+        { provide: getModelToken(Offer.name), useValue: offers },
+      ],
+    }).compile();
+    const port = moduleRef.get(GototrackPort);
+    expect(port).toBeInstanceOf(MongoGototrackAdapter);
+    await port.listEnabledMerchants();
+    expect(merchants.find).toHaveBeenCalled();
+    await port.readLiveCatalogOffers({});
+    expect(offers.find).toHaveBeenCalled();
+
+    const crossed = await Test.createTestingModule({
+      providers: [
+        GOTOTRACK_PORT_PROVIDER,
+        {
+          provide: getModelToken(GototrackMerchant.name),
+          useValue: merchants,
+        },
+        {
+          provide: getModelToken(GototrackDetectionEvent.name),
+          useValue: detection,
+        },
+        {
+          provide: getModelToken(GototrackActivationEvent.name),
+          useValue: activation,
+        },
+        {
+          provide: getModelToken(GototrackScreenshotJob.name),
+          useValue: screenshot,
+        },
+        {
+          provide: getModelToken(GototrackUserSettings.name),
+          useValue: userSettings,
+        },
+        { provide: getModelToken(Offer.name), useValue: swappedOffers },
+      ],
+    }).compile();
+    const wrongPort = crossed.get(GototrackPort);
+    expect(() => {
+      wrongPort.readLiveCatalogOffers({});
+    }).toThrow(/unexpected find on Offer/);
   });
 
   it('registers every model the port adapter injects, not the service', () => {
