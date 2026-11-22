@@ -1,14 +1,14 @@
 {
   "counts": {
-    "rows": 181,
-    "apiScripts": 147,
+    "rows": 183,
+    "apiScripts": 149,
     "rootScripts": 34,
     "keepAndPort": 181,
     "keepAndPortReadOnly": 54,
     "keepAndPortWriting": 127,
     "keepAndPortWritingOnlyThroughImports": 56,
     "retire": 0,
-    "ask": 0
+    "ask": 2
   },
   "rows": [
     {
@@ -863,6 +863,26 @@
       "reason": "Named by: API source or test, package script."
     },
     {
+      "file": "apps/api/scripts/gototrack-recorded-isolation.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [],
+      "verdict": "ask",
+      "reason": "Nothing in the repo names it, and its name does not say."
+    },
+    {
+      "file": "apps/api/scripts/gototrack-recorded-probes.mjs",
+      "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
+      "writesOnlyThroughImports": false,
+      "callers": [],
+      "verdict": "ask",
+      "reason": "Nothing in the repo names it, and its name does not say."
+    },
+    {
       "file": "apps/api/scripts/ingest-impact-active-offers.ts",
       "writes": true,
       "writesBecause": [
@@ -1552,10 +1572,11 @@
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
+        "document",
         "package script"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: API source or test, package script."
+      "reason": "Named by: API source or test, document, package script."
     },
     {
       "file": "apps/api/scripts/minimise-usermycashbacks.ts",
