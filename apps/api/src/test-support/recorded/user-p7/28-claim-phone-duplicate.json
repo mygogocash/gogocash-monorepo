@@ -1,0 +1,80 @@
+{
+  "call": {
+    "service": "UserService",
+    "method": "claimVerifiedPhone",
+    "args": {
+      "id": "639907a00000000000000001",
+      "phone": "+66810000002"
+    }
+  },
+  "output": {
+    "threw": "ConflictException",
+    "status": 409,
+    "response": {
+      "message": "This phone number is already linked to another account. Sign in with that account or use a different phone number.",
+      "error": "Conflict",
+      "statusCode": 409
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "users": [],
+    "visits": [],
+    "funnels": [],
+    "outbox": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "639907a00000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "mobile": "+66810000002",
+            "verified_phone_e164": "+66810000002",
+            "updatedAt": {
+              "$date": "2026-11-16T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralfunneldays",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

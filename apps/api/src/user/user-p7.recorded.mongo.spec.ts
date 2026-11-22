@@ -1,0 +1,1293 @@
+import path from 'node:path';
+
+import { Test } from '@nestjs/testing';
+import { getModelToken } from '@nestjs/mongoose';
+import mongoose, { Types, type Connection, type Model } from 'mongoose';
+
+import { MongoQuestOutboxAdapter } from 'src/quest-task-engine/quest-outbox.mongo.adapter';
+import { QuestOutboxPort } from 'src/quest-task-engine/quest-outbox.port';
+import {
+  QuestOutbox,
+  QuestOutboxSchema,
+} from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import { StoredMediaService } from 'src/media/stored-media.service';
+import { createFailingView } from 'src/test-support/mongo-port-contract';
+import {
+  localMongoDatabaseUri,
+  optionalLocalMongoUri,
+} from 'src/test-support/local-mongo-uri';
+import type { EffectSource } from 'src/test-support/recorded-response';
+import { changedRowsIn } from 'src/test-support/recorded-rows';
+import {
+  loggerWarningLog,
+  recordedServiceCalls,
+  summarizeMongoCommand,
+} from 'src/test-support/recorded-service-call';
+
+import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
+import {
+  ReferralFunnelDay,
+  ReferralFunnelDaySchema,
+} from './schemas/referral-funnel-day.schema';
+import {
+  ReferralVisit,
+  ReferralVisitSchema,
+} from './schemas/referral-visit.schema';
+import { UserMyCashback } from './schemas/user-my-cashback.schema';
+import { User, UserSchema } from './schemas/user.schema';
+import { UserService } from './user.service';
+import { RETIRED_PASSWORD_UIDS_INDEX } from './retired-password-uids-index.migration';
+import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
+import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
+
+/**
+ * #6399 Part 7a. Records what the User-model paths in UserService return,
+ * warn and write before they move behind the data-access layer.
+ *
+ * This pair is Part 7a only (member identity: credential claims, profile,
+ * avatar, locale, country, session version, and the lookups those paths
+ * use). Part 7b (referral User reads, findAll's pattern search, account
+ * deletion and erasure) and Part 8 (notification, push, export, delete)
+ * are not recorded here. The 8 referral-model calls stay for #6467.
+ *
+ * 12:00 on 16 Nov 2026 in Bangkok is the frozen clock. Commands drop
+ * `$db`, `lsid` and `txnNumber`. A find keeps `hint` when the call sent
+ * one. ObjectIds minted during a step start from that step's counter.
+ * Fixtures are synthetic.
+ */
+const RECORDED_AT = new Date('2026-11-16T05:00:00.000Z');
+const REVOKED_AT = new Date('2026-11-16T06:00:00.000Z');
+
+const MEMBER = new Types.ObjectId('639907a00000000000000001');
+const OTHER = new Types.ObjectId('639907a00000000000000002');
+const VISIT_MEMBER = new Types.ObjectId('639907a00000000000000011');
+const VISIT_OTHER = new Types.ObjectId('639907a00000000000000012');
+const FIXTURE_IDS = new Set([
+  MEMBER.toHexString(),
+  OTHER.toHexString(),
+  VISIT_MEMBER.toHexString(),
+  VISIT_OTHER.toHexString(),
+]);
+
+const USERS = 'users';
+const VISITS = 'referralvisits';
+const FUNNELS = 'referralfunneldays';
+const OUTBOX = 'quest_outbox';
+const USERS_BROKEN = 'users_broken';
+
+const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
+const describeLocalMongo = baseMongoUri ? describe : describe.skip;
+
+function pinObjectIds(step: number): void {
+  const ctor = Types.ObjectId as unknown as {
+    PROCESS_UNIQUE: Uint8Array;
+    index: number;
+  };
+  ctor.PROCESS_UNIQUE = Uint8Array.from([
+    0x63,
+    0x99,
+    0x07,
+    step & 0xff,
+    0x0a,
+  ]);
+  ctor.index = 0;
+}
+
+function plain(value: unknown): unknown {
+  if (value instanceof Date) return { $date: value.toISOString() };
+  if (typeof value === 'bigint') return { $bigint: value.toString() };
+  if (value instanceof RegExp) {
+    return { $regex: value.source, $options: value.flags };
+  }
+  if (Array.isArray(value)) return Array.prototype.map.call(value, plain);
+  if (value && typeof value === 'object') {
+    const bson = value as {
+      _bsontype?: string;
+      toHexString?: () => string;
+      pattern?: string;
+      options?: string;
+      toJSON?: () => unknown;
+      $__?: unknown;
+    };
+    if (
+      bson._bsontype === 'ObjectId' &&
+      typeof bson.toHexString === 'function'
+    ) {
+      const hex = bson.toHexString();
+      // An upsert that does not send `_id` gets one from the server. The
+      // machine part changes every process, so a fixture id stays and any
+      // other id is recorded as assigned by the server.
+      return {
+        $oid: FIXTURE_IDS.has(hex) ? hex : 'assigned-by-the-server',
+      };
+    }
+    if (bson._bsontype === 'BSONRegExp' || bson._bsontype === 'RegExp') {
+      return { $regex: bson.pattern ?? '', $options: bson.options ?? '' };
+    }
+    if (bson.$__ && typeof bson.toJSON === 'function') {
+      return plain(bson.toJSON());
+    }
+    const out: Record<string, unknown> = {};
+    for (const [key, inner] of Object.entries(
+      value as Record<string, unknown>,
+    )) {
+      out[key] = plain(inner);
+    }
+    return out;
+  }
+  return value;
+}
+
+function summarize(
+  commandName: string,
+  command: Record<string, unknown>,
+): unknown[] {
+  const rows = summarizeMongoCommand(commandName, command);
+  if (commandName === 'find' && command.hint != null) {
+    return rows.map((row) => ({
+      ...(row as Record<string, unknown>),
+      hint: plain(command.hint),
+    }));
+  }
+  return rows;
+}
+
+function commandLog(
+  connection: () => Connection,
+  collections: readonly string[],
+): EffectSource {
+  const seen: unknown[] = [];
+  const names = new Set(collections);
+  let listener:
+    | ((event: {
+        commandName: string;
+        command: Record<string, unknown>;
+      }) => void)
+    | undefined;
+  const client = () => connection().getClient();
+  return {
+    begin() {
+      seen.length = 0;
+      if (listener) client().off('commandStarted', listener);
+      listener = (event) => {
+        for (const row of summarize(event.commandName, event.command)) {
+          const collection = (row as { collection?: unknown }).collection;
+          if (typeof collection === 'string' && names.has(collection)) {
+            seen.push(row);
+          }
+        }
+      };
+      client().on('commandStarted', listener);
+    },
+    end() {
+      if (listener) {
+        client().off('commandStarted', listener);
+        listener = undefined;
+      }
+      return seen.splice(0);
+    },
+  };
+}
+
+function storeDown(): Error {
+  return Object.assign(new Error('users store is down'), {
+    name: 'MongoServerError',
+  });
+}
+
+function thenable(run: () => Promise<unknown>) {
+  const query = {
+    lean: () => query,
+    exec: () => run(),
+    hint() {
+      return query;
+    },
+    then: (
+      onOk?: (value: unknown) => unknown,
+      onErr?: (error: unknown) => unknown,
+    ) => run().then(onOk, onErr),
+  };
+  return query;
+}
+
+function downModel(): Model<User> {
+  const fail = () => Promise.reject(storeDown());
+  return {
+    findOne: () => thenable(fail),
+    findById: () => thenable(fail),
+    findByIdAndUpdate: () => thenable(fail),
+    findOneAndUpdate: () => thenable(fail),
+    countDocuments: () => ({ exec: fail }),
+    exists: () => thenable(fail),
+  } as never;
+}
+
+function retiredLookupDownModel(): Model<User> {
+  return {
+    exists: () => {
+      let hinted = false;
+      const run = () =>
+        hinted ? Promise.reject(storeDown()) : Promise.resolve(null);
+      const query = {
+        hint() {
+          hinted = true;
+          return query;
+        },
+        then: (
+          onOk?: (value: unknown) => unknown,
+          onErr?: (error: unknown) => unknown,
+        ) => run().then(onOk, onErr),
+      };
+      return query;
+    },
+  } as never;
+}
+
+function thrownAnswer(error: unknown): unknown {
+  if (
+    error &&
+    typeof error === 'object' &&
+    'getResponse' in error &&
+    typeof (error as { getResponse?: unknown }).getResponse === 'function'
+  ) {
+    const http = error as {
+      name?: string;
+      getStatus: () => number;
+      getResponse: () => unknown;
+    };
+    return {
+      threw: http.name ?? 'Error',
+      status: http.getStatus(),
+      response: plain(http.getResponse()),
+    };
+  }
+  const err = error as { name?: string; message?: string; code?: unknown };
+  return {
+    threw: err.name ?? 'Error',
+    message: err.message ?? '',
+    code: err.code ?? null,
+  };
+}
+
+async function settled(run: () => Promise<unknown>): Promise<unknown> {
+  try {
+    return { result: plain(await run()) };
+  } catch (error) {
+    return thrownAnswer(error);
+  }
+}
+
+describeLocalMongo(
+  'user.service User identity paths, recorded output and commands (#6399 Part 7a)',
+  () => {
+    jest.setTimeout(180_000);
+    let connection: Connection;
+    let users: Model<User>;
+    let visits: Model<ReferralVisit>;
+    let funnels: Model<ReferralFunnelDay>;
+    let outbox: Model<QuestOutbox>;
+    let service: UserService;
+    let down: UserService;
+    let retiredDown: UserService;
+
+    const conn = () => connection;
+    const replay = recordedServiceCalls(
+      path.join(__dirname, '../test-support/recorded/user-p7'),
+      {
+        effects: {
+          warnings: loggerWarningLog(),
+          users: changedRowsIn(conn, USERS, { omitInsertedId: true }),
+          visits: changedRowsIn(conn, VISITS),
+          funnels: changedRowsIn(conn, FUNNELS, { omitInsertedId: true }),
+          outbox: changedRowsIn(conn, OUTBOX, { omitInsertedId: true }),
+          commands: commandLog(conn, [
+            USERS,
+            VISITS,
+            FUNNELS,
+            OUTBOX,
+            USERS_BROKEN,
+          ]),
+        },
+      },
+    );
+
+    async function buildService(userModel: Model<User>): Promise<UserService> {
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          UserService,
+          { provide: getModelToken(User.name), useValue: userModel },
+          { provide: getModelToken(UserMyCashback.name), useValue: {} },
+          {
+            provide: getModelToken(QuestTaskActivity.name),
+            useValue: { deleteMany: jest.fn() },
+          },
+          {
+            provide: getModelToken(WithdrawMethod.name),
+            useValue: { deleteMany: jest.fn() },
+          },
+          {
+            provide: StoredMediaService,
+            useValue: {
+              replace: async () => 'local-media:avatar-p7a.jpg',
+              getReadableStream: async () => ({
+                contentType: 'image/jpeg',
+                stream: { kind: 'stub-stream' },
+              }),
+              isStoredInFolder: () => true,
+            },
+          },
+          {
+            provide: GoGoPassAccountLifecycleService,
+            useValue: { prepareAnonymization: jest.fn() },
+          },
+          { provide: getModelToken(ReferralVisit.name), useValue: visits },
+          {
+            provide: getModelToken(ReferralFunnelDay.name),
+            useValue: funnels,
+          },
+          { provide: getModelToken(QuestOutbox.name), useValue: outbox },
+          {
+            provide: QuestOutboxPort,
+            useValue: new MongoQuestOutboxAdapter(outbox),
+          },
+        ],
+      }).compile();
+      return moduleRef.get(UserService);
+    }
+
+    beforeAll(async () => {
+      jest.useFakeTimers({
+        now: RECORDED_AT,
+        doNotFake: [
+          'hrtime',
+          'nextTick',
+          'performance',
+          'queueMicrotask',
+          'setImmediate',
+          'clearImmediate',
+          'setInterval',
+          'clearInterval',
+          'setTimeout',
+          'clearTimeout',
+        ],
+      });
+      const database = `recorded_user_p7_${process.pid}_${Date.now()}`;
+      connection = await mongoose
+        .createConnection(localMongoDatabaseUri(baseMongoUri!, database), {
+          autoIndex: false,
+          autoCreate: false,
+          monitorCommands: true,
+          serverSelectionTimeoutMS: 10_000,
+        })
+        .asPromise();
+      users = connection.model(User.name, UserSchema);
+      visits = connection.model(ReferralVisit.name, ReferralVisitSchema);
+      funnels = connection.model(
+        ReferralFunnelDay.name,
+        ReferralFunnelDaySchema,
+      );
+      outbox = connection.model(QuestOutbox.name, QuestOutboxSchema);
+      await users.createCollection();
+      await users.createIndexes();
+      await users.collection.createIndex(
+        { email: 1 },
+        { name: 'email_1', unique: true, sparse: true },
+      );
+      await users.collection.createIndex(RETIRED_PASSWORD_UIDS_INDEX.key, {
+        name: RETIRED_PASSWORD_UIDS_INDEX.name,
+        partialFilterExpression:
+          RETIRED_PASSWORD_UIDS_INDEX.partialFilterExpression,
+      });
+      await visits.createCollection();
+      await funnels.createCollection();
+      await outbox.createCollection();
+      await createFailingView(connection, USERS, USERS_BROKEN);
+      service = await buildService(users);
+      down = await buildService(downModel());
+      retiredDown = await buildService(retiredLookupDownModel());
+    });
+
+    afterAll(async () => {
+      expect(replay.unreplayed()).toEqual([]);
+      jest.useRealTimers();
+      if (connection) {
+        await connection.dropDatabase();
+        await connection.close();
+      }
+    });
+
+    beforeEach(() => {
+      delete process.env.QUEST_TASK_V2_ENABLED;
+      delete process.env.RETIRED_PASSWORD_UIDS_INDEX_READY;
+    });
+
+    async function empty(): Promise<void> {
+      await Promise.all([
+        users.deleteMany({}),
+        visits.deleteMany({}),
+        funnels.deleteMany({}),
+        outbox.deleteMany({}),
+      ]);
+    }
+
+    async function seedUsers(
+      member: Record<string, unknown> = {},
+      other: Record<string, unknown> = {},
+    ): Promise<void> {
+      await users.create({
+        _id: MEMBER,
+        id_firebase: 'firebase-member',
+        email: 'member@example.test',
+        username: 'member',
+        ...member,
+      });
+      await users.create({
+        _id: OTHER,
+        id_firebase: 'firebase-other',
+        email: 'other@example.test',
+        username: 'other',
+        ...other,
+      });
+    }
+
+    async function seedVisits(forMember: boolean): Promise<void> {
+      await visits.create({
+        _id: VISIT_OTHER,
+        view_id: 'view-other',
+        referral_code: 'CODEOTHER',
+        device: 'android',
+        consent_granted: false,
+        first_seen_at: RECORDED_AT,
+        last_seen_at: RECORDED_AT,
+        converted_user_id: OTHER,
+      });
+      if (!forMember) return;
+      await visits.create({
+        _id: VISIT_MEMBER,
+        view_id: 'view-member',
+        referral_code: 'CODEMEMBER',
+        device: 'iphone',
+        consent_granted: true,
+        first_seen_at: RECORDED_AT,
+        last_seen_at: RECORDED_AT,
+        converted_user_id: MEMBER,
+        steps_reached: ['signup_completed'],
+      });
+    }
+
+    function itStep(
+      file: string,
+      title: string,
+      method: string,
+      args: unknown,
+      run: (step: number) => Promise<unknown>,
+      prepare?: () => Promise<void>,
+    ): void {
+      const step = Number(file.slice(0, 2));
+      it(`${file} ${title}`, () =>
+        replay(
+          file,
+          { service: 'UserService', method, args },
+          async () => {
+            pinObjectIds(step);
+            return settled(() => run(step));
+          },
+          async () => {
+            await empty();
+            if (prepare) await prepare();
+          },
+        ),
+      );
+    }
+
+    itStep(
+      '01-create-insert',
+      'v2 off inserts a new firebase account and leaves the other member',
+      'createFromFirebase',
+      { id_firebase: 'firebase-new', username: 'new-member' },
+      () =>
+        service.createFromFirebase({
+          id_firebase: 'firebase-new',
+          username: 'new-member',
+        } as never),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '02-create-upsert-same-firebase',
+      'a second write for the same firebase id updates that row',
+      'createFromFirebase',
+      { id_firebase: 'firebase-member', username: 'renamed-member' },
+      () =>
+        service.createFromFirebase({
+          id_firebase: 'firebase-member',
+          username: 'renamed-member',
+        } as never),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '03-create-v2-refuses',
+      'task v2 on refuses before any write',
+      'createFromFirebase',
+      { id_firebase: 'firebase-blocked', taskV2: true },
+      async () => {
+        process.env.QUEST_TASK_V2_ENABLED = 'true';
+        try {
+          return await service.createFromFirebase({
+            id_firebase: 'firebase-blocked',
+          } as never);
+        } finally {
+          delete process.env.QUEST_TASK_V2_ENABLED;
+        }
+      },
+      () => seedUsers(),
+    );
+
+    itStep(
+      '04-create-store-down',
+      'a down user store rejects the insert',
+      'createFromFirebase',
+      { id_firebase: 'firebase-new' },
+      () =>
+        down.createFromFirebase({ id_firebase: 'firebase-new' } as never),
+    );
+
+    itStep(
+      '05-find-one-found',
+      'finds the member by firebase id and not the other member',
+      'findOne',
+      { id_firebase: 'firebase-member' },
+      () => service.findOne({ id_firebase: 'firebase-member' }),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '06-find-one-missing',
+      'a firebase id nobody holds is null',
+      'findOne',
+      { id_firebase: 'firebase-missing' },
+      () => service.findOne({ id_firebase: 'firebase-missing' }),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '07-find-one-bad-id',
+      'a non-object id is rejected',
+      'findOne',
+      { _id: 'not-an-id' },
+      () => service.findOne({ _id: 'not-an-id' }),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '08-find-one-legacy-no-version',
+      'a raw row with no __v still resolves',
+      'findOne',
+      { id_firebase: 'firebase-legacy' },
+      () => service.findOne({ id_firebase: 'firebase-legacy' }),
+      async () => {
+        await connection.collection(USERS).insertOne({
+          _id: MEMBER,
+          id_firebase: 'firebase-legacy',
+          email: 'legacy@example.test',
+          username: 'legacy',
+        });
+        await users.create({
+          _id: OTHER,
+          id_firebase: 'firebase-other',
+          email: 'other@example.test',
+          username: 'other',
+        });
+      },
+    );
+
+    itStep(
+      '09-find-one-store-down',
+      'a down user store rejects the read',
+      'findOne',
+      { id_firebase: 'firebase-member' },
+      () => down.findOne({ id_firebase: 'firebase-member' }),
+    );
+
+    itStep(
+      '10-count-zero',
+      'no row matches',
+      'countBy',
+      { id_firebase: 'firebase-missing', limit: 2 },
+      () => service.countBy({ id_firebase: 'firebase-missing' }, 2),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '11-count-one-decoy',
+      'the other member does not count toward this firebase id',
+      'countBy',
+      { id_firebase: 'firebase-member', limit: 2 },
+      () => service.countBy({ id_firebase: 'firebase-member' }, 2),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '12-count-capped',
+      'the count stops at the limit',
+      'countBy',
+      { username: 'twin', limit: 1 },
+      () => service.countBy({ username: 'twin' }, 1),
+      () =>
+        seedUsers({ username: 'twin' }, { username: 'twin' }),
+    );
+
+    itStep(
+      '13-count-store-down',
+      'a down user store rejects the count',
+      'countBy',
+      { id_firebase: 'firebase-member', limit: 2 },
+      () => down.countBy({ id_firebase: 'firebase-member' }, 2),
+    );
+
+    itStep(
+      '14-claim-email-success',
+      'claims a free verified email and clears an undeliverable mark',
+      'claimVerifiedEmail',
+      { id: MEMBER.toHexString(), email: '  Member@Example.Test ' },
+      () => service.claimVerifiedEmail(MEMBER, '  Member@Example.Test '),
+      () =>
+        seedUsers({
+          email_undeliverable_at: RECORDED_AT,
+          email_undeliverable_reason: 'hard_bounce',
+        }),
+    );
+
+    itStep(
+      '15-claim-email-blank',
+      'a blank email is refused before the unique index',
+      'claimVerifiedEmail',
+      { id: MEMBER.toHexString(), email: '   ' },
+      () => service.claimVerifiedEmail(MEMBER, '   '),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '16-claim-email-missing',
+      'a missing member claims nothing',
+      'claimVerifiedEmail',
+      {
+        id: '639907a00000000000000099',
+        email: 'free@example.test',
+      },
+      () =>
+        service.claimVerifiedEmail(
+          '639907a00000000000000099',
+          'free@example.test',
+        ),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '17-claim-email-duplicate',
+      'an email the other member holds is a conflict and writes nothing',
+      'claimVerifiedEmail',
+      { id: MEMBER.toHexString(), email: 'other@example.test' },
+      () => service.claimVerifiedEmail(MEMBER, 'other@example.test'),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '18-claim-email-password-uid',
+      'a password uid is stored beside the verified email',
+      'claimVerifiedEmail',
+      {
+        id: MEMBER.toHexString(),
+        email: 'pass@example.test',
+        passwordUid: 'password-uid-1',
+        now: REVOKED_AT.toISOString(),
+      },
+      () =>
+        service.claimVerifiedEmail(
+          MEMBER,
+          'pass@example.test',
+          'password-uid-1',
+          REVOKED_AT,
+        ),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '19-claim-email-store-down',
+      'a down user store rejects the claim and is not a conflict',
+      'claimVerifiedEmail',
+      { id: MEMBER.toHexString(), email: 'free@example.test' },
+      () => down.claimVerifiedEmail(MEMBER, 'free@example.test'),
+    );
+
+    itStep(
+      '20-replace-email-success',
+      'replaces the verified email while it is still the expected one',
+      'replaceVerifiedEmail',
+      {
+        id: MEMBER.toHexString(),
+        expected: 'member@example.test',
+        next: 'next@example.test',
+      },
+      () =>
+        service.replaceVerifiedEmail(
+          MEMBER,
+          'member@example.test',
+          'next@example.test',
+        ),
+      () => seedUsers({ email_verified: true }),
+    );
+
+    itStep(
+      '21-replace-email-mismatch',
+      'a different current email matches nothing, including the other member',
+      'replaceVerifiedEmail',
+      {
+        id: MEMBER.toHexString(),
+        expected: 'stale@example.test',
+        next: 'next@example.test',
+      },
+      () =>
+        service.replaceVerifiedEmail(
+          MEMBER,
+          'stale@example.test',
+          'next@example.test',
+        ),
+      () =>
+        seedUsers(
+          { email_verified: true },
+          { email_verified: true },
+        ),
+    );
+
+    itStep(
+      '22-replace-email-duplicate',
+      'the other member already holds the new email',
+      'replaceVerifiedEmail',
+      {
+        id: MEMBER.toHexString(),
+        expected: 'member@example.test',
+        next: 'other@example.test',
+      },
+      () =>
+        service.replaceVerifiedEmail(
+          MEMBER,
+          'member@example.test',
+          'other@example.test',
+        ),
+      () => seedUsers({ email_verified: true }),
+    );
+
+    itStep(
+      '23-replace-email-blank',
+      'a blank new email is refused before the write',
+      'replaceVerifiedEmail',
+      {
+        id: MEMBER.toHexString(),
+        expected: '',
+        next: '   ',
+      },
+      () => service.replaceVerifiedEmail(MEMBER, '', '   '),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '24-replace-email-revoke-sessions',
+      'a session stamp and retired password uids ride on the same write',
+      'replaceVerifiedEmail',
+      {
+        id: MEMBER.toHexString(),
+        expected: 'member@example.test',
+        next: 'moved@example.test',
+        passwordUid: 'password-uid-2',
+        endSessionsAt: REVOKED_AT.toISOString(),
+      },
+      () =>
+        service.replaceVerifiedEmail(
+          MEMBER,
+          'member@example.test',
+          'moved@example.test',
+          'password-uid-2',
+          { remove: ['old-password-uid'], retire: ['retired-password-uid'] },
+          REVOKED_AT,
+        ),
+      () => seedUsers({ email_verified: true }),
+    );
+
+    itStep(
+      '25-replace-email-store-down',
+      'a down user store rejects the replace and is not a conflict',
+      'replaceVerifiedEmail',
+      {
+        id: MEMBER.toHexString(),
+        expected: 'member@example.test',
+        next: 'next@example.test',
+      },
+      () =>
+        down.replaceVerifiedEmail(
+          MEMBER,
+          'member@example.test',
+          'next@example.test',
+        ),
+    );
+
+    itStep(
+      '26-claim-phone-success',
+      'claims a free phone and does not touch the other member or their visit',
+      'claimVerifiedPhone',
+      { id: MEMBER.toHexString(), phone: '+66810000001' },
+      () => service.claimVerifiedPhone(MEMBER, '+66810000001'),
+      async () => {
+        await seedUsers();
+        await seedVisits(false);
+      },
+    );
+
+    itStep(
+      '27-claim-phone-referrer-and-visit',
+      'a referred member with a visit also queues recovery and records the step',
+      'claimVerifiedPhone',
+      {
+        id: MEMBER.toHexString(),
+        phone: '+66810000003',
+        phoneLoginUid: 'phone-uid-1',
+        referredBy: OTHER.toHexString(),
+      },
+      () => service.claimVerifiedPhone(MEMBER, '+66810000003', 'phone-uid-1'),
+      async () => {
+        await seedUsers({ referred_by: OTHER.toHexString() });
+        await seedVisits(true);
+      },
+    );
+
+    itStep(
+      '28-claim-phone-duplicate',
+      'a phone the other member holds is a conflict',
+      'claimVerifiedPhone',
+      { id: MEMBER.toHexString(), phone: '+66810000002' },
+      () => service.claimVerifiedPhone(MEMBER, '+66810000002'),
+      () =>
+        seedUsers(
+          {},
+          { mobile: '+66810000002', verified_phone_e164: '+66810000002' },
+        ),
+    );
+
+    itStep(
+      '29-claim-phone-missing',
+      'a missing member claims no phone and skips the referral step',
+      'claimVerifiedPhone',
+      { id: '639907a00000000000000099', phone: '+66810000004' },
+      () =>
+        service.claimVerifiedPhone(
+          '639907a00000000000000099',
+          '+66810000004',
+        ),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '30-claim-phone-store-down',
+      'a down user store rejects the phone claim',
+      'claimVerifiedPhone',
+      { id: MEMBER.toHexString(), phone: '+66810000005' },
+      () => down.claimVerifiedPhone(MEMBER, '+66810000005'),
+    );
+
+    itStep(
+      '31-firebase-other-holds',
+      'another member holding the uid in a login field counts',
+      'firebaseLoginHeldByAnotherAccount',
+      { userId: MEMBER.toHexString(), uid: 'uid-shared' },
+      () => service.firebaseLoginHeldByAnotherAccount(MEMBER, 'uid-shared'),
+      () => seedUsers({}, { id_google: 'uid-shared' }),
+    );
+
+    itStep(
+      '32-firebase-only-self',
+      'the linking member alone does not count as another holder',
+      'firebaseLoginHeldByAnotherAccount',
+      { userId: MEMBER.toHexString(), uid: 'firebase-member' },
+      () =>
+        service.firebaseLoginHeldByAnotherAccount(MEMBER, 'firebase-member'),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '33-firebase-fields-subset',
+      'only the fields the caller names are searched',
+      'firebaseLoginHeldByAnotherAccount',
+      {
+        userId: MEMBER.toHexString(),
+        uid: 'uid-shared',
+        fields: ['id_password'],
+      },
+      () =>
+        service.firebaseLoginHeldByAnotherAccount(MEMBER, 'uid-shared', [
+          'id_password',
+        ]),
+      () => seedUsers({}, { id_google: 'uid-shared' }),
+    );
+
+    itStep(
+      '34-firebase-empty-uid',
+      'an empty uid is refused before a read',
+      'firebaseLoginHeldByAnotherAccount',
+      { userId: MEMBER.toHexString(), uid: '   ' },
+      () => service.firebaseLoginHeldByAnotherAccount(MEMBER, '   '),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '35-firebase-store-down',
+      'a down user store rejects the lookup instead of answering free',
+      'firebaseLoginHeldByAnotherAccount',
+      { userId: MEMBER.toHexString(), uid: 'uid-shared' },
+      () => down.firebaseLoginHeldByAnotherAccount(MEMBER, 'uid-shared'),
+    );
+
+    itStep(
+      '36-firebase-retired-off',
+      'the retired list is not asked until the index flag is exactly true',
+      'firebaseLoginHeldByAnotherAccount',
+      { userId: MEMBER.toHexString(), uid: 'uid-retired', ready: false },
+      () =>
+        service.firebaseLoginHeldByAnotherAccount(MEMBER, 'uid-retired'),
+      () =>
+        seedUsers({}, { retired_password_uids: ['uid-retired'] }),
+    );
+
+    itStep(
+      '37-firebase-retired-on',
+      'with the index ready, a retired uid on the other member counts',
+      'firebaseLoginHeldByAnotherAccount',
+      { userId: MEMBER.toHexString(), uid: 'uid-retired', ready: true },
+      async () => {
+        process.env.RETIRED_PASSWORD_UIDS_INDEX_READY = 'true';
+        try {
+          return await service.firebaseLoginHeldByAnotherAccount(
+            MEMBER,
+            'uid-retired',
+          );
+        } finally {
+          delete process.env.RETIRED_PASSWORD_UIDS_INDEX_READY;
+        }
+      },
+      () => seedUsers({}, { retired_password_uids: ['uid-retired'] }),
+    );
+
+    itStep(
+      '38-firebase-retired-lookup-down',
+      'a failed retired lookup is refused, not answered as free',
+      'firebaseLoginHeldByAnotherAccount',
+      { userId: MEMBER.toHexString(), uid: 'uid-retired', ready: true },
+      async () => {
+        process.env.RETIRED_PASSWORD_UIDS_INDEX_READY = 'true';
+        try {
+          return await retiredDown.firebaseLoginHeldByAnotherAccount(
+            MEMBER,
+            'uid-retired',
+          );
+        } finally {
+          delete process.env.RETIRED_PASSWORD_UIDS_INDEX_READY;
+        }
+      },
+    );
+
+    itStep(
+      '39-firebase-any-holds',
+      'any account holding the uid blocks a new registration',
+      'firebaseLoginHeldByAnyAccount',
+      { uid: 'uid-shared' },
+      () => service.firebaseLoginHeldByAnyAccount('uid-shared'),
+      () => seedUsers({}, { id_password: 'uid-shared' }),
+    );
+
+    itStep(
+      '40-firebase-any-free',
+      'a uid nobody holds is free',
+      'firebaseLoginHeldByAnyAccount',
+      { uid: 'uid-free' },
+      () => service.firebaseLoginHeldByAnyAccount('uid-free'),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '41-firebase-any-retired-on',
+      'with the index ready, any account retired uid counts',
+      'firebaseLoginHeldByAnyAccount',
+      { uid: 'uid-retired', ready: true },
+      async () => {
+        process.env.RETIRED_PASSWORD_UIDS_INDEX_READY = 'true';
+        try {
+          return await service.firebaseLoginHeldByAnyAccount('uid-retired');
+        } finally {
+          delete process.env.RETIRED_PASSWORD_UIDS_INDEX_READY;
+        }
+      },
+      () => seedUsers({}, { retired_password_uids: ['uid-retired'] }),
+    );
+
+    itStep(
+      '42-claim-google-success',
+      'claims a free google identity and leaves the other member',
+      'claimSocialIdentity',
+      {
+        id: MEMBER.toHexString(),
+        field: 'id_google',
+        value: 'google-uid-1',
+      },
+      () => service.claimSocialIdentity(MEMBER, 'id_google', 'google-uid-1'),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '43-claim-line-duplicate',
+      'a LINE handle the other member holds is a conflict',
+      'claimSocialIdentity',
+      { id: MEMBER.toHexString(), field: 'id_line', value: 'U-line-taken' },
+      () => service.claimSocialIdentity(MEMBER, 'id_line', 'U-line-taken'),
+      () => seedUsers({}, { id_line: 'U-line-taken' }),
+    );
+
+    itStep(
+      '44-claim-social-store-down',
+      'a down user store rejects the social claim and is not a conflict',
+      'claimSocialIdentity',
+      {
+        id: MEMBER.toHexString(),
+        field: 'id_facebook',
+        value: 'facebook-uid-1',
+      },
+      () =>
+        down.claimSocialIdentity(MEMBER, 'id_facebook', 'facebook-uid-1'),
+    );
+
+    itStep(
+      '45-release-line-success',
+      'unsets the LINE handle so the partial index stops tracking it',
+      'releaseSocialIdentity',
+      { id: MEMBER.toHexString(), field: 'id_line' },
+      () => service.releaseSocialIdentity(MEMBER, 'id_line'),
+      () => seedUsers({ id_line: 'U-line-mine' }),
+    );
+
+    itStep(
+      '46-release-line-missing',
+      'releasing a missing member changes nothing',
+      'releaseSocialIdentity',
+      { id: '639907a00000000000000099', field: 'id_telegram' },
+      () =>
+        service.releaseSocialIdentity(
+          '639907a00000000000000099',
+          'id_telegram',
+        ),
+      () => seedUsers({ id_telegram: 'tg-mine' }),
+    );
+
+    itStep(
+      '47-session-bump',
+      'sign-out everywhere bumps the version and stamps the revocation time',
+      'incrementSessionVersion',
+      { id: MEMBER.toHexString(), revokedAt: REVOKED_AT.toISOString() },
+      () => service.incrementSessionVersion(MEMBER, REVOKED_AT),
+      () => seedUsers({ session_version: 4 }),
+    );
+
+    itStep(
+      '48-session-missing',
+      'a missing member bumps nothing',
+      'incrementSessionVersion',
+      {
+        id: '639907a00000000000000099',
+        revokedAt: REVOKED_AT.toISOString(),
+      },
+      () =>
+        service.incrementSessionVersion(
+          new Types.ObjectId('639907a00000000000000099'),
+          REVOKED_AT,
+        ),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '49-session-legacy-no-version',
+      'a legacy row with no session_version still bumps once',
+      'incrementSessionVersion',
+      { id: MEMBER.toHexString(), revokedAt: REVOKED_AT.toISOString() },
+      () => service.incrementSessionVersion(MEMBER, REVOKED_AT),
+      async () => {
+        await connection.collection(USERS).insertOne({
+          _id: MEMBER,
+          id_firebase: 'firebase-legacy',
+          email: 'legacy@example.test',
+        });
+      },
+    );
+
+    itStep(
+      '50-update-username-and-blank-email',
+      'a blank email is unset, and the other member is untouched',
+      'update',
+      {
+        id: MEMBER.toHexString(),
+        username: 'member-handle',
+        email: '',
+      },
+      () =>
+        service.update(MEMBER, {
+          username: 'member-handle',
+          email: '',
+        } as never),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '51-update-missing',
+      'updating a missing member writes nothing',
+      'update',
+      { id: '639907a00000000000000099', username: 'ghost' },
+      () =>
+        service.update(new Types.ObjectId('639907a00000000000000099'), {
+          username: 'ghost',
+        } as never),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '52-update-profile-drops-server-fields',
+      'a self-service profile write keeps the handle and drops email and privilege',
+      'updateProfile',
+      {
+        id: MEMBER.toHexString(),
+        username: 'self-handle',
+        country: 'vn',
+        email: 'nope@example.test',
+        privilege: 'root',
+      },
+      () =>
+        service.updateProfile(MEMBER, {
+          username: 'self-handle',
+          country: 'vn',
+          email: 'nope@example.test',
+          privilege: 'root',
+        } as never),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '53-avatar-upload',
+      'stores the new avatar url on the member only',
+      'uploadProfileAvatar',
+      { id: MEMBER.toHexString() },
+      () =>
+        service.uploadProfileAvatar(MEMBER, {
+          originalname: 'a.jpg',
+        } as never),
+      () => seedUsers({ avatar_url: 'local-media:old-avatar.jpg' }),
+    );
+
+    itStep(
+      '54-avatar-missing-user',
+      'a missing member is refused before the media write is stored',
+      'uploadProfileAvatar',
+      { id: '639907a00000000000000099' },
+      () =>
+        service.uploadProfileAvatar(
+          new Types.ObjectId('639907a00000000000000099'),
+          { originalname: 'a.jpg' } as never,
+        ),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '55-avatar-store-down',
+      'a down user store rejects the avatar read',
+      'uploadProfileAvatar',
+      { id: MEMBER.toHexString() },
+      () =>
+        down.uploadProfileAvatar(MEMBER, { originalname: 'a.jpg' } as never),
+    );
+
+    itStep(
+      '56-avatar-stream-match',
+      'a matching avatar ref opens the stream',
+      'streamProfileAvatar',
+      { id: MEMBER.toHexString(), ref: 'local-media:avatar-p7a.jpg' },
+      () =>
+        service.streamProfileAvatar(MEMBER, 'local-media:avatar-p7a.jpg'),
+      () => seedUsers({ avatar_url: 'local-media:avatar-p7a.jpg' }),
+    );
+
+    itStep(
+      '57-avatar-stream-mismatch',
+      'a different ref is refused',
+      'streamProfileAvatar',
+      { id: MEMBER.toHexString(), ref: 'local-media:other.jpg' },
+      () => service.streamProfileAvatar(MEMBER, 'local-media:other.jpg'),
+      () => seedUsers({ avatar_url: 'local-media:avatar-p7a.jpg' }),
+    );
+
+    itStep(
+      '58-locale-success',
+      'sets only the locale and reads it back normalized',
+      'updateLocale',
+      { id: MEMBER.toHexString(), locale: 'th-TH' },
+      () => service.updateLocale(MEMBER.toHexString(), 'th-TH'),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '59-locale-bad-id',
+      'a non-object id is refused before a write',
+      'updateLocale',
+      { id: 'not-an-id', locale: 'en' },
+      () => service.updateLocale('not-an-id', 'en'),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '60-locale-missing',
+      'a missing member is unauthorized',
+      'updateLocale',
+      { id: '639907a00000000000000099', locale: 'en' },
+      () => service.updateLocale('639907a00000000000000099', 'en'),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '61-locale-store-down',
+      'a down user store rejects the locale write',
+      'updateLocale',
+      { id: MEMBER.toHexString(), locale: 'en' },
+      () => down.updateLocale(MEMBER.toHexString(), 'en'),
+    );
+
+    itStep(
+      '62-country-success',
+      'canonicalises the country onto the member only',
+      'updateCountry',
+      { id: MEMBER.toHexString(), country: 'vn' },
+      () => service.updateCountry({ country: 'vn' }, MEMBER.toHexString()),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '63-country-bad-id',
+      'a non-object id is rejected before a write',
+      'updateCountry',
+      { id: 'not-an-id', country: 'vn' },
+      () => service.updateCountry({ country: 'vn' }, 'not-an-id'),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '64-country-store-down',
+      'a down user store rejects the country write',
+      'updateCountry',
+      { id: MEMBER.toHexString(), country: 'vn' },
+      () => down.updateCountry({ country: 'vn' }, MEMBER.toHexString()),
+    );
+  },
+);

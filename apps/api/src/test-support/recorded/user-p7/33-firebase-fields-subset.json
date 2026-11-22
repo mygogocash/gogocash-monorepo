@@ -1,0 +1,81 @@
+{
+  "call": {
+    "service": "UserService",
+    "method": "firebaseLoginHeldByAnotherAccount",
+    "args": {
+      "userId": "639907a00000000000000001",
+      "uid": "uid-shared",
+      "fields": [
+        "id_password"
+      ]
+    }
+  },
+  "output": {
+    "result": false
+  },
+  "effects": {
+    "warnings": [],
+    "users": [],
+    "visits": [],
+    "funnels": [],
+    "outbox": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "$or": [
+            {
+              "id_password": {
+                "$eq": "uid-shared",
+                "$type": "string"
+              }
+            }
+          ],
+          "_id": {
+            "$ne": {
+              "$oid": "639907a00000000000000001"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralfunneldays",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

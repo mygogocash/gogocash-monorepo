@@ -79,13 +79,30 @@ export function recordedServiceCalls(dir: string, options: ReplayOptions = {}) {
   return Object.assign(replay, { unreplayed });
 }
 
-function plain(value: unknown): unknown {
+function plain(value: unknown, seen = new WeakSet<object>()): unknown {
   if (value instanceof Date) return { $date: value.toISOString() };
   if (typeof value === 'bigint') return { $bigint: value.toString() };
   if (value instanceof RegExp) {
     return { $regex: value.source, $options: value.flags };
   }
-  if (Array.isArray(value)) return value.map(plain);
+  if (value && typeof value === 'object') {
+    if (seen.has(value)) return undefined;
+    seen.add(value);
+    const doc = value as { $__?: unknown; toObject?: () => unknown };
+    // A cast sub-document. The driver stores `_doc`, not `$__` or `activePaths`.
+    if (doc.$__ && typeof doc.toObject === 'function') {
+      return plain(doc.toObject(), seen);
+    }
+  }
+  // Index the array. A mongoose array's own `map` walks back into the
+  // document, overflows, and the listener throw fails the write.
+  if (Array.isArray(value)) {
+    const out: unknown[] = [];
+    for (let i = 0; i < value.length; i += 1) {
+      out.push(plain(value[i], seen));
+    }
+    return out;
+  }
   if (value && typeof value === 'object') {
     const bson = value as {
       _bsontype?: string;
@@ -109,7 +126,8 @@ function plain(value: unknown): unknown {
     for (const [key, inner] of Object.entries(
       value as Record<string, unknown>,
     )) {
-      out[key] = plain(inner);
+      const encoded = plain(inner, seen);
+      if (encoded !== undefined) out[key] = encoded;
     }
     return out;
   }

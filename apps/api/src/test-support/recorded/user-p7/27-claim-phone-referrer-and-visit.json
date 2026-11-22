@@ -1,0 +1,394 @@
+{
+  "call": {
+    "service": "UserService",
+    "method": "claimVerifiedPhone",
+    "args": {
+      "id": "639907a00000000000000001",
+      "phone": "+66810000003",
+      "phoneLoginUid": "phone-uid-1",
+      "referredBy": "639907a00000000000000002"
+    }
+  },
+  "output": {
+    "result": {
+      "_id": {
+        "$oid": "639907a00000000000000001"
+      },
+      "withdraw_lock_seq": 0,
+      "quest_task_award_lock_seq": 0,
+      "session_version": 0,
+      "address": "",
+      "id_crossmint": "",
+      "id_firebase": "firebase-member",
+      "email": "member@example.test",
+      "username": "member",
+      "country": "TH",
+      "market": "TH",
+      "locale": "en",
+      "disabled": false,
+      "wallet_frozen": false,
+      "referred_by": "639907a00000000000000002",
+      "credit_score": 0,
+      "credit_tier": "none",
+      "email_verified": false,
+      "legal_address": "",
+      "state": "",
+      "city": "",
+      "zip": "",
+      "email_mcb": "",
+      "mycashback_linked_ids": [],
+      "avatar_url": "",
+      "deletion_requested_at": null,
+      "deletion_scheduled_for": null,
+      "anonymized_at": null,
+      "createdAt": {
+        "$date": "2026-11-16T05:00:00.000Z"
+      },
+      "updatedAt": {
+        "$date": "2026-11-16T05:00:00.000Z"
+      },
+      "__v": 0,
+      "firebase_phone_uids": [
+        "phone-uid-1"
+      ],
+      "mobile": "+66810000003",
+      "verified_phone_e164": "+66810000003"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "users": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "639907a00000000000000001"
+          },
+          "withdraw_lock_seq": 0,
+          "quest_task_award_lock_seq": 0,
+          "session_version": 0,
+          "address": "",
+          "id_crossmint": "",
+          "id_firebase": "firebase-member",
+          "email": "member@example.test",
+          "username": "member",
+          "country": "TH",
+          "market": "TH",
+          "locale": "en",
+          "disabled": false,
+          "wallet_frozen": false,
+          "referred_by": "639907a00000000000000002",
+          "credit_score": 0,
+          "credit_tier": "none",
+          "email_verified": false,
+          "legal_address": "",
+          "state": "",
+          "city": "",
+          "zip": "",
+          "email_mcb": "",
+          "mycashback_linked_ids": [],
+          "avatar_url": "",
+          "deletion_requested_at": null,
+          "deletion_scheduled_for": null,
+          "anonymized_at": null,
+          "createdAt": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "firebase_phone_uids": [
+            "phone-uid-1"
+          ],
+          "mobile": "+66810000003",
+          "verified_phone_e164": "+66810000003"
+        }
+      }
+    ],
+    "visits": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "639907a00000000000000011"
+          },
+          "view_id": "view-member",
+          "referral_code": "CODEMEMBER",
+          "link_shape": null,
+          "device": "iphone",
+          "consent_granted": true,
+          "steps_reached": [
+            "signup_completed",
+            "phone_verified"
+          ],
+          "first_seen_at": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "last_seen_at": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "converted_user_id": {
+            "$oid": "639907a00000000000000001"
+          },
+          "trail": [
+            {
+              "step": "phone_verified",
+              "at": {
+                "$date": "2026-11-16T05:00:00.000Z"
+              }
+            }
+          ],
+          "createdAt": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "funnels": [
+      {
+        "op": "inserted",
+        "row": {
+          "step": "phone_verified",
+          "day": "2026-11-16",
+          "consent_granted": true,
+          "device": "iphone",
+          "count": 1,
+          "createdAt": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "outbox": [
+      {
+        "op": "inserted",
+        "row": {
+          "source_type": "account_registration",
+          "source_event_id": "account:639907a00000000000000001:phone_verified:v1",
+          "aggregate_id": "639907a00000000000000001",
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "event_type": "phone_verified",
+          "occurred_at": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "payload": {
+            "user_id": "639907a00000000000000001",
+            "referrer_id": "639907a00000000000000002",
+            "base_referral_reconciliation_required": true
+          },
+          "status": "pending",
+          "transition_version": 2,
+          "updatedAt": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "639907a00000000000000001"
+          }
+        },
+        "update": {
+          "$addToSet": {
+            "firebase_phone_uids": "phone-uid-1"
+          },
+          "$set": {
+            "mobile": "+66810000003",
+            "verified_phone_e164": "+66810000003",
+            "updatedAt": {
+              "$date": "2026-11-16T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "update",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": "account:639907a00000000000000001:phone_verified:v1"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-16T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "source_type": "account_registration",
+            "source_event_id": "account:639907a00000000000000001:phone_verified:v1",
+            "aggregate_id": "639907a00000000000000001",
+            "event_type": "phone_verified",
+            "transition_version": 2,
+            "occurred_at": {
+              "$date": "2026-11-16T05:00:00.000Z"
+            },
+            "payload": {
+              "user_id": "639907a00000000000000001",
+              "referrer_id": "639907a00000000000000002",
+              "base_referral_reconciliation_required": true
+            },
+            "status": "pending",
+            "attempts": 0,
+            "available_at": {
+              "$date": "2026-11-16T05:00:00.000Z"
+            },
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-16T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$oid": "639907a00000000000000001"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$oid": "639907a00000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "last_seen_at": {
+              "$date": "2026-11-16T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-16T05:00:00.000Z"
+            }
+          },
+          "$addToSet": {
+            "steps_reached": "phone_verified"
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "update",
+        "collection": "referralvisits",
+        "filter": {
+          "consent_granted": true,
+          "converted_user_id": {
+            "$oid": "639907a00000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-16T05:00:00.000Z"
+            }
+          },
+          "$push": {
+            "trail": {
+              "$each": [
+                {
+                  "step": "phone_verified",
+                  "at": {
+                    "$date": "2026-11-16T05:00:00.000Z"
+                  }
+                }
+              ],
+              "$slice": -50
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "update",
+        "collection": "referralfunneldays",
+        "filter": {
+          "consent_granted": true,
+          "day": "2026-11-16",
+          "device": "iphone",
+          "step": "phone_verified"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-16T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-16T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "count": 1
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralfunneldays",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

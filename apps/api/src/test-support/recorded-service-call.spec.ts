@@ -311,4 +311,49 @@ describe('summarizeMongoCommand (#6396)', () => {
       },
     ]);
   });
+
+  it('reads a cast sub-document through toObject and does not call a mongoose array map', () => {
+    const sub = {
+      $__: { activePaths: { paths: { step: 'modify' } } },
+      _doc: { step: 'phone_verified' },
+      toObject() {
+        return { step: 'phone_verified' };
+      },
+    };
+    const list = Object.assign([sub], {
+      map() {
+        throw new Error('mongoose array map');
+      },
+    });
+    const cycle: Record<string, unknown> = { step: 'phone_verified' };
+    cycle.self = cycle;
+
+    expect(
+      summarizeMongoCommand('update', {
+        update: 'referralvisits',
+        updates: [
+          {
+            q: { _id: '1' },
+            u: { $push: { trail: { $each: list } } },
+            multi: true,
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        op: 'update',
+        collection: 'referralvisits',
+        filter: { _id: '1' },
+        update: { $push: { trail: { $each: [{ step: 'phone_verified' }] } } },
+        upsert: false,
+        multi: true,
+      },
+    ]);
+    expect(() =>
+      summarizeMongoCommand('update', {
+        update: 'referralvisits',
+        updates: [{ q: { _id: '1' }, u: { $set: cycle }, multi: false }],
+      }),
+    ).not.toThrow();
+  });
 });
