@@ -6,10 +6,10 @@
     "unresolved": "A site where no model and no raw collection is visible in the transaction's work (the callback, a hook, or a function of the same file passed by name), nor, one step on, in a method or function of the same file that the work hands the session to. `sessionPassedTo` names real destinations only: a call that is given the session; a function passed as the work; `name (work passed in)` for work the enclosing function received as a parameter; and `callee (no session)` for a call the work makes when it never uses the session itself. In a `TransactionPort.run` callback a call on a port with the token is read through the same method of the port's MongoDB adapter (the one `*.mongo.adapter.ts` class that extends the port and imports it from the same file as the service); `Port.method (no adapter found)`, `Port.method (more than one adapter)` and `Port.method (no adapter method found)` say why one is not, and list no models. A receiver is read from its own class or function; one with no declaration there (a call result, an alias, a subclass type) is not followed."
   },
   "counts": {
-    "opening": 58,
-    "wrapper": 45,
-    "wrapper-caller": 92,
-    "unresolved": 64
+    "opening": 52,
+    "wrapper": 46,
+    "wrapper-caller": 98,
+    "unresolved": 71
   },
   "wrappers": [
     {
@@ -135,6 +135,11 @@
     {
       "name": "upsertWithAttributionReceipt",
       "file": "involve/conversion-ingest.service.ts",
+      "reach": "private"
+    },
+    {
+      "name": "inTransaction",
+      "file": "legal-documents/legal-document.service.ts",
       "reach": "private"
     },
     {
@@ -1940,95 +1945,102 @@
       "unresolved": false
     },
     {
-      "kind": "opening",
+      "kind": "wrapper",
+      "file": "legal-documents/legal-document.service.ts",
+      "enclosing": "LegalDocumentService.inTransaction",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "fn (work passed in)"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
       "file": "legal-documents/legal-document.service.ts",
       "enclosing": "LegalDocumentService.createDocument",
-      "via": "withTransaction",
+      "via": "inTransaction",
       "ordinal": 1,
-      "models": [
-        "documentModel",
-        "revisionModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.legalPort().insertDefinition",
+        "this.legalPort().insertRevision"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "legal-documents/legal-document.service.ts",
       "enclosing": "LegalDocumentService.createNextDraft",
-      "via": "withTransaction",
+      "via": "inTransaction",
       "ordinal": 1,
-      "models": [
-        "revisionModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.legalPort().insertRevision"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "legal-documents/legal-document.service.ts",
       "enclosing": "LegalDocumentService.updateDraft",
-      "via": "withTransaction",
+      "via": "inTransaction",
       "ordinal": 1,
-      "models": [
-        "revisionModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.legalPort().updateDraft"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "legal-documents/legal-document.service.ts",
       "enclosing": "LegalDocumentService.publishDraft",
-      "via": "withTransaction",
+      "via": "inTransaction",
       "ordinal": 1,
-      "models": [
-        "revisionModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.legalPort().publishDraft"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "legal-documents/legal-document.service.ts",
       "enclosing": "LegalDocumentService.cancelScheduled",
-      "via": "withTransaction",
+      "via": "inTransaction",
       "ordinal": 1,
-      "models": [
-        "revisionModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.legalPort().cancelScheduled"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "legal-documents/legal-document.service.ts",
       "enclosing": "LegalDocumentService.archiveDocument",
-      "via": "withTransaction",
+      "via": "inTransaction",
       "ordinal": 1,
-      "models": [
-        "documentModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.legalPort().archiveDocument"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "opening",
