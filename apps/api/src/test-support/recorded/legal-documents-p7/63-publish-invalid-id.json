@@ -1,0 +1,39 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "publish bad id"
+  },
+  "output": {
+    "status": 400,
+    "headers": {
+      "content-length": "162",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a2-JKKF+eImauOuez9+pgEFwf/RnNA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Invalid draft id",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/legal-documents/programme-notes-ph/drafts/not-an-id/publish"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/programme-notes-ph/drafts/not-an-id/publish -> 400: Invalid draft id",
+          "BadRequestException: Invalid draft id"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

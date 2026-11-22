@@ -1,0 +1,56 @@
+{
+  "call": {
+    "call": "getAdminDocuments store down"
+  },
+  "output": {
+    "status": "error",
+    "error": {
+      "kind": "store",
+      "name": "MongoServerError",
+      "code": 2,
+      "codeName": "BadValue",
+      "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_documents_down",
+        "filter": {},
+        "sort": {
+          "$map": [
+            [
+              "slug",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {},
+        "sort": {
+          "$map": [
+            [
+              "slug",
+              1
+            ],
+            [
+              "createdAt",
+              -1
+            ]
+          ]
+        }
+      }
+    ],
+    "logs": [],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

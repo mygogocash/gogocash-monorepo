@@ -1,0 +1,218 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/admin/legal-documents/programme-notes-ph/drafts"
+  },
+  "output": {
+    "status": 201,
+    "headers": {
+      "content-length": "590",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"24e-L7MXkJ0wLiJMrRWH9F5uKp65Sao\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "6af93c500903090903000051",
+      "slug": "programme-notes-ph",
+      "type": "general",
+      "title": "Recorded document",
+      "version": "2.0",
+      "effectiveAt": "2026-12-01T05:00:00.000Z",
+      "publishedAt": null,
+      "contentSha256": "9fe3c0e0484d4c2b37b45baa415ba4c004314c9d6a16a09a7eeee34df0e56a67",
+      "markdown": "# Programme notes\n\nSynthetic English paragraph for a recorded legal document.\n\n**Version:** 1.5\n\n**Bersyon:** 1.5",
+      "navigation": {
+        "profile": true,
+        "footer": false,
+        "labelEn": "Notes",
+        "labelTh": "Mga Tala",
+        "order": 1
+      },
+      "status": "draft",
+      "revision": 0,
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "updatedBy": "recorder-admin"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_documents",
+        "filter": {
+          "slug": "programme-notes-ph",
+          "archived_at": null
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "slug": "programme-notes-ph",
+          "publication_status": {
+            "$in": [
+              "published",
+              "scheduled"
+            ]
+          }
+        },
+        "sort": {
+          "$map": [
+            [
+              "effective_at",
+              -1
+            ],
+            [
+              "_id",
+              -1
+            ]
+          ]
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "insert",
+        "insert": "legal_document_revisions",
+        "documents": [
+          {
+            "slug": "programme-notes-ph",
+            "type": "general",
+            "title": "Recorded document",
+            "version": "2.0",
+            "effective_at": {
+              "$date": "2026-12-01T05:00:00.000Z"
+            },
+            "markdown": "# Programme notes\n\nSynthetic English paragraph for a recorded legal document.\n\n**Version:** 1.5\n\n**Bersyon:** 1.5",
+            "content_sha256": "9fe3c0e0484d4c2b37b45baa415ba4c004314c9d6a16a09a7eeee34df0e56a67",
+            "publication_status": "draft",
+            "revision": 0,
+            "navigation": {
+              "profile": true,
+              "footer": false,
+              "label_en": "Notes",
+              "label_th": "Mga Tala",
+              "order": 1
+            },
+            "created_by": "recorder-admin",
+            "updated_by": "recorder-admin",
+            "_id": {
+              "$oid": "6af93c500903090903000051"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true,
+        "autocommit": false,
+        "startTransaction": true
+      },
+      {
+        "commandName": "insert",
+        "insert": "admin_activity_events",
+        "documents": [
+          {
+            "occurred_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "actor_type": "admin",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@gogocash.co",
+            "action": "legal_document.draft_created",
+            "entity_type": "legal_document_revision",
+            "entity_id": "6af93c500903090903000051",
+            "summary": "Created draft programme-notes-ph 2.0",
+            "metadata": {
+              "slug": "programme-notes-ph",
+              "version": "2.0",
+              "content_sha256": "9fe3c0e0484d4c2b37b45baa415ba4c004314c9d6a16a09a7eeee34df0e56a67",
+              "effective_at": "2026-12-01T05:00:00.000Z",
+              "revision": 0
+            },
+            "_id": {
+              "$oid": "6af93c500903090903000052"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true,
+        "autocommit": false
+      }
+    ],
+    "logs": [],
+    "legal_documents": [],
+    "legal_document_revisions": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500903090903000051"
+          },
+          "slug": "programme-notes-ph",
+          "type": "general",
+          "title": "Recorded document",
+          "version": "2.0",
+          "effective_at": {
+            "$date": "2026-12-01T05:00:00.000Z"
+          },
+          "markdown": "# Programme notes\n\nSynthetic English paragraph for a recorded legal document.\n\n**Version:** 1.5\n\n**Bersyon:** 1.5",
+          "content_sha256": "9fe3c0e0484d4c2b37b45baa415ba4c004314c9d6a16a09a7eeee34df0e56a67",
+          "publication_status": "draft",
+          "revision": 0,
+          "navigation": {
+            "profile": true,
+            "footer": false,
+            "label_en": "Notes",
+            "label_th": "Mga Tala",
+            "order": 1
+          },
+          "created_by": "recorder-admin",
+          "updated_by": "recorder-admin",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500903090903000052"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "legal_document.draft_created",
+          "entity_type": "legal_document_revision",
+          "entity_id": "6af93c500903090903000051",
+          "summary": "Created draft programme-notes-ph 2.0",
+          "metadata": {
+            "slug": "programme-notes-ph",
+            "version": "2.0",
+            "content_sha256": "9fe3c0e0484d4c2b37b45baa415ba4c004314c9d6a16a09a7eeee34df0e56a67",
+            "effective_at": "2026-12-01T05:00:00.000Z",
+            "revision": 0
+          }
+        }
+      }
+    ],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

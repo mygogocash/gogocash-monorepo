@@ -143,6 +143,11 @@ paths = [
   # (idem-6397-*). generic-api-key matches because the field name contains "key".
   # The values are test ids, not credentials.
   '''(^|/)apps/api/src/test-support/recorded/sponsor-a/.*\.json$''',
+  # #6396 Part 7. Recorded legal publish rows and their driver commands store
+  # publish_request_key, a client-chosen idempotency id such as publish-key-1.
+  # generic-api-key matches because the field name contains "key". The values
+  # are test ids, not credentials.
+  '''(^|/)apps/api/src/test-support/recorded/legal-documents-p7/.*\.json$''',
 ]
 
 regexes = [
