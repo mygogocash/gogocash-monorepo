@@ -16,7 +16,7 @@ import { UserIdentityService } from './user-identity.service';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
-import { SpendImportService } from 'src/spend/spend-import.service';
+import { SpendDataErasureService } from './spend-data-erasure.service';
 import { PdpaExportRetentionService } from 'src/pdpa/pdpa-export-retention.service';
 import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
@@ -80,7 +80,7 @@ describe('UserService account deletion', () => {
   let analytics: { capture: jest.Mock };
   let posthogPersonDeletion: { enqueueDeletion: jest.Mock };
   let goGoPassLifecycle: { prepareAnonymization: jest.Mock };
-  let spendImport: { purgeForUser: jest.Mock };
+  let spendDataErasure: { purgeForUser: jest.Mock };
   let pdpaExportRetention: { purgeExportsForUser: jest.Mock };
   let pdpaConsent: { detachUserOnAccountDeletion: jest.Mock };
   let deleteManyWithdrawMethods: jest.Mock;
@@ -128,7 +128,7 @@ describe('UserService account deletion', () => {
     goGoPassLifecycle = {
       prepareAnonymization: jest.fn().mockResolvedValue(undefined),
     };
-    spendImport = {
+    spendDataErasure = {
       purgeForUser: jest.fn().mockResolvedValue(undefined),
     };
     pdpaExportRetention = {
@@ -186,9 +186,13 @@ describe('UserService account deletion', () => {
   /**
    * The service over this file's mocks. Optional models the module graph
    * supplies but most tests do not need are left out unless `extra` adds them,
-   * so the default construction is also the "model absent" one.
+   * so the default construction is also the "model absent" one. `leaveOut`
+   * drops a provider the default list supplies (#6834: the GoGoSpend erasure).
    */
-  async function compileService(extra: Provider[] = []): Promise<UserService> {
+  async function compileService(
+    extra: Provider[] = [],
+    leaveOut: unknown[] = [],
+  ): Promise<UserService> {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UserService,
@@ -224,8 +228,8 @@ describe('UserService account deletion', () => {
           useValue: goGoPassLifecycle,
         },
         {
-          provide: SpendImportService,
-          useValue: spendImport,
+          provide: SpendDataErasureService,
+          useValue: spendDataErasure,
         },
         {
           provide: PdpaExportRetentionService,
@@ -258,7 +262,14 @@ describe('UserService account deletion', () => {
         },
         { provide: MemberSignInService, useValue: memberSignIns },
         ...extra,
-      ],
+      ].filter(
+        (provider: Provider) =>
+          !leaveOut.includes(
+            typeof provider === 'object' && 'provide' in provider
+              ? provider.provide
+              : provider,
+          ),
+      ),
     }).compile();
 
     return module.get(UserService);
@@ -566,7 +577,7 @@ describe('UserService account deletion', () => {
       new Date('2026-08-11T00:00:00Z'),
       'rc-member-1',
     );
-    expect(spendImport.purgeForUser).toHaveBeenCalledWith(dueUser._id);
+    expect(spendDataErasure.purgeForUser).toHaveBeenCalledWith(dueUser._id);
     // #2227 — erasure must delete the member's PDPA export dossiers from R2
     // immediately, not leave them waiting out the signed-link TTL sweep.
     expect(pdpaExportRetention.purgeExportsForUser).toHaveBeenCalledWith(
@@ -679,6 +690,83 @@ describe('UserService account deletion', () => {
 
     expect(updateOne).not.toHaveBeenCalled();
     expect(purged).toBe(0);
+  });
+
+  // #6834 step 2: the GoGoSpend routes are gone but its rows stay, so a
+  // deleted member's Spend rows and Salt Edge customer are still erased. Which
+  // rows go, and the Salt Edge revoke, are pinned by
+  // spend-data-erasure.service.spec.ts; these pin that erasure calls it, and
+  // that it is never skipped.
+  it('purgeDueAccountDeletions > given due accounts > then erases their GoGoSpend rows before anonymizing', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-spend',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(spendDataErasure.purgeForUser).toHaveBeenCalledTimes(1);
+    expect(spendDataErasure.purgeForUser).toHaveBeenCalledWith(dueUser._id);
+    expect(
+      spendDataErasure.purgeForUser.mock.invocationCallOrder[0],
+    ).toBeLessThan(updateOne.mock.invocationCallOrder[0]);
+    expect(purged).toBe(1);
+  });
+
+  it('purgeDueAccountDeletions > given the GoGoSpend purge fails > then the account is retried next run, not half-anonymized', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-spend-fail',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    spendDataErasure.purgeForUser.mockRejectedValue(
+      new Error('mongo unreachable'),
+    );
+    const errors = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(purged).toBe(0);
+    expect(errors.mock.calls.map((call) => String(call[0]))).toContain(
+      `Spend diary purge failed for user ${dueUser._id.toHexString()} \u2014 retrying next run`,
+    );
+    errors.mockRestore();
+  });
+
+  it('purgeDueAccountDeletions > given no GoGoSpend erasure is provided > then the account is retried next run, never erased without it', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-spend-missing',
+    };
+    service = await compileService([], [SpendDataErasureService]);
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    const errors = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(purged).toBe(0);
+    expect(errors.mock.calls.map((call) => String(call[0]))).toContain(
+      `Spend diary purge failed for user ${dueUser._id.toHexString()} \u2014 retrying next run`,
+    );
+    expect(JSON.stringify(errors.mock.calls)).toContain(
+      'SpendDataErasureService is not provided',
+    );
+    // The steps after it never ran for this account.
+    expect(playIntegrityData.purgeForUser).not.toHaveBeenCalled();
+    errors.mockRestore();
   });
 
   // Saved shops and saved products are keyed to the member and must not

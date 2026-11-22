@@ -169,6 +169,9 @@
       ],
       "ignore": [
         "dist/**"
+      ],
+      "ignoreDependencies": [
+        "exceljs"
       ]
     },
     "apps/app": {

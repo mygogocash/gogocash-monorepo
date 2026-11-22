@@ -1,4 +1,4 @@
-import { isSpendAllowlisted, parseSpendAllowlist } from './spend-allowlist';
+import { parseSpendAllowlist } from './spend-allowlist';
 
 describe('spend allowlist', () => {
   it('empty or junk admits nobody', () => {
@@ -17,14 +17,13 @@ describe('spend allowlist', () => {
     ]);
   });
 
-  it('isSpendAllowlisted reads the process env allowlist', () => {
+  it('reads SPEND_ALLOWLIST_USER_IDS when no value is passed', () => {
     const previous = process.env.SPEND_ALLOWLIST_USER_IDS;
     try {
       delete process.env.SPEND_ALLOWLIST_USER_IDS;
-      expect(isSpendAllowlisted('507f1f77bcf86cd799439011')).toBe(true);
-      process.env.SPEND_ALLOWLIST_USER_IDS = '507f1f77bcf86cd799439011';
-      expect(isSpendAllowlisted('507F1F77BCF86CD799439011')).toBe(true);
-      expect(isSpendAllowlisted('507f1f77bcf86cd799439012')).toBe(false);
+      expect(parseSpendAllowlist().size).toBe(0);
+      process.env.SPEND_ALLOWLIST_USER_IDS = ' 507F1F77BCF86CD799439011 ';
+      expect([...parseSpendAllowlist()]).toEqual(['507f1f77bcf86cd799439011']);
     } finally {
       if (previous === undefined) {
         delete process.env.SPEND_ALLOWLIST_USER_IDS;

@@ -66,7 +66,7 @@ counted above.
 | `withdraw/withdraw.service.ts` | `create` | `utils/helper.ts` | The rates are read before the lock opens (`warmWithdrawRates`, #6458 Part 3), and every rate read inside passes `cacheOnly` with that request's warm-up: `fetchExchangeRates` answers it from the warm-up's tables and returns before any fetch, store read or shared-table read. The scan follows calls by name and cannot see that early return. |
 | `withdraw/withdraw.service.ts` | `getSign` | `utils/helper.ts` | The rates are read before the lock opens (`warmWithdrawRates`, #6458 Part 3), and every rate read inside passes `cacheOnly` with that request's warm-up: `fetchExchangeRates` answers it from the warm-up's tables and returns before any fetch, store read or shared-table read. The scan follows calls by name and cannot see that early return. |
 
-## No key (11)
+## No key (10)
 
 A repeat of these has a real effect. None of them moves money. Each is a
 candidate for its own ticket; none is changed here.
@@ -80,7 +80,6 @@ candidate for its own ticket; none is changed here.
 | `analytics/tracing.ts` | analytics | PostHog: exports trace spans | no key: a repeat exports a span twice |
 | `google-drive/google-drive.service.ts` | storage | Google Drive: uploads, shares, reads and deletes a file | no key: a repeated upload makes a second file |
 | `media/r2-object-storage.service.ts` | storage | R2: puts, gets, lists and deletes objects | no key: an upload builds a fresh key, so a repeat makes a second object. A put at a key the caller chose overwrites the same object |
-| `spend/salt-edge.client.ts` | partner write | Salt Edge: creates and deletes a customer, opens a connect session, reads data | no key: a repeat asks for a second customer or connect session; the customer call sends a stable identifier, and whether Salt Edge refuses a duplicate is not verified |
 | `support-inbox/support-provider-client.ts` | notification | LINE and Messenger: sends a support message; member LINE notifications use the same push call | no key: a LINE reply cannot carry a retry key (LINE answers 400 to the header on the reply call) and a Messenger send has none that is verified, so a repeat sends a second message; a LINE push carries a stored retry key and treats 409 as delivered, a staff reply claims its row first, and a member notification also claims a delivery row first |
 | `telegram-bot/telegram-bot.service.ts` | notification | Telegram: sends login and register messages | no key: a repeat sends a second message |
 | `telegram-bot/telegram-bot.update.ts` | notification | Telegram: replies to bot commands | no key: a repeat sends a second reply |
@@ -99,10 +98,10 @@ candidate for its own ticket; none is changed here.
 | notification | 6 |
 | analytics | 7 |
 | sign-in provider | 5 |
-| tooling | 4 |
+| tooling | 3 |
 | client only | 3 |
 
-## All files (51)
+## All files (50)
 
 | File | Kind | What it calls | What makes a repeat safe |
 | --- | --- | --- | --- |
@@ -145,13 +144,12 @@ candidate for its own ticket; none is changed here.
 | `play-integrity/play-integrity-decoder.ts` | sign-in provider | Google Play Integrity: decodes a token | read only: a repeat changes nothing |
 | `quest-task-engine/quest-fx-rate.provider.ts` | partner read | Frankfurter: reads an exchange rate | read only: a repeat changes nothing |
 | `share/share-logo.ts` | partner read | An allowlisted host: reads a shop logo | read only: a repeat changes nothing |
-| `spend/mappers/parse-spend-file.ts` | tooling | The text reader for payment slips: may download its language data on first use (not verified) | read only: a repeat changes nothing |
-| `spend/salt-edge.client.ts` | partner write | Salt Edge: creates and deletes a customer, opens a connect session, reads data | no key: a repeat asks for a second customer or connect session; the customer call sends a stable identifier, and whether Salt Edge refuses a duplicate is not verified |
 | `support-inbox/support-provider-client.ts` | notification | LINE and Messenger: sends a support message; member LINE notifications use the same push call | no key: a LINE reply cannot carry a retry key (LINE answers 400 to the header on the reply call) and a Messenger send has none that is verified, so a repeat sends a second message; a LINE push carries a stored retry key and treats 409 as delivered, a staff reply claims its row first, and a member notification also claims a delivery row first |
 | `telegram-bot/telegram-auth.controller.ts` | client only | Serves a login page; the fetch is browser code inside it | read only: a repeat changes nothing |
 | `telegram-bot/telegram-bot.module.ts` | notification | Telegram: starts the long poller that asks for updates, when a real bot token is set | read only: the poll itself changes nothing; the handlers it feeds reply through `telegram-bot.update.ts`, which has its own row |
 | `telegram-bot/telegram-bot.service.ts` | notification | Telegram: sends login and register messages | no key: a repeat sends a second message |
 | `telegram-bot/telegram-bot.update.ts` | notification | Telegram: replies to bot commands | no key: a repeat sends a second reply |
+| `user/salt-edge-customer.client.ts` | partner write | Salt Edge: deletes the customer of a member whose account is erased (#6834 step 2: the only Salt Edge call left) | the other system dedups: deleting a customer that is already gone answers 404, which the code counts as done |
 | `user/user.service.ts` | sign-in provider | Firebase: deletes a login when an account is deleted, in both projects; reads a user by id and by phone number | the other system dedups: deleting a login that is already gone answers "user not found", which the code counts as done |
 | `utils/helper.ts` | partner read | Exchange rate sources: reads rates | read only: a repeat changes nothing |
 | `withdraw/cronjob/partner-archive-storage.ts` | storage | R2: writes a partner archive once, and reads it | dedup on our side: the object is written only if absent, and a second write is answered as already stored |

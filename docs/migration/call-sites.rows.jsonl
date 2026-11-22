@@ -180,8 +180,6 @@
 
 {"module":"shop-links","calls":2,"inTransaction":0}
 
-{"module":"spend","calls":45,"inTransaction":1}
-
 {"module":"sponsor","calls":43,"inTransaction":0}
 
 {"module":"support-inbox","calls":106,"inTransaction":0}
@@ -192,7 +190,7 @@
 
 {"module":"tracking-tap","calls":11,"inTransaction":0}
 
-{"module":"user","calls":131,"inTransaction":6}
+{"module":"user","calls":138,"inTransaction":6}
 
 {"module":"withdraw","calls":199,"inTransaction":66}
 

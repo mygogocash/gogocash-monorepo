@@ -94,28 +94,11 @@ export type {
   HomeLayoutModuleState,
 } from "./home-layout.ts";
 export {
-  SPEND_CATEGORY_EMOJI_MAX_UNITS,
-  SPEND_CATEGORY_HUES,
-  SPEND_CSV_MIME,
-  SPEND_SLIP_MIME,
-  SPEND_XLSX_MIME,
   SPEND_JOB_ERROR_CODES,
   SPEND_JOB_STATUSES,
   SPEND_MAPPERS,
-  SPEND_MAX_UPLOAD_BYTES,
-  SPEND_PARSE_ERROR_CODES,
   SPEND_TX_SOURCES,
   SPEND_TX_TYPES,
-} from "./spend.ts";
-export type {
-  SpendCategoryHue,
-  SpendCsvMime,
-  SpendJobErrorCode,
-  SpendJobStatus,
-  SpendMapperId,
-  SpendParseErrorCode,
-  SpendTxSource,
-  SpendTxType,
 } from "./spend.ts";
 export {
   COMPILED_COUNTRIES,
