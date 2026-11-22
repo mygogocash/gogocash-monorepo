@@ -465,7 +465,7 @@ export function describeLegalDocumentsPortContract(
       expect(stored?.revision).toBe(0);
     });
 
-    it('cancels only a future scheduled row and rolls back on abort', async () => {
+    it('cancels only a future scheduled row', async () => {
       const now = new Date('2026-11-15T05:00:00.000Z');
       await h.seedRevision(
         revision({
@@ -531,6 +531,69 @@ export function describeLegalDocumentsPortContract(
           ),
         ),
       ).toBeNull();
+    });
+
+    it('rolls a draft update back when the transaction aborts', async () => {
+      await h.seedRevision(
+        revision({ _id: id(2), publication_status: 'draft', revision: 3 }),
+      );
+      await expect(
+        h.run(async (tx) => {
+          await h.port().updateDraft(String(id(2)), SLUG, 3, draftPatch, tx);
+          throw new Error('abort the draft update');
+        }),
+      ).rejects.toThrow('abort the draft update');
+      const stored = (await h.storedRevisions()).find(
+        (row) => String(row._id) === String(id(2)),
+      );
+      expect(stored?.title).toBe('Notes');
+      expect(stored?.revision).toBe(3);
+    });
+
+    it('rolls a cancel back when the transaction aborts', async () => {
+      const now = new Date('2026-11-15T05:00:00.000Z');
+      await h.seedRevision(
+        revision({
+          _id: id(2),
+          publication_status: 'scheduled',
+          effective_at: new Date('2026-12-01T05:00:00.000Z'),
+          revision: 2,
+        }),
+      );
+      await expect(
+        h.run(async (tx) => {
+          await h.port().cancelScheduled(SLUG, '1.0', 2, now, cancelPatch, tx);
+          throw new Error('abort the cancel');
+        }),
+      ).rejects.toThrow('abort the cancel');
+      const stored = (await h.storedRevisions()).find(
+        (row) => String(row._id) === String(id(2)),
+      );
+      expect(stored?.publication_status).toBe('scheduled');
+      expect(stored?.revision).toBe(2);
+    });
+
+    it('rolls an archive back when the transaction aborts', async () => {
+      await h.seedDocument(definition({ revision: 4 }));
+      await expect(
+        h.run(async (tx) => {
+          await h.port().archiveDocument(
+            SLUG,
+            4,
+            {
+              archived_at: new Date('2026-11-15T05:00:00.000Z'),
+              archived_by: 'admin-1',
+            },
+            tx,
+          );
+          throw new Error('abort the archive');
+        }),
+      ).rejects.toThrow('abort the archive');
+      const stored = (await h.storedDocuments()).find(
+        (row) => String(row._id) === String(id(1)),
+      );
+      expect(stored?.archived_at).toBeNull();
+      expect(stored?.revision).toBe(4);
     });
 
     it('lists availability without markdown and ignores a general row', async () => {
