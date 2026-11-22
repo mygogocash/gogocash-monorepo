@@ -1664,6 +1664,38 @@ describeLocalMongo(
         return answer(build({ connection: blank }), input());
       },
     );
+    step(
+      '84-compensating-duplicate-firebase-after-the-read',
+      { path: 'compensating', unique: 'id_firebase-after-read' },
+      () => {
+        const wrapped = new Proxy(users, {
+          get(target, prop, receiver) {
+            if (prop === 'create') {
+              return async () => {
+                await connection.collection(USERS).insertOne(
+                  userDocument(IDS.other, 'firebase-new', {
+                    email: 'stored@example.com',
+                  }),
+                );
+                throw Object.assign(new Error('E11000 duplicate key'), {
+                  code: 11000,
+                  codeName: 'DuplicateKey',
+                });
+              };
+            }
+            const value = Reflect.get(target, prop, receiver);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+        return answer(
+          build({
+            connection: unsupportedConnection(),
+            userModel: wrapped as never,
+          }),
+          input(),
+        );
+      },
+    );
 
     it('seeds ids in the type the schema declares', async () => {
       await seedDecoy();
