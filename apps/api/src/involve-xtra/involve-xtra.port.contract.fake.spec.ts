@@ -61,7 +61,7 @@ class Mem {
   }
 
   updateOne(filter: Doc, update: Doc, options?: { upsert?: boolean }) {
-    const run = async () => {
+    const exec = async () => {
       if (this.fail === 'updateOne') throw new Error('updateOne down');
       const index = this.docs.findIndex((doc) => matches(doc, filter));
       if (index >= 0) {
@@ -77,21 +77,21 @@ class Mem {
       applyUpdate(created, update);
       this.docs.push(created);
     };
-    return run();
+    return { exec };
   }
 
-  async updateMany(
-    filter: Doc,
-    update: Doc,
-  ): Promise<{ modifiedCount: number }> {
-    if (this.fail === 'updateMany') throw new Error('updateMany down');
-    let modified = 0;
-    for (const doc of this.docs) {
-      if (!matches(doc, filter)) continue;
-      applyUpdate(doc, update);
-      modified += 1;
-    }
-    return { modifiedCount: modified };
+  updateMany(filter: Doc, update: Doc) {
+    const exec = async () => {
+      if (this.fail === 'updateMany') throw new Error('updateMany down');
+      let modified = 0;
+      for (const doc of this.docs) {
+        if (!matches(doc, filter)) continue;
+        applyUpdate(doc, update);
+        modified += 1;
+      }
+      return { modifiedCount: modified };
+    };
+    return { exec };
   }
 
   findOne(filter: Doc = {}) {

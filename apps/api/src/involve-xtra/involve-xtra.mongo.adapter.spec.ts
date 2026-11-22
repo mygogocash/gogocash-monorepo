@@ -92,7 +92,9 @@ describe('MongoInvolveXtraAdapter commands (#6398 Part 8)', () => {
   });
 
   it('upsertShop updateOne with upsert option', async () => {
-    const updateOne = jest.fn().mockResolvedValue({});
+    const updateOne = jest
+      .fn()
+      .mockReturnValue({ exec: () => Promise.resolve({}) });
     const filter = { source: 'x', shopId: 9 };
     const update = { $set: { active: true } };
     await adapterOf({ shops: { updateOne } }).upsertShop(filter, update, true);
@@ -100,7 +102,9 @@ describe('MongoInvolveXtraAdapter commands (#6398 Part 8)', () => {
   });
 
   it('softDeleteShops updateMany and returns modifiedCount', async () => {
-    const updateMany = jest.fn().mockResolvedValue({ modifiedCount: 4 });
+    const updateMany = jest.fn().mockReturnValue({
+      exec: () => Promise.resolve({ modifiedCount: 4 }),
+    });
     const filter = { active: true, shopId: { $nin: [1] } };
     const update = { $set: { active: false } };
     await expect(
@@ -110,7 +114,9 @@ describe('MongoInvolveXtraAdapter commands (#6398 Part 8)', () => {
   });
 
   it('upsertCampaign updateOne with upsert option', async () => {
-    const updateOne = jest.fn().mockResolvedValue({});
+    const updateOne = jest
+      .fn()
+      .mockReturnValue({ exec: () => Promise.resolve({}) });
     await adapterOf({ campaigns: { updateOne } }).upsertCampaign(
       { source: 'involve_campaigns', campaignBannerId: 5 },
       { $set: { active: true } },
