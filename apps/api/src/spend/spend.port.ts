@@ -35,6 +35,7 @@ export type SpendTxRow = {
   merchant?: string;
   tags?: string[];
   source?: string;
+  import_id?: string | null;
   category?: string;
   fingerprint?: string;
   external_ref?: string;

@@ -71,6 +71,12 @@ export function mapSpendTxRow(doc: Record<string, unknown>): SpendTxRow {
     merchant: doc.merchant === undefined ? undefined : String(doc.merchant),
     tags: Array.isArray(doc.tags) ? doc.tags.map(String) : undefined,
     source: doc.source === undefined ? undefined : String(doc.source),
+    import_id:
+      doc.import_id === undefined
+        ? undefined
+        : doc.import_id === null
+          ? null
+          : idFieldToHex(doc.import_id),
     category: doc.category === undefined ? undefined : String(doc.category),
     fingerprint:
       doc.fingerprint === undefined ? undefined : String(doc.fingerprint),
