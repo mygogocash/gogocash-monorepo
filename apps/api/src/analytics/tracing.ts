@@ -127,7 +127,9 @@ export function startPostHogTracing(
   // that method used to install: the provider, an async context manager so
   // spans survive await, and W3C propagation for outbound calls.
   trace.setGlobalTracerProvider(provider);
-  context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+  context.setGlobalContextManager(
+    new AsyncLocalStorageContextManager().enable(),
+  );
   propagation.setGlobalPropagator(
     new CompositePropagator({
       propagators: [
