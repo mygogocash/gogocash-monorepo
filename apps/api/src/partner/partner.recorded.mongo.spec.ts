@@ -20,7 +20,10 @@ import {
   jestRunFilter,
 } from 'src/test-support/recorded-boot';
 import type { EffectSource } from 'src/test-support/recorded-response';
-import { changedRowsIn } from 'src/test-support/recorded-rows';
+import {
+  changedRowsIn,
+  type RecordedRowChange,
+} from 'src/test-support/recorded-rows';
 import {
   recordedServiceCalls,
   summarizeMongoCommand,
@@ -1758,7 +1761,7 @@ function redactedCredentialChanges(
   return {
     begin: () => inner.begin(),
     end: async () => {
-      const changes = await inner.end();
+      const changes = (await inner.end()) as RecordedRowChange[];
       return changes.map((change) => {
         const row = { ...change.row };
         delete row.secret_hash;
