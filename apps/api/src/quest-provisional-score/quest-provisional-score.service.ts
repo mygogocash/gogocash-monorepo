@@ -221,7 +221,9 @@ export class QuestProvisionalScoreService {
       eleventh,
     ];
     if (!isEnginePort(args[0])) {
-      const projection = args[7] as { db?: { startSession(): Promise<ClientSession> } };
+      const projection = args[7] as {
+        db?: { startSession(): Promise<ClientSession> };
+      };
       this.engine = MongoQuestProvisionalScoreEngineAdapter.fromModels({
         quest: args[0] as never,
         conversion: args[1] as never,
@@ -655,31 +657,31 @@ export class QuestProvisionalScoreService {
     await this.engine.createEvent(
       {
         event_key: eventKey,
-          quest_id: prepared.quest_id,
-          conversion_id: prepared.conversion_id,
-          canonical_provider_identity: prepared.canonical_provider_identity,
-          user_id: prepared.user_id,
-          status: prepared.status,
-          classification: prepared.classification,
-          reason: prepared.reason,
-          frozen_score: transition.next_frozen_score,
-          delta: transition.delta,
-          epoch: transition.epoch,
-          fx_currency: prepared.fx.currency,
-          fx_rate_to_thb: prepared.fx.rate,
-          fx_source: prepared.fx.source,
-          fx_as_of: prepared.fx.as_of,
-          source_payload_hash: prepared.source_payload_hash,
-          score_input_hash: prepared.score_input_hash,
-          score_conversion_at: prepared.score_conversion_at,
-          observed_at: prepared.observed_at,
-          projection_version: prepared.projection_version,
-          ...(replayGeneration
-            ? {
-                event_kind: 'score_transition_replay',
-                replay_generation: replayGeneration,
-              }
-            : {}),
+        quest_id: prepared.quest_id,
+        conversion_id: prepared.conversion_id,
+        canonical_provider_identity: prepared.canonical_provider_identity,
+        user_id: prepared.user_id,
+        status: prepared.status,
+        classification: prepared.classification,
+        reason: prepared.reason,
+        frozen_score: transition.next_frozen_score,
+        delta: transition.delta,
+        epoch: transition.epoch,
+        fx_currency: prepared.fx.currency,
+        fx_rate_to_thb: prepared.fx.rate,
+        fx_source: prepared.fx.source,
+        fx_as_of: prepared.fx.as_of,
+        source_payload_hash: prepared.source_payload_hash,
+        score_input_hash: prepared.score_input_hash,
+        score_conversion_at: prepared.score_conversion_at,
+        observed_at: prepared.observed_at,
+        projection_version: prepared.projection_version,
+        ...(replayGeneration
+          ? {
+              event_kind: 'score_transition_replay',
+              replay_generation: replayGeneration,
+            }
+          : {}),
       },
       tx,
     );

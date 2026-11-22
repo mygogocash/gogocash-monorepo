@@ -115,7 +115,7 @@ export class QuestProvisionalScorePointRefresh {
             ],
           }
         : { updatedAt: { $gt: from, $lte: now } };
-      const points = await this.engine.scanPointGap(
+      const points = (await this.engine.scanPointGap(
         {
           $and: [
             {
@@ -143,7 +143,7 @@ export class QuestProvisionalScorePointRefresh {
           ],
         },
         POINT_GAP_SCAN_LIMIT,
-      ) as Array<{ _id?: unknown; updatedAt?: unknown }>;
+      )) as Array<{ _id?: unknown; updatedAt?: unknown }>;
 
       let highWaterAt = now;
       let highWaterId: Types.ObjectId | undefined;

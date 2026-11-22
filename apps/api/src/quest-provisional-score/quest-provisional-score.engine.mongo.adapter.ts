@@ -104,7 +104,9 @@ export class MongoQuestProvisionalScoreEngineAdapter extends QuestProvisionalSco
   }
 
   /** Positional constructors pass the models they have. The rest stay unset. */
-  static fromModels(models: EngineModelBag): MongoQuestProvisionalScoreEngineAdapter {
+  static fromModels(
+    models: EngineModelBag,
+  ): MongoQuestProvisionalScoreEngineAdapter {
     return new MongoQuestProvisionalScoreEngineAdapter(
       models.quest ?? {},
       models.conversion ?? {},

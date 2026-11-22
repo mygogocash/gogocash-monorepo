@@ -11,10 +11,7 @@ import type { TransactionToken } from 'src/data-access/transaction.port';
  * duplicate key comes back as `null` so the scanner never reads 11000.
  */
 export abstract class QuestProvisionalScoreEnginePort {
-  abstract findQuestById(
-    id: unknown,
-    tx?: TransactionToken,
-  ): Promise<unknown>;
+  abstract findQuestById(id: unknown, tx?: TransactionToken): Promise<unknown>;
 
   abstract findConversionById(
     id: unknown,
@@ -80,10 +77,7 @@ export abstract class QuestProvisionalScoreEnginePort {
     tx: TransactionToken,
   ): Promise<unknown>;
 
-  abstract findPointById(
-    id: unknown,
-    tx?: TransactionToken,
-  ): Promise<unknown>;
+  abstract findPointById(id: unknown, tx?: TransactionToken): Promise<unknown>;
 
   abstract findQuests(filter: Record<string, unknown>): Promise<unknown[]>;
 
