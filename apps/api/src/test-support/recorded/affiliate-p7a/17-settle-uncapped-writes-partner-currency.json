@@ -42,8 +42,8 @@
         "is_global": false,
         "is_platform": false,
         "competitor_rates": [],
-        "createdAt": "2026-11-17T05:00:00.000Z",
-        "updatedAt": "2026-11-17T05:00:00.000Z",
+        "createdAt": "2026-11-17T05:17:00.000Z",
+        "updatedAt": "2026-11-17T05:17:00.000Z",
         "__v": 0
       }
     }
@@ -89,7 +89,7 @@
           "$set": {
             "currency": "SGD",
             "updatedAt": {
-              "$date": "2026-11-17T05:00:00.000Z"
+              "$date": "2026-11-17T05:17:00.000Z"
             }
           }
         },
@@ -111,6 +111,53 @@
     ],
     "activityCalls": [],
     "alertCalls": [],
+    "offerChanges": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e100000000000000000008"
+          },
+          "offer_id": 5101,
+          "merchant_id": 51010,
+          "offer_name": "Plain Shop",
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "currency": "SGD",
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "countries_iso": [],
+          "commissions": [],
+          "special_commissions": [],
+          "max_cap": 0,
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "source": "optimise",
+          "partner_availability": "unknown",
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "status": "approved",
+          "is_global": false,
+          "is_platform": false,
+          "competitor_rates": [],
+          "createdAt": {
+            "$date": "2026-11-17T05:17:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T05:17:00.000Z"
+          }
+        }
+      }
+    ],
+    "baselineChanges": [],
     "offerRows": [
       {
         "_id": "fixed:65e100000000000000000008",
@@ -144,8 +191,8 @@
         "is_global": false,
         "is_platform": false,
         "competitor_rates": [],
-        "createdAt": "2026-11-17T05:00:00.000Z",
-        "updatedAt": "2026-11-17T05:00:00.000Z",
+        "createdAt": "2026-11-17T05:17:00.000Z",
+        "updatedAt": "2026-11-17T05:17:00.000Z",
         "__v": 0
       }
     ],

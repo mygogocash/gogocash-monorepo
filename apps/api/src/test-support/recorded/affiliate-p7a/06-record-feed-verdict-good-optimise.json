@@ -8,10 +8,10 @@
     "value": {
       "_id": "optimise",
       "last_good_count": 2,
-      "last_good_at": "2026-11-17T05:00:00.000Z",
+      "last_good_at": "2026-11-17T05:06:00.000Z",
       "__v": 0,
-      "createdAt": "2026-11-17T05:00:00.000Z",
-      "updatedAt": "2026-11-17T05:00:00.000Z"
+      "createdAt": "2026-11-17T05:06:00.000Z",
+      "updatedAt": "2026-11-17T05:06:00.000Z"
     }
   },
   "effects": {
@@ -27,16 +27,16 @@
           "$setOnInsert": {
             "__v": 0,
             "createdAt": {
-              "$date": "2026-11-17T05:00:00.000Z"
+              "$date": "2026-11-17T05:06:00.000Z"
             }
           },
           "$set": {
             "last_good_count": 2,
             "last_good_at": {
-              "$date": "2026-11-17T05:00:00.000Z"
+              "$date": "2026-11-17T05:06:00.000Z"
             },
             "updatedAt": {
-              "$date": "2026-11-17T05:00:00.000Z"
+              "$date": "2026-11-17T05:06:00.000Z"
             }
           }
         },
@@ -56,6 +56,25 @@
     ],
     "activityCalls": [],
     "alertCalls": [],
+    "offerChanges": [],
+    "baselineChanges": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": "optimise",
+          "last_good_count": 2,
+          "last_good_at": {
+            "$date": "2026-11-17T05:06:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-17T05:06:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T05:06:00.000Z"
+          }
+        }
+      }
+    ],
     "offerRows": [],
     "baselineRows": [
       {
@@ -63,16 +82,16 @@
         "last_good_count": 9,
         "last_good_at": "2026-10-01T00:00:00.000Z",
         "__v": 0,
-        "createdAt": "2026-11-17T05:00:00.000Z",
-        "updatedAt": "2026-11-17T05:00:00.000Z"
+        "createdAt": "2026-11-17T05:06:00.000Z",
+        "updatedAt": "2026-11-17T05:06:00.000Z"
       },
       {
         "_id": "optimise",
         "last_good_count": 2,
-        "last_good_at": "2026-11-17T05:00:00.000Z",
+        "last_good_at": "2026-11-17T05:06:00.000Z",
         "__v": 0,
-        "createdAt": "2026-11-17T05:00:00.000Z",
-        "updatedAt": "2026-11-17T05:00:00.000Z"
+        "createdAt": "2026-11-17T05:06:00.000Z",
+        "updatedAt": "2026-11-17T05:06:00.000Z"
       }
     ]
   }
