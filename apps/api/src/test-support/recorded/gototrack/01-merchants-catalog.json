@@ -6,9 +6,9 @@
   "response": {
     "status": 200,
     "headers": {
-      "content-length": "280",
+      "content-length": "831",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"118-zCyqkr4c94nQNR8SDn32yqvB4xI\"",
+      "etag": "W/\"33f-t3P0hAVETA6sEy09nAzbmgklnWc\"",
       "x-powered-by": "Express"
     },
     "body": [
@@ -28,6 +28,40 @@
         "supported_platforms": [
           "android",
           "web"
+        ],
+        "enabled": true
+      },
+      {
+        "merchant_id": "merchant-manual-review",
+        "merchant_name": "Manual Review Shop",
+        "brand_id": "brand-manual",
+        "brand_slug": "manual-review",
+        "android_packages": [
+          "com.manual.review"
+        ],
+        "domains": [],
+        "cashback_rate": "3%",
+        "affiliate_network": "involve",
+        "supported_platforms": [
+          "android"
+        ],
+        "enabled": true
+      },
+      {
+        "merchant_id": "offer-involve-5042",
+        "merchant_name": "Lazada Extra",
+        "brand_slug": "lazada-extra",
+        "android_packages": [],
+        "domains": [
+          "lazada.co.th"
+        ],
+        "cashback_rate": "5%",
+        "affiliate_network": "involve",
+        "supported_platforms": [
+          "android",
+          "ios",
+          "web",
+          "line"
         ],
         "enabled": true
       }

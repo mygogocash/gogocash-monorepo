@@ -27,6 +27,7 @@ import {
 } from 'src/test-support/recorded-service-call';
 
 import { GototrackModule } from './gototrack.module';
+import { GototrackUserSettingsSchema } from './schemas/gototrack-user-settings.schema';
 
 /**
  * #6398 Part 6. What members and the GoGoTrack agent see from every gototrack
@@ -49,6 +50,23 @@ const MEMBER = '64b000000000000000000001';
 const MEMBER2 = '64b000000000000000000002';
 const OID = (n: number) =>
   new Types.ObjectId(`64b0${String(n).padStart(20, '0')}`);
+
+/**
+ * Settings upsert-inserts get a pinned `_id` so MongoDB does not mint a
+ * server-side ObjectId (policy.recorded.mongo.spec.ts does the same).
+ */
+const SETTINGS_UPSERT_INSERT_ID = OID(254);
+GototrackUserSettingsSchema.pre('findOneAndUpdate', function () {
+  if (!this.getOptions().upsert) return;
+  const update = this.getUpdate() as
+    { $setOnInsert?: Record<string, unknown> } | undefined;
+  if (update && typeof update === 'object' && !Array.isArray(update)) {
+    update.$setOnInsert = {
+      _id: SETTINGS_UPSERT_INSERT_ID,
+      ...update.$setOnInsert,
+    };
+  }
+});
 
 const WATCHED = [
   'gogosense_merchants',
@@ -170,6 +188,7 @@ describeLocalMongo(
           'rows:gogosense_user_settings': changedRowsIn(
             connRef,
             'gogosense_user_settings',
+            { omitInsertedId: true },
           ),
           'rows:gogosense_detection_events': changedRowsIn(
             connRef,

@@ -8,7 +8,7 @@
     "headers": {
       "content-length": "195",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"c3-+lu6kBIj/lJjlmW7fYAI8qLMnRQ\"",
+      "etag": "W/\"c3-+JNFpYKWKq/Jd87LH1gRs/y0Pa4\"",
       "x-powered-by": "Express"
     },
     "body": {
@@ -20,7 +20,7 @@
           "merchant_id": "manual-offer",
           "offer_id": 1,
           "status": "active",
-          "expires_at": "2026-12-01T05:00:00.000Z"
+          "expires_at": "2100-06-01T00:00:00.000Z"
         }
       ]
     }

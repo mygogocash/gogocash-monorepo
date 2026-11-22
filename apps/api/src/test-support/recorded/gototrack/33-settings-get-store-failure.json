@@ -8,13 +8,13 @@
     "headers": {
       "content-length": "120",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"78-0n81c1fL2peDXBIoi/F/tPZRE9M\"",
+      "etag": "W/\"78-8BG4z45CfdT7Ql6iwFaObgSz2Ig\"",
       "x-powered-by": "Express"
     },
     "body": {
       "statusCode": 500,
       "message": "Internal server error",
-      "timestamp": "2026-11-15T05:00:00.000Z",
+      "timestamp": "2099-11-15T05:00:00.000Z",
       "path": "/gototrack/settings"
     }
   },

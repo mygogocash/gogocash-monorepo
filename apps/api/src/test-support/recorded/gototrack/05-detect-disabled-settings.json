@@ -5,7 +5,7 @@
     "body": {
       "method": "android_package",
       "packageName": "com.shopee.th",
-      "observedAt": "2026-11-15T05:05:00.000Z",
+      "observedAt": "2099-11-15T05:05:00.000Z",
       "platform": "android"
     }
   },
@@ -14,13 +14,13 @@
     "headers": {
       "content-length": "127",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"7f-IW1hOLhpm6k5ut/SyHPXzGeJ6qg\"",
+      "etag": "W/\"7f-Fxdmzk7I0dEVQ95HvggDkNVmZWs\"",
       "x-powered-by": "Express"
     },
     "body": {
       "statusCode": 400,
       "message": "GoGoTrack tracking is disabled",
-      "timestamp": "2026-11-15T05:00:00.000Z",
+      "timestamp": "2099-11-15T05:00:00.000Z",
       "path": "/gototrack/detect"
     }
   },
@@ -79,7 +79,7 @@
                     "cond": {
                       "$gt": [
                         "$$h",
-                        1794718740000
+                        4098401940000
                       ]
                     }
                   }
@@ -106,18 +106,18 @@
                       "cond": {
                         "$gt": [
                           "$$h",
-                          1794718740000
+                          4098401940000
                         ]
                       }
                     }
                   },
                   [
-                    1794718800000
+                    4098402000000
                   ]
                 ]
               },
               "expiresAt": {
-                "$date": "2026-11-15T06:00:00.000Z"
+                "$date": "2099-11-15T06:00:00.000Z"
               }
             }
           }
@@ -140,10 +140,10 @@
         "collection": "rate_limit_hits",
         "document": {
           "hits": [
-            1794718800000
+            4098402000000
           ],
           "expiresAt": {
-            "$date": "2026-11-15T06:00:00.000Z"
+            "$date": "2099-11-15T06:00:00.000Z"
           }
         }
       },

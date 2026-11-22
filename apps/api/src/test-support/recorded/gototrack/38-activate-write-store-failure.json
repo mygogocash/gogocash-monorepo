@@ -13,13 +13,13 @@
     "headers": {
       "content-length": "120",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"78-fyxqWWfWhoNTNx2dLQbU71sDEng\"",
+      "etag": "W/\"78-Wymo6tM4lEhed1Q3pJtuukHO+zk\"",
       "x-powered-by": "Express"
     },
     "body": {
       "statusCode": 500,
       "message": "Internal server error",
-      "timestamp": "2026-11-15T05:00:00.000Z",
+      "timestamp": "2099-11-15T05:00:00.000Z",
       "path": "/gototrack/activate"
     }
   },
@@ -78,7 +78,7 @@
                     "cond": {
                       "$gt": [
                         "$$h",
-                        1794718740000
+                        4098401940000
                       ]
                     }
                   }
@@ -105,18 +105,18 @@
                       "cond": {
                         "$gt": [
                           "$$h",
-                          1794718740000
+                          4098401940000
                         ]
                       }
                     }
                   },
                   [
-                    1794718800000
+                    4098402000000
                   ]
                 ]
               },
               "expiresAt": {
-                "$date": "2026-11-15T06:00:00.000Z"
+                "$date": "2099-11-15T06:00:00.000Z"
               }
             }
           }
@@ -139,10 +139,10 @@
         "collection": "rate_limit_hits",
         "document": {
           "hits": [
-            1794718800000
+            4098402000000
           ],
           "expiresAt": {
-            "$date": "2026-11-15T06:00:00.000Z"
+            "$date": "2099-11-15T06:00:00.000Z"
           }
         }
       },
@@ -225,8 +225,8 @@
             "userId": "64b000000000000000000001",
             "offerId": 5031,
             "merchantId": 103877,
-            "startedAtMs": 1794718800000,
-            "tapId": "6af93c500401050902000002"
+            "startedAtMs": 4098402000000,
+            "tapId": "f448a6d00401050902000002"
           },
           {}
         ]

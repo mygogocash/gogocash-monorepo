@@ -4,23 +4,26 @@
     "path": "/agent/v1/gototrack/activate-cashback",
     "body": {
       "merchantId": "merchant-shopee",
-      "source": "gototrack_agent",
-      "detectionEventId": "64b000000000000000000501"
+      "detectionEventId": "64b000000000000000000502",
+      "offerId": 5031,
+      "networkMerchantId": 103877
     }
   },
   "response": {
-    "status": 400,
+    "status": 201,
     "headers": {
-      "content-length": "291",
+      "content-length": "505",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"123-WxmfteuJIJQmlBjv5H/FhoGiJV4\"",
+      "etag": "W/\"1f9-/0U0MNCKGpX5thE9zqxR2670sDQ\"",
       "x-powered-by": "Express"
     },
     "body": {
-      "statusCode": 400,
-      "message": "property source should not exist, offerId must be a number conforming to the specified constraints, networkMerchantId must be a number conforming to the specified constraints",
-      "timestamp": "2026-11-15T05:00:00.000Z",
-      "path": "/agent/v1/gototrack/activate-cashback"
+      "type": "gototrack_activation",
+      "activationEventId": "f448a6d00401050902000003",
+      "deeplink": "https://invol.co/affiliate/example-track?aff_sub2=f448a6d00401050902000003",
+      "appDeepLink": "gogocash://gototrack/activate?merchantId=merchant-shopee&offerId=5031&networkMerchantId=103877&detectionEventId=64b000000000000000000502",
+      "instructions": "Open the tracked link before checkout. Cashback appears in your GoGoCash wallet after the merchant confirms your order.",
+      "nextAction": "open_tracked_link_before_checkout"
     }
   },
   "effects": {
@@ -78,7 +81,7 @@
                     "cond": {
                       "$gt": [
                         "$$h",
-                        1794718740000
+                        4098401940000
                       ]
                     }
                   }
@@ -105,18 +108,18 @@
                       "cond": {
                         "$gt": [
                           "$$h",
-                          1794718740000
+                          4098401940000
                         ]
                       }
                     }
                   },
                   [
-                    1794718800000
+                    4098402000000
                   ]
                 ]
               },
               "expiresAt": {
-                "$date": "2026-11-15T06:00:00.000Z"
+                "$date": "2099-11-15T06:00:00.000Z"
               }
             }
           }
@@ -139,19 +142,198 @@
         "collection": "rate_limit_hits",
         "document": {
           "hits": [
-            1794718800000
+            4098402000000
           ],
           "expiresAt": {
-            "$date": "2026-11-15T06:00:00.000Z"
+            "$date": "2099-11-15T06:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_user_settings",
+        "filter": {
+          "user_id": "64b000000000000000000001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_merchants",
+        "filter": {
+          "merchant_id": "merchant-shopee",
+          "enabled": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_detection_events",
+        "filter": {
+          "_id": {
+            "$oid": "64b000000000000000000502"
+          },
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 5031,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "cashback_allowed": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_activation_events",
+        "filter": {
+          "user_id": "64b000000000000000000001",
+          "detection_event_id": "64b000000000000000000502"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "gogosense_activation_events",
+        "document": {
+          "user_id": "64b000000000000000000001",
+          "detection_event_id": "64b000000000000000000502",
+          "merchant_id": "merchant-shopee",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "source": "gototrack_agent",
+          "deeplink": "",
+          "createdAt": {
+            "$date": "2099-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "findAndModify",
+        "collection": "gogosense_activation_events",
+        "filter": {
+          "_id": {
+            "$oid": "f448a6d00401050902000003"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-11-15T05:00:00.000Z"
+            },
+            "deeplink": "https://invol.co/affiliate/example-track?aff_sub2=f448a6d00401050902000003"
+          }
+        },
+        "upsert": false,
+        "new": true
+      }
+    ],
+    "AnalyticsService.capture": [
+      [
+        [
+          "gototrack_activation_completed",
+          {
+            "platform": "api",
+            "userId": "64b000000000000000000001"
+          },
+          {
+            "merchant_id": "merchant-shopee",
+            "offer_id": 5031,
+            "network_merchant_id": 103877,
+            "source": "gototrack_agent",
+            "occurred_local_date": "2099-11-15",
+            "occurred_local_hour": 12,
+            "occurred_local_dow": 0,
+            "brand_name": "Shopee",
+            "inventory_kind": "gototrack"
+          }
+        ]
+      ],
+      [
+        [
+          "gototrack_activation_completed",
+          {
+            "platform": "api",
+            "userId": "64b000000000000000000001"
+          },
+          {
+            "merchant_id": "merchant-shopee",
+            "activation_event_id": "f448a6d00401050902000003",
+            "source": "gototrack_agent",
+            "occurred_local_date": "2099-11-15",
+            "occurred_local_hour": 12,
+            "occurred_local_dow": 0,
+            "inventory_kind": "gototrack"
+          }
+        ]
+      ]
+    ],
+    "TrackingTapService": [
+      [
+        [
+          "ok",
+          {
+            "flow": "gototrack_activate",
+            "partner": "involve",
+            "userId": "64b000000000000000000001",
+            "offerId": 5031,
+            "merchantId": 103877,
+            "startedAtMs": 4098402000000,
+            "tapId": "f448a6d00401050902000002"
+          }
+        ]
+      ]
+    ],
+    "rows:gogosense_user_settings": [],
+    "rows:gogosense_detection_events": [],
+    "rows:gogosense_activation_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "user_id": "64b000000000000000000001",
+          "detection_event_id": "64b000000000000000000502",
+          "merchant_id": "merchant-shopee",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "source": "gototrack_agent",
+          "deeplink": "https://invol.co/affiliate/example-track?aff_sub2=f448a6d00401050902000003",
+          "createdAt": {
+            "$date": "2099-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-15T05:00:00.000Z"
           }
         }
       }
     ],
-    "AnalyticsService.capture": [],
-    "TrackingTapService": [],
-    "rows:gogosense_user_settings": [],
-    "rows:gogosense_detection_events": [],
-    "rows:gogosense_activation_events": [],
     "rows:gogosense_screenshot_jobs": []
   }
 }

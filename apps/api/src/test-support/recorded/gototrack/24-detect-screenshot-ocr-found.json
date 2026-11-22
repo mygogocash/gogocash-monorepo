@@ -5,7 +5,7 @@
     "body": {
       "method": "screenshot_ocr",
       "screenshotJobId": "64b000000000000000000601",
-      "observedAt": "2026-11-15T05:05:05.000Z",
+      "observedAt": "2099-11-15T05:05:05.000Z",
       "platform": "android"
     }
   },
@@ -14,13 +14,13 @@
     "headers": {
       "content-length": "92",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"5c-PtDAgP1akluEoq9EQixr+Mua8ws\"",
+      "etag": "W/\"5c-T5CfXKz3FClnYQ0G8468uS7Eu7c\"",
       "x-powered-by": "Express"
     },
     "body": {
       "matched": false,
       "recommendedAction": "ignore",
-      "detectionEventId": "6af93c500401050902000002"
+      "detectionEventId": "f448a6d00401050902000002"
     }
   },
   "effects": {
@@ -78,7 +78,7 @@
                     "cond": {
                       "$gt": [
                         "$$h",
-                        1794718740000
+                        4098401940000
                       ]
                     }
                   }
@@ -105,18 +105,18 @@
                       "cond": {
                         "$gt": [
                           "$$h",
-                          1794718740000
+                          4098401940000
                         ]
                       }
                     }
                   },
                   [
-                    1794718800000
+                    4098402000000
                   ]
                 ]
               },
               "expiresAt": {
-                "$date": "2026-11-15T06:00:00.000Z"
+                "$date": "2099-11-15T06:00:00.000Z"
               }
             }
           }
@@ -139,10 +139,10 @@
         "collection": "rate_limit_hits",
         "document": {
           "hits": [
-            1794718800000
+            4098402000000
           ],
           "expiresAt": {
-            "$date": "2026-11-15T06:00:00.000Z"
+            "$date": "2099-11-15T06:00:00.000Z"
           }
         }
       },
@@ -176,7 +176,7 @@
           "user_id": "64b000000000000000000001",
           "expires_at": {
             "$gt": {
-              "$date": "2026-11-15T05:00:00.000Z"
+              "$date": "2099-11-15T05:00:00.000Z"
             }
           }
         },
@@ -193,18 +193,18 @@
           "matched": false,
           "screenshot_job_id": "64b000000000000000000601",
           "observed_at": {
-            "$date": "2026-11-15T05:05:05.000Z"
+            "$date": "2099-11-15T05:05:05.000Z"
           },
           "platform": "android",
           "recommended_action": "ignore",
           "expires_at": {
-            "$date": "2027-02-13T05:05:05.000Z"
+            "$date": "2100-02-13T05:05:05.000Z"
           },
           "createdAt": {
-            "$date": "2026-11-15T05:00:00.000Z"
+            "$date": "2099-11-15T05:00:00.000Z"
           },
           "updatedAt": {
-            "$date": "2026-11-15T05:00:00.000Z"
+            "$date": "2099-11-15T05:00:00.000Z"
           },
           "__v": 0
         }
@@ -222,18 +222,18 @@
           "matched": false,
           "screenshot_job_id": "64b000000000000000000601",
           "observed_at": {
-            "$date": "2026-11-15T05:05:05.000Z"
+            "$date": "2099-11-15T05:05:05.000Z"
           },
           "platform": "android",
           "recommended_action": "ignore",
           "expires_at": {
-            "$date": "2027-02-13T05:05:05.000Z"
+            "$date": "2100-02-13T05:05:05.000Z"
           },
           "createdAt": {
-            "$date": "2026-11-15T05:00:00.000Z"
+            "$date": "2099-11-15T05:00:00.000Z"
           },
           "updatedAt": {
-            "$date": "2026-11-15T05:00:00.000Z"
+            "$date": "2099-11-15T05:00:00.000Z"
           }
         }
       }

@@ -1,29 +1,24 @@
 {
   "request": {
     "method": "GET",
-    "path": "/gototrack/timeline"
+    "path": "/gototrack/settings"
   },
   "response": {
     "status": 200,
     "headers": {
-      "content-length": "241",
+      "content-length": "213",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"f1-gVduWuWXxsvPsOywze+jrxvplso\"",
+      "etag": "W/\"d5-SU/tN1LcIlgM0KwuPHqpVsaIyp4\"",
       "x-powered-by": "Express"
     },
     "body": {
-      "detections": [],
-      "activations": [
-        {
-          "_id": "64b000000000000000000900",
-          "user_id": "64b000000000000000000001",
-          "source": "shop_detail_manual",
-          "merchant_id": "manual-offer",
-          "offer_id": 1,
-          "network_merchant_id": 1,
-          "expires_at": "2026-12-01T05:00:00.000Z"
-        }
-      ]
+      "user_id": "64b000000000000000000001",
+      "enabled": false,
+      "usage_stats_enabled": false,
+      "notification_listener_enabled": false,
+      "screenshot_recovery_enabled": true,
+      "background_prompts_enabled": false,
+      "feature_enabled": true
     }
   },
   "effects": {
@@ -63,22 +58,12 @@
       },
       {
         "op": "find",
-        "collection": "gogosense_detection_events",
+        "collection": "gogosense_user_settings",
         "filter": {
           "user_id": "64b000000000000000000001"
         },
-        "limit": 50,
-        "sort": {},
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "gogosense_activation_events",
-        "filter": {
-          "user_id": "64b000000000000000000001"
-        },
-        "limit": 50,
-        "sort": {},
+        "limit": 1,
+        "sort": null,
         "projection": null
       }
     ],
