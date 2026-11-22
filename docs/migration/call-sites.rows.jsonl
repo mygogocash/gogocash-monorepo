@@ -170,7 +170,7 @@
 
 {"module":"programme-rules","calls":6,"inTransaction":0}
 
-{"module":"quest-provisional-score","calls":63,"inTransaction":23}
+{"module":"quest-provisional-score","calls":59,"inTransaction":20}
 
 {"module":"quest-task-engine","calls":110,"inTransaction":66}
 

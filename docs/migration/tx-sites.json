@@ -7,9 +7,9 @@
   },
   "counts": {
     "opening": 58,
-    "wrapper": 45,
+    "wrapper": 46,
     "wrapper-caller": 92,
-    "unresolved": 64
+    "unresolved": 65
   },
   "wrappers": [
     {
@@ -200,6 +200,11 @@
     {
       "name": "execute",
       "file": "policy/policy-media-write.service.ts",
+      "reach": "public"
+    },
+    {
+      "name": "run",
+      "file": "quest-provisional-score/quest-provisional-score.engine.mongo.adapter.ts",
       "reach": "public"
     },
     {
@@ -2923,10 +2928,23 @@
       "unresolved": true
     },
     {
+      "kind": "wrapper",
+      "file": "quest-provisional-score/quest-provisional-score.engine.mongo.adapter.ts",
+      "enclosing": "ProjectionDbTransactions.run",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "fn"
+      ],
+      "unresolved": true
+    },
+    {
       "kind": "opening",
       "file": "quest-provisional-score/quest-provisional-score.service.ts",
       "enclosing": "QuestProvisionalScoreService.refreshPointDerivedProjection",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "pointModel",
@@ -2936,6 +2954,12 @@
       ],
       "collections": [],
       "sessionPassedTo": [
+        "QuestProvisionalScoreEnginePort.findPointById",
+        "QuestProvisionalScoreEnginePort.findQuestById",
+        "QuestProvisionalScoreEnginePort.findStates",
+        "QuestProvisionalScoreEnginePort.upsertProjection",
+        "sessionShaped",
+        "this.rebuildInToken",
         "this.rebuildUserProjectionInSession"
       ],
       "unresolved": false
