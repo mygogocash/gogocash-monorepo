@@ -286,6 +286,13 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // builds its own models with `mongoose.model` and injects nothing (Plan
   // line 256).
   'admin/membership',
+  // #6403 Part 6: the provisional-score engine. Quest, Conversion, Point and
+  // Offer are owned by other modules and injected only inside the engine
+  // adapter. The read service, the worker and the prize confirmation stay
+  // out until their own parts. The point-gap lease stays on the application
+  // clock inside the adapter.
+  'quest-provisional-score/quest-provisional-score.service.ts',
+  'quest-provisional-score/quest-provisional-score.point-refresh.ts',
 ]);
 
 /**

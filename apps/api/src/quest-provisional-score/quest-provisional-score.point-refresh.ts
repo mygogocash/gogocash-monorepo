@@ -1,20 +1,22 @@
 import { randomUUID } from 'node:crypto';
 
-import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import { Model, Types } from 'mongoose';
-import { Point } from 'src/point/schemas/point.schema';
+import { Types } from 'mongoose';
 
+import { MongoQuestProvisionalScoreEngineAdapter } from './quest-provisional-score.engine.mongo.adapter';
+import {
+  isEnginePort,
+  QuestProvisionalScoreEnginePort,
+} from './quest-provisional-score.engine.port';
 import {
   provisionalScoreConsumerEnabled,
   provisionalScoreMode,
 } from './quest-provisional-score.policy';
-import { QuestProvisionalScoreService } from './quest-provisional-score.service';
 import {
-  QuestProvisionalScoreLease,
-  QuestProvisionalScoreLeaseDocument,
-} from './schemas/quest-provisional-score-lease.schema';
+  QUEST_PROVISIONAL_SCORE_LEGACY_ARG,
+  QuestProvisionalScoreService,
+} from './quest-provisional-score.service';
 
 export const QUEST_POINT_GAP_SCAN_LEASE_KEY =
   'quest-provisional-score:point-gap-scan:v1';
@@ -27,14 +29,35 @@ export const QUEST_POINT_GAP_SCAN_MAX_AGE_MS = 60_000;
 @Injectable()
 export class QuestProvisionalScorePointRefresh {
   private readonly logger = new Logger(QuestProvisionalScorePointRefresh.name);
+  private readonly engine: QuestProvisionalScoreEnginePort;
+  private readonly scoreService: QuestProvisionalScoreService;
 
+  /**
+   * Nest injects the engine and the score service. `new Scanner(point,
+   * lease, service)` still passes the two models; they are wrapped here.
+   */
   constructor(
-    @InjectModel(Point.name)
-    private readonly pointModel: Model<Point>,
-    @InjectModel(QuestProvisionalScoreLease.name)
-    private readonly leaseModel: Model<QuestProvisionalScoreLeaseDocument>,
-    private readonly scoreService: QuestProvisionalScoreService,
-  ) {}
+    @Optional()
+    @Inject(QuestProvisionalScoreEnginePort)
+    engineOrPoint?: unknown,
+    @Optional()
+    @Inject(QuestProvisionalScoreService)
+    serviceOrLease?: unknown,
+    @Optional()
+    @Inject(QUEST_PROVISIONAL_SCORE_LEGACY_ARG)
+    legacyService?: unknown,
+  ) {
+    if (!isEnginePort(engineOrPoint)) {
+      this.engine = MongoQuestProvisionalScoreEngineAdapter.fromModels({
+        point: engineOrPoint as never,
+        lease: serviceOrLease as never,
+      });
+      this.scoreService = legacyService as QuestProvisionalScoreService;
+      return;
+    }
+    this.engine = engineOrPoint as QuestProvisionalScoreEnginePort;
+    this.scoreService = serviceOrLease as QuestProvisionalScoreService;
+  }
 
   @Interval('quest-provisional-score-point-gap-scan', 30_000)
   async scheduledPointGapScan(): Promise<void> {
@@ -46,32 +69,12 @@ export class QuestProvisionalScorePointRefresh {
     }
     const now = new Date();
     const ownerToken = randomUUID();
-    let lease: QuestProvisionalScoreLeaseDocument | null;
-    try {
-      lease = await this.leaseModel.findOneAndUpdate(
-        {
-          lease_key: QUEST_POINT_GAP_SCAN_LEASE_KEY,
-          $or: [
-            { expires_at: { $lte: now } },
-            { owner_token: ownerToken },
-            { expires_at: { $exists: false } },
-          ],
-        },
-        {
-          $setOnInsert: {
-            lease_key: QUEST_POINT_GAP_SCAN_LEASE_KEY,
-          },
-          $set: {
-            owner_token: ownerToken,
-            expires_at: new Date(now.getTime() + POINT_GAP_SCAN_LEASE_MS),
-          },
-        },
-        { upsert: true, returnDocument: 'after' },
-      );
-    } catch (error) {
-      if ((error as { code?: number })?.code === 11000) return;
-      throw error;
-    }
+    const lease = await this.engine.acquirePointGapLease(
+      QUEST_POINT_GAP_SCAN_LEASE_KEY,
+      now,
+      ownerToken,
+      new Date(now.getTime() + POINT_GAP_SCAN_LEASE_MS),
+    );
     if (!lease || lease.owner_token !== ownerToken) return;
 
     let heartbeatError: Error | null = null;
@@ -81,18 +84,10 @@ export class QuestProvisionalScorePointRefresh {
       heartbeatPromise = heartbeatPromise
         .then(async () => {
           const heartbeatAt = new Date();
-          const renewed = await this.leaseModel.updateOne(
-            {
-              lease_key: QUEST_POINT_GAP_SCAN_LEASE_KEY,
-              owner_token: ownerToken,
-            },
-            {
-              $set: {
-                expires_at: new Date(
-                  heartbeatAt.getTime() + POINT_GAP_SCAN_LEASE_MS,
-                ),
-              },
-            },
+          const renewed = await this.engine.renewPointGapLease(
+            QUEST_POINT_GAP_SCAN_LEASE_KEY,
+            ownerToken,
+            new Date(heartbeatAt.getTime() + POINT_GAP_SCAN_LEASE_MS),
           );
           if (renewed.matchedCount !== 1) {
             throw new Error('Quest Point gap-scan lease was lost.');
@@ -109,9 +104,9 @@ export class QuestProvisionalScorePointRefresh {
 
     try {
       const from =
-        lease.last_completed_at ??
+        (lease.last_completed_at as Date | undefined) ??
         new Date(now.getTime() - POINT_GAP_SCAN_OVERLAP_MS);
-      const cursorId = lease.last_completed_id;
+      const cursorId = lease.last_completed_id as Types.ObjectId | undefined;
       const cursorFilter = cursorId
         ? {
             $or: [
@@ -120,8 +115,8 @@ export class QuestProvisionalScorePointRefresh {
             ],
           }
         : { updatedAt: { $gt: from, $lte: now } };
-      const points = await this.pointModel
-        .find({
+      const points = await this.engine.scanPointGap(
+        {
           $and: [
             {
               $or: [
@@ -146,10 +141,9 @@ export class QuestProvisionalScorePointRefresh {
             },
             cursorFilter,
           ],
-        })
-        .sort({ updatedAt: 1, _id: 1 })
-        .limit(POINT_GAP_SCAN_LIMIT)
-        .lean();
+        },
+        POINT_GAP_SCAN_LIMIT,
+      ) as Array<{ _id?: unknown; updatedAt?: unknown }>;
 
       let highWaterAt = now;
       let highWaterId: Types.ObjectId | undefined;
@@ -177,7 +171,7 @@ export class QuestProvisionalScorePointRefresh {
         highWaterAt = new Date(now.getTime() - POINT_GAP_SCAN_OVERLAP_MS);
         highWaterId = undefined;
       }
-      await this.leaseModel.updateOne(
+      await this.engine.updatePointGapLease(
         {
           lease_key: QUEST_POINT_GAP_SCAN_LEASE_KEY,
           owner_token: ownerToken,
@@ -206,7 +200,7 @@ export class QuestProvisionalScorePointRefresh {
     } catch (error) {
       clearInterval(heartbeat);
       await heartbeatPromise;
-      await this.leaseModel.updateOne(
+      await this.engine.updatePointGapLease(
         {
           lease_key: QUEST_POINT_GAP_SCAN_LEASE_KEY,
           owner_token: ownerToken,
