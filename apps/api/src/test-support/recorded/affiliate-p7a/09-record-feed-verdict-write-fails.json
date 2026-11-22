@@ -1,0 +1,70 @@
+{
+  "call": {
+    "fn": "recordFeedVerdict",
+    "broken": "write"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "before": {
+        "_id": "involve",
+        "last_good_count": 4,
+        "last_good_at": "2026-10-01T00:00:00.000Z",
+        "createdAt": "2026-11-17T05:00:00.000Z",
+        "updatedAt": "2026-11-17T05:00:00.000Z",
+        "__v": 0
+      },
+      "after": {
+        "_id": "involve",
+        "last_good_count": 4,
+        "last_good_at": "2026-10-01T00:00:00.000Z",
+        "createdAt": "2026-11-17T05:00:00.000Z",
+        "updatedAt": "2026-11-17T05:00:00.000Z",
+        "__v": 0
+      }
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "error",
+        "message": "Short-list guard: could not save the involve run: baseline down"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "involve"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "involve"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "activityCalls": [],
+    "alertCalls": [],
+    "offerRows": [],
+    "baselineRows": [
+      {
+        "_id": "involve",
+        "last_good_count": 4,
+        "last_good_at": "2026-10-01T00:00:00.000Z",
+        "createdAt": "2026-11-17T05:00:00.000Z",
+        "updatedAt": "2026-11-17T05:00:00.000Z",
+        "__v": 0
+      }
+    ]
+  }
+}

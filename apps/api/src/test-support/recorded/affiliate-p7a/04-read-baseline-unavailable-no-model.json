@@ -1,0 +1,39 @@
+{
+  "call": {
+    "fn": "readFeedBaseline",
+    "source": "involve",
+    "model": "absent"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "count": null,
+      "unavailable": true
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [],
+    "activityCalls": [],
+    "alertCalls": [],
+    "offerRows": [],
+    "baselineRows": [
+      {
+        "_id": "involve",
+        "last_good_count": 9,
+        "last_good_at": "2026-10-01T00:00:00.000Z",
+        "__v": 0,
+        "createdAt": "2026-11-17T05:00:00.000Z",
+        "updatedAt": "2026-11-17T05:00:00.000Z"
+      },
+      {
+        "_id": "optimise",
+        "last_good_count": 4,
+        "last_good_at": "2026-10-01T00:00:00.000Z",
+        "__v": 0,
+        "createdAt": "2026-11-17T05:00:00.000Z",
+        "updatedAt": "2026-11-17T05:00:00.000Z"
+      }
+    ]
+  }
+}
