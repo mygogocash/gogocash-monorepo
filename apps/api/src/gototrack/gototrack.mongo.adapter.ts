@@ -135,13 +135,17 @@ export class MongoGototrackAdapter extends GototrackPort {
     activationId: Types.ObjectId,
     deeplink: string,
   ): Promise<Record<string, unknown> | null> {
-    return (await this.activationEventModel
+    const updated = await this.activationEventModel
       .findByIdAndUpdate(
         activationId,
         { deeplink },
-        { returnDocument: 'after' },
+        {
+          returnDocument: 'after',
+          lean: true,
+        },
       )
-      .lean()) as Record<string, unknown> | null;
+      .exec();
+    return updated as unknown as Record<string, unknown> | null;
   }
 
   async deleteActivationById(id: Types.ObjectId): Promise<void> {
