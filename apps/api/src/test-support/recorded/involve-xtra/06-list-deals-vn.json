@@ -1,0 +1,113 @@
+{
+  "call": {
+    "method": "listDeals",
+    "country": "VN"
+  },
+  "output": {
+    "page": 1,
+    "limit": 20,
+    "total": 1,
+    "totalPages": 1,
+    "data": [
+      {
+        "_id": "65e000000000000000000011",
+        "campaignBannerId": 902,
+        "offerName": "Shopee Thailand",
+        "campaignName": "VN Voucher",
+        "voucherCode": "VNSAVE",
+        "country": "Vietnam",
+        "categoryKey": "fashion",
+        "dateEnd": "2026-12-31T23:59:59.000Z",
+        "offerId": "65c000000000000000000002"
+      }
+    ]
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "involve_campaigns",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "dateEnd": null
+                },
+                {
+                  "dateEnd": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "dateEnd": {
+                    "$gte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ],
+              "source": "involve_campaigns",
+              "country": "Vietnam",
+              "active": true,
+              "categoryKey": "fashion"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "involve_campaigns",
+        "filter": {
+          "$or": [
+            {
+              "dateEnd": null
+            },
+            {
+              "dateEnd": {
+                "$exists": false
+              }
+            },
+            {
+              "dateEnd": {
+                "$gte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "source": "involve_campaigns",
+          "country": "Vietnam",
+          "active": true,
+          "categoryKey": "fashion"
+        },
+        "limit": 20,
+        "sort": {},
+        "projection": {
+          "campaignBannerId": 1,
+          "offerName": 1,
+          "campaignName": 1,
+          "description": 1,
+          "voucherCode": 1,
+          "bannerImageUrl": 1,
+          "categoryKey": 1,
+          "withBanner": 1,
+          "dateEnd": 1,
+          "offerId": 1,
+          "country": 1
+        }
+      }
+    ],
+    "partnerCalls": [],
+    "analyticsCalls": []
+  }
+}

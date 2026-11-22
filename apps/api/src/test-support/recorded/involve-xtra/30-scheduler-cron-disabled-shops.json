@@ -1,0 +1,15 @@
+{
+  "call": {
+    "method": "nightlyShopeeXtra",
+    "CRON_ENABLED": "false"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "logs": [],
+    "commands": [],
+    "partnerCalls": [],
+    "analyticsCalls": []
+  }
+}
