@@ -1,28 +1,5 @@
 import { Types } from 'mongoose';
 
-import type { RecordedRequest } from 'src/test-support/recorded-response';
-
-/** Frozen noon UTC; each step adds its numeric prefix in minutes. */
-export const SPEND_P3_STEP_BASE = new Date('2026-11-15T05:00:00.000Z');
-
-export function setStepClock(name: string, base = SPEND_P3_STEP_BASE): void {
-  const number = Number.parseInt(name, 10);
-  jest.setSystemTime(
-    new Date(base.getTime() + (Number.isNaN(number) ? 0 : number) * 60_000),
-  );
-}
-
-/** Wall time for seed rows when fake timers would hang the HTTP app under test. */
-export function recordedAtForStep(
-  name: string,
-  base = SPEND_P3_STEP_BASE,
-): Date {
-  const number = Number.parseInt(name, 10);
-  return new Date(
-    base.getTime() + (Number.isNaN(number) ? 0 : number) * 60_000,
-  );
-}
-
 /** Stable mint for ids the store generates during writes (#6468). */
 export function pinSpendObjectIds(): void {
   const objectId = Types.ObjectId as unknown as {
@@ -70,9 +47,3 @@ export type SpendP3StepOptions = {
   seed?: () => Promise<void>;
   around?: (go: () => Promise<void>) => Promise<void>;
 };
-
-export type SpendP3RunStep = (
-  name: string,
-  req: RecordedRequest,
-  opts?: SpendP3StepOptions,
-) => Promise<void>;
