@@ -93,7 +93,7 @@ describe('GototrackModule wiring (#6398 Part 6)', () => {
     const activation = throwingModel(GototrackActivationEvent.name);
     const screenshot = throwingModel(GototrackScreenshotJob.name);
     const userSettings = throwingModel(GototrackUserSettings.name);
-  const swappedOffers = throwingModel(Offer.name);
+    const swappedOffers = throwingModel(Offer.name);
 
     const moduleRef = await Test.createTestingModule({
       providers: [
