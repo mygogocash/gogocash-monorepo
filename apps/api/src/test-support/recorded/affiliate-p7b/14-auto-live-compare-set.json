@@ -1,0 +1,88 @@
+{
+  "call": {
+    "fn": "mongoAutoLiveCompareSetLive"
+  },
+  "output": {
+    "ok": true,
+    "value": 1
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "i0": 6677248,
+            "i1": 0,
+            "i2": 0,
+            "i3": 193
+          },
+          "source": "involve",
+          "sync_mode": "managed",
+          "status": "pending_review",
+          "disabled": true,
+          "reviewed_at": null
+        },
+        "update": {
+          "$set": {
+            "status": "approved",
+            "disabled": false,
+            "updatedAt": {}
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "offerChanges": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e3000000000000000000c1"
+          },
+          "offer_id": 8002,
+          "merchant_id": 80020,
+          "offer_name": "Go live",
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "countries_iso": [],
+          "commissions": [],
+          "special_commissions": [],
+          "disabled": false,
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "source": "involve",
+          "sync_mode": "managed",
+          "partner_availability": "unknown",
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "status": "approved",
+          "reviewed_at": null,
+          "is_global": false,
+          "is_platform": false,
+          "competitor_rates": [],
+          "createdAt": {
+            "$date": "2026-11-17T06:14:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T06:14:00.000Z"
+          }
+        }
+      }
+    ],
+    "brandChanges": []
+  }
+}

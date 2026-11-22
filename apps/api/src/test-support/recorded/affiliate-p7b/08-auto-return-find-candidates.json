@@ -1,0 +1,1874 @@
+{
+  "call": {
+    "fn": "mongoAutoReturnFindCandidates"
+  },
+  "output": {
+    "ok": true,
+    "value": [
+      {
+        "_id": "65e303000000000000000000",
+        "offer_id": 7001,
+        "offer_name": "Return 0",
+        "tracking_link": "https://optimise.test/r/0",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000001",
+        "offer_id": 7001,
+        "offer_name": "Return 1",
+        "tracking_link": "https://optimise.test/r/1",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000002",
+        "offer_id": 7001,
+        "offer_name": "Return 2",
+        "tracking_link": "https://optimise.test/r/2",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000003",
+        "offer_id": 7001,
+        "offer_name": "Return 3",
+        "tracking_link": "https://optimise.test/r/3",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000004",
+        "offer_id": 7001,
+        "offer_name": "Return 4",
+        "tracking_link": "https://optimise.test/r/4",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000005",
+        "offer_id": 7001,
+        "offer_name": "Return 5",
+        "tracking_link": "https://optimise.test/r/5",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000006",
+        "offer_id": 7001,
+        "offer_name": "Return 6",
+        "tracking_link": "https://optimise.test/r/6",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000007",
+        "offer_id": 7001,
+        "offer_name": "Return 7",
+        "tracking_link": "https://optimise.test/r/7",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000008",
+        "offer_id": 7001,
+        "offer_name": "Return 8",
+        "tracking_link": "https://optimise.test/r/8",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000009",
+        "offer_id": 7001,
+        "offer_name": "Return 9",
+        "tracking_link": "https://optimise.test/r/9",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000010",
+        "offer_id": 7001,
+        "offer_name": "Return 10",
+        "tracking_link": "https://optimise.test/r/10",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000011",
+        "offer_id": 7001,
+        "offer_name": "Return 11",
+        "tracking_link": "https://optimise.test/r/11",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000012",
+        "offer_id": 7001,
+        "offer_name": "Return 12",
+        "tracking_link": "https://optimise.test/r/12",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000013",
+        "offer_id": 7001,
+        "offer_name": "Return 13",
+        "tracking_link": "https://optimise.test/r/13",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000014",
+        "offer_id": 7001,
+        "offer_name": "Return 14",
+        "tracking_link": "https://optimise.test/r/14",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000015",
+        "offer_id": 7001,
+        "offer_name": "Return 15",
+        "tracking_link": "https://optimise.test/r/15",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000016",
+        "offer_id": 7001,
+        "offer_name": "Return 16",
+        "tracking_link": "https://optimise.test/r/16",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000017",
+        "offer_id": 7001,
+        "offer_name": "Return 17",
+        "tracking_link": "https://optimise.test/r/17",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000018",
+        "offer_id": 7001,
+        "offer_name": "Return 18",
+        "tracking_link": "https://optimise.test/r/18",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000019",
+        "offer_id": 7001,
+        "offer_name": "Return 19",
+        "tracking_link": "https://optimise.test/r/19",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000020",
+        "offer_id": 7001,
+        "offer_name": "Return 20",
+        "tracking_link": "https://optimise.test/r/20",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000021",
+        "offer_id": 7001,
+        "offer_name": "Return 21",
+        "tracking_link": "https://optimise.test/r/21",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000022",
+        "offer_id": 7001,
+        "offer_name": "Return 22",
+        "tracking_link": "https://optimise.test/r/22",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000023",
+        "offer_id": 7001,
+        "offer_name": "Return 23",
+        "tracking_link": "https://optimise.test/r/23",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000024",
+        "offer_id": 7001,
+        "offer_name": "Return 24",
+        "tracking_link": "https://optimise.test/r/24",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000025",
+        "offer_id": 7001,
+        "offer_name": "Return 25",
+        "tracking_link": "https://optimise.test/r/25",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000026",
+        "offer_id": 7001,
+        "offer_name": "Return 26",
+        "tracking_link": "https://optimise.test/r/26",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000027",
+        "offer_id": 7001,
+        "offer_name": "Return 27",
+        "tracking_link": "https://optimise.test/r/27",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000028",
+        "offer_id": 7001,
+        "offer_name": "Return 28",
+        "tracking_link": "https://optimise.test/r/28",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000029",
+        "offer_id": 7001,
+        "offer_name": "Return 29",
+        "tracking_link": "https://optimise.test/r/29",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000030",
+        "offer_id": 7001,
+        "offer_name": "Return 30",
+        "tracking_link": "https://optimise.test/r/30",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000031",
+        "offer_id": 7001,
+        "offer_name": "Return 31",
+        "tracking_link": "https://optimise.test/r/31",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000032",
+        "offer_id": 7001,
+        "offer_name": "Return 32",
+        "tracking_link": "https://optimise.test/r/32",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000033",
+        "offer_id": 7001,
+        "offer_name": "Return 33",
+        "tracking_link": "https://optimise.test/r/33",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000034",
+        "offer_id": 7001,
+        "offer_name": "Return 34",
+        "tracking_link": "https://optimise.test/r/34",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000035",
+        "offer_id": 7001,
+        "offer_name": "Return 35",
+        "tracking_link": "https://optimise.test/r/35",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000036",
+        "offer_id": 7001,
+        "offer_name": "Return 36",
+        "tracking_link": "https://optimise.test/r/36",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000037",
+        "offer_id": 7001,
+        "offer_name": "Return 37",
+        "tracking_link": "https://optimise.test/r/37",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000038",
+        "offer_id": 7001,
+        "offer_name": "Return 38",
+        "tracking_link": "https://optimise.test/r/38",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000039",
+        "offer_id": 7001,
+        "offer_name": "Return 39",
+        "tracking_link": "https://optimise.test/r/39",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000040",
+        "offer_id": 7001,
+        "offer_name": "Return 40",
+        "tracking_link": "https://optimise.test/r/40",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000041",
+        "offer_id": 7001,
+        "offer_name": "Return 41",
+        "tracking_link": "https://optimise.test/r/41",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000042",
+        "offer_id": 7001,
+        "offer_name": "Return 42",
+        "tracking_link": "https://optimise.test/r/42",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000043",
+        "offer_id": 7001,
+        "offer_name": "Return 43",
+        "tracking_link": "https://optimise.test/r/43",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000044",
+        "offer_id": 7001,
+        "offer_name": "Return 44",
+        "tracking_link": "https://optimise.test/r/44",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000045",
+        "offer_id": 7001,
+        "offer_name": "Return 45",
+        "tracking_link": "https://optimise.test/r/45",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000046",
+        "offer_id": 7001,
+        "offer_name": "Return 46",
+        "tracking_link": "https://optimise.test/r/46",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000047",
+        "offer_id": 7001,
+        "offer_name": "Return 47",
+        "tracking_link": "https://optimise.test/r/47",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000048",
+        "offer_id": 7001,
+        "offer_name": "Return 48",
+        "tracking_link": "https://optimise.test/r/48",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000049",
+        "offer_id": 7001,
+        "offer_name": "Return 49",
+        "tracking_link": "https://optimise.test/r/49",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000050",
+        "offer_id": 7001,
+        "offer_name": "Return 50",
+        "tracking_link": "https://optimise.test/r/50",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000051",
+        "offer_id": 7001,
+        "offer_name": "Return 51",
+        "tracking_link": "https://optimise.test/r/51",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000052",
+        "offer_id": 7001,
+        "offer_name": "Return 52",
+        "tracking_link": "https://optimise.test/r/52",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000053",
+        "offer_id": 7001,
+        "offer_name": "Return 53",
+        "tracking_link": "https://optimise.test/r/53",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000054",
+        "offer_id": 7001,
+        "offer_name": "Return 54",
+        "tracking_link": "https://optimise.test/r/54",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000055",
+        "offer_id": 7001,
+        "offer_name": "Return 55",
+        "tracking_link": "https://optimise.test/r/55",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000056",
+        "offer_id": 7001,
+        "offer_name": "Return 56",
+        "tracking_link": "https://optimise.test/r/56",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000057",
+        "offer_id": 7001,
+        "offer_name": "Return 57",
+        "tracking_link": "https://optimise.test/r/57",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000058",
+        "offer_id": 7001,
+        "offer_name": "Return 58",
+        "tracking_link": "https://optimise.test/r/58",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000059",
+        "offer_id": 7001,
+        "offer_name": "Return 59",
+        "tracking_link": "https://optimise.test/r/59",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000060",
+        "offer_id": 7001,
+        "offer_name": "Return 60",
+        "tracking_link": "https://optimise.test/r/60",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000061",
+        "offer_id": 7001,
+        "offer_name": "Return 61",
+        "tracking_link": "https://optimise.test/r/61",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000062",
+        "offer_id": 7001,
+        "offer_name": "Return 62",
+        "tracking_link": "https://optimise.test/r/62",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000063",
+        "offer_id": 7001,
+        "offer_name": "Return 63",
+        "tracking_link": "https://optimise.test/r/63",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000064",
+        "offer_id": 7001,
+        "offer_name": "Return 64",
+        "tracking_link": "https://optimise.test/r/64",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000065",
+        "offer_id": 7001,
+        "offer_name": "Return 65",
+        "tracking_link": "https://optimise.test/r/65",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000066",
+        "offer_id": 7001,
+        "offer_name": "Return 66",
+        "tracking_link": "https://optimise.test/r/66",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000067",
+        "offer_id": 7001,
+        "offer_name": "Return 67",
+        "tracking_link": "https://optimise.test/r/67",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000068",
+        "offer_id": 7001,
+        "offer_name": "Return 68",
+        "tracking_link": "https://optimise.test/r/68",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000069",
+        "offer_id": 7001,
+        "offer_name": "Return 69",
+        "tracking_link": "https://optimise.test/r/69",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000070",
+        "offer_id": 7001,
+        "offer_name": "Return 70",
+        "tracking_link": "https://optimise.test/r/70",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000071",
+        "offer_id": 7001,
+        "offer_name": "Return 71",
+        "tracking_link": "https://optimise.test/r/71",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000072",
+        "offer_id": 7001,
+        "offer_name": "Return 72",
+        "tracking_link": "https://optimise.test/r/72",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000073",
+        "offer_id": 7001,
+        "offer_name": "Return 73",
+        "tracking_link": "https://optimise.test/r/73",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000074",
+        "offer_id": 7001,
+        "offer_name": "Return 74",
+        "tracking_link": "https://optimise.test/r/74",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000075",
+        "offer_id": 7001,
+        "offer_name": "Return 75",
+        "tracking_link": "https://optimise.test/r/75",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000076",
+        "offer_id": 7001,
+        "offer_name": "Return 76",
+        "tracking_link": "https://optimise.test/r/76",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000077",
+        "offer_id": 7001,
+        "offer_name": "Return 77",
+        "tracking_link": "https://optimise.test/r/77",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000078",
+        "offer_id": 7001,
+        "offer_name": "Return 78",
+        "tracking_link": "https://optimise.test/r/78",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000079",
+        "offer_id": 7001,
+        "offer_name": "Return 79",
+        "tracking_link": "https://optimise.test/r/79",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000080",
+        "offer_id": 7001,
+        "offer_name": "Return 80",
+        "tracking_link": "https://optimise.test/r/80",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000081",
+        "offer_id": 7001,
+        "offer_name": "Return 81",
+        "tracking_link": "https://optimise.test/r/81",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000082",
+        "offer_id": 7001,
+        "offer_name": "Return 82",
+        "tracking_link": "https://optimise.test/r/82",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000083",
+        "offer_id": 7001,
+        "offer_name": "Return 83",
+        "tracking_link": "https://optimise.test/r/83",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000084",
+        "offer_id": 7001,
+        "offer_name": "Return 84",
+        "tracking_link": "https://optimise.test/r/84",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000085",
+        "offer_id": 7001,
+        "offer_name": "Return 85",
+        "tracking_link": "https://optimise.test/r/85",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000086",
+        "offer_id": 7001,
+        "offer_name": "Return 86",
+        "tracking_link": "https://optimise.test/r/86",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000087",
+        "offer_id": 7001,
+        "offer_name": "Return 87",
+        "tracking_link": "https://optimise.test/r/87",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000088",
+        "offer_id": 7001,
+        "offer_name": "Return 88",
+        "tracking_link": "https://optimise.test/r/88",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000089",
+        "offer_id": 7001,
+        "offer_name": "Return 89",
+        "tracking_link": "https://optimise.test/r/89",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000090",
+        "offer_id": 7001,
+        "offer_name": "Return 90",
+        "tracking_link": "https://optimise.test/r/90",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000091",
+        "offer_id": 7001,
+        "offer_name": "Return 91",
+        "tracking_link": "https://optimise.test/r/91",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000092",
+        "offer_id": 7001,
+        "offer_name": "Return 92",
+        "tracking_link": "https://optimise.test/r/92",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000093",
+        "offer_id": 7001,
+        "offer_name": "Return 93",
+        "tracking_link": "https://optimise.test/r/93",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000094",
+        "offer_id": 7001,
+        "offer_name": "Return 94",
+        "tracking_link": "https://optimise.test/r/94",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000095",
+        "offer_id": 7001,
+        "offer_name": "Return 95",
+        "tracking_link": "https://optimise.test/r/95",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000096",
+        "offer_id": 7001,
+        "offer_name": "Return 96",
+        "tracking_link": "https://optimise.test/r/96",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000097",
+        "offer_id": 7001,
+        "offer_name": "Return 97",
+        "tracking_link": "https://optimise.test/r/97",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000098",
+        "offer_id": 7001,
+        "offer_name": "Return 98",
+        "tracking_link": "https://optimise.test/r/98",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000099",
+        "offer_id": 7001,
+        "offer_name": "Return 99",
+        "tracking_link": "https://optimise.test/r/99",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000100",
+        "offer_id": 7001,
+        "offer_name": "Return 100",
+        "tracking_link": "https://optimise.test/r/100",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000101",
+        "offer_id": 7001,
+        "offer_name": "Return 101",
+        "tracking_link": "https://optimise.test/r/101",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000102",
+        "offer_id": 7001,
+        "offer_name": "Return 102",
+        "tracking_link": "https://optimise.test/r/102",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000103",
+        "offer_id": 7001,
+        "offer_name": "Return 103",
+        "tracking_link": "https://optimise.test/r/103",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000104",
+        "offer_id": 7001,
+        "offer_name": "Return 104",
+        "tracking_link": "https://optimise.test/r/104",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000105",
+        "offer_id": 7001,
+        "offer_name": "Return 105",
+        "tracking_link": "https://optimise.test/r/105",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000106",
+        "offer_id": 7001,
+        "offer_name": "Return 106",
+        "tracking_link": "https://optimise.test/r/106",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000107",
+        "offer_id": 7001,
+        "offer_name": "Return 107",
+        "tracking_link": "https://optimise.test/r/107",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000108",
+        "offer_id": 7001,
+        "offer_name": "Return 108",
+        "tracking_link": "https://optimise.test/r/108",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000109",
+        "offer_id": 7001,
+        "offer_name": "Return 109",
+        "tracking_link": "https://optimise.test/r/109",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000110",
+        "offer_id": 7001,
+        "offer_name": "Return 110",
+        "tracking_link": "https://optimise.test/r/110",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000111",
+        "offer_id": 7001,
+        "offer_name": "Return 111",
+        "tracking_link": "https://optimise.test/r/111",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000112",
+        "offer_id": 7001,
+        "offer_name": "Return 112",
+        "tracking_link": "https://optimise.test/r/112",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000113",
+        "offer_id": 7001,
+        "offer_name": "Return 113",
+        "tracking_link": "https://optimise.test/r/113",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000114",
+        "offer_id": 7001,
+        "offer_name": "Return 114",
+        "tracking_link": "https://optimise.test/r/114",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000115",
+        "offer_id": 7001,
+        "offer_name": "Return 115",
+        "tracking_link": "https://optimise.test/r/115",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000116",
+        "offer_id": 7001,
+        "offer_name": "Return 116",
+        "tracking_link": "https://optimise.test/r/116",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000117",
+        "offer_id": 7001,
+        "offer_name": "Return 117",
+        "tracking_link": "https://optimise.test/r/117",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000118",
+        "offer_id": 7001,
+        "offer_name": "Return 118",
+        "tracking_link": "https://optimise.test/r/118",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000119",
+        "offer_id": 7001,
+        "offer_name": "Return 119",
+        "tracking_link": "https://optimise.test/r/119",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000120",
+        "offer_id": 7001,
+        "offer_name": "Return 120",
+        "tracking_link": "https://optimise.test/r/120",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000121",
+        "offer_id": 7001,
+        "offer_name": "Return 121",
+        "tracking_link": "https://optimise.test/r/121",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000122",
+        "offer_id": 7001,
+        "offer_name": "Return 122",
+        "tracking_link": "https://optimise.test/r/122",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000123",
+        "offer_id": 7001,
+        "offer_name": "Return 123",
+        "tracking_link": "https://optimise.test/r/123",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000124",
+        "offer_id": 7001,
+        "offer_name": "Return 124",
+        "tracking_link": "https://optimise.test/r/124",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000125",
+        "offer_id": 7001,
+        "offer_name": "Return 125",
+        "tracking_link": "https://optimise.test/r/125",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000126",
+        "offer_id": 7001,
+        "offer_name": "Return 126",
+        "tracking_link": "https://optimise.test/r/126",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000127",
+        "offer_id": 7001,
+        "offer_name": "Return 127",
+        "tracking_link": "https://optimise.test/r/127",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000128",
+        "offer_id": 7001,
+        "offer_name": "Return 128",
+        "tracking_link": "https://optimise.test/r/128",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000129",
+        "offer_id": 7001,
+        "offer_name": "Return 129",
+        "tracking_link": "https://optimise.test/r/129",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000130",
+        "offer_id": 7001,
+        "offer_name": "Return 130",
+        "tracking_link": "https://optimise.test/r/130",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000131",
+        "offer_id": 7001,
+        "offer_name": "Return 131",
+        "tracking_link": "https://optimise.test/r/131",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000132",
+        "offer_id": 7001,
+        "offer_name": "Return 132",
+        "tracking_link": "https://optimise.test/r/132",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000133",
+        "offer_id": 7001,
+        "offer_name": "Return 133",
+        "tracking_link": "https://optimise.test/r/133",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000134",
+        "offer_id": 7001,
+        "offer_name": "Return 134",
+        "tracking_link": "https://optimise.test/r/134",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000135",
+        "offer_id": 7001,
+        "offer_name": "Return 135",
+        "tracking_link": "https://optimise.test/r/135",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000136",
+        "offer_id": 7001,
+        "offer_name": "Return 136",
+        "tracking_link": "https://optimise.test/r/136",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000137",
+        "offer_id": 7001,
+        "offer_name": "Return 137",
+        "tracking_link": "https://optimise.test/r/137",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000138",
+        "offer_id": 7001,
+        "offer_name": "Return 138",
+        "tracking_link": "https://optimise.test/r/138",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000139",
+        "offer_id": 7001,
+        "offer_name": "Return 139",
+        "tracking_link": "https://optimise.test/r/139",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000140",
+        "offer_id": 7001,
+        "offer_name": "Return 140",
+        "tracking_link": "https://optimise.test/r/140",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000141",
+        "offer_id": 7001,
+        "offer_name": "Return 141",
+        "tracking_link": "https://optimise.test/r/141",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000142",
+        "offer_id": 7001,
+        "offer_name": "Return 142",
+        "tracking_link": "https://optimise.test/r/142",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000143",
+        "offer_id": 7001,
+        "offer_name": "Return 143",
+        "tracking_link": "https://optimise.test/r/143",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000144",
+        "offer_id": 7001,
+        "offer_name": "Return 144",
+        "tracking_link": "https://optimise.test/r/144",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000145",
+        "offer_id": 7001,
+        "offer_name": "Return 145",
+        "tracking_link": "https://optimise.test/r/145",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000146",
+        "offer_id": 7001,
+        "offer_name": "Return 146",
+        "tracking_link": "https://optimise.test/r/146",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000147",
+        "offer_id": 7001,
+        "offer_name": "Return 147",
+        "tracking_link": "https://optimise.test/r/147",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000148",
+        "offer_id": 7001,
+        "offer_name": "Return 148",
+        "tracking_link": "https://optimise.test/r/148",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000149",
+        "offer_id": 7001,
+        "offer_name": "Return 149",
+        "tracking_link": "https://optimise.test/r/149",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000150",
+        "offer_id": 7001,
+        "offer_name": "Return 150",
+        "tracking_link": "https://optimise.test/r/150",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000151",
+        "offer_id": 7001,
+        "offer_name": "Return 151",
+        "tracking_link": "https://optimise.test/r/151",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000152",
+        "offer_id": 7001,
+        "offer_name": "Return 152",
+        "tracking_link": "https://optimise.test/r/152",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000153",
+        "offer_id": 7001,
+        "offer_name": "Return 153",
+        "tracking_link": "https://optimise.test/r/153",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000154",
+        "offer_id": 7001,
+        "offer_name": "Return 154",
+        "tracking_link": "https://optimise.test/r/154",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000155",
+        "offer_id": 7001,
+        "offer_name": "Return 155",
+        "tracking_link": "https://optimise.test/r/155",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000156",
+        "offer_id": 7001,
+        "offer_name": "Return 156",
+        "tracking_link": "https://optimise.test/r/156",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000157",
+        "offer_id": 7001,
+        "offer_name": "Return 157",
+        "tracking_link": "https://optimise.test/r/157",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000158",
+        "offer_id": 7001,
+        "offer_name": "Return 158",
+        "tracking_link": "https://optimise.test/r/158",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000159",
+        "offer_id": 7001,
+        "offer_name": "Return 159",
+        "tracking_link": "https://optimise.test/r/159",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000160",
+        "offer_id": 7001,
+        "offer_name": "Return 160",
+        "tracking_link": "https://optimise.test/r/160",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000161",
+        "offer_id": 7001,
+        "offer_name": "Return 161",
+        "tracking_link": "https://optimise.test/r/161",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000162",
+        "offer_id": 7001,
+        "offer_name": "Return 162",
+        "tracking_link": "https://optimise.test/r/162",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000163",
+        "offer_id": 7001,
+        "offer_name": "Return 163",
+        "tracking_link": "https://optimise.test/r/163",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000164",
+        "offer_id": 7001,
+        "offer_name": "Return 164",
+        "tracking_link": "https://optimise.test/r/164",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000165",
+        "offer_id": 7001,
+        "offer_name": "Return 165",
+        "tracking_link": "https://optimise.test/r/165",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000166",
+        "offer_id": 7001,
+        "offer_name": "Return 166",
+        "tracking_link": "https://optimise.test/r/166",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000167",
+        "offer_id": 7001,
+        "offer_name": "Return 167",
+        "tracking_link": "https://optimise.test/r/167",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000168",
+        "offer_id": 7001,
+        "offer_name": "Return 168",
+        "tracking_link": "https://optimise.test/r/168",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000169",
+        "offer_id": 7001,
+        "offer_name": "Return 169",
+        "tracking_link": "https://optimise.test/r/169",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000170",
+        "offer_id": 7001,
+        "offer_name": "Return 170",
+        "tracking_link": "https://optimise.test/r/170",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000171",
+        "offer_id": 7001,
+        "offer_name": "Return 171",
+        "tracking_link": "https://optimise.test/r/171",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000172",
+        "offer_id": 7001,
+        "offer_name": "Return 172",
+        "tracking_link": "https://optimise.test/r/172",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000173",
+        "offer_id": 7001,
+        "offer_name": "Return 173",
+        "tracking_link": "https://optimise.test/r/173",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000174",
+        "offer_id": 7001,
+        "offer_name": "Return 174",
+        "tracking_link": "https://optimise.test/r/174",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000175",
+        "offer_id": 7001,
+        "offer_name": "Return 175",
+        "tracking_link": "https://optimise.test/r/175",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000176",
+        "offer_id": 7001,
+        "offer_name": "Return 176",
+        "tracking_link": "https://optimise.test/r/176",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000177",
+        "offer_id": 7001,
+        "offer_name": "Return 177",
+        "tracking_link": "https://optimise.test/r/177",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000178",
+        "offer_id": 7001,
+        "offer_name": "Return 178",
+        "tracking_link": "https://optimise.test/r/178",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000179",
+        "offer_id": 7001,
+        "offer_name": "Return 179",
+        "tracking_link": "https://optimise.test/r/179",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000180",
+        "offer_id": 7001,
+        "offer_name": "Return 180",
+        "tracking_link": "https://optimise.test/r/180",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000181",
+        "offer_id": 7001,
+        "offer_name": "Return 181",
+        "tracking_link": "https://optimise.test/r/181",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000182",
+        "offer_id": 7001,
+        "offer_name": "Return 182",
+        "tracking_link": "https://optimise.test/r/182",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000183",
+        "offer_id": 7001,
+        "offer_name": "Return 183",
+        "tracking_link": "https://optimise.test/r/183",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000184",
+        "offer_id": 7001,
+        "offer_name": "Return 184",
+        "tracking_link": "https://optimise.test/r/184",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000185",
+        "offer_id": 7001,
+        "offer_name": "Return 185",
+        "tracking_link": "https://optimise.test/r/185",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000186",
+        "offer_id": 7001,
+        "offer_name": "Return 186",
+        "tracking_link": "https://optimise.test/r/186",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000187",
+        "offer_id": 7001,
+        "offer_name": "Return 187",
+        "tracking_link": "https://optimise.test/r/187",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000188",
+        "offer_id": 7001,
+        "offer_name": "Return 188",
+        "tracking_link": "https://optimise.test/r/188",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000189",
+        "offer_id": 7001,
+        "offer_name": "Return 189",
+        "tracking_link": "https://optimise.test/r/189",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000190",
+        "offer_id": 7001,
+        "offer_name": "Return 190",
+        "tracking_link": "https://optimise.test/r/190",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000191",
+        "offer_id": 7001,
+        "offer_name": "Return 191",
+        "tracking_link": "https://optimise.test/r/191",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000192",
+        "offer_id": 7001,
+        "offer_name": "Return 192",
+        "tracking_link": "https://optimise.test/r/192",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000193",
+        "offer_id": 7001,
+        "offer_name": "Return 193",
+        "tracking_link": "https://optimise.test/r/193",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000194",
+        "offer_id": 7001,
+        "offer_name": "Return 194",
+        "tracking_link": "https://optimise.test/r/194",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000195",
+        "offer_id": 7001,
+        "offer_name": "Return 195",
+        "tracking_link": "https://optimise.test/r/195",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000196",
+        "offer_id": 7001,
+        "offer_name": "Return 196",
+        "tracking_link": "https://optimise.test/r/196",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000197",
+        "offer_id": 7001,
+        "offer_name": "Return 197",
+        "tracking_link": "https://optimise.test/r/197",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000198",
+        "offer_id": 7001,
+        "offer_name": "Return 198",
+        "tracking_link": "https://optimise.test/r/198",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      },
+      {
+        "_id": "65e303000000000000000199",
+        "offer_id": 7001,
+        "offer_name": "Return 199",
+        "tracking_link": "https://optimise.test/r/199",
+        "product_type": [],
+        "source": "optimise",
+        "partner_hidden_reason": "partner_dropped"
+      }
+    ]
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "offer_id": {
+                    "$in": [
+                      7001
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "partner_hidden_reason": {
+                "$in": [
+                  "partner_dropped"
+                ]
+              }
+            }
+          ],
+          "source": "optimise",
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": "unavailable",
+          "tracking_link": {
+            "$type": "string"
+          }
+        },
+        "limit": 200,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "tracking_link": 1,
+          "cashback_allowed": 1,
+          "commission_store": 1,
+          "product_type": 1,
+          "partner_hidden_reason": 1,
+          "partner_hidden_was_live": 1,
+          "consecutive_mint_failures": 1,
+          "mint_circuit_last_failure_at": 1
+        }
+      }
+    ],
+    "offerChanges": [],
+    "brandChanges": []
+  }
+}

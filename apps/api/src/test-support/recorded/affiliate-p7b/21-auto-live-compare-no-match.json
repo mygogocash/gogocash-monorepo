@@ -1,10 +1,13 @@
 {
   "call": {
-    "fn": "mongoAutoReturnUpdateHopProbe"
+    "fn": "mongoAutoLiveCompareSetLive",
+    "matched": 0
   },
   "output": {
     "ok": true,
-    "value": null
+    "value": {
+      "matched": 0
+    }
   },
   "effects": {
     "logs": [],
@@ -17,18 +20,26 @@
             "i0": 6677248,
             "i1": 0,
             "i2": 0,
-            "i3": 209
-          }
+            "i3": 195
+          },
+          "source": "involve",
+          "sync_mode": "managed",
+          "status": "pending_review",
+          "disabled": true,
+          "reviewed_at": null
         },
         "update": {
           "$set": {
-            "tracking_hop_probed_at": {},
+            "status": "approved",
+            "disabled": false,
             "updatedAt": {}
           }
         },
         "upsert": false,
         "multi": false
       }
-    ]
+    ],
+    "offerChanges": [],
+    "brandChanges": []
   }
 }

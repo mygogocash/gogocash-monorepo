@@ -1,10 +1,13 @@
 {
   "call": {
-    "fn": "mongoAutoLiveCompareSetLive"
+    "fn": "mongoAutoReturnCompareSetReturn",
+    "matched": 0
   },
   "output": {
     "ok": true,
-    "value": 1
+    "value": {
+      "matched": false
+    }
   },
   "effects": {
     "logs": [],
@@ -17,24 +20,21 @@
             "i0": 6677248,
             "i1": 0,
             "i2": 0,
-            "i3": 193
+            "i3": 210
           },
-          "source": "involve",
-          "sync_mode": "managed",
-          "status": "pending_review",
-          "disabled": true,
-          "reviewed_at": null
+          "partner_availability": "available"
         },
         "update": {
           "$set": {
-            "status": "approved",
-            "disabled": false,
+            "partner_availability": "unavailable",
             "updatedAt": {}
           }
         },
         "upsert": false,
         "multi": false
       }
-    ]
+    ],
+    "offerChanges": [],
+    "brandChanges": []
   }
 }

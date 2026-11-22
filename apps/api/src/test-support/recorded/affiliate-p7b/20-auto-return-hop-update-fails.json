@@ -1,0 +1,19 @@
+{
+  "call": {
+    "fn": "mongoAutoReturnUpdateHopProbe",
+    "broken": true
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "ok": false,
+      "message": "hop down"
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [],
+    "offerChanges": [],
+    "brandChanges": []
+  }
+}

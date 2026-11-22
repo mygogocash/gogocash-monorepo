@@ -8,7 +8,7 @@
       "_id": "65e3000000000000000000d1",
       "partner_availability": "available",
       "tracking_liveness_applied_by_id": "auto-return:test",
-      "tracking_liveness_applied_at": "2026-11-17T06:00:00.000Z"
+      "tracking_liveness_applied_at": "2026-11-17T06:11:00.000Z"
     }
   },
   "effects": {
@@ -33,6 +33,8 @@
           "tracking_liveness_applied_at": 1
         }
       }
-    ]
+    ],
+    "offerChanges": [],
+    "brandChanges": []
   }
 }
