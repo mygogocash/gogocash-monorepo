@@ -1,0 +1,63 @@
+{
+  "call": {
+    "method": "findShopCoverage",
+    "shopId": 2422275
+  },
+  "output": {
+    "_id": "65e000000000000000000003",
+    "shopId": 2422275,
+    "shopName": "Coverage Shop",
+    "parentOfferName": "Shopee Thailand",
+    "offerId": "65c000000000000000000002",
+    "cashbackRate": 0.03,
+    "trackingLink": "https://invl.me/coverage"
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "involve_shops",
+        "filter": {
+          "$or": [
+            {
+              "periodEnd": null
+            },
+            {
+              "periodEnd": {
+                "$exists": false
+              }
+            },
+            {
+              "periodEnd": {
+                "$gte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "source": "involve_shopeextra",
+          "marketplace": "shopee",
+          "country": {
+            "$regex": "^(thailand|th)$",
+            "$options": "i"
+          },
+          "active": true,
+          "shopId": 2422275
+        },
+        "limit": 1,
+        "sort": {},
+        "projection": {
+          "shopId": 1,
+          "shopName": 1,
+          "cashbackRate": 1,
+          "trackingLink": 1,
+          "offerId": 1,
+          "parentOfferName": 1
+        }
+      }
+    ],
+    "partnerCalls": [],
+    "analyticsCalls": []
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "call": {
+    "method": "memberRateFeePercent",
+    "feeModel": "absent"
+  },
+  "output": 25,
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "system": 1
+        }
+      }
+    ],
+    "partnerCalls": [],
+    "analyticsCalls": []
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "call": {
+    "method": "listShopsByIds",
+    "shopIds": []
+  },
+  "output": [],
+  "effects": {
+    "logs": [],
+    "commands": [],
+    "partnerCalls": [],
+    "analyticsCalls": []
+  }
+}

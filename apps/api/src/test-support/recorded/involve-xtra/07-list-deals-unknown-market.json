@@ -1,0 +1,19 @@
+{
+  "call": {
+    "method": "listDeals",
+    "country": "SG"
+  },
+  "output": {
+    "page": 2,
+    "limit": 5,
+    "total": 0,
+    "totalPages": 0,
+    "data": []
+  },
+  "effects": {
+    "logs": [],
+    "commands": [],
+    "partnerCalls": [],
+    "analyticsCalls": []
+  }
+}

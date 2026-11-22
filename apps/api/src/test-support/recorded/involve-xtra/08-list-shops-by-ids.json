@@ -1,0 +1,89 @@
+{
+  "call": {
+    "method": "listShopsByIds"
+  },
+  "output": [
+    {
+      "_id": "65e000000000000000000001",
+      "shopId": 2001,
+      "shopName": "Recorded Alpha",
+      "shopType": "mall",
+      "shopLink": "https://shopee.co.th/recorded-alpha",
+      "parentOfferName": "Shopee Thailand",
+      "offerId": "65c000000000000000000002",
+      "country": "Thailand",
+      "cashbackRate": 0.015,
+      "periodEnd": "2026-12-31T23:59:59.000Z"
+    }
+  ],
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "system": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "involve_shops",
+        "filter": {
+          "$or": [
+            {
+              "periodEnd": null
+            },
+            {
+              "periodEnd": {
+                "$exists": false
+              }
+            },
+            {
+              "periodEnd": {
+                "$gte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "source": "involve_shopeextra",
+          "marketplace": "shopee",
+          "country": {
+            "$regex": "^(thailand|th)$",
+            "$options": "i"
+          },
+          "active": true,
+          "shopId": {
+            "$in": [
+              2001,
+              2002,
+              9999
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "shopId": 1,
+          "shopName": 1,
+          "shopType": 1,
+          "shopLink": 1,
+          "shopImage": 1,
+          "shopBanner": 1,
+          "cashbackRate": 1,
+          "categoryKey": 1,
+          "country": 1,
+          "periodEnd": 1,
+          "offerId": 1,
+          "parentOfferName": 1
+        }
+      }
+    ],
+    "partnerCalls": [],
+    "analyticsCalls": []
+  }
+}
