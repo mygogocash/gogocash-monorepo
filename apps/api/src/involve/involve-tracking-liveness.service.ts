@@ -8,8 +8,7 @@ import {
   UnprocessableEntityException,
   forwardRef,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { isValidObjectId, Model, Types } from 'mongoose';
+import { isValidObjectId, Types } from 'mongoose';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { requireAdminActor } from 'src/admin/activity/admin-activity.actor';
@@ -36,7 +35,6 @@ import {
   reasonFor,
   type Mintability,
 } from 'src/offer/mintability';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 import { parseMarketListFilter } from 'src/utils/market';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
@@ -44,7 +42,7 @@ import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.servi
 import { dispatchTrackingHopHiddenAlert } from 'src/ops-alert/tracking-hop-hidden-alert';
 
 import {
-  isDuplicateKeyError,
+  TrackingLivenessInflightJobError,
   throwTrackingLivenessError,
 } from './involve-tracking-liveness-errors';
 import { isTrackingLivenessProbesEnabled } from './involve-tracking-liveness-gate';
@@ -76,10 +74,10 @@ import {
   type RelinkCatalogRow,
 } from './involve-tracking-relink-apply';
 import {
-  InvolveTrackingLivenessRun,
   type InvolveTrackingLivenessRunDocument,
   type InvolveTrackingLivenessRunKind,
 } from './schemas/involve-tracking-liveness-run.schema';
+import { InvolveTrackingLivenessPort } from './involve-tracking-liveness.port';
 import { InvolveService } from './involve.service';
 
 type LivenessOfferDoc = {
@@ -149,14 +147,10 @@ const SYSTEM_MONTHLY_ACTOR: TrackingLivenessActor = {
 @Injectable()
 export class InvolveTrackingLivenessService implements OnModuleInit {
   private readonly logger = new Logger(InvolveTrackingLivenessService.name);
-  private indexSetup?: Promise<void>;
-  private indexSetupError?: unknown;
   private drainInFlight?: Promise<void>;
 
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
-    @InjectModel(InvolveTrackingLivenessRun.name)
-    private readonly runModel: Model<InvolveTrackingLivenessRunDocument>,
+    private readonly port: InvolveTrackingLivenessPort,
     @Inject(forwardRef(() => InvolveService))
     private readonly involve: InvolveService,
     private readonly adminActivity: AdminActivityService,
@@ -167,29 +161,17 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
-    this.startIndexSetup();
-  }
-
-  private startIndexSetup(): void {
-    if (this.indexSetup) return;
-    this.indexSetupError = undefined;
-    this.indexSetup = this.runModel.createIndexes().then(
-      () => undefined,
-      (error: unknown) => {
-        this.indexSetupError = error;
-        this.logger.error(
-          `Tracking liveness run index setup failed: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      },
-    );
+    void this.port.startRunIndexSetup().catch((error: unknown) => {
+      this.logger.error(
+        `Tracking liveness run index setup failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
   }
 
   async ensureIndexReady(): Promise<void> {
-    this.startIndexSetup();
-    const attempt = this.indexSetup!;
-    await attempt;
-    if (this.indexSetupError) {
-      if (this.indexSetup === attempt) this.indexSetup = undefined;
+    try {
+      await this.port.ensureRunIndexesOrThrow();
+    } catch {
       throwTrackingLivenessError('TRACKING_LIVENESS_INDEX_NOT_READY');
     }
   }
@@ -218,48 +200,8 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     }
 
     const [total, rows, summary] = await Promise.all([
-      this.offerModel.countDocuments(filter),
-      this.offerModel.aggregate([
-        { $match: filter },
-        {
-          $addFields: {
-            _hop_rank: {
-              $switch: {
-                branches: [
-                  {
-                    case: {
-                      $eq: ['$tracking_hop_class', 'paused_interstitial'],
-                    },
-                    then: 0,
-                  },
-                  {
-                    case: { $eq: ['$tracking_hop_class', 'identity_remap'] },
-                    then: 1,
-                  },
-                  {
-                    case: { $eq: ['$tracking_hop_class', 'unknown'] },
-                    then: 2,
-                  },
-                  {
-                    case: {
-                      $eq: [{ $ifNull: ['$tracking_hop_class', false] }, false],
-                    },
-                    then: 3,
-                  },
-                  {
-                    case: { $eq: ['$tracking_hop_class', 'merchant'] },
-                    then: 4,
-                  },
-                ],
-                default: 5,
-              },
-            },
-          },
-        },
-        { $sort: { _hop_rank: 1, tracking_hop_probed_at: -1 } },
-        { $skip: (page - 1) * limit },
-        { $limit: limit },
-      ]),
+      this.port.countCatalogOffers(filter),
+      this.port.listHealthPage(filter, page, limit),
       page === 1 ? this.summaryCounts(access, query.market) : null,
     ]);
 
@@ -287,7 +229,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     if (!isValidObjectId(runId)) {
       throwTrackingLivenessError('JOB_NOT_FOUND');
     }
-    const run = await this.runModel.findById(runId).lean();
+    const run = await this.port.findRunById(new Types.ObjectId(runId));
     if (!run) throwTrackingLivenessError('JOB_NOT_FOUND');
     this.assertRunReadable(run as unknown as Record<string, unknown>, access);
     return this.serializeRun(run as unknown as Record<string, unknown>);
@@ -301,7 +243,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     if (!url) throwTrackingLivenessError('TRACKING_LINK_UNSAFE');
     const observation = await probeTrackingLivenessHop(offer.source, url);
     const result = await persistHopObservationAndMaybeHide({
-      offerModel: this.offerModel,
+      port: this.port,
       offerId: offer._id,
       observation,
       actor,
@@ -365,23 +307,16 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     if (!patch) throwTrackingLivenessError('RELINK_NO_CANDIDATE');
     await this.assertGoLiveTransition(offer, patch);
     const fromId = Number(offer.offer_id);
-    await this.offerModel.updateOne(
-      { _id: offer._id },
-      {
-        $set: {
-          ...patch,
-          // The relink puts the row live, so its saved hide reason goes in the
-          // same write (#4108).
-          ...PARTNER_HIDDEN_CLEARED,
-          tracking_relinked_at: now,
-          tracking_relink_from_offer_id: Number.isFinite(fromId)
-            ? fromId
-            : null,
-          tracking_relink_to_offer_id: patch.provider_offer_id,
-          ...appliedByFields(actor, now),
-        },
-      },
-    );
+    await this.port.patchOfferById(offer._id, {
+      ...patch,
+      // The relink puts the row live, so its saved hide reason goes in the
+      // same write (#4108).
+      ...PARTNER_HIDDEN_CLEARED,
+      tracking_relinked_at: now,
+      tracking_relink_from_offer_id: Number.isFinite(fromId) ? fromId : null,
+      tracking_relink_to_offer_id: patch.provider_offer_id,
+      ...appliedByFields(actor, now),
+    });
     this.logger.log(
       `event=tracking_liveness_relink offer_id=${fromId} from=${fromId} to=${patch.provider_offer_id} actor=${actor.type}`,
     );
@@ -405,7 +340,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
         patch.tracking_link,
       );
       const persist = await persistHopObservationAndMaybeHide({
-        offerModel: this.offerModel,
+        port: this.port,
         offerId: offer._id,
         observation,
         actor,
@@ -502,18 +437,13 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
         partner_availability: 'available',
       });
       const now = new Date();
-      await this.offerModel.updateOne(
-        { _id: offer._id },
-        {
-          $set: {
-            partner_availability: 'available',
-            tracking_liveness_skip_auto_hide: true,
-            tracking_liveness_unhide_override_reason: reason,
-            ...PARTNER_HIDDEN_CLEARED,
-            ...appliedByFields(actor, now),
-          },
-        },
-      );
+      await this.port.patchOfferById(offer._id, {
+        partner_availability: 'available',
+        tracking_liveness_skip_auto_hide: true,
+        tracking_liveness_unhide_override_reason: reason,
+        ...PARTNER_HIDDEN_CLEARED,
+        ...appliedByFields(actor, now),
+      });
       this.logger.log(
         `event=tracking_liveness_unhide offer_id=${offer.offer_id} override=true actor=admin`,
       );
@@ -546,7 +476,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     }
     const observation = await probeTrackingLivenessHop(offer.source, url);
     const persist = await persistHopObservationAndMaybeHide({
-      offerModel: this.offerModel,
+      port: this.port,
       offerId: offer._id,
       observation,
       actor,
@@ -578,18 +508,13 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
       partner_availability: 'available',
     });
     const now = new Date();
-    await this.offerModel.updateOne(
-      { _id: offer._id },
-      {
-        $set: {
-          partner_availability: 'available',
-          tracking_liveness_skip_auto_hide: false,
-          tracking_liveness_unhide_override_reason: null,
-          ...PARTNER_HIDDEN_CLEARED,
-          ...appliedByFields(actor, now),
-        },
-      },
-    );
+    await this.port.patchOfferById(offer._id, {
+      partner_availability: 'available',
+      tracking_liveness_skip_auto_hide: false,
+      tracking_liveness_unhide_override_reason: null,
+      ...PARTNER_HIDDEN_CLEARED,
+      ...appliedByFields(actor, now),
+    });
     this.logger.log(
       `event=tracking_liveness_unhide offer_id=${offer.offer_id} override=false actor=admin`,
     );
@@ -614,16 +539,11 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     const actor = this.adminActor(request);
     const offer = await this.loadInvolveOffer(id, access, 'write');
     const now = new Date();
-    await this.offerModel.updateOne(
-      { _id: offer._id },
-      {
-        $set: {
-          tracking_liveness_skip_auto_hide: false,
-          tracking_liveness_unhide_override_reason: null,
-          ...appliedByFields(actor, now),
-        },
-      },
-    );
+    await this.port.patchOfferById(offer._id, {
+      tracking_liveness_skip_auto_hide: false,
+      tracking_liveness_unhide_override_reason: null,
+      ...appliedByFields(actor, now),
+    });
     await this.adminActivity.appendRequired({
       actor_type: 'admin',
       actor_id: actor.id,
@@ -652,14 +572,14 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     actor: TrackingLivenessActor = SYSTEM_MONTHLY_ACTOR,
   ): Promise<number> {
     if (!isTrackingLivenessProbesEnabled()) return 0;
-    const rows = await this.offerModel
-      .find({
+    const rows = await this.port.findOffersForProbe(
+      {
         ...trackingLivenessSourceFilter(),
         tracking_link: { $type: 'string' },
         ...ACTIVE_OFFER_FILTER,
-      })
-      .select('_id source offer_id offer_name offer_name_display tracking_link')
-      .lean();
+      },
+      '_id source offer_id offer_name offer_name_display tracking_link',
+    );
     let hidden = 0;
     const hiddenNames: string[] = [];
     await mapPool(rows, TRACKING_HOP_PROBE_CONCURRENCY, async (row) => {
@@ -670,8 +590,8 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
         url,
       );
       const persist = await persistHopObservationAndMaybeHide({
-        offerModel: this.offerModel,
-        offerId: row._id,
+        port: this.port,
+        offerId: row._id as Types.ObjectId,
         observation,
         actor,
         activity: this.adminActivity,
@@ -699,11 +619,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     await this.ensureIndexReady();
     const now = new Date();
     await this.reapStaleRunning(now);
-    const claimed = await this.runModel.findOneAndUpdate(
-      { status: 'queued' },
-      { $set: { status: 'running', started_at: now, progressed_at: now } },
-      { sort: { createdAt: 1 }, returnDocument: 'after' },
-    );
+    const claimed = await this.port.claimNextQueuedRun(now);
     if (!claimed) return;
     try {
       if (claimed.kind === 'catalog_probe') {
@@ -715,20 +631,13 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
       }
     } catch (error) {
       const finished = new Date();
-      await this.runModel.updateOne(
-        { _id: claimed._id },
-        {
-          $set: {
-            status: 'failed',
-            error_code:
-              error instanceof Error
-                ? error.message.slice(0, 120)
-                : 'JOB_FAILED',
-            finished_at: finished,
-            progressed_at: finished,
-          },
-        },
-      );
+      await this.port.patchRunById(claimed._id, {
+        status: 'failed',
+        error_code:
+          error instanceof Error ? error.message.slice(0, 120) : 'JOB_FAILED',
+        finished_at: finished,
+        progressed_at: finished,
+      });
       this.logger.error(
         `event=tracking_liveness_run kind=${claimed.kind} status=failed`,
         error instanceof Error ? error.stack : String(error),
@@ -741,20 +650,15 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
   ): Promise<void> {
     if (!isTrackingLivenessProbesEnabled()) {
       const finished = new Date();
-      await this.runModel.updateOne(
-        { _id: run._id },
-        {
-          $set: {
-            status: 'failed',
-            error_code: 'TRACKING_LIVENESS_PROBES_DISABLED',
-            counts: {},
-            total: 0,
-            completed: 0,
-            finished_at: finished,
-            progressed_at: finished,
-          },
-        },
-      );
+      await this.port.patchRunById(run._id, {
+        status: 'failed',
+        error_code: 'TRACKING_LIVENESS_PROBES_DISABLED',
+        counts: {},
+        total: 0,
+        completed: 0,
+        finished_at: finished,
+        progressed_at: finished,
+      });
       return;
     }
     const actor: TrackingLivenessActor = {
@@ -762,20 +666,18 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
       id: run.actor_id || 'cron:tracking-liveness',
       label: run.actor_label || 'catalog-probe',
     };
-    const rows = await this.offerModel
-      .find({
+    const rows = await this.port.findOffersForProbe(
+      {
         ...trackingLivenessSourceFilter(),
         tracking_link: { $type: 'string' },
         ...this.jobGeoClause(run.country_set),
-      })
-      .select(
-        '_id source offer_id offer_name offer_name_display tracking_link merchant_id provider_offer_id provider_merchant_id',
-      )
-      .lean();
-    await this.runModel.updateOne(
-      { _id: run._id },
-      { $set: { total: rows.length, progressed_at: new Date() } },
+      },
+      '_id source offer_id offer_name offer_name_display tracking_link merchant_id provider_offer_id provider_merchant_id',
     );
+    await this.port.patchRunById(run._id, {
+      total: rows.length,
+      progressed_at: new Date(),
+    });
     const counts: Record<string, number> = {};
     let completed = 0;
     let hidden = 0;
@@ -792,8 +694,8 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
         url,
       );
       const persist = await persistHopObservationAndMaybeHide({
-        offerModel: this.offerModel,
-        offerId: row._id,
+        port: this.port,
+        offerId: row._id as Types.ObjectId,
         observation,
         actor,
         activity: this.adminActivity,
@@ -807,34 +709,24 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
       }
       completed += 1;
       if (completed % 10 === 0 || completed === rows.length) {
-        await this.runModel.updateOne(
-          { _id: run._id },
-          {
-            $set: {
-              completed,
-              counts: { ...counts, hidden },
-              progressed_at: new Date(),
-            },
-          },
-        );
+        await this.port.patchRunById(run._id, {
+          completed,
+          counts: { ...counts, hidden },
+          progressed_at: new Date(),
+        });
       }
     });
     counts.hidden = hidden;
     const finished = new Date();
-    await this.runModel.updateOne(
-      { _id: run._id },
-      {
-        $set: {
-          status: 'succeeded',
-          completed: rows.length,
-          total: rows.length,
-          counts,
-          finished_at: finished,
-          progressed_at: finished,
-          error_code: null,
-        },
-      },
-    );
+    await this.port.patchRunById(run._id, {
+      status: 'succeeded',
+      completed: rows.length,
+      total: rows.length,
+      counts,
+      finished_at: finished,
+      progressed_at: finished,
+      error_code: null,
+    });
     this.logger.log(
       `event=tracking_liveness_run kind=catalog_probe status=succeeded hidden=${hidden} duration_ms=${finished.getTime() - (run.started_at?.getTime() ?? finished.getTime())}`,
     );
@@ -861,34 +753,30 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
       feed = [...index.values()];
     } catch (error) {
       const finished = new Date();
-      await this.runModel.updateOne(
-        { _id: run._id },
-        {
-          $set: {
-            status: 'failed',
-            error_code: 'RELINK_NO_CANDIDATE',
-            finished_at: finished,
-            progressed_at: finished,
-          },
-        },
-      );
+      await this.port.patchRunById(run._id, {
+        status: 'failed',
+        error_code: 'RELINK_NO_CANDIDATE',
+        finished_at: finished,
+        progressed_at: finished,
+      });
       this.logger.error(
         'event=tracking_liveness_run kind=relink_scan status=failed feed_load',
         error instanceof Error ? error.stack : String(error),
       );
       return;
     }
-    const rows = await this.offerModel
-      .find(this.relinkScanFilter(run.country_set))
-      .select(
-        '_id source offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id partner_availability disabled status cashback_allowed commission_store product_type',
-      )
-      .lean();
+    const rows = await this.port.findOffersForProbe(
+      this.relinkScanFilter(run.country_set),
+      '_id source offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id partner_availability disabled status cashback_allowed commission_store product_type',
+    );
     // #3825: a hidden row the go-live gates refuse keeps its availability; its
     // link is still repaired and counted as kept hidden.
     let keptHidden = 0;
     const claimed = await relinkMissingInvolveTrackingIdentities(
-      this.offerModel,
+      {
+        updateOne: (filter, update, options) =>
+          this.port.offerUpdateOne(filter, update, options),
+      },
       rows,
       feed,
       now,
@@ -900,20 +788,15 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
       },
     );
     const finished = new Date();
-    await this.runModel.updateOne(
-      { _id: run._id },
-      {
-        $set: {
-          status: 'succeeded',
-          total: rows.length,
-          completed: rows.length,
-          counts: { relinked: claimed.size, kept_hidden: keptHidden },
-          finished_at: finished,
-          progressed_at: finished,
-          error_code: null,
-        },
-      },
-    );
+    await this.port.patchRunById(run._id, {
+      status: 'succeeded',
+      total: rows.length,
+      completed: rows.length,
+      counts: { relinked: claimed.size, kept_hidden: keptHidden },
+      finished_at: finished,
+      progressed_at: finished,
+      error_code: null,
+    });
     await this.appendJobSummary(run, 'tracking_liveness.relink_scan', {
       relinked: claimed.size,
     });
@@ -924,20 +807,15 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
   ): Promise<void> {
     await this.involve.findAll();
     const finished = new Date();
-    await this.runModel.updateOne(
-      { _id: run._id },
-      {
-        $set: {
-          status: 'succeeded',
-          total: 1,
-          completed: 1,
-          counts: {},
-          finished_at: finished,
-          progressed_at: finished,
-          error_code: null,
-        },
-      },
-    );
+    await this.port.patchRunById(run._id, {
+      status: 'succeeded',
+      total: 1,
+      completed: 1,
+      counts: {},
+      finished_at: finished,
+      progressed_at: finished,
+      error_code: null,
+    });
     await this.appendJobSummary(run, 'tracking_liveness.catalog_sync', {});
   }
 
@@ -951,7 +829,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     const now = new Date();
     await this.reapStaleRunning(now, kind);
     try {
-      const created = await this.runModel.create({
+      const created = await this.port.createQueuedRun({
         kind,
         status: 'queued',
         total: 0,
@@ -983,10 +861,8 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
       });
       return { run_id: String(created._id), status: 'queued' as const };
     } catch (error) {
-      if (!isDuplicateKeyError(error)) throw error;
-      const inflight = await this.runModel
-        .findOne({ kind, status: { $in: ['queued', 'running'] } })
-        .lean();
+      if (!(error instanceof TrackingLivenessInflightJobError)) throw error;
+      const inflight = await this.port.findInflightRun(kind);
       throwTrackingLivenessError('JOB_IN_PROGRESS', {
         run_id: inflight?._id ? String(inflight._id) : undefined,
       });
@@ -1002,13 +878,11 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
       started_at: { $lt: new Date(now.getTime() - JOB_STALE_MS) },
     };
     if (kind) filter.kind = kind;
-    await this.runModel.updateMany(filter, {
-      $set: {
-        status: 'failed',
-        error_code: 'JOB_STALE',
-        finished_at: now,
-        progressed_at: now,
-      },
+    await this.port.reapStaleRuns(filter, {
+      status: 'failed',
+      error_code: 'JOB_STALE',
+      finished_at: now,
+      progressed_at: now,
     });
   }
 
@@ -1111,7 +985,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     if (!isValidObjectId(id)) {
       throwTrackingLivenessError('NOT_INVOLVE_OFFER');
     }
-    const offer = await this.offerModel.findById(id).lean();
+    const offer = await this.port.findOfferById(new Types.ObjectId(id));
     if (!offer) throwTrackingLivenessError('NOT_INVOLVE_OFFER');
     const source = offer.source ?? 'involve';
     if (opts.involveOnly) {
@@ -1279,19 +1153,12 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
       trackingLinkRequired: false,
     });
     const [classes, unavailable, lastProbe] = await Promise.all([
-      this.offerModel.aggregate<{ _id: string | null; count: number }>([
-        { $match: base },
-        { $group: { _id: '$tracking_hop_class', count: { $sum: 1 } } },
-      ]),
-      this.offerModel.countDocuments({
+      this.port.groupHopClassCounts(base),
+      this.port.countCatalogOffers({
         ...base,
         partner_availability: 'unavailable',
       }),
-      this.runModel
-        .findOne({ kind: 'catalog_probe', status: 'succeeded' })
-        .sort({ finished_at: -1 })
-        .select('finished_at')
-        .lean(),
+      this.port.findLastSucceededCatalogProbe(),
     ]);
     const byClass: Record<string, number> = {
       merchant: 0,

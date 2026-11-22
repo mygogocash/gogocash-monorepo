@@ -75,6 +75,17 @@ export function throwTrackingLivenessError(
   );
 }
 
+/** Raised by the port adapter when the in-flight unique index refuses a second job. */
+export class TrackingLivenessInflightJobError extends Error {
+  constructor(cause?: unknown) {
+    super('TRACKING_LIVENESS_JOB_IN_FLIGHT');
+    this.name = 'TrackingLivenessInflightJobError';
+    if (cause !== undefined) {
+      (this as { cause?: unknown }).cause = cause;
+    }
+  }
+}
+
 export function isDuplicateKeyError(err: unknown): boolean {
   return (
     !!err &&

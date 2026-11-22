@@ -118,13 +118,16 @@
  *   node scripts/lint-model-injection.mjs --root <dir> --module <name> ...  # tests
  * Exit 0 when clean, 1 with one line per finding.
  */
-import fs from 'node:fs';
-import { createRequire } from 'node:module';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ts = createRequire(import.meta.url)('typescript');
+const REPO_ROOT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+);
+const ts = createRequire(import.meta.url)("typescript");
 
 /**
  * What is behind the layer: a folder under apps/api/src, or one source file.
@@ -132,139 +135,143 @@ const ts = createRequire(import.meta.url)('typescript');
  */
 export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6395 Part 3
-  'countries',
-  'app-chrome',
-  'home-layout',
+  "countries",
+  "app-chrome",
+  "home-layout",
   // #6395 Part 4
-  'app-open-popup',
-  'floating-widget',
+  "app-open-popup",
+  "floating-widget",
   // #6395 Part 5: the permit collection only (the Point ledger is an exception below)
-  'ads',
+  "ads",
   // #6557 Q1B-2
-  'admin/discover',
+  "admin/discover",
   // #6396 Part 1
-  'media',
-  'fx',
+  "media",
+  "fx",
   // #6396 Part 2. User reads stay on the named exceptions below (#6399).
-  'product-access',
+  "product-access",
   // #6400 Part 1
-  'problem-report',
+  "problem-report",
   // #6468 Part 1: member notes and saved replies. The other models in this
   // folder stay named exceptions until their own parts.
-  'support-inbox',
+  "support-inbox",
   // #6399 Part 1
-  'member-sign-in',
+  "member-sign-in",
   // #6396 Part 3
-  'market-availability',
-  'programme-rules',
+  "market-availability",
+  "programme-rules",
   // #6399 Part 3: consent and export. #6399 Part 4: the gather's 20 reads of
   // other modules' records, in its own adapter (option A, no exception).
-  'pdpa',
+  "pdpa",
   // #6399 Part 2
-  'play-integrity',
+  "play-integrity",
   // #6397 Part 1
-  'share',
-  'golink',
-  'compare',
-  'shop-links',
+  "share",
+  "golink",
+  "compare",
+  "shop-links",
   // #6397 Part 2
-  'saved',
+  "saved",
   // #6397 Part 3. Offer, Deeplink, FeeRate and PartnerFeedBaseline are
   // owned by other modules and injected only inside the adapter.
-  'optimise',
+  "optimise",
   // #6396 Part 5
-  'auth-provider-availability',
+  "auth-provider-availability",
   // #6396 Part 4
-  'common/scheduler-lock',
+  "common/scheduler-lock",
   // #6401 Part 3. Part 11 moved the last calls behind the layer: no
   // exception is left for this folder.
-  'ops-alert',
+  "ops-alert",
   // #6398 Part 1.
-  'tracking-tap',
+  "tracking-tap",
   // #6398 Part 3. Offer, Deeplink and FeeRate are owned by other modules and
   // injected only inside the adapter.
-  'impact',
+  "impact",
   // #6399 Part 0c: member lookup's only model was User, and that read is on the port.
-  'admin/member-lookup',
+  "admin/member-lookup",
   // #6398 Part 4
-  'accesstrade',
+  "accesstrade",
   // #6397 Part 5, the last Part of the catalogue modules for sponsor. Every
   // sponsor service reads through a port, and the models are injected only
   // inside the sponsor adapters, so no named exception is needed.
-  'sponsor',
+  "sponsor",
   // #6401 Parts 10a and 10b: TasksService reads and writes only through
   // TasksPort. The resolver script's store keeps its exceptions below.
-  'tasks',
+  "tasks",
   // #6767 (stage-1 codemod)
-  'admin/tracking-test-orders',
+  "admin/tracking-test-orders",
   // #6466 Part 4: one file. The ingest's catalogue and mint-evidence reads
   // (Offer and Deeplink) are behind ConversionIngestPort; the injections the
   // later Parts move are exceptions below.
-  'involve/conversion-ingest.service.ts',
+  "involve/conversion-ingest.service.ts",
+  // #6398 Part 4 PR B: tracking-liveness admin jobs. Offer is owned by the
+  // offer module and injected only inside the adapter; the run model too.
+  "involve/involve-tracking-liveness.service.ts",
+  "involve/involve-tracking-liveness-persist.ts",
   // #6403 Part 2b-2: one file. The daily points run (TasksService) reads and
   // writes only through DailyPointsPort; the rest of point/ has not moved.
-  'point/tasksService.ts',
+  "point/tasksService.ts",
   // #6402 Part 9: the admin notification inbox. Withdraw, Offer, User,
   // Deeplink, Conversion and MissionOrder are owned by other modules and
   // injected only inside the adapter (#6402 question 2, option A).
-  'admin/notifications',
+  "admin/notifications",
   // #6402 Part 9b: the admin GoGoPass reads. Membership is admin's own;
   // GoGoPassBenefitRedemption and Point are owned by other modules and
   // injected only inside the adapter (#6402 question 2, option A).
-  'admin/gogopass',
+  "admin/gogopass",
   // #6402 Part 7: the admin member page's timeline and Messages reads. User,
   // UserMyCashback, Withdraw, Conversion, WalletAdjustment, Point, FeeRate
   // and NotificationDelivery are owned by other modules and injected only
   // inside the two adapters (#6402 question 2, option A).
-  'admin/member-activity',
+  "admin/member-activity",
   // #6402 Part 8: the admin universal search. Conversion, MissionOrder,
   // TrackingTap, Withdraw and WalletAdjustment are injected only inside the
   // adapter; members are read through UserReadPort (#6402 question 2, option A).
-  'admin/universal-search',
+  "admin/universal-search",
   // #6402 Part 8: one file. The closed-beta invite sender reads a member by
   // email only through ClosedBetaInvitePort; the rest of admin/ has not moved.
-  'admin/closed-beta-invite.service.ts',
+  "admin/closed-beta-invite.service.ts",
   // #6402 Part 6: the admin member summary, the palette lookup and the
   // withdrawal detail. Conversion, Withdraw and MissionOrder are owned by
   // other modules and injected only inside the three adapters; members are
   // read through UserReadPort (#6402 question 2, option A).
-  'admin/member-summary',
-  'admin/lookup',
-  'admin/withdrawal-detail',
+  "admin/member-summary",
+  "admin/lookup",
+  "admin/withdrawal-detail",
   // #6402 Part 41: the brand match, Find a campaign, the catalogue coverage
   // and commission management. Offer, Brand and FeeRate are owned by other
   // modules and injected only inside the four adapters (#6402 question 2,
   // option A).
-  'admin/brand-match',
-  'admin/find-campaign',
-  'admin/affiliate-catalog',
-  'admin/commission-management',
+  "admin/brand-match",
+  "admin/find-campaign",
+  "admin/affiliate-catalog",
+  "admin/commission-management",
   // #6404 Part 1b: four files. The billing service, the GoGoPass index
   // readiness check, the ledger writer and the ledger's member reader read
   // and write only through their ports. User is owned by another module and
   // injected only inside the adapters (#6402 question 2, option A). The rest
   // of customer-billing has not moved (#6404 Steps 5 and 6).
-  'customer-billing/customer-billing.service.ts',
-  'customer-billing/gogopass-index-readiness.service.ts',
-  'customer-billing/gogopass-billing-ledger.service.ts',
-  'customer-billing/gogopass-billing-member-data.service.ts',
+  "customer-billing/customer-billing.service.ts",
+  "customer-billing/gogopass-index-readiness.service.ts",
+  "customer-billing/gogopass-billing-ledger.service.ts",
+  "customer-billing/gogopass-billing-member-data.service.ts",
   // #6404 Part 6: the entitlement service (the pilot slots, the RevenueCat
   // app user id and the paid membership) reads and writes only through
   // CustomerEntitlementPort. User, Membership, MembershipTier and Quest are
   // owned by other modules and injected only inside the adapter (#6402
   // question 2, option A). The RevenueCat webhook and the entitlement
   // refresh have not moved (#6404 Step 5).
-  'customer-billing/customer-entitlement.service.ts',
+  "customer-billing/customer-entitlement.service.ts",
   // #6402 Part 25b: the admin search folder. The featured terms and the
   // blacklist are behind SearchTermsPort (Part 25a), the rules behind
   // SearchRulesPort. Offer is owned by the offer module and injected only
   // inside the rules adapter (#6402 question 2, option A).
-  'admin/search',
+  "admin/search",
   // #6402 Part 22b: the admin subscriptions and their plans. SubscriptionPlan
   // and Subscription are injected only inside the two adapters; members are
   // read through UserReadPort. The plan saves' activity event is the one
   // named exception below.
-  'admin/subscriptions',
+  "admin/subscriptions",
   // #6402 Part 11b: the admin dashboard. Its member, money, and catalogue
   // and engagement reads are behind three ports (Parts 10, 11 and 11b);
   // User, UserMyCashback, Conversion, Withdraw, FeeRate, Quest, Deeplink,
@@ -272,17 +279,17 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // only inside the three adapters (#6402 question 2, option A).
   // `dashboard-index.migration.ts` takes a raw collection and injects
   // nothing; #6407 decides on it.
-  'admin/dashboard',
+  "admin/dashboard",
   // #6402 Part 26: the admin category order. Category is owned by the offer
   // module and injected only inside the adapter (#6402 question 2, option
   // A). The Plan's Part 26 also named `admin/discover`, listed since #6557.
-  'admin/category-order',
+  "admin/category-order",
   // #6402 Part 23b: the admin credit scores and the member's own rating.
   // Their reads (Part 23a) and writes are behind CreditScoresPort.
   // CreditScoreConfig, CreditScoreAudit and Membership are admin's own; User
   // and Conversion are owned by other modules. All five are injected only
   // inside the adapter (#6402 question 2, option A).
-  'admin/credit-scores',
+  "admin/credit-scores",
   // #6402 Part 21b: the admin membership tiers and memberships (Part 21,
   // MembershipPort) and the membership summary (Part 21b,
   // MembershipSummaryPort). Membership and MembershipTier are admin's own;
@@ -292,7 +299,7 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // `membership-tier-assignment-migration.ts` is a one-off backfill CLI that
   // builds its own models with `mongoose.model` and injects nothing (Plan
   // line 256).
-  'admin/membership',
+  "admin/membership",
   // #6402 Part 33: the admin missing-order claims service. Its claim reads,
   // the hand-off and the note are behind MissingOrdersPort; MissionOrder,
   // Offer, User, Conversion and FeeRate are owned by other modules and
@@ -300,7 +307,7 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // writes' activity row is the one named exception below. The file alone:
   // the tracer and the partner record sync still inject models until #6402
   // Part 34, which lists the folder instead.
-  'admin/missing-orders/missing-orders.service.ts',
+  "admin/missing-orders/missing-orders.service.ts",
   // #6402 Part 30: the admin Shops page and its Commissions Xtra import. The
   // shop links, programmes, order counts and feed are behind ShopLinksPort;
   // ShopLink is admin's own, Offer, Conversion and InvolveShop are owned by
@@ -309,7 +316,7 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // exception below. `shop-link-index.migration.ts` takes a raw database
   // handle and injects nothing. (The `shop-links` entry above is the member
   // folder of #6397, another path.)
-  'admin/shop-links',
+  "admin/shop-links",
 ]);
 
 /**
@@ -319,228 +326,228 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
  */
 export const EXCEPTIONS = Object.freeze([
   {
-    file: 'countries/countries.service.ts',
-    call: '@InjectModel(AdminRegion.name)',
-    ticket: '#6402',
-    why: 'A new country joins the Southeast Asia admin region. AdminRegion belongs to the admin scope module, which moves behind the layer in #6402.',
+    file: "countries/countries.service.ts",
+    call: "@InjectModel(AdminRegion.name)",
+    ticket: "#6402",
+    why: "A new country joins the Southeast Asia admin region. AdminRegion belongs to the admin scope module, which moves behind the layer in #6402.",
   },
   {
-    file: 'floating-widget/floating-widget.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The replace writes its audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the set write. The admin activity module moves behind the layer in #6402.',
+    file: "floating-widget/floating-widget.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
+    why: "The replace writes its audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the set write. The admin activity module moves behind the layer in #6402.",
   },
   {
-    file: 'ads/rewarded-ads-double.service.ts',
-    call: '@InjectModel(Point.name)',
-    ticket: '#6403',
-    why: 'The rewarded-ad double reads the Point ledger (the grant it doubles, an earlier double, a reversal) and hands the model to ad-double-reversal.ts. The Point ledger and apps/api/src/point/** move behind the layer in #6403 (#6395 decision 1: Part 5 moves only the permit collection).',
+    file: "ads/rewarded-ads-double.service.ts",
+    call: "@InjectModel(Point.name)",
+    ticket: "#6403",
+    why: "The rewarded-ad double reads the Point ledger (the grant it doubles, an earlier double, a reversal) and hands the model to ad-double-reversal.ts. The Point ledger and apps/api/src/point/** move behind the layer in #6403 (#6395 decision 1: Part 5 moves only the permit collection).",
   },
   {
-    file: 'ads/ad-double-reversal.ts',
-    call: '11000',
-    ticket: '#6403',
-    why: 'The reversal writes the Point ledger itself and, outside a session, reads a concurrent writer’s duplicate key back as the row that won. The Point ledger moves behind the layer in #6403, and this read moves into its adapter.',
+    file: "ads/ad-double-reversal.ts",
+    call: "11000",
+    ticket: "#6403",
+    why: "The reversal writes the Point ledger itself and, outside a session, reads a concurrent writer’s duplicate key back as the row that won. The Point ledger moves behind the layer in #6403, and this read moves into its adapter.",
   },
   {
-    file: 'support-inbox/support-chat-context.service.ts',
-    call: '@InjectModel(MissionOrder.name)',
-    ticket: '#6403',
+    file: "support-inbox/support-chat-context.service.ts",
+    call: "@InjectModel(MissionOrder.name)",
+    ticket: "#6403",
     why: "Chat context reads a member's missing-order card. MissionOrder moves behind the layer in #6403.",
   },
   {
-    file: 'support-inbox/support-chat-context.service.ts',
-    call: '@InjectModel(Withdraw.name)',
-    ticket: '#6405',
+    file: "support-inbox/support-chat-context.service.ts",
+    call: "@InjectModel(Withdraw.name)",
+    ticket: "#6405",
     why: "Chat context reads a member's withdrawal card. Withdraw moves behind the layer in #6405.",
   },
   {
-    file: 'support-inbox/support-chat.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6399',
-    why: 'Member chat reads the signed-in member. User moves behind the layer in #6399.',
+    file: "support-inbox/support-chat.service.ts",
+    call: "@InjectModel(User.name)",
+    ticket: "#6399",
+    why: "Member chat reads the signed-in member. User moves behind the layer in #6399.",
   },
   {
-    file: 'support-inbox/support-inbox-notes.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6399',
+    file: "support-inbox/support-inbox-notes.service.ts",
+    call: "@InjectModel(User.name)",
+    ticket: "#6399",
     why: "Member notes check the member against the admin's markets in the users query. User moves behind the layer in #6399. Notes and saved replies are already behind SupportInboxNotesPort.",
   },
   {
-    file: 'support-inbox/support-inbox.service.ts',
-    call: '@InjectModel(SupportThread.name)',
-    ticket: '#6468',
-    why: 'The inbox still reads and writes SupportThread. A later part of #6468 moves the thread model behind the layer.',
+    file: "support-inbox/support-inbox.service.ts",
+    call: "@InjectModel(SupportThread.name)",
+    ticket: "#6468",
+    why: "The inbox still reads and writes SupportThread. A later part of #6468 moves the thread model behind the layer.",
   },
   {
-    file: 'support-inbox/support-inbox.service.ts',
-    call: '@InjectModel(SupportMessage.name)',
-    ticket: '#6468',
-    why: 'The inbox still reads and writes SupportMessage. A later part of #6468 moves the message model behind the layer.',
+    file: "support-inbox/support-inbox.service.ts",
+    call: "@InjectModel(SupportMessage.name)",
+    ticket: "#6468",
+    why: "The inbox still reads and writes SupportMessage. A later part of #6468 moves the message model behind the layer.",
   },
   {
-    file: 'support-inbox/support-inbox.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6399',
+    file: "support-inbox/support-inbox.service.ts",
+    call: "@InjectModel(User.name)",
+    ticket: "#6399",
     why: "The inbox still reads the member's country for a chat's snapshot and the member a LINE id names for the auto-link (the market scope moved behind the layer in #6468 Part 8). User moves behind the layer in #6399.",
   },
   {
-    file: 'support-inbox/support-inbox.service.ts',
-    call: '@InjectModel(Conversion.name)',
-    ticket: '#6466',
+    file: "support-inbox/support-inbox.service.ts",
+    call: "@InjectModel(Conversion.name)",
+    ticket: "#6466",
     why: "The inbox reads a member's conversions for the chat context cards. Conversion moves behind the layer in #6466.",
   },
   {
-    file: 'support-inbox/support-inbox.service.ts',
-    call: '@InjectModel(MissionOrder.name)',
-    ticket: '#6403',
+    file: "support-inbox/support-inbox.service.ts",
+    call: "@InjectModel(MissionOrder.name)",
+    ticket: "#6403",
     why: "The inbox reads a member's missing orders for the chat context cards. MissionOrder moves behind the layer in #6403.",
   },
   {
-    file: 'support-inbox/support-inbox.service.ts',
-    call: 'thread.save()',
-    ticket: '#6468',
-    why: 'Linking a LINE thread writes the thread with save(). A later part of #6468 moves that write behind the layer.',
+    file: "support-inbox/support-inbox.service.ts",
+    call: "thread.save()",
+    ticket: "#6468",
+    why: "Linking a LINE thread writes the thread with save(). A later part of #6468 moves that write behind the layer.",
   },
   {
-    file: 'support-inbox/support-inbox.service.ts',
-    call: '11000',
-    ticket: '#6468',
-    why: 'Storing an inbound message reads a duplicate key when the provider id was already stored. A later part of #6468 moves that read into the adapter.',
+    file: "support-inbox/support-inbox.service.ts",
+    call: "11000",
+    ticket: "#6468",
+    why: "Storing an inbound message reads a duplicate key when the provider id was already stored. A later part of #6468 moves that read into the adapter.",
   },
   {
-    file: 'support-inbox/support-retention.service.ts',
-    call: '@InjectModel(MissionOrder.name)',
-    ticket: '#6403',
-    why: 'Retention still deletes old missing-order rows. MissionOrder moves behind the layer in #6403.',
+    file: "support-inbox/support-retention.service.ts",
+    call: "@InjectModel(MissionOrder.name)",
+    ticket: "#6403",
+    why: "Retention still deletes old missing-order rows. MissionOrder moves behind the layer in #6403.",
   },
   {
-    file: 'support-inbox/support-retention.service.ts',
-    call: '@InjectModel(CampaignInboxItem.name)',
-    ticket: '#6403',
-    why: 'Retention still deletes old campaign inbox items. CampaignInboxItem stays until #6403.',
+    file: "support-inbox/support-retention.service.ts",
+    call: "@InjectModel(CampaignInboxItem.name)",
+    ticket: "#6403",
+    why: "Retention still deletes old campaign inbox items. CampaignInboxItem stays until #6403.",
   },
   {
-    file: 'support-inbox/support-retention.service.ts',
-    call: '@InjectModel(CampaignInboxCursor.name)',
-    ticket: '#6400',
-    why: 'Retention still deletes old campaign inbox cursors. CampaignInboxCursor stays until #6400.',
+    file: "support-inbox/support-retention.service.ts",
+    call: "@InjectModel(CampaignInboxCursor.name)",
+    ticket: "#6400",
+    why: "Retention still deletes old campaign inbox cursors. CampaignInboxCursor stays until #6400.",
   },
   {
-    file: 'support-inbox/support-wake-push.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6399',
-    why: 'The wake push still reads the member it notifies. User moves behind the layer in #6399.',
+    file: "support-inbox/support-wake-push.ts",
+    call: "@InjectModel(User.name)",
+    ticket: "#6399",
+    why: "The wake push still reads the member it notifies. User moves behind the layer in #6399.",
   },
   {
-    file: 'tasks/legacy-reward-manifest-resolution.mongo.ts',
-    call: '11000',
-    ticket: '#6423',
-    why: 'The legacy manifest resolver store, which only the kept operator script that resolves legacy reward manifests uses, reads a concurrent resolver command insert back as already written. The script stores move with the kept scripts in #6423; the #6401 Plan leaves them out.',
+    file: "tasks/legacy-reward-manifest-resolution.mongo.ts",
+    call: "11000",
+    ticket: "#6423",
+    why: "The legacy manifest resolver store, which only the kept operator script that resolves legacy reward manifests uses, reads a concurrent resolver command insert back as already written. The script stores move with the kept scripts in #6423; the #6401 Plan leaves them out.",
   },
   {
-    file: 'tasks/legacy-reward-manifest-resolution.mongo.ts',
-    call: '11000',
-    ticket: '#6423',
-    why: 'The same store reads a concurrent manifest insert back as already written, then compares the stored manifest with its own. It moves with the kept scripts in #6423.',
+    file: "tasks/legacy-reward-manifest-resolution.mongo.ts",
+    call: "11000",
+    ticket: "#6423",
+    why: "The same store reads a concurrent manifest insert back as already written, then compares the stored manifest with its own. It moves with the kept scripts in #6423.",
   },
   {
-    file: 'market-availability/market-availability.service.ts',
-    call: '@InjectModel(FeeRate.name)',
-    ticket: '#6405',
-    why: 'Readiness loads the FeeRate document to resolve a market withdraw fee rule, and the withdraw module moves behind the layer in #6405.',
+    file: "market-availability/market-availability.service.ts",
+    call: "@InjectModel(FeeRate.name)",
+    ticket: "#6405",
+    why: "Readiness loads the FeeRate document to resolve a market withdraw fee rule, and the withdraw module moves behind the layer in #6405.",
   },
   {
-    file: 'market-availability/market-availability.service.ts',
-    call: '@InjectModel(LegalDocument.name)',
-    ticket: '#6396',
-    why: 'Readiness loads legal documents that name a market, and those documents move in later parts of #6396.',
+    file: "market-availability/market-availability.service.ts",
+    call: "@InjectModel(LegalDocument.name)",
+    ticket: "#6396",
+    why: "Readiness loads legal documents that name a market, and those documents move in later parts of #6396.",
   },
   {
-    file: 'market-availability/markets-summary.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6399',
-    why: 'The markets summary counts members and recent signups on User, and the user module moves behind the layer in #6399.',
+    file: "market-availability/markets-summary.service.ts",
+    call: "@InjectModel(User.name)",
+    ticket: "#6399",
+    why: "The markets summary counts members and recent signups on User, and the user module moves behind the layer in #6399.",
   },
   {
-    file: 'market-availability/markets-summary.service.ts',
-    call: '@InjectModel(Withdraw.name)',
-    ticket: '#6405',
-    why: 'The markets summary counts pending withdrawals on Withdraw, and the withdraw module moves behind the layer in #6405.',
+    file: "market-availability/markets-summary.service.ts",
+    call: "@InjectModel(Withdraw.name)",
+    ticket: "#6405",
+    why: "The markets summary counts pending withdrawals on Withdraw, and the withdraw module moves behind the layer in #6405.",
   },
   {
-    file: 'programme-rules/programme-rules.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6463',
-    why: 'The go-live gate and the rules report load Offer rows, and the offer module moves behind the layer in #6463.',
+    file: "programme-rules/programme-rules.service.ts",
+    call: "@InjectModel(Offer.name)",
+    ticket: "#6463",
+    why: "The go-live gate and the rules report load Offer rows, and the offer module moves behind the layer in #6463.",
   },
   {
-    file: 'product-access/product-access.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6399',
-    why: 'find (the grants list and the country member filter), countDocuments (how many listed members are in the admin countries) and exists (the member must be in those countries) stay on User until the user module moves (#6399).',
+    file: "product-access/product-access.service.ts",
+    call: "@InjectModel(User.name)",
+    ticket: "#6399",
+    why: "find (the grants list and the country member filter), countDocuments (how many listed members are in the admin countries) and exists (the member must be in those countries) stay on User until the user module moves (#6399).",
   },
   {
-    file: 'product-access/product-access-summary.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6399',
-    why: 'The reach summary aggregates User by market until the user module moves (#6399).',
+    file: "product-access/product-access-summary.service.ts",
+    call: "@InjectModel(User.name)",
+    ticket: "#6399",
+    why: "The reach summary aggregates User by market until the user module moves (#6399).",
   },
   // #6466 Part 4. The Parts named are those of the #6466 Plan (comment 6936836884).
   {
-    file: 'involve/conversion-ingest.service.ts',
-    call: '@InjectModel(Conversion.name)',
-    ticket: '#6466',
-    why: 'The ingest reads and writes conversions: the helper-wrapped writes and the legacy whole-row upsert move in Part 9, keep and keep-note under a session in Part 10, and the fence and transaction cluster in Part 11.',
+    file: "involve/conversion-ingest.service.ts",
+    call: "@InjectModel(Conversion.name)",
+    ticket: "#6466",
+    why: "The ingest reads and writes conversions: the helper-wrapped writes and the legacy whole-row upsert move in Part 9, keep and keep-note under a session in Part 10, and the fence and transaction cluster in Part 11.",
   },
   {
-    file: 'involve/conversion-ingest.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6466',
+    file: "involve/conversion-ingest.service.ts",
+    call: "@InjectModel(Offer.name)",
+    ticket: "#6466",
     why: "The ingest's own catalogue reads are behind ConversionIngestPort. It still hands the Offer model to three founder-locked withdraw/ helpers: applyPartnerReversal, the wallet take-back line of Part 9 (Part 11 with a session), and stampPurchaseTermsSnapshot and stampUpsizeMaxCapSnapshot, for which the Plan names no Part.",
   },
   {
-    file: 'involve/conversion-ingest.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6466',
-    why: 'The member reads move in Part 8, onto UserReadPort (#6399). The service also hands the model to applyPartnerReversal, which moves in Part 9 (Part 11 with a session).',
+    file: "involve/conversion-ingest.service.ts",
+    call: "@InjectModel(User.name)",
+    ticket: "#6466",
+    why: "The member reads move in Part 8, onto UserReadPort (#6399). The service also hands the model to applyPartnerReversal, which moves in Part 9 (Part 11 with a session).",
   },
   {
-    file: 'involve/conversion-ingest.service.ts',
-    call: '@InjectModel(GototrackActivationEvent.name)',
-    ticket: '#6466',
-    why: 'The activation reads are behind ConversionIngestPort (Part 7). The service keeps the optional model only as the switch that turns them on (the guards of findOwnedManualOfferActivation and applyActivationLinkage), and the Plan names no Part that removes it.',
+    file: "involve/conversion-ingest.service.ts",
+    call: "@InjectModel(GototrackActivationEvent.name)",
+    ticket: "#6466",
+    why: "The activation reads are behind ConversionIngestPort (Part 7). The service keeps the optional model only as the switch that turns them on (the guards of findOwnedManualOfferActivation and applyActivationLinkage), and the Plan names no Part that removes it.",
   },
   {
-    file: 'involve/conversion-ingest.service.ts',
-    call: '@InjectModel(FeeRate.name)',
-    ticket: '#6466',
-    why: 'The service only hands the Fee Structure to helpers: applyPartnerReversal, which moves in Part 9 (Part 11 with a session), and stampPurchaseTermsSnapshot, for which the Plan names no Part.',
+    file: "involve/conversion-ingest.service.ts",
+    call: "@InjectModel(FeeRate.name)",
+    ticket: "#6466",
+    why: "The service only hands the Fee Structure to helpers: applyPartnerReversal, which moves in Part 9 (Part 11 with a session), and stampPurchaseTermsSnapshot, for which the Plan names no Part.",
   },
   {
-    file: 'involve/conversion-ingest.service.ts',
-    call: '@InjectModel(WalletAdjustment.name)',
-    ticket: '#6466',
-    why: 'The compensation read is behind ConversionIngestPort (Part 7). The service keeps the optional model as the switch that turns it on (the guard of findOrderCompensation) and hands it to applyPartnerReversal, which moves in Part 9 (Part 11 with a session).',
+    file: "involve/conversion-ingest.service.ts",
+    call: "@InjectModel(WalletAdjustment.name)",
+    ticket: "#6466",
+    why: "The compensation read is behind ConversionIngestPort (Part 7). The service keeps the optional model as the switch that turns it on (the guard of findOrderCompensation) and hands it to applyPartnerReversal, which moves in Part 9 (Part 11 with a session).",
   },
   {
-    file: 'involve/conversion-ingest.service.ts',
-    call: '@InjectModel(BrandTermsVersion.name)',
-    ticket: '#6466',
-    why: 'The service only hands the brand-terms history to stampPurchaseTermsSnapshot, for which the Plan names no Part.',
+    file: "involve/conversion-ingest.service.ts",
+    call: "@InjectModel(BrandTermsVersion.name)",
+    ticket: "#6466",
+    why: "The service only hands the brand-terms history to stampPurchaseTermsSnapshot, for which the Plan names no Part.",
   },
   // #6402 Part 22b
   {
-    file: 'admin/subscriptions/subscriptions.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "admin/subscriptions/subscriptions.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "A plan save writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the plan save's transaction (appendPlanActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 21b
   {
-    file: 'admin/membership/membership.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "admin/membership/membership.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "A tier create, edit or delete writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the tier write's transaction (appendTierActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 33
@@ -560,30 +567,30 @@ export const EXCEPTIONS = Object.freeze([
 ]);
 
 const NAMES = [
-  'InjectModel',
-  'InjectConnection',
-  'getModelToken',
-  'getConnectionToken',
-  'mongoSessionOf',
+  "InjectModel",
+  "InjectConnection",
+  "getModelToken",
+  "getConnectionToken",
+  "mongoSessionOf",
   // #6557 Q2: the duplicate-key helpers of apps/api/src/data-access, for
   // adapters only, as the session is.
-  'isMongoDuplicateKey',
-  'duplicateIn',
+  "isMongoDuplicateKey",
+  "duplicateIn",
   // #6557 Q2 review: the older `isDuplicateKeyError(err)` helpers
   // (ops-alert, user/unique-contact-fields,
   // involve/involve-tracking-liveness-errors) read 11000 for a service, and
   // never match a DuplicateKeyError, which has no code.
-  'isDuplicateKeyError',
+  "isDuplicateKeyError",
   // #6408: the Postgres transaction helpers. A postgres adapter may use
   // them. A mongo adapter, and any other non-test file, may not.
-  'postgresClientOf',
-  'isPostgresUniqueViolation',
-  'postgresDuplicateIn',
+  "postgresClientOf",
+  "isPostgresUniqueViolation",
+  "postgresDuplicateIn",
 ];
 const POSTGRES_NAMES = Object.freeze([
-  'postgresClientOf',
-  'isPostgresUniqueViolation',
-  'postgresDuplicateIn',
+  "postgresClientOf",
+  "isPostgresUniqueViolation",
+  "postgresDuplicateIn",
 ]);
 
 function isPostgresToken(token) {
@@ -604,15 +611,20 @@ function listFiles(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) out.push(...listFiles(full));
-    else if (entry.isFile() && SOURCE.test(entry.name) && !entry.name.endsWith('.d.ts')) out.push(full);
+    else if (
+      entry.isFile() &&
+      SOURCE.test(entry.name) &&
+      !entry.name.endsWith(".d.ts")
+    )
+      out.push(full);
   }
   return out;
 }
 
 /** A listed entry that names one source file, such as `admin/admin.service.ts`. */
 function isListedFile(mod) {
-  const name = mod.split('/').pop();
-  return SOURCE.test(name) && !name.endsWith('.d.ts');
+  const name = mod.split("/").pop();
+  return SOURCE.test(name) && !name.endsWith(".d.ts");
 }
 
 /** One listed entry is inside another (`admin` covers `admin/scope`). */
@@ -623,12 +635,13 @@ function covers(parent, child) {
 function filesOf(full) {
   const stat = fs.statSync(full);
   if (stat.isDirectory()) return listFiles(full);
-  if (stat.isFile() && SOURCE.test(full) && !full.endsWith('.d.ts')) return [full];
+  if (stat.isFile() && SOURCE.test(full) && !full.endsWith(".d.ts"))
+    return [full];
   return [];
 }
 
 function scriptKind(file) {
-  if (file.endsWith('.tsx')) return ts.ScriptKind.TSX;
+  if (file.endsWith(".tsx")) return ts.ScriptKind.TSX;
   if (/\.(js|mjs|cjs)$/.test(file)) return ts.ScriptKind.JS;
   return ts.ScriptKind.TS;
 }
@@ -653,8 +666,15 @@ function scriptKind(file) {
  * not references.
  */
 export function findCalls(file, source) {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, scriptKind(file));
-  const isStringKey = (node) => ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
+  const sf = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKind(file),
+  );
+  const isStringKey = (node) =>
+    ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
   // Local names bound to one of the refused names: the names, and local
   // names from `import { InjectModel as IM }`. A key held by a variable, a
   // field, an enum member or any other holder needs no tracking: the string literal
@@ -698,7 +718,13 @@ export function findCalls(file, source) {
     let at = node.parent;
     while (at) {
       if (isVar) {
-        if (ts.isFunctionLike(at) || ts.isClassStaticBlockDeclaration(at) || ts.isSourceFile(at) || ts.isModuleBlock(at)) return at;
+        if (
+          ts.isFunctionLike(at) ||
+          ts.isClassStaticBlockDeclaration(at) ||
+          ts.isSourceFile(at) ||
+          ts.isModuleBlock(at)
+        )
+          return at;
       } else if (
         ts.isBlock(at) ||
         ts.isSourceFile(at) ||
@@ -728,7 +754,9 @@ export function findCalls(file, source) {
     let at = node.parent;
     while (
       at &&
-      (ts.isObjectBindingPattern(at) || ts.isArrayBindingPattern(at) || ts.isBindingElement(at))
+      (ts.isObjectBindingPattern(at) ||
+        ts.isArrayBindingPattern(at) ||
+        ts.isBindingElement(at))
     ) {
       at = at.parent;
     }
@@ -737,7 +765,8 @@ export function findCalls(file, source) {
     if (ts.isVariableDeclaration(at)) {
       if (ts.isCatchClause(at.parent)) return at.parent;
       if (ts.isVariableDeclarationList(at.parent)) {
-        const isVar = (at.parent.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let)) === 0;
+        const isVar =
+          (at.parent.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let)) === 0;
         return scopeOf(at.parent, isVar);
       }
     }
@@ -752,15 +781,24 @@ export function findCalls(file, source) {
         setScopeConst(node.parent, node.name.text, false);
       } else if (ts.isVariableDeclarationList(node.parent)) {
         const isConst = (node.parent.flags & ts.NodeFlags.Const) !== 0;
-        const isVar = (node.parent.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let)) === 0;
-        const literal = isConst && node.initializer ? literalOf(node.initializer) : undefined;
-        setScopeConst(scopeOf(node.parent, isVar), node.name.text, literal?.text === 'save');
+        const isVar =
+          (node.parent.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let)) === 0;
+        const literal =
+          isConst && node.initializer ? literalOf(node.initializer) : undefined;
+        setScopeConst(
+          scopeOf(node.parent, isVar),
+          node.name.text,
+          literal?.text === "save",
+        );
       }
     } else if (ts.isParameter(node) && ts.isIdentifier(node.name)) {
       setScopeConst(node.parent, node.name.text, false);
     } else if (ts.isBindingElement(node) && ts.isIdentifier(node.name)) {
       setScopeConst(bindingScope(node), node.name.text, false);
-    } else if ((ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) && node.name) {
+    } else if (
+      (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) &&
+      node.name
+    ) {
       setScopeConst(scopeOf(node, false), node.name.text, false);
     }
     ts.forEachChild(node, learn);
@@ -769,7 +807,8 @@ export function findCalls(file, source) {
   // Literals already reported as the key of a member read, so they are not
   // reported again as a bare string.
   const read = new Set();
-  const refused = (text) => (text !== undefined && NAMES.includes(text) ? text : undefined);
+  const refused = (text) =>
+    text !== undefined && NAMES.includes(text) ? text : undefined;
   // A key written as one of the refused names, marked as read.
   const refusedKey = (node) => {
     const literal = literalOf(node);
@@ -829,8 +868,13 @@ export function findCalls(file, source) {
     for (;;) {
       const p = at.parent;
       if (!p) return false;
-      if (ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.EqualsToken) return p.left === at;
-      if (ts.isForOfStatement(p) || ts.isForInStatement(p)) return p.initializer === at;
+      if (
+        ts.isBinaryExpression(p) &&
+        p.operatorToken.kind === ts.SyntaxKind.EqualsToken
+      )
+        return p.left === at;
+      if (ts.isForOfStatement(p) || ts.isForInStatement(p))
+        return p.initializer === at;
       if (
         ts.isParenthesizedExpression(p) ||
         ts.isArrayLiteralExpression(p) ||
@@ -850,7 +894,10 @@ export function findCalls(file, source) {
     if (!p || p.name !== id) {
       return (
         ts.isImportSpecifier(p) ||
-        ((ts.isLabeledStatement(p) || ts.isBreakStatement(p) || ts.isContinueStatement(p)) && p.label === id)
+        ((ts.isLabeledStatement(p) ||
+          ts.isBreakStatement(p) ||
+          ts.isContinueStatement(p)) &&
+          p.label === id)
       );
     }
     return (
@@ -878,19 +925,32 @@ export function findCalls(file, source) {
       ts.isNamespaceImport(p) ||
       ts.isImportEqualsDeclaration(p) ||
       // `{ other: x }` and `[x]` bind a local; `{ x }` also reads x (below).
-      (ts.isBindingElement(p) && (p.propertyName !== undefined || !ts.isObjectBindingPattern(p.parent)))
+      (ts.isBindingElement(p) &&
+        (p.propertyName !== undefined || !ts.isObjectBindingPattern(p.parent)))
     );
   };
   // The reference an identifier makes, as [name, expression], or undefined.
   const referenceOf = (id) => {
     const p = id.parent;
-    if (ts.isPropertyAccessExpression(p) && p.name === id) return [refused(id.text), p];
+    if (ts.isPropertyAccessExpression(p) && p.name === id)
+      return [refused(id.text), p];
     if (ts.isQualifiedName(p) && p.right === id) return [refused(id.text), p];
-    if (ts.isBindingElement(p) && p.propertyName === id) return [refused(id.text), id];
-    if (ts.isBindingElement(p) && !p.propertyName && p.name === id && ts.isObjectBindingPattern(p.parent)) {
+    if (ts.isBindingElement(p) && p.propertyName === id)
+      return [refused(id.text), id];
+    if (
+      ts.isBindingElement(p) &&
+      !p.propertyName &&
+      p.name === id &&
+      ts.isObjectBindingPattern(p.parent)
+    ) {
       return [refused(id.text), id];
     }
-    if (ts.isPropertyAssignment(p) && p.name === id && isAssignmentTarget(p.parent)) return [refused(id.text), id];
+    if (
+      ts.isPropertyAssignment(p) &&
+      p.name === id &&
+      isAssignmentTarget(p.parent)
+    )
+      return [refused(id.text), id];
     if (declares(id)) return [undefined, id];
     return [bound.get(id.text), id];
   };
@@ -908,14 +968,16 @@ export function findCalls(file, source) {
           ts.isTypeAssertionExpression(p) ||
           ts.isNonNullExpression(p) ||
           ts.isSatisfiesExpression(p) ||
-          (ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.CommaToken && p.right === at))
+          (ts.isBinaryExpression(p) &&
+            p.operatorToken.kind === ts.SyntaxKind.CommaToken &&
+            p.right === at))
       ) {
         at = p;
       } else if (
         p &&
         ts.isPropertyAccessExpression(p) &&
         p.expression === at &&
-        p.name.text === 'bind' &&
+        p.name.text === "bind" &&
         ts.isCallExpression(p.parent) &&
         p.parent.expression === p
       ) {
@@ -936,16 +998,22 @@ export function findCalls(file, source) {
       p &&
       ts.isPropertyAccessExpression(p) &&
       p.expression === top &&
-      (p.name.text === 'call' || p.name.text === 'apply') &&
+      (p.name.text === "call" || p.name.text === "apply") &&
       ts.isCallExpression(p.parent) &&
       p.parent.expression === p
     ) {
-      return { top, call: p.parent, args: p.parent.arguments.slice(1), bindCall };
+      return {
+        top,
+        call: p.parent,
+        args: p.parent.arguments.slice(1),
+        bindCall,
+      };
     }
     return { top, bindCall };
   };
-  const text = (n) => n.getText(sf).replace(/\s+/g, '');
-  const lineOf = (n) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+  const text = (n) => n.getText(sf).replace(/\s+/g, "");
+  const lineOf = (n) =>
+    sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
   const calls = [];
   const report = (name, expression) => {
     const { top, call, args } = callOf(expression);
@@ -956,17 +1024,18 @@ export function findCalls(file, source) {
     const decorator = ts.isDecorator(call.parent);
     calls.push({
       line: lineOf(decorator ? call.parent : call),
-      token: `${decorator ? '@' : ''}${name}(`,
+      token: `${decorator ? "@" : ""}${name}(`,
       // What an exception names: no whitespace, no trailing comma.
-      call: `${decorator ? '@' : ''}${text(call.expression)}(${args.map(text).join(',')})`,
+      call: `${decorator ? "@" : ""}${text(call.expression)}(${args.map(text).join(",")})`,
     });
   };
   // #6557 Q1A: refuse `.save(` calls outside adapters; kept out of NAMES
   // so `'save'` as a string or `save()` as a bare call is allowed.
   const isSaveMember = (node) => {
-    if (ts.isPropertyAccessExpression(node) && node.name.text === 'save') return true;
+    if (ts.isPropertyAccessExpression(node) && node.name.text === "save")
+      return true;
     if (!ts.isElementAccessExpression(node)) return false;
-    if (literalOf(node.argumentExpression)?.text === 'save') return true;
+    if (literalOf(node.argumentExpression)?.text === "save") return true;
     const key = bare(node.argumentExpression);
     return Boolean(key && ts.isIdentifier(key) && isSaveConst(key));
   };
@@ -977,8 +1046,8 @@ export function findCalls(file, source) {
     const actualArgs = call ? args : bindCall.arguments;
     calls.push({
       line: lineOf(actualCall),
-      token: '.save(',
-      call: `${text(actualCall.expression)}(${actualArgs.map(text).join(',')})`,
+      token: ".save(",
+      call: `${text(actualCall.expression)}(${actualArgs.map(text).join(",")})`,
     });
   };
   const visit = (node) => {
@@ -988,15 +1057,28 @@ export function findCalls(file, source) {
     } else if (ts.isElementAccessExpression(node)) {
       const name = refusedKey(node.argumentExpression);
       if (name) report(name, node);
-    } else if (ts.isBindingElement(node) && node.propertyName && !ts.isIdentifier(node.propertyName)) {
+    } else if (
+      ts.isBindingElement(node) &&
+      node.propertyName &&
+      !ts.isIdentifier(node.propertyName)
+    ) {
       // `const { 'InjectModel': x } = nm`, `const { ['InjectModel']: x } = nm`.
       const name = refusedKey(node.propertyName);
       if (name) report(name, node.propertyName);
-    } else if (ts.isPropertyAssignment(node) && !ts.isIdentifier(node.name) && isAssignmentTarget(node.parent)) {
+    } else if (
+      ts.isPropertyAssignment(node) &&
+      !ts.isIdentifier(node.name) &&
+      isAssignmentTarget(node.parent)
+    ) {
       // `({ 'InjectModel': x } = nm)`, `({ ['InjectModel']: x } = nm)`.
       const name = refusedKey(node.name);
       if (name) report(name, node.name);
-    } else if (isStringKey(node) && NAMES.includes(node.text) && !read.has(node) && !declaresLiteral(node)) {
+    } else if (
+      isStringKey(node) &&
+      NAMES.includes(node.text) &&
+      !read.has(node) &&
+      !declaresLiteral(node)
+    ) {
       // `const K = 'mongoSessionOf'`, `Reflect.get(nm, 'mongoSessionOf')`: a
       // value that names one of the refused names, whatever later holds or reads it.
       report(node.text, node);
@@ -1016,12 +1098,25 @@ export function findCalls(file, source) {
  * comment and a code built at run time (`10999 + 1`) do not.
  */
 export function findDuplicateKeyCodes(file, source) {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, scriptKind(file));
+  const sf = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKind(file),
+  );
   const codes = [];
   const visit = (node) => {
-    if (ts.isNumericLiteral(node) && DUPLICATE_KEY_CODES.has(Number(node.text))) {
+    if (
+      ts.isNumericLiteral(node) &&
+      DUPLICATE_KEY_CODES.has(Number(node.text))
+    ) {
       const code = String(Number(node.text));
-      codes.push({ line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1, token: code, call: code });
+      codes.push({
+        line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
+        token: code,
+        call: code,
+      });
     }
     ts.forEachChild(node, visit);
   };
@@ -1036,17 +1131,23 @@ export function findDuplicateKeyCodes(file, source) {
  * duplicate-key codes; the refused names are refused there as anywhere.
  */
 function isTestSupport(rel) {
-  return rel.split('/').slice(1, -1).includes('testing');
+  return rel.split("/").slice(1, -1).includes("testing");
 }
 
 /** The first syntax error in a source file, as { line, message }, or null. */
 export function parseError(file, source) {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, scriptKind(file));
+  const sf = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKind(file),
+  );
   const [first] = sf.parseDiagnostics ?? [];
   if (!first) return null;
   return {
     line: sf.getLineAndCharacterOfPosition(first.start ?? 0).line + 1,
-    message: ts.flattenDiagnosticMessageText(first.messageText, ' '),
+    message: ts.flattenDiagnosticMessageText(first.messageText, " "),
   };
 }
 
@@ -1061,7 +1162,8 @@ export function findViolations({ srcRoot, modules, exceptions = [] }) {
   const seenOverlap = new Set();
   for (const parent of modules) {
     const parentPath = path.join(srcRoot, parent);
-    const parentIsFolder = fs.existsSync(parentPath) && fs.statSync(parentPath).isDirectory();
+    const parentIsFolder =
+      fs.existsSync(parentPath) && fs.statSync(parentPath).isDirectory();
     for (const child of modules) {
       if (!covers(parent, child)) continue;
       const key = `${parent}\0${child}`;
@@ -1084,7 +1186,9 @@ export function findViolations({ srcRoot, modules, exceptions = [] }) {
       findings.push({
         file: mod,
         line: 0,
-        token: isListedFile(mod) ? 'missing module file' : 'missing module folder',
+        token: isListedFile(mod)
+          ? "missing module file"
+          : "missing module folder",
       });
       continue;
     }
@@ -1092,15 +1196,15 @@ export function findViolations({ srcRoot, modules, exceptions = [] }) {
     // Name order (code units), not the file system's: an exception's first
     // match must not depend on it.
     for (const file of filesOf(full).sort()) {
-      const rel = path.relative(srcRoot, file).split(path.sep).join('/');
+      const rel = path.relative(srcRoot, file).split(path.sep).join("/");
       if (TEST_FILE.test(rel)) continue;
-      const source = fs.readFileSync(file, 'utf8');
+      const source = fs.readFileSync(file, "utf8");
       const broken = parseError(rel, source);
       if (broken) {
         findings.push({
           file: rel,
           line: broken.line,
-          token: 'syntax error',
+          token: "syntax error",
           message: `does not parse (${broken.message}), so a call could hide in it`,
         });
       }
@@ -1115,24 +1219,31 @@ export function findViolations({ srcRoot, modules, exceptions = [] }) {
         if (ADAPTER.test(rel) && !isPostgresToken(token)) continue;
         if (POSTGRES_ADAPTER.test(rel) && isPostgresToken(token)) continue;
         // Each exception excuses exactly one call or code.
-        const exception = exceptions.find((e) => !used.has(e) && e.file === rel && e.call === call);
+        const exception = exceptions.find(
+          (e) => !used.has(e) && e.file === rel && e.call === call,
+        );
         if (exception) used.add(exception);
         else findings.push({ file: rel, line, token });
       }
     }
   }
   for (const e of exceptions) {
-    if (!used.has(e)) findings.push({ file: e.file, line: 0, token: `unused exception ${e.call}` });
+    if (!used.has(e))
+      findings.push({
+        file: e.file,
+        line: 0,
+        token: `unused exception ${e.call}`,
+      });
   }
   return findings;
 }
 
 function main(argv) {
-  let srcRoot = path.join(REPO_ROOT, 'apps/api/src');
+  let srcRoot = path.join(REPO_ROOT, "apps/api/src");
   const modules = [];
   for (let i = 0; i < argv.length; i += 1) {
-    if (argv[i] === '--root') srcRoot = path.resolve(argv[++i]);
-    else if (argv[i] === '--module') modules.push(argv[++i]);
+    if (argv[i] === "--root") srcRoot = path.resolve(argv[++i]);
+    else if (argv[i] === "--module") modules.push(argv[++i]);
   }
   const listed = modules.length > 0 ? modules : MODULES_BEHIND_THE_LAYER;
   const findings = findViolations({
@@ -1144,18 +1255,24 @@ function main(argv) {
     let line = isPostgresToken(f.token)
       ? `lint-model-injection: ${f.file}:${f.line} uses ${f.token} outside a .postgres.adapter.ts file`
       : `lint-model-injection: ${f.file}:${f.line} uses ${f.token} outside a .mongo.adapter.ts file`;
-    if (f.message) line = `lint-model-injection: ${f.file}:${f.line} ${f.message}`;
+    if (f.message)
+      line = `lint-model-injection: ${f.file}:${f.line} ${f.message}`;
     else if (DUPLICATE_KEY_CODES.has(Number(f.token))) {
       line = `lint-model-injection: ${f.file}:${f.line} uses the duplicate-key code ${f.token} outside a .mongo.adapter.ts file (an adapter reads it; a service catches DuplicateKeyError or reads a named result)`;
     }
     console.error(line);
   }
   if (findings.length === 0) {
-    console.log(`lint-model-injection: ok (${listed.length} module(s) behind the layer)`);
+    console.log(
+      `lint-model-injection: ok (${listed.length} module(s) behind the layer)`,
+    );
   }
   return findings.length === 0 ? 0 : 1;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
   process.exitCode = main(process.argv.slice(2));
 }

@@ -8,6 +8,7 @@ import { InvolveController } from './involve.controller';
 import { InvolveTokenPrewarmCron } from './involve-token-prewarm.cron';
 import { InvolveTrackingLivenessCron } from './involve-tracking-liveness.cron';
 import { InvolveTrackingLivenessService } from './involve-tracking-liveness.service';
+import { INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER } from './involve-tracking-liveness.mongo.adapter';
 import { MintLedgerRetentionCron } from './mint-ledger-retention.cron';
 import { MintLedgerRetentionService } from './mint-ledger-retention.service';
 import {
@@ -178,6 +179,10 @@ import {
     // fails Nest bootstrap; involve-click-write.module.spec pins the wiring.
     INVOLVE_CLICK_WRITE_PORT_PROVIDER,
     InvolveMintQuotaService,
+    // #6398 Part 4 PR B: offer and run store for tracking liveness. A dropped
+    // provider fails Nest bootstrap because the service injects the port
+    // non-optionally; involve-tracking-liveness port specs pin the wiring.
+    INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER,
     InvolveTrackingLivenessService,
     InvolveTrackingLivenessCron,
     InvolveTokenPrewarmCron,
