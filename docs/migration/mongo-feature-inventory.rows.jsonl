@@ -262,7 +262,7 @@
 
 {"file":"apps/api/src/golink/golink-offer-match.ts","countedUses":[{"kind":"pattern-match","enclosing":"findBrandTokenOffer","count":3}]}
 
-{"file":"apps/api/src/gototrack/gototrack.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"GototrackService.activateWithReservedDetectionEvent","count":1},{"kind":"find-and-update","enclosing":"GototrackService.updateSettings","count":1},{"kind":"upsert","enclosing":"GototrackService.updateSettings","count":1}]}
+{"file":"apps/api/src/gototrack/gototrack.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoGototrackAdapter.patchActivationDeeplink","count":1},{"kind":"find-and-update","enclosing":"MongoGototrackAdapter.upsertUserSettings","count":1},{"kind":"upsert","enclosing":"MongoGototrackAdapter.upsertUserSettings","count":1}]}
 
 {"file":"apps/api/src/gototrack/schemas/gototrack-activation-event.schema.ts","expiryIndexes":[{"enclosing":"(module)","ordinal":1,"on":"GototrackActivationEventSchema","fields":["expires_at"],"time":"0","resolvedTime":"0","partialFilter":"{ source: MANUAL_OFFER_ACTIVATION_SOURCE, }"}]}
 

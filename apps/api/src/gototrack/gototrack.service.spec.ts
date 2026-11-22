@@ -4,6 +4,7 @@ import { Types } from 'mongoose';
 import { MongoTrackingTapDropCountAdapter } from 'src/tracking-tap/tracking-tap-drop-count.mongo.adapter';
 import { MongoTrackingTapAdapter } from 'src/tracking-tap/tracking-tap.mongo.adapter';
 import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
+import { MongoGototrackAdapter } from './gototrack.mongo.adapter';
 import { GototrackService, withActivationSubId } from './gototrack.service';
 import type { ActivationRequestDto } from './dto/activation-request.dto';
 import type { DetectionRequestDto } from './dto/detection-request.dto';
@@ -126,18 +127,33 @@ function makeService(trackingTaps?: unknown) {
     capture: jest.fn().mockResolvedValue(undefined),
   };
 
+  const port = new MongoGototrackAdapter(
+    merchantModel as never,
+    detectionEventModel as never,
+    activationEventModel as never,
+    screenshotJobModel as never,
+    userSettingsModel as never,
+    offerModel as never,
+  );
+
+  const service = new GototrackService(
+    port,
+    involveService as never,
+    analytics as never,
+    trackingTaps as never,
+  );
+  Object.assign(service as object, {
+    merchantModel,
+    detectionEventModel,
+    activationEventModel,
+    screenshotJobModel,
+    userSettingsModel,
+    offerModel,
+  });
+
   return {
-    service: new GototrackService(
-      merchantModel as any,
-      detectionEventModel as any,
-      activationEventModel as any,
-      screenshotJobModel as any,
-      userSettingsModel as any,
-      involveService as any,
-      analytics as any,
-      offerModel as any,
-      trackingTaps as any,
-    ),
+    service,
+    port,
     offerModel,
     activationEventModel,
     detectionEventModel,
@@ -246,18 +262,24 @@ describe('GototrackService matchMerchant — A3 dead-nudge gate', () => {
       find: jest.fn().mockReturnValue(makeQueryResult([])),
       create: jest.fn(),
     });
-    return new GototrackService(
-      merchantModel as any,
-      stubModel() as any,
-      stubModel() as any,
-      stubModel() as any,
-      {
-        findOne: jest.fn().mockReturnValue(makeQueryResult({ enabled: true })),
-      } as any,
-      { createAffiliate: jest.fn() } as any,
-      { capture: jest.fn().mockResolvedValue(undefined) } as any,
-      { find: jest.fn().mockReturnValue(makeQueryResult([])) } as any,
+    const service = new GototrackService(
+      new MongoGototrackAdapter(
+        merchantModel as never,
+        stubModel() as never,
+        stubModel() as never,
+        stubModel() as never,
+        {
+          findOne: jest
+            .fn()
+            .mockReturnValue(makeQueryResult({ enabled: true })),
+        } as never,
+        { find: jest.fn().mockReturnValue(makeQueryResult([])) } as never,
+      ),
+      { createAffiliate: jest.fn() } as never,
+      { capture: jest.fn().mockResolvedValue(undefined) } as never,
     );
+    Object.assign(service as object, { merchantModel });
+    return service;
   }
 
   it('matchMerchant > given merchant with offer_id=0 > then recommendedAction=manual_review', async () => {
@@ -322,18 +344,24 @@ describe('GototrackService matchMerchant — A4 matcher #972', () => {
       find: jest.fn().mockReturnValue(makeQueryResult([])),
       create: jest.fn(),
     });
-    return new GototrackService(
-      merchantModel as any,
-      stubModel() as any,
-      stubModel() as any,
-      stubModel() as any,
-      {
-        findOne: jest.fn().mockReturnValue(makeQueryResult({ enabled: true })),
-      } as any,
-      { createAffiliate: jest.fn() } as any,
-      { capture: jest.fn().mockResolvedValue(undefined) } as any,
-      { find: jest.fn().mockReturnValue(makeQueryResult([])) } as any,
+    const service = new GototrackService(
+      new MongoGototrackAdapter(
+        merchantModel as never,
+        stubModel() as never,
+        stubModel() as never,
+        stubModel() as never,
+        {
+          findOne: jest
+            .fn()
+            .mockReturnValue(makeQueryResult({ enabled: true })),
+        } as never,
+        { find: jest.fn().mockReturnValue(makeQueryResult([])) } as never,
+      ),
+      { createAffiliate: jest.fn() } as never,
+      { capture: jest.fn().mockResolvedValue(undefined) } as never,
     );
+    Object.assign(service as object, { merchantModel });
+    return service;
   }
 
   it('matchMerchant > given single-character hint > then no match', async () => {
@@ -1170,22 +1198,34 @@ function buildServiceWithMerchant(merchant: Record<string, unknown> | null) {
     capture: jest.fn().mockResolvedValue(undefined),
   };
 
-  const service = new GototrackService(
-    merchantModel as any,
-    detectionEventModel as any,
-    activationEventModel as any,
-    screenshotJobModel as any,
-    userSettingsModel as any,
-    involveService as any,
-    analytics as any,
-    {
-      find: jest.fn().mockReturnValue(makeQueryResult([])),
-      exists: jest.fn().mockResolvedValue(null),
-      distinct: jest.fn().mockResolvedValue([]),
-    } as any,
-  );
+  const offerModel = {
+    find: jest.fn().mockReturnValue(makeQueryResult([])),
+    exists: jest.fn().mockResolvedValue(null),
+    distinct: jest.fn().mockResolvedValue([]),
+  };
 
-  return { service, involveService, merchantModel };
+  const service = new GototrackService(
+    new MongoGototrackAdapter(
+      merchantModel as never,
+      detectionEventModel as never,
+      activationEventModel as never,
+      screenshotJobModel as never,
+      userSettingsModel as never,
+      offerModel as never,
+    ),
+    involveService as never,
+    analytics as never,
+  );
+  Object.assign(service as object, {
+    merchantModel,
+    detectionEventModel,
+    activationEventModel,
+    screenshotJobModel,
+    userSettingsModel,
+    offerModel,
+  });
+
+  return { service, involveService, merchantModel, offerModel };
 }
 
 describe('GototrackService activate mint identity resolution', () => {

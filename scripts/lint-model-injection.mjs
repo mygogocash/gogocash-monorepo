@@ -188,6 +188,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'admin/member-lookup',
   // #6398 Part 4
   'accesstrade',
+  // #6398 Part 6. Offer is owned by the offer module and injected only inside
+  // the adapter.
+  'gototrack',
   // #6397 Part 5, the last Part of the catalogue modules for sponsor. Every
   // sponsor service reads through a port, and the models are injected only
   // inside the sponsor adapters, so no named exception is needed.

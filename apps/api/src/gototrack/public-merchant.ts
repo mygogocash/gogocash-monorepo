@@ -1,7 +1,7 @@
 import { slugifyBrandName } from 'src/brand/brand-slug';
 import { resolveCustomerOfferName } from 'src/offer/offer-display-name';
 import { resolveOfferCashbackLabel } from 'src/offer/top-brand.contract';
-import type { LeanMerchant } from './gototrack.service';
+import type { LeanMerchant } from './gototrack.port';
 
 export interface PublicMerchant {
   merchant_id?: string;
