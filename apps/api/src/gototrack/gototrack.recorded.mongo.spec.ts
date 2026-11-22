@@ -341,12 +341,10 @@ describeLocalMongo(
       await db.collection('gogosense_detection_events').deleteMany({
         user_id: MEMBER,
       });
-      await db
-        .collection('gogosense_activation_events')
-        .deleteMany({
-          user_id: MEMBER,
-          source: { $ne: MANUAL_OFFER_ACTIVATION_SOURCE },
-        });
+      await db.collection('gogosense_activation_events').deleteMany({
+        user_id: MEMBER,
+        source: { $ne: MANUAL_OFFER_ACTIVATION_SOURCE },
+      });
       await db.collection('gogosense_screenshot_jobs').deleteMany({
         user_id: MEMBER,
       });
@@ -705,8 +703,7 @@ describeLocalMongo(
       }
       if (partialFilter) {
         const partial = ttl.partialFilterExpression as
-          | Record<string, unknown>
-          | undefined;
+          Record<string, unknown> | undefined;
         for (const [field, value] of Object.entries(partialFilter)) {
           if (partial?.[field] !== value) {
             throw new Error(
