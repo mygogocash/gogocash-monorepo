@@ -5,9 +5,9 @@
   },
   "output": {
     "source": "involve_campaigns",
-    "pages": 2,
-    "fetched": 2,
-    "upserted": 2,
+    "pages": 1,
+    "fetched": 1,
+    "upserted": 1,
     "skipped": 0,
     "softDeleted": 1
   },
@@ -15,7 +15,7 @@
     "logs": [
       {
         "level": "log",
-        "message": "involve-xtra sync involve_campaigns: fetched=2 upserted=2 skipped=0 softDeleted=1 pages=2"
+        "message": "involve-xtra sync involve_campaigns: fetched=1 upserted=1 skipped=0 softDeleted=1 pages=1"
       }
     ],
     "commands": [
@@ -29,25 +29,6 @@
             },
             {
               "offer_name_display": "Shopee Thailand"
-            }
-          ]
-        },
-        "limit": 1,
-        "sort": null,
-        "projection": {
-          "_id": 1
-        }
-      },
-      {
-        "op": "find",
-        "collection": "offers",
-        "filter": {
-          "$or": [
-            {
-              "offer_name": "Shopee Vietnam"
-            },
-            {
-              "offer_name_display": "Shopee Vietnam"
             }
           ]
         },
@@ -99,47 +80,9 @@
         "collection": "involve_campaigns",
         "filter": {
           "source": "involve_campaigns",
-          "campaignBannerId": 77
-        },
-        "update": {
-          "$setOnInsert": {
-            "__v": 0,
-            "createdAt": {
-              "$date": "2026-11-15T05:51:00.000Z"
-            }
-          },
-          "$set": {
-            "source": "involve_campaigns",
-            "campaignBannerId": 77,
-            "country": "Vietnam",
-            "offerName": "Shopee Vietnam",
-            "voucherCode": "SAVE20",
-            "trackingLink": "https://invl.me/deal",
-            "categoryKey": null,
-            "withBanner": false,
-            "sourceHash": "0438d71ef23e9b17afd4796cb3f24a4832aad7259e89d88b6f76535b2538c3d9",
-            "offerId": null,
-            "active": true,
-            "syncedAt": {
-              "$date": "2026-11-15T05:51:00.000Z"
-            },
-            "updatedAt": {
-              "$date": "2026-11-15T05:51:00.000Z"
-            }
-          }
-        },
-        "upsert": true,
-        "multi": false
-      },
-      {
-        "op": "update",
-        "collection": "involve_campaigns",
-        "filter": {
-          "source": "involve_campaigns",
           "campaignBannerId": {
             "$nin": [
-              55,
-              77
+              55
             ]
           },
           "active": true
@@ -159,6 +102,48 @@
         "multi": true
       }
     ],
+    "shopRows": [
+      {
+        "source": "involve_shopeextra",
+        "shopId": 9001,
+        "active": true,
+        "shopName": "Old Shop",
+        "marketplace": "shopee",
+        "shopLink": "https://shopee.co.th/old",
+        "country": "Thailand",
+        "cashbackRate": 0.01,
+        "trackingLink": "https://invl.me/old"
+      }
+    ],
+    "campaignRows": [
+      {
+        "source": "involve_campaigns",
+        "campaignBannerId": 55,
+        "__v": 0,
+        "active": true,
+        "categoryKey": null,
+        "country": "Thailand",
+        "createdAt": "2026-11-15T05:51:00.000Z",
+        "offerId": null,
+        "offerName": "Shopee Thailand",
+        "sourceHash": "0438d71ef23e9b17afd4796cb3f24a4832aad7259e89d88b6f76535b2538c3d9",
+        "syncedAt": "2026-11-15T05:51:00.000Z",
+        "trackingLink": "https://invl.me/deal",
+        "updatedAt": "2026-11-15T05:51:00.000Z",
+        "voucherCode": "SAVE20",
+        "withBanner": false
+      },
+      {
+        "source": "involve_campaigns",
+        "campaignBannerId": 8001,
+        "active": false,
+        "country": "Thailand",
+        "trackingLink": "https://invl.me/old-deal",
+        "voucherCode": "OLD",
+        "syncedAt": "2026-11-15T05:51:00.000Z",
+        "updatedAt": "2026-11-15T05:51:00.000Z"
+      }
+    ],
     "partnerCalls": [
       {
         "url": "https://api.involve.asia/api/campaigns/all",
@@ -166,17 +151,6 @@
           "filters": {
             "coupons_only": true,
             "country": "Thailand"
-          },
-          "limit": 100,
-          "page": 1
-        }
-      },
-      {
-        "url": "https://api.involve.asia/api/campaigns/all",
-        "body": {
-          "filters": {
-            "coupons_only": true,
-            "country": "Vietnam"
           },
           "limit": 100,
           "page": 1
@@ -192,9 +166,9 @@
         },
         {
           "source": "involve_campaigns",
-          "pages": 2,
-          "fetched": 2,
-          "upserted": 2,
+          "pages": 1,
+          "fetched": 1,
+          "upserted": 1,
           "skipped": 0,
           "soft_deleted": 1
         }

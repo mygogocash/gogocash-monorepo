@@ -1,4 +1,4 @@
-/** Fixture timestamps omit a zone; pin UTC before any Date work. */
+/** Fixture timestamps omit a zone; pin UTC before any Date work (see RECORDED_TZ). */
 process.env.TZ = 'UTC';
 
 import { Logger, ValidationPipe } from '@nestjs/common';
@@ -132,7 +132,7 @@ function pinObjectId() {
   objectId.index = 0;
 }
 
-type PartnerMode = 'shopeextra' | 'empty-shops' | 'empty-campaigns';
+type PartnerMode = 'shopeextra' | 'empty-shops' | 'empty-campaigns' | 'error';
 
 describeLocalMongo(
   'involve-xtra, recorded before the port (#6398 Part 8)',
@@ -153,11 +153,32 @@ describeLocalMongo(
     let partnerMode: PartnerMode = 'shopeextra';
     let postSpy: jest.SpyInstance | undefined;
     const OLD_ENV = { ...process.env };
+    const failures: string[] = [];
 
-    const replay = recordedServiceCalls(RECORD_DIR, {
+    const replayHarness = recordedServiceCalls(RECORD_DIR, {
       effects: {
         logs: loggerLines(),
         commands: watchedCommands(() => connection, WATCHED),
+        shopRows: {
+          async begin() {
+            return undefined;
+          },
+          async end() {
+            return rowsOf(shops, { shopId: 1, active: 1, source: 1 }, '65e');
+          },
+        },
+        campaignRows: {
+          async begin() {
+            return undefined;
+          },
+          async end() {
+            return rowsOf(
+              campaigns,
+              { campaignBannerId: 1, country: 1, active: 1 },
+              '65e',
+            );
+          },
+        },
         partnerCalls: {
           begin() {
             partnerCalls.length = 0;
@@ -184,14 +205,38 @@ describeLocalMongo(
       }
     };
 
+    async function withEnv(
+      vars: Record<string, string | null>,
+      run: () => Promise<unknown>,
+    ) {
+      const before = { ...process.env };
+      for (const [key, value] of Object.entries(vars)) {
+        if (value === null) delete process.env[key];
+        else process.env[key] = value;
+      }
+      try {
+        return await run();
+      } finally {
+        process.env = before;
+      }
+    }
+
     const replayStep = async (
       name: string,
       call: unknown,
       run: () => Promise<unknown>,
       prepare?: () => Promise<void>,
+      env?: Record<string, string | null>,
     ) => {
       stepClock(name);
-      await replay(name, call, run, prepare);
+      const wrapped = () => (env ? withEnv(env, run) : run());
+      try {
+        await replayHarness(name, call, wrapped, prepare);
+      } catch (error) {
+        failures.push(
+          `${name}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     };
 
     function buildExplore(feeModel: unknown = feeRates) {
@@ -229,6 +274,9 @@ describeLocalMongo(
           partnerCalls.push({ url, body });
           const path = String(url).replace('https://api.involve.asia/api', '');
           if (path === '/shopeextra/all') {
+            if (partnerMode === 'error') {
+              throw new Error('partner down');
+            }
             if (partnerMode === 'empty-shops') {
               return {
                 data: {
@@ -292,14 +340,107 @@ describeLocalMongo(
           source: 'involve',
         },
       ] as never);
+      const pagingShops = Array.from({ length: 19 }, (_, index) => ({
+        ...SHOP_LIVE,
+        _id: shopOid(200 + index),
+        shopId: 2200 + index,
+        shopName: `Listed Shop ${index + 1}`,
+        cashbackRate: 0.01 + index * 0.001,
+      }));
+      const decoys = [
+        {
+          ...SHOP_LIVE,
+          _id: shopOid(301),
+          shopId: 9901,
+          shopName: 'Decoy Inactive',
+          active: false,
+        },
+        {
+          ...SHOP_STALE,
+          _id: shopOid(302),
+          shopId: 9902,
+          shopName: 'Decoy Expired Window',
+        },
+        {
+          ...SHOP_LIVE,
+          _id: shopOid(303),
+          shopId: 9903,
+          shopName: 'Decoy Vietnam',
+          country: 'Vietnam',
+        },
+        {
+          ...SHOP_LIVE,
+          _id: shopOid(304),
+          shopId: 9904,
+          shopName: 'Decoy Marketplace',
+          marketplace: 'lazada',
+        },
+        {
+          ...SHOP_LIVE,
+          _id: shopOid(305),
+          shopId: 9905,
+          shopName: 'Decoy Search Miss',
+        },
+        {
+          ...SHOP_LIVE,
+          _id: shopOid(306),
+          shopId: 9906,
+          shopName: 'Decoy Preferred Type',
+          shopType: 'preferred',
+        },
+        {
+          ...SHOP_LIVE,
+          _id: shopOid(307),
+          shopId: 9907,
+          shopName: 'Decoy Floor Miss',
+          cashbackRate: 0.001,
+        },
+        {
+          ...SHOP_LIVE,
+          _id: shopOid(308),
+          shopId: 9908,
+          shopName: 'Decoy Other Offer',
+          offerId: OFFER_PARENT,
+        },
+        {
+          ...SHOP_LIVE,
+          _id: shopOid(309),
+          shopId: 9909,
+          shopName: 'Sort Tie High Id',
+          cashbackRate: SHOP_LIVE.cashbackRate,
+        },
+      ];
       await shops.collection.insertMany([
         { ...SHOP_LIVE, _id: shopOid(1) },
         { ...SHOP_STALE, _id: shopOid(2) },
         { ...SHOP_COVERAGE, _id: shopOid(3) },
+        ...pagingShops,
+        ...decoys,
       ] as never);
       await campaigns.collection.insertMany([
         { ...CAMPAIGN_TH, _id: shopOid(10) },
         { ...CAMPAIGN_VN, _id: shopOid(11) },
+        {
+          ...CAMPAIGN_TH,
+          _id: shopOid(12),
+          campaignBannerId: 903,
+          active: false,
+          voucherCode: 'DECOY-OFF',
+        },
+        {
+          ...CAMPAIGN_TH,
+          _id: shopOid(13),
+          campaignBannerId: 904,
+          dateEnd: new Date('2020-01-01T00:00:00.000Z'),
+          voucherCode: 'DECOY-OLD',
+        },
+        {
+          ...CAMPAIGN_TH,
+          _id: shopOid(14),
+          campaignBannerId: 905,
+          country: 'Singapore',
+          voucherCode: 'DECOY-SG',
+        },
       ] as never);
     }
 
@@ -397,26 +538,61 @@ describeLocalMongo(
       delete process.env.CRON_ENABLED;
     });
 
+    afterEach(() => {
+      const failed = failures.splice(0);
+      if (failed.length > 0) {
+        throw new Error(
+          `${failed.length} recorded step(s) failed:\n\n${failed.join('\n\n')}`,
+        );
+      }
+    });
+
     afterAll(async () => {
       process.env = { ...OLD_ENV };
       postSpy?.mockRestore();
       await connection?.dropDatabase().catch(() => undefined);
       await connection?.close();
       jest.useRealTimers();
-      const orphans = replay.unreplayed();
+      const orphans = replayHarness.unreplayed();
       if (orphans.length > 0) {
         throw new Error(`No step replayed ${orphans.join(', ')}`);
       }
     });
 
-    it('records every entry point', async () => {
-      await replayStep(
+    async function caught(run: () => Promise<unknown>) {
+      try {
+        const value = await run();
+        return { ok: true, value: value === undefined ? null : value };
+      } catch (error) {
+        return {
+          ok: false,
+          message: error instanceof Error ? error.message : String(error),
+        };
+      }
+    }
+
+    async function runStep(
+      filter: ((name: string) => boolean) | undefined,
+      name: string,
+      call: unknown,
+      run: () => Promise<unknown>,
+      prepare?: () => Promise<void>,
+      env?: Record<string, string | null>,
+    ) {
+      if (filter && !filter(name)) return;
+      await replayStep(name, call, run, prepare, env);
+    }
+
+    async function recordAllSteps(filter?: (name: string) => boolean) {
+      await runStep(
+        filter,
         '01-list-shops-default',
-        { method: 'listShops' },
-        () => explore.listShops({}, NOW),
+        { method: 'listShops', limit: 20 },
+        () => explore.listShops({ limit: 20, page: 1 }, NOW),
         seedExploreWorld,
       );
-      await replayStep(
+      await runStep(
+        filter,
         '02-list-shops-search-and-floor',
         { method: 'listShops', filters: 'search+cashbackMin' },
         () =>
@@ -433,7 +609,8 @@ describeLocalMongo(
           ),
         seedExploreWorld,
       );
-      await replayStep(
+      await runStep(
+        filter,
         '03-list-shops-platform-offer',
         { method: 'listShops', platformOfferId: true },
         () =>
@@ -443,61 +620,78 @@ describeLocalMongo(
           ),
         seedExploreWorld,
       );
-      await replayStep(
+      await runStep(
+        filter,
         '04-list-shops-exact-shop-id',
         { method: 'listShops', shopId: 2422275 },
         () => explore.listShops({ shopId: 2422275 }, NOW),
         seedExploreWorld,
       );
-      await replayStep(
+      await runStep(
+        filter,
+        '13-list-shops-page-two',
+        { method: 'listShops', page: 2, limit: 20 },
+        () => explore.listShops({ limit: 20, page: 2 }, NOW),
+        seedExploreWorld,
+      );
+      await runStep(
+        filter,
         '05-list-deals-default',
         { method: 'listDeals' },
         () => explore.listDeals({}, NOW),
         seedExploreWorld,
       );
-      await replayStep(
+      await runStep(
+        filter,
         '06-list-deals-vn',
         { method: 'listDeals', country: 'VN' },
         () => explore.listDeals({ country: 'VN', category: 'fashion' }, NOW),
         seedExploreWorld,
       );
-      await replayStep(
+      await runStep(
+        filter,
         '07-list-deals-unknown-market',
         { method: 'listDeals', country: 'SG' },
         () => explore.listDeals({ country: 'SG', page: 2, limit: 5 }, NOW),
         seedExploreWorld,
       );
-      await replayStep(
+      await runStep(
+        filter,
         '08-list-shops-by-ids',
         { method: 'listShopsByIds' },
         () => explore.listShopsByIds([2001, 2002, 9999], 'Thailand', NOW),
         seedExploreWorld,
       );
-      await replayStep(
+      await runStep(
+        filter,
         '09-list-shops-by-ids-empty',
         { method: 'listShopsByIds', shopIds: [] },
         () => explore.listShopsByIds([], undefined, NOW),
         seedExploreWorld,
       );
-      await replayStep(
+      await runStep(
+        filter,
         '10-find-shop-coverage-hit',
         { method: 'findShopCoverage', shopId: 2422275 },
         () => explore.findShopCoverage(2422275, NOW),
         seedExploreWorld,
       );
-      await replayStep(
+      await runStep(
+        filter,
         '11-find-shop-coverage-miss',
         { method: 'findShopCoverage', shopId: 1 },
         () => explore.findShopCoverage(1, NOW),
         seedExploreWorld,
       );
-      await replayStep(
+      await runStep(
+        filter,
         '12-member-rate-without-fee-model',
         { method: 'memberRateFeePercent', feeModel: 'absent' },
         () => exploreNoFee.memberRateFeePercent(),
         seedExploreWorld,
       );
-      await replayStep(
+      await runStep(
+        filter,
         '20-sync-shopee-xtra',
         { method: 'syncShopeeXtra' },
         () => sync.syncShopeeXtra(),
@@ -510,7 +704,8 @@ describeLocalMongo(
           } as never);
         },
       );
-      await replayStep(
+      await runStep(
+        filter,
         '21-sync-shopee-empty-guard',
         { method: 'syncShopeeXtra', emptyFeed: true },
         () => sync.syncShopeeXtra(),
@@ -519,50 +714,13 @@ describeLocalMongo(
           await seedSyncBaseline();
         },
       );
-      await replayStep(
-        '22-sync-campaigns-th-vn',
-        { method: 'syncCampaigns', markets: 'TH,VN' },
+      await runStep(
+        filter,
+        '24-sync-shopee-partner-error',
+        { method: 'syncShopeeXtra', partnerError: true },
+        () => caught(() => sync.syncShopeeXtra()),
         async () => {
-          process.env.INVOLVE_XTRA_MARKETS = 'TH,VN';
-          return sync.syncCampaigns();
-        },
-        seedSyncBaseline,
-      );
-      await replayStep(
-        '23-sync-campaigns-empty-guard',
-        { method: 'syncCampaigns', emptyFeed: true },
-        () => sync.syncCampaigns(),
-        async () => {
-          partnerMode = 'empty-campaigns';
-          await seedSyncBaseline();
-        },
-      );
-      await replayStep(
-        '30-scheduler-cron-disabled-shops',
-        { method: 'nightlyShopeeXtra', CRON_ENABLED: 'false' },
-        async () => {
-          process.env.CRON_ENABLED = 'false';
-          await scheduler.nightlyShopeeXtra();
-        },
-        seedSyncBaseline,
-      );
-      await replayStep(
-        '31-scheduler-cron-disabled-campaigns',
-        { method: 'dailyCampaigns', CRON_ENABLED: 'false' },
-        async () => {
-          process.env.CRON_ENABLED = 'false';
-          await scheduler.dailyCampaigns();
-        },
-        seedSyncBaseline,
-      );
-      await replayStep(
-        '32-scheduler-cron-enabled-shops',
-        { method: 'nightlyShopeeXtra', CRON_ENABLED: 'unset' },
-        async () => {
-          delete process.env.CRON_ENABLED;
-          await scheduler.nightlyShopeeXtra();
-        },
-        async () => {
+          partnerMode = 'error';
           await seedSyncBaseline();
           await offers.collection.insertOne({
             _id: OFFER_PARENT,
@@ -571,19 +729,79 @@ describeLocalMongo(
           } as never);
         },
       );
-      await replayStep(
+      await runStep(
+        filter,
+        '22-sync-campaigns-th-vn',
+        { method: 'syncCampaigns', markets: 'TH,VN' },
+        () => sync.syncCampaigns(),
+        seedSyncBaseline,
+        { INVOLVE_XTRA_MARKETS: 'TH,VN' },
+      );
+      await runStep(
+        filter,
+        '23-sync-campaigns-empty-guard',
+        { method: 'syncCampaigns', emptyFeed: true },
+        () => sync.syncCampaigns(),
+        async () => {
+          partnerMode = 'empty-campaigns';
+          await seedSyncBaseline();
+        },
+      );
+      await runStep(
+        filter,
+        '30-scheduler-cron-disabled-shops',
+        { method: 'nightlyShopeeXtra', CRON_ENABLED: 'false' },
+        () => scheduler.nightlyShopeeXtra(),
+        seedSyncBaseline,
+        { CRON_ENABLED: 'false' },
+      );
+      await runStep(
+        filter,
+        '31-scheduler-cron-disabled-campaigns',
+        { method: 'dailyCampaigns', CRON_ENABLED: 'false' },
+        () => scheduler.dailyCampaigns(),
+        seedSyncBaseline,
+        { CRON_ENABLED: 'false' },
+      );
+      await runStep(
+        filter,
+        '32-scheduler-cron-enabled-shops',
+        { method: 'nightlyShopeeXtra', CRON_ENABLED: 'unset' },
+        () => scheduler.nightlyShopeeXtra(),
+        async () => {
+          await seedSyncBaseline();
+          await offers.collection.insertOne({
+            _id: OFFER_PARENT,
+            offer_name: 'Shopee Thailand',
+            countries: 'Thailand',
+          } as never);
+        },
+        { CRON_ENABLED: null },
+      );
+      await runStep(
+        filter,
+        '33-scheduler-cron-enabled-campaigns',
+        { method: 'dailyCampaigns', CRON_ENABLED: 'unset' },
+        () => scheduler.dailyCampaigns(),
+        seedSyncBaseline,
+        { CRON_ENABLED: null },
+      );
+      await runStep(
+        filter,
         '40-get-explore-shops',
         { method: 'GET', path: '/explore/shops?limit=5' },
         () => routeAnswer('/explore/shops?limit=5'),
         seedExploreWorld,
       );
-      await replayStep(
+      await runStep(
+        filter,
         '41-get-explore-deals',
         { method: 'GET', path: '/explore/deals?country=VN&limit=5' },
         () => routeAnswer('/explore/deals?country=VN&limit=5'),
         seedExploreWorld,
       );
-      await replayStep(
+      await runStep(
+        filter,
         '50-admin-sync-shops',
         { method: 'syncShopeeXtra', entry: 'admin/manual' },
         () => sync.syncShopeeXtra(),
@@ -596,12 +814,55 @@ describeLocalMongo(
           } as never);
         },
       );
-      await replayStep(
+      await runStep(
+        filter,
         '51-admin-sync-campaigns',
         { method: 'syncCampaigns', entry: 'admin/manual' },
         () => sync.syncCampaigns(),
         seedSyncBaseline,
       );
+    }
+
+    const STEP_NAMES = [
+      '01-list-shops-default',
+      '02-list-shops-search-and-floor',
+      '03-list-shops-platform-offer',
+      '04-list-shops-exact-shop-id',
+      '13-list-shops-page-two',
+      '05-list-deals-default',
+      '06-list-deals-vn',
+      '07-list-deals-unknown-market',
+      '08-list-shops-by-ids',
+      '09-list-shops-by-ids-empty',
+      '10-find-shop-coverage-hit',
+      '11-find-shop-coverage-miss',
+      '12-member-rate-without-fee-model',
+      '20-sync-shopee-xtra',
+      '21-sync-shopee-empty-guard',
+      '24-sync-shopee-partner-error',
+      '22-sync-campaigns-th-vn',
+      '23-sync-campaigns-empty-guard',
+      '30-scheduler-cron-disabled-shops',
+      '31-scheduler-cron-disabled-campaigns',
+      '32-scheduler-cron-enabled-shops',
+      '33-scheduler-cron-enabled-campaigns',
+      '40-get-explore-shops',
+      '41-get-explore-deals',
+      '50-admin-sync-shops',
+      '51-admin-sync-campaigns',
+    ] as const;
+
+    it('records every entry point', async () => {
+      await recordAllSteps();
+    });
+
+    it.each([...STEP_NAMES])('replays %s alone', async (only) => {
+      await recordAllSteps((name) => name === only);
+    });
+
+    it('uses each step number once', () => {
+      const numbers = STEP_NAMES.map((name) => parseInt(name, 10));
+      expect(new Set(numbers).size).toBe(numbers.length);
     });
   },
 );
@@ -668,6 +929,25 @@ function watchedCommands(
       return rows;
     },
   };
+}
+
+async function rowsOf(
+  target: Model<unknown>,
+  sort: Record<string, 1 | -1>,
+  fixedPrefix: string,
+): Promise<unknown[]> {
+  const rows = (await target
+    .find()
+    .sort(sort)
+    .lean()
+    .exec()) as unknown as Array<Record<string, unknown>>;
+  return rows.map((row) => {
+    const copy = { ...row };
+    const id = String(row._id);
+    if (id.startsWith(fixedPrefix)) copy._id = `fixed:${id}`;
+    else delete copy._id;
+    return copy;
+  });
 }
 
 function loggerLines() {
