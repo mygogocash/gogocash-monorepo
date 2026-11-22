@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { MongoMintLedgerRetentionAdapter } from './mint-ledger-retention.mongo.adapter';
 import { MintLedgerRetentionService } from './mint-ledger-retention.service';
 
 const NOW = new Date('2026-10-29T00:00:00.000Z');
@@ -186,10 +187,12 @@ function setup(stores: {
   const users = collection(stores.users ?? [LIVE_MEMBER]);
   const offers = collection(stores.offers ?? []);
   const service = new MintLedgerRetentionService(
-    reservations as never,
-    conversions as never,
-    users as never,
-    offers as never,
+    new MongoMintLedgerRetentionAdapter(
+      reservations as never,
+      conversions as never,
+      users as never,
+      offers as never,
+    ),
   );
   return { service, reservations, conversions };
 }
