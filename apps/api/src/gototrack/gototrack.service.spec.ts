@@ -777,7 +777,7 @@ describe('GototrackService detection and activation', () => {
     expect(activationEventModel.findByIdAndUpdate).toHaveBeenCalledWith(
       expect.any(Types.ObjectId),
       { deeplink: response.deeplink },
-      { returnDocument: 'after' },
+      { returnDocument: 'after', lean: true },
     );
     const createOrder = activationEventModel.create.mock.invocationCallOrder[0];
     const involveOrder =
