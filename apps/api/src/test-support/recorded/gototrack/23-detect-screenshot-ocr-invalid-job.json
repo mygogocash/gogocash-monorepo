@@ -1,0 +1,196 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/gototrack/detect",
+    "body": {
+      "method": "screenshot_ocr",
+      "screenshotJobId": "64b000000000000000000998",
+      "observedAt": "2026-11-15T05:05:04.000Z",
+      "platform": "android"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "142",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8e-JyX8dUmUFLjPM/qpBhXgzjGedAk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Screenshot recovery job is invalid or expired",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/gototrack/detect"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "gogosense_user_settings",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_detection_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_activation_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_screenshot_jobs",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "gototrack:detect-write::127.0.0.1",
+          "$expr": {
+            "$lt": [
+              {
+                "$size": {
+                  "$filter": {
+                    "input": {
+                      "$ifNull": [
+                        "$hits",
+                        []
+                      ]
+                    },
+                    "as": "h",
+                    "cond": {
+                      "$gt": [
+                        "$$h",
+                        1794718740000
+                      ]
+                    }
+                  }
+                }
+              },
+              30
+            ]
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "hits": {
+                "$concatArrays": [
+                  {
+                    "$filter": {
+                      "input": {
+                        "$ifNull": [
+                          "$hits",
+                          []
+                        ]
+                      },
+                      "as": "h",
+                      "cond": {
+                        "$gt": [
+                          "$$h",
+                          1794718740000
+                        ]
+                      }
+                    }
+                  },
+                  [
+                    1794718800000
+                  ]
+                ]
+              },
+              "expiresAt": {
+                "$date": "2026-11-15T06:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "gototrack:detect-write::127.0.0.1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "rate_limit_hits",
+        "document": {
+          "hits": [
+            1794718800000
+          ],
+          "expiresAt": {
+            "$date": "2026-11-15T06:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_user_settings",
+        "filter": {
+          "user_id": "64b000000000000000000001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_merchants",
+        "filter": {
+          "enabled": true
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_screenshot_jobs",
+        "filter": {
+          "_id": {
+            "$oid": "64b000000000000000000998"
+          },
+          "user_id": "64b000000000000000000001",
+          "expires_at": {
+            "$gt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "AnalyticsService.capture": [],
+    "TrackingTapService": [],
+    "rows:gogosense_user_settings": [],
+    "rows:gogosense_detection_events": [],
+    "rows:gogosense_activation_events": [],
+    "rows:gogosense_screenshot_jobs": []
+  }
+}

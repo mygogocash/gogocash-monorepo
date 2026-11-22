@@ -1,9 +1,11 @@
 import { Global, Module } from '@nestjs/common';
 import { Types, type Connection } from 'mongoose';
+import request from 'supertest';
 
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
-import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { MongoRateLimitHitStore } from 'src/auth/mongo-rate-limit.store';
+import { setSharedRateLimitStore } from 'src/auth/rate-limit.store';
 import { InvolveService } from 'src/involve/involve.service';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import {
@@ -50,7 +52,35 @@ const WATCHED = [
   'gogosense_activation_events',
   'gogosense_screenshot_jobs',
   'offers',
+  'rate_limit_hits',
 ] as const;
+
+const DETECT_POST = post('/gototrack/detect', {
+  method: 'android_package',
+  packageName: 'com.shopee.th',
+  observedAt: '2026-11-15T05:05:00.000Z',
+  platform: 'android',
+});
+
+async function storeDown(
+  connection: Connection,
+  modelName: string,
+  method: string,
+  replay: (name: string, req: RecordedRequest) => Promise<void>,
+  name: string,
+  req: RecordedRequest,
+): Promise<void> {
+  const spy = jest
+    .spyOn(connection.model(modelName), method as 'find')
+    .mockImplementation(() => {
+      throw new Error('mongo down');
+    });
+  try {
+    await replay(name, req);
+  } finally {
+    spy.mockRestore();
+  }
+}
 
 const analyticsCalls = callLog();
 const tapCalls = callLog();
@@ -92,54 +122,58 @@ describeLocalMongo(
   () => {
     jest.setTimeout(180_000);
     const connRef = (): Connection => connection();
-    const { replay, connection } = useRecordedApp('gototrack', baseMongoUri!, {
-      modules: [GototrackRecordedModule, AnalyticsStandInModule],
-      guards: [FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard],
-      user: caller,
-      providers: [
-        [InvolveService, involveStandIn],
-        [
-          TrackingTapService,
-          {
-            recordSuccess: (...args: unknown[]) =>
-              tapCalls.record(['ok', ...args]),
-            recordFailure: (...args: unknown[]) =>
-              tapCalls.record(['fail', ...args]),
-            stampResult: (_tap: unknown, result: unknown) => result,
-          },
+    const { replay, connection, server } = useRecordedApp(
+      'gototrack',
+      baseMongoUri!,
+      {
+        modules: [GototrackRecordedModule, AnalyticsStandInModule],
+        guards: [FirebaseAuthGuard, TermsAcceptanceGuard],
+        user: caller,
+        providers: [
+          [InvolveService, involveStandIn],
+          [
+            TrackingTapService,
+            {
+              recordSuccess: (...args: unknown[]) =>
+                tapCalls.record(['ok', ...args]),
+              recordFailure: (...args: unknown[]) =>
+                tapCalls.record(['fail', ...args]),
+              stampResult: (_tap: unknown, result: unknown) => result,
+            },
+          ],
         ],
-      ],
-      mongo: { monitorCommands: true },
-      env: {
-        GOGOTRACK_ENABLED: undefined,
-        GOTOTRACK_ENABLED: undefined,
+        mongo: { monitorCommands: true },
+        env: {
+          GOGOTRACK_ENABLED: undefined,
+          GOTOTRACK_ENABLED: undefined,
+        },
+        effects: {
+          warnings: loggerWarningLog(),
+          commands: mongoCommandLog(connRef, WATCHED),
+          'AnalyticsService.capture': analyticsCalls.source,
+          TrackingTapService: tapCalls.source,
+          'rows:gogosense_user_settings': changedRowsIn(
+            connRef,
+            'gogosense_user_settings',
+          ),
+          'rows:gogosense_detection_events': changedRowsIn(
+            connRef,
+            'gogosense_detection_events',
+            { omitInsertedId: true },
+          ),
+          'rows:gogosense_activation_events': changedRowsIn(
+            connRef,
+            'gogosense_activation_events',
+            { omitInsertedId: true },
+          ),
+          'rows:gogosense_screenshot_jobs': changedRowsIn(
+            connRef,
+            'gogosense_screenshot_jobs',
+            { omitInsertedId: true },
+          ),
+        },
       },
-      effects: {
-        warnings: loggerWarningLog(),
-        commands: mongoCommandLog(connRef, WATCHED),
-        'AnalyticsService.capture': analyticsCalls.source,
-        TrackingTapService: tapCalls.source,
-        'rows:gogosense_user_settings': changedRowsIn(
-          connRef,
-          'gogosense_user_settings',
-        ),
-        'rows:gogosense_detection_events': changedRowsIn(
-          connRef,
-          'gogosense_detection_events',
-          { omitInsertedId: true },
-        ),
-        'rows:gogosense_activation_events': changedRowsIn(
-          connRef,
-          'gogosense_activation_events',
-          { omitInsertedId: true },
-        ),
-        'rows:gogosense_screenshot_jobs': changedRowsIn(
-          connRef,
-          'gogosense_screenshot_jobs',
-          { omitInsertedId: true },
-        ),
-      },
-    });
+    );
 
     beforeAll(async () => {
       const db = connection().db!;
@@ -194,6 +228,13 @@ describeLocalMongo(
         deeplink: 'https://invol.co/manual',
         expires_at: new Date('2026-12-01T05:00:00.000Z'),
       });
+      const store = new MongoRateLimitHitStore(connection());
+      await store.ensureIndexes();
+      setSharedRateLimitStore(store);
+    });
+
+    afterAll(() => {
+      setSharedRateLimitStore(undefined);
     });
 
     beforeEach(async () => {
@@ -210,6 +251,7 @@ describeLocalMongo(
         .collection('gogosense_activation_events')
         .deleteMany({ source: { $ne: MANUAL_OFFER_ACTIVATION_SOURCE } });
       await db.collection('gogosense_screenshot_jobs').deleteMany({});
+      await db.collection('rate_limit_hits').deleteMany({});
       await db.collection('gogosense_user_settings').insertOne({
         user_id: MEMBER,
         enabled: true,
@@ -314,6 +356,66 @@ describeLocalMongo(
         }),
       ],
       ['19-manual-ttl-index-present', get('/gototrack/settings')],
+      [
+        '20-detect-usage-stats-disabled',
+        post('/gototrack/detect', {
+          method: 'android_package',
+          packageName: 'com.shopee.th',
+          observedAt: '2026-11-15T05:05:01.000Z',
+          platform: 'android',
+        }),
+      ],
+      [
+        '21-detect-notification-disabled',
+        post('/gototrack/detect', {
+          method: 'notification',
+          notificationText: 'Your Shopee order shipped',
+          observedAt: '2026-11-15T05:05:02.000Z',
+          platform: 'android',
+        }),
+      ],
+      [
+        '22-detect-screenshot-ocr-missing-job',
+        post('/gototrack/detect', {
+          method: 'screenshot_ocr',
+          observedAt: '2026-11-15T05:05:03.000Z',
+          platform: 'android',
+        }),
+      ],
+      [
+        '23-detect-screenshot-ocr-invalid-job',
+        post('/gototrack/detect', {
+          method: 'screenshot_ocr',
+          screenshotJobId: OID(998).toHexString(),
+          observedAt: '2026-11-15T05:05:04.000Z',
+          platform: 'android',
+        }),
+      ],
+      [
+        '24-detect-screenshot-ocr-found',
+        post('/gototrack/detect', {
+          method: 'screenshot_ocr',
+          screenshotJobId: OID(601).toHexString(),
+          observedAt: '2026-11-15T05:05:05.000Z',
+          platform: 'android',
+        }),
+      ],
+      [
+        '25-detect-invalid-body',
+        post('/gototrack/detect', {
+          method: 'not_a_method',
+          observedAt: '2026-11-15T05:05:06.000Z',
+          platform: 'android',
+        }),
+      ],
+      ['26-screenshot-recovery-disabled', post('/gototrack/screenshot', {})],
+      [
+        '27-screenshot-get-expired',
+        get(`/gototrack/screenshot/${OID(602).toHexString()}`),
+      ],
+      ['28-detection-ttl-index-present', get('/gototrack/settings')],
+      ['29-screenshot-ttl-index-present', get('/gototrack/settings')],
+      ['30-timeline-with-rows', get('/gototrack/timeline')],
     ];
 
     async function runStep(name: string, req: RecordedRequest) {
@@ -344,16 +446,104 @@ describeLocalMongo(
             recommended_action: 'activate',
           });
       }
-      if (name === '19-manual-ttl-index-present') {
-        const indexes = await connection()
+      if (name === '20-detect-usage-stats-disabled') {
+        await connection()
+          .db!.collection('gogosense_user_settings')
+          .updateOne(
+            { user_id: MEMBER },
+            { $set: { usage_stats_enabled: false } },
+          );
+      }
+      if (name === '21-detect-notification-disabled') {
+        await connection()
+          .db!.collection('gogosense_user_settings')
+          .updateOne(
+            { user_id: MEMBER },
+            { $set: { notification_listener_enabled: false } },
+          );
+      }
+      if (name === '24-detect-screenshot-ocr-found') {
+        await connection()
+          .db!.collection('gogosense_screenshot_jobs')
+          .insertOne({
+            _id: OID(601),
+            user_id: MEMBER,
+            status: 'pending',
+            expires_at: new Date('2026-12-01T05:00:00.000Z'),
+          });
+      }
+      if (name === '26-screenshot-recovery-disabled') {
+        await connection()
+          .db!.collection('gogosense_user_settings')
+          .updateOne(
+            { user_id: MEMBER },
+            { $set: { screenshot_recovery_enabled: false } },
+          );
+      }
+      if (name === '27-screenshot-get-expired') {
+        await connection()
+          .db!.collection('gogosense_screenshot_jobs')
+          .insertOne({
+            _id: OID(602),
+            user_id: MEMBER,
+            status: 'pending',
+            expires_at: new Date('2020-01-01T00:00:00.000Z'),
+          });
+      }
+      if (name === '30-timeline-with-rows') {
+        await connection()
+          .db!.collection('gogosense_detection_events')
+          .insertOne({
+            _id: OID(701),
+            user_id: MEMBER,
+            merchant_id: 'merchant-shopee',
+            network_merchant_id: 103877,
+            matched: true,
+            detection_method: 'android_package',
+            observed_at: new Date('2026-11-15T05:00:00.000Z'),
+            expires_at: new Date('2026-02-13T05:00:00.000Z'),
+            recommended_action: 'activate',
+          });
+        await connection()
           .db!.collection('gogosense_activation_events')
-          .indexes();
-        const ttl = indexes.find(
-          (ix) => ix.name === MANUAL_OFFER_ACTIVATION_TTL_INDEX,
-        );
+          .insertOne({
+            _id: OID(702),
+            user_id: MEMBER,
+            merchant_id: 'merchant-shopee',
+            source: 'gototrack',
+            offer_id: 5031,
+            network_merchant_id: 103877,
+            deeplink: 'https://invol.co/prior',
+            detection_event_id: OID(701),
+          });
+      }
+      const assertTtlIndex = async (
+        collection: string,
+        indexName: string,
+      ): Promise<void> => {
+        const indexes = await connection().db!.collection(collection).indexes();
+        const ttl = indexes.find((ix) => ix.name === indexName);
         if (!ttl || ttl.expireAfterSeconds !== 0) {
-          throw new Error(`missing ${MANUAL_OFFER_ACTIVATION_TTL_INDEX}`);
+          throw new Error(`missing TTL index ${indexName} on ${collection}`);
         }
+      };
+      if (name === '19-manual-ttl-index-present') {
+        await assertTtlIndex(
+          'gogosense_activation_events',
+          MANUAL_OFFER_ACTIVATION_TTL_INDEX,
+        );
+      }
+      if (name === '28-detection-ttl-index-present') {
+        await assertTtlIndex(
+          'gogosense_detection_events',
+          'ttl_gototrack_detection_event',
+        );
+      }
+      if (name === '29-screenshot-ttl-index-present') {
+        await assertTtlIndex(
+          'gogosense_screenshot_jobs',
+          'ttl_gototrack_screenshot_job',
+        );
       }
       try {
         await replay(name, req);
@@ -363,5 +553,140 @@ describeLocalMongo(
     }
 
     it.each(STEPS)('%s', async (name, req) => runStep(name, req));
+
+    it('31-merchants-catalog-store-failure', () =>
+      storeDown(
+        connection(),
+        'GototrackMerchant',
+        'find',
+        replay,
+        '31-merchants-catalog-store-failure',
+        get('/gototrack/merchants?country=TH'),
+      ));
+
+    it('32-detect-write-store-failure', () =>
+      storeDown(
+        connection(),
+        'GototrackDetectionEvent',
+        'create',
+        replay,
+        '32-detect-write-store-failure',
+        DETECT_POST,
+      ));
+
+    it('33-settings-get-store-failure', () =>
+      storeDown(
+        connection(),
+        'GototrackUserSettings',
+        'findOne',
+        replay,
+        '33-settings-get-store-failure',
+        get('/gototrack/settings'),
+      ));
+
+    it('34-settings-post-store-failure', () =>
+      storeDown(
+        connection(),
+        'GototrackUserSettings',
+        'findOneAndUpdate',
+        replay,
+        '34-settings-post-store-failure',
+        post('/gototrack/settings', { usageStatsEnabled: false }),
+      ));
+
+    it('35-timeline-store-failure', () =>
+      storeDown(
+        connection(),
+        'GototrackDetectionEvent',
+        'find',
+        replay,
+        '35-timeline-store-failure',
+        get('/gototrack/timeline'),
+      ));
+
+    it('36-screenshot-create-store-failure', () =>
+      storeDown(
+        connection(),
+        'GototrackScreenshotJob',
+        'create',
+        replay,
+        '36-screenshot-create-store-failure',
+        post('/gototrack/screenshot', {}),
+      ));
+
+    it('37-screenshot-get-store-failure', () =>
+      storeDown(
+        connection(),
+        'GototrackScreenshotJob',
+        'findOne',
+        replay,
+        '37-screenshot-get-store-failure',
+        get(`/gototrack/screenshot/${OID(603).toHexString()}`),
+      ));
+
+    it('38-activate-write-store-failure', async () => {
+      await connection()
+        .db!.collection('gogosense_detection_events')
+        .insertOne({
+          _id: OID(503),
+          user_id: MEMBER,
+          merchant_id: 'merchant-shopee',
+          network_merchant_id: 103877,
+          matched: true,
+          detection_method: 'android_package',
+          observed_at: new Date('2026-11-15T05:00:00.000Z'),
+          expires_at: new Date('2026-02-13T05:00:00.000Z'),
+          recommended_action: 'activate',
+        });
+      return storeDown(
+        connection(),
+        'GototrackActivationEvent',
+        'create',
+        replay,
+        '38-activate-write-store-failure',
+        post('/gototrack/activate', {
+          merchantId: 'merchant-shopee',
+          source: 'gototrack',
+          detectionEventId: OID(503).toHexString(),
+        }),
+      );
+    });
+
+    it('39-detect-rate-limited', async () => {
+      for (let hit = 0; hit < 30; hit += 1) {
+        await request(server())
+          .post('/gototrack/detect')
+          .send({
+            method: 'android_package',
+            packageName: 'com.shopee.th',
+            observedAt: '2026-11-15T05:09:00.000Z',
+            platform: 'android',
+          })
+          .expect((res) => {
+            if (res.status !== 201 && res.status !== 400) {
+              throw new Error(
+                `burn detect expected 201 or 400, got ${res.status}`,
+              );
+            }
+          });
+      }
+      await replay('39-detect-rate-limited', DETECT_POST);
+    });
+
+    it('40-activate-rate-limited', async () => {
+      for (let hit = 0; hit < 10; hit += 1) {
+        await request(server())
+          .post('/gototrack/activate')
+          .send({})
+          .expect(400);
+      }
+      await replay(
+        '40-activate-rate-limited',
+        post('/gototrack/activate', {
+          merchantId: 'merchant-shopee',
+          source: 'gototrack',
+        }),
+      );
+    });
   },
 );
