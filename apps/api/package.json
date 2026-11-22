@@ -294,7 +294,7 @@
     "swagger-ui-express": "^5.0.1",
     "telegraf": "^4.16.3",
     "tldts": "^7.4.19",
-    "web-push": "^3.6.7"
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@gogocash/contracts": "0.1.0",
