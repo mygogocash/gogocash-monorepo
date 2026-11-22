@@ -114,6 +114,221 @@
         "collection": "points",
         "filter": {
           "_id": {
+            "$oid": "64b1000000000000000000d2"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64b1000000000000000000a1"
+              }
+            ]
+          },
+          "provisional_scoring.window_start_at": {
+            "$lte": {
+              "$date": "2026-11-10T05:00:00.000Z"
+            }
+          },
+          "provisional_scoring.window_end_exclusive_at": {
+            "$gt": {
+              "$date": "2026-11-10T05:00:00.000Z"
+            }
+          },
+          "provisional_scoring.policy": "tracked_pending_v1",
+          "provisional_scoring.state": {
+            "$in": [
+              "shadow",
+              "live"
+            ]
+          },
+          "provisional_scoring.arrival_grace_end_at": {
+            "$gt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "provisional_scoring": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000d2"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_score_states",
+        "filter": {
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "user_id": {
+            "$oid": "64b1000000000000000000b2"
+          },
+          "projection_version": 1,
+          "score_active": true
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "$or": [
+            {
+              "action": "referral",
+              "type": "add",
+              "createdAt": {
+                "$gte": {
+                  "$date": "2026-06-01T00:00:00.000Z"
+                },
+                "$lt": {
+                  "$date": "2026-12-01T00:00:00.000Z"
+                }
+              }
+            },
+            {
+              "action": "quest_task_v2",
+              "idempotency_key": {
+                "$regex": "^quest:64b1000000000000000000a1:task:.+?:referrer:"
+              }
+            }
+          ],
+          "user_id": {
+            "$oid": "64b1000000000000000000b2"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "user_id": 1,
+          "point": 1,
+          "type": 1,
+          "action": 1,
+          "createdAt": 1,
+          "updatedAt": 1,
+          "idempotency_key": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "user_id": {
+            "$oid": "64b1000000000000000000b2"
+          },
+          "action": {
+            "$regex": "^reward_quest_social"
+          },
+          "type": "add",
+          "updatedAt": {
+            "$gte": {
+              "$date": "2026-06-01T00:00:00.000Z"
+            },
+            "$lt": {
+              "$date": "2026-12-01T00:00:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "user_id": 1,
+          "point": 1,
+          "type": 1,
+          "action": 1,
+          "createdAt": 1,
+          "updatedAt": 1,
+          "idempotency_key": 1
+        }
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_user_score_projections",
+        "filter": {
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "user_id": {
+            "$oid": "64b1000000000000000000b2"
+          },
+          "projection_version": 1
+        },
+        "update": {
+          "$setOnInsert": {
+            "quest_id": {
+              "$oid": "64b1000000000000000000a1"
+            },
+            "user_id": {
+              "$oid": "64b1000000000000000000b2"
+            },
+            "projection_version": 1,
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          },
+          "$set": {
+            "conversion_points": 0,
+            "merchant_bonus_points": 0,
+            "threshold_bonus_points": 0,
+            "referral_points": 99,
+            "social_points": 0,
+            "score": 99,
+            "active_merchant_ids": [],
+            "source_high_water": "9ad1c8607b5dda239d6783ebccf525f641955f5afc1812d103ff1838e6e938ab",
+            "point_source_high_water": "93dda516b74b80c8ad973a22b4743e6a32d80c1549f7e71e05815502ebfd94a1",
+            "projected_at": {
+              "$date": "2026-11-15T04:59:29.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
             "$oid": "64b1000000000000000000d1"
           }
         },
@@ -325,221 +540,6 @@
         "new": true
       },
       {
-        "op": "find",
-        "collection": "points",
-        "filter": {
-          "_id": {
-            "$oid": "64b1000000000000000000d2"
-          }
-        },
-        "limit": 1,
-        "sort": null,
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "quests",
-        "filter": {
-          "_id": {
-            "$in": [
-              {
-                "$oid": "64b1000000000000000000a1"
-              }
-            ]
-          },
-          "provisional_scoring.window_start_at": {
-            "$lte": {
-              "$date": "2026-11-10T05:00:00.000Z"
-            }
-          },
-          "provisional_scoring.window_end_exclusive_at": {
-            "$gt": {
-              "$date": "2026-11-10T05:00:00.000Z"
-            }
-          },
-          "provisional_scoring.policy": "tracked_pending_v1",
-          "provisional_scoring.state": {
-            "$in": [
-              "shadow",
-              "live"
-            ]
-          },
-          "provisional_scoring.arrival_grace_end_at": {
-            "$gt": {
-              "$date": "2026-11-15T05:00:00.000Z"
-            }
-          }
-        },
-        "limit": null,
-        "sort": null,
-        "projection": {
-          "_id": 1,
-          "provisional_scoring": 1
-        }
-      },
-      {
-        "op": "find",
-        "collection": "points",
-        "filter": {
-          "_id": {
-            "$oid": "64b1000000000000000000d2"
-          }
-        },
-        "limit": 1,
-        "sort": null,
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "quests",
-        "filter": {
-          "_id": {
-            "$oid": "64b1000000000000000000a1"
-          }
-        },
-        "limit": 1,
-        "sort": null,
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "quest_conversion_score_states",
-        "filter": {
-          "quest_id": {
-            "$oid": "64b1000000000000000000a1"
-          },
-          "user_id": {
-            "$oid": "64b1000000000000000000b2"
-          },
-          "projection_version": 1,
-          "score_active": true
-        },
-        "limit": null,
-        "sort": null,
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "points",
-        "filter": {
-          "$or": [
-            {
-              "action": "referral",
-              "type": "add",
-              "createdAt": {
-                "$gte": {
-                  "$date": "2026-06-01T00:00:00.000Z"
-                },
-                "$lt": {
-                  "$date": "2026-12-01T00:00:00.000Z"
-                }
-              }
-            },
-            {
-              "action": "quest_task_v2",
-              "idempotency_key": {
-                "$regex": "^quest:64b1000000000000000000a1:task:.+?:referrer:"
-              }
-            }
-          ],
-          "user_id": {
-            "$oid": "64b1000000000000000000b2"
-          }
-        },
-        "limit": null,
-        "sort": null,
-        "projection": {
-          "_id": 1,
-          "user_id": 1,
-          "point": 1,
-          "type": 1,
-          "action": 1,
-          "createdAt": 1,
-          "updatedAt": 1,
-          "idempotency_key": 1
-        }
-      },
-      {
-        "op": "find",
-        "collection": "points",
-        "filter": {
-          "user_id": {
-            "$oid": "64b1000000000000000000b2"
-          },
-          "action": {
-            "$regex": "^reward_quest_social"
-          },
-          "type": "add",
-          "updatedAt": {
-            "$gte": {
-              "$date": "2026-06-01T00:00:00.000Z"
-            },
-            "$lt": {
-              "$date": "2026-12-01T00:00:00.000Z"
-            }
-          }
-        },
-        "limit": null,
-        "sort": null,
-        "projection": {
-          "_id": 1,
-          "user_id": 1,
-          "point": 1,
-          "type": 1,
-          "action": 1,
-          "createdAt": 1,
-          "updatedAt": 1,
-          "idempotency_key": 1
-        }
-      },
-      {
-        "op": "findAndModify",
-        "collection": "quest_user_score_projections",
-        "filter": {
-          "quest_id": {
-            "$oid": "64b1000000000000000000a1"
-          },
-          "user_id": {
-            "$oid": "64b1000000000000000000b2"
-          },
-          "projection_version": 1
-        },
-        "update": {
-          "$setOnInsert": {
-            "quest_id": {
-              "$oid": "64b1000000000000000000a1"
-            },
-            "user_id": {
-              "$oid": "64b1000000000000000000b2"
-            },
-            "projection_version": 1,
-            "createdAt": {
-              "$date": "2026-11-15T05:00:00.000Z"
-            },
-            "__v": 0
-          },
-          "$set": {
-            "conversion_points": 0,
-            "merchant_bonus_points": 0,
-            "threshold_bonus_points": 0,
-            "referral_points": 99,
-            "social_points": 0,
-            "score": 99,
-            "active_merchant_ids": [],
-            "source_high_water": "9ad1c8607b5dda239d6783ebccf525f641955f5afc1812d103ff1838e6e938ab",
-            "point_source_high_water": "93dda516b74b80c8ad973a22b4743e6a32d80c1549f7e71e05815502ebfd94a1",
-            "projected_at": {
-              "$date": "2026-11-15T04:59:30.000Z"
-            },
-            "updatedAt": {
-              "$date": "2026-11-15T05:00:00.000Z"
-            }
-          }
-        },
-        "upsert": true,
-        "new": true
-      },
-      {
         "op": "update",
         "collection": "quest_provisional_score_leases",
         "filter": {
@@ -599,6 +599,36 @@
       {
         "op": "inserted",
         "row": {
+          "user_id": {
+            "$oid": "64b1000000000000000000b2"
+          },
+          "projection_version": 1,
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "active_merchant_ids": [],
+          "conversion_points": 0,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "merchant_bonus_points": 0,
+          "point_source_high_water": "93dda516b74b80c8ad973a22b4743e6a32d80c1549f7e71e05815502ebfd94a1",
+          "projected_at": {
+            "$date": "2026-11-15T04:59:29.000Z"
+          },
+          "referral_points": 99,
+          "score": 99,
+          "social_points": 0,
+          "source_high_water": "9ad1c8607b5dda239d6783ebccf525f641955f5afc1812d103ff1838e6e938ab",
+          "threshold_bonus_points": 0,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
           "quest_id": {
             "$oid": "64b1000000000000000000a1"
           },
@@ -620,36 +650,6 @@
           "score": 20,
           "social_points": 0,
           "source_high_water": "1642044b48ca3800dbc6a00026eb7b4f9bb007d3885eba66b474bdd3c330a0bf",
-          "threshold_bonus_points": 0,
-          "updatedAt": {
-            "$date": "2026-11-15T05:00:00.000Z"
-          }
-        }
-      },
-      {
-        "op": "inserted",
-        "row": {
-          "user_id": {
-            "$oid": "64b1000000000000000000b2"
-          },
-          "projection_version": 1,
-          "quest_id": {
-            "$oid": "64b1000000000000000000a1"
-          },
-          "active_merchant_ids": [],
-          "conversion_points": 0,
-          "createdAt": {
-            "$date": "2026-11-15T05:00:00.000Z"
-          },
-          "merchant_bonus_points": 0,
-          "point_source_high_water": "93dda516b74b80c8ad973a22b4743e6a32d80c1549f7e71e05815502ebfd94a1",
-          "projected_at": {
-            "$date": "2026-11-15T04:59:30.000Z"
-          },
-          "referral_points": 99,
-          "score": 99,
-          "social_points": 0,
-          "source_high_water": "9ad1c8607b5dda239d6783ebccf525f641955f5afc1812d103ff1838e6e938ab",
           "threshold_bonus_points": 0,
           "updatedAt": {
             "$date": "2026-11-15T05:00:00.000Z"

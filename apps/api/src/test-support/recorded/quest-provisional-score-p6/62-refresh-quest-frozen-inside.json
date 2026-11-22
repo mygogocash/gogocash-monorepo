@@ -1,0 +1,98 @@
+{
+  "call": {
+    "entry": "refreshPointDerivedProjection",
+    "gate": "frozen-inside"
+  },
+  "output": {
+    "status": "resolved",
+    "value": 0
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000d1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64b1000000000000000000a1"
+              }
+            ]
+          },
+          "provisional_scoring.window_start_at": {
+            "$lte": {
+              "$date": "2026-11-10T05:00:00.000Z"
+            }
+          },
+          "provisional_scoring.window_end_exclusive_at": {
+            "$gt": {
+              "$date": "2026-11-10T05:00:00.000Z"
+            }
+          },
+          "provisional_scoring.policy": "tracked_pending_v1",
+          "provisional_scoring.state": {
+            "$in": [
+              "shadow",
+              "live"
+            ]
+          },
+          "provisional_scoring.arrival_grace_end_at": {
+            "$gt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "provisional_scoring": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000d1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows:quest_provisional_score_leases": [],
+    "rows:quest_user_score_projections": [],
+    "rows:quest_conversion_score_events": [],
+    "rows:quest_conversion_score_states": [],
+    "rows:quest_provisional_score_jobs": [],
+    "rows:points": []
+  }
+}

@@ -9,6 +9,10 @@ import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
+import {
+  checkEveryStepReplayed,
+  jestRunFilter,
+} from 'src/test-support/recorded-boot';
 import type { EffectSource } from 'src/test-support/recorded-response';
 import { changedRowsIn } from 'src/test-support/recorded-rows';
 import {
@@ -24,8 +28,15 @@ import {
 
 import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coordinator';
 import { QuestProvisionalScorePointRefresh } from './quest-provisional-score.point-refresh';
-import { TRACKED_PENDING_POLICY } from './quest-provisional-score.policy';
-import { QuestProvisionalScoreService } from './quest-provisional-score.service';
+import {
+  deriveQuestScoreTransition,
+  stableScorePayloadHash,
+  TRACKED_PENDING_POLICY,
+} from './quest-provisional-score.policy';
+import {
+  questScoreTransitionEventKey,
+  QuestProvisionalScoreService,
+} from './quest-provisional-score.service';
 import { QuestProvisionalScoreWorker } from './quest-provisional-score.worker';
 import {
   QuestConversionScoreEvent,
@@ -456,17 +467,7 @@ suite(
     });
 
     afterAll(() => {
-      const focused = process.argv.some(
-        (arg) =>
-          arg === '-t' ||
-          arg === '--testNamePattern' ||
-          arg.startsWith('--testNamePattern='),
-      );
-      if (focused) return;
-      const missed = replay.unreplayed();
-      if (missed.length > 0) {
-        throw new Error(`Recordings nobody replayed: ${missed.join(', ')}`);
-      }
+      checkEveryStepReplayed(replay.unreplayed(), RECORDINGS, jestRunFilter());
     });
 
     async function step(
@@ -474,10 +475,65 @@ suite(
       call: Record<string, unknown>,
       run: () => Promise<unknown>,
       stepNo: number,
+      env?: Record<string, string | null>,
     ): Promise<void> {
+      // The clock is this step's own instant, set before the call and before
+      // any seed the call itself performs. `beforeEach` already set it before
+      // the seeds above the call, so a step run on its own does not inherit
+      // another step's clock.
+      jest.setSystemTime(NOW);
       pinObjectIds(stepNo);
       ownerToken = `00000000-0000-4000-8000-${String(stepNo).padStart(12, '0')}`;
-      await replay(name, call, settled(run));
+      const before = { ...process.env };
+      if (env) {
+        for (const [key, value] of Object.entries(env)) {
+          if (value === null) delete process.env[key];
+          else process.env[key] = value;
+        }
+      }
+      try {
+        await replay(name, call, settled(run));
+      } finally {
+        process.env = before;
+      }
+    }
+
+    /** One row that fails exactly one predicate of the point-gap scan.
+     *  They belong to a third member, so a rebuild of the member under test
+     *  does not count them, and a filter that drops a predicate writes a
+     *  projection for this member instead.
+     */
+    async function seedUnmatchedScanRows(): Promise<void> {
+      const outsider = new Types.ObjectId('64b1000000000000000000b3');
+      const beforeWindow = new Date(NOW.getTime() - 3 * 60_000);
+      const afterNow = new Date(NOW.getTime() + 60_000);
+      const rows = [
+        ['d5', 'remove', 'referral', POINT_UPDATED, undefined],
+        [
+          'd6',
+          'remove',
+          'reward_quest_social:follow',
+          POINT_UPDATED,
+          undefined,
+        ],
+        ['d7', 'add', 'quest_task_v2', POINT_UPDATED, 'quest:task:1:buyer:'],
+        ['d8', 'hold', 'quest_task_v2', POINT_UPDATED, 'x:referrer:y'],
+        ['d9', 'add', 'referral', beforeWindow, undefined],
+        ['da', 'add', 'referral', afterNow, undefined],
+        ['db', 'add', 'purchase', POINT_UPDATED, undefined],
+      ] as const;
+      await points.collection.insertMany(
+        rows.map(([suffix, type, action, updatedAt, key]) => ({
+          _id: new Types.ObjectId(`64b1000000000000000000${suffix}`),
+          user_id: outsider,
+          point: 1,
+          type,
+          action,
+          createdAt: POINT_CREATED,
+          updatedAt,
+          ...(key ? { idempotency_key: key } : {}),
+        })),
+      );
     }
 
     async function seedUsers(): Promise<void> {
@@ -551,32 +607,32 @@ suite(
     }
 
     it('01 scan does nothing when the mode is off', async () => {
-      process.env.QUEST_PROVISIONAL_SCORE_MODE = 'off';
       await step(
         '01-scan-mode-off',
         { entry: 'scheduledPointGapScan', mode: 'off' },
         () => scanner.scheduledPointGapScan(),
         1,
+        { QUEST_PROVISIONAL_SCORE_MODE: 'off' },
       );
     });
 
     it('02 scan does nothing when the consumer is off', async () => {
-      process.env.QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED = 'false';
       await step(
         '02-scan-consumer-off',
         { entry: 'scheduledPointGapScan', consumer: false },
         () => scanner.scheduledPointGapScan(),
         2,
+        { QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED: 'false' },
       );
     });
 
     it('03 a live empty scan inserts the lease and releases it', async () => {
-      process.env.QUEST_PROVISIONAL_SCORE_MODE = 'live';
       await step(
         '03-scan-live-empty',
         { entry: 'scheduledPointGapScan', mode: 'live', points: 0 },
         () => scanner.scheduledPointGapScan(),
         3,
+        { QUEST_PROVISIONAL_SCORE_MODE: 'live' },
       );
     });
 
@@ -650,6 +706,7 @@ suite(
     it('08 a referral point rebuilds that member only', async () => {
       await seedUsers();
       await seedQuest();
+      await seedUnmatchedScanRows();
       await seedPoint({
         _id: POINT,
         user_id: MEMBER,
@@ -659,6 +716,7 @@ suite(
         createdAt: POINT_CREATED,
         updatedAt: POINT_UPDATED,
       });
+      // Higher _id, earlier updatedAt: time order and id order disagree.
       await seedPoint({
         _id: DECOY_POINT,
         user_id: DECOY,
@@ -666,7 +724,7 @@ suite(
         type: 'add',
         action: 'referral',
         createdAt: POINT_CREATED,
-        updatedAt: POINT_UPDATED,
+        updatedAt: new Date(POINT_UPDATED.getTime() - 1000),
       });
       await seedPoint({
         _id: new Types.ObjectId('64b1000000000000000000d3'),
@@ -697,6 +755,7 @@ suite(
     it('09 a social point is the only row the social branch keeps', async () => {
       await seedUsers();
       await seedQuest();
+      await seedUnmatchedScanRows();
       await seedPoint({
         _id: POINT,
         user_id: MEMBER,
@@ -726,6 +785,7 @@ suite(
     it('10 a quest-task referrer row is the only task branch match', async () => {
       await seedUsers();
       await seedQuest();
+      await seedUnmatchedScanRows();
       const key = `quest:${QUEST.toHexString()}:task:t1:referrer:${DECOY.toHexString()}`;
       await seedPoint({
         _id: POINT,
@@ -758,6 +818,7 @@ suite(
     it('11 the cursor id branch keeps only the later id', async () => {
       await seedUsers();
       await seedQuest();
+      await seedUnmatchedScanRows();
       const earlier = new Types.ObjectId('64b1000000000000000000d0');
       await leases.collection.insertOne({
         _id: new Types.ObjectId('64b100000000000000000094'),
@@ -904,7 +965,6 @@ suite(
     });
 
     it('17 an empty quest allow-list refreshes nothing', async () => {
-      process.env.QUEST_PROVISIONAL_SCORE_QUEST_IDS = '';
       await seedPoint({
         _id: POINT,
         user_id: MEMBER,
@@ -919,6 +979,7 @@ suite(
         { entry: 'refreshPointDerivedProjection', allowlist: [] },
         () => service.refreshPointDerivedProjection(POINT, NOW),
         17,
+        { QUEST_PROVISIONAL_SCORE_QUEST_IDS: '' },
       );
     });
 
@@ -937,10 +998,6 @@ suite(
           ),
         },
       ]);
-      process.env.QUEST_PROVISIONAL_SCORE_QUEST_IDS = [
-        QUEST.toHexString(),
-        '64b1000000000000000000a2',
-      ].join(',');
       await seedPoint({
         _id: POINT,
         user_id: MEMBER,
@@ -955,11 +1012,16 @@ suite(
         { entry: 'refreshPointDerivedProjection', quests: 'frozen-and-closed' },
         () => service.refreshPointDerivedProjection(POINT, NOW),
         18,
+        {
+          QUEST_PROVISIONAL_SCORE_QUEST_IDS: [
+            QUEST.toHexString(),
+            '64b1000000000000000000a2',
+          ].join(','),
+        },
       );
     });
 
     it('19 prepare throws when the mode is off', async () => {
-      process.env.QUEST_PROVISIONAL_SCORE_MODE = 'off';
       await step(
         '19-prepare-mode-off',
         { entry: 'prepare', mode: 'off' },
@@ -972,6 +1034,7 @@ suite(
             source_authoritative: false,
           } as never),
         19,
+        { QUEST_PROVISIONAL_SCORE_MODE: 'off' },
       );
     });
 
@@ -1152,7 +1215,7 @@ suite(
         point: 80,
         type: 'add',
         action: 'purchase',
-        conversion_id: 'other-conversion',
+        conversion_id: 640399,
         createdAt: POINT_CREATED,
         updatedAt: POINT_UPDATED,
       });
@@ -1190,6 +1253,40 @@ suite(
         point: 41,
         type: 'add',
         action: 'purchase',
+        conversion_id: stored?.conversion_id,
+      });
+      // limit is 2, so a third match must not change the quarantine, and a
+      // row that fails one predicate must not be one of the two read.
+      await seedPoint({
+        _id: new Types.ObjectId('64b1000000000000000000d3'),
+        user_id: MEMBER,
+        point: 42,
+        type: 'add',
+        action: 'purchase',
+        conversion_id: stored?.conversion_id,
+      });
+      await seedPoint({
+        _id: new Types.ObjectId('64b1000000000000000000d4'),
+        user_id: DECOY,
+        point: 1,
+        type: 'add',
+        action: 'purchase',
+        conversion_id: 640399,
+      });
+      await seedPoint({
+        _id: new Types.ObjectId('64b1000000000000000000d5'),
+        user_id: MEMBER,
+        point: 1,
+        type: 'remove',
+        action: 'purchase',
+        conversion_id: stored?.conversion_id,
+      });
+      await seedPoint({
+        _id: new Types.ObjectId('64b1000000000000000000d6'),
+        user_id: MEMBER,
+        point: 1,
+        type: 'add',
+        action: 'signup',
         conversion_id: stored?.conversion_id,
       });
       await seedJob(hash);
@@ -1266,12 +1363,12 @@ suite(
     });
 
     it('32 the worker does nothing when the mode is off', async () => {
-      process.env.QUEST_PROVISIONAL_SCORE_MODE = 'off';
       await step(
         '32-drain-mode-off',
         { entry: 'scheduledDrain', mode: 'off' },
         () => worker.scheduledDrain(),
         32,
+        { QUEST_PROVISIONAL_SCORE_MODE: 'off' },
       );
     });
 
@@ -1346,22 +1443,54 @@ suite(
     });
 
     it('36 a full page keeps the cursor instead of the overlap', async () => {
-      await seedQuest();
+      // The quest window does not contain these points, so a refresh finds
+      // nothing to write. The scan still has to choose which 500 of 501.
+      await quests.collection.insertOne({
+        _id: QUEST,
+        provisional_scoring: scoring('shadow', GRACE),
+      });
+      await quests.collection.updateOne(
+        { _id: QUEST },
+        {
+          $set: {
+            'provisional_scoring.window_start_at': new Date(
+              '2020-01-01T00:00:00.000Z',
+            ),
+            'provisional_scoring.window_end_exclusive_at': new Date(
+              '2020-02-01T00:00:00.000Z',
+            ),
+          },
+        },
+      );
+      const memberId = new Types.ObjectId('64b1000000000000000000b9');
+      const early = new Date(POINT_UPDATED.getTime() - 10_000);
       const rows = Array.from({ length: 500 }, (_unused, index) => ({
         _id: new Types.ObjectId(
-          `64b16403${index.toString(16).padStart(16, '0')}`,
+          `64b16403${(index + 1).toString(16).padStart(16, '0')}`,
         ),
-        user_id: 'not-a-member',
+        user_id: memberId,
+        point: 1,
+        type: 'add' as const,
+        action: 'referral',
+        createdAt: POINT_CREATED,
+        updatedAt: early,
+      }));
+      // Smallest _id, latest time: time order and id order disagree, and
+      // the limit leaves this 501st row unscanned.
+      rows.push({
+        _id: new Types.ObjectId('64b164030000000000000000'),
+        user_id: memberId,
         point: 1,
         type: 'add',
         action: 'referral',
         createdAt: POINT_CREATED,
         updatedAt: POINT_UPDATED,
-      }));
+      });
       await points.collection.insertMany(rows);
+      await seedUnmatchedScanRows();
       await step(
         '36-scan-full-page',
-        { entry: 'scheduledPointGapScan', page: 'full' },
+        { entry: 'scheduledPointGapScan', page: 'full', seeded: 501 },
         () => scanner.scheduledPointGapScan(),
         36,
       );
@@ -1743,6 +1872,569 @@ suite(
         { entry: 'scheduledDrain', case: 'update-state' },
         () => worker.scheduledDrain(),
         52,
+      );
+    });
+
+    it('53 prepare keeps a stored identity when the conversion cannot name one', async () => {
+      await seedUsers();
+      await seedQuest();
+      await seedConversion();
+      await conversions.collection.updateOne(
+        { _id: CONVERSION },
+        { $unset: { conversion_id: '', provider_conversion_id: '' } },
+      );
+      await states.collection.insertOne({
+        _id: DECOY_STATE,
+        quest_id: QUEST,
+        conversion_id: CONVERSION,
+        user_id: MEMBER,
+        projection_version: 1,
+        canonical_provider_identity: 'involve:default:stored',
+        source_payload_hash: 'a'.repeat(64),
+        source_transition_version: 1,
+        score_active: false,
+        frozen_score: 15,
+        fx_currency: 'THB',
+        fx_rate_to_thb: 1,
+        fx_source: 'identity:THB',
+        fx_as_of: CONVERTED,
+      });
+      const stored = await conversions.collection.findOne({ _id: CONVERSION });
+      await step(
+        '53-prepare-reuses-stored-identity',
+        { entry: 'prepare', gate: 'stored-identity' },
+        () =>
+          service.prepare(
+            job(coordinator.sourcePayloadHash(stored as never), {
+              source_transition_version: 2,
+            }),
+          ),
+        53,
+      );
+    });
+
+    it('54 prepare quarantines a user id that is not an ObjectId', async () => {
+      await seedQuest();
+      await seedConversion();
+      await conversions.collection.updateOne(
+        { _id: CONVERSION },
+        {
+          $set: { user_id: 'not-an-object-id' },
+          $unset: { conversion_id: '', provider_conversion_id: '' },
+        },
+      );
+      await states.collection.insertOne({
+        _id: DECOY_STATE,
+        quest_id: QUEST,
+        conversion_id: CONVERSION,
+        user_id: MEMBER,
+        projection_version: 1,
+        canonical_provider_identity: 'involve:default:stored',
+        source_payload_hash: 'a'.repeat(64),
+        source_transition_version: 1,
+        score_active: false,
+        frozen_score: 15,
+        fx_currency: 'THB',
+        fx_rate_to_thb: 1,
+        fx_source: 'identity:THB',
+        fx_as_of: CONVERTED,
+      });
+      const stored = await conversions.collection.findOne({ _id: CONVERSION });
+      const hash = coordinator.sourcePayloadHash(stored as never);
+      await step(
+        '54-prepare-user-id-not-an-object-id',
+        { entry: 'prepare', gate: 'user-id-not-object-id' },
+        () => service.prepare(job(hash, { source_transition_version: 2 })),
+        54,
+      );
+    });
+
+    it('55 prepare quarantines a currency that is not text', async () => {
+      await seedUsers();
+      await seedQuest();
+      await seedConversion();
+      await conversions.collection.updateOne(
+        { _id: CONVERSION },
+        { $set: { currency: 764 } },
+      );
+      const stored = await conversions.collection.findOne({ _id: CONVERSION });
+      const hash = coordinator.sourcePayloadHash(stored as never);
+      await step(
+        '55-prepare-currency-not-text',
+        { entry: 'prepare', gate: 'currency-not-text' },
+        () => service.prepare(job(hash)),
+        55,
+      );
+    });
+
+    it('56 a bad currency keeps the previous active score', async () => {
+      await seedUsers();
+      await seedQuest();
+      await seedConversion();
+      await conversions.collection.updateOne(
+        { _id: CONVERSION },
+        { $set: { currency: 'TH' } },
+      );
+      const stored = await conversions.collection.findOne({ _id: CONVERSION });
+      const hash = coordinator.sourcePayloadHash(stored as never);
+      await states.collection.insertOne({
+        _id: DECOY_STATE,
+        quest_id: QUEST,
+        conversion_id: CONVERSION,
+        user_id: MEMBER,
+        projection_version: 1,
+        canonical_provider_identity: 'involve:default:640301',
+        source_payload_hash: 'a'.repeat(64),
+        source_transition_version: 1,
+        score_active: true,
+        frozen_score: 40,
+        fx_currency: 'THB',
+        fx_rate_to_thb: 1,
+        fx_source: 'identity:THB',
+        fx_as_of: CONVERTED,
+        score_conversion_at: CONVERTED,
+      });
+      await step(
+        '56-prepare-bad-currency-keeps-score',
+        { entry: 'prepare', gate: 'bad-currency-previous-score' },
+        () => service.prepare(job(hash, { source_transition_version: 2 })),
+        56,
+      );
+    });
+
+    it('57 prepare reuses a stored score when the input has not changed', async () => {
+      await seedUsers();
+      await seedQuest();
+      const hash = await seedConversion();
+      const inputHash = stableScorePayloadHash({
+        sale_amount: 100,
+        currency: 'THB',
+        conversion_at: CONVERTED.toISOString(),
+      });
+      await states.collection.insertOne({
+        _id: DECOY_STATE,
+        quest_id: QUEST,
+        conversion_id: CONVERSION,
+        user_id: MEMBER,
+        projection_version: 1,
+        canonical_provider_identity: 'involve:default:640301',
+        source_payload_hash: 'a'.repeat(64),
+        source_transition_version: 1,
+        score_active: true,
+        frozen_score: 40,
+        fx_currency: 'THB',
+        fx_rate_to_thb: 1,
+        fx_source: 'identity:THB',
+        fx_as_of: CONVERTED,
+        score_input_hash: inputHash,
+        score_conversion_at: CONVERTED,
+      });
+      await step(
+        '57-prepare-reuses-stored-score',
+        { entry: 'prepare', gate: 'reuse-score' },
+        () => service.prepare(job(hash, { source_transition_version: 2 })),
+        57,
+      );
+    });
+
+    async function applyAfter(
+      hash: string,
+      mutate: () => Promise<void>,
+      extra: Record<string, unknown> = {},
+    ): Promise<unknown> {
+      const prepared = await service.prepare(job(hash, extra));
+      await mutate();
+      const session = await connection.startSession();
+      try {
+        let result: unknown;
+        await session.withTransaction(async () => {
+          await quests.findById(QUEST).session(session).lean();
+          result = await service.applyPreparedInSession(
+            prepared as never,
+            session,
+          );
+        });
+        return result;
+      } finally {
+        await session.endSession();
+      }
+    }
+
+    it('58 apply rejects a version that conflicts at commit', async () => {
+      await seedUsers();
+      await seedQuest();
+      const hash = await seedConversion();
+      await step(
+        '58-apply-version-conflict',
+        { entry: 'applyPreparedInSession', gate: 'version-conflict' },
+        () =>
+          applyAfter(
+            hash,
+            async () => {
+              await states.collection.insertOne({
+                _id: DECOY_STATE,
+                quest_id: QUEST,
+                conversion_id: CONVERSION,
+                user_id: MEMBER,
+                projection_version: 1,
+                source_payload_hash: 'c'.repeat(64),
+                source_transition_version: 1,
+              });
+            },
+            { source_transition_version: 1 },
+          ),
+        58,
+      );
+    });
+
+    it('59 apply rejects an attribution change at commit', async () => {
+      await seedUsers();
+      await seedQuest();
+      const hash = await seedConversion();
+      await step(
+        '59-apply-attribution-changed',
+        { entry: 'applyPreparedInSession', gate: 'attribution-changed' },
+        () =>
+          applyAfter(
+            hash,
+            async () => {
+              await states.collection.insertOne({
+                _id: DECOY_STATE,
+                quest_id: QUEST,
+                conversion_id: CONVERSION,
+                user_id: DECOY,
+                projection_version: 1,
+                source_payload_hash: 'c'.repeat(64),
+                source_transition_version: 1,
+              });
+            },
+            { source_transition_version: 2 },
+          ),
+        59,
+      );
+    });
+
+    it('60 apply refuses to commit when the state compare-and-swap loses', async () => {
+      await seedUsers();
+      await seedQuest();
+      const hash = await seedConversion();
+      jest.spyOn(states, 'updateOne').mockResolvedValue({
+        matchedCount: 0,
+      } as never);
+      await step(
+        '60-apply-state-cas-lost',
+        { entry: 'applyPreparedInSession', gate: 'state-cas-lost' },
+        () =>
+          applyAfter(
+            hash,
+            async () => {
+              await states.collection.insertOne({
+                _id: DECOY_STATE,
+                quest_id: QUEST,
+                conversion_id: CONVERSION,
+                user_id: MEMBER,
+                projection_version: 1,
+                source_payload_hash: 'c'.repeat(64),
+                source_transition_version: 1,
+                score_active: true,
+                frozen_score: 10,
+                epoch: 1,
+              });
+            },
+            { source_transition_version: 2 },
+          ),
+        60,
+      );
+    });
+
+    it('61 a member change inside the refresh writes nothing', async () => {
+      await seedUsers();
+      await seedQuest();
+      await seedPoint({
+        _id: POINT,
+        user_id: MEMBER,
+        point: 20,
+        type: 'add',
+        action: 'referral',
+        createdAt: POINT_CREATED,
+        updatedAt: POINT_UPDATED,
+      });
+      const real = points.findById.bind(points);
+      let reads = 0;
+      jest.spyOn(points, 'findById').mockImplementation(((
+        ...args: unknown[]
+      ) => {
+        reads += 1;
+        const query = real(...(args as []));
+        if (reads < 2) return query;
+        const lean = query.lean.bind(query);
+        query.lean = (async () => {
+          const row = await lean();
+          if (row) (row as { user_id: unknown }).user_id = DECOY;
+          return row;
+        }) as never;
+        return query;
+      }) as never);
+      await step(
+        '61-refresh-member-changed',
+        { entry: 'refreshPointDerivedProjection', gate: 'member-changed' },
+        () => service.refreshPointDerivedProjection(POINT, NOW),
+        61,
+      );
+    });
+
+    it('62 a quest frozen inside the refresh writes nothing', async () => {
+      await seedUsers();
+      await seedQuest();
+      await seedPoint({
+        _id: POINT,
+        user_id: MEMBER,
+        point: 20,
+        type: 'add',
+        action: 'referral',
+        createdAt: POINT_CREATED,
+        updatedAt: POINT_UPDATED,
+      });
+      const real = quests.findById.bind(quests);
+      jest.spyOn(quests, 'findById').mockImplementation(((
+        ...args: unknown[]
+      ) => {
+        const query = real(...(args as []));
+        const lean = query.lean.bind(query);
+        query.lean = (async () => {
+          const row = await lean();
+          if (row) {
+            const scoring = (
+              row as {
+                provisional_scoring: { state: string; frozen_at?: Date };
+              }
+            ).provisional_scoring;
+            scoring.state = 'frozen';
+            scoring.frozen_at = GRACE;
+          }
+          return row;
+        }) as never;
+        return query;
+      }) as never);
+      await step(
+        '62-refresh-quest-frozen-inside',
+        { entry: 'refreshPointDerivedProjection', gate: 'frozen-inside' },
+        () => service.refreshPointDerivedProjection(POINT, NOW),
+        62,
+      );
+    });
+
+    it('63 a heartbeat that rejects with a non-error stops the scan', async () => {
+      await seedUsers();
+      await seedQuest();
+      await seedPoint({
+        _id: POINT,
+        user_id: MEMBER,
+        point: 20,
+        type: 'add',
+        action: 'referral',
+        createdAt: POINT_CREATED,
+        updatedAt: POINT_UPDATED,
+      });
+      const real = leases.updateOne.bind(leases);
+      let renewals = 0;
+      jest.spyOn(leases, 'updateOne').mockImplementation(((
+        ...args: unknown[]
+      ) => {
+        renewals += 1;
+        if (renewals === 1) return Promise.reject('down');
+        return real(...(args as []));
+      }) as never);
+      let release: (value: number) => void = () => undefined;
+      const hung = new Promise<number>((resolve) => {
+        release = resolve;
+      });
+      const refresh = jest
+        .spyOn(service, 'refreshPointDerivedProjection')
+        .mockReturnValue(hung);
+      await step(
+        '63-scan-heartbeat-not-an-error',
+        { entry: 'scheduledPointGapScan', lease: 'heartbeat-not-an-error' },
+        async () => {
+          const scan = scanner.scheduledPointGapScan();
+          for (let i = 0; i < 500 && refresh.mock.calls.length === 0; i += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+          if (refresh.mock.calls.length === 0 || !beat) {
+            throw new Error('the lease heartbeat was never scheduled');
+          }
+          beat();
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          release(0);
+          await scan;
+        },
+        63,
+      );
+    });
+
+    it('64 a priced merchant is not read back from the offer catalogue', async () => {
+      await seedUsers();
+      await quests.collection.insertOne({
+        _id: QUEST,
+        provisional_scoring: scoring(),
+        tasks: [
+          {
+            task_type: 'brand_purchase',
+            merchant_id: 9,
+            points: 10,
+            enabled: true,
+          },
+        ],
+      });
+      await states.collection.insertOne({
+        _id: DECOY_STATE,
+        quest_id: QUEST,
+        conversion_id: CONVERSION,
+        user_id: MEMBER,
+        projection_version: 1,
+        score_active: true,
+        frozen_score: 100,
+        merchant_id: 9,
+        source_payload_hash: 'a'.repeat(64),
+      });
+      await states.collection.insertOne({
+        _id: new Types.ObjectId('64b1000000000000000000f2'),
+        quest_id: QUEST,
+        conversion_id: DECOY_CONVERSION,
+        user_id: MEMBER,
+        projection_version: 1,
+        score_active: true,
+        frozen_score: 20,
+        merchant_id: 8,
+        source_payload_hash: 'b'.repeat(64),
+      });
+      await states.collection.insertOne({
+        _id: new Types.ObjectId('64b1000000000000000000f3'),
+        quest_id: QUEST,
+        conversion_id: new Types.ObjectId('64b1000000000000000000c3'),
+        user_id: DECOY,
+        projection_version: 1,
+        score_active: true,
+        frozen_score: 999,
+        merchant_id: 8,
+        source_payload_hash: 'd'.repeat(64),
+      });
+      await offers.collection.insertMany([
+        {
+          _id: new Types.ObjectId('64b100000000000000000081'),
+          merchant_id: 8,
+          extra_point: 4,
+          disabled: false,
+          status: 'approved',
+        },
+        {
+          _id: new Types.ObjectId('64b100000000000000000082'),
+          merchant_id: 8,
+          extra_point: 50,
+          disabled: true,
+          status: 'approved',
+        },
+        {
+          _id: new Types.ObjectId('64b100000000000000000083'),
+          merchant_id: 8,
+          extra_point: 40,
+          disabled: false,
+          status: 'rejected',
+        },
+        {
+          _id: new Types.ObjectId('64b100000000000000000084'),
+          merchant_id: 8,
+          extra_point: 1,
+          disabled: false,
+          status: 'approved',
+        },
+        {
+          _id: new Types.ObjectId('64b100000000000000000085'),
+          merchant_id: 9,
+          extra_point: 100,
+          disabled: false,
+          status: 'approved',
+        },
+      ]);
+      await seedPoint({
+        _id: POINT,
+        user_id: MEMBER,
+        point: 20,
+        type: 'add',
+        action: 'referral',
+        createdAt: POINT_CREATED,
+        updatedAt: POINT_UPDATED,
+      });
+      await step(
+        '64-rebuild-priced-merchant-not-queried',
+        { entry: 'scheduledPointGapScan', gate: 'priced-merchant' },
+        () => scanner.scheduledPointGapScan(),
+        64,
+      );
+    });
+
+    it('65 prepare reuses a stored rate when the conversion instant has not moved', async () => {
+      await seedUsers();
+      await seedQuest();
+      const hash = await seedConversion();
+      await states.collection.insertOne({
+        _id: DECOY_STATE,
+        quest_id: QUEST,
+        conversion_id: CONVERSION,
+        user_id: MEMBER,
+        projection_version: 1,
+        canonical_provider_identity: 'involve:default:640301',
+        source_payload_hash: 'a'.repeat(64),
+        source_transition_version: 1,
+        score_active: true,
+        frozen_score: 7,
+        fx_currency: 'THB',
+        fx_rate_to_thb: 2,
+        fx_source: 'stored-rate',
+        fx_as_of: CONVERTED,
+        score_input_hash: 'b'.repeat(64),
+        score_conversion_at: CONVERTED,
+      });
+      await step(
+        '65-prepare-reuses-stored-rate',
+        { entry: 'prepare', gate: 'reuse-fx' },
+        () => service.prepare(job(hash, { source_transition_version: 2 })),
+        65,
+      );
+    });
+
+    it('66 apply refuses an event that already exists without a state', async () => {
+      await seedUsers();
+      await seedQuest();
+      const hash = await seedConversion();
+      await step(
+        '66-apply-event-already-exists',
+        { entry: 'applyPreparedInSession', gate: 'event-already-exists' },
+        () =>
+          applyAfter(hash, async () => {
+            const prepared = await service.prepare(job(hash));
+            if (prepared.outcome !== 'apply') {
+              throw new Error(`prepare returned ${prepared.outcome}`);
+            }
+            const transition = deriveQuestScoreTransition(
+              null,
+              prepared.score_active,
+              prepared.score,
+            );
+            await events.collection.insertOne({
+              _id: new Types.ObjectId('64b1000000000000000000e2'),
+              event_key: questScoreTransitionEventKey({
+                quest_id: String(prepared.quest_id),
+                conversion_id: String(prepared.conversion_id),
+                source_payload_hash: prepared.source_payload_hash,
+                epoch: transition.epoch,
+                delta: transition.delta,
+              }),
+              quest_id: QUEST,
+              conversion_id: CONVERSION,
+            });
+          }),
+        66,
       );
     });
   },
