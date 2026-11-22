@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { Test } from '@nestjs/testing';
@@ -50,24 +51,55 @@ import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
  * deletion and erasure) and Part 8 (notification, push, export, delete)
  * are not recorded here. The 8 referral-model calls stay for #6467.
  *
- * 12:00 on 16 Nov 2026 in Bangkok is the frozen clock. Commands drop
- * `$db`, `lsid` and `txnNumber`. A find keeps `hint` when the call sent
- * one. ObjectIds minted during a step start from that step's counter.
- * Fixtures are synthetic.
+ * 12:00 on 16 Nov 2026 in Bangkok is the frozen clock. Each step sets that
+ * clock before it seeds, and puts `process.env` back after a flag it set.
+ * Commands drop `$db`, `lsid` and `txnNumber`. A find keeps `hint` when
+ * the call sent one. ObjectIds minted during a step start from that
+ * step's counter. Fixtures are synthetic.
+ *
+ * `users._id` and a visit's `converted_user_id` are ObjectIds, so those
+ * seeds are ObjectIds. `referred_by` is a string, so that seed is the
+ * hex text. None of these calls sort, and none return a list: `countBy`
+ * is capped, so a capped step seeds limit + 1 matching rows plus one row
+ * that fails the filter. Every other predicate has its own decoy row.
  */
 const RECORDED_AT = new Date('2026-11-16T05:00:00.000Z');
 const REVOKED_AT = new Date('2026-11-16T06:00:00.000Z');
 
 const MEMBER = new Types.ObjectId('639907a00000000000000001');
 const OTHER = new Types.ObjectId('639907a00000000000000002');
+const THIRD = new Types.ObjectId('639907a00000000000000003');
 const VISIT_MEMBER = new Types.ObjectId('639907a00000000000000011');
 const VISIT_OTHER = new Types.ObjectId('639907a00000000000000012');
 const FIXTURE_IDS = new Set([
   MEMBER.toHexString(),
   OTHER.toHexString(),
+  THIRD.toHexString(),
   VISIT_MEMBER.toHexString(),
   VISIT_OTHER.toHexString(),
 ]);
+
+async function withEnv(
+  vars: Record<string, string | null>,
+  run: () => Promise<unknown>,
+): Promise<unknown> {
+  const before: Record<string, string | undefined> = { ...process.env };
+  for (const [key, value] of Object.entries(vars)) {
+    if (value === null) delete process.env[key];
+    else process.env[key] = value;
+  }
+  try {
+    return await run();
+  } finally {
+    for (const key of new Set([
+      ...Object.keys(before),
+      ...Object.keys(process.env),
+    ])) {
+      if (before[key] === undefined) delete process.env[key];
+      else process.env[key] = before[key];
+    }
+  }
+}
 
 const USERS = 'users';
 const VISITS = 'referralvisits';
@@ -216,6 +248,19 @@ function downModel(): Model<User> {
   } as never;
 }
 
+function avatarUpdateDown(real: Model<User>): Model<User> {
+  const fail = () => Promise.reject(storeDown());
+  return {
+    findById: (id: unknown) => real.findById(id as never),
+    findByIdAndUpdate: () => thenable(fail),
+    findOne: (filter: unknown) => real.findOne(filter as never),
+    findOneAndUpdate: () => thenable(fail),
+    countDocuments: (filter: unknown, options?: unknown) =>
+      real.countDocuments(filter as never, options as never),
+    exists: (filter: unknown) => real.exists(filter as never),
+  } as never;
+}
+
 function retiredLookupDownModel(): Model<User> {
   return {
     exists: () => {
@@ -283,6 +328,7 @@ describeLocalMongo(
     let service: UserService;
     let down: UserService;
     let retiredDown: UserService;
+    let avatarDown: UserService;
 
     const conn = () => connection;
     const replay = recordedServiceCalls(
@@ -399,10 +445,16 @@ describeLocalMongo(
       service = await buildService(users);
       down = await buildService(downModel());
       retiredDown = await buildService(retiredLookupDownModel());
+      avatarDown = await buildService(avatarUpdateDown(users));
     });
 
     afterAll(async () => {
-      expect(replay.unreplayed()).toEqual([]);
+      const left = replay.unreplayed();
+      const total = readdirSync(
+        path.join(__dirname, '../test-support/recorded/user-p7'),
+      ).filter((name) => name.endsWith('.json')).length;
+      // A step run on its own replays one file. The full suite replays all of them.
+      if (total - left.length !== 1) expect(left).toEqual([]);
       jest.useRealTimers();
       if (connection) {
         await connection.dropDatabase();
@@ -487,6 +539,8 @@ describeLocalMongo(
             return settled(() => run(step));
           },
           async () => {
+            jest.setSystemTime(RECORDED_AT);
+            pinObjectIds(step);
             await empty();
             if (prepare) await prepare();
           },
@@ -524,16 +578,12 @@ describeLocalMongo(
       'task v2 on refuses before any write',
       'createFromFirebase',
       { id_firebase: 'firebase-blocked', taskV2: true },
-      async () => {
-        process.env.QUEST_TASK_V2_ENABLED = 'true';
-        try {
-          return await service.createFromFirebase({
+      () =>
+        withEnv({ QUEST_TASK_V2_ENABLED: 'true' }, () =>
+          service.createFromFirebase({
             id_firebase: 'firebase-blocked',
-          } as never);
-        } finally {
-          delete process.env.QUEST_TASK_V2_ENABLED;
-        }
-      },
+          } as never),
+        ),
       () => seedUsers(),
     );
 
@@ -626,7 +676,15 @@ describeLocalMongo(
       'countBy',
       { username: 'twin', limit: 1 },
       () => service.countBy({ username: 'twin' }, 1),
-      () => seedUsers({ username: 'twin' }, { username: 'twin' }),
+      async () => {
+        await seedUsers({ username: 'twin' }, { username: 'twin' });
+        await users.create({
+          _id: THIRD,
+          id_firebase: 'firebase-third',
+          email: 'third@example.test',
+          username: 'not-twin',
+        });
+      },
     );
 
     itStep(
@@ -945,17 +1003,10 @@ describeLocalMongo(
       'with the index ready, a retired uid on the other member counts',
       'firebaseLoginHeldByAnotherAccount',
       { userId: MEMBER.toHexString(), uid: 'uid-retired', ready: true },
-      async () => {
-        process.env.RETIRED_PASSWORD_UIDS_INDEX_READY = 'true';
-        try {
-          return await service.firebaseLoginHeldByAnotherAccount(
-            MEMBER,
-            'uid-retired',
-          );
-        } finally {
-          delete process.env.RETIRED_PASSWORD_UIDS_INDEX_READY;
-        }
-      },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: 'true' }, () =>
+          service.firebaseLoginHeldByAnotherAccount(MEMBER, 'uid-retired'),
+        ),
       () => seedUsers({}, { retired_password_uids: ['uid-retired'] }),
     );
 
@@ -964,17 +1015,10 @@ describeLocalMongo(
       'a failed retired lookup is refused, not answered as free',
       'firebaseLoginHeldByAnotherAccount',
       { userId: MEMBER.toHexString(), uid: 'uid-retired', ready: true },
-      async () => {
-        process.env.RETIRED_PASSWORD_UIDS_INDEX_READY = 'true';
-        try {
-          return await retiredDown.firebaseLoginHeldByAnotherAccount(
-            MEMBER,
-            'uid-retired',
-          );
-        } finally {
-          delete process.env.RETIRED_PASSWORD_UIDS_INDEX_READY;
-        }
-      },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: 'true' }, () =>
+          retiredDown.firebaseLoginHeldByAnotherAccount(MEMBER, 'uid-retired'),
+        ),
     );
 
     itStep(
@@ -1000,14 +1044,10 @@ describeLocalMongo(
       'with the index ready, any account retired uid counts',
       'firebaseLoginHeldByAnyAccount',
       { uid: 'uid-retired', ready: true },
-      async () => {
-        process.env.RETIRED_PASSWORD_UIDS_INDEX_READY = 'true';
-        try {
-          return await service.firebaseLoginHeldByAnyAccount('uid-retired');
-        } finally {
-          delete process.env.RETIRED_PASSWORD_UIDS_INDEX_READY;
-        }
-      },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: 'true' }, () =>
+          service.firebaseLoginHeldByAnyAccount('uid-retired'),
+        ),
       () => seedUsers({}, { retired_password_uids: ['uid-retired'] }),
     );
 
@@ -1103,6 +1143,13 @@ describeLocalMongo(
           _id: MEMBER,
           id_firebase: 'firebase-legacy',
           email: 'legacy@example.test',
+        });
+        await users.create({
+          _id: OTHER,
+          id_firebase: 'firebase-other',
+          email: 'other@example.test',
+          username: 'other',
+          session_version: 9,
         });
       },
     );
@@ -1269,5 +1316,168 @@ describeLocalMongo(
       { id: MEMBER.toHexString(), country: 'vn' },
       () => down.updateCountry({ country: 'vn' }, MEMBER.toHexString()),
     );
+
+    itStep(
+      '65-create-flag-not-exactly-true',
+      'a task-v2 flag that is not exactly true still inserts',
+      'createFromFirebase',
+      { id_firebase: 'firebase-new', username: 'new-member', taskV2: '1' },
+      () =>
+        withEnv({ QUEST_TASK_V2_ENABLED: '1' }, () =>
+          service.createFromFirebase({
+            id_firebase: 'firebase-new',
+            username: 'new-member',
+          } as never),
+        ),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '66-replace-email-unverified',
+      'the expected email on an unverified row matches nothing',
+      'replaceVerifiedEmail',
+      {
+        id: MEMBER.toHexString(),
+        expected: 'member@example.test',
+        next: 'next@example.test',
+        emailVerified: false,
+      },
+      () =>
+        service.replaceVerifiedEmail(
+          MEMBER,
+          'member@example.test',
+          'next@example.test',
+        ),
+      () => seedUsers({ email_verified: false }, { email_verified: true }),
+    );
+
+    itStep(
+      '67-firebase-only-facebook',
+      'the uid counts when the other member holds it only in id_facebook',
+      'firebaseLoginHeldByAnotherAccount',
+      { userId: MEMBER.toHexString(), uid: 'uid-facebook' },
+      () => service.firebaseLoginHeldByAnotherAccount(MEMBER, 'uid-facebook'),
+      () => seedUsers({}, { id_facebook: 'uid-facebook' }),
+    );
+
+    itStep(
+      '68-firebase-only-firebase-field',
+      'the uid counts when the other member holds it only in id_firebase',
+      'firebaseLoginHeldByAnotherAccount',
+      { userId: MEMBER.toHexString(), uid: 'uid-only-firebase' },
+      () =>
+        service.firebaseLoginHeldByAnotherAccount(MEMBER, 'uid-only-firebase'),
+      () => seedUsers({}, { id_firebase: 'uid-only-firebase' }),
+    );
+
+    itStep(
+      '69-firebase-only-password',
+      'the uid counts when the other member holds it only in id_password',
+      'firebaseLoginHeldByAnotherAccount',
+      { userId: MEMBER.toHexString(), uid: 'uid-password' },
+      () => service.firebaseLoginHeldByAnotherAccount(MEMBER, 'uid-password'),
+      () => seedUsers({}, { id_password: 'uid-password' }),
+    );
+
+    itStep(
+      '70-firebase-any-retired-off',
+      'the any-account check does not ask the retired list until the flag is exactly true',
+      'firebaseLoginHeldByAnyAccount',
+      { uid: 'uid-retired', ready: false },
+      () => service.firebaseLoginHeldByAnyAccount('uid-retired'),
+      () => seedUsers({}, { retired_password_uids: ['uid-retired'] }),
+    );
+
+    itStep(
+      '71-claim-social-missing',
+      'claiming a social id for a missing member writes nothing',
+      'claimSocialIdentity',
+      {
+        id: '639907a00000000000000099',
+        field: 'id_google',
+        value: 'google-uid-missing',
+      },
+      () =>
+        service.claimSocialIdentity(
+          '639907a00000000000000099',
+          'id_google',
+          'google-uid-missing',
+        ),
+      () => seedUsers({}, { id_google: 'google-uid-other' }),
+    );
+
+    itStep(
+      '72-country-missing',
+      'a missing member gets no country write',
+      'updateCountry',
+      { id: '639907a00000000000000099', country: 'vn' },
+      () =>
+        service.updateCountry({ country: 'vn' }, '639907a00000000000000099'),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '73-avatar-stream-missing',
+      'streaming for a missing member is refused',
+      'streamProfileAvatar',
+      { id: '639907a00000000000000099', ref: 'local-media:avatar-p7a.jpg' },
+      () =>
+        service.streamProfileAvatar(
+          new Types.ObjectId('639907a00000000000000099'),
+          'local-media:avatar-p7a.jpg',
+        ),
+      () => seedUsers({ avatar_url: 'local-media:avatar-p7a.jpg' }),
+    );
+
+    itStep(
+      '74-avatar-update-down',
+      'a failed avatar update rejects after the read and leaves the row',
+      'uploadProfileAvatar',
+      { id: MEMBER.toHexString() },
+      () =>
+        avatarDown.uploadProfileAvatar(MEMBER, {
+          originalname: 'a.jpg',
+        } as never),
+      () => seedUsers({ avatar_url: 'local-media:old-avatar.jpg' }),
+    );
   },
 );
+
+describe('user-p7 recordings keep a changed row in the effects', () => {
+  const dir = path.join(__dirname, '../test-support/recorded/user-p7');
+  const reads = new Set([
+    'findOne',
+    'countBy',
+    'firebaseLoginHeldByAnotherAccount',
+    'firebaseLoginHeldByAnyAccount',
+    'streamProfileAvatar',
+  ]);
+
+  it('a write whose answer is the stored row records that row', () => {
+    for (const file of readdirSync(dir).filter((name) =>
+      name.endsWith('.json'),
+    )) {
+      const data = JSON.parse(readFileSync(path.join(dir, file), 'utf8')) as {
+        call: { method: string };
+        output: { result?: unknown; threw?: string };
+        effects: { users?: unknown[] };
+      };
+      const result = data.output.result;
+      const users = data.effects.users ?? [];
+      const answerIsRow =
+        result !== null &&
+        typeof result === 'object' &&
+        !Array.isArray(result) &&
+        ('_id' in result || 'locale' in result);
+      if (!reads.has(data.call.method) && answerIsRow && !data.output.threw) {
+        expect({ file, rows: users.length > 0 }).toEqual({ file, rows: true });
+      }
+      if (
+        data.call.method === 'incrementSessionVersion' &&
+        typeof result === 'number'
+      ) {
+        expect({ file, rows: users.length > 0 }).toEqual({ file, rows: true });
+      }
+    }
+  });
+});
