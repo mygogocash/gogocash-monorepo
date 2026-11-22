@@ -64,7 +64,16 @@ undo() {
   IFS=$'\n'
   for rel in $PLACED; do
     [ -n "$rel" ] || continue
-    if [ -d "$WT/$rel" ] && [ ! -L "$WT/$rel" ]; then rm -rf -- "${WT:?}/$rel"; fi
+    if [ -d "$WT/$rel" ] && [ ! -L "$WT/$rel" ]; then
+      # rm -rf cannot empty a directory its owner may not write: step 5 gives the claimed directory
+      # the source's mode, and cp keeps the modes inside it. So when it fails, give the owner rwx
+      # throughout and try once more. chmod -R follows no symbolic link inside the tree; the directory
+      # itself was checked above not to be one, and macOS chmod -R (-P) would not follow it anyway.
+      if ! rm -rf -- "${WT:?}/$rel" 2> /dev/null; then
+        chmod -R u+rwx "$WT/$rel" 2> /dev/null
+        rm -rf -- "${WT:?}/$rel"
+      fi
+    fi
     if [ -e "$WT/$rel" ] || [ -L "$WT/$rel" ]; then LEFT=$LEFT$rel$'\n'; fi
   done
   IFS=$old_ifs

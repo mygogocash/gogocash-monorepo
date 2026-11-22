@@ -210,6 +210,14 @@ run_setup "$SRC" "$WT" "ORCA_CLONE_CP=$WORK/sh-cpfail2/cp"
 check 'second clone fails: exits 0' rc_is 0
 check 'second clone fails: the first clone is rolled back too' tree_has_nothing_new
 check 'second clone fails: the source checkout is unchanged' same "$(snapshot "$SRC")" "$before"
+# The first clone takes the source's modes, here ones its owner may not write (the directory itself,
+# which step 5 gives it, and one inside it, which cp keeps), before the second clone fails.
+make_pair readonly
+chmod 555 "$SRC/node_modules/foo" "$SRC/node_modules"
+run_setup "$SRC" "$WT" "ORCA_CLONE_CP=$WORK/sh-cpfail2/cp"
+check 'read-only source modes: the clone that took them is rolled back too' tree_has_nothing_new
+check 'read-only source modes: the rollback says it finished' contains 'rolled back'
+chmod -R u+w "$WORK/readonly" # so the cleanup at exit can remove the fixture
 make_pair strange
 mkdir -p "$WORK/strange/keep"
 echo precious > "$WORK/strange/keep/file"
