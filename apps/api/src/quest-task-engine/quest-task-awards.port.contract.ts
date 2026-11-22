@@ -151,6 +151,14 @@ export function describeQuestTaskAwardsPortContract(
         end_date: new Date('2026-07-31T00:00:00.000Z'),
         revision_reason: 'other-model',
       });
+      await h.seed('quests', {
+        _id: new Types.ObjectId(),
+        reward_model: 'task_v2',
+        publication_status: 'published',
+        start_date: new Date('2026-05-01T00:00:00.000Z'),
+        end_date: new Date('2026-05-31T00:00:00.000Z'),
+        revision_reason: 'out-of-window',
+      });
       const rows = (await h.port().questFind(
         {
           reward_model: 'task_v2',
@@ -183,6 +191,35 @@ export function describeQuestTaskAwardsPortContract(
         status: 'open',
         end_date: new Date('2026-12-31T00:00:00.000Z'),
       };
+      await h.seed('quests', {
+        _id: new Types.ObjectId(),
+        ...window,
+        publication_status: 'draft',
+        start_date: new Date('2026-06-01T00:00:00.000Z'),
+      });
+      await h.seed('quests', {
+        _id: new Types.ObjectId(),
+        ...window,
+        status: 'close',
+        start_date: new Date('2026-06-02T00:00:00.000Z'),
+      });
+      await h.seed('quests', {
+        _id: new Types.ObjectId(),
+        ...window,
+        reward_model: 'legacy_v1',
+        start_date: new Date('2026-06-03T00:00:00.000Z'),
+      });
+      await h.seed('quests', {
+        _id: new Types.ObjectId(),
+        ...window,
+        start_date: new Date('2026-10-01T00:00:00.000Z'),
+      });
+      await h.seed('quests', {
+        _id: new Types.ObjectId(),
+        ...window,
+        start_date: new Date('2026-01-01T00:00:00.000Z'),
+        end_date: new Date('2026-06-01T00:00:00.000Z'),
+      });
       await h.seed('quests', {
         _id: later,
         ...window,
@@ -229,15 +266,20 @@ export function describeQuestTaskAwardsPortContract(
         target_value: 1,
         active_award: true,
       });
+      const tier = new Types.ObjectId();
       await h.seed('memberships', {
-        user_id: member,
-        tier_id: new Types.ObjectId(),
+        _id: new Types.ObjectId('0000000000000000000000a1'),
+        user_id: other,
+        tier_id: tier,
         source: 'revenuecat',
+        environment: 'sandbox',
       });
       await h.seed('memberships', {
-        user_id: other,
-        tier_id: new Types.ObjectId(),
+        _id: new Types.ObjectId('0000000000000000000000a2'),
+        user_id: member,
+        tier_id: tier,
         source: 'revenuecat',
+        environment: 'production',
       });
       await h.seed('claims', {
         claimant_id: member,
@@ -261,8 +303,15 @@ export function describeQuestTaskAwardsPortContract(
       expectPlainRow(progress[0]);
       const membership = await h
         .port()
-        .membershipFindOne({ user_id: member }, null, 'empty');
-      expect(membership).toMatchObject({ source: 'revenuecat' });
+        .membershipFindOne(
+          { user_id: member, tier_id: { $in: [tier] } },
+          null,
+          'empty',
+        );
+      expect(membership).toMatchObject({
+        source: 'revenuecat',
+        environment: 'production',
+      });
       expect(String((membership as { user_id: unknown }).user_id)).toBe(
         String(member),
       );
@@ -421,6 +470,42 @@ export function describeQuestTaskAwardsPortContract(
       });
       await row('partner_action', 'partner', {
         active_award: true,
+        completed: false,
+        award_epoch: 0,
+      });
+      await h.seed('progress', {
+        quest_id: questId,
+        task_key: 'other-member',
+        progress_scope_key: 'other-member',
+        beneficiary_user_id: other,
+        task_type: 'partner_action',
+        current_value: 1,
+        target_value: 1,
+        active_award: true,
+        completed: false,
+        award_epoch: 0,
+      });
+      await h.seed('progress', {
+        quest_id: new Types.ObjectId(),
+        task_key: 'other-quest',
+        progress_scope_key: 'other-quest',
+        beneficiary_user_id: member,
+        task_type: 'partner_action',
+        current_value: 1,
+        target_value: 1,
+        active_award: true,
+        completed: false,
+        award_epoch: 0,
+      });
+      await h.seed('progress', {
+        quest_id: questId,
+        task_key: 'not-awarded',
+        progress_scope_key: 'not-awarded',
+        beneficiary_user_id: member,
+        task_type: 'partner_action',
+        current_value: 1,
+        target_value: 1,
+        active_award: false,
         completed: false,
         award_epoch: 0,
       });
