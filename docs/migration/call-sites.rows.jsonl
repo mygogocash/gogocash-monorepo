@@ -36,7 +36,7 @@
 
 {"module":"admin/membership","calls":20,"inTransaction":7}
 
-{"module":"admin/missing-orders","calls":32,"inTransaction":2}
+{"module":"admin/missing-orders","calls":26,"inTransaction":2}
 
 {"module":"admin/money-operations","calls":23,"inTransaction":0}
 

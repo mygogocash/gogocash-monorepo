@@ -9,7 +9,7 @@
     "opening": 58,
     "wrapper": 46,
     "wrapper-caller": 92,
-    "unresolved": 67
+    "unresolved": 69
   },
   "wrappers": [
     {
@@ -710,12 +710,12 @@
       "kind": "wrapper",
       "file": "admin/missing-orders/missing-orders.service.ts",
       "enclosing": "MissingOrdersService.writeWithActivity",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "recorder.appendRequired",
+        "this.appendActivity",
         "write"
       ],
       "unresolved": true
@@ -726,12 +726,12 @@
       "enclosing": "MissingOrdersService.submit",
       "via": "writeWithActivity",
       "ordinal": 1,
-      "models": [
-        "missingOrderModel"
-      ],
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.missingOrders.markSubmitted"
+      ],
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -739,12 +739,12 @@
       "enclosing": "MissingOrdersService.addNote",
       "via": "writeWithActivity",
       "ordinal": 1,
-      "models": [
-        "missingOrderModel"
-      ],
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.missingOrders.appendNote"
+      ],
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
