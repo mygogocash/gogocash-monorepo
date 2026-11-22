@@ -233,11 +233,7 @@ describeLocalMongo(
       effects: {
         flushAsync: flushAsyncWrites(),
         logs: loggerLines(),
-        commands: commandLog(
-          () => connection,
-          WATCHED,
-          redactPartnerCommands,
-        ),
+        commands: commandLog(() => connection, WATCHED, redactPartnerCommands),
         partnerApps: changedRowsIn(() => side, COLL.apps),
         partnerCredentials: redactedCredentialChanges(() => side, COLL.creds),
         partnerReceipts: changedRowsIn(() => side, COLL.receipts),
@@ -594,11 +590,6 @@ describeLocalMongo(
       issuedCredentialId = issued.credential_id;
     }
 
-    async function issueMinipayLiveCred(): Promise<void> {
-      await seedMinipayLive();
-      await credentials.issue('minipay', 'live');
-    }
-
     async function issueNMinipaySandbox(n: number): Promise<void> {
       await seedMinipayLive();
       for (let i = 0; i < n; i += 1) {
@@ -625,707 +616,720 @@ describeLocalMongo(
       switch (name) {
         case '01-registry-list-empty':
           await replayRaw(
-        '01-registry-list-empty',
-        { method: 'list' },
-        () => caught(() => registry.list()),
-        async () => prepareStep(minute),
-      );
+            '01-registry-list-empty',
+            { method: 'list' },
+            () => caught(() => registry.list()),
+            async () => prepareStep(minute),
+          );
           break;
         case '02-registry-get-missing':
           await replayRaw(
-        '02-registry-get-missing',
-        { method: 'getByKey', partnerKey: 'ghost' },
-        () => caught(() => registry.getByKey('ghost')),
-        async () => prepareStep(minute),
-      );
+            '02-registry-get-missing',
+            { method: 'getByKey', partnerKey: 'ghost' },
+            () => caught(() => registry.getByKey('ghost')),
+            async () => prepareStep(minute),
+          );
           break;
         case '03-registry-create-demoapp':
           await replayRaw(
-        '03-registry-create-demoapp',
-        { method: 'create', partner_key: 'demoapp' },
-        () =>
-          caught(() =>
-            registry.create({
-              partner_key: 'demoapp',
-              display_name: 'Demo App',
-              identity: { primary: 'wallet_address' },
-              auth_mode: 'hmac',
-              actions: [
-                {
-                  action_key: 'ping',
-                  verification_mode: 'first_party',
-                  rank_bearing: false,
-                  value_kind: 'count',
-                  settlement_hold_hours: 0,
-                  per_user_cap: null,
-                  enabled: true,
-                },
-              ],
-            } as never),
-          ),
-        async () => prepareStep(minute),
-      );
+            '03-registry-create-demoapp',
+            { method: 'create', partner_key: 'demoapp' },
+            () =>
+              caught(() =>
+                registry.create({
+                  partner_key: 'demoapp',
+                  display_name: 'Demo App',
+                  identity: { primary: 'wallet_address' },
+                  auth_mode: 'hmac',
+                  actions: [
+                    {
+                      action_key: 'ping',
+                      verification_mode: 'first_party',
+                      rank_bearing: false,
+                      value_kind: 'count',
+                      settlement_hold_hours: 0,
+                      per_user_cap: null,
+                      enabled: true,
+                    },
+                  ],
+                } as never),
+              ),
+            async () => prepareStep(minute),
+          );
           break;
         case '04-registry-get-found':
           await replayRaw(
-        '04-registry-get-found',
-        { method: 'getByKey', partnerKey: 'demoapp' },
-        () => caught(() => registry.getByKey('demoapp')),
-        async () => prepareStep(minute, async () => seedDemoApp()),
-      );
+            '04-registry-get-found',
+            { method: 'getByKey', partnerKey: 'demoapp' },
+            () => caught(() => registry.getByKey('demoapp')),
+            async () => prepareStep(minute, async () => seedDemoApp()),
+          );
           break;
         case '05-registry-create-duplicate':
           await replayRaw(
-        '05-registry-create-duplicate',
-        { method: 'create', partner_key: 'demoapp' },
-        () =>
-          caught(() =>
-            registry.create({
-              partner_key: 'demoapp',
-              display_name: 'Dup',
-              identity: { primary: 'wallet_address' },
-            } as never),
-          ),
-        async () => prepareStep(minute, async () => seedDemoApp()),
-      );
+            '05-registry-create-duplicate',
+            { method: 'create', partner_key: 'demoapp' },
+            () =>
+              caught(() =>
+                registry.create({
+                  partner_key: 'demoapp',
+                  display_name: 'Dup',
+                  identity: { primary: 'wallet_address' },
+                } as never),
+              ),
+            async () => prepareStep(minute, async () => seedDemoApp()),
+          );
           break;
         case '06-registry-create-invalid':
           await replayRaw(
-        '06-registry-create-invalid',
-        { method: 'create', partner_key: 'badcontract' },
-        () =>
-          caught(() =>
-            registry.create({
-              partner_key: 'badcontract',
-              display_name: 'Bad',
-              identity: { primary: 'wallet_address' },
-              actions: [
-                {
-                  action_key: 'attested',
-                  verification_mode: 'partner_attested',
-                  rank_bearing: true,
-                  value_kind: 'count',
-                  settlement_hold_hours: 0,
-                  per_user_cap: null,
-                  enabled: true,
-                },
-              ],
-            } as never),
-          ),
-      );
+            '06-registry-create-invalid',
+            { method: 'create', partner_key: 'badcontract' },
+            () =>
+              caught(() =>
+                registry.create({
+                  partner_key: 'badcontract',
+                  display_name: 'Bad',
+                  identity: { primary: 'wallet_address' },
+                  actions: [
+                    {
+                      action_key: 'attested',
+                      verification_mode: 'partner_attested',
+                      rank_bearing: true,
+                      value_kind: 'count',
+                      settlement_hold_hours: 0,
+                      per_user_cap: null,
+                      enabled: true,
+                    },
+                  ],
+                } as never),
+              ),
+          );
           break;
         case '07-registry-update-found':
           await replayRaw(
-        '07-registry-update-found',
-        { method: 'update', partnerKey: 'demoapp', daily_point_cap: 50 },
-        () =>
-          caught(() =>
-            registry.update('demoapp', {
-              daily_point_cap: 50,
-              display_name: 'Demo Updated',
-            } as never),
-          ),
-        async () => prepareStep(minute, async () => seedDemoApp()),
-      );
+            '07-registry-update-found',
+            { method: 'update', partnerKey: 'demoapp', daily_point_cap: 50 },
+            () =>
+              caught(() =>
+                registry.update('demoapp', {
+                  daily_point_cap: 50,
+                  display_name: 'Demo Updated',
+                } as never),
+              ),
+            async () => prepareStep(minute, async () => seedDemoApp()),
+          );
           break;
         case '08-registry-update-missing':
           await replayRaw(
-        '08-registry-update-missing',
-        { method: 'update', partnerKey: 'missing' },
-        () =>
-          caught(() =>
-            registry.update('missing', { display_name: 'Nope' } as never),
-          ),
-      );
+            '08-registry-update-missing',
+            { method: 'update', partnerKey: 'missing' },
+            () =>
+              caught(() =>
+                registry.update('missing', { display_name: 'Nope' } as never),
+              ),
+          );
           break;
         case '09-registry-seed-minipay-create':
           await replayRaw(
-        '09-registry-seed-minipay-create',
-        { method: 'seedMiniPayDraft' },
-        () => caught(() => registry.seedMiniPayDraft()),
-        async () => prepareStep(minute),
-      );
+            '09-registry-seed-minipay-create',
+            { method: 'seedMiniPayDraft' },
+            () => caught(() => registry.seedMiniPayDraft()),
+            async () => prepareStep(minute),
+          );
           break;
         case '10-registry-seed-minipay-idempotent':
           await replayRaw(
-        '10-registry-seed-minipay-idempotent',
-        { method: 'seedMiniPayDraft' },
-        () => caught(() => registry.seedMiniPayDraft()),
-        async () => prepareStep(minute, async () => seedMinipayDraftViaRegistry()),
-      );
+            '10-registry-seed-minipay-idempotent',
+            { method: 'seedMiniPayDraft' },
+            () => caught(() => registry.seedMiniPayDraft()),
+            async () =>
+              prepareStep(minute, async () => seedMinipayDraftViaRegistry()),
+          );
           break;
         case '11-credential-list-empty':
           await replayRaw(
-        '11-credential-list-empty',
-        { method: 'listForPartner', partnerKey: 'minipay' },
-        () => caught(() => credentials.listForPartner('minipay')),
-        async () =>
-          prepareStep(minute, async () => {
-            await seedMinipayLive();
-            await insertCredentialListDecoys();
-          }),
-      );
+            '11-credential-list-empty',
+            { method: 'listForPartner', partnerKey: 'minipay' },
+            () => caught(() => credentials.listForPartner('minipay')),
+            async () =>
+              prepareStep(minute, async () => {
+                await seedMinipayLive();
+                await insertCredentialListDecoys();
+              }),
+          );
           break;
         case '12-credential-issue-sandbox':
           await replayRaw(
-        '12-credential-issue-sandbox',
-        { method: 'issue', partnerKey: 'minipay', env: 'sandbox' },
-        async () => {
-          const issued = await credentials.issue('minipay', 'sandbox');
-          issuedPlaintext = issued.plaintext_secret;
-          issuedCredentialId = issued.credential_id;
-          const { plaintext_secret: _omit, ...metadata } = issued;
-          return {
-            ok: true,
-            value: { ...metadata, plaintext_secret_present: true },
-          };
-        },
-        async () => prepareStep(minute, async () => seedMinipayLive()),
-      );
+            '12-credential-issue-sandbox',
+            { method: 'issue', partnerKey: 'minipay', env: 'sandbox' },
+            async () => {
+              const issued = await credentials.issue('minipay', 'sandbox');
+              issuedPlaintext = issued.plaintext_secret;
+              issuedCredentialId = issued.credential_id;
+              const { plaintext_secret: _omit, ...metadata } = issued;
+              return {
+                ok: true,
+                value: { ...metadata, plaintext_secret_present: true },
+              };
+            },
+            async () => prepareStep(minute, async () => seedMinipayLive()),
+          );
           break;
         case '13-credential-issue-second':
           await replayRaw(
-        '13-credential-issue-second',
-        { method: 'issue', partnerKey: 'minipay', env: 'sandbox' },
-        () => caught(() => credentials.issue('minipay', 'sandbox')),
-        async () => prepareStep(minute, async () => issueNMinipaySandbox(1)),
-      );
+            '13-credential-issue-second',
+            { method: 'issue', partnerKey: 'minipay', env: 'sandbox' },
+            () => caught(() => credentials.issue('minipay', 'sandbox')),
+            async () =>
+              prepareStep(minute, async () => issueNMinipaySandbox(1)),
+          );
           break;
         case '14-credential-issue-cap':
           await replayRaw(
-        '14-credential-issue-cap',
-        { method: 'issue', partnerKey: 'minipay', env: 'sandbox' },
-        () => caught(() => credentials.issue('minipay', 'sandbox')),
-        async () => prepareStep(minute, async () => issueNMinipaySandbox(2)),
-      );
+            '14-credential-issue-cap',
+            { method: 'issue', partnerKey: 'minipay', env: 'sandbox' },
+            () => caught(() => credentials.issue('minipay', 'sandbox')),
+            async () =>
+              prepareStep(minute, async () => issueNMinipaySandbox(2)),
+          );
           break;
         case '15-credential-verify-success':
           await replayRaw(
-        '15-credential-verify-success',
-        {
-          method: 'verify',
-          credentialId: issuedCredentialId,
-        },
-        () =>
-          caught(() => credentials.verify(issuedCredentialId, issuedPlaintext)),
-        async () => prepareStep(minute, async () => issueMinipaySandbox()),
-      );
+            '15-credential-verify-success',
+            {
+              method: 'verify',
+              credentialId: issuedCredentialId,
+            },
+            () =>
+              caught(() =>
+                credentials.verify(issuedCredentialId, issuedPlaintext),
+              ),
+            async () => prepareStep(minute, async () => issueMinipaySandbox()),
+          );
           break;
         case '16-credential-verify-wrong-secret':
           await replayRaw(
-        '16-credential-verify-wrong-secret',
-        { method: 'verify', credentialId: issuedCredentialId },
-        () =>
-          caught(() =>
-            credentials.verify(issuedCredentialId, 'sk_fake_wrong_secret'),
-          ),
-        async () => prepareStep(minute, async () => issueMinipaySandbox()),
-      );
+            '16-credential-verify-wrong-secret',
+            { method: 'verify', credentialId: issuedCredentialId },
+            () =>
+              caught(() =>
+                credentials.verify(issuedCredentialId, 'sk_fake_wrong_secret'),
+              ),
+            async () => prepareStep(minute, async () => issueMinipaySandbox()),
+          );
           break;
         case '17-credential-verify-missing':
           await replayRaw(
-        '17-credential-verify-missing',
-        { method: 'verify', credentialId: 'pk_fake_missing' },
-        () =>
-          caught(() =>
-            credentials.verify('pk_fake_missing', 'sk_fake_secret_0001'),
-          ),
-        async () => prepareStep(minute, async () => seedMinipayLive()),
-      );
+            '17-credential-verify-missing',
+            { method: 'verify', credentialId: 'pk_fake_missing' },
+            () =>
+              caught(() =>
+                credentials.verify('pk_fake_missing', 'sk_fake_secret_0001'),
+              ),
+            async () => prepareStep(minute, async () => seedMinipayLive()),
+          );
           break;
         case '18-credential-revoke':
           await replayRaw(
-        '18-credential-revoke',
-        {
-          method: 'revoke',
-          partnerKey: 'minipay',
-          credentialId: issuedCredentialId,
-        },
-        () => caught(() => credentials.revoke('minipay', issuedCredentialId)),
-        async () => prepareStep(minute, async () => issueMinipaySandbox()),
-      );
+            '18-credential-revoke',
+            {
+              method: 'revoke',
+              partnerKey: 'minipay',
+              credentialId: issuedCredentialId,
+            },
+            () =>
+              caught(() => credentials.revoke('minipay', issuedCredentialId)),
+            async () => prepareStep(minute, async () => issueMinipaySandbox()),
+          );
           break;
         case '19-credential-revoke-idempotent':
           await replayRaw(
-        '19-credential-revoke-idempotent',
-        {
-          method: 'revoke',
-          partnerKey: 'minipay',
-          credentialId: issuedCredentialId,
-        },
-        () => caught(() => credentials.revoke('minipay', issuedCredentialId)),
-        async () =>
-          prepareStep(minute, async () => {
-            await issueMinipaySandbox();
-            await credentials.revoke('minipay', issuedCredentialId);
-          }),
-      );
+            '19-credential-revoke-idempotent',
+            {
+              method: 'revoke',
+              partnerKey: 'minipay',
+              credentialId: issuedCredentialId,
+            },
+            () =>
+              caught(() => credentials.revoke('minipay', issuedCredentialId)),
+            async () =>
+              prepareStep(minute, async () => {
+                await issueMinipaySandbox();
+                await credentials.revoke('minipay', issuedCredentialId);
+              }),
+          );
           break;
         case '20-credential-revoke-missing':
           await replayRaw(
-        '20-credential-revoke-missing',
-        {
-          method: 'revoke',
-          partnerKey: 'minipay',
-          credentialId: 'pk_fake_nope',
-        },
-        () => caught(() => credentials.revoke('minipay', 'pk_fake_nope')),
-        async () => prepareStep(minute, async () => seedMinipayLive()),
-      );
+            '20-credential-revoke-missing',
+            {
+              method: 'revoke',
+              partnerKey: 'minipay',
+              credentialId: 'pk_fake_nope',
+            },
+            () => caught(() => credentials.revoke('minipay', 'pk_fake_nope')),
+            async () => prepareStep(minute, async () => seedMinipayLive()),
+          );
           break;
         case '21-breaker-accept':
           await replayRaw(
-        '21-breaker-accept',
-        { method: 'evaluate', partner_key: 'minipay' },
-        () =>
-          caught(() =>
-            breaker.evaluate(
-              { partner_key: 'minipay', attempted_points: 1 },
-              {
-                dailyPointCap: null,
-                getAcceptedPointsToday: async () => 0,
-                env: { PARTNER_MINIPAY_ENABLED: 'true' },
-                now: new Date(RECORDED_NOW.getTime() + minute * 60_000),
-              },
-            ),
-          ),
-        async () => prepareStep(minute),
-      );
+            '21-breaker-accept',
+            { method: 'evaluate', partner_key: 'minipay' },
+            () =>
+              caught(() =>
+                breaker.evaluate(
+                  { partner_key: 'minipay', attempted_points: 1 },
+                  {
+                    dailyPointCap: null,
+                    getAcceptedPointsToday: async () => 0,
+                    env: { PARTNER_MINIPAY_ENABLED: 'true' },
+                    now: new Date(RECORDED_NOW.getTime() + minute * 60_000),
+                  },
+                ),
+              ),
+            async () => prepareStep(minute),
+          );
           break;
         case '22-breaker-kill-switch':
           await replayRaw(
-        '22-breaker-kill-switch',
-        { method: 'evaluate', reason: 'kill_switch' },
-        () =>
-          caught(() =>
-            breaker.evaluate(
-              { partner_key: 'minipay', attempted_points: 5 },
-              {
-                dailyPointCap: 10,
-                getAcceptedPointsToday: async () => 0,
-                env: { PARTNER_MINIPAY_ENABLED: 'false' },
-                now: new Date(RECORDED_NOW.getTime() + minute * 60_000),
-              },
-            ),
-          ),
-        async () => prepareStep(minute),
-      );
+            '22-breaker-kill-switch',
+            { method: 'evaluate', reason: 'kill_switch' },
+            () =>
+              caught(() =>
+                breaker.evaluate(
+                  { partner_key: 'minipay', attempted_points: 5 },
+                  {
+                    dailyPointCap: 10,
+                    getAcceptedPointsToday: async () => 0,
+                    env: { PARTNER_MINIPAY_ENABLED: 'false' },
+                    now: new Date(RECORDED_NOW.getTime() + minute * 60_000),
+                  },
+                ),
+              ),
+            async () => prepareStep(minute),
+          );
           break;
         case '23-breaker-daily-cap':
           await replayRaw(
-        '23-breaker-daily-cap',
-        { method: 'evaluate', reason: 'daily_point_cap_exhausted' },
-        () =>
-          caught(() =>
-            breaker.evaluate(
-              {
-                partner_key: 'minipay',
-                action_key: 'signup',
-                attempted_points: 1,
-              },
-              {
-                dailyPointCap: 2,
-                getAcceptedPointsToday: async () => 2,
-                env: { PARTNER_MINIPAY_ENABLED: 'true' },
-                now: new Date(RECORDED_NOW.getTime() + minute * 60_000),
-              },
-            ),
-          ),
-        async () => prepareStep(minute),
-      );
+            '23-breaker-daily-cap',
+            { method: 'evaluate', reason: 'daily_point_cap_exhausted' },
+            () =>
+              caught(() =>
+                breaker.evaluate(
+                  {
+                    partner_key: 'minipay',
+                    action_key: 'signup',
+                    attempted_points: 1,
+                  },
+                  {
+                    dailyPointCap: 2,
+                    getAcceptedPointsToday: async () => 2,
+                    env: { PARTNER_MINIPAY_ENABLED: 'true' },
+                    now: new Date(RECORDED_NOW.getTime() + minute * 60_000),
+                  },
+                ),
+              ),
+            async () => prepareStep(minute),
+          );
           break;
         case '24-breaker-store-failure':
           await replayRaw(
-        '24-breaker-store-failure',
-        { method: 'evaluate', persistFailed: true },
-        () =>
-          caught(() =>
-            breaker.evaluate(
-              { partner_key: 'minipay', attempted_points: 1 },
-              {
-                dailyPointCap: null,
-                getAcceptedPointsToday: async () => 0,
-                env: { PARTNER_MINIPAY_ENABLED: 'false' },
-                now: new Date(RECORDED_NOW.getTime() + minute * 60_000),
-              },
-            ),
-          ),
-        async () =>
-          prepareStep(minute, async () => {
-            jest
-              .spyOn(breakerEvents, 'create')
-              .mockRejectedValueOnce(new Error('mongo down'));
-          }),
-      );
+            '24-breaker-store-failure',
+            { method: 'evaluate', persistFailed: true },
+            () =>
+              caught(() =>
+                breaker.evaluate(
+                  { partner_key: 'minipay', attempted_points: 1 },
+                  {
+                    dailyPointCap: null,
+                    getAcceptedPointsToday: async () => 0,
+                    env: { PARTNER_MINIPAY_ENABLED: 'false' },
+                    now: new Date(RECORDED_NOW.getTime() + minute * 60_000),
+                  },
+                ),
+              ),
+            async () =>
+              prepareStep(minute, async () => {
+                jest
+                  .spyOn(breakerEvents, 'create')
+                  .mockRejectedValueOnce(new Error('mongo down'));
+              }),
+          );
           break;
         case '25-ingest-reject-missing-event-id':
           await replayRaw(
-        '25-ingest-reject-missing-event-id',
-        { method: 'ingestBatch', path: 'shape' },
-        () =>
-          caught(() =>
-            ingest.ingestBatch({
-              partner: SANDBOX_PARTNER,
-              events: [
-                { action_key: 'signup', occurred_at: OCCURRED_AT } as never,
-              ],
-            }),
-          ),
-        async () => prepareStep(minute, async () => seedIngestBase()),
-      );
+            '25-ingest-reject-missing-event-id',
+            { method: 'ingestBatch', path: 'shape' },
+            () =>
+              caught(() =>
+                ingest.ingestBatch({
+                  partner: SANDBOX_PARTNER,
+                  events: [
+                    { action_key: 'signup', occurred_at: OCCURRED_AT } as never,
+                  ],
+                }),
+              ),
+            async () => prepareStep(minute, async () => seedIngestBase()),
+          );
           break;
         case '26-ingest-reject-unknown-action':
           await replayRaw(
-        '26-ingest-reject-unknown-action',
-        { method: 'ingestBatch', rejection: 'UNKNOWN_ACTION' },
-        () =>
-          caught(() =>
-            ingest.ingestBatch({
-              partner: SANDBOX_PARTNER,
-              events: [
-                {
-                  event_id: 'evt-unknown-action',
-                  action_key: 'not_real',
-                  occurred_at: OCCURRED_AT,
-                  wallet: WALLET_LINKED,
-                },
-              ],
-            }),
-          ),
-        async () => prepareStep(minute, async () => seedIngestBase()),
-      );
+            '26-ingest-reject-unknown-action',
+            { method: 'ingestBatch', rejection: 'UNKNOWN_ACTION' },
+            () =>
+              caught(() =>
+                ingest.ingestBatch({
+                  partner: SANDBOX_PARTNER,
+                  events: [
+                    {
+                      event_id: 'evt-unknown-action',
+                      action_key: 'not_real',
+                      occurred_at: OCCURRED_AT,
+                      wallet: WALLET_LINKED,
+                    },
+                  ],
+                }),
+              ),
+            async () => prepareStep(minute, async () => seedIngestBase()),
+          );
           break;
         case '27-ingest-quarantine-unlinked':
           await replayRaw(
-        '27-ingest-quarantine-unlinked',
-        { method: 'ingestBatch', outcome: 'quarantined' },
-        () =>
-          caught(() =>
-            ingest.ingestBatch({
-              partner: LIVE_PARTNER,
-              events: [
-                {
-                  event_id: 'evt-unlinked',
-                  action_key: 'signup',
-                  occurred_at: OCCURRED_AT,
-                  wallet: WALLET_GHOST,
-                },
-              ],
-            }),
-          ),
-        async () => prepareStep(minute, async () => seedIngestBase()),
-      );
+            '27-ingest-quarantine-unlinked',
+            { method: 'ingestBatch', outcome: 'quarantined' },
+            () =>
+              caught(() =>
+                ingest.ingestBatch({
+                  partner: LIVE_PARTNER,
+                  events: [
+                    {
+                      event_id: 'evt-unlinked',
+                      action_key: 'signup',
+                      occurred_at: OCCURRED_AT,
+                      wallet: WALLET_GHOST,
+                    },
+                  ],
+                }),
+              ),
+            async () => prepareStep(minute, async () => seedIngestBase()),
+          );
           break;
         case '28-ingest-sandbox-accept':
           await replayRaw(
-        '28-ingest-sandbox-accept',
-        { method: 'ingestBatch', env: 'sandbox' },
-        () =>
-          caught(() =>
-            ingest.ingestBatch({
-              partner: SANDBOX_PARTNER,
-              events: [
-                {
-                  event_id: 'evt-sandbox-accept',
-                  action_key: 'signup',
-                  occurred_at: OCCURRED_AT,
-                  wallet: WALLET_LINKED,
-                },
-              ],
-            }),
-          ),
-        async () => prepareStep(minute, async () => seedIngestBase()),
-      );
+            '28-ingest-sandbox-accept',
+            { method: 'ingestBatch', env: 'sandbox' },
+            () =>
+              caught(() =>
+                ingest.ingestBatch({
+                  partner: SANDBOX_PARTNER,
+                  events: [
+                    {
+                      event_id: 'evt-sandbox-accept',
+                      action_key: 'signup',
+                      occurred_at: OCCURRED_AT,
+                      wallet: WALLET_LINKED,
+                    },
+                  ],
+                }),
+              ),
+            async () => prepareStep(minute, async () => seedIngestBase()),
+          );
           break;
         case '29-ingest-live-accept':
           await replayRaw(
-        '29-ingest-live-accept',
-        { method: 'ingestBatch', env: 'live' },
-        () =>
-          caught(() =>
-            ingest.ingestBatch({
-              partner: LIVE_PARTNER,
-              events: [
-                {
-                  event_id: 'evt-live-accept',
-                  action_key: 'signup',
-                  occurred_at: OCCURRED_AT,
-                  wallet: WALLET_LINKED,
-                },
-              ],
-            }),
-          ),
-        async () => prepareStep(minute, async () => seedIngestBase()),
-      );
+            '29-ingest-live-accept',
+            { method: 'ingestBatch', env: 'live' },
+            () =>
+              caught(() =>
+                ingest.ingestBatch({
+                  partner: LIVE_PARTNER,
+                  events: [
+                    {
+                      event_id: 'evt-live-accept',
+                      action_key: 'signup',
+                      occurred_at: OCCURRED_AT,
+                      wallet: WALLET_LINKED,
+                    },
+                  ],
+                }),
+              ),
+            async () => prepareStep(minute, async () => seedIngestBase()),
+          );
           break;
         case '30-ingest-duplicate-fast-path':
           await replayRaw(
-        '30-ingest-duplicate-fast-path',
-        { method: 'ingestBatch', outcome: 'duplicate' },
-        () =>
-          caught(() =>
-            ingest.ingestBatch({
-              partner: LIVE_PARTNER,
-              events: [
-                {
-                  event_id: 'evt-live-accept',
-                  action_key: 'signup',
-                  occurred_at: OCCURRED_AT,
-                  wallet: WALLET_LINKED,
-                },
-              ],
-            }),
-          ),
-        async () =>
-          prepareStep(minute, async () => {
-            await seedIngestBase();
-            await ingest.ingestBatch({
-              partner: LIVE_PARTNER,
-              events: [
-                {
-                  event_id: 'evt-live-accept',
-                  action_key: 'signup',
-                  occurred_at: OCCURRED_AT,
-                  wallet: WALLET_LINKED,
-                },
-              ],
-            });
-          }),
-      );
+            '30-ingest-duplicate-fast-path',
+            { method: 'ingestBatch', outcome: 'duplicate' },
+            () =>
+              caught(() =>
+                ingest.ingestBatch({
+                  partner: LIVE_PARTNER,
+                  events: [
+                    {
+                      event_id: 'evt-live-accept',
+                      action_key: 'signup',
+                      occurred_at: OCCURRED_AT,
+                      wallet: WALLET_LINKED,
+                    },
+                  ],
+                }),
+              ),
+            async () =>
+              prepareStep(minute, async () => {
+                await seedIngestBase();
+                await ingest.ingestBatch({
+                  partner: LIVE_PARTNER,
+                  events: [
+                    {
+                      event_id: 'evt-live-accept',
+                      action_key: 'signup',
+                      occurred_at: OCCURRED_AT,
+                      wallet: WALLET_LINKED,
+                    },
+                  ],
+                });
+              }),
+          );
           break;
         case '31-ingest-kill-switch-quarantine':
           await replayRaw(
-        '31-ingest-kill-switch-quarantine',
-        { method: 'ingestBatch', quarantine: 'PARTNER_KILL_SWITCH_TRIPPED' },
-        () =>
-          caught(() =>
-            withEnv({ PARTNER_MINIPAY_ENABLED: 'false' }, () =>
-              ingest.ingestBatch({
-                partner: LIVE_PARTNER,
-                events: [
-                  {
-                    event_id: 'evt-kill-switch',
-                    action_key: 'signup',
-                    occurred_at: OCCURRED_AT,
-                    wallet: WALLET_LINKED,
-                  },
-                ],
-              }),
-            ),
-          ),
-        async () => prepareStep(minute, async () => seedIngestBase()),
-      );
+            '31-ingest-kill-switch-quarantine',
+            {
+              method: 'ingestBatch',
+              quarantine: 'PARTNER_KILL_SWITCH_TRIPPED',
+            },
+            () =>
+              caught(() =>
+                withEnv({ PARTNER_MINIPAY_ENABLED: 'false' }, () =>
+                  ingest.ingestBatch({
+                    partner: LIVE_PARTNER,
+                    events: [
+                      {
+                        event_id: 'evt-kill-switch',
+                        action_key: 'signup',
+                        occurred_at: OCCURRED_AT,
+                        wallet: WALLET_LINKED,
+                      },
+                    ],
+                  }),
+                ),
+              ),
+            async () => prepareStep(minute, async () => seedIngestBase()),
+          );
           break;
         case '32-ingest-legacy-outbox-skip-emit':
           await replayRaw(
-        '32-ingest-legacy-outbox-skip-emit',
-        { method: 'ingestBatch', legacyOutbox: true },
-        async () =>
-          caught(async () => {
-            await withEnv({ PARTNER_MINIPAY_ENABLED: 'true' }, async () => {
-            await outbox.create({
-              _id: LEGACY_OUTBOX,
-              source_type: 'partner_action',
-              source_event_id: 'partner:minipay:evt-legacy:v2',
-              aggregate_id: USER.toHexString(),
-              event_type: 'partner_action_recorded',
-              transition_version: 1,
-              occurred_at: RECORDED_NOW,
-              payload: { user_id: USER.toHexString(), partner_key: 'minipay' },
-              status: 'pending',
-              attempts: 0,
-              available_at: RECORDED_NOW,
-            });
-            return ingest.ingestBatch({
-              partner: LIVE_PARTNER,
-              events: [
-                {
+            '32-ingest-legacy-outbox-skip-emit',
+            { method: 'ingestBatch', legacyOutbox: true },
+            async () =>
+              caught(async () => {
+                await withEnv({ PARTNER_MINIPAY_ENABLED: 'true' }, async () => {
+                  await outbox.create({
+                    _id: LEGACY_OUTBOX,
+                    source_type: 'partner_action',
+                    source_event_id: 'partner:minipay:evt-legacy:v2',
+                    aggregate_id: USER.toHexString(),
+                    event_type: 'partner_action_recorded',
+                    transition_version: 1,
+                    occurred_at: RECORDED_NOW,
+                    payload: {
+                      user_id: USER.toHexString(),
+                      partner_key: 'minipay',
+                    },
+                    status: 'pending',
+                    attempts: 0,
+                    available_at: RECORDED_NOW,
+                  });
+                  return ingest.ingestBatch({
+                    partner: LIVE_PARTNER,
+                    events: [
+                      {
+                        event_id: 'evt-legacy',
+                        action_key: 'signup',
+                        occurred_at: OCCURRED_AT,
+                        wallet: WALLET_LINKED,
+                      },
+                    ],
+                  });
+                });
+              }),
+            async () =>
+              prepareStep(minute, async () => {
+                await seedIngestBase();
+                await side.collection(COLL.receipts).deleteMany({
                   event_id: 'evt-legacy',
-                  action_key: 'signup',
-                  occurred_at: OCCURRED_AT,
-                  wallet: WALLET_LINKED,
-                },
-              ],
-            });
-            });
-          }),
-        async () =>
-          prepareStep(minute, async () => {
-            await seedIngestBase();
-            await side.collection(COLL.receipts).deleteMany({
-              event_id: 'evt-legacy',
-            });
-          }),
-      );
+                });
+              }),
+          );
           break;
         case '33-ingest-promote-on-retry':
           await replayRaw(
-        '33-ingest-promote-on-retry',
-        { method: 'ingestBatch', promoteQuarantine: true },
-        () =>
-          caught(() =>
-            ingest.ingestBatch({
-              partner: LIVE_PARTNER,
-              events: [
-                {
+            '33-ingest-promote-on-retry',
+            { method: 'ingestBatch', promoteQuarantine: true },
+            () =>
+              caught(() =>
+                ingest.ingestBatch({
+                  partner: LIVE_PARTNER,
+                  events: [
+                    {
+                      event_id: 'evt-pre-link-retry',
+                      action_key: 'signup',
+                      occurred_at: OCCURRED_AT,
+                      wallet: WALLET_LINKED,
+                    },
+                  ],
+                }),
+              ),
+            async () =>
+              prepareStep(minute, async () => {
+                await seedIngestBase();
+                await side.collection(COLL.receipts).insertOne({
+                  _id: RECEIPT_PROMOTE,
+                  partner_key: 'minipay',
+                  credential_env: 'live',
                   event_id: 'evt-pre-link-retry',
                   action_key: 'signup',
-                  occurred_at: OCCURRED_AT,
-                  wallet: WALLET_LINKED,
-                },
-              ],
-            }),
-          ),
-        async () =>
-          prepareStep(minute, async () => {
-            await seedIngestBase();
-            await side.collection(COLL.receipts).insertOne({
-              _id: RECEIPT_PROMOTE,
-              partner_key: 'minipay',
-              credential_env: 'live',
-              event_id: 'evt-pre-link-retry',
-            action_key: 'signup',
-            outcome: 'quarantined',
-            quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
-            user_id: null,
-            identity_provider: 'minipay',
-            external_user_id: WALLET_LINKED,
-            occurred_at: RECORDED_NOW,
-            config_revision: 3,
-          });
-        }),
-      );
+                  outcome: 'quarantined',
+                  quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+                  user_id: null,
+                  identity_provider: 'minipay',
+                  external_user_id: WALLET_LINKED,
+                  occurred_at: RECORDED_NOW,
+                  config_revision: 3,
+                });
+              }),
+          );
           break;
         case '34-ingest-receipt-store-failure':
           await replayRaw(
-        '34-ingest-receipt-store-failure',
-        { method: 'ingestBatch', storeFailed: true },
-        () =>
-          caught(() =>
-            ingest.ingestBatch({
-              partner: LIVE_PARTNER,
-              events: [
-                {
-                  event_id: 'evt-store-down',
-                  action_key: 'signup',
-                  occurred_at: OCCURRED_AT,
-                  wallet: WALLET_LINKED,
-                },
-              ],
-            }),
-          ),
-        async () =>
-          prepareStep(minute, async () => {
-            await seedIngestBase();
-            jest
-              .spyOn(receipts, 'create')
-              .mockRejectedValueOnce(new Error('mongo down'));
-          }),
-      );
+            '34-ingest-receipt-store-failure',
+            { method: 'ingestBatch', storeFailed: true },
+            () =>
+              caught(() =>
+                ingest.ingestBatch({
+                  partner: LIVE_PARTNER,
+                  events: [
+                    {
+                      event_id: 'evt-store-down',
+                      action_key: 'signup',
+                      occurred_at: OCCURRED_AT,
+                      wallet: WALLET_LINKED,
+                    },
+                  ],
+                }),
+              ),
+            async () =>
+              prepareStep(minute, async () => {
+                await seedIngestBase();
+                jest
+                  .spyOn(receipts, 'create')
+                  .mockRejectedValueOnce(new Error('mongo down'));
+              }),
+          );
           break;
         case '35-reattribute-promote-live':
           await replayRaw(
-        '35-reattribute-promote-live',
-        { method: 'reattributeQuarantined' },
-        () =>
-          caught(() =>
-            reattribute.reattributeQuarantined({
-              userId: USER,
-              provider: 'minipay',
-              externalUserId: WALLET_GHOST,
-            }),
-          ),
-        async () =>
-          prepareStep(minute, async () => {
-            await seedMinipayLive();
-            await insertReattributeDecoys(RECORDED_NOW);
-            await side.collection(COLL.receipts).insertOne({
-              _id: RECEIPT_Q,
-              partner_key: 'minipay',
-              credential_env: 'live',
-              event_id: 'evt-reattribute',
-              action_key: 'signup',
-              outcome: 'quarantined',
-              quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
-              user_id: null,
-              identity_provider: 'minipay',
-              external_user_id: WALLET_GHOST,
-              occurred_at: RECORDED_NOW,
-              config_revision: 3,
-            });
-          }),
-      );
+            '35-reattribute-promote-live',
+            { method: 'reattributeQuarantined' },
+            () =>
+              caught(() =>
+                reattribute.reattributeQuarantined({
+                  userId: USER,
+                  provider: 'minipay',
+                  externalUserId: WALLET_GHOST,
+                }),
+              ),
+            async () =>
+              prepareStep(minute, async () => {
+                await seedMinipayLive();
+                await insertReattributeDecoys(RECORDED_NOW);
+                await side.collection(COLL.receipts).insertOne({
+                  _id: RECEIPT_Q,
+                  partner_key: 'minipay',
+                  credential_env: 'live',
+                  event_id: 'evt-reattribute',
+                  action_key: 'signup',
+                  outcome: 'quarantined',
+                  quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+                  user_id: null,
+                  identity_provider: 'minipay',
+                  external_user_id: WALLET_GHOST,
+                  occurred_at: RECORDED_NOW,
+                  config_revision: 3,
+                });
+              }),
+          );
           break;
         case '36-reattribute-stamp-when-suspended':
           await replayRaw(
-        '36-reattribute-stamp-when-suspended',
-        { method: 'promoteIdentityQuarantineReceipt', status: 'suspended' },
-        () =>
-          caught(() =>
-            reattribute.promoteIdentityQuarantineReceipt({
-              receipt: {
-                _id: RECEIPT_STAMP,
-                partner_key: 'minipay',
-                credential_env: 'live',
-                event_id: 'evt-suspended-wait',
-                action_key: 'signup',
-                config_revision: 3,
-              },
-              userId: USER,
-            }),
-          ),
-        async () =>
-          prepareStep(minute, async () => {
-            await seedMinipayLive({ status: 'suspended' });
-            await insertReattributeDecoys(RECORDED_NOW);
-            await side.collection(COLL.receipts).insertOne({
-              _id: RECEIPT_STAMP,
-              partner_key: 'minipay',
-              credential_env: 'live',
-              event_id: 'evt-suspended-wait',
-              action_key: 'signup',
-              outcome: 'quarantined',
-              quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
-              user_id: null,
-              identity_provider: 'minipay',
-              external_user_id: WALLET_GHOST,
-              occurred_at: RECORDED_NOW,
-              config_revision: 3,
-            });
-          }),
-      );
+            '36-reattribute-stamp-when-suspended',
+            { method: 'promoteIdentityQuarantineReceipt', status: 'suspended' },
+            () =>
+              caught(() =>
+                reattribute.promoteIdentityQuarantineReceipt({
+                  receipt: {
+                    _id: RECEIPT_STAMP,
+                    partner_key: 'minipay',
+                    credential_env: 'live',
+                    event_id: 'evt-suspended-wait',
+                    action_key: 'signup',
+                    config_revision: 3,
+                  },
+                  userId: USER,
+                }),
+              ),
+            async () =>
+              prepareStep(minute, async () => {
+                await seedMinipayLive({ status: 'suspended' });
+                await insertReattributeDecoys(RECORDED_NOW);
+                await side.collection(COLL.receipts).insertOne({
+                  _id: RECEIPT_STAMP,
+                  partner_key: 'minipay',
+                  credential_env: 'live',
+                  event_id: 'evt-suspended-wait',
+                  action_key: 'signup',
+                  outcome: 'quarantined',
+                  quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+                  user_id: null,
+                  identity_provider: 'minipay',
+                  external_user_id: WALLET_GHOST,
+                  occurred_at: RECORDED_NOW,
+                  config_revision: 3,
+                });
+              }),
+          );
           break;
         case '37-reattribute-sandbox-accept':
           await replayRaw(
-        '37-reattribute-sandbox-accept',
-        { method: 'reattributeQuarantined', credential_env: 'sandbox' },
-        () =>
-          caught(() =>
-            reattribute.reattributeQuarantined({
-              userId: USER,
-              provider: 'minipay',
-              externalUserId: '0xfake00000000000000000000000000000000ab',
-            }),
-          ),
-        async () =>
-          prepareStep(minute, async () => {
-            await seedMinipayLive();
-            await insertReattributeDecoys(RECORDED_NOW);
-            await side.collection(COLL.receipts).insertOne({
-              partner_key: 'minipay',
-              credential_env: 'sandbox',
-              event_id: 'evt-sandbox-reattribute',
-              action_key: 'signup',
-              outcome: 'quarantined',
-              quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
-              user_id: null,
-              identity_provider: 'minipay',
-              external_user_id: '0xfake00000000000000000000000000000000ab',
-              occurred_at: RECORDED_NOW,
-              config_revision: 3,
-            });
-          }),
-      );
+            '37-reattribute-sandbox-accept',
+            { method: 'reattributeQuarantined', credential_env: 'sandbox' },
+            () =>
+              caught(() =>
+                reattribute.reattributeQuarantined({
+                  userId: USER,
+                  provider: 'minipay',
+                  externalUserId: '0xfake00000000000000000000000000000000ab',
+                }),
+              ),
+            async () =>
+              prepareStep(minute, async () => {
+                await seedMinipayLive();
+                await insertReattributeDecoys(RECORDED_NOW);
+                await side.collection(COLL.receipts).insertOne({
+                  partner_key: 'minipay',
+                  credential_env: 'sandbox',
+                  event_id: 'evt-sandbox-reattribute',
+                  action_key: 'signup',
+                  outcome: 'quarantined',
+                  quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+                  user_id: null,
+                  identity_provider: 'minipay',
+                  external_user_id: '0xfake00000000000000000000000000000000ab',
+                  occurred_at: RECORDED_NOW,
+                  config_revision: 3,
+                });
+              }),
+          );
           break;
         case '38-ingest-action-disabled':
           await replayRaw(
@@ -1558,12 +1562,14 @@ describeLocalMongo(
             async () =>
               prepareStep(minute, async () => {
                 await seedIngestBase();
-                const now = new Date(
-                  RECORDED_NOW.getTime() + minute * 60_000,
-                );
+                const now = new Date(RECORDED_NOW.getTime() + minute * 60_000);
                 await insertDailyCapDecoys(now);
                 const startOfDay = new Date(
-                  Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+                  Date.UTC(
+                    now.getUTCFullYear(),
+                    now.getUTCMonth(),
+                    now.getUTCDate(),
+                  ),
                 );
                 await side.collection(COLL.receipts).insertMany([
                   {
