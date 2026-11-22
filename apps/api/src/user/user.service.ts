@@ -397,6 +397,14 @@ type ErasureTally = {
   loginsStillPending: number;
 };
 
+/** A duplicate key from the port, or from the model when the port is absent. */
+function isDuplicateKey(error: unknown): boolean {
+  return (
+    error instanceof DuplicateKeyError ||
+    (error as { code?: number })?.code === 11000
+  );
+}
+
 @Injectable()
 export class UserService {
   /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
@@ -577,9 +585,7 @@ export class UserService {
     return this.userModel.findOne(filter);
   }
 
-  private readUserById(
-    id: unknown,
-  ): Query<UserDocument | null, UserDocument> {
+  private readUserById(id: unknown): Query<UserDocument | null, UserDocument> {
     if (this.userAccountPort) {
       return this.userAccountPort.findById(id) as unknown as Query<
         UserDocument | null,
@@ -636,9 +642,10 @@ export class UserService {
       update,
       this.accountWriteOptions(options),
     );
-    return (
-      options.lean ? query.lean().exec() : query
-    ) as Query<UserDocument | null, UserDocument>;
+    return (options.lean ? query.lean().exec() : query) as Query<
+      UserDocument | null,
+      UserDocument
+    >;
   }
 
   private writeUserOne(
@@ -658,16 +665,14 @@ export class UserService {
       update,
       this.accountWriteOptions(options),
     );
-    return (
-      options.lean ? query.lean().exec() : query
-    ) as Query<UserDocument | null, UserDocument>;
+    return (options.lean ? query.lean().exec() : query) as Query<
+      UserDocument | null,
+      UserDocument
+    >;
   }
 
   private duplicateKey(error: unknown): boolean {
-    return (
-      error instanceof DuplicateKeyError ||
-      (error as { code?: number })?.code === 11000
-    );
+    return isDuplicateKey(error);
   }
 
   /**
@@ -1657,23 +1662,26 @@ export class UserService {
       );
     }
     const passwordId = passwordUid?.trim() ?? '';
+    const update = {
+      $set: {
+        email: normalized,
+        email_verified: true,
+        email_linked_at: now,
+        ...(passwordId ? { id_password: passwordId } : {}),
+        email_undeliverable_cleared_at: now,
+      },
+      $unset: { ...UNDELIVERABLE_MARK_UNSET },
+    };
+    const options = { returnDocument: 'after' as const, runValidators: true };
     try {
-      return await this.writeUserById(
-        id,
-        {
-          $set: {
-            email: normalized,
-            email_verified: true,
-            email_linked_at: now,
-            ...(passwordId ? { id_password: passwordId } : {}),
-            email_undeliverable_cleared_at: now,
-          },
-          $unset: { ...UNDELIVERABLE_MARK_UNSET },
-        },
-        { returnDocument: 'after', runValidators: true },
-      );
+      // A stand-in caller passes only `userModel`, so the model path stays on
+      // this method and does not call another method of `this`.
+      if (this.userAccountPort) {
+        return await this.userAccountPort.modifyById(id, update, options);
+      }
+      return await this.userModel.findByIdAndUpdate(id, update, options);
     } catch (error) {
-      if (this.duplicateKey(error)) {
+      if (isDuplicateKey(error)) {
         throw new ConflictException(
           'This email is already linked to another account. Sign in with that account or use a different email.',
         );
@@ -1743,28 +1751,32 @@ export class UserService {
       addToSet.retired_password_uids = { $each: retire };
     }
     const provenAt = endSessionsAt ?? new Date();
+    const filter = { _id: id, email: expectedEmail, email_verified: true };
+    const update = {
+      $set: {
+        // email_linked_at is carried over unchanged (#3670).
+        email: normalized,
+        email_verified: true,
+        ...(passwordId ? { id_password: passwordId } : {}),
+        // #4430 item 2: the sign-out-everywhere stamp, in this same write.
+        ...(endSessionsAt ? { sessions_revoked_at: endSessionsAt } : {}),
+        // #5724 review round 1, M1: the proven address lifts any mark.
+        email_undeliverable_cleared_at: provenAt,
+      },
+      $unset: { ...UNDELIVERABLE_MARK_UNSET },
+      ...(endSessionsAt ? { $inc: { session_version: 1 } } : {}),
+      ...(Object.keys(addToSet).length > 0 ? { $addToSet: addToSet } : {}),
+    };
+    const options = { returnDocument: 'after' as const, runValidators: true };
     try {
-      return await this.writeUserOne(
-        { _id: id, email: expectedEmail, email_verified: true },
-        {
-          $set: {
-            // email_linked_at is carried over unchanged (#3670).
-            email: normalized,
-            email_verified: true,
-            ...(passwordId ? { id_password: passwordId } : {}),
-            // #4430 item 2: the sign-out-everywhere stamp, in this same write.
-            ...(endSessionsAt ? { sessions_revoked_at: endSessionsAt } : {}),
-            // #5724 review round 1, M1: the proven address lifts any mark.
-            email_undeliverable_cleared_at: provenAt,
-          },
-          $unset: { ...UNDELIVERABLE_MARK_UNSET },
-          ...(endSessionsAt ? { $inc: { session_version: 1 } } : {}),
-          ...(Object.keys(addToSet).length > 0 ? { $addToSet: addToSet } : {}),
-        },
-        { returnDocument: 'after', runValidators: true },
-      );
+      // A stand-in caller passes only `userModel`, so the model path stays on
+      // this method and does not call another method of `this`.
+      if (this.userAccountPort) {
+        return await this.userAccountPort.modifyOne(filter, update, options);
+      }
+      return await this.userModel.findOneAndUpdate(filter, update, options);
     } catch (error) {
-      if (this.duplicateKey(error)) {
+      if (isDuplicateKey(error)) {
         throw new ConflictException({
           code: 'EMAIL_ALREADY_LINKED',
           message:
@@ -2024,17 +2036,24 @@ export class UserService {
    * out. Until the flag is exactly `true` neither check asks the list.
    */
   async firebaseLoginHeldByAnyAccount(firebaseUid: string): Promise<boolean> {
-    const holder = await this.userExists({
+    const clauses = {
       $or: UserService.firebaseLoginClauses(firebaseUid),
-    });
+    };
+    // A stand-in caller passes only `userModel`, so the model path is the
+    // exists().hint() chain and does not call another method of `this`.
+    const holder = this.userAccountPort
+      ? await this.userExists(clauses)
+      : await this.userModel.exists(clauses);
     if (holder) return true;
     if (!isRetiredPasswordUidsIndexReady()) return false;
     let retiredHolder: unknown;
     try {
-      retiredHolder = await this.userExists(
-        retiredPasswordUidFilter(firebaseUid),
-        RETIRED_PASSWORD_UIDS_INDEX.name,
-      );
+      const retired = retiredPasswordUidFilter(firebaseUid);
+      retiredHolder = this.userAccountPort
+        ? await this.userExists(retired, RETIRED_PASSWORD_UIDS_INDEX.name)
+        : await this.userModel
+            .exists(retired)
+            .hint(RETIRED_PASSWORD_UIDS_INDEX.name);
     } catch (error) {
       // The driver's message can quote the query, uid included, so only the
       // error's name is logged, as the order-key search does.
@@ -4046,7 +4065,9 @@ export class UserService {
     }
     const stored = (updated as { locale?: unknown }).locale;
     return {
-      locale: normalizeUserLocale(typeof stored === 'string' ? stored : undefined),
+      locale: normalizeUserLocale(
+        typeof stored === 'string' ? stored : undefined,
+      ),
     };
   }
 
