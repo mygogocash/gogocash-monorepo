@@ -2437,5 +2437,91 @@ suite(
         66,
       );
     });
+
+    it('67 a missing quote keeps the previous active score', async () => {
+      await seedUsers();
+      await seedQuest();
+      const hash = await seedConversion();
+      await states.collection.insertOne({
+        _id: DECOY_STATE,
+        quest_id: QUEST,
+        conversion_id: CONVERSION,
+        user_id: MEMBER,
+        projection_version: 1,
+        canonical_provider_identity: 'involve:default:640301',
+        source_payload_hash: 'a'.repeat(64),
+        source_transition_version: 1,
+        score_active: true,
+        frozen_score: 40,
+        fx_currency: 'THB',
+        fx_rate_to_thb: 1,
+        fx_source: 'identity:THB',
+        fx_as_of: CONVERTED,
+        score_input_hash: 'b'.repeat(64),
+        score_conversion_at: new Date('2026-08-01T00:00:00.000Z'),
+      });
+      jest
+        .spyOn(DefaultQuestFxRateProvider.prototype, 'quoteToThb')
+        .mockResolvedValue(null);
+      await step(
+        '67-prepare-quote-missing-keeps-score',
+        { entry: 'prepare', gate: 'quote-missing-previous-score' },
+        () => service.prepare(job(hash, { source_transition_version: 2 })),
+        67,
+      );
+    });
+
+    it('68 apply refuses a replay event that already exists', async () => {
+      await seedUsers();
+      await seedQuest();
+      const hash = await seedConversion();
+      await step(
+        '68-apply-replay-event-already-exists',
+        { entry: 'applyPreparedInSession', gate: 'replay-event-exists' },
+        () =>
+          applyAfter(hash, async () => {
+            const prepared = await service.prepare(job(hash));
+            if (prepared.outcome !== 'apply') {
+              throw new Error(`prepare returned ${prepared.outcome}`);
+            }
+            const transition = deriveQuestScoreTransition(
+              null,
+              prepared.score_active,
+              prepared.score,
+            );
+            const preimage = {
+              quest_id: String(prepared.quest_id),
+              conversion_id: String(prepared.conversion_id),
+              source_payload_hash: prepared.source_payload_hash,
+              epoch: transition.epoch,
+              delta: transition.delta,
+            };
+            await events.collection.insertMany([
+              {
+                _id: new Types.ObjectId('64b1000000000000000000e2'),
+                event_key: questScoreTransitionEventKey(preimage),
+                quest_id: QUEST,
+                conversion_id: CONVERSION,
+              },
+              {
+                _id: new Types.ObjectId('64b1000000000000000000e3'),
+                event_key: 'compensation-1',
+                quest_id: QUEST,
+                conversion_id: CONVERSION,
+                projection_version: prepared.projection_version,
+                source_payload_hash: prepared.source_payload_hash,
+                event_kind: 'operator_compensation',
+              },
+              {
+                _id: new Types.ObjectId('64b1000000000000000000e4'),
+                event_key: questScoreTransitionEventKey(preimage, 1),
+                quest_id: QUEST,
+                conversion_id: CONVERSION,
+              },
+            ]);
+          }),
+        68,
+      );
+    });
   },
 );
