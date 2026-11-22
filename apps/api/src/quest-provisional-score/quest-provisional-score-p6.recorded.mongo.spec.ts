@@ -1,5 +1,4 @@
 import { Logger } from '@nestjs/common';
-import { ObjectId } from 'bson';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
 import { DefaultQuestFxRateProvider } from 'src/quest-task-engine/quest-fx-rate.provider';
@@ -126,7 +125,10 @@ function pinObjectIds(step: number): void {
     step & 0xff,
     (step >> 8) & 0xff,
   ]);
-  for (const ctor of [Types.ObjectId, ObjectId] as unknown as Array<{
+  for (const ctor of [
+    Types.ObjectId,
+    mongoose.mongo.ObjectId,
+  ] as unknown as Array<{
     index: number;
     PROCESS_UNIQUE: Uint8Array;
   }>) {
