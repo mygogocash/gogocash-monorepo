@@ -1,0 +1,64 @@
+{
+  "call": {
+    "call": "applyOutboxInSession",
+    "source": "account_registration",
+    "prior": "completed"
+  },
+  "output": {
+    "ok": {
+      "duplicate": true,
+      "effects": [],
+      "effect_count": 0
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "quest_event_ingestions",
+        "document": {
+          "source_type": "account_registration",
+          "source_event_id": "signup-done",
+          "status": "completed",
+          "outcome": {
+            "effects": [],
+            "effect_count": 0
+          }
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_event_ingestions",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": "signup-done"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "quest_event_ingestions": [
+        {
+          "_id": {
+            "$oid": "000000000000000000000033"
+          },
+          "outcome": {
+            "effect_count": 0,
+            "effects": []
+          },
+          "source_event_id": "signup-done",
+          "source_type": "account_registration",
+          "status": "completed"
+        }
+      ]
+    }
+  }
+}

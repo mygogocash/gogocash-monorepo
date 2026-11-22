@@ -1,0 +1,295 @@
+{
+  "call": {
+    "route": "GET /point/quest-progress",
+    "user": "000000000000000000000001",
+    "gate": "membership_tiers"
+  },
+  "output": {
+    "ok": {
+      "eligible": [
+        {
+          "quest_id": "000000000000000000000004",
+          "reward_model": "task_v2",
+          "config_revision": 1,
+          "window": {
+            "start_at": "2026-07-01T00:00:00.000Z",
+            "end_at": "2026-07-31T16:59:59.999Z",
+            "timezone": "Asia/Bangkok"
+          },
+          "tasks": [
+            {
+              "task_key": "task_friend_referral_001",
+              "task_type": "friend_referral",
+              "points": 100,
+              "wording_en": "Refer a friend",
+              "wording_th": "Refer a friend",
+              "completion_rule": "account_created",
+              "progress": {
+                "state": "not_started",
+                "current": 0,
+                "target": null,
+                "unit": "referral",
+                "completion_count": 0,
+                "completed_at": null,
+                "award_epoch": 0,
+                "active_awarded_points": 0,
+                "cap_reached": false,
+                "cap_reason": null
+              }
+            }
+          ]
+        }
+      ],
+      "hidden": []
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "quests",
+        "document": {
+          "reward_model": "task_v2",
+          "publication_status": "published",
+          "status": "open",
+          "config_revision": 1,
+          "timezone": "Asia/Bangkok",
+          "start_date": {
+            "$date": "2026-07-01T00:00:00.000Z"
+          },
+          "end_date": {
+            "$date": "2026-07-31T16:59:59.999Z"
+          },
+          "audience": {
+            "kind": "membership_tiers",
+            "tier_ids": [
+              "000000000000000000000008"
+            ]
+          },
+          "reward_caps": {
+            "max_awards_per_user": null,
+            "max_referrals_per_user": 20
+          },
+          "tasks": [
+            {
+              "task_key": "task_friend_referral_001",
+              "task_type": "friend_referral",
+              "completion_rule": "account_created",
+              "points": 100,
+              "sort_order": 0,
+              "enabled": true,
+              "wording_en": "Refer a friend",
+              "wording_th": "Refer a friend",
+              "notes": ""
+            }
+          ]
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "memberships",
+        "document": {
+          "user_id": {
+            "$oid": "000000000000000000000001"
+          },
+          "tier_id": {
+            "$oid": "000000000000000000000008"
+          },
+          "status": "active",
+          "start_date": {
+            "$date": "2026-07-01T00:00:00.000Z"
+          },
+          "end_date": {
+            "$date": "2026-07-31T16:59:59.999Z"
+          },
+          "tier_assignment_started_at": {
+            "$date": "2026-07-01T00:00:00.000Z"
+          }
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          },
+          "start_date": {
+            "$lte": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          },
+          "end_date": {
+            "$gte": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": {
+          "start_date": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "000000000000000000000001"
+          },
+          "tier_id": {
+            "$in": [
+              {
+                "$oid": "000000000000000000000008"
+              }
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_progress",
+        "filter": {
+          "quest_id": {
+            "$oid": "000000000000000000000004"
+          },
+          "beneficiary_user_id": {
+            "$oid": "000000000000000000000001"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          },
+          "start_date": {
+            "$lte": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          },
+          "end_date": {
+            "$gte": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": {
+          "start_date": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "000000000000000000000002"
+          },
+          "tier_id": {
+            "$in": [
+              {
+                "$oid": "000000000000000000000008"
+              }
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      }
+    ],
+    "rows": {
+      "quests": [
+        {
+          "_id": {
+            "$oid": "000000000000000000000004"
+          },
+          "audience": {
+            "kind": "membership_tiers",
+            "tier_ids": [
+              "000000000000000000000008"
+            ]
+          },
+          "config_revision": 1,
+          "end_date": {
+            "$date": "2026-07-31T16:59:59.999Z"
+          },
+          "publication_status": "published",
+          "reward_caps": {
+            "max_awards_per_user": null,
+            "max_referrals_per_user": 20
+          },
+          "reward_model": "task_v2",
+          "start_date": {
+            "$date": "2026-07-01T00:00:00.000Z"
+          },
+          "status": "open",
+          "tasks": [
+            {
+              "completion_rule": "account_created",
+              "enabled": true,
+              "notes": "",
+              "points": 100,
+              "sort_order": 0,
+              "task_key": "task_friend_referral_001",
+              "task_type": "friend_referral",
+              "wording_en": "Refer a friend",
+              "wording_th": "Refer a friend"
+            }
+          ],
+          "timezone": "Asia/Bangkok"
+        }
+      ],
+      "memberships": [
+        {
+          "_id": {
+            "$oid": "00000000000000000000001f"
+          },
+          "end_date": {
+            "$date": "2026-07-31T16:59:59.999Z"
+          },
+          "start_date": {
+            "$date": "2026-07-01T00:00:00.000Z"
+          },
+          "status": "active",
+          "tier_assignment_started_at": {
+            "$date": "2026-07-01T00:00:00.000Z"
+          },
+          "tier_id": {
+            "$oid": "000000000000000000000008"
+          },
+          "user_id": {
+            "$oid": "000000000000000000000001"
+          }
+        }
+      ]
+    }
+  }
+}

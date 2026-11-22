@@ -1,0 +1,29 @@
+{
+  "call": {
+    "call": "questCompletionSnapshot",
+    "quest": "000000000000000000000004",
+    "user": "000000000000000000000001"
+  },
+  "output": {
+    "ok": null
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      }
+    ],
+    "rows": {}
+  }
+}
