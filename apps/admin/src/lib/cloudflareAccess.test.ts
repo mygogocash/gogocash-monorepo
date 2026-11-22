@@ -1,9 +1,4 @@
-import {
-  SignJWT,
-  exportJWK,
-  generateKeyPair,
-  type JWK,
-} from "jose";
+import { SignJWT, exportJWK, generateKeyPair, type JWK } from "jose";
 import { NextRequest } from "next/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
