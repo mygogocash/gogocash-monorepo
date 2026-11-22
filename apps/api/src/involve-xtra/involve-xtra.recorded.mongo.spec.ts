@@ -591,32 +591,243 @@ describeLocalMongo(
     }
 
     async function recordAllSteps(filter?: (name: string) => boolean) {
-      await runStep(filter, '01-list-shops-default', { method: 'listShops', limit: 20 }, () => explore.listShops({ limit: 20, page: 1 }, NOW), seedExploreWorld);
-      await runStep(filter, '02-list-shops-search-and-floor', { method: 'listShops', filters: 'search+cashbackMin' }, () => explore.listShops({ search: 'Alpha', cashbackMin: 0.01, shopType: 'mall', sort: 'lowest_cashback', page: 1, limit: 5 }, NOW), seedExploreWorld);
-      await runStep(filter, '03-list-shops-platform-offer', { method: 'listShops', platformOfferId: true }, () => explore.listShops({ platformOfferId: OFFER_PLATFORM.toHexString() }, NOW), seedExploreWorld);
-      await runStep(filter, '04-list-shops-exact-shop-id', { method: 'listShops', shopId: 2422275 }, () => explore.listShops({ shopId: 2422275 }, NOW), seedExploreWorld);
-      await runStep(filter, '13-list-shops-page-two', { method: 'listShops', page: 2, limit: 20 }, () => explore.listShops({ limit: 20, page: 2 }, NOW), seedExploreWorld);
-      await runStep(filter, '05-list-deals-default', { method: 'listDeals' }, () => explore.listDeals({}, NOW), seedExploreWorld);
-      await runStep(filter, '06-list-deals-vn', { method: 'listDeals', country: 'VN' }, () => explore.listDeals({ country: 'VN', category: 'fashion' }, NOW), seedExploreWorld);
-      await runStep(filter, '07-list-deals-unknown-market', { method: 'listDeals', country: 'SG' }, () => explore.listDeals({ country: 'SG', page: 2, limit: 5 }, NOW), seedExploreWorld);
-      await runStep(filter, '08-list-shops-by-ids', { method: 'listShopsByIds' }, () => explore.listShopsByIds([2001, 2002, 9999], 'Thailand', NOW), seedExploreWorld);
-      await runStep(filter, '09-list-shops-by-ids-empty', { method: 'listShopsByIds', shopIds: [] }, () => explore.listShopsByIds([], undefined, NOW), seedExploreWorld);
-      await runStep(filter, '10-find-shop-coverage-hit', { method: 'findShopCoverage', shopId: 2422275 }, () => explore.findShopCoverage(2422275, NOW), seedExploreWorld);
-      await runStep(filter, '11-find-shop-coverage-miss', { method: 'findShopCoverage', shopId: 1 }, () => explore.findShopCoverage(1, NOW), seedExploreWorld);
-      await runStep(filter, '12-member-rate-without-fee-model', { method: 'memberRateFeePercent', feeModel: 'absent' }, () => exploreNoFee.memberRateFeePercent(), seedExploreWorld);
-      await runStep(filter, '20-sync-shopee-xtra', { method: 'syncShopeeXtra' }, () => sync.syncShopeeXtra(), async () => { await seedSyncBaseline(); await offers.collection.insertOne({ _id: OFFER_PARENT, offer_name: 'Shopee Thailand', countries: 'Thailand' } as never); });
-      await runStep(filter, '21-sync-shopee-empty-guard', { method: 'syncShopeeXtra', emptyFeed: true }, () => sync.syncShopeeXtra(), async () => { partnerMode = 'empty-shops'; await seedSyncBaseline(); });
-      await runStep(filter, '24-sync-shopee-partner-error', { method: 'syncShopeeXtra', partnerError: true }, () => caught(() => sync.syncShopeeXtra()), async () => { partnerMode = 'error'; await seedSyncBaseline(); await offers.collection.insertOne({ _id: OFFER_PARENT, offer_name: 'Shopee Thailand', countries: 'Thailand' } as never); });
-      await runStep(filter, '22-sync-campaigns-th-vn', { method: 'syncCampaigns', markets: 'TH,VN' }, () => sync.syncCampaigns(), seedSyncBaseline, { INVOLVE_XTRA_MARKETS: 'TH,VN' });
-      await runStep(filter, '23-sync-campaigns-empty-guard', { method: 'syncCampaigns', emptyFeed: true }, () => sync.syncCampaigns(), async () => { partnerMode = 'empty-campaigns'; await seedSyncBaseline(); });
-      await runStep(filter, '30-scheduler-cron-disabled-shops', { method: 'nightlyShopeeXtra', CRON_ENABLED: 'false' }, () => scheduler.nightlyShopeeXtra(), seedSyncBaseline, { CRON_ENABLED: 'false' });
-      await runStep(filter, '31-scheduler-cron-disabled-campaigns', { method: 'dailyCampaigns', CRON_ENABLED: 'false' }, () => scheduler.dailyCampaigns(), seedSyncBaseline, { CRON_ENABLED: 'false' });
-      await runStep(filter, '32-scheduler-cron-enabled-shops', { method: 'nightlyShopeeXtra', CRON_ENABLED: 'unset' }, () => scheduler.nightlyShopeeXtra(), async () => { await seedSyncBaseline(); await offers.collection.insertOne({ _id: OFFER_PARENT, offer_name: 'Shopee Thailand', countries: 'Thailand' } as never); }, { CRON_ENABLED: null });
-      await runStep(filter, '33-scheduler-cron-enabled-campaigns', { method: 'dailyCampaigns', CRON_ENABLED: 'unset' }, () => scheduler.dailyCampaigns(), seedSyncBaseline, { CRON_ENABLED: null });
-      await runStep(filter, '40-get-explore-shops', { method: 'GET', path: '/explore/shops?limit=5' }, () => routeAnswer('/explore/shops?limit=5'), seedExploreWorld);
-      await runStep(filter, '41-get-explore-deals', { method: 'GET', path: '/explore/deals?country=VN&limit=5' }, () => routeAnswer('/explore/deals?country=VN&limit=5'), seedExploreWorld);
-      await runStep(filter, '50-admin-sync-shops', { method: 'syncShopeeXtra', entry: 'admin/manual' }, () => sync.syncShopeeXtra(), async () => { await seedSyncBaseline(); await offers.collection.insertOne({ _id: OFFER_PARENT, offer_name: 'Shopee Thailand', countries: 'Thailand' } as never); });
-      await runStep(filter, '51-admin-sync-campaigns', { method: 'syncCampaigns', entry: 'admin/manual' }, () => sync.syncCampaigns(), seedSyncBaseline);
+      await runStep(
+        filter,
+        '01-list-shops-default',
+        { method: 'listShops', limit: 20 },
+        () => explore.listShops({ limit: 20, page: 1 }, NOW),
+        seedExploreWorld,
+      );
+      await runStep(
+        filter,
+        '02-list-shops-search-and-floor',
+        { method: 'listShops', filters: 'search+cashbackMin' },
+        () =>
+          explore.listShops(
+            {
+              search: 'Alpha',
+              cashbackMin: 0.01,
+              shopType: 'mall',
+              sort: 'lowest_cashback',
+              page: 1,
+              limit: 5,
+            },
+            NOW,
+          ),
+        seedExploreWorld,
+      );
+      await runStep(
+        filter,
+        '03-list-shops-platform-offer',
+        { method: 'listShops', platformOfferId: true },
+        () =>
+          explore.listShops(
+            { platformOfferId: OFFER_PLATFORM.toHexString() },
+            NOW,
+          ),
+        seedExploreWorld,
+      );
+      await runStep(
+        filter,
+        '04-list-shops-exact-shop-id',
+        { method: 'listShops', shopId: 2422275 },
+        () => explore.listShops({ shopId: 2422275 }, NOW),
+        seedExploreWorld,
+      );
+      await runStep(
+        filter,
+        '13-list-shops-page-two',
+        { method: 'listShops', page: 2, limit: 20 },
+        () => explore.listShops({ limit: 20, page: 2 }, NOW),
+        seedExploreWorld,
+      );
+      await runStep(
+        filter,
+        '05-list-deals-default',
+        { method: 'listDeals' },
+        () => explore.listDeals({}, NOW),
+        seedExploreWorld,
+      );
+      await runStep(
+        filter,
+        '06-list-deals-vn',
+        { method: 'listDeals', country: 'VN' },
+        () => explore.listDeals({ country: 'VN', category: 'fashion' }, NOW),
+        seedExploreWorld,
+      );
+      await runStep(
+        filter,
+        '07-list-deals-unknown-market',
+        { method: 'listDeals', country: 'SG' },
+        () => explore.listDeals({ country: 'SG', page: 2, limit: 5 }, NOW),
+        seedExploreWorld,
+      );
+      await runStep(
+        filter,
+        '08-list-shops-by-ids',
+        { method: 'listShopsByIds' },
+        () => explore.listShopsByIds([2001, 2002, 9999], 'Thailand', NOW),
+        seedExploreWorld,
+      );
+      await runStep(
+        filter,
+        '09-list-shops-by-ids-empty',
+        { method: 'listShopsByIds', shopIds: [] },
+        () => explore.listShopsByIds([], undefined, NOW),
+        seedExploreWorld,
+      );
+      await runStep(
+        filter,
+        '10-find-shop-coverage-hit',
+        { method: 'findShopCoverage', shopId: 2422275 },
+        () => explore.findShopCoverage(2422275, NOW),
+        seedExploreWorld,
+      );
+      await runStep(
+        filter,
+        '11-find-shop-coverage-miss',
+        { method: 'findShopCoverage', shopId: 1 },
+        () => explore.findShopCoverage(1, NOW),
+        seedExploreWorld,
+      );
+      await runStep(
+        filter,
+        '12-member-rate-without-fee-model',
+        { method: 'memberRateFeePercent', feeModel: 'absent' },
+        () => exploreNoFee.memberRateFeePercent(),
+        seedExploreWorld,
+      );
+      await runStep(
+        filter,
+        '20-sync-shopee-xtra',
+        { method: 'syncShopeeXtra' },
+        () => sync.syncShopeeXtra(),
+        async () => {
+          await seedSyncBaseline();
+          await offers.collection.insertOne({
+            _id: OFFER_PARENT,
+            offer_name: 'Shopee Thailand',
+            countries: 'Thailand',
+          } as never);
+        },
+      );
+      await runStep(
+        filter,
+        '21-sync-shopee-empty-guard',
+        { method: 'syncShopeeXtra', emptyFeed: true },
+        () => sync.syncShopeeXtra(),
+        async () => {
+          partnerMode = 'empty-shops';
+          await seedSyncBaseline();
+        },
+      );
+      await runStep(
+        filter,
+        '24-sync-shopee-partner-error',
+        { method: 'syncShopeeXtra', partnerError: true },
+        () => caught(() => sync.syncShopeeXtra()),
+        async () => {
+          partnerMode = 'error';
+          await seedSyncBaseline();
+          await offers.collection.insertOne({
+            _id: OFFER_PARENT,
+            offer_name: 'Shopee Thailand',
+            countries: 'Thailand',
+          } as never);
+        },
+      );
+      await runStep(
+        filter,
+        '22-sync-campaigns-th-vn',
+        { method: 'syncCampaigns', markets: 'TH,VN' },
+        () => sync.syncCampaigns(),
+        seedSyncBaseline,
+        { INVOLVE_XTRA_MARKETS: 'TH,VN' },
+      );
+      await runStep(
+        filter,
+        '23-sync-campaigns-empty-guard',
+        { method: 'syncCampaigns', emptyFeed: true },
+        () => sync.syncCampaigns(),
+        async () => {
+          partnerMode = 'empty-campaigns';
+          await seedSyncBaseline();
+        },
+      );
+      await runStep(
+        filter,
+        '30-scheduler-cron-disabled-shops',
+        { method: 'nightlyShopeeXtra', CRON_ENABLED: 'false' },
+        () => scheduler.nightlyShopeeXtra(),
+        seedSyncBaseline,
+        { CRON_ENABLED: 'false' },
+      );
+      await runStep(
+        filter,
+        '31-scheduler-cron-disabled-campaigns',
+        { method: 'dailyCampaigns', CRON_ENABLED: 'false' },
+        () => scheduler.dailyCampaigns(),
+        seedSyncBaseline,
+        { CRON_ENABLED: 'false' },
+      );
+      await runStep(
+        filter,
+        '32-scheduler-cron-enabled-shops',
+        { method: 'nightlyShopeeXtra', CRON_ENABLED: 'unset' },
+        () => scheduler.nightlyShopeeXtra(),
+        async () => {
+          await seedSyncBaseline();
+          await offers.collection.insertOne({
+            _id: OFFER_PARENT,
+            offer_name: 'Shopee Thailand',
+            countries: 'Thailand',
+          } as never);
+        },
+        { CRON_ENABLED: null },
+      );
+      await runStep(
+        filter,
+        '33-scheduler-cron-enabled-campaigns',
+        { method: 'dailyCampaigns', CRON_ENABLED: 'unset' },
+        () => scheduler.dailyCampaigns(),
+        seedSyncBaseline,
+        { CRON_ENABLED: null },
+      );
+      await runStep(
+        filter,
+        '40-get-explore-shops',
+        { method: 'GET', path: '/explore/shops?limit=5' },
+        () => routeAnswer('/explore/shops?limit=5'),
+        seedExploreWorld,
+      );
+      await runStep(
+        filter,
+        '41-get-explore-deals',
+        { method: 'GET', path: '/explore/deals?country=VN&limit=5' },
+        () => routeAnswer('/explore/deals?country=VN&limit=5'),
+        seedExploreWorld,
+      );
+      await runStep(
+        filter,
+        '50-admin-sync-shops',
+        { method: 'syncShopeeXtra', entry: 'admin/manual' },
+        () => sync.syncShopeeXtra(),
+        async () => {
+          await seedSyncBaseline();
+          await offers.collection.insertOne({
+            _id: OFFER_PARENT,
+            offer_name: 'Shopee Thailand',
+            countries: 'Thailand',
+          } as never);
+        },
+      );
+      await runStep(
+        filter,
+        '51-admin-sync-campaigns',
+        { method: 'syncCampaigns', entry: 'admin/manual' },
+        () => sync.syncCampaigns(),
+        seedSyncBaseline,
+      );
     }
 
     const STEP_NAMES = [

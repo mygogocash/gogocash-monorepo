@@ -105,19 +105,18 @@ export class MongoInvolveXtraAdapter extends InvolveXtraPort {
     update: Record<string, unknown>,
     upsert: boolean,
   ): Promise<void> {
-    await this.shopModel.updateOne(filter as never, update as never, {
-      upsert,
-    });
+    await this.shopModel
+      .updateOne(filter as never, update as never, { upsert })
+      .exec();
   }
 
   async softDeleteShops(
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
   ): Promise<number> {
-    const res = await this.shopModel.updateMany(
-      filter as never,
-      update as never,
-    );
+    const res = await this.shopModel
+      .updateMany(filter as never, update as never)
+      .exec();
     return res.modifiedCount ?? 0;
   }
 
@@ -126,19 +125,18 @@ export class MongoInvolveXtraAdapter extends InvolveXtraPort {
     update: Record<string, unknown>,
     upsert: boolean,
   ): Promise<void> {
-    await this.campaignModel.updateOne(filter as never, update as never, {
-      upsert,
-    });
+    await this.campaignModel
+      .updateOne(filter as never, update as never, { upsert })
+      .exec();
   }
 
   async softDeleteCampaigns(
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
   ): Promise<number> {
-    const res = await this.campaignModel.updateMany(
-      filter as never,
-      update as never,
-    );
+    const res = await this.campaignModel
+      .updateMany(filter as never, update as never)
+      .exec();
     return res.modifiedCount ?? 0;
   }
 
