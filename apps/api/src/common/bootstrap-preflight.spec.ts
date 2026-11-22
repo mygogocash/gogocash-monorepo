@@ -114,7 +114,8 @@ describe('runBootstrapPreflight', () => {
     delete process.env.CRON_ENABLED;
     process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
     // Presence only — never a real key. project_id is not validated at boot.
-    process.env.FIREBASE_SERVICE_ACCOUNT_JSON = '{"project_id":"gogocash-production"}';
+    process.env.FIREBASE_SERVICE_ACCOUNT_JSON =
+      '{"project_id":"gogocash-production"}';
     expect(() => runBootstrapPreflight()).not.toThrow();
   });
 

@@ -2882,7 +2882,8 @@ describe('UserService account deletion', () => {
         expect(
           (getAdminAuth as jest.Mock).mock.invocationCallOrder[0],
         ).toBeLessThan(
-          (getPrivilegedSecondaryAdminAuth as jest.Mock).mock.invocationCallOrder[0],
+          (getPrivilegedSecondaryAdminAuth as jest.Mock).mock
+            .invocationCallOrder[0],
         );
         expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-phone-new');
         expect(oldProjectDelete).toHaveBeenCalledWith('uid-phone-old');
