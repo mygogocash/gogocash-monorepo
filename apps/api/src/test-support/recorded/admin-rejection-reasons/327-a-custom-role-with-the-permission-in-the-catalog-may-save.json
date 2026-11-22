@@ -1,0 +1,220 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rejection-reasons/map",
+    "body": {
+      "note": "Partner says fraud",
+      "type": "shop_decided"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "76",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"4c-pt+5Vhxfpro2drUYHnwxQnsaoSE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "note_key": "partner says fraud",
+      "type": "shop_decided",
+      "previous_type": null
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_roles",
+        "filter": {
+          "roleId": "ops_lead",
+          "system": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "rejection_reason_note_maps",
+        "filter": {
+          "note_key": "partner says fraud"
+        },
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2099-11-15T10:27:00.000Z"
+            },
+            "__v": 0
+          },
+          "$set": {
+            "type": "shop_decided",
+            "mapped_by": "13a001000000000000000002",
+            "mapped_at": {
+              "$date": "2099-11-15T10:27:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-11-15T10:27:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "note_key": "partner says fraud"
+        },
+        "update": {
+          "$set": {
+            "open": false,
+            "mapped_type": "shop_decided",
+            "mapped_by": "13a001000000000000000002",
+            "mapped_at": {
+              "$date": "2099-11-15T10:27:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-11-15T10:27:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-15T10:27:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "13a001000000000000000002",
+          "actor_label": "Synthetic Admin 2",
+          "action": "rejection_reason.note_mapped",
+          "entity_type": "rejection_reason_note",
+          "entity_id": "partner says fraud",
+          "summary": "Set the rejection reason type for a partner note to shop_decided",
+          "metadata": {
+            "type": "shop_decided",
+            "previous_type": null
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find admin_roles {\"find\":\"admin_roles\",\"filter\":{\"roleId\":\"ops_lead\",\"system\":false},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify rejection_reason_note_maps {\"findAndModify\":\"rejection_reason_note_maps\",\"query\":{\"note_key\":\"partner says fraud\"},\"remove\":false,\"new\":false,\"upsert\":true,\"update\":{\"$setOnInsert\":{\"createdAt\":{\"$date\":\"2099-11-15T10:27:00.000Z\"},\"__v\":0},\"$set\":{\"type\":\"shop_decided\",\"mapped_by\":\"13a001000000000000000002\",\"mapped_at\":{\"$date\":\"2099-11-15T10:27:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T10:27:00.000Z\"}}}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T10:27:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"13a001000000000000000002\",\"actor_label\":\"Synthetic Admin 2\",\"action\":\"rejection_reason.note_mapped\",\"entity_type\":\"rejection_reason_note\",\"entity_id\":\"partner says fraud\",\"summary\":\"Set the rejection reason type for a partner note to shop_decided\",\"metadata\":{\"type\":\"shop_decided\",\"previous_type\":null},\"_id\":{\"$oid\":\"f448f37401030a0103000001\"},\"__v\":0}],\"ordered\":true}",
+      "update unmapped_rejection_notes {\"update\":\"unmapped_rejection_notes\",\"updates\":[{\"q\":{\"note_key\":\"partner says fraud\"},\"u\":{\"$set\":{\"open\":false,\"mapped_type\":\"shop_decided\",\"mapped_by\":\"13a001000000000000000002\",\"mapped_at\":{\"$date\":\"2099-11-15T10:27:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T10:27:00.000Z\"}}},\"multi\":true}],\"ordered\":true}"
+    ],
+    "rows": {
+      "unmapped_rejection_notes": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "13a006000000000000000001"
+            },
+            "createdAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "example_conversion_ids": [
+              1001,
+              "not a number",
+              1002
+            ],
+            "first_seen_at": {
+              "$date": "2099-11-09T05:00:00.000Z"
+            },
+            "last_seen_at": {
+              "$date": "2099-11-11T03:00:00.000Z"
+            },
+            "mapped_at": {
+              "$date": "2099-11-15T10:27:00.000Z"
+            },
+            "mapped_by": "13a001000000000000000002",
+            "mapped_type": "shop_decided",
+            "note_key": "partner says fraud",
+            "open": false,
+            "sample_note": "Partner says fraud.",
+            "sightings": 3,
+            "source": "involve",
+            "updatedAt": {
+              "$date": "2099-11-15T10:27:00.000Z"
+            }
+          }
+        }
+      ],
+      "rejection_reason_note_maps": [
+        {
+          "op": "inserted",
+          "row": {
+            "createdAt": {
+              "$date": "2099-11-15T10:27:00.000Z"
+            },
+            "mapped_at": {
+              "$date": "2099-11-15T10:27:00.000Z"
+            },
+            "mapped_by": "13a001000000000000000002",
+            "note_key": "partner says fraud",
+            "type": "shop_decided",
+            "updatedAt": {
+              "$date": "2099-11-15T10:27:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448f37401030a0103000001"
+            },
+            "action": "rejection_reason.note_mapped",
+            "actor_id": "13a001000000000000000002",
+            "actor_label": "Synthetic Admin 2",
+            "actor_type": "admin",
+            "entity_id": "partner says fraud",
+            "entity_type": "rejection_reason_note",
+            "metadata": {
+              "previous_type": null,
+              "type": "shop_decided"
+            },
+            "occurred_at": {
+              "$date": "2099-11-15T10:27:00.000Z"
+            },
+            "summary": "Set the rejection reason type for a partner note to shop_decided"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

@@ -168,6 +168,10 @@ import {
 } from './admin-curated-lists.port';
 import { AdminOfferReviewPort } from './admin-offer-review.port';
 import {
+  AdminTopBrandsPort,
+  type TopBrandScope,
+} from './admin-top-brands.port';
+import {
   DEFAULT_BANNER_LINK_KIND,
   isBannerAppDestination,
 } from 'src/offer/banner-destination.contract';
@@ -862,6 +866,20 @@ function railScopeOf(
     : { by: 'market', market: resolved.market };
 }
 
+/**
+ * The Top brands config a resolved merchandising market means (#6402 Part
+ * 27c): head office with no market means the first config the store holds,
+ * whatever its market, as the Top brands calls always did; any other caller
+ * one market.
+ */
+function topBrandScopeOf(
+  resolved: { kind: 'legacy' } | { kind: 'market'; market: string },
+): TopBrandScope {
+  return resolved.kind === 'legacy'
+    ? { by: 'any-market' }
+    : { by: 'market', market: resolved.market };
+}
+
 @Injectable()
 export class AdminService {
   /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
@@ -945,6 +963,14 @@ export class AdminService {
     // ADMIN_OFFER_REVIEW_PORT_PROVIDER fails to boot; the `?` only lets the
     // older positional constructions that stop before it compile.
     private readonly offerReview?: AdminOfferReviewPort,
+    // #6402 Part 27c: the Top brands config and the offer and brand reads
+    // around it, read and written only through their port. Last, so no
+    // positional argument moves (the TopBrandConfig and Brand models stay in
+    // their places until Part 44, the first for the offer module's membership
+    // bridge). Not `@Optional()`: a module without
+    // ADMIN_TOP_BRANDS_PORT_PROVIDER fails to boot; the `?` only lets the
+    // older positional constructions that stop before it compile.
+    private readonly topBrands?: AdminTopBrandsPort,
   ) {}
 
   private async registeredCmsCodes(): Promise<readonly string[]> {
@@ -3887,11 +3913,7 @@ export class AdminService {
       ...new Set(lists.flatMap((list) => list.map((entry) => entry.offerId))),
     ];
     if (offerIds.length === 0) return lists.map((list) => [...list]);
-    const offers = await this.offerModel
-      .find({ _id: { $in: offerIds } })
-      .select('_id brand_id')
-      .lean()
-      .exec();
+    const offers = await this.topBrands.offerBrandLinks(offerIds);
     const brandIdByOfferId = new Map(
       offers.map((offer) => [
         String(offer._id),
@@ -3935,11 +3957,7 @@ export class AdminService {
       ),
     ];
     const offers = offerIds.length
-      ? await this.offerModel
-          .find({ _id: { $in: offerIds } })
-          .select('_id offer_name brand_id')
-          .lean()
-          .exec()
+      ? await this.topBrands.activityOffers(offerIds)
       : [];
     const brandIds = [
       ...new Set(
@@ -3952,11 +3970,7 @@ export class AdminService {
       ),
     ];
     const brands = brandIds.length
-      ? await this.brandModel
-          .find({ _id: { $in: brandIds } })
-          .select('_id brand_name')
-          .lean()
-          .exec()
+      ? await this.topBrands.activityBrands(brandIds)
       : [];
     const brandNameById = new Map(
       brands.map((brand) => [String(brand._id), brand.brand_name]),
@@ -5984,13 +5998,9 @@ export class AdminService {
         maxBrands: MAX_TOP_BRANDS,
       };
     }
-    const config =
-      resolved.kind === 'legacy'
-        ? await this.topBrandConfigModel.findOne().lean().exec()
-        : await this.topBrandConfigModel
-            .findOne({ market: resolved.market })
-            .lean()
-            .exec();
+    const config = await this.topBrands.topBrandConfig(
+      topBrandScopeOf(resolved),
+    );
     const brandsDesktop = resolveDeviceBrandEntries(config, 'desktop');
     const brandsMobile = resolveDeviceBrandEntries(config, 'mobile');
     const orderDesktop = brandsDesktop.map((entry) => entry.offerId);
@@ -6015,10 +6025,7 @@ export class AdminService {
     // spreads each offer, and a spread document keeps only `$__`, `$isNew` and
     // `_doc`, which dropped `_id`, `commission_store` and `product_type`, so
     // every label was '' and `items` was empty (#3129).
-    const offers = await this.offerModel
-      .find({ _id: { $in: unionIds } })
-      .lean()
-      .exec();
+    const offers = await this.topBrands.listedOffers(unionIds);
     const brandIds = [
       ...new Set(
         offers
@@ -6030,21 +6037,16 @@ export class AdminService {
       ),
     ];
     const brands = brandIds.length
-      ? await this.brandModel
-          .find({ _id: { $in: brandIds } })
-          .select(
-            'brand_name logo logo_asset logo_circle logo_circle_asset banner banner_asset',
-          )
-          .lean()
+      ? await this.topBrands.listedBrands(brandIds)
       : [];
     const brandById = new Map(
-      brands.map((brand) => [String((brand as { _id: unknown })._id), brand]),
+      brands.map((brand) => [String(brand._id), brand]),
     );
     const presentedOffers = offers.map((offer) =>
       projectIntegrationWithBrandPresentation(
         ((offer.brand_id ? brandById.get(String(offer.brand_id)) : undefined) ??
-          {}) as Brand,
-        offer,
+          {}) as unknown as Brand,
+        offer as unknown as Offer & { _id: string },
       ),
     );
     const offerById = new Map(
@@ -6133,8 +6135,6 @@ export class AdminService {
       if (resolved.kind === 'empty') {
         throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
       }
-      const configFilter =
-        resolved.kind === 'legacy' ? {} : { market: resolved.market };
       // #3960: saved-list names are checked before the write so a failed
       // lookup refuses the save. The previous lists come from the atomic
       // write's before-document (#4176 LOW).
@@ -6144,23 +6144,11 @@ export class AdminService {
           persistedMobile,
         );
       }
-      const previousConfig = await this.topBrandConfigModel
-        .findOneAndUpdate(
-          configFilter,
-          {
-            $set: {
-              brands: persistedDesktop,
-              brandsDesktop: persistedDesktop,
-              brandsMobile: persistedMobile,
-              ...(resolved.kind === 'market'
-                ? { market: resolved.market }
-                : {}),
-            },
-          },
-          { upsert: true, returnDocument: 'before' },
-        )
-        .lean()
-        .exec();
+      const previousConfig = await this.topBrands.writeTopBrandLists(
+        topBrandScopeOf(resolved),
+        persistedDesktop,
+        persistedMobile,
+      );
       await mirrorTopBrandExtraStoreFlags(
         this.offerModel,
         topBrandMemberIds(brandsDesktop, brandsMobile),
@@ -6212,26 +6200,14 @@ export class AdminService {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
     }
 
-    const configFilter =
-      resolved.kind === 'legacy' ? {} : { market: resolved.market };
     if (actor?.id) {
       await this.assertTopBrandActivityNames(persistedBrands, persistedBrands);
     }
-    const previousConfig = await this.topBrandConfigModel
-      .findOneAndUpdate(
-        configFilter,
-        {
-          $set: {
-            brands: persistedBrands,
-            brandsDesktop: persistedBrands,
-            brandsMobile: persistedBrands,
-            ...(resolved.kind === 'market' ? { market: resolved.market } : {}),
-          },
-        },
-        { upsert: true, returnDocument: 'before' },
-      )
-      .lean()
-      .exec();
+    const previousConfig = await this.topBrands.writeTopBrandLists(
+      topBrandScopeOf(resolved),
+      persistedBrands,
+      persistedBrands,
+    );
     await mirrorTopBrandExtraStoreFlags(
       this.offerModel,
       topBrandMemberIds(normalizedBrands, normalizedBrands),
