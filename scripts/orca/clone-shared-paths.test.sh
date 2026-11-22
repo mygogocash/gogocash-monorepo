@@ -233,7 +233,9 @@ check 'install record vanishes mid-run: rolled back, not reported as cloned' con
 check 'install record vanishes mid-run: nothing is left' tree_has_nothing_new
 # A signal while the clone runs: the shim (the script's cp) clones, leaves a mark and runs 2 s more,
 # and the signal goes to the script alone. bash runs a trap only once the foreground command returns,
-# so here cp is not cut short and undo does not race it; these check the exit code and the rollback.
+# so here cp is not cut short, and undo must not run before cp returns: the shim writes down whether
+# its clone was still in place when it returned. Without the script's own HUP and TERM traps, bash
+# would run the EXIT trap at once, while cp still runs, so these checks also pin those traps.
 # The script starts with the signal at its default disposition and unblocked, whatever this test
 # inherited: nohup and some agent runners start the test with SIGHUP ignored or blocked, children
 # inherit both, and bash never traps a signal that was ignored when it started (the script then
@@ -243,7 +245,8 @@ for sig_code in TERM:143 HUP:129; do
   code=${sig_code##*:}
   make_pair "signal$sig"
   mark=$WORK/cloned-$sig
-  shim "$WORK/sh-slow-$sig" cp '/bin/cp "$@"; rc=$?; touch "$FIXTURE_MARK"; sleep 2; exit $rc'
+  shim "$WORK/sh-slow-$sig" cp '/bin/cp "$@"; rc=$?; for last; do :; done; touch "$FIXTURE_MARK"; sleep 2
+if [ -d "$last" ]; then echo kept; else echo gone; fi > "$FIXTURE_MARK.end"; exit $rc'
   perl -mPOSIX -e "$DEFAULT_SIGNAL" "$sig" env ORCA_ROOT_PATH="$SRC" ORCA_WORKTREE_PATH="$WT" ORCA_CLONE_CP="$WORK/sh-slow-$sig/cp" FIXTURE_MARK="$mark" bash "$SCRIPT" > "$WORK/signal-$sig.out" 2>&1 &
   pid=$!
   waited=0
@@ -255,7 +258,13 @@ for sig_code in TERM:143 HUP:129; do
   kill -"$sig" "$pid"
   wait "$pid"
   RC=$?
+  waited=0
+  while [ ! -e "$mark.end" ] && [ "$waited" -lt 100 ]; do
+    sleep 0.1
+    waited=$((waited + 1))
+  done
   check "$sig during the clone: exits $code" rc_is "$code"
+  check "$sig during the clone: the clone stays in place until cp returns" same "$(cat "$mark.end" 2>/dev/null)" kept
   check "$sig during the clone: the clone is removed" tree_has_nothing_new
 done
 make_pair moved
