@@ -13,7 +13,6 @@ import {
   describeDataStoreConfig,
   resolveDataStoreConfig,
 } from '../config/data-store.config';
-import { assertFirebaseErasureCredentialConfigured } from '../auth/firebase-admin.provider';
 
 /**
  * Shared safety prologue for BOTH entry points: src/main.ts (HTTP) and
@@ -23,15 +22,15 @@ import { assertFirebaseErasureCredentialConfigured } from '../auth/firebase-admi
  * added only to main.ts would protect the HTTP service while the worker runs
  * the very jobs the guard exists for. Returns the NestFactory options carrying
  * the PostHog dual-write logger when POSTHOG_LOGS_ENABLED.
+ *
+ * Firebase erasure credentials are NOT a boot gate: money crons must keep
+ * running when FIREBASE_SERVICE_ACCOUNT_JSON is unset. The nightly erasure
+ * job skips only the login-removal step and alerts with reason=missing_credential.
  */
 export function runBootstrapPreflight(): {
   logger?: NonNullable<ReturnType<typeof resolveNestLoggerForPostHog>>;
 } {
   assertProductionClosedWithdrawalContainment();
-  // Cron owner must be able to delete Firebase logins on account erasure.
-  // Presence check only — never echoes the key. HTTP (CRON_ENABLED=false)
-  // skips this: token verify needs no credential.
-  assertFirebaseErasureCredentialConfigured();
   const dataStore = resolveDataStoreConfig();
   // Single-owner audit line: which of the shared-DB singleton resources this
   // instance holds (see scheduler-ownership.ts). Must stay one greppable line.

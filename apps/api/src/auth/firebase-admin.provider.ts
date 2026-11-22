@@ -66,8 +66,8 @@ export function getAdminAuth() {
     // (getUser / deleteUser / getUserByPhoneNumber) make the Admin SDK fall
     // back to application default credentials and fail with
     // app/invalid-credential ("Could not load the default credentials").
-    // The cron-owner boot gate (assertFirebaseErasureCredentialConfigured)
-    // refuses that silent failure mode on gogocash-worker.
+    // The erasure cron soft-skips login removal when the key is missing so
+    // money crons still boot (see hasFirebasePrivilegedCredential).
     const keyCredential = serviceAccountCredential(projectId);
     if (keyCredential) {
       options.credential = keyCredential;
@@ -127,43 +127,52 @@ export function hasFirebasePrivilegedCredential(
   return Boolean(env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim());
 }
 
+/** Cutover project is named and distinct from primary (GGC-774). */
+export function isFirebaseSecondaryProjectConfigured(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const secondaryId = env.FIREBASE_SECONDARY_PROJECT_ID?.trim();
+  const primaryId = env.FIREBASE_PROJECT_ID?.trim();
+  return Boolean(secondaryId && secondaryId !== primaryId);
+}
+
+export type PrivilegedSecondaryResolution =
+  | { status: 'none' }
+  | { status: 'missing_credential' }
+  | { status: 'ready'; auth: ReturnType<typeof getAuth> };
+
 /**
  * Cutover-project Admin client for privileged erasure ops only.
  *
- * `getSecondaryAdminAuth` still initializes without a key so ID-token verify
- * works during cutover. Privileged calls against that credential-less client
- * fail every night with `app/invalid-credential`, and the erasure retry treated
- * that as "try again" forever — even when the primary project already answered
- * `auth/user-not-found` (login already gone). Without a secondary key, treat
- * the old project as unavailable for erasure so primary not-found means done.
+ * - `none`: no secondary project → primary not-found means the login is gone.
+ * - `missing_credential`: secondary is named (often on the API for token
+ *   verify) but FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON is unset → primary
+ *   not-found must NOT clear the queue; the login may still live on cutover.
+ * - `ready`: secondary JSON present → use cert() only, never ADC.
+ */
+export function resolvePrivilegedSecondaryAdminAuth(
+  env: NodeJS.ProcessEnv = process.env,
+): PrivilegedSecondaryResolution {
+  if (!isFirebaseSecondaryProjectConfigured(env)) {
+    return { status: 'none' };
+  }
+  if (!env.FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON?.trim()) {
+    return { status: 'missing_credential' };
+  }
+  const auth = getSecondaryAdminAuth();
+  if (!auth) return { status: 'missing_credential' };
+  return { status: 'ready', auth };
+}
+
+/**
+ * @deprecated Prefer resolvePrivilegedSecondaryAdminAuth. Returns the ready
+ * client or null when secondary is absent or missing its privileged key.
  */
 export function getPrivilegedSecondaryAdminAuth(): ReturnType<
   typeof getAuth
 > | null {
-  if (!process.env.FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON?.trim()) {
-    return null;
-  }
-  return getSecondaryAdminAuth();
-}
-
-/**
- * Cron-owner boot gate: account erasure must be able to remove Firebase
- * logins via an explicit service-account cert. Presence check only — never
- * reads the secret value. Skipped on the HTTP API (CRON_ENABLED=false), which
- * only verifies tokens.
- *
- * ADC / GOOGLE_APPLICATION_CREDENTIALS is NOT accepted: that is what left the
- * worker failing every night with app/invalid-credential on Railway.
- */
-export function assertFirebaseErasureCredentialConfigured(
-  env: NodeJS.ProcessEnv = process.env,
-): void {
-  if (env.CRON_ENABLED === 'false') return;
-  if (!env.FIREBASE_PROJECT_ID?.trim()) return;
-  if (hasFirebasePrivilegedCredential(env)) return;
-  throw new Error(
-    'FIREBASE_SERVICE_ACCOUNT_JSON is required on the cron owner (gogocash-worker) so account erasure can remove Firebase logins. Application default credentials do not work on Railway.',
-  );
+  const resolved = resolvePrivilegedSecondaryAdminAuth();
+  return resolved.status === 'ready' ? resolved.auth : null;
 }
 
 /**

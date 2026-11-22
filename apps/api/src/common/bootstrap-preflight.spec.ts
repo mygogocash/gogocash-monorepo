@@ -101,12 +101,13 @@ describe('runBootstrapPreflight', () => {
     }
   });
 
-  it('given the cron owner lacks FIREBASE_SERVICE_ACCOUNT_JSON > then refuses boot', () => {
+  it('given the cron owner lacks FIREBASE_SERVICE_ACCOUNT_JSON > then still boots (money crons must run)', () => {
     delete process.env.CRON_ENABLED;
     process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
     delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-    expect(() => runBootstrapPreflight()).toThrow(
-      /FIREBASE_SERVICE_ACCOUNT_JSON/,
+    expect(() => runBootstrapPreflight()).not.toThrow();
+    expect(loggedLines()).toEqual(
+      expect.arrayContaining([expect.stringContaining('scheduler-ownership')]),
     );
   });
 
@@ -119,14 +120,12 @@ describe('runBootstrapPreflight', () => {
     expect(() => runBootstrapPreflight()).not.toThrow();
   });
 
-  it('given GOOGLE_APPLICATION_CREDENTIALS alone on the cron owner > then still refuses boot', () => {
+  it('given GOOGLE_APPLICATION_CREDENTIALS alone on the cron owner > then still boots (erasure soft-skips, not boot-exits)', () => {
     delete process.env.CRON_ENABLED;
     process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
     process.env.GOOGLE_APPLICATION_CREDENTIALS = '/secrets/missing.json';
     delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-    expect(() => runBootstrapPreflight()).toThrow(
-      /FIREBASE_SERVICE_ACCOUNT_JSON/,
-    );
+    expect(() => runBootstrapPreflight()).not.toThrow();
     delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
   });
 });

@@ -215,51 +215,93 @@ describe('getAdminAuth', () => {
 
       expect(getPrivilegedSecondaryAdminAuth()).toBeNull();
     });
+
+    it('resolvePrivilegedSecondaryAdminAuth > given secondary project and key > then uses cert() only, never applicationDefault', () => {
+      process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
+      process.env.FIREBASE_SECONDARY_PROJECT_ID = 'gogocash-staging';
+      process.env.FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON =
+        JSON.stringify(oldProjectKey);
+      process.env.GOOGLE_APPLICATION_CREDENTIALS = '/secrets/adc.json';
+
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const adminApp = require('firebase-admin/app');
+      adminApp.initializeApp.mockImplementation(
+        (options: object, name?: string) => ({
+          name: name ?? '[DEFAULT]',
+          options,
+        }),
+      );
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const {
+        resolvePrivilegedSecondaryAdminAuth,
+      } = require('./firebase-admin.provider');
+
+      const resolved = resolvePrivilegedSecondaryAdminAuth();
+      expect(resolved.status).toBe('ready');
+      expect(adminApp.cert).toHaveBeenCalledWith(oldProjectKey);
+      expect(adminApp.applicationDefault).not.toHaveBeenCalled();
+      expect(adminApp.initializeApp).toHaveBeenCalledWith(
+        {
+          projectId: 'gogocash-staging',
+          credential: { type: 'cert', serviceAccount: oldProjectKey },
+        },
+        'cutover-secondary',
+      );
+    });
+
+    it('resolvePrivilegedSecondaryAdminAuth > given secondary project without key > then missing_credential', () => {
+      process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
+      process.env.FIREBASE_SECONDARY_PROJECT_ID = 'gogocash-staging';
+      delete process.env.FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON;
+
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const {
+        resolvePrivilegedSecondaryAdminAuth,
+      } = require('./firebase-admin.provider');
+
+      expect(resolvePrivilegedSecondaryAdminAuth()).toEqual({
+        status: 'missing_credential',
+      });
+    });
+
+    it('resolvePrivilegedSecondaryAdminAuth > given no secondary project > then none', () => {
+      process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
+      delete process.env.FIREBASE_SECONDARY_PROJECT_ID;
+
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const {
+        resolvePrivilegedSecondaryAdminAuth,
+      } = require('./firebase-admin.provider');
+
+      expect(resolvePrivilegedSecondaryAdminAuth()).toEqual({
+        status: 'none',
+      });
+    });
   });
 
-  describe('assertFirebaseErasureCredentialConfigured', () => {
-    it('given the HTTP API (CRON_ENABLED=false) > then allows boot without a service-account key', () => {
-      process.env.CRON_ENABLED = 'false';
-      process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
+  describe('hasFirebasePrivilegedCredential (no boot exit)', () => {
+    it('given no FIREBASE_SERVICE_ACCOUNT_JSON > then reports false without throwing', () => {
       delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
-      const {
-        assertFirebaseErasureCredentialConfigured,
-      } = require('./firebase-admin.provider');
-
-      expect(() => assertFirebaseErasureCredentialConfigured()).not.toThrow();
-    });
-
-    it('given the cron owner without FIREBASE_SERVICE_ACCOUNT_JSON > then refuses boot', () => {
-      delete process.env.CRON_ENABLED;
-      process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
-      delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
-      const {
-        assertFirebaseErasureCredentialConfigured,
-      } = require('./firebase-admin.provider');
-
-      expect(() => assertFirebaseErasureCredentialConfigured()).toThrow(
-        /FIREBASE_SERVICE_ACCOUNT_JSON.*Railway/,
-      );
-    });
-
-    it('given GOOGLE_APPLICATION_CREDENTIALS alone > then still refuses boot (ADC fails on Railway)', () => {
-      delete process.env.CRON_ENABLED;
-      process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
       process.env.GOOGLE_APPLICATION_CREDENTIALS = '/secrets/adc.json';
-      delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
 
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
       const {
-        assertFirebaseErasureCredentialConfigured,
+        hasFirebasePrivilegedCredential,
       } = require('./firebase-admin.provider');
 
-      expect(() => assertFirebaseErasureCredentialConfigured()).toThrow(
-        /FIREBASE_SERVICE_ACCOUNT_JSON/,
-      );
+      expect(hasFirebasePrivilegedCredential()).toBe(false);
+    });
+
+    it('given FIREBASE_SERVICE_ACCOUNT_JSON present > then reports true', () => {
+      process.env.FIREBASE_SERVICE_ACCOUNT_JSON =
+        '{"project_id":"gogocash-production"}';
+
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const {
+        hasFirebasePrivilegedCredential,
+      } = require('./firebase-admin.provider');
+
+      expect(hasFirebasePrivilegedCredential()).toBe(true);
     });
   });
 

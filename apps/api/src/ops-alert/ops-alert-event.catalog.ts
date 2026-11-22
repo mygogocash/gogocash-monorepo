@@ -2187,6 +2187,10 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     rows: (vars) => [
       ...optionalRow('Accounts not erased', vars.count),
       ...optionalRow('Logins still to remove', vars.loginsPending),
+      // Non-PII machine reason when login removal could not run (e.g.
+      // missing_credential / secondary_credential_missing). Ops asks a
+      // developer; the code name is enough to open the right runbook.
+      ...optionalRow('Cause', vars.reason),
       ...optionalRow('Night of', vars.occurredAt),
     ],
   },
