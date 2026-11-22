@@ -83,13 +83,7 @@ function pinObjectIds(step: number): void {
     PROCESS_UNIQUE: Uint8Array;
     index: number;
   };
-  ctor.PROCESS_UNIQUE = Uint8Array.from([
-    0x63,
-    0x99,
-    0x07,
-    step & 0xff,
-    0x0a,
-  ]);
+  ctor.PROCESS_UNIQUE = Uint8Array.from([0x63, 0x99, 0x07, step & 0xff, 0x0a]);
   ctor.index = 0;
 }
 
@@ -348,7 +342,7 @@ describeLocalMongo(
           { provide: getModelToken(QuestOutbox.name), useValue: outbox },
           {
             provide: QuestOutboxPort,
-            useValue: new MongoQuestOutboxAdapter(outbox),
+            useValue: new MongoQuestOutboxAdapter(outbox as never),
           },
         ],
       }).compile();
@@ -496,8 +490,7 @@ describeLocalMongo(
             await empty();
             if (prepare) await prepare();
           },
-        ),
-      );
+        ));
     }
 
     itStep(
@@ -549,8 +542,7 @@ describeLocalMongo(
       'a down user store rejects the insert',
       'createFromFirebase',
       { id_firebase: 'firebase-new' },
-      () =>
-        down.createFromFirebase({ id_firebase: 'firebase-new' } as never),
+      () => down.createFromFirebase({ id_firebase: 'firebase-new' } as never),
     );
 
     itStep(
@@ -634,8 +626,7 @@ describeLocalMongo(
       'countBy',
       { username: 'twin', limit: 1 },
       () => service.countBy({ username: 'twin' }, 1),
-      () =>
-        seedUsers({ username: 'twin' }, { username: 'twin' }),
+      () => seedUsers({ username: 'twin' }, { username: 'twin' }),
     );
 
     itStep(
@@ -754,11 +745,7 @@ describeLocalMongo(
           'stale@example.test',
           'next@example.test',
         ),
-      () =>
-        seedUsers(
-          { email_verified: true },
-          { email_verified: true },
-        ),
+      () => seedUsers({ email_verified: true }, { email_verified: true }),
     );
 
     itStep(
@@ -880,10 +867,7 @@ describeLocalMongo(
       'claimVerifiedPhone',
       { id: '639907a00000000000000099', phone: '+66810000004' },
       () =>
-        service.claimVerifiedPhone(
-          '639907a00000000000000099',
-          '+66810000004',
-        ),
+        service.claimVerifiedPhone('639907a00000000000000099', '+66810000004'),
       () => seedUsers(),
     );
 
@@ -952,10 +936,8 @@ describeLocalMongo(
       'the retired list is not asked until the index flag is exactly true',
       'firebaseLoginHeldByAnotherAccount',
       { userId: MEMBER.toHexString(), uid: 'uid-retired', ready: false },
-      () =>
-        service.firebaseLoginHeldByAnotherAccount(MEMBER, 'uid-retired'),
-      () =>
-        seedUsers({}, { retired_password_uids: ['uid-retired'] }),
+      () => service.firebaseLoginHeldByAnotherAccount(MEMBER, 'uid-retired'),
+      () => seedUsers({}, { retired_password_uids: ['uid-retired'] }),
     );
 
     itStep(
@@ -1060,8 +1042,7 @@ describeLocalMongo(
         field: 'id_facebook',
         value: 'facebook-uid-1',
       },
-      () =>
-        down.claimSocialIdentity(MEMBER, 'id_facebook', 'facebook-uid-1'),
+      () => down.claimSocialIdentity(MEMBER, 'id_facebook', 'facebook-uid-1'),
     );
 
     itStep(
@@ -1215,8 +1196,7 @@ describeLocalMongo(
       'a matching avatar ref opens the stream',
       'streamProfileAvatar',
       { id: MEMBER.toHexString(), ref: 'local-media:avatar-p7a.jpg' },
-      () =>
-        service.streamProfileAvatar(MEMBER, 'local-media:avatar-p7a.jpg'),
+      () => service.streamProfileAvatar(MEMBER, 'local-media:avatar-p7a.jpg'),
       () => seedUsers({ avatar_url: 'local-media:avatar-p7a.jpg' }),
     );
 
