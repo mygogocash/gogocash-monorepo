@@ -76,8 +76,13 @@ describeLocalMongo('MongoAffiliateCatalogueAdapter contract (#6398 Part 7a)', ()
     seedOffer: async (doc) => {
       await offers.create(doc);
     },
-    offers: () => offers.find({}).lean(),
-    baselines: () => baselines.find({}).lean(),
+    offers: async () =>
+      (await offers.find({}).lean()) as unknown as Record<string, unknown>[],
+    baselines: async () =>
+      (await baselines.find({}).lean()) as unknown as Record<
+        string,
+        unknown
+      >[],
     session: () => connection.startSession(),
     brokenRead: () =>
       new MongoAffiliateCatalogueAdapter(
