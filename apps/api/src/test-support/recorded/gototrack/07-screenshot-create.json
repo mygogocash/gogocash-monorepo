@@ -1,0 +1,113 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/gototrack/screenshot",
+    "body": {}
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "216",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d8-hHVodfjm6cPPL7OUuKB8ddK7j1Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "user_id": "64b000000000000000000001",
+      "status": "pending",
+      "expires_at": "2026-11-16T05:00:00.000Z",
+      "_id": "6af93c500401050902000002",
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "gogosense_user_settings",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_detection_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_activation_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_screenshot_jobs",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_user_settings",
+        "filter": {
+          "user_id": "64b000000000000000000001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "gogosense_screenshot_jobs",
+        "document": {
+          "user_id": "64b000000000000000000001",
+          "status": "pending",
+          "expires_at": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "AnalyticsService.capture": [],
+    "TrackingTapService": [],
+    "rows:gogosense_user_settings": [],
+    "rows:gogosense_detection_events": [],
+    "rows:gogosense_activation_events": [],
+    "rows:gogosense_screenshot_jobs": [
+      {
+        "op": "inserted",
+        "row": {
+          "user_id": "64b000000000000000000001",
+          "status": "pending",
+          "expires_at": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ]
+  }
+}
