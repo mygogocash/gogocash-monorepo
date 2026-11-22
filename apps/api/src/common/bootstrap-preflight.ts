@@ -13,6 +13,7 @@ import {
   describeDataStoreConfig,
   resolveDataStoreConfig,
 } from '../config/data-store.config';
+import { assertFirebaseErasureCredentialConfigured } from '../auth/firebase-admin.provider';
 
 /**
  * Shared safety prologue for BOTH entry points: src/main.ts (HTTP) and
@@ -27,6 +28,10 @@ export function runBootstrapPreflight(): {
   logger?: NonNullable<ReturnType<typeof resolveNestLoggerForPostHog>>;
 } {
   assertProductionClosedWithdrawalContainment();
+  // Cron owner must be able to delete Firebase logins on account erasure.
+  // Presence check only — never echoes the key. HTTP (CRON_ENABLED=false)
+  // skips this: token verify needs no credential.
+  assertFirebaseErasureCredentialConfigured();
   const dataStore = resolveDataStoreConfig();
   // Single-owner audit line: which of the shared-DB singleton resources this
   // instance holds (see scheduler-ownership.ts). Must stay one greppable line.

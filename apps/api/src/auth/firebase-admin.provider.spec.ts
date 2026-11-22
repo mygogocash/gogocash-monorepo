@@ -202,6 +202,65 @@ describe('getAdminAuth', () => {
         'cutover-secondary',
       );
     });
+
+    it('getPrivilegedSecondaryAdminAuth > given no secondary key > then returns null so erasure does not use a credential-less client', () => {
+      process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
+      process.env.FIREBASE_SECONDARY_PROJECT_ID = 'gogocash-staging';
+      delete process.env.FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON;
+
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const {
+        getPrivilegedSecondaryAdminAuth,
+      } = require('./firebase-admin.provider');
+
+      expect(getPrivilegedSecondaryAdminAuth()).toBeNull();
+    });
+  });
+
+  describe('assertFirebaseErasureCredentialConfigured', () => {
+    it('given the HTTP API (CRON_ENABLED=false) > then allows boot without a service-account key', () => {
+      process.env.CRON_ENABLED = 'false';
+      process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
+      delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const {
+        assertFirebaseErasureCredentialConfigured,
+      } = require('./firebase-admin.provider');
+
+      expect(() => assertFirebaseErasureCredentialConfigured()).not.toThrow();
+    });
+
+    it('given the cron owner without FIREBASE_SERVICE_ACCOUNT_JSON > then refuses boot', () => {
+      delete process.env.CRON_ENABLED;
+      process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
+      delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const {
+        assertFirebaseErasureCredentialConfigured,
+      } = require('./firebase-admin.provider');
+
+      expect(() => assertFirebaseErasureCredentialConfigured()).toThrow(
+        /FIREBASE_SERVICE_ACCOUNT_JSON.*Railway/,
+      );
+    });
+
+    it('given GOOGLE_APPLICATION_CREDENTIALS alone > then still refuses boot (ADC fails on Railway)', () => {
+      delete process.env.CRON_ENABLED;
+      process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
+      process.env.GOOGLE_APPLICATION_CREDENTIALS = '/secrets/adc.json';
+      delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const {
+        assertFirebaseErasureCredentialConfigured,
+      } = require('./firebase-admin.provider');
+
+      expect(() => assertFirebaseErasureCredentialConfigured()).toThrow(
+        /FIREBASE_SERVICE_ACCOUNT_JSON/,
+      );
+    });
   });
 
   describe('dual-project verification window (FIREBASE_SECONDARY_PROJECT_ID)', () => {

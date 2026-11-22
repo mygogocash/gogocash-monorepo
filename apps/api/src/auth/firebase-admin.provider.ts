@@ -59,8 +59,15 @@ export function getAdminAuth() {
     }
 
     const options: AppOptions = { projectId };
-    // Railway has no ambient GCP identity. verifyIdToken only needs projectId +
-    // Google's public certs; a credential is needed only for privileged ops.
+    // Prefer the explicit service-account JSON (Railway-safe). ADC via
+    // GOOGLE_APPLICATION_CREDENTIALS is local/GCP only — Railway has no
+    // ambient identity. If NEITHER is set, initializeApp gets no credential:
+    // verifyIdToken still works (public certs), but privileged calls
+    // (getUser / deleteUser / getUserByPhoneNumber) make the Admin SDK fall
+    // back to application default credentials and fail with
+    // app/invalid-credential ("Could not load the default credentials").
+    // The cron-owner boot gate (assertFirebaseErasureCredentialConfigured)
+    // refuses that silent failure mode on gogocash-worker.
     const keyCredential = serviceAccountCredential(projectId);
     if (keyCredential) {
       options.credential = keyCredential;
@@ -102,6 +109,61 @@ export function getSecondaryAdminAuth(): ReturnType<typeof getAuth> | null {
   );
   if (keyCredential) options.credential = keyCredential;
   return getAuth(initializeApp(options, SECONDARY_APP_NAME));
+}
+
+/**
+ * Whether this process has the Railway-safe privileged key for Firebase Admin
+ * erasure (getUser / deleteUser / getUserByPhoneNumber). Presence only — never
+ * read or echo the value.
+ *
+ * Deliberately ignores GOOGLE_APPLICATION_CREDENTIALS: on Railway that path
+ * resolves to application default credentials, which fail with
+ * app/invalid-credential ("Could not load the default credentials"). The
+ * worker must use FIREBASE_SERVICE_ACCOUNT_JSON + cert(), same as #2781.
+ */
+export function hasFirebasePrivilegedCredential(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return Boolean(env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim());
+}
+
+/**
+ * Cutover-project Admin client for privileged erasure ops only.
+ *
+ * `getSecondaryAdminAuth` still initializes without a key so ID-token verify
+ * works during cutover. Privileged calls against that credential-less client
+ * fail every night with `app/invalid-credential`, and the erasure retry treated
+ * that as "try again" forever — even when the primary project already answered
+ * `auth/user-not-found` (login already gone). Without a secondary key, treat
+ * the old project as unavailable for erasure so primary not-found means done.
+ */
+export function getPrivilegedSecondaryAdminAuth(): ReturnType<
+  typeof getAuth
+> | null {
+  if (!process.env.FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON?.trim()) {
+    return null;
+  }
+  return getSecondaryAdminAuth();
+}
+
+/**
+ * Cron-owner boot gate: account erasure must be able to remove Firebase
+ * logins via an explicit service-account cert. Presence check only — never
+ * reads the secret value. Skipped on the HTTP API (CRON_ENABLED=false), which
+ * only verifies tokens.
+ *
+ * ADC / GOOGLE_APPLICATION_CREDENTIALS is NOT accepted: that is what left the
+ * worker failing every night with app/invalid-credential on Railway.
+ */
+export function assertFirebaseErasureCredentialConfigured(
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  if (env.CRON_ENABLED === 'false') return;
+  if (!env.FIREBASE_PROJECT_ID?.trim()) return;
+  if (hasFirebasePrivilegedCredential(env)) return;
+  throw new Error(
+    'FIREBASE_SERVICE_ACCOUNT_JSON is required on the cron owner (gogocash-worker) so account erasure can remove Firebase logins. Application default credentials do not work on Railway.',
+  );
 }
 
 /**

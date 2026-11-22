@@ -79,7 +79,8 @@ import { normalizeUserLocale, type UserLocale } from '@gogocash/contracts';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import {
   getAdminAuth,
-  getSecondaryAdminAuth,
+  getPrivilegedSecondaryAdminAuth,
+  hasFirebasePrivilegedCredential,
 } from 'src/auth/firebase-admin.provider';
 import {
   FIREBASE_LOGIN_FIELDS,
@@ -2363,13 +2364,27 @@ export class UserService {
   }
 
   /**
+   * Firebase / Admin SDK error code for logs. Non-PII: code only, never the
+   * message (messages can carry a phone number or email).
+   */
+  private static firebaseErrorCode(error: unknown): string {
+    const code = (error as { code?: string | number })?.code;
+    if (typeof code === 'string' && code.length > 0) return code;
+    if (typeof code === 'number') return String(code);
+    return error instanceof Error ? error.name : 'unknown_error';
+  }
+
+  /**
    * Removes a Firebase login. True when the login is gone — including when it
    * was already gone — so the caller can tell "done" from "try again".
    *
    * #2798 — "not found" in the current project is not proof it is gone. During
    * the cutover window a login may have been minted by the old project, which
-   * is the only one that can remove it. When the old project is configured it
-   * is asked too, and a failure there queues the login like any other.
+   * is the only one that can remove it. When the old project has a privileged
+   * key it is asked too, and a failure there queues the login like any other.
+   * When the old project is only named for token verify (no secondary key),
+   * primary not-found means done — a credential-less secondary client would
+   * otherwise fail every night with `app/invalid-credential` and never clear.
    */
   private async removeFirebaseLogin(
     firebaseUid: string,
@@ -2383,21 +2398,21 @@ export class UserService {
     } catch (error) {
       if (!isGone(error)) {
         this.deletionLogger.error(
-          `Firebase login removal failed for user ${userIdHex} — retrying next run`,
+          `Firebase login removal failed for user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — retrying next run`,
           error instanceof Error ? error.stack : String(error),
         );
         return false;
       }
     }
     try {
-      const oldProject = getSecondaryAdminAuth();
+      const oldProject = getPrivilegedSecondaryAdminAuth();
       if (!oldProject) return true;
       await oldProject.deleteUser(firebaseUid);
       return true;
     } catch (error) {
       if (isGone(error)) return true;
       this.deletionLogger.error(
-        `Firebase login removal failed in the old (cutover) project for user ${userIdHex} — retrying next run`,
+        `Firebase login removal failed in the old (cutover) project for user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — retrying next run`,
         error instanceof Error ? error.stack : String(error),
       );
       return false;
@@ -2483,7 +2498,9 @@ export class UserService {
 
   /**
    * #2803 — the number a login holds at Google, from whichever project has
-   * the login. '' when it holds none or is gone from both.
+   * the login. '' when it holds none or is gone from both. The cutover project
+   * is asked only when a privileged secondary key is configured — otherwise
+   * primary not-found means gone (see getPrivilegedSecondaryAdminAuth).
    */
   private async numberOnLogin(firebaseUid: string): Promise<string> {
     const isGone = (error: unknown) =>
@@ -2493,7 +2510,7 @@ export class UserService {
     } catch (error) {
       if (!isGone(error)) throw error;
     }
-    const oldProject = getSecondaryAdminAuth();
+    const oldProject = getPrivilegedSecondaryAdminAuth();
     if (!oldProject) return '';
     try {
       return (await oldProject.getUser(firebaseUid)).phoneNumber ?? '';
@@ -2544,11 +2561,6 @@ export class UserService {
     // No login can hold a number Firebase would not store.
     if (!UserService.E164_PHONE.test(phone)) return { found: [] };
 
-    // Only the error code is logged: an error here must not carry the number.
-    const failure = (error: unknown) =>
-      (error as { code?: string | number })?.code ??
-      (error instanceof Error ? error.name : 'unknown error');
-
     // An erased account releases its number. A live account that verified it
     // since signs in with the login that holds it, so that login is theirs.
     try {
@@ -2560,7 +2572,7 @@ export class UserService {
       }
     } catch (error) {
       this.deletionLogger.error(
-        `Could not check who holds the number of user ${userIdHex} (${failure(error)}) — held for the next run`,
+        `Could not check who holds the number of user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — held for the next run`,
       );
       return { found: [], phoneLeft: phone };
     }
@@ -2586,17 +2598,19 @@ export class UserService {
       if (current) found.push(current);
     } catch (error) {
       this.deletionLogger.error(
-        `Firebase phone login lookup failed for user ${userIdHex} (${failure(error)}) — held for the next run`,
+        `Firebase phone login lookup failed for user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — held for the next run`,
       );
       return { found, phoneLeft: phone };
     }
     try {
-      const oldProject = getSecondaryAdminAuth();
+      // Privileged secondary only: without a secondary key, primary not-found
+      // means the number holds no login we can remove.
+      const oldProject = getPrivilegedSecondaryAdminAuth();
       const old = oldProject ? await loginHolding(oldProject) : undefined;
       if (old) found.push(old);
     } catch (error) {
       this.deletionLogger.error(
-        `Firebase phone login lookup failed in the old (cutover) project for user ${userIdHex} (${failure(error)}) — held for the next run`,
+        `Firebase phone login lookup failed in the old (cutover) project for user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — held for the next run`,
       );
       return { found, phoneLeft: phone };
     }
@@ -2654,7 +2668,7 @@ export class UserService {
         );
       } catch (error) {
         this.deletionLogger.error(
-          `Could not check who else uses a login of user ${userIdHex} — queued for the next run`,
+          `Could not check who else uses a login of user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — queued for the next run`,
           error instanceof Error ? error.stack : String(error),
         );
         loginsLeft.push(firebaseUid);
@@ -2702,6 +2716,14 @@ export class UserService {
         },
       )
       .exec();
+
+    if (pending.length > 0 && !hasFirebasePrivilegedCredential()) {
+      // Presence check only. Without a key every getUser/deleteUser fails with
+      // app/invalid-credential and the queue never drains — say so once per run.
+      this.deletionLogger.error(
+        `Pending Firebase login removal has ${pending.length} account(s) but FIREBASE_SERVICE_ACCOUNT_JSON is unset reason=missing_credential`,
+      );
+    }
 
     let stillPending = 0;
     for (const user of pending) {
@@ -2756,7 +2778,7 @@ export class UserService {
             inUse = await this.loginInUseByLiveAccount(user._id, uid);
           } catch (error) {
             this.deletionLogger.error(
-              `Could not check who else uses a pending login of erased user ${userIdHex} — kept for the next run`,
+              `Could not check who else uses a pending login of erased user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — kept for the next run`,
               error instanceof Error ? error.stack : String(error),
             );
             remaining.push(uid);
@@ -2804,7 +2826,7 @@ export class UserService {
         // Nothing irreversible is left half-done: the next run asks again and
         // finds each login gone, owned, or still waiting.
         this.deletionLogger.error(
-          `Pending login retry failed for user ${userIdHex} — retrying next run`,
+          `Pending login retry failed for user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — retrying next run`,
           error instanceof Error ? error.stack : String(error),
         );
         stillPending += queuedLogins.length + heldPhones.length;

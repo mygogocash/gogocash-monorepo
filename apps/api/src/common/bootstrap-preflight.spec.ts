@@ -24,6 +24,9 @@ describe('runBootstrapPreflight', () => {
     'DATA_STORE',
     'POSTGRES_PRODUCTION_ENABLED',
     'POSTGRES_URL',
+    'CRON_ENABLED',
+    'FIREBASE_PROJECT_ID',
+    'FIREBASE_SERVICE_ACCOUNT_JSON',
   ] as const;
   const saved: Record<string, string | undefined> = {};
   let logSpy: jest.SpyInstance;
@@ -33,6 +36,8 @@ describe('runBootstrapPreflight', () => {
       saved[key] = process.env[key];
       delete process.env[key];
     }
+    // HTTP API default for these unit tests: cron owner gate must not fire.
+    process.env.CRON_ENABLED = 'false';
     logSpy = jest.spyOn(Logger, 'log').mockImplementation(() => undefined);
   });
 
@@ -94,6 +99,34 @@ describe('runBootstrapPreflight', () => {
     for (const line of lines) {
       expect(line).not.toContain('\n');
     }
+  });
+
+  it('given the cron owner lacks FIREBASE_SERVICE_ACCOUNT_JSON > then refuses boot', () => {
+    delete process.env.CRON_ENABLED;
+    process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
+    delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+    expect(() => runBootstrapPreflight()).toThrow(
+      /FIREBASE_SERVICE_ACCOUNT_JSON/,
+    );
+  });
+
+  it('given the cron owner has FIREBASE_SERVICE_ACCOUNT_JSON > then allows boot', () => {
+    delete process.env.CRON_ENABLED;
+    process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
+    // Presence only — never a real key. project_id is not validated at boot.
+    process.env.FIREBASE_SERVICE_ACCOUNT_JSON = '{"project_id":"gogocash-production"}';
+    expect(() => runBootstrapPreflight()).not.toThrow();
+  });
+
+  it('given GOOGLE_APPLICATION_CREDENTIALS alone on the cron owner > then still refuses boot', () => {
+    delete process.env.CRON_ENABLED;
+    process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
+    process.env.GOOGLE_APPLICATION_CREDENTIALS = '/secrets/missing.json';
+    delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+    expect(() => runBootstrapPreflight()).toThrow(
+      /FIREBASE_SERVICE_ACCOUNT_JSON/,
+    );
+    delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
   });
 });
 
