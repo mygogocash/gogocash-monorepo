@@ -4,7 +4,7 @@
     "path": "/gototrack/detect",
     "body": {
       "method": "browser_url",
-      "url": "https://www.shopee.co.th/product/123",
+      "url": "https://www.lazada.co.th/product/123",
       "observedAt": "2099-11-15T05:06:10.000Z",
       "platform": "android"
     }
@@ -12,19 +12,19 @@
   "response": {
     "status": 201,
     "headers": {
-      "content-length": "253",
+      "content-length": "251",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"fd-1hYUmp/N+sWBxb+N2HwJSyDTwpM\"",
+      "etag": "W/\"fb-8zf6usCnnzQtX3w61tdIvIAvTY0\"",
       "x-powered-by": "Express"
     },
     "body": {
       "matched": true,
-      "merchantId": "merchant-shopee",
-      "merchantName": "Shopee",
-      "brandSlug": "shopee",
-      "offerId": 5031,
-      "networkMerchantId": 103877,
-      "cashbackRate": "7.5%",
+      "merchantId": "merchant-lazada",
+      "merchantName": "Lazada",
+      "brandSlug": "lazada",
+      "offerId": 5042,
+      "networkMerchantId": 104001,
+      "cashbackRate": "5%",
       "confidenceScore": 1,
       "recommendedAction": "activate",
       "detectionEventId": "f448a6d00401050902000002"
@@ -179,15 +179,15 @@
         "document": {
           "user_id": "64b000000000000000000001",
           "detection_method": "browser_url",
-          "merchant_id": "merchant-shopee",
-          "merchant_name": "Shopee",
-          "brand_slug": "shopee",
-          "offer_id": 5031,
-          "network_merchant_id": 103877,
-          "cashback_rate": "7.5%",
+          "merchant_id": "merchant-lazada",
+          "merchant_name": "Lazada",
+          "brand_slug": "lazada",
+          "offer_id": 5042,
+          "network_merchant_id": 104001,
+          "cashback_rate": "5%",
           "confidence_score": 1,
           "matched": true,
-          "url": "https://shopee.co.th",
+          "url": "https://lazada.co.th",
           "observed_at": {
             "$date": "2099-11-15T05:06:10.000Z"
           },
@@ -215,7 +215,7 @@
             "userId": "64b000000000000000000001"
           },
           {
-            "merchant_id": "merchant-shopee",
+            "merchant_id": "merchant-lazada",
             "detection_method": "browser_url",
             "confidence": 1
           }
@@ -230,15 +230,15 @@
         "row": {
           "user_id": "64b000000000000000000001",
           "detection_method": "browser_url",
-          "merchant_id": "merchant-shopee",
-          "merchant_name": "Shopee",
-          "brand_slug": "shopee",
-          "offer_id": 5031,
-          "network_merchant_id": 103877,
-          "cashback_rate": "7.5%",
+          "merchant_id": "merchant-lazada",
+          "merchant_name": "Lazada",
+          "brand_slug": "lazada",
+          "offer_id": 5042,
+          "network_merchant_id": 104001,
+          "cashback_rate": "5%",
           "confidence_score": 1,
           "matched": true,
-          "url": "https://shopee.co.th",
+          "url": "https://lazada.co.th",
           "observed_at": {
             "$date": "2099-11-15T05:06:10.000Z"
           },

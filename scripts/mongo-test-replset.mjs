@@ -1573,6 +1573,9 @@ export async function runMongoTests(argv, deps = {}) {
         "--json",
         `--outputFile=${reportFile}`,
         ...setup.jestArgs,
+        ...(process.env.JEST_TEST_NAME_PATTERN
+          ? ["--testNamePattern", process.env.JEST_TEST_NAME_PATTERN]
+          : []),
         "--runTestsByPath",
         ...specs,
       ];
