@@ -248,6 +248,13 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'customer-billing/gogopass-index-readiness.service.ts',
   'customer-billing/gogopass-billing-ledger.service.ts',
   'customer-billing/gogopass-billing-member-data.service.ts',
+  // #6404 Part 6: the entitlement service (the pilot slots, the RevenueCat
+  // app user id and the paid membership) reads and writes only through
+  // CustomerEntitlementPort. User, Membership, MembershipTier and Quest are
+  // owned by other modules and injected only inside the adapter (#6402
+  // question 2, option A). The RevenueCat webhook and the entitlement
+  // refresh have not moved (#6404 Step 5).
+  'customer-billing/customer-entitlement.service.ts',
   // #6402 Part 25b: the admin search folder. The featured terms and the
   // blacklist are behind SearchTermsPort (Part 25a), the rules behind
   // SearchRulesPort. Offer is owned by the offer module and injected only
