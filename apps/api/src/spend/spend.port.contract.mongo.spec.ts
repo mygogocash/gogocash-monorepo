@@ -5,6 +5,7 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 
+import { spendIdToObjectId } from './spend.mapping';
 import { MongoSpendAdapter } from './spend.mongo.adapter';
 import {
   describeSpendPortContract,
@@ -75,13 +76,30 @@ describeLocalMongo('MongoSpendAdapter on a real MongoDB (#6404 Part 3)', () => {
     },
     brokenPort: () => new MongoSpendAdapter(wallets, categories, brokenTxs),
     storeWallet: async (row) => {
-      await wallets.collection.insertOne(row as never);
+      const doc = row as Record<string, unknown>;
+      await wallets.collection.insertOne({
+        ...doc,
+        _id: spendIdToObjectId(String(doc._id)),
+        user_id: spendIdToObjectId(String(doc.user_id)),
+      } as never);
     },
     storeCategory: async (row) => {
-      await categories.collection.insertOne(row as never);
+      const doc = row as Record<string, unknown>;
+      await categories.collection.insertOne({
+        ...doc,
+        _id: spendIdToObjectId(String(doc._id)),
+        user_id: spendIdToObjectId(String(doc.user_id)),
+      } as never);
     },
     storeTx: async (row) => {
-      await txs.collection.insertOne(row as never);
+      const doc = row as Record<string, unknown>;
+      await txs.collection.insertOne({
+        ...doc,
+        _id: spendIdToObjectId(String(doc._id)),
+        user_id: spendIdToObjectId(String(doc.user_id)),
+        wallet_id: spendIdToObjectId(String(doc.wallet_id)),
+        category_id: spendIdToObjectId(String(doc.category_id)),
+      } as never);
     },
     countWallets: async (userId) =>
       wallets.countDocuments({ user_id: new Types.ObjectId(userId) }),
