@@ -63,6 +63,7 @@ import {
   checkEveryStepReplayed,
   jestRunFilter,
 } from 'src/test-support/recorded-boot';
+import { offerHopPersistPort } from './involve-tracking-liveness.mongo.adapter';
 import { persistHopObservationAndMaybeHide } from './involve-tracking-liveness-persist';
 
 jest.mock('./involve-tracking-hop', () => {
@@ -1293,7 +1294,7 @@ describeLocalMongo(
         'persistHopObservationAndMaybeHide',
         () =>
           persistHopObservationAndMaybeHide({
-            offerModel: offers as never,
+            port: offerHopPersistPort(offers),
             offerId: OID(2),
             observation: PAUSED_HOP,
             actor: { type: 'admin', id: 'recorder', label: 'recorder' },

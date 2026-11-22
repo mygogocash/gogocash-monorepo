@@ -25,6 +25,11 @@ export type TrackingLivenessRunRow = Record<string, unknown> & {
   _id: Types.ObjectId;
   kind: InvolveTrackingLivenessRunKind;
   status: InvolveTrackingLivenessRunStatus;
+  started_at?: Date | null;
+  actor_type: 'admin' | 'system';
+  actor_id?: string;
+  actor_label?: string;
+  country_set: 'all' | string[];
 };
 
 export abstract class InvolveTrackingLivenessPort {

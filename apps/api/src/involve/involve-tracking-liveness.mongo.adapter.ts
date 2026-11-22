@@ -144,7 +144,7 @@ export class MongoInvolveTrackingLivenessAdapter extends InvolveTrackingLiveness
   async findOfferById(
     id: Types.ObjectId,
   ): Promise<Record<string, unknown> | null> {
-    return (await this.offerModel.findById(id).lean()) as Record<
+    return (await this.offerModel.findById(id).lean()) as unknown as Record<
       string,
       unknown
     > | null;
@@ -154,7 +154,7 @@ export class MongoInvolveTrackingLivenessAdapter extends InvolveTrackingLiveness
     runId: Types.ObjectId,
   ): Promise<Record<string, unknown> | null> {
     if (!isValidObjectId(runId)) return null;
-    return (await this.runModel.findById(runId).lean()) as Record<
+    return (await this.runModel.findById(runId).lean()) as unknown as Record<
       string,
       unknown
     > | null;
@@ -176,13 +176,14 @@ export class MongoInvolveTrackingLivenessAdapter extends InvolveTrackingLiveness
     return updateResult(result);
   }
 
-  findOffersForProbe(
+  async findOffersForProbe(
     filter: Record<string, unknown>,
     select: string,
   ): Promise<Record<string, unknown>[]> {
-    return this.offerModel.find(filter).select(select).lean() as Promise<
-      Record<string, unknown>[]
-    >;
+    return (await this.offerModel
+      .find(filter)
+      .select(select)
+      .lean()) as unknown as Record<string, unknown>[];
   }
 
   async claimNextQueuedRun(now: Date): Promise<TrackingLivenessRunRow | null> {
@@ -223,7 +224,7 @@ export class MongoInvolveTrackingLivenessAdapter extends InvolveTrackingLiveness
   ): Promise<Record<string, unknown> | null> {
     return (await this.runModel
       .findOne({ kind, status: { $in: ['queued', 'running'] } })
-      .lean()) as Record<string, unknown> | null;
+      .lean()) as unknown as Record<string, unknown> | null;
   }
 
   reapStaleRuns(
@@ -250,7 +251,7 @@ export class MongoInvolveTrackingLivenessAdapter extends InvolveTrackingLiveness
       .findOne({ kind: 'catalog_probe', status: 'succeeded' })
       .sort({ finished_at: -1 })
       .select('finished_at')
-      .lean()) as Record<string, unknown> | null;
+      .lean()) as unknown as Record<string, unknown> | null;
   }
 
   persistHopFieldsOnly(
@@ -323,3 +324,12 @@ export const INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER: Provider = {
   provide: InvolveTrackingLivenessPort,
   useClass: MongoInvolveTrackingLivenessAdapter,
 };
+
+/** Offer-only hop persist for callers that still hold the Offer model (e.g. InvolveService sync). */
+export function offerHopPersistPort(
+  offerModel: Model<Offer>,
+): InvolveTrackingLivenessPort {
+  return new MongoInvolveTrackingLivenessAdapter(offerModel, {
+    createIndexes: async () => undefined,
+  } as never);
+}

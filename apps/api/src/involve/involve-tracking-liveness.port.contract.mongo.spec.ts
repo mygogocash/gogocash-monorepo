@@ -67,8 +67,8 @@ maybe(
         runs,
       );
       const port = new MongoInvolveTrackingLivenessAdapter(
-        offerModel,
-        runModel,
+        offerModel as never,
+        runModel as never,
       );
       return {
         port: () => port,
@@ -111,8 +111,8 @@ maybe(
                 'OfferBroken',
                 OfferSchema,
                 `broken_offer_read_${Date.now()}`,
-              ),
-              runModel,
+              ) as never,
+              runModel as never,
             );
           }
           return port;

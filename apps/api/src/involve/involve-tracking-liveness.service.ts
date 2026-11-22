@@ -73,11 +73,11 @@ import {
   relinkMissingInvolveTrackingIdentities,
   type RelinkCatalogRow,
 } from './involve-tracking-relink-apply';
+import { type InvolveTrackingLivenessRunKind } from './schemas/involve-tracking-liveness-run.schema';
 import {
-  type InvolveTrackingLivenessRunDocument,
-  type InvolveTrackingLivenessRunKind,
-} from './schemas/involve-tracking-liveness-run.schema';
-import { InvolveTrackingLivenessPort } from './involve-tracking-liveness.port';
+  InvolveTrackingLivenessPort,
+  type TrackingLivenessRunRow,
+} from './involve-tracking-liveness.port';
 import { InvolveService } from './involve.service';
 
 type LivenessOfferDoc = {
@@ -206,7 +206,9 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     ]);
 
     return {
-      data: rows.map((row) => this.toRow(row, feed, Boolean(warm))),
+      data: rows.map((row) =>
+        this.toRow(row as unknown as LivenessOfferDoc, feed, Boolean(warm)),
+      ),
       page,
       limit,
       total,
@@ -645,9 +647,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     }
   }
 
-  private async runCatalogProbe(
-    run: InvolveTrackingLivenessRunDocument,
-  ): Promise<void> {
+  private async runCatalogProbe(run: TrackingLivenessRunRow): Promise<void> {
     if (!isTrackingLivenessProbesEnabled()) {
       const finished = new Date();
       await this.port.patchRunById(run._id, {
@@ -743,9 +743,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     }
   }
 
-  private async runRelinkScan(
-    run: InvolveTrackingLivenessRunDocument,
-  ): Promise<void> {
+  private async runRelinkScan(run: TrackingLivenessRunRow): Promise<void> {
     const now = new Date();
     let feed: InvolveTrackingFeedRow[];
     try {
@@ -777,7 +775,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
         updateOne: (filter, update, options) =>
           this.port.offerUpdateOne(filter, update, options),
       },
-      rows,
+      rows as unknown as RelinkCatalogRow[],
       feed,
       now,
       undefined,
@@ -802,9 +800,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     });
   }
 
-  private async runCatalogSync(
-    run: InvolveTrackingLivenessRunDocument,
-  ): Promise<void> {
+  private async runCatalogSync(run: TrackingLivenessRunRow): Promise<void> {
     await this.involve.findAll();
     const finished = new Date();
     await this.port.patchRunById(run._id, {
@@ -1285,7 +1281,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
   }
 
   private async appendJobSummary(
-    run: InvolveTrackingLivenessRunDocument,
+    run: TrackingLivenessRunRow,
     action: string,
     counts: Record<string, number>,
   ): Promise<void> {
