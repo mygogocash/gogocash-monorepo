@@ -2,6 +2,7 @@ import { Global, Module } from '@nestjs/common';
 import { Types, type Connection } from 'mongoose';
 import request from 'supertest';
 
+import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { MongoRateLimitHitStore } from 'src/auth/mongo-rate-limit.store';
@@ -41,7 +42,11 @@ class GototrackRecordedModule {}
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
+const STEP_CLOCK = new Date('2099-11-15T05:00:00.000Z');
+const FAR_EXPIRY = new Date('2100-06-01T00:00:00.000Z');
+
 const MEMBER = '64b000000000000000000001';
+const MEMBER2 = '64b000000000000000000002';
 const OID = (n: number) =>
   new Types.ObjectId(`64b0${String(n).padStart(20, '0')}`);
 
@@ -58,7 +63,7 @@ const WATCHED = [
 const DETECT_POST = post('/gototrack/detect', {
   method: 'android_package',
   packageName: 'com.shopee.th',
-  observedAt: '2026-11-15T05:05:00.000Z',
+  observedAt: '2099-11-15T05:05:00.000Z',
   platform: 'android',
 });
 
@@ -85,11 +90,19 @@ async function storeDown(
 const analyticsCalls = callLog();
 const tapCalls = callLog();
 
-const involveStandIn = {
-  createAffiliate: async () => ({
-    deeplink: 'https://invol.co/affiliate/example-track',
-    tracking_link: 'https://invol.co/affiliate/example-track',
-  }),
+const createAffiliate = jest.fn(async () => ({
+  deeplink: 'https://invol.co/affiliate/example-track',
+  tracking_link: 'https://invol.co/affiliate/example-track',
+}));
+
+const involveUpstreamError = (status: number) => {
+  const error = new Error(
+    `Request failed with status code ${status}`,
+  ) as Error & {
+    response: { status: number; data: { status_code: number } };
+  };
+  error.response = { status, data: { status_code: status } };
+  return error;
 };
 
 @Global()
@@ -116,6 +129,7 @@ function post(path: string, body: unknown): RecordedRequest {
 }
 
 const DETECTION_FOR_ACTIVATE = OID(501).toHexString();
+const DETECTION_FOR_AGENT_ACTIVATE = OID(502).toHexString();
 
 describeLocalMongo(
   'gototrack routes, recorded before the port (#6398 Part 6)',
@@ -126,11 +140,12 @@ describeLocalMongo(
       'gototrack',
       baseMongoUri!,
       {
-        modules: [GototrackRecordedModule, AnalyticsStandInModule],
+        modules: [GototrackRecordedModule],
+        standIns: [[AnalyticsModule, AnalyticsStandInModule]],
         guards: [FirebaseAuthGuard, TermsAcceptanceGuard],
         user: caller,
         providers: [
-          [InvolveService, involveStandIn],
+          [InvolveService, { createAffiliate }],
           [
             TrackingTapService,
             {
@@ -193,6 +208,34 @@ describeLocalMongo(
           enabled: true,
           confidence_threshold: 0.75,
         },
+        {
+          merchant_id: 'merchant-disabled',
+          brand_id: 'brand-disabled',
+          brand_slug: 'disabled-shop',
+          merchant_name: 'Disabled Shop',
+          android_packages: ['com.disabled.shop'],
+          domains: ['disabled.example'],
+          offer_id: 5099,
+          network_merchant_id: 109999,
+          cashback_rate: '1%',
+          affiliate_network: 'involve',
+          supported_platforms: ['android'],
+          enabled: false,
+          confidence_threshold: 0.75,
+        },
+        {
+          merchant_id: 'merchant-manual-review',
+          brand_id: 'brand-manual',
+          brand_slug: 'manual-review',
+          merchant_name: 'Manual Review Shop',
+          android_packages: ['com.manual.review'],
+          domains: [],
+          cashback_rate: '3%',
+          affiliate_network: 'involve',
+          supported_platforms: ['android'],
+          enabled: true,
+          confidence_threshold: 0.75,
+        },
       ]);
       await db.collection('offers').insertMany([
         {
@@ -210,7 +253,53 @@ describeLocalMongo(
           commission_store: '7.5%',
           product_type: [],
         },
+        {
+          _id: OID(110),
+          source: 'involve',
+          offer_id: 5042,
+          merchant_id: 104001,
+          offer_name: 'Lazada Extra',
+          offer_name_display: 'Lazada Extra',
+          preview_url: 'https://www.lazada.co.th/shop',
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'available',
+          cashback_allowed: true,
+          countries_iso: ['TH'],
+          commission_store: '5%',
+          product_type: [],
+        },
       ]);
+      await db.collection('gogosense_user_settings').insertOne({
+        user_id: MEMBER2,
+        enabled: true,
+        usage_stats_enabled: true,
+        notification_listener_enabled: true,
+        screenshot_recovery_enabled: true,
+        background_prompts_enabled: false,
+      });
+      await db.collection('gogosense_detection_events').insertOne({
+        _id: OID(801),
+        user_id: MEMBER2,
+        merchant_id: 'merchant-shopee',
+        network_merchant_id: 103877,
+        matched: true,
+        detection_method: 'android_package',
+        observed_at: new Date('2099-11-01T05:00:00.000Z'),
+        expires_at: FAR_EXPIRY,
+        recommended_action: 'activate',
+      });
+      await db.collection('gogosense_activation_events').insertOne({
+        _id: OID(802),
+        user_id: MEMBER2,
+        merchant_id: 'merchant-shopee',
+        source: 'gototrack',
+        offer_id: 5031,
+        network_merchant_id: 103877,
+        deeplink: 'https://invol.co/other-member',
+        createdAt: new Date('2099-10-01T05:00:00.000Z'),
+        updatedAt: new Date('2099-10-01T05:00:00.000Z'),
+      });
       const models = connection().models;
       await models.GototrackMerchant?.createIndexes();
       await models.GototrackUserSettings?.createIndexes();
@@ -226,7 +315,7 @@ describeLocalMongo(
         offer_id: 1,
         network_merchant_id: 1,
         deeplink: 'https://invol.co/manual',
-        expires_at: new Date('2026-12-01T05:00:00.000Z'),
+        expires_at: FAR_EXPIRY,
       });
       const store = new MongoRateLimitHitStore(connection());
       await store.ensureIndexes();
@@ -238,6 +327,7 @@ describeLocalMongo(
     });
 
     beforeEach(async () => {
+      jest.setSystemTime(STEP_CLOCK);
       const objectId = Types.ObjectId as unknown as {
         PROCESS_UNIQUE: Uint8Array;
         index: number;
@@ -245,12 +335,21 @@ describeLocalMongo(
       objectId.PROCESS_UNIQUE = new Uint8Array([4, 1, 5, 9, 2]);
       objectId.index = 0;
       const db = connection().db!;
-      await db.collection('gogosense_user_settings').deleteMany({});
-      await db.collection('gogosense_detection_events').deleteMany({});
+      await db.collection('gogosense_user_settings').deleteMany({
+        user_id: MEMBER,
+      });
+      await db.collection('gogosense_detection_events').deleteMany({
+        user_id: MEMBER,
+      });
       await db
         .collection('gogosense_activation_events')
-        .deleteMany({ source: { $ne: MANUAL_OFFER_ACTIVATION_SOURCE } });
-      await db.collection('gogosense_screenshot_jobs').deleteMany({});
+        .deleteMany({
+          user_id: MEMBER,
+          source: { $ne: MANUAL_OFFER_ACTIVATION_SOURCE },
+        });
+      await db.collection('gogosense_screenshot_jobs').deleteMany({
+        user_id: MEMBER,
+      });
       await db.collection('rate_limit_hits').deleteMany({});
       await db.collection('gogosense_user_settings').insertOne({
         user_id: MEMBER,
@@ -260,6 +359,11 @@ describeLocalMongo(
         screenshot_recovery_enabled: true,
         background_prompts_enabled: false,
       });
+      createAffiliate.mockReset();
+      createAffiliate.mockImplementation(async () => ({
+        deeplink: 'https://invol.co/affiliate/example-track',
+        tracking_link: 'https://invol.co/affiliate/example-track',
+      }));
     });
 
     const STEPS: Array<[string, RecordedRequest]> = [
@@ -277,7 +381,7 @@ describeLocalMongo(
         post('/gototrack/detect', {
           method: 'android_package',
           packageName: 'com.shopee.th',
-          observedAt: '2026-11-15T05:05:00.000Z',
+          observedAt: '2099-11-15T05:05:00.000Z',
           platform: 'android',
         }),
       ],
@@ -286,7 +390,7 @@ describeLocalMongo(
         post('/gototrack/detect', {
           method: 'android_package',
           packageName: 'com.shopee.th',
-          observedAt: '2026-11-15T05:05:00.000Z',
+          observedAt: '2099-11-15T05:05:00.000Z',
           platform: 'android',
         }),
       ],
@@ -295,7 +399,7 @@ describeLocalMongo(
         post('/gototrack/detect', {
           method: 'android_package',
           packageName: 'com.shopee.th',
-          observedAt: '2026-11-15T05:05:00.000Z',
+          observedAt: '2099-11-15T05:05:00.000Z',
           platform: 'android',
         }),
       ],
@@ -309,7 +413,7 @@ describeLocalMongo(
         '10-settings-upsert-partial',
         post('/gototrack/settings', { backgroundPromptsEnabled: true }),
       ],
-      ['11-timeline-empty', get('/gototrack/timeline')],
+      ['11-member-timeline-with-manual-row', get('/gototrack/timeline')],
       [
         '12-activate-missing-detection',
         post('/gototrack/activate', {
@@ -325,7 +429,6 @@ describeLocalMongo(
         '14-agent-match-merchant',
         post('/agent/v1/gototrack/match-merchant', {
           packageName: 'com.shopee.th',
-          observedAt: '2026-11-15T05:06:00.000Z',
           platform: 'android',
         }),
       ],
@@ -342,8 +445,9 @@ describeLocalMongo(
         '17-agent-activate-cashback',
         post('/agent/v1/gototrack/activate-cashback', {
           merchantId: 'merchant-shopee',
-          source: 'gototrack_agent',
-          detectionEventId: DETECTION_FOR_ACTIVATE,
+          detectionEventId: DETECTION_FOR_AGENT_ACTIVATE,
+          offerId: 5031,
+          networkMerchantId: 103877,
         }),
       ],
       [
@@ -351,7 +455,7 @@ describeLocalMongo(
         post('/gototrack/detect', {
           method: 'android_package',
           packageName: 'com.shopee.th',
-          observedAt: '2026-11-15T05:08:00.000Z',
+          observedAt: '2099-11-15T05:08:00.000Z',
           platform: 'android',
         }),
       ],
@@ -361,7 +465,7 @@ describeLocalMongo(
         post('/gototrack/detect', {
           method: 'android_package',
           packageName: 'com.shopee.th',
-          observedAt: '2026-11-15T05:05:01.000Z',
+          observedAt: '2099-11-15T05:05:01.000Z',
           platform: 'android',
         }),
       ],
@@ -370,7 +474,7 @@ describeLocalMongo(
         post('/gototrack/detect', {
           method: 'notification',
           notificationText: 'Your Shopee order shipped',
-          observedAt: '2026-11-15T05:05:02.000Z',
+          observedAt: '2099-11-15T05:05:02.000Z',
           platform: 'android',
         }),
       ],
@@ -378,7 +482,7 @@ describeLocalMongo(
         '22-detect-screenshot-ocr-missing-job',
         post('/gototrack/detect', {
           method: 'screenshot_ocr',
-          observedAt: '2026-11-15T05:05:03.000Z',
+          observedAt: '2099-11-15T05:05:03.000Z',
           platform: 'android',
         }),
       ],
@@ -387,7 +491,7 @@ describeLocalMongo(
         post('/gototrack/detect', {
           method: 'screenshot_ocr',
           screenshotJobId: OID(998).toHexString(),
-          observedAt: '2026-11-15T05:05:04.000Z',
+          observedAt: '2099-11-15T05:05:04.000Z',
           platform: 'android',
         }),
       ],
@@ -396,7 +500,7 @@ describeLocalMongo(
         post('/gototrack/detect', {
           method: 'screenshot_ocr',
           screenshotJobId: OID(601).toHexString(),
-          observedAt: '2026-11-15T05:05:05.000Z',
+          observedAt: '2099-11-15T05:05:05.000Z',
           platform: 'android',
         }),
       ],
@@ -404,7 +508,7 @@ describeLocalMongo(
         '25-detect-invalid-body',
         post('/gototrack/detect', {
           method: 'not_a_method',
-          observedAt: '2026-11-15T05:05:06.000Z',
+          observedAt: '2099-11-15T05:05:06.000Z',
           platform: 'android',
         }),
       ],
@@ -416,139 +520,489 @@ describeLocalMongo(
       ['28-detection-ttl-index-present', get('/gototrack/settings')],
       ['29-screenshot-ttl-index-present', get('/gototrack/settings')],
       ['30-timeline-with-rows', get('/gototrack/timeline')],
+      [
+        '41-activate-gate-off',
+        post('/gototrack/activate', {
+          merchantId: 'merchant-shopee',
+          source: 'gototrack',
+          detectionEventId: DETECTION_FOR_ACTIVATE,
+        }),
+      ],
+      [
+        '42-activate-consent-off',
+        post('/gototrack/activate', {
+          merchantId: 'merchant-shopee',
+          source: 'gototrack',
+          detectionEventId: DETECTION_FOR_ACTIVATE,
+        }),
+      ],
+      [
+        '43-activate-unknown-merchant',
+        post('/gototrack/activate', {
+          merchantId: 'merchant-does-not-exist',
+          source: 'gototrack',
+          detectionEventId: DETECTION_FOR_ACTIVATE,
+        }),
+      ],
+      [
+        '44-activate-merchant-not-activatable',
+        post('/gototrack/activate', {
+          merchantId: 'merchant-manual-review',
+          source: 'gototrack',
+          detectionEventId: OID(510).toHexString(),
+        }),
+      ],
+      [
+        '45-activate-bad-detection-id',
+        post('/gototrack/activate', {
+          merchantId: 'merchant-shopee',
+          source: 'gototrack',
+          detectionEventId: OID(599).toHexString(),
+        }),
+      ],
+      [
+        '46-activate-in-flight-409',
+        post('/gototrack/activate', {
+          merchantId: 'merchant-shopee',
+          source: 'gototrack',
+          detectionEventId: OID(511).toHexString(),
+        }),
+      ],
+      [
+        '47-activate-idempotent-retry',
+        post('/gototrack/activate', {
+          merchantId: 'merchant-shopee',
+          source: 'gototrack',
+          detectionEventId: OID(512).toHexString(),
+        }),
+      ],
+      [
+        '48-activate-involve-422',
+        post('/gototrack/activate', {
+          merchantId: 'merchant-shopee',
+          source: 'gototrack',
+          detectionEventId: OID(513).toHexString(),
+        }),
+      ],
+      [
+        '49-activate-involve-502',
+        post('/gototrack/activate', {
+          merchantId: 'merchant-shopee',
+          source: 'gototrack',
+          detectionEventId: OID(514).toHexString(),
+        }),
+      ],
+      [
+        '50-settings-update-gate-off',
+        post('/gototrack/settings', { enabled: true }),
+      ],
+      [
+        '51-agent-search-gate-off',
+        get('/agent/v1/gototrack/merchants/search?q=shopee'),
+      ],
+      ['52-agent-timeline-gate-off', get('/agent/v1/gototrack/timeline')],
+      ['53-screenshot-consent-off', post('/gototrack/screenshot', {})],
+      [
+        '54-settings-upsert-full-create',
+        post('/gototrack/settings', {
+          enabled: true,
+          usageStatsEnabled: true,
+          notificationListenerEnabled: true,
+          screenshotRecoveryEnabled: true,
+          backgroundPromptsEnabled: true,
+        }),
+      ],
+      ['55-settings-get-defaults-no-row', get('/gototrack/settings')],
+      [
+        '56-detect-browser-url-match',
+        post('/gototrack/detect', {
+          method: 'browser_url',
+          url: 'https://www.shopee.co.th/product/123',
+          observedAt: '2099-11-15T05:06:10.000Z',
+          platform: 'android',
+        }),
+      ],
+      [
+        '57-detect-notification-match',
+        post('/gototrack/detect', {
+          method: 'notification',
+          notificationText: 'Shopee: your order is on the way',
+          observedAt: '2099-11-15T05:06:11.000Z',
+          platform: 'android',
+        }),
+      ],
+      [
+        '58-detect-manual-hint-match',
+        post('/gototrack/detect', {
+          method: 'manual',
+          merchantHint: 'Shopee Thailand',
+          observedAt: '2099-11-15T05:06:12.000Z',
+          platform: 'android',
+        }),
+      ],
+      [
+        '59-detect-unmatched-privacy',
+        post('/gototrack/detect', {
+          method: 'android_package',
+          packageName: 'com.unknown.nomatch',
+          observedAt: '2099-11-15T05:06:13.000Z',
+          platform: 'android',
+        }),
+      ],
+      [
+        '60-detect-notification-email-redaction',
+        post('/gototrack/detect', {
+          method: 'notification',
+          notificationText:
+            'Shopee receipt for user.test@example.com order 12345678901234',
+          observedAt: '2099-11-15T05:06:14.000Z',
+          platform: 'android',
+        }),
+      ],
+      ['61-merchants-catalog-default-country', get('/gototrack/merchants')],
+      [
+        '62-merchants-catalog-malformed-country',
+        get('/gototrack/merchants?country=THAILAND'),
+      ],
+      [
+        '63-merchants-search-empty-query',
+        get('/gototrack/merchants/search?country=TH'),
+      ],
+      [
+        '64-merchants-catalog-second-offer',
+        get('/gototrack/merchants?country=TH'),
+      ],
+      ['65-timeline-two-detections-sort', get('/gototrack/timeline')],
+      ['66-timeline-two-activations-sort', get('/gototrack/timeline')],
+      ['67-agent-timeline-expired-status', get('/agent/v1/gototrack/timeline')],
+      [
+        '68-detect-manual-review-merchant',
+        post('/gototrack/detect', {
+          method: 'android_package',
+          packageName: 'com.manual.review',
+          observedAt: '2099-11-15T05:06:15.000Z',
+          platform: 'android',
+        }),
+      ],
     ];
 
+    const assertTtlIndex = async (
+      collection: string,
+      indexName: string,
+      keyField: string,
+      partialFilter?: Record<string, unknown>,
+    ): Promise<void> => {
+      const indexes = await connection().db!.collection(collection).indexes();
+      const ttl = indexes.find((ix) => ix.name === indexName);
+      if (!ttl || ttl.expireAfterSeconds !== 0) {
+        throw new Error(`missing TTL index ${indexName} on ${collection}`);
+      }
+      const key = ttl.key as Record<string, number>;
+      if (key[keyField] !== 1) {
+        throw new Error(
+          `TTL index ${indexName} on ${collection} must key ${keyField}`,
+        );
+      }
+      if (partialFilter) {
+        const partial = ttl.partialFilterExpression as
+          | Record<string, unknown>
+          | undefined;
+        for (const [field, value] of Object.entries(partialFilter)) {
+          if (partial?.[field] !== value) {
+            throw new Error(
+              `TTL index ${indexName} on ${collection} partial ${field} mismatch`,
+            );
+          }
+        }
+      }
+    };
+
+    const seedMatchedDetection = async (
+      id: number,
+      overrides: Record<string, unknown> = {},
+    ) => {
+      await connection()
+        .db!.collection('gogosense_detection_events')
+        .insertOne({
+          _id: OID(id),
+          user_id: MEMBER,
+          merchant_id: 'merchant-shopee',
+          network_merchant_id: 103877,
+          matched: true,
+          detection_method: 'android_package',
+          observed_at: new Date('2099-11-15T05:00:00.000Z'),
+          expires_at: FAR_EXPIRY,
+          confidence_score: 1,
+          recommended_action: 'activate',
+          ...overrides,
+        });
+    };
+
     async function runStep(name: string, req: RecordedRequest) {
+      const db = connection().db!;
       if (name === '05-detect-disabled-settings') {
-        await connection()
-          .db!.collection('gogosense_user_settings')
+        await db
+          .collection('gogosense_user_settings')
           .updateOne({ user_id: MEMBER }, { $set: { enabled: false } });
       }
       if (name === '06-detect-gate-off') {
         process.env.GOGOTRACK_ENABLED = 'false';
       }
-      if (
-        name === '16-activate-happy' ||
-        name === '17-agent-activate-cashback'
-      ) {
-        await connection()
-          .db!.collection('gogosense_detection_events')
-          .insertOne({
-            _id: OID(501),
-            user_id: MEMBER,
-            merchant_id: 'merchant-shopee',
-            network_merchant_id: 103877,
-            matched: true,
-            detection_method: 'android_package',
-            observed_at: new Date('2026-11-15T05:00:00.000Z'),
-            expires_at: new Date('2026-02-13T05:00:00.000Z'),
-            confidence_score: 1,
-            recommended_action: 'activate',
-          });
+      if (name === '16-activate-happy') {
+        await seedMatchedDetection(501);
+      }
+      if (name === '17-agent-activate-cashback') {
+        await seedMatchedDetection(502);
       }
       if (name === '20-detect-usage-stats-disabled') {
-        await connection()
-          .db!.collection('gogosense_user_settings')
+        await db
+          .collection('gogosense_user_settings')
           .updateOne(
             { user_id: MEMBER },
             { $set: { usage_stats_enabled: false } },
           );
       }
       if (name === '21-detect-notification-disabled') {
-        await connection()
-          .db!.collection('gogosense_user_settings')
+        await db
+          .collection('gogosense_user_settings')
           .updateOne(
             { user_id: MEMBER },
             { $set: { notification_listener_enabled: false } },
           );
       }
       if (name === '24-detect-screenshot-ocr-found') {
-        await connection()
-          .db!.collection('gogosense_screenshot_jobs')
-          .insertOne({
-            _id: OID(601),
-            user_id: MEMBER,
-            status: 'pending',
-            expires_at: new Date('2026-12-01T05:00:00.000Z'),
-          });
+        await db.collection('gogosense_screenshot_jobs').insertOne({
+          _id: OID(601),
+          user_id: MEMBER,
+          status: 'pending',
+          expires_at: FAR_EXPIRY,
+        });
       }
       if (name === '26-screenshot-recovery-disabled') {
-        await connection()
-          .db!.collection('gogosense_user_settings')
+        await db
+          .collection('gogosense_user_settings')
           .updateOne(
             { user_id: MEMBER },
             { $set: { screenshot_recovery_enabled: false } },
           );
       }
       if (name === '27-screenshot-get-expired') {
-        await connection()
-          .db!.collection('gogosense_screenshot_jobs')
-          .insertOne({
-            _id: OID(602),
-            user_id: MEMBER,
-            status: 'pending',
-            expires_at: new Date('2020-01-01T00:00:00.000Z'),
-          });
+        await db.collection('gogosense_screenshot_jobs').insertOne({
+          _id: OID(602),
+          user_id: MEMBER,
+          status: 'pending',
+          expires_at: new Date('2020-01-01T00:00:00.000Z'),
+        });
       }
       if (name === '30-timeline-with-rows') {
-        await connection()
-          .db!.collection('gogosense_detection_events')
-          .insertOne({
-            _id: OID(701),
+        await db.collection('gogosense_detection_events').insertOne({
+          _id: OID(701),
+          user_id: MEMBER,
+          merchant_id: 'merchant-shopee',
+          network_merchant_id: 103877,
+          matched: true,
+          detection_method: 'android_package',
+          observed_at: new Date('2099-11-10T05:00:00.000Z'),
+          expires_at: FAR_EXPIRY,
+          recommended_action: 'activate',
+        });
+        await db.collection('gogosense_activation_events').insertOne({
+          _id: OID(702),
+          user_id: MEMBER,
+          merchant_id: 'merchant-shopee',
+          source: 'gototrack',
+          offer_id: 5031,
+          network_merchant_id: 103877,
+          deeplink: 'https://invol.co/prior',
+          detection_event_id: OID(701).toHexString(),
+          createdAt: new Date('2099-11-01T05:00:00.000Z'),
+          updatedAt: new Date('2099-11-01T05:00:00.000Z'),
+        });
+      }
+      if (name === '41-activate-gate-off') {
+        process.env.GOGOTRACK_ENABLED = 'false';
+        await seedMatchedDetection(501);
+      }
+      if (name === '42-activate-consent-off') {
+        await seedMatchedDetection(501);
+        await db
+          .collection('gogosense_user_settings')
+          .updateOne({ user_id: MEMBER }, { $set: { enabled: false } });
+      }
+      if (name === '43-activate-unknown-merchant') {
+        await seedMatchedDetection(501);
+      }
+      if (name === '44-activate-merchant-not-activatable') {
+        await db.collection('gogosense_detection_events').insertOne({
+          _id: OID(510),
+          user_id: MEMBER,
+          merchant_id: 'merchant-manual-review',
+          matched: true,
+          detection_method: 'android_package',
+          observed_at: new Date('2099-11-15T05:00:00.000Z'),
+          expires_at: FAR_EXPIRY,
+          recommended_action: 'manual_review',
+        });
+      }
+      if (name === '45-activate-bad-detection-id') {
+        await seedMatchedDetection(501);
+      }
+      if (name === '46-activate-in-flight-409') {
+        await seedMatchedDetection(511);
+        await db.collection('gogosense_activation_events').insertOne({
+          _id: OID(711),
+          user_id: MEMBER,
+          detection_event_id: OID(511).toHexString(),
+          merchant_id: 'merchant-shopee',
+          offer_id: 5031,
+          network_merchant_id: 103877,
+          source: 'gototrack',
+          deeplink: '',
+        });
+      }
+      if (name === '47-activate-idempotent-retry') {
+        await seedMatchedDetection(512);
+        await db.collection('gogosense_activation_events').insertOne({
+          _id: OID(712),
+          user_id: MEMBER,
+          detection_event_id: OID(512).toHexString(),
+          merchant_id: 'merchant-shopee',
+          offer_id: 5031,
+          network_merchant_id: 103877,
+          source: 'gototrack',
+          deeplink: 'https://invol.co/prior-activation?aff_sub2=prior',
+        });
+      }
+      if (name === '48-activate-involve-422') {
+        await seedMatchedDetection(513);
+        createAffiliate.mockRejectedValueOnce(involveUpstreamError(422));
+      }
+      if (name === '49-activate-involve-502') {
+        await seedMatchedDetection(514);
+        createAffiliate.mockRejectedValueOnce(involveUpstreamError(502));
+      }
+      if (name === '50-settings-update-gate-off') {
+        process.env.GOGOTRACK_ENABLED = 'false';
+      }
+      if (name === '51-agent-search-gate-off') {
+        process.env.GOGOTRACK_ENABLED = 'false';
+      }
+      if (name === '52-agent-timeline-gate-off') {
+        process.env.GOGOTRACK_ENABLED = 'false';
+      }
+      if (name === '53-screenshot-consent-off') {
+        await db
+          .collection('gogosense_user_settings')
+          .updateOne({ user_id: MEMBER }, { $set: { enabled: false } });
+      }
+      if (
+        name === '54-settings-upsert-full-create' ||
+        name === '55-settings-get-defaults-no-row'
+      ) {
+        await db.collection('gogosense_user_settings').deleteMany({
+          user_id: MEMBER,
+        });
+      }
+      if (name === '65-timeline-two-detections-sort') {
+        await db.collection('gogosense_detection_events').insertMany([
+          {
+            _id: OID(721),
             user_id: MEMBER,
             merchant_id: 'merchant-shopee',
             network_merchant_id: 103877,
             matched: true,
             detection_method: 'android_package',
-            observed_at: new Date('2026-11-15T05:00:00.000Z'),
-            expires_at: new Date('2026-02-13T05:00:00.000Z'),
+            observed_at: new Date('2099-11-01T05:00:00.000Z'),
+            expires_at: FAR_EXPIRY,
             recommended_action: 'activate',
-          });
-        await connection()
-          .db!.collection('gogosense_activation_events')
-          .insertOne({
-            _id: OID(702),
+          },
+          {
+            _id: OID(722),
+            user_id: MEMBER,
+            merchant_id: 'merchant-shopee',
+            network_merchant_id: 103877,
+            matched: true,
+            detection_method: 'android_package',
+            observed_at: new Date('2099-11-20T05:00:00.000Z'),
+            expires_at: FAR_EXPIRY,
+            recommended_action: 'activate',
+          },
+        ]);
+      }
+      if (name === '66-timeline-two-activations-sort') {
+        await db.collection('gogosense_activation_events').insertMany([
+          {
+            _id: OID(731),
             user_id: MEMBER,
             merchant_id: 'merchant-shopee',
             source: 'gototrack',
             offer_id: 5031,
             network_merchant_id: 103877,
-            deeplink: 'https://invol.co/prior',
-            detection_event_id: OID(701),
-          });
+            deeplink: 'https://invol.co/sort-older',
+            createdAt: new Date('2099-10-01T05:00:00.000Z'),
+            updatedAt: new Date('2099-10-01T05:00:00.000Z'),
+          },
+          {
+            _id: OID(732),
+            user_id: MEMBER,
+            merchant_id: 'merchant-shopee',
+            source: 'gototrack',
+            offer_id: 5031,
+            network_merchant_id: 103877,
+            deeplink: 'https://invol.co/sort-newer',
+            createdAt: new Date('2099-11-25T05:00:00.000Z'),
+            updatedAt: new Date('2099-11-25T05:00:00.000Z'),
+          },
+        ]);
       }
-      const assertTtlIndex = async (
-        collection: string,
-        indexName: string,
-      ): Promise<void> => {
-        const indexes = await connection().db!.collection(collection).indexes();
-        const ttl = indexes.find((ix) => ix.name === indexName);
-        if (!ttl || ttl.expireAfterSeconds !== 0) {
-          throw new Error(`missing TTL index ${indexName} on ${collection}`);
-        }
-      };
+      if (name === '67-agent-timeline-expired-status') {
+        await db.collection('gogosense_activation_events').insertOne({
+          _id: OID(733),
+          user_id: MEMBER,
+          merchant_id: 'merchant-shopee',
+          source: 'gototrack',
+          offer_id: 5031,
+          network_merchant_id: 103877,
+          deeplink: 'https://invol.co/expired-click',
+          expires_at: new Date('2099-11-01T05:00:00.000Z'),
+          createdAt: new Date('2099-10-15T05:00:00.000Z'),
+          updatedAt: new Date('2099-10-15T05:00:00.000Z'),
+        });
+      }
       if (name === '19-manual-ttl-index-present') {
         await assertTtlIndex(
           'gogosense_activation_events',
           MANUAL_OFFER_ACTIVATION_TTL_INDEX,
+          'expires_at',
+          { source: MANUAL_OFFER_ACTIVATION_SOURCE },
         );
       }
       if (name === '28-detection-ttl-index-present') {
         await assertTtlIndex(
           'gogosense_detection_events',
           'ttl_gototrack_detection_event',
+          'expires_at',
         );
       }
       if (name === '29-screenshot-ttl-index-present') {
         await assertTtlIndex(
           'gogosense_screenshot_jobs',
           'ttl_gototrack_screenshot_job',
+          'expires_at',
         );
       }
       try {
         await replay(name, req);
       } finally {
-        if (name === '06-detect-gate-off') delete process.env.GOGOTRACK_ENABLED;
+        if (
+          name === '06-detect-gate-off' ||
+          name === '41-activate-gate-off' ||
+          name === '50-settings-update-gate-off' ||
+          name === '51-agent-search-gate-off' ||
+          name === '52-agent-timeline-gate-off'
+        ) {
+          delete process.env.GOGOTRACK_ENABLED;
+        }
       }
     }
 
@@ -625,6 +1079,7 @@ describeLocalMongo(
       ));
 
     it('38-activate-write-store-failure', async () => {
+      jest.setSystemTime(STEP_CLOCK);
       await connection()
         .db!.collection('gogosense_detection_events')
         .insertOne({
@@ -634,8 +1089,8 @@ describeLocalMongo(
           network_merchant_id: 103877,
           matched: true,
           detection_method: 'android_package',
-          observed_at: new Date('2026-11-15T05:00:00.000Z'),
-          expires_at: new Date('2026-02-13T05:00:00.000Z'),
+          observed_at: new Date('2099-11-15T05:00:00.000Z'),
+          expires_at: FAR_EXPIRY,
           recommended_action: 'activate',
         });
       return storeDown(
@@ -653,13 +1108,14 @@ describeLocalMongo(
     });
 
     it('39-detect-rate-limited', async () => {
+      jest.setSystemTime(STEP_CLOCK);
       for (let hit = 0; hit < 30; hit += 1) {
         await request(server())
           .post('/gototrack/detect')
           .send({
             method: 'android_package',
             packageName: 'com.shopee.th',
-            observedAt: '2026-11-15T05:09:00.000Z',
+            observedAt: '2099-11-15T05:09:00.000Z',
             platform: 'android',
           })
           .expect((res) => {
@@ -674,6 +1130,7 @@ describeLocalMongo(
     });
 
     it('40-activate-rate-limited', async () => {
+      jest.setSystemTime(STEP_CLOCK);
       for (let hit = 0; hit < 10; hit += 1) {
         await request(server())
           .post('/gototrack/activate')
@@ -686,6 +1143,25 @@ describeLocalMongo(
           merchantId: 'merchant-shopee',
           source: 'gototrack',
         }),
+      );
+    });
+
+    it('69-agent-search-rate-limited', async () => {
+      jest.setSystemTime(STEP_CLOCK);
+      for (let hit = 0; hit < 60; hit += 1) {
+        await request(server())
+          .get('/agent/v1/gototrack/merchants/search?q=burn')
+          .expect((res) => {
+            if (res.status !== 200 && res.status !== 503) {
+              throw new Error(
+                `burn agent search expected 200 or 503, got ${res.status}`,
+              );
+            }
+          });
+      }
+      await replay(
+        '69-agent-search-rate-limited',
+        get('/agent/v1/gototrack/merchants/search?q=shopee'),
       );
     });
   },
