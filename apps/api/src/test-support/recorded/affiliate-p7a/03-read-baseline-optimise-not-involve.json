@@ -1,0 +1,65 @@
+{
+  "call": {
+    "fn": "readFeedBaseline",
+    "source": "optimise"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "involve": {
+        "count": 9,
+        "unavailable": false
+      },
+      "optimise": {
+        "count": 4,
+        "unavailable": false
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "involve"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "optimise"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "activityCalls": [],
+    "alertCalls": [],
+    "offerRows": [],
+    "baselineRows": [
+      {
+        "_id": "involve",
+        "last_good_count": 9,
+        "last_good_at": "2026-10-01T00:00:00.000Z",
+        "__v": 0,
+        "createdAt": "2026-11-17T05:00:00.000Z",
+        "updatedAt": "2026-11-17T05:00:00.000Z"
+      },
+      {
+        "_id": "optimise",
+        "last_good_count": 4,
+        "last_good_at": "2026-10-01T00:00:00.000Z",
+        "__v": 0,
+        "createdAt": "2026-11-17T05:00:00.000Z",
+        "updatedAt": "2026-11-17T05:00:00.000Z"
+      }
+    ]
+  }
+}

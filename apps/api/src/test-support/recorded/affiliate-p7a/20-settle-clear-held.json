@@ -1,0 +1,251 @@
+{
+  "call": {
+    "fn": "settleCapCurrency",
+    "clearHeld": true
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "held": [],
+      "after": {
+        "_id": "65e10000000000000000000b",
+        "offer_id": 5104,
+        "merchant_id": 51040,
+        "offer_name": "Held Row",
+        "merchant_domains": [],
+        "is_require_approval": 0,
+        "currency": "THB",
+        "tracking_period_mode": "auto",
+        "flow_type": "three_step",
+        "marketplace_store_offer": false,
+        "countries_iso": [],
+        "commissions": [],
+        "special_commissions": [],
+        "extra_point": 1,
+        "product_type": [],
+        "upsize_start_date": null,
+        "upsize_end_date": null,
+        "upsize_start_time": null,
+        "upsize_end_time": null,
+        "upsize_special_commission": null,
+        "upsize_max_cap": 250,
+        "source": "optimise",
+        "partner_availability": "unknown",
+        "partner_last_sync_state": "never",
+        "affiliate_network_id": null,
+        "deeplink_store_id": null,
+        "status": "approved",
+        "is_global": false,
+        "is_platform": false,
+        "competitor_rates": [],
+        "createdAt": "2026-11-17T05:00:00.000Z",
+        "updatedAt": "2026-11-17T05:00:00.000Z",
+        "__v": 0
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e10000000000000000000b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e10000000000000000000b"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            }
+          },
+          "$unset": {
+            "partner_currency_held": 1
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e10000000000000000000b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "activityCalls": [],
+    "alertCalls": [],
+    "offerRows": [
+      {
+        "_id": "fixed:65e100000000000000000008",
+        "offer_id": 5101,
+        "merchant_id": 51010,
+        "offer_name": "Plain Shop",
+        "merchant_domains": [],
+        "is_require_approval": 0,
+        "currency": "SGD",
+        "tracking_period_mode": "auto",
+        "flow_type": "three_step",
+        "marketplace_store_offer": false,
+        "countries_iso": [],
+        "commissions": [],
+        "special_commissions": [],
+        "max_cap": 0,
+        "extra_point": 1,
+        "product_type": [],
+        "upsize_start_date": null,
+        "upsize_end_date": null,
+        "upsize_start_time": null,
+        "upsize_end_time": null,
+        "upsize_special_commission": null,
+        "upsize_max_cap": null,
+        "source": "optimise",
+        "partner_availability": "unknown",
+        "partner_last_sync_state": "never",
+        "affiliate_network_id": null,
+        "deeplink_store_id": null,
+        "status": "approved",
+        "is_global": false,
+        "is_platform": false,
+        "competitor_rates": [],
+        "createdAt": "2026-11-17T05:00:00.000Z",
+        "updatedAt": "2026-11-17T05:00:00.000Z",
+        "__v": 0
+      },
+      {
+        "_id": "fixed:65e100000000000000000007",
+        "offer_id": 5102,
+        "merchant_id": 51020,
+        "offer_name": "Capped Shop",
+        "merchant_domains": [],
+        "is_require_approval": 0,
+        "currency": "THB",
+        "tracking_period_mode": "auto",
+        "flow_type": "three_step",
+        "marketplace_store_offer": false,
+        "countries_iso": [],
+        "commissions": [],
+        "special_commissions": [],
+        "extra_point": 1,
+        "product_type": [],
+        "upsize_start_date": null,
+        "upsize_end_date": null,
+        "upsize_start_time": null,
+        "upsize_end_time": null,
+        "upsize_special_commission": null,
+        "upsize_max_cap": 250,
+        "source": "optimise",
+        "partner_availability": "unknown",
+        "partner_last_sync_state": "never",
+        "affiliate_network_id": null,
+        "deeplink_store_id": null,
+        "status": "approved",
+        "is_global": false,
+        "is_platform": false,
+        "competitor_rates": [],
+        "createdAt": "2026-11-17T05:00:00.000Z",
+        "updatedAt": "2026-11-17T05:00:00.000Z",
+        "__v": 0,
+        "cap_currency": "THB",
+        "partner_currency_held": {
+          "currency": "SGD",
+          "kept": "THB",
+          "since": "2026-11-17T05:00:00.000Z"
+        }
+      },
+      {
+        "_id": "fixed:65e10000000000000000000a",
+        "offer_id": 5103,
+        "merchant_id": 51030,
+        "offer_name": "Dry Run Shop",
+        "merchant_domains": [],
+        "is_require_approval": 0,
+        "currency": "SGD",
+        "tracking_period_mode": "auto",
+        "flow_type": "three_step",
+        "marketplace_store_offer": false,
+        "countries_iso": [],
+        "commissions": [],
+        "special_commissions": [],
+        "max_cap": 500,
+        "extra_point": 1,
+        "product_type": [],
+        "upsize_start_date": null,
+        "upsize_end_date": null,
+        "upsize_start_time": null,
+        "upsize_end_time": null,
+        "upsize_special_commission": null,
+        "upsize_max_cap": null,
+        "source": "involve",
+        "partner_availability": "unknown",
+        "partner_last_sync_state": "never",
+        "affiliate_network_id": null,
+        "deeplink_store_id": null,
+        "status": "approved",
+        "is_global": false,
+        "is_platform": false,
+        "competitor_rates": [],
+        "createdAt": "2026-11-17T05:00:00.000Z",
+        "updatedAt": "2026-11-17T05:00:00.000Z",
+        "__v": 0,
+        "cap_currency": "THB"
+      },
+      {
+        "_id": "fixed:65e10000000000000000000b",
+        "offer_id": 5104,
+        "merchant_id": 51040,
+        "offer_name": "Held Row",
+        "merchant_domains": [],
+        "is_require_approval": 0,
+        "currency": "THB",
+        "tracking_period_mode": "auto",
+        "flow_type": "three_step",
+        "marketplace_store_offer": false,
+        "countries_iso": [],
+        "commissions": [],
+        "special_commissions": [],
+        "extra_point": 1,
+        "product_type": [],
+        "upsize_start_date": null,
+        "upsize_end_date": null,
+        "upsize_start_time": null,
+        "upsize_end_time": null,
+        "upsize_special_commission": null,
+        "upsize_max_cap": 250,
+        "source": "optimise",
+        "partner_availability": "unknown",
+        "partner_last_sync_state": "never",
+        "affiliate_network_id": null,
+        "deeplink_store_id": null,
+        "status": "approved",
+        "is_global": false,
+        "is_platform": false,
+        "competitor_rates": [],
+        "createdAt": "2026-11-17T05:00:00.000Z",
+        "updatedAt": "2026-11-17T05:00:00.000Z",
+        "__v": 0
+      }
+    ],
+    "baselineRows": []
+  }
+}

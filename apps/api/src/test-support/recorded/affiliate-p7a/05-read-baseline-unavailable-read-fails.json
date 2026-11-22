@@ -1,0 +1,36 @@
+{
+  "call": {
+    "fn": "readFeedBaseline",
+    "source": "optimise",
+    "broken": true
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "count": null,
+      "unavailable": true
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "error",
+        "message": "Short-list guard: could not read the optimise baseline: Failed to optimize pipeline :: caused by :: can't $divide by zero"
+      }
+    ],
+    "commands": [],
+    "activityCalls": [],
+    "alertCalls": [],
+    "offerRows": [],
+    "baselineRows": [
+      {
+        "_id": "optimise",
+        "last_good_count": 4,
+        "last_good_at": "2026-10-01T00:00:00.000Z",
+        "createdAt": "2026-11-17T05:00:00.000Z",
+        "updatedAt": "2026-11-17T05:00:00.000Z",
+        "__v": 0
+      }
+    ]
+  }
+}
