@@ -12,10 +12,10 @@ the founder confirms the retire list first.
 
 | What | Count |
 | --- | --- |
-| Files that name MongoDB | 182 (147 in `apps/api/scripts`, 35 in `scripts`) |
+| Files that name MongoDB | 184 (149 in `apps/api/scripts`, 35 in `scripts`) |
 | Keep and port | 182 (55 read only, 127 that write) |
 | Retire (proposed) | 0 |
-| Ask | 0 |
+| Ask | 2 |
 
 ## Size of the port
 
@@ -121,6 +121,8 @@ ask rows are not in this estimate.
 | `apps/api/scripts/count-mixed-object-id-strings.ts` | keep-and-port | no | Named by: package script. |
 | `apps/api/scripts/count-sign-in-field-non-strings.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/generate-legacy-reward-evidence.ts` | keep-and-port | yes (write method, boots the API) | Named by: API source or test, package script. |
+| `apps/api/scripts/gototrack-recorded-isolation.mjs` | ask | no | Nothing in the repo names it, and its name does not say. |
+| `apps/api/scripts/gototrack-recorded-probes.mjs` | ask | yes (write method) | Nothing in the repo names it, and its name does not say. |
 | `apps/api/scripts/ingest-impact-active-offers.ts` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
 | `apps/api/scripts/inventory-stored-media.ts` | keep-and-port | no | Named by: package script. |
 | `apps/api/scripts/map-gototrack-merchants.ts` | keep-and-port | yes (write method, boots the API) | Named by: API source or test, another script, package script. |
@@ -234,7 +236,7 @@ ask rows are not in this estimate.
 | `scripts/policy-category-integrity-qa.sh` | keep-and-port | yes (write method, writes through an API) | Named by: API source or test, document, knowledge page. |
 | `scripts/reconcile-affiliate-mint-reservations.cjs` | keep-and-port | yes (write method) | Named by: API source or test, another script, document. |
 | `scripts/selective-sync-beta-db.sh` | keep-and-port | yes (write method) | Named by: another script, document. |
-| `scripts/staging-coupon-qa-mongo.cjs` | keep-and-port | yes (write method) | Named by: API source or test, another script. |
+| `scripts/staging-coupon-qa-mongo.cjs` | keep-and-port | yes (write method) | Named by: API source or test, another script, document. |
 | `scripts/staging-coupon-qa.sh` | keep-and-port | yes (runs a script that writes) | Named by: API source or test, document, knowledge page. |
 | `scripts/staging-money-contract-qa.sh` | keep-and-port | yes (writes through an API) | Named by: API source or test, knowledge page. |
 | `scripts/staging-policy-lifecycle-qa.sh` | keep-and-port | yes (writes through an API) | Named by: API source or test, another script, document, knowledge page. |
