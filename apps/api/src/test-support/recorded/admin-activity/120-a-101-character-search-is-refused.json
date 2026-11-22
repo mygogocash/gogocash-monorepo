@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/activity?search=sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "167",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a7-IXgjEPksPrEh4tnNdylX1t9qKns\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "search must be shorter than or equal to 100 characters",
+      "timestamp": "2026-11-15T07:00:00.000Z",
+      "path": "/admin/activity?search=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/activity?search=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

@@ -35,6 +35,7 @@ import { AdminService } from './admin.service';
 import { ADMIN_BANNERS_PORT_PROVIDER } from './admin-banners.mongo.adapter';
 import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.adapter';
 import { ADMIN_OFFER_REVIEW_PORT_PROVIDER } from './admin-offer-review.mongo.adapter';
+import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
 import { UserAdminService } from './user-admin/user-admin-service';
 import { AdminLoginLockout } from './user-admin/admin-login-lockout';
 import { AdminInviteService } from './admin-invite.service';
@@ -77,6 +78,7 @@ import { RewardKeyReleaseService } from './rewards/reward-key-release.service';
 // Phase 3A: Missing Orders
 import { MissingOrdersController } from './missing-orders/missing-orders.controller';
 import { MissingOrdersService } from './missing-orders/missing-orders.service';
+import { MISSING_ORDERS_PORT_PROVIDER } from './missing-orders/missing-orders.mongo.adapter';
 import { MissingOrderPartnerTracer } from './missing-orders/missing-order-partner-tracer.service';
 import { MissingOrderPartnerRecordSync } from './missing-orders/missing-order-partner-record.sync';
 import { MissingOrderPartnerRecordCron } from './missing-orders/missing-order-partner-record.cron';
@@ -645,6 +647,9 @@ import {
     // #6402 Part 42: the offer review's port (the Offer, FeeRate, InvolveShop
     // and BrandTermsVersion models).
     ADMIN_OFFER_REVIEW_PORT_PROVIDER,
+    // #6402 Part 27c: the Top brands' port (the TopBrandConfig, Offer and
+    // Brand models).
+    ADMIN_TOP_BRANDS_PORT_PROVIDER,
     BrandPagesService,
     // #4537: writes the system's line when a takeover happens.
     ProgramTakeoverService,
@@ -701,6 +706,10 @@ import {
     // #5484: a money approver releases a refused reward key that never paid.
     RewardKeyReleaseService,
     MissingOrdersService,
+    // #6402 Part 33: the missing-order claims' port (MissionOrder, Offer,
+    // User, Conversion and FeeRate models). Each hand-off and note runs in
+    // TRANSACTION_PORT_PROVIDER, listed below.
+    MISSING_ORDERS_PORT_PROVIDER,
     MissingOrderPartnerTracer,
     MissingOrderPartnerRecordSync,
     MissingOrderPartnerRecordCron,

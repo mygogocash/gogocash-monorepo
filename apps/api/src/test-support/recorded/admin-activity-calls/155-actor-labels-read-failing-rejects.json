@@ -1,0 +1,45 @@
+{
+  "call": {
+    "service": "AdminActivityService",
+    "method": "actorLabelsFor",
+    "input": {
+      "entity_type": "conversion",
+      "entity_ids": [
+        "6402020e0000000000000001",
+        "6402020e0000000000000002"
+      ],
+      "action": "reward.converted"
+    }
+  },
+  "output": {
+    "threw": "Error",
+    "code": null,
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "heard": [],
+    "logs": [],
+    "failures": [
+      {
+        "model": "AdminActivityEvent",
+        "method": "find",
+        "nth": 1,
+        "call": [
+          {
+            "entity_type": "conversion",
+            "entity_id": {
+              "$in": [
+                "6402020e0000000000000001",
+                "6402020e0000000000000002"
+              ]
+            },
+            "action": "reward.converted"
+          }
+        ]
+      }
+    ]
+  }
+}

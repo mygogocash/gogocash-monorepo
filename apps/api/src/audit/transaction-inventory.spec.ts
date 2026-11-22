@@ -128,9 +128,14 @@ describe('transaction inventory', () => {
   it('names a wrapper after its own declaration, not an inner arrow', () => {
     const names = inventory.wrappers.map((w) => w.name);
     expect(names).toContain('runInOneUnit');
+    expect(names).toContain('runInOneUnitWithTx');
     expect(names).not.toContain('enforced');
+    // Brand grouping runs in the token unit (#6402 Part 37) and the brand join
+    // in the session unit until Part 38, so both names count.
     expect(
-      inventory.sites.filter((s) => s.via === 'runInOneUnit').length,
+      inventory.sites.filter(
+        (s) => s.via === 'runInOneUnit' || s.via === 'runInOneUnitWithTx',
+      ).length,
     ).toBeGreaterThanOrEqual(3);
   });
 

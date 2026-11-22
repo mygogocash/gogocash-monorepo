@@ -1,0 +1,94 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rejection-reasons/mapped"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "132",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"84-FYa5B58XNK0cata6hPnokLLak3g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T08:26:00.000Z",
+      "path": "/admin/rejection-reasons/mapped"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "rejection_reason_note_maps",
+        "filter": {},
+        "limit": 100,
+        "sort": [
+          [
+            "mapped_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find rejection_reason_note_maps {\"find\":\"rejection_reason_note_maps\",\"filter\":{},\"sort\":{\"mapped_at\":-1},\"limit\":100}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/rejection-reasons/mapped -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "UnmappedRejectionNote",
+        "method": "find",
+        "nth": 1,
+        "call": [
+          {
+            "note_key": {
+              "$in": [
+                "legacy type",
+                "item not eligible",
+                "duplicate order",
+                "customer cancelled",
+                "spaced saver",
+                "saver with no email",
+                "saver with blank texts",
+                "saver left blank",
+                "saver never stored",
+                "saved at as text"
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

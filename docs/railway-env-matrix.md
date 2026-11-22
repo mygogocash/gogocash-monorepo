@@ -234,13 +234,12 @@ railway variables --set 'POSTHOG_KEY=<SET_ME: empty disables analytics>' --servi
 railway variables --set 'R2_ACCESS_KEY_ID=<SET_ME: Cloudflare R2 S3 API token access key>' --service gogocash-api
 railway variables --set 'R2_SECRET_ACCESS_KEY=<SET_ME: Cloudflare R2 S3 API token secret>' --service gogocash-api
 
-# GoGoSpend Salt Edge (RUNTIME-LAZY). Empty = POST /spend/bank-link/connect
-# returns 503 BANK_LINK_UNAVAILABLE. Paid App-id/Secret only. Never store
-# bank passwords. Same names on gogocash-worker if env is copied.
+# Salt Edge (RUNTIME-LAZY). The GoGoSpend bank link and slip OCR were removed
+# (#6834 step 2); account erasure still revokes a deleted member's Salt Edge
+# customer with these keys. Empty = the erasure skips Salt Edge. Paid
+# App-id/Secret only. Same names on gogocash-worker if env is copied.
 # railway variables --set 'SALT_EDGE_APP_ID=<SET_ME>' --service gogocash-api
 # railway variables --set 'SALT_EDGE_SECRET=<SET_ME>' --service gogocash-api
-# Slip text OCR after QR miss. Literal 0 disables Tesseract. Worker parses.
-# railway variables --set 'SPEND_OCR_ENABLED=1' --service gogocash-worker
 
 # Customer inbox (LINE OA + Messenger). Preview first. Messaging API channel
 # is NOT LINE Login. Empty = HMAC 401 / Send 503. Never commit values.

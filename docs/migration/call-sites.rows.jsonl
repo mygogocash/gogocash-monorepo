@@ -1,12 +1,12 @@
 {"module":"accesstrade","calls":7,"inTransaction":0}
 
-{"module":"admin","calls":139,"inTransaction":31}
+{"module":"admin","calls":138,"inTransaction":31}
 
 {"module":"admin/activity","calls":10,"inTransaction":1}
 
 {"module":"admin/affiliate-catalog","calls":1,"inTransaction":0}
 
-{"module":"admin/brand-grouping","calls":64,"inTransaction":12}
+{"module":"admin/brand-grouping","calls":54,"inTransaction":5}
 
 {"module":"admin/brand-match","calls":3,"inTransaction":0}
 
@@ -36,7 +36,7 @@
 
 {"module":"admin/membership","calls":20,"inTransaction":7}
 
-{"module":"admin/missing-orders","calls":32,"inTransaction":2}
+{"module":"admin/missing-orders","calls":26,"inTransaction":2}
 
 {"module":"admin/money-operations","calls":23,"inTransaction":0}
 
@@ -106,7 +106,7 @@
 
 {"module":"countries","calls":5,"inTransaction":0}
 
-{"module":"customer-billing","calls":46,"inTransaction":0}
+{"module":"customer-billing","calls":39,"inTransaction":0}
 
 {"module":"daily-checkin","calls":8,"inTransaction":4}
 
@@ -180,8 +180,6 @@
 
 {"module":"shop-links","calls":2,"inTransaction":0}
 
-{"module":"spend","calls":45,"inTransaction":1}
-
 {"module":"sponsor","calls":43,"inTransaction":0}
 
 {"module":"support-inbox","calls":106,"inTransaction":0}
@@ -192,7 +190,7 @@
 
 {"module":"tracking-tap","calls":11,"inTransaction":0}
 
-{"module":"user","calls":131,"inTransaction":6}
+{"module":"user","calls":138,"inTransaction":6}
 
 {"module":"withdraw","calls":199,"inTransaction":66}
 

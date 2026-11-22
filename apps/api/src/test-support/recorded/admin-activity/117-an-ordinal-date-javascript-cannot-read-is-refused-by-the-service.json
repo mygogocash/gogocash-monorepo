@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/activity?to=2026-306"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "132",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"84-xVS1/S+7deFp4xcftLqlRNtkd1M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "to must be a valid date",
+      "timestamp": "2026-11-15T06:57:00.000Z",
+      "path": "/admin/activity?to=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/activity?to=[redacted] -> 400: to must be a valid date",
+          "BadRequestException: to must be a valid date"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

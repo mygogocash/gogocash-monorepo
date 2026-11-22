@@ -541,23 +541,6 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     repeatGuard: 'read only: a repeat changes nothing',
     inTransaction: false,
   },
-  'spend/mappers/parse-spend-file.ts': {
-    hits: { sdkImport: 1 },
-    kind: 'tooling',
-    calls:
-      'The text reader for payment slips: may download its language data on first use (not verified)',
-    repeatGuard: 'read only: a repeat changes nothing',
-    inTransaction: false,
-  },
-  'spend/salt-edge.client.ts': {
-    hits: { fetch: 1 },
-    kind: 'partner write',
-    calls:
-      'Salt Edge: creates and deletes a customer, opens a connect session, reads data',
-    repeatGuard:
-      'no key: a repeat asks for a second customer or connect session; the customer call sends a stable identifier, and whether Salt Edge refuses a duplicate is not verified',
-    inTransaction: false,
-  },
   'support-inbox/support-provider-client.ts': {
     hits: { fetch: 1 },
     kind: 'notification',
@@ -595,6 +578,15 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     kind: 'notification',
     calls: 'Telegram: replies to bot commands',
     repeatGuard: 'no key: a repeat sends a second reply',
+    inTransaction: false,
+  },
+  'user/salt-edge-customer.client.ts': {
+    hits: { fetch: 1 },
+    kind: 'partner write',
+    calls:
+      'Salt Edge: deletes the customer of a member whose account is erased (#6834 step 2: the only Salt Edge call left)',
+    repeatGuard:
+      'the other system dedups: deleting a customer that is already gone answers 404, which the code counts as done',
     inTransaction: false,
   },
   'user/user.service.ts': {

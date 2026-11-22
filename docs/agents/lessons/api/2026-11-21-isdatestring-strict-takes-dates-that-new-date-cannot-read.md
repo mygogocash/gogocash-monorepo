@@ -1,0 +1,5 @@
+# IsDateString with strict takes ISO dates that new Date() cannot read
+
+- Lesson: `@IsDateString({ strict: true })` accepts ISO 8601 week dates (`2026-W45`, `2026-W45-1`), ordinal dates (`2026-306`) and basic forms (`20261115`, `2026-11-15T05`), and `new Date()` reads each of them as Invalid Date. A service that turns such a query into a `Date` must still check `getTime()` itself, and a test can reach that check through the route with one of these values. Zone-less forms (`2026-11-15 05:00`, `2026-11-15T24:00`) also pass and are read in the server's own zone, so a recorded step sends only dates that name their zone.
+- Why: The admin activity list's own check (`from must be a valid date`) looked unreachable behind the query DTO. #6402 Part 2 records it through `GET /admin/activity` with `from=2026-W45` and `to=2026-306`. A step with a zone-less date would record a different filter in each of the three replay zones.
+- Source: #6402 Part 2 (`admin-activity.recorded.mongo.spec.ts`, steps 116 and 117)

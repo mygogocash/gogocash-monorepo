@@ -20,6 +20,11 @@ import { AdminScopeModule } from '../scope/admin-scope.module';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { BrandGroupingController } from './brand-grouping.controller';
 import { BrandGroupingModule } from './brand-grouping.module';
+import {
+  BRAND_GROUPING_PORT_PROVIDER,
+  MongoBrandGroupingAdapter,
+} from './brand-grouping.mongo.adapter';
+import { BrandGroupingPort } from './brand-grouping.port';
 import { BrandGrouping } from './brand-grouping.schema';
 import { BrandGroupingService } from './brand-grouping.service';
 import { BrandJoinController } from './brand-join.controller';
@@ -86,6 +91,7 @@ describe('BrandGroupingModule wiring (#2875)', () => {
     ) as unknown[];
     expect(params).toEqual(
       expect.arrayContaining([
+        BrandGroupingPort,
         CategoryIntegrityService,
         PolicyMediaAssetRegistryService,
         AdminActivityService,
@@ -98,6 +104,25 @@ describe('BrandGroupingModule wiring (#2875)', () => {
       ]),
     );
     expect(exportsOf(AdminActivityModule)).toContain(AdminActivityService);
+  });
+
+  it('provides the port the grouping service reads and writes through (#6402 Part 37)', () => {
+    expect(providersOf(BrandGroupingModule)).toContain(
+      BRAND_GROUPING_PORT_PROVIDER,
+    );
+    expect(BRAND_GROUPING_PORT_PROVIDER).toEqual({
+      provide: BrandGroupingPort,
+      useClass: MongoBrandGroupingAdapter,
+    });
+    // The adapter takes the four models, in the order the module registers them.
+    expect(
+      Reflect.getMetadata('self:paramtypes', MongoBrandGroupingAdapter),
+    ).toEqual([
+      { index: 3, param: getModelToken(BrandRoute.name) },
+      { index: 2, param: getModelToken(BrandGrouping.name) },
+      { index: 1, param: getModelToken(Brand.name) },
+      { index: 0, param: getModelToken(Offer.name) },
+    ]);
   });
 
   it('registers every model the service reads and writes', () => {

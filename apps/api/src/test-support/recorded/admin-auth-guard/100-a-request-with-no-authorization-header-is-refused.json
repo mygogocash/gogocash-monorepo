@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/guard-probe/read"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "118",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"76-2i5b6KG6wOkoJrlkO47+u8JJQRg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "token not found",
+      "timestamp": "2099-11-15T06:40:00.000Z",
+      "path": "/admin/guard-probe/read"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/guard-probe/read -> 401: token not found",
+          "UnauthorizedException: token not found"
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

@@ -1,0 +1,5 @@
+# A port that turns ids into text keeps the lower-casing the ObjectId did
+
+- Lesson: When a move replaces `new Types.ObjectId(text)` in a service with the text itself, find every comparison the ObjectId fed: `toHexString()` and `String(objectId)` always print lower case, so a comparison with a stored id (`String(existing.tier_id) === tierObjectId.toHexString()`) or a merge key (`String(left.tier_id) === String(right.tier_id)`) needs the text lower-cased where the ObjectId was built from configuration or input, while the store-side id the adapter answers is already lower case. Pin it with a test that hands the option in capitals.
+- Why: #6404 Part 6 moved `projectSnapshot` off `new Types.ObjectId(this.options.tierId)`. Without `.toLowerCase()`, an option in capitals would stop preserving the tier assignment and would add a duplicate period instead of replacing the current one; the service-on-port spec now hands the tier option in capitals and checks the assignment date, the projection's tier id and the period's tier id.
+- Source: #6404 Part 6 (`apps/api/src/customer-billing/customer-entitlement.service.ts`)

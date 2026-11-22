@@ -1,0 +1,1814 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/get-deep-link-list"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "30091",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"758b-pvmqXCJbxaoRkg4yiuqbuqswfAU\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "6865020000000000000003e8",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003e9",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003ea",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003eb",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003ec",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003ed",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003ee",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003ef",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003f0",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003f1",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003f2",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003f3",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003f4",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003f5",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003f6",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003f7",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003f8",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003f9",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003fa",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003fb",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003fc",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003fd",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003fe",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "6865020000000000000003ff",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000400",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000401",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000402",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000403",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000404",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000405",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000406",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000407",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000408",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000409",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000040a",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000040b",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000040c",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000040d",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000040e",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000040f",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000410",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000411",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000412",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000413",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000414",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000415",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000416",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000417",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000418",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000419",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000041a",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000041b",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000041c",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000041d",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000041e",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000041f",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000420",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000421",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000422",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000423",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000424",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000425",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000426",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000427",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000428",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000429",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000042a",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000042b",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000042c",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000042d",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000042e",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000042f",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000430",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000431",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000432",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000433",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000434",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000435",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000436",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000437",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000438",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000439",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000043a",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000043b",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000043c",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000043d",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000043e",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000043f",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000440",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000441",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000442",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000443",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000444",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000445",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000446",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000447",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000448",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000449",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000044a",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000044b",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000044c",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000044d",
+        "user_id": "686501000000000000000001",
+        "offer_id": 6001,
+        "source": "involve",
+        "offer": {
+          "_id": "686503000000000000000014",
+          "offer_id": 6001,
+          "source": "involve",
+          "offer_name": "Synthetic 6001"
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      }
+    ]
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "deeplinks",
+        "pipeline": [
+          {
+            "$lookup": {
+              "from": "offers",
+              "let": {
+                "oid": "$offer_id",
+                "src": {
+                  "$ifNull": [
+                    "$source",
+                    "involve"
+                  ]
+                }
+              },
+              "pipeline": [
+                {
+                  "$match": {
+                    "$expr": {
+                      "$and": [
+                        {
+                          "$eq": [
+                            {
+                              "$ifNull": [
+                                "$source",
+                                "involve"
+                              ]
+                            },
+                            "$$src"
+                          ]
+                        },
+                        {
+                          "$eq": [
+                            "$offer_id",
+                            "$$oid"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "$limit": 1
+                }
+              ],
+              "as": "offer"
+            }
+          },
+          {
+            "$unwind": "$offer"
+          },
+          {
+            "$lookup": {
+              "from": "users",
+              "localField": "user_id",
+              "foreignField": "_id",
+              "pipeline": [
+                {
+                  "$project": {
+                    "email": 1
+                  }
+                }
+              ],
+              "as": "user"
+            }
+          },
+          {
+            "$unwind": "$user"
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "getMore",
+        "collection": "deeplinks",
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T08:23:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "tracking_link.list_viewed",
+          "entity_type": "tracking_link",
+          "summary": "Viewed member deep links",
+          "metadata": {
+            "result_count": 102,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": [
+              "686501000000000000000001"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T08:23:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate deeplinks {\"aggregate\":\"deeplinks\",\"pipeline\":[{\"$lookup\":{\"from\":\"offers\",\"let\":{\"oid\":\"$offer_id\",\"src\":{\"$ifNull\":[\"$source\",\"involve\"]}},\"pipeline\":[{\"$match\":{\"$expr\":{\"$and\":[{\"$eq\":[{\"$ifNull\":[\"$source\",\"involve\"]},\"$$src\"]},{\"$eq\":[\"$offer_id\",\"$$oid\"]}]}}},{\"$limit\":1}],\"as\":\"offer\"}},{\"$unwind\":\"$offer\"},{\"$lookup\":{\"from\":\"users\",\"localField\":\"user_id\",\"foreignField\":\"_id\",\"pipeline\":[{\"$project\":{\"email\":1}}],\"as\":\"user\"}},{\"$unwind\":\"$user\"}],\"cursor\":{}}",
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T08:23:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"tracking_link.list_viewed\",\"entity_type\":\"tracking_link\",\"summary\":\"Viewed member deep links\",\"metadata\":{\"result_count\":102,\"query_kind\":\"empty\",\"query_len\":0,\"subject_ids\":[\"686501000000000000000001\"]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2027-11-15T08:23:00.000Z\"},\"_id\":{\"$oid\":\"6af96be40608060502000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af96be40608060502000001"
+            },
+            "access_kind": "read",
+            "action": "tracking_link.list_viewed",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_type": "tracking_link",
+            "expire_at": {
+              "$date": "2027-11-15T08:23:00.000Z"
+            },
+            "metadata": {
+              "query_kind": "empty",
+              "query_len": 0,
+              "result_count": 102,
+              "subject_ids": [
+                "686501000000000000000001"
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T08:23:00.000Z"
+            },
+            "summary": "Viewed member deep links"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": []
+  }
+}
