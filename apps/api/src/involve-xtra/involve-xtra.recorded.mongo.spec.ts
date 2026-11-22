@@ -1,5 +1,7 @@
+/** Fixture timestamps omit a zone; pin UTC before any Date work. */
+process.env.TZ = 'UTC';
+
 import { Logger, ValidationPipe } from '@nestjs/common';
-import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -152,7 +154,6 @@ describeLocalMongo(
     let postSpy: jest.SpyInstance | undefined;
     const OLD_ENV = { ...process.env };
 
-    const conn = () => connection;
     const replay = recordedServiceCalls(RECORD_DIR, {
       effects: {
         logs: loggerLines(),
@@ -247,8 +248,8 @@ describeLocalMongo(
                 },
               };
             }
-            const country = (body as { filters?: { country?: string } })?.filters
-              ?.country;
+            const country = (body as { filters?: { country?: string } })
+              ?.filters?.country;
             return {
               data: {
                 status: 'success',
@@ -364,7 +365,11 @@ describeLocalMongo(
         })
         .asPromise();
       shops = model(connection, InvolveShop.name, InvolveShopSchema);
-      campaigns = model(connection, InvolveCampaign.name, InvolveCampaignSchema);
+      campaigns = model(
+        connection,
+        InvolveCampaign.name,
+        InvolveCampaignSchema,
+      );
       offers = model(connection, Offer.name, OfferSchema);
       feeRates = model(connection, FeeRate.name, FeeRateSchema);
       for (const target of [shops, campaigns, offers, feeRates]) {
@@ -377,12 +382,7 @@ describeLocalMongo(
 
       const moduleRef = await Test.createTestingModule({
         controllers: [ExploreController],
-        providers: [
-          ExploreService,
-          { provide: getModelToken(InvolveShop.name), useValue: shops },
-          { provide: getModelToken(InvolveCampaign.name), useValue: campaigns },
-          { provide: getModelToken(FeeRate.name), useValue: feeRates },
-        ],
+        providers: [{ provide: ExploreService, useValue: explore }],
       }).compile();
       const app = moduleRef.createNestApplication();
       app.useGlobalPipes(new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS));
@@ -621,7 +621,10 @@ function watchedCommands(
   const names = new Set(collections);
   const seen: unknown[] = [];
   let listener:
-    | ((event: { commandName: string; command: Record<string, unknown> }) => void)
+    | ((event: {
+        commandName: string;
+        command: Record<string, unknown>;
+      }) => void)
     | undefined;
   const client = () => connection().getClient();
   return {
@@ -634,7 +637,8 @@ function watchedCommands(
           event.command,
         )) {
           const collection = (row as { collection?: unknown }).collection;
-          if (typeof collection !== 'string' || !names.has(collection)) continue;
+          if (typeof collection !== 'string' || !names.has(collection))
+            continue;
           const find = row as {
             op?: string;
             filter?: unknown;
