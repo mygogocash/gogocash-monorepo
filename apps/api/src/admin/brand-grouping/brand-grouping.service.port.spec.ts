@@ -875,6 +875,34 @@ describe('BrandGroupingService on BrandGroupingPort (#6402 Part 37)', () => {
       });
       expect(port.markUndone).not.toHaveBeenCalled();
     });
+
+    it("holds each source brand's own rows for that brand, and no other brand's", async () => {
+      const { port, service } = world;
+      port.findGrouping.mockResolvedValue({
+        ...APPLIED,
+        links: [
+          { offer_id: OFFER_A, before_brand_id: BRAND_FROM },
+          { offer_id: OFFER_B, before_brand_id: BRAND_OLD },
+        ],
+      });
+      const rowA = { _id: OFFER_A, source: 'involve', offer_id: 9001 };
+      const rowB = { _id: OFFER_B, source: 'involve', offer_id: 9002 };
+      port.involveFieldsOf.mockResolvedValue([rowA, rowB]);
+
+      await service.undo(GROUPING, HQ_ACCESS, ACTOR);
+
+      // One hold per source brand, each with the rows going back into it alone.
+      expect(
+        port.holdDuplicates.mock.calls.map(([rows, brand, tx]) => [
+          rows,
+          brand,
+          tx,
+        ]),
+      ).toEqual([
+        [[rowA], BRAND_FROM, world.token()],
+        [[rowB], BRAND_OLD, world.token()],
+      ]);
+    });
   });
 
   describe('a country that is not an ISO-2 code', () => {
