@@ -157,7 +157,11 @@ describeLocalMongo(
               return undefined;
             },
             async end() {
-              return rowsOf(offers, { offer_id: 1, source: 1 }, FIXED_OFFERS);
+              return rowsOf(
+                offers as unknown as Model<unknown>,
+                { offer_id: 1, source: 1 },
+                FIXED_OFFERS,
+              );
             },
           },
           baselineRows: {
@@ -443,9 +447,10 @@ describeLocalMongo(
         async () => {
           const before = await baselines.findById('involve').lean();
           const spy = jest.spyOn(baselines, 'updateOne').mockImplementationOnce(
-            () => ({
-              exec: () => Promise.reject(new Error('baseline down')),
-            }),
+            () =>
+              ({
+                exec: () => Promise.reject(new Error('baseline down')),
+              }) as never,
           );
           try {
             await recordFeedVerdict(
@@ -626,7 +631,7 @@ describeLocalMongo(
             jest
               .spyOn(offers, 'updateMany')
               .mockImplementationOnce((...args: unknown[]) =>
-                real(...(args as never)),
+                real(...(args as Parameters<typeof real>)),
               )
               .mockRejectedValueOnce(new Error('hide-2 down')),
           );
@@ -663,10 +668,10 @@ describeLocalMongo(
             jest
               .spyOn(offers, 'updateMany')
               .mockImplementationOnce((...args: unknown[]) =>
-                real(...(args as never)),
+                real(...(args as Parameters<typeof real>)),
               )
               .mockImplementationOnce((...args: unknown[]) =>
-                real(...(args as never)),
+                real(...(args as Parameters<typeof real>)),
               )
               .mockRejectedValueOnce(new Error('hide-3 down')),
           );
