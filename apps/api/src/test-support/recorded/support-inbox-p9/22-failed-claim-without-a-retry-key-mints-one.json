@@ -143,6 +143,72 @@
       "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64f100000000000000000001\"}},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$max\":{\"last_message_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"retain_until\":{\"$date\":\"2028-11-14T05:00:00.000Z\"}}}}],\"ordered\":true}",
       "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64f100000000000000000001\"},\"status\":\"open\",\"last_inbound_at\":{\"$date\":\"2026-11-15T04:40:00.000Z\"}},\"u\":{\"$set\":{\"status\":\"waiting_customer\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}",
       "{\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@gogocash.co\",\"action\":\"support_inbox.reply_sent\",\"entity_type\":\"support_thread\",\"entity_id\":\"64f100000000000000000001\",\"summary\":\"Sent a customer inbox reply\",\"metadata\":{\"message_id\":\"64f200000000000000000017\",\"body_length\":20,\"duplicate\":false,\"delivery_state\":\"sent\"},\"_id\":{\"$oid\":\"6af93c500102030405000001\"},\"__v\":0}],\"ordered\":true}"
-    ]
+    ],
+    "kept": {
+      "threads": [
+        {
+          "_id": "64f100000000000000000002",
+          "retain_until": "2026-11-15T04:00:00.000Z",
+          "channel": "line_oa",
+          "status": "open",
+          "last_inbound_at": "2026-11-15T04:40:00.000Z",
+          "last_message_at": "2026-11-15T04:40:00.000Z"
+        },
+        {
+          "_id": "64f100000000000000000006",
+          "retain_until": "2029-11-15T05:00:00.000Z",
+          "channel": "in_app",
+          "status": "open",
+          "last_inbound_at": "2026-11-15T04:40:00.000Z",
+          "last_message_at": "2026-11-15T04:40:00.000Z"
+        },
+        {
+          "_id": "64f100000000000000000009",
+          "retain_until": "2026-11-15T04:00:00.000Z",
+          "channel": "in_app",
+          "status": "open",
+          "last_inbound_at": "2026-11-15T04:40:00.000Z",
+          "last_message_at": "2026-11-15T04:40:00.000Z"
+        }
+      ],
+      "messages": [
+        {
+          "_id": "64f200000000000000000001",
+          "thread_id": "64f100000000000000000001",
+          "channel": "in_app",
+          "provider_message_id": "made-up-provider-message-1",
+          "body": "made up member message on the chat",
+          "delivery_state": "sent",
+          "createdAt": "2026-11-15T04:35:00.000Z"
+        },
+        {
+          "_id": "64f200000000000000000002",
+          "thread_id": "64f100000000000000000002",
+          "channel": "line_oa",
+          "provider_message_id": "out:64f100000000000000000001:11111111-1111-4111-8111-111111111111",
+          "body": "made up line row with the in-app key",
+          "delivery_state": "sent",
+          "createdAt": "2026-11-15T04:35:00.000Z"
+        },
+        {
+          "_id": "64f200000000000000000013",
+          "thread_id": "64f100000000000000000001",
+          "channel": "in_app",
+          "provider_message_id": "out:64f100000000000000000001:19191919-1919-4919-8919-191919191919",
+          "body": "made up other failed claim",
+          "delivery_state": "failed",
+          "createdAt": "2026-11-15T04:35:00.000Z"
+        },
+        {
+          "_id": "64f20000000000000000001a",
+          "thread_id": "64f100000000000000000009",
+          "channel": "in_app",
+          "provider_message_id": "out:64f100000000000000000001:88888888-8888-4888-8888-888888888888",
+          "body": "made up reply",
+          "delivery_state": "sent",
+          "createdAt": "2026-11-15T04:35:00.000Z"
+        }
+      ]
+    }
   }
 }

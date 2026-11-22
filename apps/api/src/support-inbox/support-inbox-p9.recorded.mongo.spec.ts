@@ -205,6 +205,14 @@ const KEY_LINE = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const KEY_MESSENGER = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const KEY_CAPITALS = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 const KEY_NO_STATE = '12121212-1212-4212-8212-121212121212';
+const KEY_CLOSED = '13131313-1313-4313-8313-131313131313';
+const KEY_RETAIN = '14141414-1414-4414-8414-141414141414';
+const KEY_STATUS = '15151515-1515-4515-8515-151515151515';
+const KEY_INBOUND_MOVED = '16161616-1616-4616-8616-161616161616';
+const KEY_UNKNOWN = '17171717-1717-4717-8717-171717171717';
+const KEY_NOT_DUP = '18181818-1818-4818-8818-181818181818';
+const KEY_FAILED_DECOY = '19191919-1919-4919-8919-191919191919';
+const LATER_RETAIN = new Date('2029-11-15T05:00:00.000Z');
 
 const ACTOR = 'recorder-admin';
 const LINE_USER = 'U-made-up-line';
@@ -549,6 +557,53 @@ describeLocalMongo(
             begin: () => commandLog.start(),
             end: () => commandLog.take(),
           },
+          // After the command log stops, so these reads are not part of it.
+          // A dropped predicate changes one of these rows; the file shows the
+          // row, not only the command.
+          kept: {
+            begin: () => undefined,
+            async end() {
+              const threads = await side
+                .collection(THREADS)
+                .find({
+                  _id: {
+                    $in: [oid(threadId(9)), oid(threadId(2)), oid(threadId(6))],
+                  },
+                })
+                .project({
+                  channel: 1,
+                  status: 1,
+                  last_message_at: 1,
+                  last_inbound_at: 1,
+                  retain_until: 1,
+                })
+                .sort({ _id: 1 })
+                .toArray();
+              const messages = await side
+                .collection(MESSAGES)
+                .find({
+                  _id: {
+                    $in: [
+                      oid(messageId(1)),
+                      oid(messageId(2)),
+                      oid(messageId(19)),
+                      oid(messageId(26)),
+                    ],
+                  },
+                })
+                .project({
+                  channel: 1,
+                  thread_id: 1,
+                  provider_message_id: 1,
+                  delivery_state: 1,
+                  body: 1,
+                  createdAt: 1,
+                })
+                .sort({ _id: 1 })
+                .toArray();
+              return { threads, messages };
+            },
+          },
         },
       },
     );
@@ -676,6 +731,18 @@ describeLocalMongo(
     delete legacyThread.__v;
 
     const THREAD_ROWS: Row[] = [
+      // Inserted first. A thread update that drops `_id` writes this chat,
+      // because it shares chat 1's status and last inbound and updateOne
+      // keeps the first match.
+      thread(9, {
+        channel: 'in_app',
+        channel_user_id: memberId(9),
+        gogocash_user_id: oid(memberId(9)),
+        linked_how: 'app_session',
+        status: 'open',
+        last_inbound_at: ago(20),
+        last_message_at: ago(20),
+      }),
       thread(1, {
         channel: 'in_app',
         channel_user_id: memberId(1),
@@ -706,13 +773,25 @@ describeLocalMongo(
         last_inbound_at: ago(60),
         last_message_at: ago(60),
       }),
-      // Same status and last inbound as chat 1, so a status write that drops
-      // the id changes this chat too.
-      thread(9, {
+      thread(5, {
         channel: 'in_app',
-        channel_user_id: memberId(9),
-        gogocash_user_id: oid(memberId(9)),
-        linked_how: 'app_session',
+        channel_user_id: 'made-up-closed-user',
+        status: 'closed',
+        last_inbound_at: ago(20),
+        last_message_at: ago(20),
+        closed_at: ago(10),
+      }),
+      thread(6, {
+        channel: 'in_app',
+        channel_user_id: 'made-up-later-retain',
+        status: 'open',
+        last_inbound_at: ago(20),
+        last_message_at: ago(20),
+        retain_until: LATER_RETAIN,
+      }),
+      thread(8, {
+        channel: 'fax',
+        channel_user_id: 'made-up-fax-user',
         status: 'open',
         last_inbound_at: ago(20),
         last_message_at: ago(20),
@@ -743,6 +822,13 @@ describeLocalMongo(
         body: REPLY,
         delivery_state: 'sent',
         provider_retry_key: '00000000-0000-4000-8000-000000000021',
+      }),
+      // Inserted before the failed claim a retry reclaims. A reclaim that
+      // drops `_id` updates this row, the first one still marked failed.
+      outbound(19, 1, 'in_app', KEY_FAILED_DECOY, {
+        body: 'made up other failed claim',
+        delivery_state: 'failed',
+        provider_retry_key: '00000000-0000-4000-8000-000000000019',
       }),
       outbound(22, 1, 'in_app', KEY_FAILED, {
         body: FAILED_BODY,
@@ -783,10 +869,66 @@ describeLocalMongo(
       messageId(80),
     ]);
 
+    function assertSeededId(
+      row: Row,
+      field: string,
+      kind: 'objectId' | 'string',
+    ): void {
+      const value = row[field];
+      if (value === null || value === undefined) return;
+      const objectId = value instanceof Types.ObjectId;
+      if (kind === 'objectId' && !objectId) {
+        throw new Error(
+          `${field} is an ObjectId in the schema and was seeded as ${typeof value}`,
+        );
+      }
+      if (kind === 'string' && typeof value !== 'string') {
+        throw new Error(
+          `${field} is a string in the schema and was seeded as ${objectId ? 'ObjectId' : typeof value}`,
+        );
+      }
+    }
+
+    function assertSeedShapes(
+      rows: Row[],
+      kind: 'member' | 'thread' | 'message',
+    ): void {
+      for (const row of rows) {
+        assertSeededId(row, '_id', 'objectId');
+        if (kind === 'member') {
+          assertSeededId(row, 'id_firebase', 'string');
+          assertSeededId(row, 'username', 'string');
+        }
+        if (kind === 'thread') {
+          assertSeededId(row, 'channel', 'string');
+          assertSeededId(row, 'channel_user_id', 'string');
+          assertSeededId(row, 'gogocash_user_id', 'objectId');
+          assertSeededId(row, 'linked_how', 'string');
+          assertSeededId(row, 'status', 'string');
+          assertSeededId(row, 'assigned_admin_id', 'string');
+          assertSeededId(row, 'closed_by_admin_id', 'string');
+        }
+        if (kind === 'message') {
+          assertSeededId(row, 'thread_id', 'objectId');
+          assertSeededId(row, 'channel', 'string');
+          assertSeededId(row, 'provider_message_id', 'string');
+          assertSeededId(row, 'direction', 'string');
+          assertSeededId(row, 'sent_by_admin_id', 'string');
+          assertSeededId(row, 'kind', 'string');
+          assertSeededId(row, 'delivery_state', 'string');
+          assertSeededId(row, 'delivery_kind', 'string');
+        }
+      }
+    }
+
     async function storeTheWorld(extraMessages: Row[] = []): Promise<void> {
+      const messages = [...MESSAGE_ROWS, ...extraMessages];
+      assertSeedShapes(MEMBERS, 'member');
+      assertSeedShapes(THREAD_ROWS, 'thread');
+      assertSeedShapes(messages, 'message');
       const stores: Array<[string, Row[]]> = [
         [THREADS, THREAD_ROWS],
-        [MESSAGES, [...MESSAGE_ROWS, ...extraMessages]],
+        [MESSAGES, messages],
         [usersCollection(), MEMBERS],
         [conversionsCollection(), []],
         [missingOrdersCollection(), []],
@@ -851,21 +993,27 @@ describeLocalMongo(
       }
     }
 
-    function applyEnv(step: Step): Map<string, string | undefined> {
-      const saved = new Map<string, string | undefined>();
-      for (const [key, value] of Object.entries(step.env ?? {})) {
-        saved.set(key, process.env[key]);
+    function applyEnv(step: Step): NodeJS.ProcessEnv | null {
+      if (step.env === undefined) return null;
+      const before = { ...process.env };
+      for (const [key, value] of Object.entries(step.env)) {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;
       }
-      return saved;
+      return before;
     }
 
-    function restoreEnv(saved: Map<string, string | undefined>): void {
-      for (const [key, value] of saved) {
-        if (value === undefined) delete process.env[key];
-        else process.env[key] = value;
+    function restoreEnv(before: NodeJS.ProcessEnv | null): void {
+      if (before === null) return;
+      const env = process.env as Record<string, string | undefined>;
+      for (const key of Object.keys(env)) {
+        if (!(key in before)) delete env[key];
       }
+      Object.assign(env, before);
+    }
+
+    function pinClock(): void {
+      jest.setSystemTime(NOW);
     }
 
     const STEPS: Step[] = [
@@ -1133,11 +1281,61 @@ describeLocalMongo(
         name: '42-pre-claim-row-with-no-delivery-state-answers-sent',
         request: send(1, REPLY, KEY_NO_STATE),
       },
+      {
+        name: '43-unknown-channel-is-refused-before-a-claim',
+        request: send(8, REPLY, KEY_UNKNOWN),
+      },
+      {
+        name: '44-closed-chat-is-sent-and-marked-waiting',
+        request: send(5, REPLY, KEY_CLOSED),
+      },
+      {
+        name: '45-retain-until-already-later-stays-later',
+        request: send(6, REPLY, KEY_RETAIN),
+      },
+      {
+        name: '46-status-changed-before-the-note-stays',
+        request: send(1, REPLY, KEY_STATUS),
+        arrange: [
+          rival(SupportThread.name, 'updateOne', 3, (writer) =>
+            writer
+              .collection(THREADS)
+              .updateOne(
+                { _id: oid(threadId(1)) },
+                { $set: { status: 'closed' } },
+              ),
+          ),
+        ],
+      },
+      {
+        name: '47-last-inbound-changed-before-the-note-keeps-the-status',
+        request: send(1, REPLY, KEY_INBOUND_MOVED),
+        arrange: [
+          rival(SupportThread.name, 'updateOne', 3, (writer) =>
+            writer
+              .collection(THREADS)
+              .updateOne(
+                { _id: oid(threadId(1)) },
+                { $set: { last_inbound_at: ago(1) } },
+              ),
+          ),
+        ],
+      },
+      {
+        name: '48-a-non-duplicate-claim-error-is-500',
+        request: send(1, REPLY, KEY_NOT_DUP),
+        arrange: [
+          fail(SupportMessage.name, 'create', 1, 'promise', () =>
+            Object.assign(new Error('made-up write error'), { code: 11001 }),
+          ),
+        ],
+      },
     ];
 
     it.each(STEPS.map((step) => [step.name, step] as const))(
       '%s',
       async (name, step) => {
+        pinClock();
         await storeTheWorld(step.extraMessages ?? []);
         pinObjectIds();
         pinUuids();
@@ -1152,6 +1350,7 @@ describeLocalMongo(
           for (const spy of spies) spy.mockRestore();
           spies.length = 0;
           restoreEnv(saved);
+          pinClock();
           providerMode = 'block';
           actor.sub = ACTOR;
           actor.scope = { kind: 'hq' };
@@ -1160,6 +1359,7 @@ describeLocalMongo(
     );
 
     it('41-two-claims-at-once-store-one-message', async () => {
+      pinClock();
       await storeTheWorld();
       pinObjectIds();
       pinUuids();
@@ -1181,6 +1381,7 @@ describeLocalMongo(
         }));
       } finally {
         commandLog.stop();
+        pinClock();
       }
       const commands = commandLog.take();
       const flags = responses.map(
