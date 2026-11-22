@@ -583,7 +583,7 @@ describeLocalMongo(
 
     it('records a referral award, its duplicate, an expired window and a bad date', async () => {
       await replay(
-        '09-award-referral-found',
+        '09-award-friend-found',
         { call: 'applyOutboxInSession', source: 'account_registration' },
         () =>
           run(async () => {
@@ -722,7 +722,7 @@ describeLocalMongo(
           }),
       );
       await replay(
-        '16-award-referral-cap-missing',
+        '16-award-friend-cap-missing',
         { call: 'applyOutboxInSession', cap: 'missing' },
         () =>
           run(async () => {
@@ -810,7 +810,7 @@ describeLocalMongo(
           }),
       );
       await replay(
-        '21-award-referral-cap-reached',
+        '21-award-friend-cap-reached',
         { call: 'applyOutboxInSession', gate: 'cap-reached' },
         () =>
           run(async () => {
