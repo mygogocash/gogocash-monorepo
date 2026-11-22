@@ -1,7 +1,6 @@
 import path from 'node:path';
 
 import { HttpException, Logger } from '@nestjs/common';
-import { getModelToken } from '@nestjs/mongoose';
 import { Test, type TestingModule } from '@nestjs/testing';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
@@ -31,6 +30,8 @@ import {
 import { UserIdentityService } from 'src/user/user-identity.service';
 
 import { CELO_ACTION_VERIFIER } from './chain/celo-action-verifier';
+import { MongoPartnerAdapter } from './partner.mongo.adapter';
+import { PartnerPort } from './partner.port';
 import { PartnerCircuitBreakerService } from './partner-circuit-breaker.service';
 import { PartnerCredentialService } from './partner-credential.service';
 import type { AuthenticatedPartnerRequest } from './partner-credential.guard';
@@ -327,18 +328,15 @@ describeLocalMongo(
           PartnerCircuitBreakerService,
           PartnerIngestService,
           PartnerIdentityReattributionService,
-          { provide: getModelToken(PartnerApp.name), useValue: apps },
           {
-            provide: getModelToken(PartnerCredential.name),
-            useValue: partnerCreds,
-          },
-          {
-            provide: getModelToken(PartnerCircuitBreakerEvent.name),
-            useValue: breakerEvents,
-          },
-          {
-            provide: getModelToken(PartnerEventReceipt.name),
-            useValue: receipts,
+            provide: PartnerPort,
+            useFactory: () =>
+              new MongoPartnerAdapter(
+                apps as never,
+                partnerCreds as never,
+                receipts as never,
+                breakerEvents as never,
+              ),
           },
           {
             provide: QuestOutboxPort,

@@ -1,5 +1,4 @@
 import type { Provider } from '@nestjs/common';
-import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Types } from 'mongoose';
 
@@ -13,8 +12,9 @@ import { PartnerCircuitBreakerService } from './partner-circuit-breaker.service'
 import type { AuthenticatedPartnerRequest } from './partner-credential.guard';
 import { PartnerIdentityReattributionService } from './partner-identity-reattribution.service';
 import { PartnerIngestService } from './partner-ingest.service';
+import { PartnerPort } from './partner.port';
 import { PartnerRegistryService } from './partner-registry.service';
-import { PartnerEventReceipt } from './schemas/partner-event-receipt.schema';
+import { partnerPortFromModels } from './testing/partner-port-test-adapter';
 
 /**
  * In-memory stand-in for the PartnerEventReceipt collection. We need:
@@ -30,6 +30,24 @@ import { PartnerEventReceipt } from './schemas/partner-event-receipt.schema';
  */
 class InMemoryReceiptModel {
   public readonly rows: Array<Record<string, unknown>> = [];
+
+  countDocuments = jest.fn(async (filter: Record<string, unknown>) => {
+    return this.rows.filter((r) =>
+      Object.entries(filter).every(([k, v]) => {
+        if (
+          k === 'createdAt' &&
+          v &&
+          typeof v === 'object' &&
+          '$gte' in (v as object)
+        ) {
+          const since = (v as { $gte: Date }).$gte;
+          const created = (r as { createdAt?: Date }).createdAt;
+          return created instanceof Date && created >= since;
+        }
+        return (r as Record<string, unknown>)[k] === v;
+      }),
+    ).length;
+  });
 
   create = jest.fn(async (arg: Record<string, unknown>) => {
     const clash = this.rows.find(
@@ -263,7 +281,10 @@ async function makeService(
   const breaker = overrides?.breaker ?? passingBreaker();
   const providers: Provider[] = [
     PartnerIngestService,
-    { provide: getModelToken(PartnerEventReceipt.name), useValue: model },
+    {
+      provide: PartnerPort,
+      useValue: partnerPortFromModels({ receipts: model }),
+    },
     {
       provide: QuestOutboxPort,
       useValue: new MongoQuestOutboxAdapter(outboxModel as never),

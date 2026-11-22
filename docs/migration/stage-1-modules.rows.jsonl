@@ -152,7 +152,7 @@
 
 {"module":"optimise","calls":5,"passingSession":0,"movedCalls":5,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":2,"files":1,"models":[{"model":"Deeplink","calls":3,"passingSession":0},{"model":"Offer","calls":2,"passingSession":0}]}
 
-{"module":"partner","calls":22,"passingSession":0,"movedCalls":0,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":4,"files":5,"models":[{"model":"PartnerApp","calls":9,"passingSession":0},{"model":"PartnerCredential","calls":6,"passingSession":0},{"model":"PartnerEventReceipt","calls":6,"passingSession":0},{"model":"PartnerCircuitBreakerEvent","calls":1,"passingSession":0}]}
+{"module":"partner","calls":18,"passingSession":0,"movedCalls":18,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":4,"files":1,"models":[{"model":"PartnerCredential","calls":6,"passingSession":0},{"model":"PartnerEventReceipt","calls":6,"passingSession":0},{"model":"PartnerApp","calls":5,"passingSession":0},{"model":"PartnerCircuitBreakerEvent","calls":1,"passingSession":0}]}
 
 {"module":"partner/chain","calls":1,"passingSession":0,"movedCalls":0,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":1,"files":1,"models":[{"model":"PartnerChainClaim","calls":1,"passingSession":0}]}
 

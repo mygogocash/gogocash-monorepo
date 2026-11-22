@@ -1,13 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { isPartnerEnabled } from './partner-kill-switch';
-import {
-  PartnerCircuitBreakerEvent,
-  PartnerCircuitBreakerEventDocument,
-  type PartnerCircuitBreakerReason,
-} from './schemas/partner-circuit-breaker-event.schema';
+import { PartnerPort } from './partner.port';
+import type { PartnerCircuitBreakerReason } from './schemas/partner-circuit-breaker-event.schema';
 
 /**
  * Injected accessors + snapshot the breaker needs to decide. Kept as
@@ -72,10 +68,7 @@ function utcDayBucket(now: Date): string {
 export class PartnerCircuitBreakerService {
   private readonly logger = new Logger(PartnerCircuitBreakerService.name);
 
-  constructor(
-    @InjectModel(PartnerCircuitBreakerEvent.name)
-    private readonly breakerModel: Model<PartnerCircuitBreakerEventDocument>,
-  ) {}
+  constructor(private readonly partnerPort: PartnerPort) {}
 
   async evaluate(
     input: PartnerCircuitBreakerInput,
@@ -156,7 +149,7 @@ export class PartnerCircuitBreakerService {
         `cap=${input.capPoints ?? '-'}`,
     );
     try {
-      const doc = await this.breakerModel.create({
+      const doc = await this.partnerPort.createPartnerCircuitBreakerEvent({
         partner_key: input.partnerKey,
         action_key: input.actionKey,
         reason: input.reason,
