@@ -137,7 +137,7 @@ describeLocalMongo(
         cap_currency: 'THB',
         partner_currency_held: { currency: 'VND', kept: 'THB', since: NOW },
       });
-      const before = (await offers.findById(oid).lean()) as Record<
+      const before = (await offers.findById(oid).lean()) as unknown as Record<
         string,
         unknown
       >;
@@ -320,7 +320,7 @@ describeLocalMongo(
             .mockImplementation(function (filter, update, options) {
               const u = update as Record<string, unknown>;
               if (u.$set && (u.$set as Record<string, unknown>).currency) {
-                const f = filter as Record<string, unknown>;
+                const f = filter as unknown as Record<string, unknown>;
                 return real({ _id: f._id }, update, options);
               }
               return real(filter, update, options);
@@ -391,10 +391,9 @@ describeLocalMongo(
             max_cap: 50,
             upsize_max_cap: 0,
           });
-          const before = (await offers.findById(oid).lean()) as Record<
-            string,
-            unknown
-          >;
+          const before = (await offers
+            .findById(oid)
+            .lean()) as unknown as Record<string, unknown>;
           const held: HeldCapCurrency[] = [];
           await settleCapCurrency(
             offers,
@@ -414,7 +413,9 @@ describeLocalMongo(
           const spy = jest
             .spyOn(offers, 'updateOne')
             .mockImplementation(function (filter, update, options) {
-              const f = { ...(filter as Record<string, unknown>) };
+              const f = {
+                ...(filter as unknown as Record<string, unknown>),
+              };
               delete f.cap_currency;
               return real(f, update, options);
             });
