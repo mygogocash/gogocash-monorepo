@@ -1,6 +1,5 @@
 import type { ClientSession } from 'mongoose';
 
-import { catalogueSyncActor } from './catalogue-visibility';
 import type { AffiliateCataloguePort } from './affiliate-catalogue.port';
 
 export interface AffiliateCatalogueContractHarness {
@@ -15,7 +14,6 @@ export interface AffiliateCatalogueContractHarness {
 }
 
 const NOW = new Date('2026-11-22T05:00:00.000Z');
-const ACTOR = catalogueSyncActor('involve');
 
 export function describeAffiliateCataloguePortContract(
   label: string,
@@ -25,17 +23,21 @@ export function describeAffiliateCataloguePortContract(
     it('reads a missing baseline as undefined', async () => {
       const h = harness();
       await h.reset();
-      await expect(h.port().readFeedBaseline('involve')).resolves.toBeUndefined();
+      await expect(
+        h.port().readFeedBaseline('involve'),
+      ).resolves.toBeUndefined();
     });
 
     it('records a good verdict on a missing baseline', async () => {
       const h = harness();
       await h.reset();
-      await h.port().recordFeedVerdict(
-        'involve',
-        { hide: true, feedCount: 3, baselineCount: null },
-        NOW,
-      );
+      await h
+        .port()
+        .recordFeedVerdict(
+          'involve',
+          { hide: true, feedCount: 3, baselineCount: null },
+          NOW,
+        );
       const rows = await h.baselines();
       expect(rows).toEqual([
         expect.objectContaining({
@@ -48,7 +50,9 @@ export function describeAffiliateCataloguePortContract(
     it('rethrows a broken baseline read', async () => {
       const h = harness();
       await h.reset();
-      await expect(h.brokenRead().readFeedBaseline('involve')).rejects.toThrow();
+      await expect(
+        h.brokenRead().readFeedBaseline('involve'),
+      ).rejects.toThrow();
     });
   });
 }

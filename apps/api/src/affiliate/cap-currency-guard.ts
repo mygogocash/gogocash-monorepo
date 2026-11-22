@@ -124,12 +124,6 @@ export function programHasCap(row: Record<string, unknown>): boolean {
   return isCap(row.max_cap) || isCap(row.upsize_max_cap);
 }
 
-/** The compare-and-set's filter: neither cap is a number above 0. */
-const PROGRAM_HAS_NO_CAP_FILTER = {
-  max_cap: { $not: { $gt: 0 } },
-  upsize_max_cap: { $not: { $gt: 0 } },
-} as const;
-
 /** A partner write that would move a stored program across THB and other. */
 export type CapCurrencySwitch = {
   /** The partner's currency, exactly as the sync would write it. */
@@ -374,9 +368,6 @@ export async function settleCapCurrency(
   }
   return {};
 }
-
-/** #5438 slice 2: the program field that records the caps' currency. */
-const CAP_CURRENCY_FIELD = 'cap_currency';
 
 /**
  * #5438 slice 2: record the currency a capped program's caps were typed in,

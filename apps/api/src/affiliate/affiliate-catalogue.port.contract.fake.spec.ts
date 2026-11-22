@@ -23,10 +23,7 @@ class FakeAffiliateCataloguePort extends AffiliateCataloguePort {
       last_good_count: verdict.feedCount,
       last_good_at: now,
     };
-    this.baselines = [
-      ...this.baselines.filter((r) => r._id !== source),
-      row,
-    ];
+    this.baselines = [...this.baselines.filter((r) => r._id !== source), row];
   }
 
   async hideProgrammesMissingFromFeed(): Promise<[]> {
@@ -42,27 +39,30 @@ class FakeAffiliateCataloguePort extends AffiliateCataloguePort {
   }
 }
 
-describeAffiliateCataloguePortContract('fake', (): AffiliateCatalogueContractHarness => {
-  const port = new FakeAffiliateCataloguePort();
-  return {
-    port: () => port,
-    reset: async () => {
-      port.reset();
-    },
-    seedBaseline: async () => undefined,
-    seedOffer: async () => undefined,
-    offers: async () => [],
-    baselines: async () => port.snapshotBaselines(),
-    session: async () => {
-      throw new Error('no session on fake');
-    },
-    brokenRead: () =>
-      ({
-        readFeedBaseline: async () => {
-          throw new Error('mongo down');
-        },
-        recordFeedVerdict: async () => undefined,
-        hideProgrammesMissingFromFeed: async () => [],
-      }) as AffiliateCataloguePort,
-  };
-});
+describeAffiliateCataloguePortContract(
+  'fake',
+  (): AffiliateCatalogueContractHarness => {
+    const port = new FakeAffiliateCataloguePort();
+    return {
+      port: () => port,
+      reset: async () => {
+        port.reset();
+      },
+      seedBaseline: async () => undefined,
+      seedOffer: async () => undefined,
+      offers: async () => [],
+      baselines: async () => port.snapshotBaselines(),
+      session: async () => {
+        throw new Error('no session on fake');
+      },
+      brokenRead: () =>
+        ({
+          readFeedBaseline: async () => {
+            throw new Error('mongo down');
+          },
+          recordFeedVerdict: async () => undefined,
+          hideProgrammesMissingFromFeed: async () => [],
+        }) as AffiliateCataloguePort,
+    };
+  },
+);

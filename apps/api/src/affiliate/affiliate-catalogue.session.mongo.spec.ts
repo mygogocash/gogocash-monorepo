@@ -10,7 +10,10 @@ import {
   settleCapCurrency,
   type HeldCapCurrency,
 } from './cap-currency-guard';
-import { hideProgrammesMissingFromFeed, catalogueSyncActor } from './catalogue-visibility';
+import {
+  hideProgrammesMissingFromFeed,
+  catalogueSyncActor,
+} from './catalogue-visibility';
 import { unavailableAffiliateSyncPatch } from './affiliate-commercial-sync';
 
 /**
@@ -90,9 +93,10 @@ suite('affiliate catalogue session handed in (#6398 Part 7a)', () => {
       max_cap: 0,
       upsize_max_cap: 0,
     });
-    const before = (await offers
-      .findById(oid)
-      .lean()) as unknown as Record<string, unknown>;
+    const before = (await offers.findById(oid).lean()) as unknown as Record<
+      string,
+      unknown
+    >;
     const plan = planCapCurrencyWrite('on', before, { currency: 'VND' });
     const held: HeldCapCurrency[] = [];
     const session = await connection.startSession();

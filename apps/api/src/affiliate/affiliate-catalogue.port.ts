@@ -1,6 +1,10 @@
 import type { ClientSession } from 'mongoose';
 
-import type { CatalogueActor, CatalogueSweepSource, FeedVerdict } from './catalogue-visibility';
+import type {
+  CatalogueActor,
+  CatalogueSweepSource,
+  FeedVerdict,
+} from './catalogue-visibility';
 
 /**
  * Store operations for catalogue visibility and the cap-currency guard (#6398
