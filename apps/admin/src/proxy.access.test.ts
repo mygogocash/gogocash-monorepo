@@ -1,10 +1,4 @@
-import {
-  SignJWT,
-  exportJWK,
-  generateKeyPair,
-  type JWK,
-  type KeyLike,
-} from "jose";
+import { SignJWT, exportJWK, generateKeyPair, type JWK } from "jose";
 import { NextRequest } from "next/server";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -30,7 +24,7 @@ import { isPublicPath, proxy } from "./proxy";
 const TEAM = "https://gogocash.cloudflareaccess.com";
 const AUD = "c".repeat(64);
 
-let signingKey: KeyLike;
+let signingKey: CryptoKey;
 
 beforeAll(async () => {
   const pair = await generateKeyPair("RS256");

@@ -3,7 +3,6 @@ import {
   exportJWK,
   generateKeyPair,
   type JWK,
-  type KeyLike,
 } from "jose";
 import { NextRequest } from "next/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -51,8 +50,8 @@ const ENFORCED = {
   CF_ACCESS_AUD: AUD,
 };
 
-let signingKey: KeyLike;
-let strangerKey: KeyLike;
+let signingKey: CryptoKey;
+let strangerKey: CryptoKey;
 
 beforeAll(async () => {
   const pair = await generateKeyPair("RS256");
@@ -76,7 +75,7 @@ async function accessJwt({
 }: {
   aud?: string | string[];
   iss?: string;
-  key?: KeyLike;
+  key?: CryptoKey;
   kid?: string;
   expiresIn?: string | number;
 } = {}): Promise<string> {
