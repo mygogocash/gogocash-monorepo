@@ -1,0 +1,121 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/list-mycashback-users/summary"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "137",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"89-wOCBflQqSR4L4DNsJDDiWmuW85w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T14:49:00.000Z",
+      "path": "/admin/list-mycashback-users/summary"
+    }
+  },
+  "effects": {
+    "wire": [
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$match\":{\"_id\":{\"$in\":[{\"$oid\":\"686502000000000000000002\"},{\"$oid\":\"686502000000000000000004\"},{\"$oid\":\"686502000000000000000007\"},{\"$oid\":\"68650200000000000000000c\"}]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$match\":{\"banned\":true}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "distinct users {\"distinct\":\"users\",\"key\":\"mycashback_linked_ids\",\"query\":{},\"maxTimeMS\":5000}"
+    ],
+    "commands": [
+      {
+        "op": "distinct",
+        "collection": "users",
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "usermycashbacks",
+        "pipeline": [
+          {
+            "$match": {
+              "_id": {
+                "$in": [
+                  {
+                    "$oid": "686502000000000000000002"
+                  },
+                  {
+                    "$oid": "686502000000000000000004"
+                  },
+                  {
+                    "$oid": "686502000000000000000007"
+                  },
+                  {
+                    "$oid": "68650200000000000000000c"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "usermycashbacks",
+        "pipeline": [
+          {
+            "$match": {
+              "banned": true
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "userService": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/list-mycashback-users/summary -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "UserMyCashback",
+        "method": "countDocuments",
+        "nth": 2,
+        "call": [
+          {
+            "_id": {
+              "$nin": [
+                "686502000000000000000002",
+                "686502000000000000000004",
+                "686502000000000000000007",
+                "68650200000000000000000c"
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
