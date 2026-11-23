@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/user/referral-share",
+    "body": {
+      "channel": "sms"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "239",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ef-FeoTU0vQ5bwyIi9dZrV3vnl1NTI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "channel must be one of the following values: copy, code_copy, facebook, instagram, linkedin, x, share_sheet, qr_save, line, messenger, more",
+      "timestamp": "2026-11-15T06:47:00.000Z",
+      "path": "/user/referral-share"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /user/referral-share -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}
