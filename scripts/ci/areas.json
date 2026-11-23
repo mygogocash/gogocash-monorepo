@@ -260,6 +260,7 @@
         ".depot/**",
         "scripts/ci-workflows.test.mjs",
         "scripts/ci/**",
+        "scripts/ci-reviewer/**",
         "apps/app/e2e/**",
         "apps/app/playwright.config.ts",
         "apps/app/nginx.conf.template",

@@ -1,0 +1,547 @@
+# CI reviewer pilot.
+#
+# Budgets, credit dates and which account pays live in
+# scripts/ci-reviewer/accounts.json. The paid job reads main's copy.
+# The paid switch ${{ vars.CI_REVIEWER_PAID }} must equal on.
+# This workflow is not part of CI gate and never labels, merges or
+# changes automerge.
+#
+# The review runner installs @anthropic-ai/claude-agent-sdk@0.3.325
+# with --ignore-scripts under RUNNER_TEMP, outside the checkout.
+# The review job never runs npm ci, npm install, or a script from the
+# pull request. Until main has the runner, a dispatch writes
+# NO VERDICT (eligibility unknown) and does not call the API.
+# Prepare may use the checkout's runner only when main has none, and
+# prepare holds no review key.
+#
+# Files, under CI_REVIEWER_OUT unless noted:
+#   verdict.txt
+#   summary.txt (one line: account, credit, model, cost_usd, verdict)
+#   context.json
+#   comment.txt
+#   post.txt (post, skip or redacted)
+#   need-suites (yes or no; prepare only)
+#   RUNNER_TEMP/ci-reviewer-comments.json
+#   RUNNER_TEMP/ci-reviewer-ledger.ok (ok, missing or unreadable)
+#   RUNNER_TEMP/ci-reviewer-current-head.txt (40-hex oid, or unreadable)
+#   RUNNER_TEMP/ci-reviewer-fetch.ok (ok or failed)
+# missing means origin/main has no account table, so nothing is spent.
+# unreadable means the table or the comment read failed. An empty
+# comment file plus unreadable is not zero spend.
+name: CI reviewer
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: string
+      head:
+        description: Exact 40-hex head the review must match
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      has_key: ${{ steps.key.outputs.has_key }}
+      paid: ${{ steps.paid.outputs.paid }}
+    steps:
+      - name: Read the paid switch
+        id: paid
+        env:
+          CI_REVIEWER_PAID: ${{ vars.CI_REVIEWER_PAID }}
+        run: |
+          set -euo pipefail
+          if [ "${CI_REVIEWER_PAID:-}" = on ]; then
+            echo "paid=on" >> "$GITHUB_OUTPUT"
+          else
+            echo "paid=off" >> "$GITHUB_OUTPUT"
+          fi
+      - name: See whether any review key is set
+        id: key
+        env:
+          ANTHROPIC_API_KEY_CI_REVIEW_BH1: ${{ secrets.ANTHROPIC_API_KEY_CI_REVIEW_BH1 }}
+          ANTHROPIC_API_KEY_CI_REVIEW_BH2: ${{ secrets.ANTHROPIC_API_KEY_CI_REVIEW_BH2 }}
+          ANTHROPIC_API_KEY_CI_REVIEW_GOGOCASH: ${{ secrets.ANTHROPIC_API_KEY_CI_REVIEW_GOGOCASH }}
+          ANTHROPIC_API_KEY_CI_REVIEW_EXTRA1: ${{ secrets.ANTHROPIC_API_KEY_CI_REVIEW_EXTRA1 }}
+          ANTHROPIC_API_KEY_CI_REVIEW_EXTRA2: ${{ secrets.ANTHROPIC_API_KEY_CI_REVIEW_EXTRA2 }}
+        run: |
+          set -euo pipefail
+          has=no
+          for name in \
+            ANTHROPIC_API_KEY_CI_REVIEW_BH1 \
+            ANTHROPIC_API_KEY_CI_REVIEW_BH2 \
+            ANTHROPIC_API_KEY_CI_REVIEW_GOGOCASH \
+            ANTHROPIC_API_KEY_CI_REVIEW_EXTRA1 \
+            ANTHROPIC_API_KEY_CI_REVIEW_EXTRA2
+          do
+            if [ -n "${!name:-}" ]; then
+              has=yes
+            fi
+          done
+          echo "has_key=$has" >> "$GITHUB_OUTPUT"
+
+  prepare:
+    needs: [gate]
+    if: always() && !cancelled() && (github.event_name == 'pull_request' || needs.gate.result == 'success')
+    runs-on: "${{ github.event_name == 'workflow_dispatch' && needs.gate.outputs.paid == 'on' && needs.gate.outputs.has_key == 'yes' && 'depot-ubuntu-24.04-8' || 'depot-ubuntu-24.04' }}"
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.head }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch origin/main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ask="$RUNNER_TEMP/ci-reviewer-askpass.sh"
+          umask 077
+          cat > "$ask" << 'EOF'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' 'x-access-token' ;;
+            *) printf '%s\n' "$GH_TOKEN" ;;
+          esac
+          EOF
+          chmod 700 "$ask"
+          export GIT_ASKPASS="$ask"
+          export GIT_TERMINAL_PROMPT=0
+          git -c credential.helper= fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main >/dev/null 2>&1
+          code=$?
+          rm -f "$ask"
+          if [ "$code" -eq 0 ]; then
+            printf '%s\n' ok > "$RUNNER_TEMP/ci-reviewer-fetch.ok"
+          else
+            printf '%s\n' failed > "$RUNNER_TEMP/ci-reviewer-fetch.ok"
+          fi
+          exit 0
+      - name: Decide eligibility
+        id: decide
+        env:
+          GITHUB_TOKEN: ""
+          GH_TOKEN: ""
+          CI_REVIEWER_EVENT: ${{ github.event_name }}
+          CI_REVIEWER_HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.head }}
+          CI_REVIEWER_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.number || inputs.pr }}
+          CI_REVIEWER_BASE: origin/main
+          CI_REVIEWER_CHECKOUT: ${{ github.workspace }}
+          CI_REVIEWER_MAIN_DIR: ${{ runner.temp }}/ci-reviewer-main
+          CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}
+          CI_REVIEWER_HAS_KEY: ${{ needs.gate.outputs.has_key }}
+          CI_REVIEWER_OUT: ${{ runner.temp }}/ci-reviewer-out
+        run: |
+          set -euo pipefail
+          OUT="$CI_REVIEWER_OUT"
+          main="$CI_REVIEWER_MAIN_DIR"
+          mkdir -p "$OUT" "$main/scripts"
+          printf '%s\n' no > "$OUT/need-suites"
+          printf '%s\n' skip > "$OUT/post.txt"
+          fail_prepare() {
+            printf '%s\n' 'NO VERDICT (error: prepare)' > "$OUT/verdict.txt"
+            printf '%s\n' 'NO VERDICT (error: prepare)' > "$OUT/summary.txt"
+            printf '%s\n' skip > "$OUT/post.txt"
+            printf '%s\n' no > "$OUT/need-suites"
+            echo "need_suites=no" >> "$GITHUB_OUTPUT"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '### CI reviewer'
+                echo 'NO VERDICT (error: prepare)'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+            exit 0
+          }
+          fetch_flag="$(tr -d '[:space:]' < "$RUNNER_TEMP/ci-reviewer-fetch.ok" 2>/dev/null || true)"
+          if [ "$fetch_flag" != ok ]; then
+            fail_prepare
+          fi
+          set +e
+          git show "origin/main:scripts/risk-tier.mjs" > "$main/scripts/risk-tier.mjs" &&
+            git show "origin/main:scripts/risk-tier.config.json" > "$main/scripts/risk-tier.config.json" &&
+            git show "origin/main:scripts/check-hidden-code.mjs" > "$main/scripts/check-hidden-code.mjs"
+          copy_code=$?
+          set -e
+          if [ "$copy_code" -ne 0 ]; then
+            fail_prepare
+          fi
+          set +e
+          if git cat-file -e "origin/main:scripts/ci-reviewer/eligibility.mjs"; then
+            git archive "origin/main" scripts/ci-reviewer | tar -x -C "$main"
+            tree_code=$?
+          else
+            tree_code=0
+            if [ -d scripts/ci-reviewer ]; then
+              mkdir -p "$main/scripts/ci-reviewer"
+              cp -R scripts/ci-reviewer/. "$main/scripts/ci-reviewer/"
+              tree_code=$?
+            fi
+          fi
+          set -e
+          if [ "$tree_code" -ne 0 ]; then
+            fail_prepare
+          fi
+          if git cat-file -e "origin/main:scripts/ci-reviewer/accounts.json"; then
+            mkdir -p "$main/scripts/ci-reviewer"
+            git show "origin/main:scripts/ci-reviewer/accounts.json" > "$main/scripts/ci-reviewer/accounts.json" || fail_prepare
+          fi
+          if [ ! -f "$main/scripts/ci-reviewer/runner.mjs" ]; then
+            fail_prepare
+          fi
+          set +e
+          node "$main/scripts/ci-reviewer/runner.mjs" prepare
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ] && [ ! -f "$OUT/verdict.txt" ]; then
+            fail_prepare
+          fi
+          need=no
+          if [ -f "$OUT/need-suites" ]; then
+            need="$(tr -d '[:space:]' < "$OUT/need-suites")"
+          fi
+          if [ "$need" != yes ]; then
+            need=no
+          fi
+          echo "need_suites=$need" >> "$GITHUB_OUTPUT"
+          if [ "$need" != yes ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$OUT/summary.txt" ]; then
+            {
+              echo '### CI reviewer'
+              cat "$OUT/summary.txt"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit 0
+      - name: Install workspace dependencies
+        id: setup
+        if: steps.decide.outputs.need_suites == 'yes'
+        continue-on-error: true
+        uses: ./.depot/actions/setup-node-monorepo
+        env:
+          GITHUB_TOKEN: ""
+          GH_TOKEN: ""
+        with:
+          cache-write: "false"
+      - name: Run recorded suites
+        if: steps.decide.outputs.need_suites == 'yes'
+        env:
+          GITHUB_TOKEN: ""
+          GH_TOKEN: ""
+          SETUP_OUTCOME: ${{ steps.setup.outcome }}
+          CI_REVIEWER_EVENT: ${{ github.event_name }}
+          CI_REVIEWER_HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.head }}
+          CI_REVIEWER_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.number || inputs.pr }}
+          CI_REVIEWER_BASE: origin/main
+          CI_REVIEWER_CHECKOUT: ${{ github.workspace }}
+          CI_REVIEWER_MAIN_DIR: ${{ runner.temp }}/ci-reviewer-main
+          CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}
+          CI_REVIEWER_HAS_KEY: ${{ needs.gate.outputs.has_key }}
+          CI_REVIEWER_OUT: ${{ runner.temp }}/ci-reviewer-out
+        run: |
+          set -euo pipefail
+          OUT="$CI_REVIEWER_OUT"
+          main="$CI_REVIEWER_MAIN_DIR"
+          mkdir -p "$OUT"
+          if [ "${SETUP_OUTCOME:-}" != success ]; then
+            printf '%s\n' 'NO VERDICT (suites not run)' > "$OUT/verdict.txt"
+            printf '%s\n' 'NO VERDICT (suites not run)' > "$OUT/summary.txt"
+            printf '%s\n' skip > "$OUT/post.txt"
+            printf '%s\n' no > "$OUT/need-suites"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '### CI reviewer'
+                echo 'NO VERDICT (suites not run)'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+            exit 0
+          fi
+          set +e
+          node "$main/scripts/ci-reviewer/runner.mjs" prepare-suites
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ] && [ ! -f "$OUT/verdict.txt" ]; then
+            printf '%s\n' 'NO VERDICT (error: prepare)' > "$OUT/verdict.txt"
+            printf '%s\n' 'NO VERDICT (error: prepare)' > "$OUT/summary.txt"
+            printf '%s\n' skip > "$OUT/post.txt"
+          fi
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$OUT/summary.txt" ]; then
+            {
+              echo '### CI reviewer'
+              cat "$OUT/summary.txt"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit 0
+      - name: Upload the context
+        if: success()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ci-reviewer-context
+          path: ${{ runner.temp }}/ci-reviewer-out
+          if-no-files-found: ignore
+
+  review:
+    needs: [gate, prepare]
+    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.gate.result == 'success' && needs.prepare.result == 'success'
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: ci-reviewer-paid
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.head }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch origin/main for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ask="$RUNNER_TEMP/ci-reviewer-askpass.sh"
+          umask 077
+          cat > "$ask" << 'EOF'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' 'x-access-token' ;;
+            *) printf '%s\n' "$GH_TOKEN" ;;
+          esac
+          EOF
+          chmod 700 "$ask"
+          export GIT_ASKPASS="$ask"
+          export GIT_TERMINAL_PROMPT=0
+          git -c credential.helper= fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main >/dev/null 2>&1
+          code=$?
+          rm -f "$ask"
+          if [ "$code" -eq 0 ]; then
+            printf '%s\n' ok > "$RUNNER_TEMP/ci-reviewer-fetch.ok"
+          else
+            printf '%s\n' failed > "$RUNNER_TEMP/ci-reviewer-fetch.ok"
+          fi
+          exit 0
+      - name: Download the context
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ci-reviewer-context
+          path: ${{ runner.temp }}/ci-reviewer-out
+      - name: Record the current head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_REVIEWER_PR: ${{ inputs.pr }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/ci-reviewer-current-head.txt"
+          if ! printf '%s' "$CI_REVIEWER_PR" | grep -Eq '^[0-9]+$'; then
+            printf '%s\n' unreadable > "$out"
+            exit 0
+          fi
+          oid="$(gh pr view "$CI_REVIEWER_PR" --json headRefOid --jq .headRefOid 2>/dev/null || true)"
+          if printf '%s' "$oid" | grep -Eq '^[0-9a-f]{40}$'; then
+            printf '%s\n' "$oid" > "$out"
+          else
+            printf '%s\n' unreadable > "$out"
+          fi
+          exit 0
+      - name: Read the verdict ledger
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          comments="$RUNNER_TEMP/ci-reviewer-comments.json"
+          flag="$RUNNER_TEMP/ci-reviewer-ledger.ok"
+          printf '%s\n' '[]' > "$comments"
+          fetch_flag="$(tr -d '[:space:]' < "$RUNNER_TEMP/ci-reviewer-fetch.ok" 2>/dev/null || true)"
+          if [ "$fetch_flag" != ok ]; then
+            printf '%s\n' unreadable > "$flag"
+            exit 0
+          fi
+          if ! git cat-file -e "origin/main:scripts/ci-reviewer/accounts.json"; then
+            printf '%s\n' missing > "$flag"
+            exit 0
+          fi
+          set +e
+          since="$(
+            git show "origin/main:scripts/ci-reviewer/accounts.json" | node --input-type=module -e '
+              const chunks = [];
+              for await (const chunk of process.stdin) chunks.push(chunk);
+              const raw = Buffer.concat(chunks).toString("utf8");
+              let table;
+              try { table = JSON.parse(raw); } catch { process.exit(2); }
+              const since = table && table.ledger_since;
+              if (typeof since !== "string" || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/.test(since)) process.exit(2);
+              process.stdout.write(since);
+            '
+          )"
+          node_code=$?
+          set -e
+          if [ "$node_code" -ne 0 ] || [ -z "${since:-}" ]; then
+            printf '%s\n' unreadable > "$flag"
+            exit 0
+          fi
+          if ! printf '%s' "$GITHUB_REPOSITORY" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; then
+            printf '%s\n' unreadable > "$flag"
+            exit 0
+          fi
+          set +e
+          body="$(gh api --paginate --slurp "/repos/${GITHUB_REPOSITORY}/issues/comments?since=${since}&per_page=100" 2>/dev/null)"
+          api_code=$?
+          set -e
+          if [ "$api_code" -ne 0 ]; then
+            printf '%s\n' '[]' > "$comments"
+            printf '%s\n' unreadable > "$flag"
+            exit 0
+          fi
+          set +e
+          printf '%s' "$body" | node --input-type=module -e '
+            const chunks = [];
+            for await (const chunk of process.stdin) chunks.push(chunk);
+            const raw = Buffer.concat(chunks).toString("utf8");
+            let value;
+            try { value = JSON.parse(raw); } catch { process.exit(2); }
+            if (!Array.isArray(value)) process.exit(2);
+            const flat = value.every((page) => Array.isArray(page)) ? value.flat() : value;
+            if (!Array.isArray(flat)) process.exit(2);
+            process.stdout.write(JSON.stringify(flat));
+          ' > "$comments"
+          parse_code=$?
+          set -e
+          if [ "$parse_code" -ne 0 ]; then
+            printf '%s\n' '[]' > "$comments"
+            printf '%s\n' unreadable > "$flag"
+            exit 0
+          fi
+          printf '%s\n' ok > "$flag"
+          exit 0
+      - name: Review
+        env:
+          GITHUB_TOKEN: ""
+          GH_TOKEN: ""
+          ANTHROPIC_API_KEY_CI_REVIEW_BH1: ${{ secrets.ANTHROPIC_API_KEY_CI_REVIEW_BH1 }}
+          ANTHROPIC_API_KEY_CI_REVIEW_BH2: ${{ secrets.ANTHROPIC_API_KEY_CI_REVIEW_BH2 }}
+          ANTHROPIC_API_KEY_CI_REVIEW_GOGOCASH: ${{ secrets.ANTHROPIC_API_KEY_CI_REVIEW_GOGOCASH }}
+          ANTHROPIC_API_KEY_CI_REVIEW_EXTRA1: ${{ secrets.ANTHROPIC_API_KEY_CI_REVIEW_EXTRA1 }}
+          ANTHROPIC_API_KEY_CI_REVIEW_EXTRA2: ${{ secrets.ANTHROPIC_API_KEY_CI_REVIEW_EXTRA2 }}
+          CI_REVIEWER_EVENT: workflow_dispatch
+          CI_REVIEWER_HEAD: ${{ inputs.head }}
+          CI_REVIEWER_PR: ${{ inputs.pr }}
+          CI_REVIEWER_BASE: origin/main
+          CI_REVIEWER_CHECKOUT: ${{ github.workspace }}
+          CI_REVIEWER_MAIN_DIR: ${{ runner.temp }}/ci-reviewer-main
+          CI_REVIEWER_OUT: ${{ runner.temp }}/ci-reviewer-out
+          CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}
+          CI_REVIEWER_HAS_KEY: ${{ needs.gate.outputs.has_key }}
+        run: |
+          set -euo pipefail
+          OUT="$CI_REVIEWER_OUT"
+          main="$CI_REVIEWER_MAIN_DIR"
+          mkdir -p "$OUT" "$main/scripts"
+          printf '%s\n' skip > "$OUT/post.txt"
+          note() {
+            flag=skip
+            if [ -f "$OUT/post.txt" ]; then
+              flag="$(tr -d '[:space:]' < "$OUT/post.txt")"
+            fi
+            if [ "$flag" != redacted ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$OUT/summary.txt" ]; then
+              {
+                echo '### CI reviewer'
+                cat "$OUT/summary.txt"
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          }
+          fetch_flag="$(tr -d '[:space:]' < "$RUNNER_TEMP/ci-reviewer-fetch.ok" 2>/dev/null || true)"
+          if [ "$fetch_flag" != ok ]; then
+            printf '%s\n' 'NO VERDICT (error: fetch)' > "$OUT/verdict.txt"
+            printf '%s\n' 'NO VERDICT (error: fetch)' > "$OUT/summary.txt"
+            printf '%s\n' skip > "$OUT/post.txt"
+            note
+            exit 0
+          fi
+          if ! git cat-file -e "origin/main:scripts/ci-reviewer/runner.mjs"; then
+            printf '%s\n' 'NO VERDICT (eligibility unknown)' > "$OUT/verdict.txt"
+            printf '%s\n' 'NO VERDICT (eligibility unknown)' > "$OUT/summary.txt"
+            printf '%s\n' skip > "$OUT/post.txt"
+            note
+            exit 0
+          fi
+          set +e
+          git show "origin/main:scripts/risk-tier.mjs" > "$main/scripts/risk-tier.mjs"
+          s1=$?
+          git show "origin/main:scripts/risk-tier.config.json" > "$main/scripts/risk-tier.config.json"
+          s2=$?
+          git show "origin/main:scripts/check-hidden-code.mjs" > "$main/scripts/check-hidden-code.mjs"
+          s3=$?
+          git archive "origin/main" scripts/ci-reviewer | tar -x -C "$main"
+          s4=$?
+          set -e
+          if [ "$s1" -ne 0 ] || [ "$s2" -ne 0 ] || [ "$s3" -ne 0 ] || [ "$s4" -ne 0 ]; then
+            printf '%s\n' 'NO VERDICT (error: review)' > "$OUT/verdict.txt"
+            printf '%s\n' 'NO VERDICT (error: review)' > "$OUT/summary.txt"
+            printf '%s\n' skip > "$OUT/post.txt"
+            note
+            exit 0
+          fi
+          set +e
+          node "$main/scripts/ci-reviewer/runner.mjs" review
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            flag=skip
+            if [ -f "$OUT/post.txt" ]; then
+              flag="$(tr -d '[:space:]' < "$OUT/post.txt")"
+            fi
+            if [ "$flag" = redacted ]; then
+              exit "$code"
+            fi
+            if [ ! -f "$OUT/verdict.txt" ]; then
+              printf '%s\n' 'NO VERDICT (error: review)' > "$OUT/verdict.txt"
+              printf '%s\n' 'NO VERDICT (error: review)' > "$OUT/summary.txt"
+              printf '%s\n' skip > "$OUT/post.txt"
+            fi
+          fi
+          note
+          exit 0
+      - name: Upload the verdict
+        if: success()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ci-reviewer-verdict
+          path: ${{ runner.temp }}/ci-reviewer-out
+          if-no-files-found: ignore
+      - name: Post the verdict comment
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_REVIEWER_PR: ${{ inputs.pr }}
+          CI_REVIEWER_HEAD: ${{ inputs.head }}
+          CI_REVIEWER_OUT: ${{ runner.temp }}/ci-reviewer-out
+        run: |
+          set -euo pipefail
+          OUT="$CI_REVIEWER_OUT"
+          flag=skip
+          if [ -f "$OUT/post.txt" ]; then
+            flag="$(tr -d '[:space:]' < "$OUT/post.txt")"
+          fi
+          head7="$(printf '%s' "$CI_REVIEWER_HEAD" | cut -c1-7)"
+          if [ "$flag" = redacted ]; then
+            gh pr comment "$CI_REVIEWER_PR" --body "CI review NO VERDICT (redacted) at ${head7}"
+            exit 1
+          fi
+          if [ "$flag" = post ]; then
+            gh pr comment "$CI_REVIEWER_PR" --body-file "$OUT/comment.txt"
+          fi
+          exit 0
