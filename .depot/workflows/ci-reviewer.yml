@@ -28,7 +28,7 @@
 #   RUNNER_TEMP/ci-reviewer-ledger.ok (ok, missing or unreadable)
 #   RUNNER_TEMP/ci-reviewer-current-head.txt (40-hex oid, or unreadable)
 #   RUNNER_TEMP/ci-reviewer-fetch.ok (ok or failed)
-# missing means origin/main has no account table, so nothing is spent.
+# missing means refs/remotes/origin/main has no account table, so nothing is spent.
 # unreadable means the table or the comment read failed. An empty
 # comment file plus unreadable is not zero spend.
 name: CI reviewer
@@ -177,7 +177,7 @@ jobs:
           CI_REVIEWER_EVENT: ${{ github.event_name }}
           CI_REVIEWER_HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.head }}
           CI_REVIEWER_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.number || inputs.pr }}
-          CI_REVIEWER_BASE: origin/main
+          CI_REVIEWER_BASE: refs/remotes/origin/main
           CI_REVIEWER_CHECKOUT: ${{ github.workspace }}
           CI_REVIEWER_MAIN_DIR: ${{ runner.temp }}/ci-reviewer-main
           CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}
@@ -209,17 +209,17 @@ jobs:
             fail_prepare
           fi
           set +e
-          git show "origin/main:scripts/risk-tier.mjs" > "$main/scripts/risk-tier.mjs" &&
-            git show "origin/main:scripts/risk-tier.config.json" > "$main/scripts/risk-tier.config.json" &&
-            git show "origin/main:scripts/check-hidden-code.mjs" > "$main/scripts/check-hidden-code.mjs"
+          git show "refs/remotes/origin/main:scripts/risk-tier.mjs" > "$main/scripts/risk-tier.mjs" &&
+            git show "refs/remotes/origin/main:scripts/risk-tier.config.json" > "$main/scripts/risk-tier.config.json" &&
+            git show "refs/remotes/origin/main:scripts/check-hidden-code.mjs" > "$main/scripts/check-hidden-code.mjs"
           copy_code=$?
           set -e
           if [ "$copy_code" -ne 0 ]; then
             fail_prepare
           fi
           set +e
-          if git cat-file -e "origin/main:scripts/ci-reviewer/runner.mjs"; then
-            git archive "origin/main" scripts/ci-reviewer | tar -x -C "$main"
+          if git cat-file -e "refs/remotes/origin/main:scripts/ci-reviewer/runner.mjs"; then
+            git archive "refs/remotes/origin/main" scripts/ci-reviewer | tar -x -C "$main"
             tree_code=$?
           else
             tree_code=0
@@ -233,9 +233,9 @@ jobs:
           if [ "$tree_code" -ne 0 ]; then
             fail_prepare
           fi
-          if git cat-file -e "origin/main:scripts/ci-reviewer/accounts.json"; then
+          if git cat-file -e "refs/remotes/origin/main:scripts/ci-reviewer/accounts.json"; then
             mkdir -p "$main/scripts/ci-reviewer"
-            git show "origin/main:scripts/ci-reviewer/accounts.json" > "$main/scripts/ci-reviewer/accounts.json" || fail_prepare
+            git show "refs/remotes/origin/main:scripts/ci-reviewer/accounts.json" > "$main/scripts/ci-reviewer/accounts.json" || fail_prepare
           fi
           if [ ! -f "$main/scripts/ci-reviewer/runner.mjs" ]; then
             fail_prepare
@@ -281,7 +281,7 @@ jobs:
           CI_REVIEWER_EVENT: ${{ github.event_name }}
           CI_REVIEWER_HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.head }}
           CI_REVIEWER_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.number || inputs.pr }}
-          CI_REVIEWER_BASE: origin/main
+          CI_REVIEWER_BASE: refs/remotes/origin/main
           CI_REVIEWER_CHECKOUT: ${{ github.workspace }}
           CI_REVIEWER_MAIN_DIR: ${{ runner.temp }}/ci-reviewer-main
           CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}
@@ -422,13 +422,13 @@ jobs:
             printf '%s\n' unreadable > "$flag"
             exit 0
           fi
-          if ! git cat-file -e "origin/main:scripts/ci-reviewer/accounts.json"; then
+          if ! git cat-file -e "refs/remotes/origin/main:scripts/ci-reviewer/accounts.json"; then
             printf '%s\n' missing > "$flag"
             exit 0
           fi
           set +e
           since="$(
-            git show "origin/main:scripts/ci-reviewer/accounts.json" | node --input-type=module -e '
+            git show "refs/remotes/origin/main:scripts/ci-reviewer/accounts.json" | node --input-type=module -e '
               const chunks = [];
               for await (const chunk of process.stdin) chunks.push(chunk);
               const raw = Buffer.concat(chunks).toString("utf8");
@@ -492,7 +492,7 @@ jobs:
           CI_REVIEWER_EVENT: workflow_dispatch
           CI_REVIEWER_HEAD: ${{ inputs.head }}
           CI_REVIEWER_PR: ${{ inputs.pr }}
-          CI_REVIEWER_BASE: origin/main
+          CI_REVIEWER_BASE: refs/remotes/origin/main
           CI_REVIEWER_CHECKOUT: ${{ github.workspace }}
           CI_REVIEWER_MAIN_DIR: ${{ runner.temp }}/ci-reviewer-main
           CI_REVIEWER_CONTEXT: ${{ runner.temp }}/ci-reviewer-context
@@ -525,7 +525,7 @@ jobs:
             note
             exit 0
           fi
-          if ! git cat-file -e "origin/main:scripts/ci-reviewer/runner.mjs"; then
+          if ! git cat-file -e "refs/remotes/origin/main:scripts/ci-reviewer/runner.mjs"; then
             printf '%s\n' 'NO VERDICT (eligibility unknown)' > "$OUT/verdict.txt"
             printf '%s\n' 'NO VERDICT (eligibility unknown)' > "$OUT/summary.txt"
             printf '%s\n' skip > "$OUT/post.txt"
@@ -533,13 +533,13 @@ jobs:
             exit 0
           fi
           set +e
-          git show "origin/main:scripts/risk-tier.mjs" > "$main/scripts/risk-tier.mjs"
+          git show "refs/remotes/origin/main:scripts/risk-tier.mjs" > "$main/scripts/risk-tier.mjs"
           s1=$?
-          git show "origin/main:scripts/risk-tier.config.json" > "$main/scripts/risk-tier.config.json"
+          git show "refs/remotes/origin/main:scripts/risk-tier.config.json" > "$main/scripts/risk-tier.config.json"
           s2=$?
-          git show "origin/main:scripts/check-hidden-code.mjs" > "$main/scripts/check-hidden-code.mjs"
+          git show "refs/remotes/origin/main:scripts/check-hidden-code.mjs" > "$main/scripts/check-hidden-code.mjs"
           s3=$?
-          git archive "origin/main" scripts/ci-reviewer | tar -x -C "$main"
+          git archive "refs/remotes/origin/main" scripts/ci-reviewer | tar -x -C "$main"
           s4=$?
           set -e
           if [ "$s1" -ne 0 ] || [ "$s2" -ne 0 ] || [ "$s3" -ne 0 ] || [ "$s4" -ne 0 ]; then
@@ -591,6 +591,9 @@ jobs:
     if: always() && !cancelled() && needs.gate.outputs.inputs_ok == 'yes' && (needs.review.outputs.comment == 'post' || needs.review.outputs.comment == 'redacted')
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
+    concurrency:
+      group: ci-reviewer-paid
+      cancel-in-progress: false
     permissions:
       contents: read
       pull-requests: write

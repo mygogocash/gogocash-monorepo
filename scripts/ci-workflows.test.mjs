@@ -6947,7 +6947,7 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
   assert.match(w, /uses: actions\/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8\.0\.2/);
   assert.match(namedStepScript(w, 'Run recorded suites'), /prepare-suites/);
   const decideScript = namedStepScript(w, 'Decide eligibility');
-  assert.match(decideScript, /origin\/main:scripts\/ci-reviewer\/runner\.mjs/);
+  assert.match(decideScript, /refs\/remotes\/origin\/main:scripts\/ci-reviewer\/runner\.mjs/);
   assert.doesNotMatch(decideScript, /eligibility\.mjs/);
   assert.match(rawGate, /inputs_ok:/);
   const checkInputs = namedStepScript(w, 'Check the dispatch inputs');
@@ -7045,7 +7045,8 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
     /if: always\(\) && !cancelled\(\) && github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'/,
   );
   assert.match(rawReview, /group: ci-reviewer-paid\n {6}cancel-in-progress: false/);
-  assert.equal((w.match(/ci-reviewer-paid/g) ?? []).length, 1);
+  assert.match(rawPost, /group: ci-reviewer-paid\n {6}cancel-in-progress: false/);
+  assert.equal((w.match(/ci-reviewer-paid/g) ?? []).length, 2);
   assert.doesNotMatch(w, /cancel-in-progress: true/);
   assert.doesNotMatch(rawGate, /concurrency:/);
   assert.doesNotMatch(rawPrepare, /concurrency:/);
@@ -7062,8 +7063,20 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
   assert.match(reviewStep, /needs\.gate\.outputs\.paid == 'on' && secrets\.ANTHROPIC_API_KEY_CI_REVIEW_BH1/);
   assert.match(reviewStep, /GITHUB_TOKEN: ""/);
   assert.match(reviewStep, /GH_TOKEN: ""/);
-  assert.match(reviewScript, /git cat-file -e "origin\/main:scripts\/ci-reviewer\/runner\.mjs"/);
-  assert.match(reviewScript, /git archive "origin\/main" scripts\/ci-reviewer \| tar -x -C "\$main"/);
+  assert.match(reviewScript, /git cat-file -e "refs\/remotes\/origin\/main:scripts\/ci-reviewer\/runner\.mjs"/);
+  assert.match(reviewScript, /git archive "refs\/remotes\/origin\/main" scripts\/ci-reviewer \| tar -x -C "\$main"/);
+  const mainCopyLines = w.split('\n').filter((line) => (
+    /\bgit (?:show|cat-file|archive|merge-base|rev-parse|diff)\b/.test(line) ||
+    /CI_REVIEWER_BASE:/.test(line)
+  ));
+  assert.ok(mainCopyLines.length > 0);
+  for (const line of mainCopyLines) {
+    assert.equal(
+      line.replaceAll('refs/remotes/origin/main', '').includes('origin/main'),
+      false,
+      `bare origin/main in ${line.trim()}`,
+    );
+  }
   assert.match(reviewScript, /NO VERDICT \(eligibility unknown\)/);
   assert.match(reviewScript, /node "\$main\/scripts\/ci-reviewer\/runner\.mjs" review/);
   assert.doesNotMatch(reviewScript, /cp -R scripts\/ci-reviewer/);
