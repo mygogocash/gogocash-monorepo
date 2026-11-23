@@ -1001,9 +1001,10 @@ test('a suite that cannot run is not_run', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'ci-reviewer-suite-gap-'));
   const checkout = path.join(root, 'checkout');
   const toolCwd = path.join(root, 'tool');
+  const tempRoot = path.join(root, 'tmp');
   mkdirSync(checkout);
   mkdirSync(toolCwd);
-  const before = new Set(readdirSync(tmpdir()).filter((name) => name.startsWith('ci-reviewer-suite-')));
+  mkdirSync(tempRoot);
   const plan = {
     status: 0,
     signal: null,
@@ -1016,6 +1017,7 @@ test('a suite that cannot run is not_run', () => {
       base: 'refs/remotes/origin/main',
       toolCwd,
       env: { PATH: '/usr/bin' },
+      tempRoot,
       spawn: (spec) => {
         if (spec.command === 'npm') {
           return {
@@ -1035,6 +1037,7 @@ test('a suite that cannot run is not_run', () => {
       base: 'refs/remotes/origin/main',
       toolCwd,
       env: { PATH: '/usr/bin' },
+      tempRoot,
       spawn: (spec) => {
         if (spec.command === 'npm') {
           return { status: 1, signal: null, stdout: '', stderr: 'Could not read package.json' };
@@ -1049,13 +1052,53 @@ test('a suite that cannot run is not_run', () => {
       base: 'refs/remotes/origin/main',
       toolCwd,
       env: { PATH: '/usr/bin' },
+      tempRoot,
       spawn: (spec) => {
         if (spec.command === 'npm') return { status: null, signal: null, stdout: '', stderr: '' };
         return plan;
       },
     });
     assert.equal(spawnFailed.suiteStatus, 'not_run');
-    const left = readdirSync(tmpdir()).filter((name) => name.startsWith('ci-reviewer-suite-') && !before.has(name));
+    const left = readdirSync(tempRoot).filter((name) => name.startsWith('ci-reviewer-suite-'));
+    assert.deepEqual(left, []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a suite prefix inside the checkout is removed and not run', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'ci-reviewer-prefix-err-'));
+  const checkout = path.join(root, 'checkout');
+  const toolCwd = path.join(root, 'tool');
+  const tempRoot = path.join(checkout, 'tmp');
+  mkdirSync(checkout);
+  mkdirSync(toolCwd);
+  mkdirSync(tempRoot);
+  const plan = {
+    status: 0,
+    signal: null,
+    stdout: '[mongo-specs] apps/api/src/a.mongo.integration.spec.ts: shard 1\n',
+    stderr: '',
+  };
+  let npmCalls = 0;
+  try {
+    const result = runSuites({
+      checkout,
+      base: 'refs/remotes/origin/main',
+      toolCwd,
+      env: { PATH: '/usr/bin' },
+      tempRoot,
+      spawn: (spec) => {
+        if (spec.command === 'npm') {
+          npmCalls += 1;
+          return { status: 0, signal: null, stdout: '', stderr: '' };
+        }
+        return plan;
+      },
+    });
+    assert.equal(result.suiteStatus, 'not_run');
+    assert.equal(npmCalls, 0);
+    const left = readdirSync(tempRoot).filter((name) => name.startsWith('ci-reviewer-suite-'));
     assert.deepEqual(left, []);
   } finally {
     rmSync(root, { recursive: true, force: true });

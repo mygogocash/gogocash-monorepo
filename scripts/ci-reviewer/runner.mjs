@@ -147,8 +147,9 @@ export function parseSuitePlan(text) {
   return names;
 }
 
-function suitePrefix(checkoutReal) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-suite-'));
+function suitePrefix(checkoutReal, tempRoot) {
+  const root = typeof tempRoot === 'string' && tempRoot.length > 0 ? tempRoot : os.tmpdir();
+  const dir = fs.mkdtempSync(path.join(root, 'ci-reviewer-suite-'));
   try {
     const real = existingReal(dir);
     if (!real || inside(checkoutReal, real)) {
@@ -162,7 +163,7 @@ function suitePrefix(checkoutReal) {
   }
 }
 
-export function runSuites({ checkout, base, spawn, toolCwd, env }) {
+export function runSuites({ checkout, base, spawn, toolCwd, env, tempRoot }) {
   const checkoutReal = existingReal(checkout);
   const cwd = toolCwd ?? makeToolCwd(env ?? {}, checkoutReal);
   const spawnImpl = spawn ?? defaultSpawn;
@@ -195,7 +196,7 @@ export function runSuites({ checkout, base, spawn, toolCwd, env }) {
   }
   let prefix;
   try {
-    prefix = suitePrefix(checkoutReal);
+    prefix = suitePrefix(checkoutReal, tempRoot);
   } catch {
     return { suiteStatus: 'not_run', suiteNames: names, suiteLog: plan.stdout ?? '' };
   }
