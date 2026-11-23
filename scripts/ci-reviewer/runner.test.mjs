@@ -1005,6 +1005,133 @@ test('budget, turns, is_error, and other subtypes stay public', async () => {
   });
 });
 
+test('a token shape in the patch or the stat is refused before any spend', async () => {
+  const jwt = 'ey' + 'JhbGciOiJIUzI1NiJ9.ey' + 'JzdWIiOiIxIn0.signatureX';
+  const pem = '-----' + 'BEGIN PUBLIC KEY-----';
+  await withRoot(async (root) => {
+    const dirs = layout(root);
+    writeFileSync(path.join(dirs.context, 'context.json'), `${JSON.stringify({
+      suiteStatus: 'none',
+      suiteLog: '',
+    })}\n`);
+    const review = async (patch, stat) => {
+      let queries = 0;
+      let creds = 0;
+      const result = await run(root, {
+        phase: 'review',
+        env: envFor(root),
+        collect: () => ({ ...eligible(), patch, stat }),
+        table: fundedTable(),
+        now: NOW,
+        installSdk: () => {
+          throw new Error('install');
+        },
+        credentials: async () => {
+          creds += 1;
+          throw new Error('creds');
+        },
+        query: () => {
+          queries += 1;
+          throw new Error('query');
+        },
+      });
+      return { ...result, queries, creds };
+    };
+    const jwtHit = await review(`diff --git a/docs/note.md\n+${jwt}\n`, 'docs/note.md | 1 +\n');
+    assert.equal(jwtHit.queries, 0);
+    assert.equal(jwtHit.creds, 0);
+    assert.equal(jwtHit.code, 1);
+    assert.equal(jwtHit.stdout, 'NO VERDICT (redacted)\n');
+    assert.equal(readOut(root, 'post.txt'), 'redacted\n');
+    assert.equal(readOut(root, 'summary.txt'), null);
+    assert.equal(readOut(root, 'comment.txt'), null);
+    const pemHit = await review('diff --git a/docs/note.md\n+plain\n', pem);
+    assert.equal(pemHit.queries, 0);
+    assert.equal(pemHit.creds, 0);
+    assert.equal(pemHit.code, 1);
+    assert.equal(pemHit.stdout, 'NO VERDICT (redacted)\n');
+    assert.equal(readOut(root, 'post.txt'), 'redacted\n');
+    assert.equal(readOut(root, 'summary.txt'), null);
+  });
+});
+
+test('a plain diff is reviewed and a patch-only secret stays in the verdict', async () => {
+  await withRoot(async (root) => {
+    const dirs = layout(root);
+    writeFileSync(path.join(dirs.context, 'context.json'), `${JSON.stringify({
+      suiteStatus: 'none',
+      suiteLog: '',
+    })}\n`);
+    const calls = [];
+    const seen = [];
+    const plain = await run(root, {
+      phase: 'review',
+      env: envFor(root),
+      collect: () => ({
+        ...eligible(),
+        patch: 'diff --git a/docs/note.md\n+hello\n',
+        stat: 'docs/note.md | 1 +\n',
+      }),
+      table: fundedTable(),
+      now: NOW,
+      installSdk: () => {
+        throw new Error('install');
+      },
+      credentials: credsFor(root, calls, { count: 0 }),
+      query: queryFor(seen, passText()),
+    });
+    assert.equal(plain.stdout, 'VERDICT: PASS\n');
+    assert.equal(plain.code, 0);
+    assert.equal(calls.length, 1);
+    assert.equal(seen.length, 1);
+    assert.equal(readOut(root, 'post.txt'), 'post\n');
+    const only = 'patch-' + 'only-secret-value';
+    const planted = [];
+    const kept = await run(root, {
+      phase: 'review',
+      env: envFor(root),
+      collect: () => ({
+        ...eligible(),
+        patch: `diff --git a/docs/note.md\n+${only}\n`,
+        stat: 'docs/note.md | 1 +\n',
+      }),
+      table: fundedTable(),
+      now: NOW,
+      installSdk: () => {
+        throw new Error('install');
+      },
+      credentials: credsFor(root, calls, { count: 0 }),
+      query: ({ options }) => {
+        writeFileSync(
+          path.join(options.env.CLAUDE_CODE_FEDERATION_CACHE_DIR, 'session.json'),
+          JSON.stringify({
+            version: 1,
+            type: 'oauth_token',
+            access_token: only,
+            expires_at: 1700000000,
+          }),
+        );
+        planted.push(1);
+        return (async function* () {
+          yield {
+            type: 'result',
+            subtype: 'success',
+            is_error: false,
+            total_cost_usd: 1.25,
+            result: passText(),
+          };
+        })();
+      },
+    });
+    assert.equal(planted.length, 1);
+    assert.equal(kept.code, 0);
+    assert.equal(kept.stdout, 'VERDICT: PASS\n');
+    assert.equal(readOut(root, 'post.txt'), 'post\n');
+    assert.match(readOut(root, 'summary.txt'), /cost_usd 1\.25,/);
+    assert.equal(readOut(root, 'verdict.txt').includes(only), false);
+  });
+});
+
 test('the sdk env is only path plus the federation names', async () => {
   await withRoot(async (root) => {
     const dirs = layout(root);

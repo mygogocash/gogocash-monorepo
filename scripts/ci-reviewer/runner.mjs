@@ -554,7 +554,7 @@ function emit(decision, ctx) {
   const secrets = Array.isArray(decision.secrets)
     ? decision.secrets.filter((item) => typeof item === 'string' && item.length >= 8)
     : [];
-  const haystack = [rendered, summary, comment, decision.suiteLog, ctx.patch, ctx.stat];
+  const haystack = [rendered, summary, comment, decision.suiteLog];
   if (scanTexts(haystack, secrets)) {
     return emit({ ...decision, redact: true, exitCode: 1, secrets: [] }, ctx);
   }
@@ -1007,10 +1007,13 @@ export async function runCli(deps = {}) {
         continue;
       }
       if (decision.status === 'attempt') {
-        const attempted = await runAttempt(state, ctx);
         ctx.eligibility = state.eligibility;
         ctx.patch = state.collected?.patch ?? '';
         ctx.stat = state.collected?.stat ?? '';
+        if (scanTexts([ctx.patch, ctx.stat], [])) {
+          return emit(final('NO VERDICT (redacted)', { redact: true, exitCode: 1 }), ctx);
+        }
+        const attempted = await runAttempt(state, ctx);
         return emit(attempted, ctx);
       }
     }
