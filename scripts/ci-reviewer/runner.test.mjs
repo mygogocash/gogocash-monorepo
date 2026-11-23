@@ -866,6 +866,23 @@ test('a thrown review and a missing result count the opus cap', async () => {
     });
     assert.equal(missing.stdout, 'NO VERDICT (error: result)\n');
     assert.match(readOut(root, 'summary.txt'), /cost_usd 5,/);
+
+    const unreadable = await run(root, {
+      phase: 'review',
+      env: envFor(root),
+      collect: () => eligible(),
+      table: fundedTable(),
+      now: NOW,
+      installSdk: () => {
+        throw new Error('install');
+      },
+      credentials: credsFor(root, calls, cleanups),
+      query: () => (async function* () {
+        yield { type: 'result', subtype: 'success', is_error: false, total_cost_usd: 'nope', result: passText() };
+      })(),
+    });
+    assert.equal(unreadable.stdout, 'VERDICT: PASS\n');
+    assert.match(readOut(root, 'summary.txt'), /cost_usd 5,/);
   });
 });
 

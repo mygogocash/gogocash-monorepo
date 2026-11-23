@@ -31,7 +31,7 @@ test('each eligibility clause fails closed on its own', () => {
     [fixture({ founderLock: { status: 2, stdout: '' } }), 'eligibility unknown', 'founder-lock-readable'],
     [fixture({ founderLock: { status: 1, stdout: '' } }), 'founder-lock', 'founder-lock-ok'],
     [fixture({ founderLock: { status: 0, stdout: 'no' } }), 'founder-lock', 'founder-lock-ok'],
-    [fixture({ paths: Array.from({ length: FILE_CAP + 1 }, () => 'docs/note.md') }), 'file cap', 'file-cap'],
+    [fixture({ paths: Array.from({ length: 101 }, () => 'docs/note.md') }), 'file cap', 'file-cap'],
     [fixture({ paths: ['scripts/ci/foo.mjs'] }), 'protected path', 'protected-path'],
   ];
   for (const [input, reason, clause] of cases) {
@@ -50,8 +50,9 @@ test('protected paths stop at the directory boundary', () => {
 
 test('medium tier and the other protected roots stay pinned', () => {
   assert.equal(decideEligibility(fixture({ tier: 'medium' })).eligible, true);
+  assert.equal(FILE_CAP, 100);
   assert.equal(decideEligibility(fixture({
-    paths: Array.from({ length: FILE_CAP }, () => 'docs/note.md'),
+    paths: Array.from({ length: 100 }, () => 'docs/note.md'),
   })).eligible, true);
   assert.equal(isProtectedPath('.github/workflows/ci.yml'), true);
   assert.equal(isProtectedPath('.claude/settings.json'), true);
