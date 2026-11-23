@@ -293,14 +293,14 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // builds its own models with `mongoose.model` and injects nothing (Plan
   // line 256).
   'admin/membership',
-  // #6402 Part 33: the admin missing-order claims service. Its claim reads,
-  // the hand-off and the note are behind MissingOrdersPort; MissionOrder,
-  // Offer, User, Conversion and FeeRate are owned by other modules and
-  // injected only inside the adapter (#6402 question 2, option A). The two
-  // writes' activity row is the one named exception below. The file alone:
-  // the tracer and the partner record sync still inject models until #6402
-  // Part 34, which lists the folder instead.
-  'admin/missing-orders/missing-orders.service.ts',
+  // #6402 Part 34: the whole admin missing-orders folder. The claim reads,
+  // the hand-off and the note (Part 33), the partner tracer's reads and the
+  // partner record sync's reads and compare-and-set (Part 34) are behind
+  // MissingOrdersPort; MissionOrder, Offer, User, Conversion, FeeRate,
+  // Deeplink, GototrackActivationEvent and TrackingTap are owned by other
+  // modules and injected only inside the adapter (#6402 question 2, option
+  // A). The two claim writes' activity row is the one named exception below.
+  'admin/missing-orders',
   // #6402 Part 30: the admin Shops page and its Commissions Xtra import. The
   // shop links, programmes, order counts and feed are behind ShopLinksPort;
   // ShopLink is admin's own, Offer, Conversion and InvolveShop are owned by

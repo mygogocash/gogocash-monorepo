@@ -74,11 +74,15 @@ const featureModelTokens = (): unknown[] =>
   );
 
 /**
- * Boot guard for the claim tracer: it injects the activation-event model,
- * which AdminModule must register itself or Nest refuses to start.
+ * Boot guard for the claim tracer: it reads through the missing-orders port
+ * (#6402 Part 34), and the port's adapter injects these four models, the
+ * activation-event model among them, which AdminModule must register itself.
+ * The adapter takes them as optional, so a missing registration would not
+ * stop the boot and would fail at the first claim trace instead: this test is
+ * what stops it.
  */
 describe('AdminModule missing-order tracer wiring', () => {
-  it('provides MissingOrderPartnerTracer with every model it injects', () => {
+  it('provides MissingOrderPartnerTracer, and registers every model its port adapter reads', () => {
     expect(providersOf(AdminModule)).toContain(MissingOrderPartnerTracer);
     for (const name of [
       Offer.name,

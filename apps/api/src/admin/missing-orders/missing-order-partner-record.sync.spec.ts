@@ -5,6 +5,7 @@ import {
   decidePartnerRecord,
   partnerRecordSyncMode,
 } from './missing-order-partner-record.sync';
+import { MongoMissingOrdersAdapter } from './missing-orders.mongo.adapter';
 
 const CLAIMANT = new Types.ObjectId('507f1f77bcf86cd799439011');
 const OTHER_MEMBER = new Types.ObjectId('507f1f77bcf86cd799439099');
@@ -82,9 +83,17 @@ function makeSync(
 ) {
   const claimModel = claimStore(claims);
   const conversionModel = conversionStore(conversions);
+  // #6402 Part 34: the sync reads and writes through the port. The adapter is
+  // the real one, over these same two stand-ins (the sync never reads a
+  // programme, so its Offer model is a bare stand-in), so every `find`,
+  // `select`, `sort`, `limit` and `updateOne` it sends is still checked below.
   const sync = new MissingOrderPartnerRecordSync(
-    claimModel as never,
-    conversionModel as never,
+    new MongoMissingOrdersAdapter(
+      claimModel as never,
+      {} as never,
+      undefined,
+      conversionModel as never,
+    ),
   );
   return { sync, claimModel, conversionModel };
 }

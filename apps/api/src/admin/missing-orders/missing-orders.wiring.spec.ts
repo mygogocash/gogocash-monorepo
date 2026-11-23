@@ -13,8 +13,11 @@ import {
   TRANSACTION_PORT_PROVIDER,
 } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
+import { GototrackActivationEvent } from 'src/gototrack/schemas/gototrack-activation-event.schema';
+import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
@@ -22,6 +25,7 @@ import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminModule } from '../admin.module';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import { MissingOrderPartnerRecordSync } from './missing-order-partner-record.sync';
 import { MissingOrderPartnerTracer } from './missing-order-partner-tracer.service';
 import {
   MISSING_ORDERS_PORT_PROVIDER,
@@ -186,7 +190,7 @@ describe("the missing-orders port's wiring (#6402 Part 33)", () => {
     await expect(boot).rejects.toThrow(port.name);
   });
 
-  it('injects each model of the adapter by its own token, the last three optional', () => {
+  it('injects each model of the adapter by its own token, the last six optional', () => {
     const declared = (
       (Reflect.getMetadata(
         SELF_DECLARED_DEPS_METADATA,
@@ -201,6 +205,9 @@ describe("the missing-orders port's wiring (#6402 Part 33)", () => {
       [2, getModelToken(User.name)],
       [3, getModelToken(Conversion.name)],
       [4, getModelToken(FeeRate.name)],
+      [5, getModelToken(Deeplink.name)],
+      [6, getModelToken(GototrackActivationEvent.name)],
+      [7, getModelToken(TrackingTap.name)],
     ]);
     expect(
       [
@@ -209,7 +216,7 @@ describe("the missing-orders port's wiring (#6402 Part 33)", () => {
           MongoMissingOrdersAdapter,
         ) as number[]),
       ].sort(),
-    ).toEqual([2, 3, 4]);
+    ).toEqual([2, 3, 4, 5, 6, 7]);
   });
 
   it('provides the missing-orders port by its MongoDB adapter, and the transaction port by its own', async () => {
@@ -283,4 +290,221 @@ describe("the missing-orders port's wiring (#6402 Part 33)", () => {
       'MissionOrder.findByIdAndUpdate',
     ]);
   });
+});
+
+/**
+ * #6402 Part 34: the tracer and the partner-record sync take the
+ * missing-orders port, required, and inject no model of their own; the adapter
+ * reads each of their rows from the model of its own token.
+ */
+const TAP_WINDOW = {
+  from: new Date('2026-09-01T00:00:00.000Z'),
+  to: new Date('2026-10-01T00:00:00.000Z'),
+};
+
+/** The port as the module wires it when only its two required models exist. */
+async function portWithoutOptionalModels() {
+  const stores = fakeMissingOrdersStores();
+  const moduleRef = await Test.createTestingModule({
+    providers: [
+      MISSING_ORDERS_PORT_PROVIDER,
+      {
+        provide: getModelToken(MissionOrder.name),
+        useValue: stores.claimModel,
+      },
+      { provide: getModelToken(Offer.name), useValue: stores.offerModel },
+    ],
+  }).compile();
+  return { port: moduleRef.get(MissingOrdersPort), stores };
+}
+
+/** The tracer, the sync and the port, with a distinct stand-in for each of the eight models. */
+async function wiredTracerAndSync() {
+  const stores = fakeMissingOrdersStores();
+  const moduleRef = await Test.createTestingModule({
+    providers: [
+      MissingOrderPartnerTracer,
+      MissingOrderPartnerRecordSync,
+      MISSING_ORDERS_PORT_PROVIDER,
+      {
+        provide: getModelToken(MissionOrder.name),
+        useValue: stores.claimModel,
+      },
+      { provide: getModelToken(Offer.name), useValue: stores.offerModel },
+      { provide: getModelToken(User.name), useValue: stores.userModel },
+      {
+        provide: getModelToken(Conversion.name),
+        useValue: stores.conversionModel,
+      },
+      { provide: getModelToken(FeeRate.name), useValue: stores.feeRateModel },
+      {
+        provide: getModelToken(Deeplink.name),
+        useValue: stores.deeplinkModel,
+      },
+      {
+        provide: getModelToken(GototrackActivationEvent.name),
+        useValue: stores.activationModel,
+      },
+      {
+        provide: getModelToken(TrackingTap.name),
+        useValue: stores.trackingTapModel,
+      },
+    ],
+  }).compile();
+  return {
+    stores,
+    tracer: moduleRef.get(MissingOrderPartnerTracer),
+    sync: moduleRef.get(MissingOrderPartnerRecordSync),
+  };
+}
+
+describe("the partner tracer's and the partner-record sync's wiring (#6402 Part 34)", () => {
+  it('lists the tracer and the sync in AdminModule', () => {
+    const providers = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      AdminModule,
+    ) as unknown[];
+    expect(providers).toContain(MissingOrderPartnerTracer);
+    expect(providers).toContain(MissingOrderPartnerRecordSync);
+  });
+
+  it.each([
+    ['the tracer', MissingOrderPartnerTracer],
+    ['the sync', MissingOrderPartnerRecordSync],
+  ])(
+    'gives %s the missing-orders port, required, and no model',
+    (_name, service) => {
+      expect(Reflect.getMetadata('design:paramtypes', service)).toEqual([
+        MissingOrdersPort,
+      ]);
+      expect(
+        Reflect.getMetadata(OPTIONAL_DEPS_METADATA, service) ?? [],
+      ).toEqual([]);
+      expect(
+        Reflect.getMetadata(SELF_DECLARED_DEPS_METADATA, service) ?? [],
+      ).toEqual([]);
+    },
+  );
+
+  it.each([
+    ['the tracer', MissingOrderPartnerTracer],
+    ['the sync', MissingOrderPartnerRecordSync],
+  ])(
+    'refuses to boot %s without the missing-orders port',
+    async (_name, service) => {
+      const boot = Test.createTestingModule({ providers: [service] })
+        .useMocker((token) => (token === MissingOrdersPort ? undefined : {}))
+        .compile();
+      await expect(boot).rejects.toThrow(MissingOrdersPort.name);
+    },
+  );
+
+  it("reads the tracer's rows from the models of their own tokens, the four concurrent reads in the order they went out in", async () => {
+    const { tracer, stores } = await wiredTracerAndSync();
+    const purchase = new Date('2026-10-01T05:00:00.000Z');
+    stores.insert({
+      offers: [
+        {
+          _id: OFFER,
+          offer_id: 6101,
+          source: 'involve',
+          offer_name: 'Alpha Affiliate',
+          offer_name_display: 'Alpha',
+        },
+      ],
+      deeplinks: [
+        {
+          _id: new Types.ObjectId(),
+          user_id: MEMBER,
+          source: 'involve',
+          offer_id: 6101,
+          click_date: [new Date('2026-09-30T05:00:00.000Z')],
+          createdAt: new Date('2026-08-01T00:00:00.000Z'),
+        },
+      ],
+    });
+    const traced = await tracer.traceClaim({
+      user_id: MEMBER,
+      offer_id: OFFER,
+      purchase_date: purchase,
+    });
+    expect(traced).toMatchObject({ found: true, tapCount: 1 });
+    expect(modelsOf(stores)).toEqual([
+      'Offer.findById',
+      'Deeplink.find',
+      'GototrackActivationEvent.find',
+      'TrackingTap.find',
+      'TrackingTap.findOne',
+      'Offer.find',
+    ]);
+  });
+
+  it("reads and writes the sync's rows through the models of their own tokens", async () => {
+    const { sync, stores } = await wiredTracerAndSync();
+    stores.insert({
+      claims: [
+        {
+          _id: CLAIM,
+          user_id: MEMBER,
+          order_id: 'ORD-100100',
+          status: 'pending',
+          createdAt: FILED,
+        },
+      ],
+      conversions: [
+        {
+          _id: new Types.ObjectId(),
+          user_id: MEMBER,
+          adv_sub2: 'ORD-100100',
+          merchant_id: 1001,
+          offer_name: 'Alpha Shop',
+          conversion_id: 'CV-1',
+          conversion_status: 'rejected',
+          datetime_conversion: FILED,
+        },
+      ],
+    });
+    const result = await sync.run({ apply: true, now: FILED });
+    expect(result).toMatchObject({ checked: 1, linked: 1, rejected: 1 });
+    expect(modelsOf(stores)).toEqual([
+      'MissionOrder.find',
+      'Conversion.find',
+      'MissionOrder.updateOne',
+    ]);
+    expect(stores.storedClaims()[0]).toMatchObject({
+      status: 'rejected',
+      resolved_by: 'partner_record',
+    });
+  });
+
+  it.each([
+    [
+      'Deeplink',
+      (port: MissingOrdersPort) =>
+        port.findMemberLinkTaps(MEMBER.toHexString(), TAP_WINDOW),
+    ],
+    [
+      'GototrackActivationEvent',
+      (port: MissingOrdersPort) =>
+        port.findMemberActivations(MEMBER.toHexString(), TAP_WINDOW),
+    ],
+    [
+      'TrackingTap',
+      (port: MissingOrdersPort) =>
+        port.findMemberFailedTaps(MEMBER.toHexString(), TAP_WINDOW, 200),
+    ],
+    ['TrackingTap', (port: MissingOrdersPort) => port.findOldestTap()],
+    [
+      'Conversion',
+      (port: MissingOrdersPort) =>
+        port.findPartnerRecordConversions(MEMBER.toHexString(), 'ORD-1', 20),
+    ],
+  ])(
+    'rejects naming the %s model when the module registers none, never answering empty, and sends nothing',
+    async (name, read) => {
+      const { port, stores } = await portWithoutOptionalModels();
+      await expect(read(port)).rejects.toThrow(name);
+      expect(stores.calls).toEqual([]);
+    },
+  );
 });

@@ -7,6 +7,7 @@ import {
 } from 'src/tracking-tap/schemas/tracking-tap.schema';
 
 import { MissingOrderPartnerTracer } from './missing-order-partner-tracer.service';
+import { MongoMissingOrdersAdapter } from './missing-orders.mongo.adapter';
 
 const USER_ID = new Types.ObjectId('507f1f77bcf86cd799439011');
 const CLAIM_OFFER_ID = new Types.ObjectId('507f1f77bcf86cd799439012');
@@ -83,11 +84,21 @@ function makeTracer({
         chain(tapLogStart ? { occurred_at: tapLogStart } : null),
       ),
   };
+  // #6402 Part 34: the tracer reads through the port. The adapter is the real
+  // one, over these same four stand-ins (the tracer never reads a claim, so
+  // its claim model is a bare stand-in), so every `find`, `select`, `sort`,
+  // `hint` and `maxTimeMS` the tracer sends is still checked below.
   const tracer = new MissingOrderPartnerTracer(
-    offerModel as never,
-    deeplinkModel as never,
-    activationModel as never,
-    trackingTapModel as never,
+    new MongoMissingOrdersAdapter(
+      {} as never,
+      offerModel as never,
+      undefined,
+      undefined,
+      undefined,
+      deeplinkModel as never,
+      activationModel as never,
+      trackingTapModel as never,
+    ),
   );
   return {
     tracer,
@@ -754,5 +765,27 @@ describe('MissingOrderPartnerTracer failed-tap read warnings', () => {
     expect(warn).toHaveBeenLastCalledWith(
       'Claim trace could not read failed taps 3 time(s) since the last warning: operation exceeded time limit',
     );
+  });
+});
+
+describe('MissingOrderPartnerTracer.traceClaim given no claim', () => {
+  it('answers the empty trace and reads nothing', async () => {
+    const {
+      tracer,
+      offerModel,
+      deeplinkModel,
+      activationModel,
+      trackingTapModel,
+    } = makeTracer();
+
+    const result = await tracer.traceClaim(undefined);
+
+    expect(result).toMatchObject({ found: false });
+    expect(offerModel.findById).not.toHaveBeenCalled();
+    expect(offerModel.find).not.toHaveBeenCalled();
+    expect(deeplinkModel.find).not.toHaveBeenCalled();
+    expect(activationModel.find).not.toHaveBeenCalled();
+    expect(trackingTapModel.find).not.toHaveBeenCalled();
+    expect(trackingTapModel.findOne).not.toHaveBeenCalled();
   });
 });
