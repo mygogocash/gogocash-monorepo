@@ -316,6 +316,17 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // modules and injected only inside the adapter (#6402 question 2, option A).
   // No named exception.
   'admin/transactions',
+  // #6402 Part 16: the admin session service (refresh chains, the account
+  // generation). The admin rows and the refresh chains are behind
+  // AdminSessionPort; UserAdmin and AdminRefreshChain are injected only
+  // inside the adapter, and nothing here is a named exception.
+  'admin/session',
+  // #6402 Part 16: the sign-in lockout. Its streaks (a raw collection) are
+  // behind AdminLoginLockoutPort, and only the adapter takes the connection.
+  // The file alone: `user-admin-service.ts` still injects the UserAdmin model
+  // until #6402 Part 14, which lists the folder instead and drops this entry
+  // (a folder listed with an entry inside it is a finding).
+  'admin/user-admin/admin-login-lockout.ts',
 ]);
 
 /**

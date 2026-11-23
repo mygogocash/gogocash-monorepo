@@ -16,6 +16,7 @@ import {
   ADMIN_LOGIN_FAILURES_COLLECTION,
   AdminLoginLockout,
 } from './admin-login-lockout';
+import { ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER } from './admin-login-lockout.mongo.adapter';
 
 /**
  * #6402 Part 13a: the sign-in lockout (`AdminLoginLockout`), recorded call by
@@ -49,7 +50,7 @@ import {
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
-@Module({ providers: [AdminLoginLockout] })
+@Module({ providers: [AdminLoginLockout, ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER] })
 class AdminLoginLockoutRecordedModule {}
 
 const EMAIL = 'admin-1@example.invalid';
