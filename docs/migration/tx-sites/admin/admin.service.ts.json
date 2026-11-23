@@ -1,0 +1,205 @@
+{
+  "file": "admin/admin.service.ts",
+  "wrappers": [
+    {
+      "name": "withAdminRosterLock",
+      "file": "admin/admin.service.ts",
+      "reach": "private"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/admin.service.ts",
+      "enclosing": "AdminService.update",
+      "via": "withAdminRosterLock",
+      "ordinal": 1,
+      "models": [
+        "userAdminModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.assertAnotherSuperadminExists"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/admin.service.ts",
+      "enclosing": "AdminService.updateRequestWithdraw",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "goGoPassBenefitRedemptionModel",
+        "userModel",
+        "withdrawFeeCouponModel",
+        "withdrawFeeCouponRedemptionModel",
+        "withdrawMethodModel",
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "refuseIfMerged",
+        "releaseWithdrawReservation",
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/admin.service.ts",
+      "enclosing": "AdminService.remove",
+      "via": "withAdminRosterLock",
+      "ordinal": 1,
+      "models": [
+        "userAdminModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.assertAnotherSuperadminExists"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "admin/admin.service.ts",
+      "enclosing": "AdminService.withAdminRosterLock",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [
+        "(dynamic)"
+      ],
+      "sessionPassedTo": [
+        "work"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/admin.service.ts",
+      "enclosing": "AdminService.updateFeeRate",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "brandTermsVersionModel",
+        "feeRateModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "created.save",
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/admin.service.ts",
+      "enclosing": "AdminService.acceptOfferPartnerCurrency > enforced",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "save"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/admin.service.ts",
+      "enclosing": "AdminService.updateOfferWithIntegrity",
+      "via": "executeWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "save",
+        "this.categoryIntegrity.policyCategoryAssignment",
+        "this.offerSave.committedProgramme (no session)",
+        "this.offerSave.programmeCategories"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/admin.service.ts",
+      "enclosing": "AdminService.updateOfferWithIntegrity",
+      "via": "withPolicyCategoryAssignmentWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "save",
+        "storedOffer",
+        "this.appendActivityInRun",
+        "this.offerProgrammeBefore",
+        "this.offerSave.acceptPartnerCurrency",
+        "this.offerSave.editProgramme",
+        "this.offerSave.programmeCategories",
+        "this.offerSave.programmeInRun",
+        "this.policyMediaCleanup.journalLegacyReplacements",
+        "this.policyMediaRegistry.touchAttach",
+        "this.recordOfferProgrammeActivity",
+        "this.recordOfferTermsVersion"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/admin.service.ts",
+      "enclosing": "AdminService.updateOfferWithIntegrity",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "save"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/admin.service.ts",
+      "enclosing": "AdminService.updateCategoryWithIntegrity",
+      "via": "execute",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "mongoTokenFor",
+        "this.adminCategory.committedCategory (no session)",
+        "this.categoryIntegrity.reserveLegacyCategoryRenameInSession"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/admin.service.ts",
+      "enclosing": "AdminService.releaseQuarantinedConversion",
+      "via": "releaseQuarantinedAttribution",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/admin.service.ts",
+      "enclosing": "AdminService.addManualConversion",
+      "via": "upsertConversion",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": true
+    }
+  ]
+}

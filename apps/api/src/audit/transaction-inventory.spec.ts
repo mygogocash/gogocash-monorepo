@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import {
   mkdirSync,
   mkdtempSync,
@@ -8,39 +9,147 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 
+import { listShardSourceFiles } from './inventory-rows';
 import {
-  TRANSACTION_INVENTORY_JSON_PATH,
-  TRANSACTION_INVENTORY_MARKDOWN_PATH,
-  renderTransactionInventoryMarkdown,
+  TRANSACTION_INVENTORY_SHARDS_DIR,
   scanTransactionSites,
-  serializeTransactionInventory,
+  serializeTransactionInventoryShard,
+  transactionInventoryShardPath,
+  transactionInventoryShards,
 } from './transaction-inventory';
 
 /**
- * Drift guard (#6347): the committed list of transaction sites is what the
+ * Drift guard (#6347): the committed shards of transaction sites are what the
  * code says today.
  *
  * The Neon move (plan on #2137) puts a data-access layer under the API, and
- * every transaction has to cross it. `docs/migration/tx-sites.json` is the one
- * list of them. A transaction added without a row would be missed when its
- * module moves behind the layer, so this spec re-runs the scan and compares.
+ * every transaction has to cross it. One file under `docs/migration/tx-sites/`
+ * lists the wrappers and sites of one source file. A transaction added without
+ * its shard would be missed when its module moves behind the layer, so this
+ * spec re-runs the scan and compares. Counts are computed from that scan.
+ * `tx-sites.json` and `tx-sites.md` are written only with `--totals` and this
+ * spec does not read them.
  *
  * When it fails: run `npm run audit:transaction-inventory -w gogocash-api`
- * and commit both files.
+ * and commit the shard files that changed.
  */
 describe('transaction inventory', () => {
   const inventory = scanTransactionSites();
+  const shards = transactionInventoryShards(inventory);
 
-  it('the committed JSON is what the scan finds today', () => {
-    expect(readFileSync(TRANSACTION_INVENTORY_JSON_PATH, 'utf8')).toBe(
-      serializeTransactionInventory(inventory),
+  it('has a shard for every source file that has a wrapper or a site', () => {
+    const onDisk = new Set(
+      listShardSourceFiles(TRANSACTION_INVENTORY_SHARDS_DIR),
     );
+    expect(
+      shards.map((shard) => shard.file).filter((file) => !onDisk.has(file)),
+    ).toEqual([]);
   });
 
-  it('the committed table is built from that JSON', () => {
-    expect(readFileSync(TRANSACTION_INVENTORY_MARKDOWN_PATH, 'utf8')).toBe(
-      renderTransactionInventoryMarkdown(inventory),
-    );
+  it('has no shard for a source file with no wrapper and no site', () => {
+    const expected = new Set(shards.map((shard) => shard.file));
+    expect(
+      listShardSourceFiles(TRANSACTION_INVENTORY_SHARDS_DIR).filter(
+        (file) => !expected.has(file),
+      ),
+    ).toEqual([]);
+  });
+
+  it('every shard matches the scan byte for byte', () => {
+    for (const shard of shards) {
+      expect(
+        readFileSync(transactionInventoryShardPath(shard.file), 'utf8'),
+      ).toBe(serializeTransactionInventoryShard(shard));
+    }
+  });
+
+  it('two pulls that add sites in different source files merge with no conflict and the sum of the sites', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'tx-shard-merge-'));
+    const git = (args: string[]) => {
+      const result = spawnSync('git', args, {
+        cwd: dir,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: 'proof',
+          GIT_AUTHOR_EMAIL: 'proof@example.invalid',
+          GIT_COMMITTER_NAME: 'proof',
+          GIT_COMMITTER_EMAIL: 'proof@example.invalid',
+        },
+      });
+      return result;
+    };
+    const shardText = (file: string, via: string) =>
+      `${JSON.stringify(
+        {
+          file,
+          wrappers: [],
+          sites: [
+            {
+              kind: 'opening',
+              file,
+              enclosing: 'Example.go',
+              via,
+              ordinal: 1,
+              models: [],
+              collections: [],
+              sessionPassedTo: [],
+              unresolved: true,
+            },
+          ],
+        },
+        null,
+        2,
+      )}\n`;
+    const commitShard = (branch: string, file: string, via: string) => {
+      expect(git(['checkout', '-q', '-B', branch, 'main']).status).toBe(0);
+      const full = path.join(dir, 'docs/migration/tx-sites', `${file}.json`);
+      mkdirSync(path.dirname(full), { recursive: true });
+      writeFileSync(full, shardText(file, via));
+      expect(git(['add', '-A']).status).toBe(0);
+      expect(git(['commit', '-q', '-m', `add ${file}`]).status).toBe(0);
+    };
+    try {
+      expect(git(['init', '-q', '-b', 'main']).status).toBe(0);
+      writeFileSync(path.join(dir, 'README'), 'base\n');
+      expect(git(['add', 'README']).status).toBe(0);
+      expect(git(['commit', '-q', '-m', 'base']).status).toBe(0);
+      commitShard('pull-a', 'admin/a.service.ts', 'withTransaction');
+      commitShard('pull-b', 'offer/b.service.ts', 'runInTransaction');
+      const names = (range: string) =>
+        (git(['diff', '--name-only', range]).stdout ?? '')
+          .split('\n')
+          .filter((line) => line !== '');
+      const filesA = names('main...pull-a');
+      const filesB = names('main...pull-b');
+      expect(filesA.filter((file) => filesB.includes(file))).toEqual([]);
+      expect(filesA).toEqual([
+        'docs/migration/tx-sites/admin/a.service.ts.json',
+      ]);
+      expect(filesB).toEqual([
+        'docs/migration/tx-sites/offer/b.service.ts.json',
+      ]);
+      expect(git(['checkout', '-q', 'pull-b']).status).toBe(0);
+      const merged = git(['merge', '--no-edit', 'pull-a']);
+      expect(merged.status).toBe(0);
+      const siteCount = ['admin/a.service.ts', 'offer/b.service.ts']
+        .map((file) =>
+          JSON.parse(
+            readFileSync(
+              path.join(dir, 'docs/migration/tx-sites', `${file}.json`),
+              'utf8',
+            ),
+          ),
+        )
+        .reduce(
+          (sum: number, shard: { sites: unknown[] }) =>
+            sum + shard.sites.length,
+          0,
+        );
+      expect(siteCount).toBe(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   // A scan that silently found nothing would agree with an empty file. These
