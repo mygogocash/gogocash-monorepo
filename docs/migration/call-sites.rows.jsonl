@@ -1,6 +1,6 @@
 {"module":"accesstrade","calls":7,"inTransaction":0}
 
-{"module":"admin","calls":135,"inTransaction":31}
+{"module":"admin","calls":134,"inTransaction":31}
 
 {"module":"admin/activity","calls":10,"inTransaction":1}
 
@@ -162,7 +162,7 @@
 
 {"module":"point","calls":188,"inTransaction":14}
 
-{"module":"policy","calls":113,"inTransaction":89}
+{"module":"policy","calls":112,"inTransaction":88}
 
 {"module":"problem-report","calls":5,"inTransaction":0}
 

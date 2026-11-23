@@ -149,7 +149,6 @@ import { Brand } from 'src/brand/schemas/brand.schema';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
 import { OfferDisplayTags } from 'src/offer/offer-display-tags.util';
 import { assertMaxCapNotNegative } from 'src/offer/negative-max-cap';
-import { Category } from 'src/offer/schemas/category.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
@@ -162,6 +161,7 @@ import {
   type HomeBannerSlot,
   type PageBannerSlot,
 } from './admin-banners.port';
+import { AdminCategoryPort } from './admin-category.port';
 import {
   AdminCuratedListsPort,
   type RailScope,
@@ -282,7 +282,10 @@ import {
   requireOneOf,
   requireTrimmedString,
 } from 'src/common/mongo-query';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import {
+  mongoSessionOf,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { resolveAdminOfferLinkFields } from './admin-offer-link-fields';
 import {
@@ -916,7 +919,11 @@ export class AdminService {
     @InjectModel(FeeRate.name) private feeRateModel: Model<FeeRate>,
     @InjectModel(Offer.name) private offerModel: Model<Offer>,
     @InjectModel(Brand.name) private brandModel: Model<Brand>,
-    @InjectModel(Category.name) private categoryModel: Model<Category>,
+    // #6402 Part 28: the categories the update methods read and save, only
+    // through their port. In the Category model's place, so no positional
+    // argument moves. Required: a module without
+    // ADMIN_CATEGORY_PORT_PROVIDER fails to boot.
+    private readonly adminCategory: AdminCategoryPort,
     @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
     @InjectModel(UserMyCashback.name)
     private userMyCashbackModel: Model<UserMyCashback>,
@@ -4636,7 +4643,7 @@ export class AdminService {
     // Only read the before snapshot when an actor will write an activity row,
     // so media-integrity recovery paths keep their existing findById order.
     const before = actor?.id
-      ? await this.categoryModel.findById(id).lean()
+      ? await this.adminCategory.storedCategory(id)
       : null;
     const result = await this.categoryIntegrity.withNormalWrite({
       legacy: () => this.updateCategoryLegacy(id, updateData),
@@ -4684,7 +4691,7 @@ export class AdminService {
     id: string,
     updateData: AdminCategoryUpdateData,
   ) {
-    const data = await this.categoryModel.findById(id).exec();
+    const data = await this.adminCategory.categoryToEdit(id);
     if (!data) throw new NotFoundException('Category not found');
     const image = updateData.image
       ? await this.storedMediaService.replace(
@@ -4700,39 +4707,30 @@ export class AdminService {
           data.banner,
         )
       : undefined;
-    try {
-      return await this.categoryModel
-        .findByIdAndUpdate(
-          requireObjectId(id),
-          {
-            ...(updateData.name !== undefined ? { name: updateData.name } : {}),
-            image: image ?? data.image,
-            banner: banner ?? data.banner,
-          },
-          { returnDocument: 'after' },
-        )
-        .exec();
-    } catch (error) {
-      if (
-        error &&
-        typeof error === 'object' &&
-        'code' in error &&
-        error.code === 11000 &&
-        updateData.name !== undefined
-      ) {
-        throw new BadRequestException(
-          `A category named "${updateData.name}" already exists.`,
-        );
-      }
-      throw error;
+    // #6402 Part 28: a duplicate key on a save that carries a name comes back
+    // as the named result; any other store error (a duplicate on a save with
+    // no name included) leaves the port as the store threw it, as before.
+    const saved = await this.adminCategory.saveLegacyCategory(
+      requireObjectId(id).toHexString(),
+      {
+        ...(updateData.name !== undefined ? { name: updateData.name } : {}),
+        image: image ?? data.image,
+        banner: banner ?? data.banner,
+      },
+    );
+    if (saved.outcome === 'duplicate') {
+      throw new BadRequestException(
+        `A category named "${updateData.name}" already exists.`,
+      );
     }
+    return saved.category;
   }
 
   private async updateCategoryWithIntegrity(
     id: string,
     updateData: AdminCategoryUpdateData,
   ) {
-    const data = await this.categoryModel.findById(id).exec();
+    const data = await this.adminCategory.categoryToEdit(id);
     if (!data) {
       throw new NotFoundException('Category not found');
     }
@@ -4743,6 +4741,7 @@ export class AdminService {
       );
     }
     const ownerId = requireObjectId(id);
+    const categoryKey = ownerId.toHexString();
     const requestKey = `category-media:${ownerId}:${randomUUID()}`;
     const cleanupAttemptToken = randomUUID();
     const saved = await this.policyMediaWrite.execute({
@@ -4777,11 +4776,25 @@ export class AdminService {
             ]
           : []),
       ],
+      // #6402 Part 28: the owner commit keeps `execute`'s session, through
+      // the Part 1 bridge, as the #6402 Plan says for this Part: the rename
+      // reservation still takes the session, and the category reads and
+      // writes and the cleanup journal take a token bridged from it
+      // (`mongoTokenFor`). A duplicate key in the save ends the run as
+      // `DuplicateKeyError` (the adapter's `duplicateIn` spoils this token),
+      // and `execute` hands the store's own error to the failure resolution,
+      // as before: the command's `last_error` and the 500's log line keep the
+      // store's text, which `executeWithTx` would replace with the port's.
+      // Nothing in this commit may catch a store error: only this token is
+      // spoiled, so a swallowed duplicate would leave the run's own token
+      // usable and the driver would run the commit again for up to 120 s
+      // (the #6668 review's L1).
       commit: async (assets, session) => {
-        const current = await this.categoryModel
-          .findOne({ _id: ownerId, lifecycle_status: 'active' })
-          .session(session)
-          .lean();
+        const tx = mongoTokenFor(session);
+        const current = await this.adminCategory.activeCategoryInRun(
+          categoryKey,
+          tx,
+        );
         if (!current) {
           throw new NotFoundException('Category not found or inactive');
         }
@@ -4807,17 +4820,12 @@ export class AdminService {
           set.banner_asset = assets.banner;
           replaced.push(current.banner_asset ?? current.banner);
         }
-        const updated = await this.categoryModel
-          .findOneAndUpdate(
-            {
-              _id: ownerId,
-              lifecycle_status: 'active',
-              revision: current.revision,
-            },
-            { $set: set, $inc: { revision: 1 } },
-            { returnDocument: 'after', session },
-          )
-          .lean();
+        const updated = await this.adminCategory.saveCategoryAtRevision(
+          categoryKey,
+          current.revision,
+          set,
+          tx,
+        );
         if (!updated) {
           throw new ConflictException(
             'Category changed; refresh and try again.',
@@ -4832,12 +4840,12 @@ export class AdminService {
             reason: 'legacy-category-replaced',
             references: replaced.filter(Boolean),
           },
-          session,
+          tx,
         );
         return updated;
       },
       readCommittedOwner: () =>
-        this.categoryModel.findById(ownerId).read('primary').lean(),
+        this.adminCategory.committedCategory(categoryKey),
     });
     return this.surfaceMediaCleanup(
       saved,

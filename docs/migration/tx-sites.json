@@ -9,7 +9,7 @@
     "opening": 58,
     "wrapper": 46,
     "wrapper-caller": 91,
-    "unresolved": 76
+    "unresolved": 82
   },
   "wrappers": [
     {
@@ -437,15 +437,14 @@
       "enclosing": "AdminService.updateCategoryWithIntegrity",
       "via": "execute",
       "ordinal": 1,
-      "models": [
-        "categoryModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.categoryIntegrity.reserveLegacyCategoryRenameInSession",
-        "this.policyMediaCleanup.journalLegacyReplacements"
+        "mongoTokenFor",
+        "this.adminCategory.committedCategory (no session)",
+        "this.categoryIntegrity.reserveLegacyCategoryRenameInSession"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -2535,59 +2534,53 @@
       "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.recoverExpiredCommands",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.moveExpiredToCompensating"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.recoverExpiredCommands",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 2,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.store.failExpiredAttempt"
+      ],
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.recoverExpiredCommands",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 3,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.renewExpiredCompensation"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.claimCommand",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.claimCommandStep"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "opening",
@@ -2634,6 +2627,7 @@
       "sessionPassedTo": [
         "this.assertSourceIdentityAvailable",
         "this.categoryIntegrity.fenceReady",
+        "this.commitToken",
         "this.findDuplicateCategory",
         "this.mediaCleanup.journalCommandOwnedAssets",
         "this.mediaRegistry.touchAttachInSession"
@@ -2644,14 +2638,14 @@
       "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.beginCompensation",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.store.beginCompensation"
+      ],
+      "unresolved": true
     },
     {
       "kind": "wrapper",
