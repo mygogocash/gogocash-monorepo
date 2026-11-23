@@ -105,6 +105,40 @@
       },
       {
         "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "tracking_link": "https://invl.me/synthetic/replacement",
+            "provider_offer_id": 5103,
+            "provider_merchant_id": 103949,
+            "partner_availability": "available",
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:32:00.000Z"
+            },
+            "partner_hidden_reason": null,
+            "partner_hidden_at": null,
+            "partner_hidden_by_type": null,
+            "partner_hidden_by_id": null,
+            "partner_hidden_by_label": null,
+            "partner_hidden_was_live": null,
+            "updatedAt": {
+              "$date": "2026-11-15T05:32:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
         "collection": "involve_tracking_liveness_runs",
         "filter": {
           "_id": {
@@ -117,7 +151,7 @@
             "total": 3,
             "completed": 3,
             "counts": {
-              "relinked": 0,
+              "relinked": 1,
               "kept_hidden": 0
             },
             "finished_at": {
@@ -139,6 +173,49 @@
     ],
     "warnings": [],
     "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b100000000000000000002"
+            },
+            "cashback_allowed": true,
+            "commission_store": 5,
+            "countries_iso": [
+              "TH"
+            ],
+            "disabled": false,
+            "merchant_id": 7002,
+            "offer_id": 8802,
+            "offer_name": "Synthetic Trip",
+            "offer_name_display": "Synthetic Trip",
+            "partner_availability": "available",
+            "partner_hidden_at": null,
+            "partner_hidden_by_id": null,
+            "partner_hidden_by_label": null,
+            "partner_hidden_by_type": null,
+            "partner_hidden_reason": null,
+            "partner_hidden_was_live": null,
+            "partner_last_sync_error": null,
+            "partner_last_sync_state": "succeeded",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:32:00.000Z"
+            },
+            "preview_url": "https://trip.example.test/",
+            "product_type": [],
+            "provider_merchant_id": 103949,
+            "provider_offer_id": 5103,
+            "source": "involve",
+            "status": "approved",
+            "tracking_hop_class": "paused_interstitial",
+            "tracking_link": "https://invl.me/synthetic/replacement",
+            "updatedAt": {
+              "$date": "2026-11-15T05:32:00.000Z"
+            }
+          }
+        }
+      ],
       "involve_tracking_liveness_runs": [
         {
           "op": "updated",
@@ -153,7 +230,7 @@
             "country_set": "all",
             "counts": {
               "kept_hidden": 0,
-              "relinked": 0
+              "relinked": 1
             },
             "createdAt": {
               "$date": "2026-11-15T05:00:00.000Z"
@@ -195,7 +272,7 @@
           "metadata": {
             "run_id": "64b200000000000000000004",
             "hidden": 0,
-            "relinked": 0
+            "relinked": 1
           }
         }
       }

@@ -1,3 +1,8 @@
+import http from 'node:http';
+import type { ClientRequest, RequestOptions } from 'node:http';
+import https from 'node:https';
+import net from 'node:net';
+
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -50,7 +55,6 @@ import {
 import { InvolveService } from './involve.service';
 import { InvolveTrackingLivenessCron } from './involve-tracking-liveness.cron';
 import { InvolveTrackingLivenessService } from './involve-tracking-liveness.service';
-import * as hopTools from './involve-tracking-hop';
 import {
   probeInvolveTrackingHop,
   type InvolveTrackingHopObservation,
@@ -66,10 +70,196 @@ jest.mock('./involve-tracking-hop', () => {
   return {
     ...actual,
     probeInvolveTrackingHop: jest.fn(),
+    // The production pool finishes probes in completion order, so the command
+    // log and the hidden-batch names are not stable. Recordings walk the
+    // catalog by `_id`.
+    mapPool: async (
+      rows: readonly { _id?: { toString(): string } }[],
+      _concurrency: number,
+      worker: (row: { _id?: { toString(): string } }) => Promise<unknown>,
+    ) => {
+      const ordered = [...rows].sort((a, b) =>
+        String(a._id).localeCompare(String(b._id)),
+      );
+      const results: unknown[] = [];
+      for (const row of ordered) results.push(await worker(row));
+      return results;
+    },
+  };
+});
+
+/**
+ * Partner hop probes GET the tracking URL. The AccessTrade seed
+ * (`https://atth.me/synthetic/go`) used to leave this file and hit the live
+ * host. Each probe is a stand-in, and the suite also refuses non-loopback
+ * HTTP so a missed mock cannot record a live answer.
+ */
+jest.mock('src/accesstrade/accesstrade-tracking-hop', () => {
+  const actual = jest.requireActual('src/accesstrade/accesstrade-tracking-hop');
+  return {
+    ...actual,
+    probeAccesstradeTrackingHop: jest.fn(async () => ({
+      class: 'unknown',
+      status: 404,
+      host: null,
+      error: null,
+      remap_previous_offer_id: null,
+      remap_next_offer_id: null,
+    })),
+  };
+});
+
+jest.mock('src/optimise/optimise-tracking-hop', () => {
+  const actual = jest.requireActual('src/optimise/optimise-tracking-hop');
+  return {
+    ...actual,
+    probeOptimiseTrackingHop: jest.fn(async () => ({
+      class: 'unknown',
+      status: null,
+      host: null,
+      error: 'network',
+      remap_previous_offer_id: null,
+      remap_next_offer_id: null,
+    })),
+  };
+});
+
+jest.mock('src/impact/impact-tracking-hop', () => {
+  const actual = jest.requireActual('src/impact/impact-tracking-hop');
+  return {
+    ...actual,
+    probeImpactTrackingHop: jest.fn(async () => ({
+      class: 'unknown',
+      status: null,
+      host: null,
+      error: 'network',
+      remap_previous_offer_id: null,
+      remap_next_offer_id: null,
+    })),
   };
 });
 
 const probeHop = probeInvolveTrackingHop as jest.Mock;
+
+const liveHttpTargets: string[] = [];
+
+function isLoopbackHost(host: string | undefined): boolean {
+  if (!host) return false;
+  const name = host.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  return name === '127.0.0.1' || name === 'localhost' || name === '::1';
+}
+
+function requestHost(input: unknown, options: unknown): string {
+  if (typeof input === 'string') {
+    try {
+      return new URL(input).host;
+    } catch {
+      return input;
+    }
+  }
+  if (input instanceof URL) return input.host;
+  const record =
+    input && typeof input === 'object'
+      ? (input as RequestOptions & { href?: string })
+      : undefined;
+  const fromOptions =
+    options && typeof options === 'object'
+      ? (options as RequestOptions).hostname || (options as RequestOptions).host
+      : undefined;
+  return (
+    record?.hostname ||
+    record?.host ||
+    (typeof record?.href === 'string' ? new URL(record.href).host : '') ||
+    fromOptions ||
+    ''
+  );
+}
+
+function requestLabel(input: unknown, options: unknown): string {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.href;
+  const record = (input ?? {}) as RequestOptions & { href?: string };
+  const protocol = record.protocol ?? 'https:';
+  const host = requestHost(input, options) || 'unknown';
+  const path = record.path ?? '/';
+  return `${protocol}//${host}${path}`;
+}
+
+/**
+ * Count and refuse any HTTP that is not loopback. Mongo stays on
+ * `127.0.0.1`. A hop probe that forgets its mock increments the count and
+ * never opens a socket.
+ */
+function blockLiveHttp(): () => void {
+  const originalHttp = http.request;
+  const originalHttps = https.request;
+  const originalFetch = globalThis.fetch;
+  const wrap = (protocol: 'http' | 'https', original: typeof http.request) =>
+    function blockedRequest(
+      this: unknown,
+      input: string | URL | RequestOptions,
+      options?: RequestOptions | ((res: http.IncomingMessage) => void),
+      callback?: (res: http.IncomingMessage) => void,
+    ): ClientRequest {
+      const host = requestHost(input, options);
+      if (isLoopbackHost(host)) {
+        return original.apply(this, [input, options, callback] as never);
+      }
+      const label = requestLabel(input, options);
+      liveHttpTargets.push(`${protocol} ${label}`);
+      const Agent = protocol === 'https' ? https.Agent : http.Agent;
+      const agent = new Agent();
+      agent.createConnection = ((_opts, cb) => {
+        const error = Object.assign(new Error(`live HTTP blocked: ${label}`), {
+          code: 'ENETUNREACH',
+        });
+        const socket = new net.Socket();
+        if (typeof cb === 'function') {
+          process.nextTick(() => cb(error, socket));
+        }
+        return socket;
+      }) as typeof agent.createConnection;
+      if (typeof input === 'string' || input instanceof URL) {
+        const opts = {
+          ...(typeof options === 'object' && options ? options : {}),
+          agent,
+        };
+        const cb = typeof options === 'function' ? options : callback;
+        return original.call(this, input, opts, cb);
+      }
+      return original.call(
+        this,
+        { ...input, agent },
+        typeof options === 'function' ? options : callback,
+      );
+    };
+  http.request = wrap('http', originalHttp) as typeof http.request;
+  https.request = wrap('https', originalHttps) as typeof https.request;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
+    let host = '';
+    try {
+      host = new URL(url).host;
+    } catch {
+      host = url;
+    }
+    if (!isLoopbackHost(host)) {
+      liveHttpTargets.push(`fetch ${url}`);
+      throw new Error(`live HTTP blocked: ${url}`);
+    }
+    return originalFetch(input, init);
+  }) as typeof fetch;
+  return () => {
+    http.request = originalHttp;
+    https.request = originalHttps;
+    globalThis.fetch = originalFetch;
+  };
+}
 
 /**
  * #6398 Part 4 (PR A). Admin tracking-liveness routes, cron drain, hop persist
@@ -78,8 +268,9 @@ const probeHop = probeInvolveTrackingHop as jest.Mock;
  * layer. HTTP under `src/test-support/recorded/involve-liveness-p4/`; service
  * steps under `.../involve-liveness-p4/calls/`.
  *
- * STUBBED: Involve feed index, outbound hop probe, ops alerts, programme
- * rules. Pin ObjectId per step — never mock the constructor
+ * STUBBED: Involve feed index, Involve and partner hop probes, ops alerts,
+ * programme rules. Non-loopback HTTP is counted and refused. Pin ObjectId
+ * per step — never mock the constructor
  * (docs/agents/lessons/testing/2026-11-22-pin-objectid-index-per-recorded-step-not-the-constructor.md).
  */
 const STEP_BASE = new Date('2026-11-15T05:00:00.000Z');
@@ -115,18 +306,27 @@ const TRACKING = 'https://invl.me/synthetic/track';
 const involveCalls = callLog();
 const alertCalls = callLog();
 
+const REPLACEMENT_PREVIEW = 'https://trip.example.test/';
+const REPLACEMENT_LINK = 'https://invl.me/synthetic/replacement';
+
 const feedRow = {
   offer_id: 5103,
   merchant_id: 103949,
   offer_name: 'Synthetic Trip',
   preview_url: 'https://www.synthetic-shop.example.test/',
-  tracking_link: 'https://invl.me/synthetic/replacement',
+  tracking_link: REPLACEMENT_LINK,
 };
 
 let feedWarm = false;
 const feedIndex = () =>
   new Map([
-    [5103, { ...feedRow }],
+    [
+      5103,
+      {
+        ...feedRow,
+        preview_url: REPLACEMENT_PREVIEW,
+      },
+    ],
     [4216, { ...feedRow, offer_id: 4216 }],
     [6002, { ...feedRow, offer_id: 6002 }],
   ]);
@@ -248,12 +448,16 @@ function stabilizeParallelOfferCommands(source: EffectSource): EffectSource {
   };
 }
 
-function isMerchantProbe(args: unknown[]): boolean {
+function isProbeLog(args: unknown[]): boolean {
   return (
     typeof args[0] === 'string' &&
-    args[0].startsWith('event=tracking_liveness_probe ') &&
-    args[0].includes(' class=merchant ')
+    args[0].startsWith('event=tracking_liveness_probe ')
   );
+}
+
+function probeClass(args: unknown[]): string {
+  const match = String(args[0]).match(/ class=(\S+)/);
+  return match?.[1] ?? '';
 }
 
 function probeOfferId(args: unknown[]): number {
@@ -269,26 +473,44 @@ function merchantProbeRank(args: unknown[]): number {
   return pinned >= 0 ? pinned : 100 + id;
 }
 
+/**
+ * `alertCalls.record(args)` stores `[[payload]]`: dispatch's argument list is
+ * one element, and `callLog` wraps that list again. The payload's `items`
+ * string follows probe completion order, so sort the names and keep the
+ * nesting the recording already has.
+ */
 function stabilizeHiddenBatchAlerts(source: EffectSource): EffectSource {
   return {
     begin: () => source.begin(),
     end: async () => {
       const calls = (await source.end()) as unknown[][];
       return calls.map((args) => {
-        const payload = args[0] as Row | undefined;
+        const nested = Array.isArray(args[0]);
+        const payload = (nested ? (args[0] as unknown[])[0] : args[0]) as
+          Row | undefined;
         const vars = payload?.vars as Row | undefined;
-        if (!vars || typeof vars.items !== 'string') return args;
+        if (!payload || !vars || typeof vars.items !== 'string') return args;
         const items = String(vars.items)
           .split(', ')
           .sort((a, b) => a.localeCompare(b))
           .join(', ');
-        return [{ ...payload, vars: { ...vars, items } }];
+        const next = { ...payload, vars: { ...vars, items } };
+        return nested ? [[next]] : [next];
       });
     },
   };
 }
 
-/** Catalog probe logs race across TZs; recordings pin merchant probe order. */
+function probeLogRank(args: unknown[]): number {
+  if (probeClass(args) === 'merchant') return merchantProbeRank(args);
+  return probeOfferId(args);
+}
+
+/**
+ * Catalog probes run in a pool, so completion order is not the catalog order.
+ * Sort each contiguous run of one hop class. Merchant lines keep the pinned
+ * order the recordings already use; every other class sorts by offer id.
+ */
 function stabilizeProbeLogs(source: EffectSource): EffectSource {
   return {
     begin: () => source.begin(),
@@ -299,18 +521,23 @@ function stabilizeProbeLogs(source: EffectSource): EffectSource {
       }>;
       const out: typeof logs = [];
       for (let i = 0; i < logs.length;) {
-        if (!isMerchantProbe(logs[i].args)) {
+        if (!isProbeLog(logs[i].args)) {
           out.push(logs[i++]);
           continue;
         }
+        const klass = probeClass(logs[i].args);
         let j = i + 1;
-        while (j < logs.length && isMerchantProbe(logs[j].args)) j += 1;
+        while (
+          j < logs.length &&
+          isProbeLog(logs[j].args) &&
+          probeClass(logs[j].args) === klass
+        ) {
+          j += 1;
+        }
         out.push(
           ...logs
             .slice(i, j)
-            .sort(
-              (a, b) => merchantProbeRank(a.args) - merchantProbeRank(b.args),
-            ),
+            .sort((a, b) => probeLogRank(a.args) - probeLogRank(b.args)),
         );
         i = j;
       }
@@ -459,6 +686,7 @@ describeLocalMongo(
     );
 
     const OLD_ENV = { ...process.env };
+    let restoreLiveHttp: () => void = () => undefined;
 
     const callRecordings = `${__dirname}/../test-support/recorded/involve-liveness-p4/calls`;
     const replayCall = recordedServiceCalls(callRecordings, {
@@ -479,6 +707,7 @@ describeLocalMongo(
     });
 
     beforeAll(async () => {
+      restoreLiveHttp = blockLiveHttp();
       side = await mongoose
         .createConnection(
           localMongoDatabaseUri(baseMongoUri!, connection().db!.databaseName),
@@ -494,13 +723,19 @@ describeLocalMongo(
     });
 
     afterAll(async () => {
-      process.env = { ...OLD_ENV };
-      await side?.close().catch(() => undefined);
-      checkEveryStepReplayed(
-        replayCall.unreplayed(),
-        callRecordings,
-        jestRunFilter(),
-      );
+      console.info(`live_http_calls=${liveHttpTargets.length}`);
+      try {
+        expect(liveHttpTargets).toEqual([]);
+        process.env = { ...OLD_ENV };
+        await side?.close().catch(() => undefined);
+        checkEveryStepReplayed(
+          replayCall.unreplayed(),
+          callRecordings,
+          jestRunFilter(),
+        );
+      } finally {
+        restoreLiveHttp();
+      }
     });
 
     beforeEach(async () => {
@@ -513,16 +748,6 @@ describeLocalMongo(
       objectId.index = 0;
       probeHop.mockReset();
       probeHop.mockResolvedValue(MERCHANT_HOP);
-      if (jest.isMockFunction(hopTools.mapPool)) {
-        (hopTools.mapPool as jest.Mock).mockRestore();
-      }
-      jest
-        .spyOn(hopTools, 'mapPool')
-        .mockImplementation(async (rows, _concurrency, worker) => {
-          const results: unknown[] = [];
-          for (const row of rows) results.push(await worker(row));
-          return results;
-        });
       feedWarm = false;
       await side.collection('offers').deleteMany({});
       await side.collection('involve_tracking_liveness_runs').deleteMany({});
@@ -531,6 +756,23 @@ describeLocalMongo(
         .collection('offers')
         .insertMany(BASE_OFFERS.map((row) => ({ ...row })));
     });
+
+    async function seedRelinkCandidate() {
+      await side.collection('offers').updateOne(
+        { _id: OID(2) },
+        {
+          $set: {
+            offer_id: 8802,
+            offer_name: 'Synthetic Trip',
+            offer_name_display: 'Synthetic Trip',
+            preview_url: REPLACEMENT_PREVIEW,
+            partner_availability: 'unavailable',
+            tracking_link: TRACKING,
+          },
+          $unset: { provider_offer_id: '' },
+        },
+      );
+    }
 
     async function runStep(
       name: string,
@@ -904,17 +1146,7 @@ describeLocalMongo(
             createdAt: STEP_BASE,
             updatedAt: STEP_BASE,
           });
-          await side.collection('offers').updateOne(
-            { _id: OID(2) },
-            {
-              $set: {
-                offer_id: 4216,
-                provider_offer_id: 4216,
-                preview_url: 'https://www.trip.com/',
-                partner_availability: 'unavailable',
-              },
-            },
-          );
+          await seedRelinkCandidate();
         },
       ));
 
@@ -1067,6 +1299,16 @@ describeLocalMongo(
             actor: { type: 'admin', id: 'recorder', label: 'recorder' },
             now: STEP_BASE,
           }),
+      ));
+
+    it('40-relink-one-writes-link', () =>
+      runStep(
+        '40-relink-one-writes-link',
+        post(`/admin/tracking-liveness/${OID(2).toHexString()}/relink`),
+        async () => {
+          feedWarm = true;
+          await seedRelinkCandidate();
+        },
       ));
   },
 );
