@@ -7,6 +7,7 @@
 // sole active scheduler. Wired into .githooks/pre-push. Zero npm deps.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -6854,13 +6855,80 @@ test('mongo-specs summary: nothing selected passes; a failed plan fails (#6768)'
 // CI reviewer pilot. The workflow file is the security boundary, so this
 // contract locks it here. Unit tests under scripts/ci-reviewer/ land later;
 // spawn them only when they exist, so an empty directory stays green.
-const CI_REVIEWER_SECRETS = [
+//
+// Keyless (round 3). The workflow names no secret. Only the review job has
+// `id-token: write`, and Depot hands the token request credential to every
+// step of that job. So the tests below pin the whole job: which steps it has,
+// what each one is given, and that none but the Review step acts on text from
+// the pull request.
+const CI_REVIEWER_RETIRED_KEY_NAMES = [
   'ANTHROPIC_API_KEY_CI_REVIEW_BH1',
   'ANTHROPIC_API_KEY_CI_REVIEW_BH2',
   'ANTHROPIC_API_KEY_CI_REVIEW_GOGOCASH',
   'ANTHROPIC_API_KEY_CI_REVIEW_EXTRA1',
   'ANTHROPIC_API_KEY_CI_REVIEW_EXTRA2',
 ];
+const CI_REVIEWER_JOBS = ['gate', 'prepare', 'review', 'post'];
+const CI_REVIEWER_REVIEW_STEPS = [
+  'uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0',
+  'uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1',
+  'name: Fetch origin/main for review',
+  'name: Download the context',
+  'name: Record the current head',
+  'name: Read the verdict ledger',
+  'name: Review',
+  'name: Upload the verdict',
+  'name: Remove the token folder',
+];
+const CI_REVIEWER_REVIEW_IF =
+  "if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.gate.result == 'success' && needs.gate.outputs.inputs_ok == 'yes' && needs.prepare.result == 'success'";
+// Three digests, widest first. The named tests below say what must hold and
+// why; they read the file line by line, and a line check cannot cover every
+// way to break a rule. One added `env` line prints the token request
+// credential, a `? env` key with BASH_ENV runs a file from the checkout in
+// every script, and a second `paid=on` line overrides the off switch. So the
+// file is also pinned as text: any edit must change these values, in the same
+// pull request, after the edit has been read against the keyless tests.
+//
+// sha256 of the whole workflow file: `shasum -a 256 .depot/workflows/ci-reviewer.yml`.
+const CI_REVIEWER_WORKFLOW_SHA256 = '27eb4941d8be48c6887b6cf8fead7b0496a42d2edd0a3f809eb217e6fecc62b7';
+// sha256 of the review job, from its `review:` line to the line before
+// `post:`. Every line of that job runs with the token request credential in
+// its environment. Print the new value with:
+//   node -e "const t=require('fs').readFileSync('.depot/workflows/ci-reviewer.yml','utf8');const s=t.indexOf('\n  review:\n')+1;process.stdout.write(require('crypto').createHash('sha256').update(t.slice(s,t.indexOf('\n  post:\n')+1)).digest('hex'))"
+const CI_REVIEWER_REVIEW_JOB_SHA256 = 'a4b1ac9b8ace852d0c961b1018d70b1c156131cd5b4c15c7baa1c07168cb286d';
+// sha256 of the `Read the verdict ledger` step, name to last line. It is the
+// only script step besides Review that reads text people wrote (the comment
+// list). The pinned checkout and download actions also put bytes from the
+// pull request on this job's disk; that they do not act on them is the
+// finding of the review at 5e44544d24, not something a test here proves.
+// Change this value only together with a review of the step against the test
+// 'CI reviewer keyless: the ledger step runs fixed commands on fixed paths'.
+const CI_REVIEWER_LEDGER_STEP_SHA256 = '3821f3dc2ca8249b3ce572aaad445d86e98c919b10d221c6a3bbbf183a802a4b';
+
+// The lines of a job's own `permissions:` block, or null when it has none.
+const jobPermissions = (rawJob) => {
+  const block = /^ {4}permissions:\n((?: {6}\S.*\n)+)/m.exec(rawJob)?.[1];
+  if (block === undefined) return null;
+  return block.split('\n').map((line) => line.trim()).filter(Boolean);
+};
+// A job's steps in order: each `uses:` target, or the step's name.
+const jobStepIds = (rawJob) => rawJob
+  .split('\n')
+  .filter((line) => /^ {6}- /.test(line))
+  .map((line) => line.slice(8));
+// The `env:` entries of one step, as written.
+const stepEnvLines = (step) => {
+  const lines = step.split('\n');
+  const at = lines.indexOf('        env:');
+  if (at === -1) return [];
+  const out = [];
+  for (const line of lines.slice(at + 1)) {
+    if (!line.startsWith('          ')) break;
+    out.push(line.trim());
+  }
+  return out;
+};
 
 const rawJobBlock = (body, job) => {
   const startPattern = new RegExp(`^  ${escapeRegExp(job)}:\\s*$`, 'm');
@@ -6871,7 +6939,7 @@ const rawJobBlock = (body, job) => {
   return body.slice(start, next === -1 ? undefined : start + 1 + next);
 };
 
-test('the CI reviewer pilot stays off CI gate and spends only from main with a mapped key', () => {
+test('the CI reviewer pilot stays off CI gate and spends only from main, with no key', () => {
   const w = read(CI_REVIEWER);
   const jobsAt = w.search(/^jobs:\s*$/m);
   assert.notEqual(jobsAt, -1, 'workflow must declare jobs');
@@ -6897,47 +6965,39 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
   ]);
 
   assert.doesNotMatch(beforeJobs, /concurrency:/);
-  assert.doesNotMatch(beforeJobs, /ANTHROPIC_API_KEY/);
-  for (const name of CI_REVIEWER_SECRETS) {
-    assert.equal(beforeJobs.includes(name), false, `header must not name ${name}`);
-    assert.equal(rawPrepare.includes(name), false, `prepare must not name ${name}`);
-    assert.equal(rawGate.includes(name), true, `gate must map ${name}`);
-    assert.equal(rawReview.includes(name), true, `review must map ${name}`);
-  }
-  assert.doesNotMatch(rawPrepare, /ANTHROPIC_API_KEY/);
-  assert.doesNotMatch(w, /ANTHROPIC_API_KEY_CI_REVIEW(?!_)/);
   assert.doesNotMatch(w, /CURSOR_API_KEY/);
-  assert.doesNotMatch(beforeJobs, /secrets\./);
 
   assert.match(w, /^permissions:\n {2}contents: read\n/m);
   assert.doesNotMatch(rawGate, /pull-requests:\s*write/);
   assert.doesNotMatch(rawPrepare, /pull-requests:\s*write/);
-  const reviewPerm = /^ {4}permissions:\n((?: {6}\S.*\n)+)/m.exec(rawReview)?.[1] ?? '';
-  assert.deepEqual(
-    reviewPerm.split('\n').map((line) => line.trim()).filter(Boolean),
-    ['contents: read', 'issues: read', 'pull-requests: read'],
-  );
   assert.doesNotMatch(rawReview, /pull-requests:\s*write/);
-  const postPerm = /^ {4}permissions:\n((?: {6}\S.*\n)+)/m.exec(rawPost)?.[1] ?? '';
-  assert.deepEqual(
-    postPerm.split('\n').map((line) => line.trim()).filter(Boolean),
-    ['contents: read', 'pull-requests: write'],
-  );
+  assert.deepEqual(jobPermissions(rawPost), ['contents: read', 'pull-requests: write']);
 
   assert.match(rawGate, /if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'/);
   assert.doesNotMatch(rawGate, /always\(\)/);
   assert.doesNotMatch(rawGate, /actions\/checkout@/);
-  assert.doesNotMatch(rawGate, /uses:\s+\.\//);
+  assert.doesNotMatch(rawGate, /uses:/);
   assert.match(namedStepScript(w, 'Read the paid switch'), /\[ "\$\{CI_REVIEWER_PAID:-\}" = on \]/);
   assert.match(stepBlock(w, 'Read the paid switch'), /CI_REVIEWER_PAID: \$\{\{ vars\.CI_REVIEWER_PAID \}\}/);
-  assert.match(namedStepScript(w, 'See whether any review key is set'), /\$\{!name:-\}/);
-  assert.doesNotMatch(namedStepScript(w, 'See whether any review key is set'), /echo "\$\{!name/);
+  // The gate reads the dispatch inputs and the paid switch, and nothing else:
+  // no token, no checkout and no account table. Main's runner reads the table.
+  assert.deepEqual(jobStepIds(rawGate), [
+    'name: Check the dispatch inputs',
+    'name: Refuse a bad dispatch input',
+    'name: Read the paid switch',
+  ]);
+  assert.deepEqual(
+    [...rawGate.matchAll(/^ {6}([a-z_]+): \$\{\{ steps\./gm)].map((m) => m[1]),
+    ['paid', 'inputs_ok'],
+  );
+  assert.equal(w.includes('has_key'), false);
+  assert.equal(w.includes('HAS_KEY'), false);
 
   assert.match(prepareJob, /!cancelled\(\)/);
   assert.match(prepareJob, /github\.event_name == 'pull_request'/);
   assert.match(
     prepareJob,
-    /runs-on: "\$\{\{ github\.event_name == 'workflow_dispatch' && needs\.gate\.outputs\.paid == 'on' && needs\.gate\.outputs\.has_key == 'yes' && 'depot-ubuntu-24\.04-8' \|\| 'depot-ubuntu-24\.04' \}\}"/,
+    /runs-on: "\$\{\{ github\.event_name == 'workflow_dispatch' && needs\.gate\.outputs\.paid == 'on' && 'depot-ubuntu-24\.04-8' \|\| 'depot-ubuntu-24\.04' \}\}"/,
   );
   assert.equal((w.match(/persist-credentials: false/g) ?? []).length, 2);
   assert.match(w, /cache-write: "false"/);
@@ -6994,7 +7054,7 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
   for (const stepName of ['Install workspace dependencies', 'Run recorded suites']) {
     assert.match(
       stepBlock(w, stepName),
-      /if: github\.event_name == 'workflow_dispatch' && needs\.gate\.outputs\.paid == 'on' && needs\.gate\.outputs\.has_key == 'yes' && steps\.decide\.outputs\.need_suites == 'yes'/,
+      /if: github\.event_name == 'workflow_dispatch' && needs\.gate\.outputs\.paid == 'on' && steps\.decide\.outputs\.need_suites == 'yes'/,
     );
   }
   assert.equal((w.match(/actions\/setup-node@820762786026740c76f36085b0efc47a31fe5020/g) ?? []).length, 2);
@@ -7045,8 +7105,6 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
     /if: always\(\) && !cancelled\(\) && github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'/,
   );
   assert.match(rawReview, /group: ci-reviewer-paid\n {6}cancel-in-progress: false/);
-  assert.match(rawPost, /group: ci-reviewer-paid\n {6}cancel-in-progress: false/);
-  assert.equal((w.match(/ci-reviewer-paid/g) ?? []).length, 2);
   assert.doesNotMatch(w, /cancel-in-progress: true/);
   assert.doesNotMatch(rawGate, /concurrency:/);
   assert.doesNotMatch(rawPrepare, /concurrency:/);
@@ -7054,13 +7112,6 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
 
   const reviewStep = stepBlock(w, 'Review');
   const reviewScript = namedStepScript(w, 'Review');
-  const presenceStep = stepBlock(w, 'See whether any review key is set');
-  for (const name of CI_REVIEWER_SECRETS) {
-    const inSteps = (presenceStep.split(name).length - 1) + (reviewStep.split(name).length - 1);
-    assert.equal(inSteps, 5, `${name} must appear only in the presence step and the Review step`);
-    assert.equal(w.split(name).length - 1, inSteps, `${name} must not appear outside those two steps`);
-  }
-  assert.match(reviewStep, /needs\.gate\.outputs\.paid == 'on' && secrets\.ANTHROPIC_API_KEY_CI_REVIEW_BH1/);
   assert.match(reviewStep, /GITHUB_TOKEN: ""/);
   assert.match(reviewStep, /GH_TOKEN: ""/);
   assert.match(reviewScript, /git cat-file -e "refs\/remotes\/origin\/main:scripts\/ci-reviewer\/runner\.mjs"/);
@@ -7165,15 +7216,12 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
   for (const account of table.accounts) {
     assert.match(account.label, /^[A-Z0-9_]{2,20}$/);
     assert.equal(typeof account.enabled, 'boolean');
-    assert.notEqual(account.secret_name, 'ANTHROPIC_API_KEY_CI_REVIEW');
     assert.ok(Array.isArray(account.credits));
     if (account.enabled) assert.ok(account.credits.length > 0, `${account.label} is enabled with no credit`);
-    if (account.provider === 'anthropic') {
-      assert.equal(CI_REVIEWER_SECRETS.includes(account.secret_name), true);
-    } else {
-      // Cursor is recorded in the table and is not one of the five Anthropic keys.
-      assert.equal(CI_REVIEWER_SECRETS.includes(account.secret_name), false);
-      assert.equal(w.includes(account.secret_name), false);
+    // Keyless: the workflow maps no key. A `secret_name` still in the table
+    // is a leftover label, so the workflow must not name it.
+    if (typeof account.secret_name === 'string' && account.secret_name.length > 0) {
+      assert.equal(w.includes(account.secret_name), false, `the workflow names ${account.secret_name}`);
     }
     for (const credit of account.credits) assert.match(credit.use_until, isoDate);
   }
@@ -7195,7 +7243,6 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
   const readme = read(DEPOT_WORKFLOWS_README);
   assert.match(readme, /secret scopes, not approval gates/i);
   assert.doesNotMatch(readme, /Require reviewer approval/i);
-  for (const name of CI_REVIEWER_SECRETS) assert.equal(readme.includes(name), true, `README must name ${name}`);
   assert.match(readme, /CI_REVIEWER_PAID/);
   assert.match(readme, /scripts\/ci-reviewer\/accounts\.json/);
 
@@ -7268,5 +7315,629 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
   } else {
     const result = spawnReviewerTests(unitTests.map((name) => join('scripts/ci-reviewer', name)));
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  }
+});
+
+test('CI reviewer keyless: id-token: write is on the review job only', () => {
+  const w = read(CI_REVIEWER);
+  const jobsAt = w.search(/^jobs:\s*$/m);
+  assert.notEqual(jobsAt, -1, 'workflow must declare jobs');
+  const beforeJobs = w.slice(0, jobsAt);
+  // A fifth job could carry its own grant, so the list is exact.
+  assert.deepEqual(
+    [...w.slice(jobsAt).matchAll(/^ {2}([a-zA-Z0-9_-]+):\s*$/gm)].map((m) => m[1]),
+    CI_REVIEWER_JOBS,
+  );
+
+  const topLevel = /^permissions:\n((?: {2}\S.*\n)+)/m.exec(beforeJobs)?.[1] ?? '';
+  assert.deepEqual(topLevel.split('\n').map((line) => line.trim()).filter(Boolean), ['contents: read']);
+  assert.equal(jobPermissions(rawJobBlock(w, 'gate')), null, 'gate takes the workflow level, which has no id-token');
+  assert.deepEqual(jobPermissions(rawJobBlock(w, 'prepare')), ['contents: read']);
+  assert.deepEqual(jobPermissions(rawJobBlock(w, 'review')), [
+    'contents: read',
+    'id-token: write',
+    'issues: read',
+    'pull-requests: read',
+  ]);
+  assert.deepEqual(jobPermissions(rawJobBlock(w, 'post')), ['contents: read', 'pull-requests: write']);
+
+  // No other spelling of a grant: one block for the workflow, one for each of
+  // three jobs, and the grant itself written once.
+  const code = stripComments(w);
+  assert.equal((code.match(/^\s*permissions:\s*$/gm) ?? []).length, 4);
+  assert.equal(code.split('permissions').length - 1, 4);
+  assert.equal(code.split('id-token').length - 1, 1);
+  assert.doesNotMatch(code, /write-all|read-all/);
+
+  // The job with the grant runs only on a dispatch from main, after the gate
+  // has checked the inputs. Prepare runs code from the pull request on that
+  // same dispatch, which is why prepare must never hold the grant.
+  const rawReview = rawJobBlock(w, 'review');
+  assert.deepEqual(
+    rawReview.split('\n').filter((line) => /^ {4}if: /.test(line)).map((line) => line.trim()),
+    [CI_REVIEWER_REVIEW_IF],
+  );
+  assert.match(rawJobBlock(w, 'prepare'), /uses: \.\/\.depot\/actions\/setup-node-monorepo/);
+  assert.doesNotMatch(rawReview, /uses:\s+\.\//);
+});
+
+test('CI reviewer keyless: the workflow names no key, no secret and no token variable', () => {
+  const w = read(CI_REVIEWER);
+  // Not even as an empty string: a leftover key or auth token wins over
+  // federation, and so does an explicit profile.
+  for (const name of [
+    'ANTHROPIC_API_KEY',
+    'ANTHROPIC_AUTH_TOKEN',
+    'ANTHROPIC_API_KEY_CI_REVIEW_',
+    'ANTHROPIC_PROFILE',
+    'ANTHROPIC_SCOPE',
+    'ANTHROPIC_',
+    'CLAUDE_',
+    'ACTIONS_ID_TOKEN_REQUEST',
+    'ACTIONS_RUNTIME_TOKEN',
+    'DEPOT_',
+    'NODE_OPTIONS',
+    'secrets.',
+    ...CI_REVIEWER_RETIRED_KEY_NAMES,
+  ]) {
+    assert.equal(w.includes(name), false, `the workflow names ${name}`);
+  }
+  assert.doesNotMatch(stripComments(w), /\bsecrets\b/);
+  assert.doesNotMatch(w, /mcp/i);
+  // The token must not reach a log: no shell trace and no mask command.
+  assert.doesNotMatch(w, /set -[a-zA-Z]*x|xtrace|::add-mask::|ACTIONS_STEP_DEBUG|ACTIONS_RUNNER_DEBUG/);
+  // The paid switch is the workflow's only variable.
+  assert.deepEqual([...w.matchAll(/\bvars\.([A-Za-z0-9_]+)/g)].map((m) => m[1]), [
+    'CI_REVIEWER_PAID',
+    'CI_REVIEWER_PAID',
+  ]);
+
+  const readmeRow = read(DEPOT_WORKFLOWS_README)
+    .split('\n')
+    .find((line) => line.startsWith('| `ci-reviewer.yml` |'));
+  assert.ok(readmeRow, 'README must keep the ci-reviewer.yml row');
+  for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', ...CI_REVIEWER_RETIRED_KEY_NAMES]) {
+    assert.equal(readmeRow.includes(name), false, `the README row names ${name}`);
+  }
+  assert.match(readmeRow, /only the `review` job has `id-token: write`/);
+  assert.match(readmeRow, /\| none \(OIDC → Claude API, workload identity federation\) \|$/);
+});
+
+test('CI reviewer keyless: the post job is in no concurrency group', () => {
+  const w = read(CI_REVIEWER);
+  const rawPost = rawJobBlock(w, 'post');
+  // In the paid group, a newly queued review cancels a waiting post. The
+  // verdict comment is the spend ledger's only record, so it would be lost.
+  assert.doesNotMatch(rawPost, /concurrency/);
+  assert.doesNotMatch(rawPost, /ci-reviewer-paid/);
+  assert.equal((w.match(/ci-reviewer-paid/g) ?? []).length, 1);
+  assert.equal((stripComments(w).match(/^\s*concurrency:/gm) ?? []).length, 1);
+  assert.match(
+    rawJobBlock(w, 'review'),
+    /^ {4}concurrency:\n {6}group: ci-reviewer-paid\n {6}cancel-in-progress: false\n/m,
+  );
+});
+
+test('CI reviewer keyless: the review job restores no cache and uploads only the verdict folder', () => {
+  const w = read(CI_REVIEWER);
+  const rawReview = rawJobBlock(w, 'review');
+  const reviewJob = jobBlock(w, 'review');
+  // Depot Cache is repo-scoped and any pull request job can write to it, so
+  // the job that holds id-token reads none of it. The one line that says
+  // cache turns setup-node's lookup off.
+  assert.deepEqual(
+    reviewJob.split('\n').filter((line) => /cache/i.test(line)).map((line) => line.trim()),
+    ['package-manager-cache: false'],
+  );
+  assert.deepEqual([...reviewJob.matchAll(/uses: (\S+)/g)].map((m) => m[1]), [
+    'actions/setup-node@820762786026740c76f36085b0efc47a31fe5020',
+    'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+    'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333',
+    'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a',
+  ]);
+  // One upload, of the verdict folder alone. The token folder is its sibling
+  // under RUNNER_TEMP, so the temp root or a wildcard must never be uploaded.
+  assert.deepEqual(
+    stepBlock(rawReview, 'Upload the verdict')
+      .split('\n')
+      .filter((line) => /^ {10}\S/.test(line))
+      .map((line) => line.trim()),
+    ['name: ci-reviewer-verdict', 'path: ${{ runner.temp }}/ci-reviewer-out', 'if-no-files-found: ignore'],
+  );
+  assert.deepEqual(
+    rawReview.split('\n').filter((line) => /^\s*path:/.test(line)).map((line) => line.trim()),
+    ['path: ${{ runner.temp }}/ci-reviewer-context', 'path: ${{ runner.temp }}/ci-reviewer-out'],
+  );
+});
+
+test('CI reviewer keyless: the review job is the fixed step list, and only the Review step starts the runner', () => {
+  const w = read(CI_REVIEWER);
+  const rawReview = rawJobBlock(w, 'review');
+  const reviewJob = jobBlock(w, 'review');
+  // Every step here holds the token request credential, so no step can be
+  // added, dropped or moved without changing this list.
+  assert.deepEqual(jobStepIds(rawReview), CI_REVIEWER_REVIEW_STEPS);
+
+  // What each step is given. Nothing here can add a tool, an MCP server, a
+  // model setting or a credential: main's runner and main's account table
+  // decide those.
+  assert.doesNotMatch(w, /^env:/m);
+  assert.doesNotMatch(rawReview, /^ {4}(?:env|container|services|defaults|strategy|environment):/m);
+  const given = Object.fromEntries(
+    CI_REVIEWER_REVIEW_STEPS
+      .filter((id) => id.startsWith('name: '))
+      .map((id) => id.slice('name: '.length))
+      .map((name) => [name, stepEnvLines(stepBlock(rawReview, name))]),
+  );
+  assert.deepEqual(given, {
+    'Fetch origin/main for review': ['GH_TOKEN: ${{ github.token }}'],
+    'Download the context': [],
+    'Record the current head': ['GH_TOKEN: ${{ github.token }}', 'CI_REVIEWER_PR: ${{ inputs.pr }}'],
+    'Read the verdict ledger': ['GH_TOKEN: ${{ github.token }}'],
+    Review: [
+      'GITHUB_TOKEN: ""',
+      'GH_TOKEN: ""',
+      'CI_REVIEWER_EVENT: workflow_dispatch',
+      'CI_REVIEWER_HEAD: ${{ inputs.head }}',
+      'CI_REVIEWER_PR: ${{ inputs.pr }}',
+      'CI_REVIEWER_BASE: refs/remotes/origin/main',
+      'CI_REVIEWER_CHECKOUT: ${{ github.workspace }}',
+      'CI_REVIEWER_MAIN_DIR: ${{ runner.temp }}/ci-reviewer-main',
+      'CI_REVIEWER_CONTEXT: ${{ runner.temp }}/ci-reviewer-context',
+      'CI_REVIEWER_OUT: ${{ runner.temp }}/ci-reviewer-out',
+      'CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}',
+    ],
+    'Upload the verdict': [],
+    'Remove the token folder': [],
+  });
+
+  // No expression brings text from the pull request into this job. The gate
+  // checks the two dispatch inputs whole before the job starts.
+  const expressions = [...rawReview.matchAll(/\$\{\{ ([^}]+) \}\}/g)].map((m) => m[1]);
+  assert.equal(rawReview.split('${{').length - 1, expressions.length);
+  assert.deepEqual([...new Set(expressions)].sort(), [
+    'github.token',
+    'github.workspace',
+    'inputs.head',
+    'inputs.pr',
+    'needs.gate.outputs.paid',
+    'runner.temp',
+    'steps.review.outputs.comment',
+    'steps.upload.outputs.artifact-id',
+  ]);
+  assert.deepEqual(
+    rawReview.split('\n').filter((line) => /^\s*if: /.test(line)).map((line) => line.trim()),
+    [CI_REVIEWER_REVIEW_IF, 'if: success()', 'if: always()'],
+  );
+
+  // Main's runner starts once, in the Review step, with one fixed word and
+  // nothing after it. The two other node calls are the ledger step's inline
+  // readers, which load no file.
+  assert.deepEqual(
+    rawReview.split('\n').filter((line) => /(?:^|\s)node (?:"|-)/.test(line)).map((line) => line.trim()),
+    [
+      'git show "refs/remotes/origin/main:scripts/ci-reviewer/accounts.json" | node --input-type=module -e \'',
+      'printf \'%s\' "$body" | node --input-type=module -e \'',
+      'node "$main/scripts/ci-reviewer/runner.mjs" review',
+    ],
+  );
+  assert.equal(namedStepScript(w, 'Review').split('runner.mjs').length - 1, 2);
+  assert.doesNotMatch(reviewJob, /\b(?:npx|npm|yarn|pnpm|bun|deno|python3?|curl|wget|eval|source|sudo)\b/);
+  assert.doesNotMatch(reviewJob, /\b(?:bash|sh) -c\b/);
+
+  // The only words this job writes for a later job are post, skip and
+  // redacted. It sets no environment and no PATH for a later step.
+  assert.doesNotMatch(rawReview, /GITHUB_ENV|GITHUB_PATH/);
+  assert.deepEqual(
+    [...new Set(rawReview.split('\n').filter((line) => line.includes('GITHUB_OUTPUT')).map((line) => line.trim()))].sort(),
+    [
+      'echo "comment=post" >> "$GITHUB_OUTPUT"',
+      'echo "comment=redacted" >> "$GITHUB_OUTPUT"',
+      'echo "comment=skip" >> "$GITHUB_OUTPUT"',
+    ],
+  );
+  assert.deepEqual(
+    [...rawReview.matchAll(/^ {6}([a-z_]+): \$\{\{ steps\.([a-z]+)\.outputs\.([a-z-]+) \}\}$/gm)].map((m) => m.slice(1, 4).join(' ')),
+    ['comment review comment', 'verdict_artifact_id upload artifact-id'],
+  );
+});
+
+// A scratch repository whose refs/remotes/origin/main holds the account table
+// (or nothing). Built with plumbing, so no hook and no user setting takes part.
+const ciReviewerScratchRepo = (dir, tableText) => {
+  const repo = join(dir, 'repo');
+  mkdirSync(repo);
+  const env = {
+    PATH: process.env.PATH,
+    HOME: dir,
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_AUTHOR_NAME: 'contract',
+    GIT_AUTHOR_EMAIL: 'contract@example.invalid',
+    GIT_COMMITTER_NAME: 'contract',
+    GIT_COMMITTER_EMAIL: 'contract@example.invalid',
+  };
+  const git = (args, input = '') => {
+    const run = spawnSync('git', args, { cwd: repo, encoding: 'utf8', input, env });
+    assert.equal(run.status, 0, `git ${args.join(' ')}: ${run.stderr}`);
+    return run.stdout.trim();
+  };
+  git(['init', '-q']);
+  let tree = git(['mktree']);
+  if (tableText !== null) {
+    const blob = git(['hash-object', '-w', '--stdin'], tableText);
+    const inner = git(['mktree'], `100644 blob ${blob}\taccounts.json\n`);
+    const middle = git(['mktree'], `040000 tree ${inner}\tci-reviewer\n`);
+    tree = git(['mktree'], `040000 tree ${middle}\tscripts\n`);
+  }
+  git(['update-ref', 'refs/remotes/origin/main', git(['commit-tree', '--no-gpg-sign', tree, '-m', 'main'])]);
+  return repo;
+};
+
+// Run the ledger step's own script against a stub `gh`. The step holds the
+// token request credential in CI, so the canary stands in for it here.
+const CI_REVIEWER_CANARY = `canary-${'k'.repeat(24)}`;
+const runCiReviewerLedgerStep = ({ tableText, payload, ghExit = 0, fetchFlag = 'ok' }) => {
+  const script = namedStepScript(read(CI_REVIEWER), 'Read the verdict ledger');
+  const dir = mkdtempSync(join(tmpdir(), 'ci-reviewer-ledger-'));
+  try {
+    const repo = ciReviewerScratchRepo(dir, tableText);
+    const runnerTemp = join(dir, 'runner');
+    const bin = join(dir, 'bin');
+    const fileCommands = join(dir, 'file-commands');
+    for (const folder of [runnerTemp, bin, fileCommands]) mkdirSync(folder);
+    const ghLog = join(dir, 'gh-args.log');
+    const payloadPath = join(dir, 'payload.json');
+    writeFileSync(payloadPath, payload);
+    writeFileSync(
+      join(bin, 'gh'),
+      [
+        '#!/bin/sh',
+        'printf \'%s\\n\' "$@" >> "$GH_STUB_LOG"',
+        'if [ "$GH_STUB_EXIT" != 0 ]; then',
+        '  echo "stub gh failed" >&2',
+        '  exit "$GH_STUB_EXIT"',
+        'fi',
+        'cat "$GH_STUB_PAYLOAD"',
+        '',
+      ].join('\n'),
+    );
+    chmodSync(join(bin, 'gh'), 0o755);
+    writeFileSync(join(runnerTemp, 'ci-reviewer-fetch.ok'), `${fetchFlag}\n`);
+    const fileCommandEnv = {};
+    for (const name of ['GITHUB_OUTPUT', 'GITHUB_ENV', 'GITHUB_PATH', 'GITHUB_STEP_SUMMARY']) {
+      fileCommandEnv[name] = join(fileCommands, name);
+      writeFileSync(fileCommandEnv[name], '');
+    }
+    const run = spawnSync('bash', ['-e', '-c', script], {
+      cwd: repo,
+      encoding: 'utf8',
+      env: {
+        PATH: `${bin}:${dirname(process.execPath)}:${process.env.PATH}`,
+        HOME: dir,
+        TMPDIR: dir,
+        RUNNER_TEMP: runnerTemp,
+        GH_TOKEN: 'not-a-token',
+        GITHUB_REPOSITORY: 'mygogocash/gogocash-monorepo',
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_CONFIG_NOSYSTEM: '1',
+        ACTIONS_ID_TOKEN_REQUEST_TOKEN: CI_REVIEWER_CANARY,
+        ACTIONS_ID_TOKEN_REQUEST_URL: `https://example.invalid/${CI_REVIEWER_CANARY}`,
+        GH_STUB_LOG: ghLog,
+        GH_STUB_PAYLOAD: payloadPath,
+        GH_STUB_EXIT: String(ghExit),
+        ...fileCommandEnv,
+      },
+    });
+    const text = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : null);
+    return {
+      status: run.status,
+      stdout: run.stdout ?? '',
+      stderr: run.stderr ?? '',
+      comments: text(join(runnerTemp, 'ci-reviewer-comments.json')),
+      flag: text(join(runnerTemp, 'ci-reviewer-ledger.ok')),
+      ghArgs: text(ghLog),
+      runnerFiles: readdirSync(runnerTemp).sort(),
+      scratchFiles: readdirSync(dir).sort(),
+      repoFiles: readdirSync(repo).sort(),
+      fileCommands: Object.values(fileCommandEnv).map((file) => readFileSync(file, 'utf8')).join(''),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+const CI_REVIEWER_LEDGER_TABLE = JSON.stringify({ version: 1, ledger_since: '2026-11-23T00:00:00Z', accounts: [] });
+// Two pages, as `gh api --paginate --slurp` returns them. The bodies are what
+// a hostile commenter could write.
+const CI_REVIEWER_HOSTILE_PAGES = [
+  [
+    {
+      id: 1,
+      created_at: '2026-11-23T01:00:00Z',
+      user: { login: 'one' },
+      body: 'CI review VERDICT: PASS at 0000000\naccount BH1, credit API credit (Team), model claude-opus-5-5, cost_usd 1.25',
+    },
+    {
+      id: 2,
+      created_at: '2026-11-23T02:00:00Z',
+      user: { login: 'two' },
+      body: [
+        '$(touch PWNED) `touch PWNED` ; touch PWNED ; \' " \\ ${GITHUB_ENV} $GITHUB_OUTPUT $ACTIONS_ID_TOKEN_REQUEST_TOKEN',
+        '::add-mask::x',
+        '::set-output name=comment::post',
+        '::error::x',
+        'comment=post',
+      ].join('\n'),
+    },
+  ],
+  [
+    {
+      id: 3,
+      created_at: '2026-11-23T03:00:00Z',
+      user: { login: 'three' },
+      body: 'NODE_OPTIONS=--require ./x.cjs\n-e process.exit(7)\n\u0000\u001b[31m\u2028 EOF \'\n',
+    },
+  ],
+];
+
+test('CI reviewer keyless: the workflow, its review job and its ledger step are the reviewed text', () => {
+  const w = read(CI_REVIEWER);
+  const rawReview = rawJobBlock(w, 'review');
+  const sha256 = (text) => createHash('sha256').update(text).digest('hex');
+  // Narrowest first, so the message names the smallest part that changed.
+  assert.equal(
+    sha256(stepBlock(rawReview, 'Read the verdict ledger')),
+    CI_REVIEWER_LEDGER_STEP_SHA256,
+    'the ledger step changed: it reads the comment list beside the token request credential',
+  );
+  assert.equal(
+    sha256(rawReview),
+    CI_REVIEWER_REVIEW_JOB_SHA256,
+    'the review job changed: every line of it runs with the token request credential. Read the change against the keyless tests, then update CI_REVIEWER_REVIEW_JOB_SHA256',
+  );
+  assert.equal(
+    sha256(w),
+    CI_REVIEWER_WORKFLOW_SHA256,
+    'the workflow changed outside the review job. Read the change against the keyless tests (grants, triggers, the paid switch, the post job), then update CI_REVIEWER_WORKFLOW_SHA256',
+  );
+});
+
+test('CI reviewer keyless: the paid switch is on only for the exact word on', () => {
+  const w = read(CI_REVIEWER);
+  const rawGate = rawJobBlock(w, 'gate');
+  const rawPrepare = rawJobBlock(w, 'prepare');
+  // One variable, read in one gate step, handed on as one output.
+  assert.match(rawGate, /^ {6}paid: \$\{\{ steps\.paid\.outputs\.paid \}\}$/m);
+  const step = stepBlock(rawGate, 'Read the paid switch');
+  assert.match(step, /^ {8}id: paid$/m);
+  assert.deepEqual(stepEnvLines(step), ['CI_REVIEWER_PAID: ${{ vars.CI_REVIEWER_PAID }}']);
+  for (const name of ['Decide eligibility', 'Run recorded suites']) {
+    assert.ok(
+      stepEnvLines(stepBlock(rawPrepare, name)).includes('CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}'),
+      `${name} must get the gate's answer`,
+    );
+  }
+  assert.equal((w.match(/needs\.gate\.outputs\.paid/g) ?? []).length, 6);
+
+  const script = namedStepScript(w, 'Read the paid switch');
+  const answer = (value) => {
+    const dir = mkdtempSync(join(tmpdir(), 'ci-reviewer-paid-'));
+    try {
+      const output = join(dir, 'output');
+      writeFileSync(output, '');
+      const env = { PATH: process.env.PATH, HOME: dir, GITHUB_OUTPUT: output };
+      if (value !== undefined) env.CI_REVIEWER_PAID = value;
+      const run = spawnSync('bash', ['-e', '-c', script], { cwd: dir, encoding: 'utf8', env });
+      assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+      assert.equal(`${run.stdout}${run.stderr}`, '');
+      return readFileSync(output, 'utf8');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  // The whole output file is compared, so a second line cannot override it.
+  assert.equal(answer('on'), 'paid=on\n');
+  for (const value of [undefined, '', 'off', 'ON', 'On', 'on ', ' on', 'true', '1', 'yes', 'on\noff', 'off\non']) {
+    assert.equal(answer(value), 'paid=off\n', `CI_REVIEWER_PAID=${JSON.stringify(value)}`);
+  }
+});
+
+test('CI reviewer keyless: the workflow is plain YAML, so a line check reads it as the parser does', () => {
+  const w = read(CI_REVIEWER);
+  // The tests above read this file line by line. A quoted key can spell
+  // `permissions` or `id-token` with escapes, and a merge key or a second
+  // document can add a grant or a trigger far from where a line check looks.
+  // None of those forms is needed here, so none is allowed.
+  assert.deepEqual(
+    [...w.matchAll(/^([A-Za-z_-]+):/gm)].map((m) => m[1]),
+    ['name', 'on', 'permissions', 'jobs'],
+  );
+  assert.doesNotMatch(w, /^\s*(?:- )?["'][^\n]*["']\s*:/m, 'a quoted key');
+  assert.doesNotMatch(w, /^\s*[?:](?:\s|$)/m, 'a key or value on a line of its own (`? key`, `: value`)');
+  assert.doesNotMatch(w, /:\s*(?:\[\s*)?\{(?!\{)/, 'a flow mapping');
+  assert.doesNotMatch(w, /^\s*<<\s*:/m, 'a merge key');
+  assert.doesNotMatch(w, /^(?:---|\.\.\.)\s*$/m, 'a second document');
+  // Under `jobs:`, the only lines two spaces deep are the four job names. A
+  // job written on one line would not be in the job list the tests read.
+  assert.deepEqual(
+    w.slice(w.search(/^jobs:\s*$/m)).split('\n').filter((line) => /^ {2}\S/.test(line)),
+    CI_REVIEWER_JOBS.map((job) => `  ${job}:`),
+  );
+  // `shell:` and `defaults:` can turn on a shell trace for every script.
+  assert.doesNotMatch(stripComments(w), /^\s*(?:- )?(?:shell|defaults):/m);
+  // Each job block starts once, so a later copy cannot replace the one the
+  // tests read.
+  for (const job of CI_REVIEWER_JOBS) {
+    assert.equal((w.match(new RegExp(`^ {2}${escapeRegExp(job)}:`, 'gm')) ?? []).length, 1, job);
+  }
+});
+
+test('CI reviewer keyless: the ledger step runs fixed commands on fixed paths', () => {
+  const script = namedStepScript(read(CI_REVIEWER), 'Read the verdict ledger');
+  // Its only outputs are two files with fixed names, and it reads one file
+  // with a fixed name. It writes no file command and prints no comment text.
+  // (`=>` in the inline readers is an arrow, not a redirect.)
+  const redirects = (pattern) => [...new Set([...script.matchAll(pattern)].map((m) => m[1]))].sort();
+  assert.deepEqual(redirects(/(?<![=>])>>?\s*("[^"]*"|[^\s)"]+)/g), ['"$comments"', '"$flag"', '/dev/null']);
+  assert.deepEqual(redirects(/<\s*("[^"]*"|[^\s)"]+)/g), ['"$RUNNER_TEMP/ci-reviewer-fetch.ok"']);
+  assert.match(script, /^comments="\$RUNNER_TEMP\/ci-reviewer-comments\.json"$/m);
+  assert.match(script, /^flag="\$RUNNER_TEMP\/ci-reviewer-ledger\.ok"$/m);
+  assert.doesNotMatch(script, /GITHUB_(?:OUTPUT|ENV|PATH|STEP_SUMMARY)/);
+  assert.doesNotMatch(script, /(?:^|[\s;|&(])(?:eval|echo|cat|tee|source|xargs)\s/m);
+
+  const hostile = runCiReviewerLedgerStep({
+    tableText: CI_REVIEWER_LEDGER_TABLE,
+    payload: JSON.stringify(CI_REVIEWER_HOSTILE_PAGES),
+  });
+  assert.equal(hostile.status, 0, hostile.stderr);
+  assert.equal(hostile.stdout, '');
+  assert.equal(hostile.stderr, '');
+  assert.equal(hostile.flag, 'ok\n');
+  // The pages become one list, byte for byte. A list of pages left as it is
+  // would hold no comment the runner can read, and so would count no spend.
+  assert.equal(hostile.comments, JSON.stringify(CI_REVIEWER_HOSTILE_PAGES.flat()));
+  assert.equal(
+    hostile.ghArgs,
+    'api\n--paginate\n--slurp\n/repos/mygogocash/gogocash-monorepo/issues/comments?since=2026-11-23T00:00:00Z&per_page=100\n',
+  );
+  assert.deepEqual(hostile.runnerFiles, ['ci-reviewer-comments.json', 'ci-reviewer-fetch.ok', 'ci-reviewer-ledger.ok']);
+  assert.deepEqual(hostile.scratchFiles, ['bin', 'file-commands', 'gh-args.log', 'payload.json', 'repo', 'runner']);
+  assert.deepEqual(hostile.repoFiles, ['.git']);
+  assert.equal(hostile.fileCommands, '');
+  for (const field of ['stdout', 'stderr', 'comments', 'flag', 'ghArgs', 'fileCommands']) {
+    assert.equal(hostile[field].includes(CI_REVIEWER_CANARY), false, `${field} holds the request credential`);
+  }
+
+  // Every failure says unreadable or missing and leaves an empty list. Spend
+  // that cannot be read is never read as zero spend.
+  const failures = [
+    ['gh fails', { tableText: CI_REVIEWER_LEDGER_TABLE, payload: '[]', ghExit: 1 }, 'unreadable\n', true],
+    ['the reply is not a list', { tableText: CI_REVIEWER_LEDGER_TABLE, payload: '{"message":"Not Found"}' }, 'unreadable\n', true],
+    ['the reply is not JSON', { tableText: CI_REVIEWER_LEDGER_TABLE, payload: '[[' }, 'unreadable\n', true],
+    ['the table has no ledger_since', { tableText: '{"version":1}', payload: '[]' }, 'unreadable\n', false],
+    ['the table is not JSON', { tableText: '{', payload: '[]' }, 'unreadable\n', false],
+    ['main has no table', { tableText: null, payload: '[]' }, 'missing\n', false],
+    ['the fetch of main failed', { tableText: CI_REVIEWER_LEDGER_TABLE, payload: '[]', fetchFlag: 'failed' }, 'unreadable\n', false],
+  ];
+  for (const [label, input, flag, ghCalled] of failures) {
+    const result = runCiReviewerLedgerStep(input);
+    assert.equal(result.status, 0, `${label}: ${result.stderr}`);
+    assert.equal(result.flag, flag, label);
+    assert.equal(result.comments, '[]\n', label);
+    assert.equal(result.ghArgs !== null, ghCalled, label);
+    assert.equal(result.stdout, '', label);
+    assert.equal(result.fileCommands, '', label);
+    assert.equal(`${result.stderr}${result.comments}`.includes(CI_REVIEWER_CANARY), false, label);
+  }
+});
+
+test('CI reviewer keyless: the workflow keeps its name and folder, and starts on a pull request or a dispatch only', () => {
+  // The federation rule matches `ci-reviewer.yml@refs/heads/main`: the base
+  // name only. A second file with that name, in any workflow folder, would
+  // match the rule too.
+  assert.equal(CI_REVIEWER, '.depot/workflows/ci-reviewer.yml');
+  assert.equal(exists(CI_REVIEWER), true);
+  const sameName = [];
+  const walk = (rel) => {
+    for (const entry of readdirSync(resolve(repoRoot, rel), { withFileTypes: true })) {
+      const child = `${rel}/${entry.name}`;
+      if (entry.isDirectory()) walk(child);
+      else if (/^ci-reviewer\.ya?ml$/i.test(entry.name)) sameName.push(child);
+    }
+  };
+  for (const root of ['.depot', '.github']) {
+    if (exists(root)) walk(root);
+  }
+  assert.deepEqual(sameName, [CI_REVIEWER]);
+
+  const w = read(CI_REVIEWER);
+  assert.match(w, /^name: CI reviewer\s*$/m);
+  const onBlock = /^on:[ \t]*\n((?:[ \t]+.*\n|\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    [...onBlock.matchAll(/^ {2}([A-Za-z_]+):/gm)].map((m) => m[1]),
+    ['pull_request', 'workflow_dispatch'],
+  );
+  assert.doesNotMatch(
+    stripComments(w),
+    /pull_request_target|workflow_run|workflow_call|repository_dispatch|schedule|cron/,
+  );
+});
+
+test('CI reviewer keyless: every read of main names refs/remotes/origin/main in full', () => {
+  const w = read(CI_REVIEWER);
+  const full = 'refs/remotes/origin/main';
+  // A tag named origin/main would win over the short name. Outside step names
+  // and comment lines, the short name must not appear at all.
+  for (const line of w.split('\n')) {
+    if (/^\s*#/.test(line) || /^ {6}- name: /.test(line)) continue;
+    assert.equal(line.replaceAll(full, '').includes('origin/main'), false, `bare origin/main in ${line.trim()}`);
+  }
+  // A command split over two lines would hide its ref from the line check.
+  assert.doesNotMatch(w, /\\\n/);
+  const lines = w.split('\n').filter((line) => line.includes(full));
+  const count = (pattern) => lines.filter((line) => pattern.test(line)).length;
+  assert.equal(
+    count(/git -c credential\.helper= fetch --no-tags --quiet origin \+refs\/heads\/main:refs\/remotes\/origin\/main /),
+    2,
+  );
+  assert.equal(count(/^ {10}CI_REVIEWER_BASE: refs\/remotes\/origin\/main$/), 3);
+  assert.equal(count(/\bgit (?:show|cat-file -e|archive) "refs\/remotes\/origin\/main[":]/), 14);
+  assert.equal(count(/^# /), 1);
+  assert.equal(lines.length, 20);
+});
+
+test('CI reviewer keyless: the last review step removes the token folder and prints nothing', () => {
+  const w = read(CI_REVIEWER);
+  const rawReview = rawJobBlock(w, 'review');
+  assert.equal(jobStepIds(rawReview).at(-1), 'name: Remove the token folder');
+  const step = stepBlock(rawReview, 'Remove the token folder');
+  assert.match(step, /^ {8}if: always\(\)$/m);
+  assert.doesNotMatch(step, /continue-on-error|working-directory|shell:|uses:/);
+  const script = namedStepScript(w, 'Remove the token folder');
+  assert.doesNotMatch(script, /\b(?:echo|printf|cat|ls|find|tee)\b/);
+  assert.match(script, /^if \[ -n "\$\{RUNNER_TEMP:-\}" \]; then$/m);
+
+  const dir = mkdtempSync(join(tmpdir(), 'ci-reviewer-token-'));
+  try {
+    const runnerTemp = join(dir, 'runner');
+    const elsewhere = join(dir, 'elsewhere');
+    // The runner's folder today has no suffix. The brief's has a random one.
+    const folders = ['ci-reviewer-oidc', 'ci-reviewer-oidc-0123456789abcdef'];
+    for (const base of [runnerTemp, elsewhere]) {
+      for (const folder of folders) {
+        mkdirSync(join(base, folder, 'cache'), { recursive: true });
+        mkdirSync(join(base, folder, 'home', '.config'), { recursive: true });
+        writeFileSync(join(base, folder, 'token'), CI_REVIEWER_CANARY);
+        writeFileSync(join(base, folder, 'cache', 'minted.json'), CI_REVIEWER_CANARY);
+      }
+      mkdirSync(join(base, 'ci-reviewer-out'));
+      writeFileSync(join(base, 'ci-reviewer-out', 'verdict.txt'), 'NO VERDICT (dry run)\n');
+      writeFileSync(join(base, 'ci-reviewer-comments.json'), '[]\n');
+    }
+    const run = (env) => spawnSync('bash', ['-e', '-c', script], {
+      cwd: elsewhere,
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, ...env },
+    });
+    const kept = ['ci-reviewer-comments.json', 'ci-reviewer-out'];
+
+    const removed = run({ RUNNER_TEMP: runnerTemp });
+    assert.equal(removed.status, 0, removed.stderr);
+    assert.equal(`${removed.stdout}${removed.stderr}`, '');
+    assert.deepEqual(readdirSync(runnerTemp).sort(), kept);
+    assert.equal(readFileSync(join(runnerTemp, 'ci-reviewer-out', 'verdict.txt'), 'utf8'), 'NO VERDICT (dry run)\n');
+    // Only RUNNER_TEMP is touched: the working directory keeps its folders.
+    assert.deepEqual(readdirSync(elsewhere).sort(), [...kept, ...folders].sort());
+
+    const again = run({ RUNNER_TEMP: runnerTemp });
+    assert.equal(again.status, 0, again.stderr);
+    assert.equal(`${again.stdout}${again.stderr}`, '');
+
+    const noTemp = run({});
+    assert.equal(noTemp.status, 0, noTemp.stderr);
+    assert.equal(`${noTemp.stdout}${noTemp.stderr}`, '');
+    assert.deepEqual(readdirSync(elsewhere).sort(), [...kept, ...folders].sort());
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

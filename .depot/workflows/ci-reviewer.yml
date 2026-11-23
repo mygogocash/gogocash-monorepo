@@ -6,13 +6,29 @@
 # This workflow is not part of CI gate and never labels, merges or
 # changes automerge.
 #
+# Keyless. This file names no secret and no API key. Main's runner
+# trades a Depot OIDC token for a short-lived Claude token (workload
+# identity federation). The federation ids are in the account table.
+# Keep this file's name and folder: the federation rule matches the
+# workflow by its base name on main.
+#
+# Only the review job has id-token: write. It runs only on a dispatch
+# from main. Depot hands the token request credential to every step
+# of that job, so the job runs no code from the pull request and
+# restores no cache, and only the Review step acts on text from the
+# pull request. The ledger step copies the comment list to a file
+# with fixed commands. Prepare runs code from the pull request, so it
+# never has id-token.
+# The runner keeps its tokens under RUNNER_TEMP/ci-reviewer-oidc*.
+# The review job's last step removes that folder.
+#
 # The review runner installs @anthropic-ai/claude-agent-sdk@0.3.325
-# with --ignore-scripts under RUNNER_TEMP, outside the checkout.
-# The review job never runs npm ci, npm install, or a script from the
-# pull request. Until main has the runner, a dispatch writes
-# NO VERDICT (eligibility unknown) and does not call the API.
-# Prepare may use the checkout's runner only when main has none, and
-# prepare holds no review key.
+# with --ignore-scripts in a temp folder outside the checkout.
+# The review job never runs npm ci or npm install in the checkout, and
+# never runs a script from the pull request. Until main has the runner,
+# a dispatch writes NO VERDICT (eligibility unknown) and does not call
+# the API.
+# Prepare may use the checkout's runner only when main has none.
 # Prepare's context downloads into CI_REVIEWER_CONTEXT. CI_REVIEWER_OUT
 # starts empty. The review job never comments. The post job does, and
 # only when the review job outputs that it wrote a verdict to post.
@@ -57,7 +73,6 @@ jobs:
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      has_key: ${{ steps.key.outputs.has_key }}
       paid: ${{ steps.paid.outputs.paid }}
       inputs_ok: ${{ steps.inputs.outputs.inputs_ok }}
     steps:
@@ -98,34 +113,11 @@ jobs:
           else
             echo "paid=off" >> "$GITHUB_OUTPUT"
           fi
-      - name: See whether any review key is set
-        id: key
-        env:
-          ANTHROPIC_API_KEY_CI_REVIEW_BH1: ${{ secrets.ANTHROPIC_API_KEY_CI_REVIEW_BH1 }}
-          ANTHROPIC_API_KEY_CI_REVIEW_BH2: ${{ secrets.ANTHROPIC_API_KEY_CI_REVIEW_BH2 }}
-          ANTHROPIC_API_KEY_CI_REVIEW_GOGOCASH: ${{ secrets.ANTHROPIC_API_KEY_CI_REVIEW_GOGOCASH }}
-          ANTHROPIC_API_KEY_CI_REVIEW_EXTRA1: ${{ secrets.ANTHROPIC_API_KEY_CI_REVIEW_EXTRA1 }}
-          ANTHROPIC_API_KEY_CI_REVIEW_EXTRA2: ${{ secrets.ANTHROPIC_API_KEY_CI_REVIEW_EXTRA2 }}
-        run: |
-          set -euo pipefail
-          has=no
-          for name in \
-            ANTHROPIC_API_KEY_CI_REVIEW_BH1 \
-            ANTHROPIC_API_KEY_CI_REVIEW_BH2 \
-            ANTHROPIC_API_KEY_CI_REVIEW_GOGOCASH \
-            ANTHROPIC_API_KEY_CI_REVIEW_EXTRA1 \
-            ANTHROPIC_API_KEY_CI_REVIEW_EXTRA2
-          do
-            if [ -n "${!name:-}" ]; then
-              has=yes
-            fi
-          done
-          echo "has_key=$has" >> "$GITHUB_OUTPUT"
 
   prepare:
     needs: [gate]
     if: always() && !cancelled() && (github.event_name == 'pull_request' || (needs.gate.result == 'success' && needs.gate.outputs.inputs_ok == 'yes'))
-    runs-on: "${{ github.event_name == 'workflow_dispatch' && needs.gate.outputs.paid == 'on' && needs.gate.outputs.has_key == 'yes' && 'depot-ubuntu-24.04-8' || 'depot-ubuntu-24.04' }}"
+    runs-on: "${{ github.event_name == 'workflow_dispatch' && needs.gate.outputs.paid == 'on' && 'depot-ubuntu-24.04-8' || 'depot-ubuntu-24.04' }}"
     timeout-minutes: 35
     permissions:
       contents: read
@@ -181,7 +173,6 @@ jobs:
           CI_REVIEWER_CHECKOUT: ${{ github.workspace }}
           CI_REVIEWER_MAIN_DIR: ${{ runner.temp }}/ci-reviewer-main
           CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}
-          CI_REVIEWER_HAS_KEY: ${{ needs.gate.outputs.has_key }}
           CI_REVIEWER_OUT: ${{ runner.temp }}/ci-reviewer-out
         run: |
           set -euo pipefail
@@ -264,7 +255,7 @@ jobs:
           exit 0
       - name: Install workspace dependencies
         id: setup
-        if: github.event_name == 'workflow_dispatch' && needs.gate.outputs.paid == 'on' && needs.gate.outputs.has_key == 'yes' && steps.decide.outputs.need_suites == 'yes'
+        if: github.event_name == 'workflow_dispatch' && needs.gate.outputs.paid == 'on' && steps.decide.outputs.need_suites == 'yes'
         continue-on-error: true
         uses: ./.depot/actions/setup-node-monorepo
         env:
@@ -273,7 +264,7 @@ jobs:
         with:
           cache-write: "false"
       - name: Run recorded suites
-        if: github.event_name == 'workflow_dispatch' && needs.gate.outputs.paid == 'on' && needs.gate.outputs.has_key == 'yes' && steps.decide.outputs.need_suites == 'yes'
+        if: github.event_name == 'workflow_dispatch' && needs.gate.outputs.paid == 'on' && steps.decide.outputs.need_suites == 'yes'
         env:
           GITHUB_TOKEN: ""
           GH_TOKEN: ""
@@ -285,7 +276,6 @@ jobs:
           CI_REVIEWER_CHECKOUT: ${{ github.workspace }}
           CI_REVIEWER_MAIN_DIR: ${{ runner.temp }}/ci-reviewer-main
           CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}
-          CI_REVIEWER_HAS_KEY: ${{ needs.gate.outputs.has_key }}
           CI_REVIEWER_OUT: ${{ runner.temp }}/ci-reviewer-out
         run: |
           set -euo pipefail
@@ -339,8 +329,10 @@ jobs:
       group: ci-reviewer-paid
       cancel-in-progress: false
     # The head check reads the pull request. The write token lives on the post job.
+    # id-token lets main's runner ask Depot for an OIDC token. No other job has it.
     permissions:
       contents: read
+      id-token: write
       issues: read
       pull-requests: read
     outputs:
@@ -484,11 +476,6 @@ jobs:
         env:
           GITHUB_TOKEN: ""
           GH_TOKEN: ""
-          ANTHROPIC_API_KEY_CI_REVIEW_BH1: "${{ needs.gate.outputs.paid == 'on' && secrets.ANTHROPIC_API_KEY_CI_REVIEW_BH1 || '' }}"
-          ANTHROPIC_API_KEY_CI_REVIEW_BH2: "${{ needs.gate.outputs.paid == 'on' && secrets.ANTHROPIC_API_KEY_CI_REVIEW_BH2 || '' }}"
-          ANTHROPIC_API_KEY_CI_REVIEW_GOGOCASH: "${{ needs.gate.outputs.paid == 'on' && secrets.ANTHROPIC_API_KEY_CI_REVIEW_GOGOCASH || '' }}"
-          ANTHROPIC_API_KEY_CI_REVIEW_EXTRA1: "${{ needs.gate.outputs.paid == 'on' && secrets.ANTHROPIC_API_KEY_CI_REVIEW_EXTRA1 || '' }}"
-          ANTHROPIC_API_KEY_CI_REVIEW_EXTRA2: "${{ needs.gate.outputs.paid == 'on' && secrets.ANTHROPIC_API_KEY_CI_REVIEW_EXTRA2 || '' }}"
           CI_REVIEWER_EVENT: workflow_dispatch
           CI_REVIEWER_HEAD: ${{ inputs.head }}
           CI_REVIEWER_PR: ${{ inputs.pr }}
@@ -498,7 +485,6 @@ jobs:
           CI_REVIEWER_CONTEXT: ${{ runner.temp }}/ci-reviewer-context
           CI_REVIEWER_OUT: ${{ runner.temp }}/ci-reviewer-out
           CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}
-          CI_REVIEWER_HAS_KEY: ${{ needs.gate.outputs.has_key }}
         run: |
           set -euo pipefail
           OUT="$CI_REVIEWER_OUT"
@@ -585,15 +571,21 @@ jobs:
           name: ci-reviewer-verdict
           path: ${{ runner.temp }}/ci-reviewer-out
           if-no-files-found: ignore
+      # The runner removes its token folder itself. This step removes it
+      # again on every exit path, and prints nothing.
+      - name: Remove the token folder
+        if: always()
+        run: |
+          if [ -n "${RUNNER_TEMP:-}" ]; then
+            rm -rf -- "$RUNNER_TEMP"/ci-reviewer-oidc "$RUNNER_TEMP"/ci-reviewer-oidc-* >/dev/null 2>&1 || true
+          fi
+          exit 0
 
   post:
     needs: [gate, review]
     if: always() && !cancelled() && needs.gate.outputs.inputs_ok == 'yes' && (needs.review.outputs.comment == 'post' || needs.review.outputs.comment == 'redacted')
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
-    concurrency:
-      group: ci-reviewer-paid
-      cancel-in-progress: false
     permissions:
       contents: read
       pull-requests: write
