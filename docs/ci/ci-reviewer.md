@@ -1,12 +1,12 @@
 # CI reviewer pilot
 
-This note is the operator guide for the read-only CI reviewer. Lessons: none.
+This note is the operator guide for the read-only CI reviewer. Reusable lessons for the stage 2 fixes live in docs/agents/lessons/CI.
 
 ## What a run prints
 
 A `pull_request` event prints `NO VERDICT (dry run)` and writes need-suites `no`. A manual dry-run phase prints `NO VERDICT (no key)`. That phase does not mint a token and does not read the OIDC request environment.
 
-`CI_REVIEWER_PAID` must equal `on` or the run prints `NO VERDICT (paused)`. Say that variable in prose. Do not print or run a Depot secret command or a Depot variable command from this note.
+`CI_REVIEWER_PAID` must equal `on` or the run prints `NO VERDICT (paused)`. Turn paid off with `depot ci vars set CI_REVIEWER_PAID off`. Turn it on with `depot ci vars set CI_REVIEWER_PAID on`. Do not run those commands from this note. Do not print or run a Depot secret command.
 
 A paid review whose OIDC request environment is missing prints `NO VERDICT (no credentials)`. An HTTP 401 from the token exchange prints `NO VERDICT (no access)`. The response body is never printed. Any other token-exchange failure prints `NO VERDICT (error: oidc)` and the error message is not printed.
 
@@ -16,7 +16,7 @@ Do not add an API key. Do not tell anyone to add one. The SDK environment never 
 
 The model may use Read, Grep, and Glob. Bash, Write, Edit, WebFetch, WebSearch, Task, and MCP are disallowed. `mcpServers`, `settingSources`, `agents`, `skills`, and `plugins` are empty. `disallowedTools` lists every built-in except Read, Grep, and Glob.
 
-The path guard checks the real path of every tool call. It denies `/proc`, `/sys`, `/dev`, `RUNNER_TEMP`, `HOME`, the federation cache folder, and anything outside the checkout. An empty Read is denied. An empty Grep or Glob is allowed and its path is rewritten to the checkout. An allowed Read, Grep, or Glob rewrites `file_path` or `path` to the resolved real path.
+The path guard checks the real path of every tool call. It denies `/proc`, `/sys`, `/dev`, `RUNNER_TEMP`, the credential folder, the SDK child's HOME, the federation cache, and anything outside the checkout. A checkout that lives under the runner HOME is allowed. The rest of that HOME is outside the checkout. An empty Read is denied. An empty Grep or Glob is allowed and its path is rewritten to the checkout. An allowed Read, Grep, or Glob rewrites `file_path` or `path` to the resolved real path.
 
 ## Where the account table is read
 
@@ -24,11 +24,11 @@ Selection reads the account table with `git show` of `refs/remotes/origin/main:s
 
 ## How to update the account table
 
-The checked-in rows stay disabled and their federation ids stay empty. An empty federation id is unmapped, and unmapped wins over disabled. Every account stays disabled until Fronk fills the four federation ids and sets `enabled` to true. Do not invent those ids. The cursor row stays not wired yet. Each row still names its mapped key so the workflow contract test can see it. The runner reads the federation ids. Removing those names waits on the workflow contract change in round 3.
+The checked-in rows stay disabled and their federation ids stay empty. An empty federation id is unmapped, and unmapped wins over disabled. Every account stays disabled until Fronk fills the four federation ids and sets `enabled` to true. Do not invent those ids. The cursor row stays not wired yet. The rows do not name a key. The runner reads the federation ids. One-line edits for credits, caps, priority, and pause take effect at the next paid run after the merge. A typo only skips that account.
 
 BH1 and BH2 use `use_until` `2026-12-02T17:00:00Z`. GOGOCASH uses `use_until` `2026-12-12T17:00:00Z`, which is 13 December 2026 00:00 ICT. A credit whose `use_until` equals the current time is expired.
 
-Fronk checks the GoGoCash Console before any paid review. The December 2026 Startups credit may be used. The April 2027 credit must not. The service account belongs to the workspace `ci-review`. The monthly spend limit stays below the Startups balance.
+Fronk checks the GoGoCash Console before any paid review. Check the Console. Use the December 2026 Startups credit. Never use the April 2027 credit. The service account belongs to the workspace `ci-review`. The monthly spend limit stays below the Startups balance.
 
 ## Federation
 
@@ -38,13 +38,9 @@ The credential module returns `env` and `cleanup`. `env` holds the five federati
 
 Before a paid review spends, the runner holds back one per-review cap of 5.00 USD, which is 500 cents, for the previous review whose comment may not be posted yet. The hold is the same for Sonnet and for Opus. A 45 USD day then fits 8 Opus reviews instead of 9. The hold is not added to the posted cost. A unit test fails if the hold is dropped.
 
-## Known workflow gaps
-
-The post job is still in the `ci-reviewer-paid` concurrency group. A newer queued job can cancel a pending post. That is known, it is not fixed in the scripts commit, and it is fix round 3 for Fable. `id-token: write` on the review job only, and removal of the key secrets, are also round 3. Until that lands, a paid review with the request environment missing prints `NO VERDICT (no credentials)`.
-
 ## Suites
 
-`prepare-suites` runs `npm` with `--prefix` pointed at a temporary directory outside the checkout. That prefix does not see the workspace, so the suite command is likely to exit non-zero. The public result is then `VERDICT: FAIL` with the finding `High: the recorded suite failed`, and the model is not called. The suite budget is 1200000 milliseconds.
+`prepare-suites` runs `npm` with `--prefix` pointed at a temporary directory outside the checkout. A suite that cannot run is `NO VERDICT (suites not run)`. A recorded spec that actually fails can still be `VERDICT: FAIL` with `High: the recorded suite failed`. The suite budget is 1200000 milliseconds.
 
 If the suite log contains a key prefix, the runner writes only `post.txt` as `redacted` and exits 1. The workflow file is not edited. That file then replaces the public line with `NO VERDICT (error: prepare)`.
 
