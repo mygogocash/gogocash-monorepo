@@ -261,22 +261,16 @@ function createSha256KeyMasker(): {
             conversionId !== null &&
             typeof obj.source_payload_hash === 'string'
           ) {
-            const candidateVersions =
-              obj.source_transition_version !== undefined
-                ? [obj.source_transition_version]
-                : [null, 0];
-            expect(
-              candidateVersions.some(
-                (ver) =>
-                  stableScorePayloadHash({
-                    quest_id: questId,
-                    conversion_id: conversionId,
-                    source_payload_hash: obj.source_payload_hash,
-                    source_authoritative: obj.source_authoritative === true,
-                    source_transition_version: ver,
-                  }) === val,
-              ),
-            ).toBe(true);
+            expect(val).toBe(
+              stableScorePayloadHash({
+                quest_id: questId,
+                conversion_id: conversionId,
+                source_payload_hash: obj.source_payload_hash,
+                source_authoritative: obj.source_authoritative === true,
+                source_transition_version:
+                  obj.source_transition_version ?? null,
+              }),
+            );
           }
           out[key] = toStandIn(val, key);
         } else {
