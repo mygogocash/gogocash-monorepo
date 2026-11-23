@@ -6,8 +6,7 @@ import {
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { subjectIdsFrom } from '../activity/admin-activity-read';
 import type { AdminActor } from '../activity/admin-activity.actor';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import {
   ADMIN_V2_TRANSACTION_RANGES,
   ADMIN_V2_TRANSACTION_SYSTEM_HOLD_CODE,
@@ -17,16 +16,12 @@ import {
   type AdminV2TransactionsResponse,
 } from '@gogocash/contracts';
 import {
-  ADMIN_FLAG_SOURCE,
   SYSTEM_FLAG_SOURCE,
   adminNoteIsCurrent,
   flagSourceOf,
-  systemFlagMongoMatch,
 } from 'src/common/transaction-flag-source';
 import { systemFlagRemovalRefuseEnabled } from './system-flag-removal-switch';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
-import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
+import { TransactionsPort } from './transactions.port';
 import { UserReadPort } from 'src/user/user-read.port';
 import {
   anomalousApprovedConversionStatusMongoMatch,
@@ -40,7 +35,6 @@ import {
 } from 'src/withdraw/withdraw-rejection-code';
 import {
   requireObjectId,
-  mongoSetUpdate,
   requireOneOf,
   requireTrimmedString,
 } from 'src/common/mongo-query';
@@ -113,21 +107,6 @@ function flagSourceFieldOf(doc: StoredFlag): {
 
 /** A stored conversion or withdrawal, as `flagTransaction` reads it. */
 type FlaggableRow = Record<string, unknown>;
-
-/**
- * The reads and writes `flagTransaction` makes, which both lists share. A
- * structural type, so one path serves the conversion and withdrawal models.
- */
-type FlaggableModel = {
-  findById(id: Types.ObjectId): {
-    lean(): { exec(): Promise<FlaggableRow | null> };
-  };
-  findOneAndUpdate(
-    filter: Record<string, unknown>,
-    update: Record<string, unknown>,
-    options: { returnDocument: 'after' },
-  ): { lean(): { exec(): Promise<FlaggableRow | null> } };
-};
 
 /**
  * A whole User ID, once trimmed and lower-cased: 24 hex characters, bare or
@@ -366,15 +345,12 @@ function narrowingClauses(
 @Injectable()
 export class TransactionsService {
   constructor(
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
-    @InjectModel(Withdraw.name)
-    private readonly withdrawModel: Model<Withdraw>,
+    // #6405 Part 2: the conversions, withdrawals and MyCashback accounts
+    // (#5341 review round 1: who a MyCashback phone sub names, for the
+    // personal-data check, `myCashbackPeopleOf`), behind the data-access
+    // layer.
+    private readonly port: TransactionsPort,
     private readonly adminActivity: AdminActivityService,
-    // #5341 review round 1: who a MyCashback phone sub names, for the
-    // personal-data check (`myCashbackPeopleOf`).
-    @InjectModel(UserMyCashback.name)
-    private readonly myCashbackModel: Model<UserMyCashback>,
     private readonly users: UserReadPort,
   ) {}
 
@@ -426,18 +402,14 @@ export class TransactionsService {
         access,
       );
       [conversions, conversionTotal] = await Promise.all([
-        this.conversionModel
-          .find(conversionFilter)
-          .sort({ datetime_conversion: -1 })
-          // prod-readiness F9: bound memory. Any item at merged rank < skip+limit
-          // must be within the top skip+limit of its own collection, so fetching
-          // that many newest rows per collection is enough to build the page
-          // after the in-memory merge/sort/slice — without loading the whole
-          // (unbounded, ever-growing) collection into the API heap.
-          .limit(skip + limit)
-          .lean()
-          .exec(),
-        this.conversionModel.countDocuments(conversionFilter).exec(),
+        // Newest purchase first. prod-readiness F9: bound memory. Any item at
+        // merged rank < skip+limit must be within the top skip+limit of its
+        // own collection, so fetching that many newest rows per collection is
+        // enough to build the page after the in-memory merge/sort/slice,
+        // without loading the whole (unbounded, ever-growing) collection into
+        // the API heap.
+        this.port.listConversions(conversionFilter, skip + limit),
+        this.port.countConversions(conversionFilter),
       ]);
     }
 
@@ -449,14 +421,10 @@ export class TransactionsService {
         access,
       );
       [withdrawals, withdrawalTotal] = await Promise.all([
-        this.withdrawModel
-          .find(withdrawFilter)
-          .sort({ createdAt: -1 })
-          // prod-readiness F9: same bounded fetch as the conversion query above.
-          .limit(skip + limit)
-          .lean()
-          .exec(),
-        this.withdrawModel.countDocuments(withdrawFilter).exec(),
+        // Newest request first. prod-readiness F9: same bounded fetch as the
+        // conversion query above.
+        this.port.listWithdrawals(withdrawFilter, skip + limit),
+        this.port.countWithdrawals(withdrawFilter),
       ]);
     }
 
@@ -490,13 +458,13 @@ export class TransactionsService {
       throw new NotFoundException(`Transaction ${id} not found`);
     }
 
-    const conversion = await this.conversionModel.findById(id).lean().exec();
+    const conversion = await this.port.findTransaction('conversion', id);
     if (conversion) {
       assertInScope(marketCodesOf(conversion), access.countrySet);
       return { ...this.mapConversion(conversion), raw: conversion };
     }
 
-    const withdrawal = await this.withdrawModel.findById(id).lean().exec();
+    const withdrawal = await this.port.findTransaction('withdrawal', id);
     if (withdrawal) {
       assertInScope(marketCodesOf(withdrawal), access.countrySet);
       return { ...this.mapWithdrawal(withdrawal), raw: withdrawal };
@@ -546,26 +514,14 @@ export class TransactionsService {
     const withdrawalClauses = ownDataClauses('withdrawal', search);
     const [conversions, withdrawals] = await Promise.all([
       conversionClauses && conversionIds.length > 0
-        ? this.conversionModel
-            .find(
-              {
-                $and: [{ _id: { $in: conversionIds } }, ...conversionClauses],
-              },
-              { user_id: 1, aff_sub1: 1 },
-            )
-            .lean()
-            .exec()
+        ? this.port.findConversionPeople({
+            $and: [{ _id: { $in: conversionIds } }, ...conversionClauses],
+          })
         : [],
       withdrawalClauses && withdrawalIds.length > 0
-        ? this.withdrawModel
-            .find(
-              {
-                $and: [{ _id: { $in: withdrawalIds } }, ...withdrawalClauses],
-              },
-              { user_id: 1 },
-            )
-            .lean()
-            .exec()
+        ? this.port.findWithdrawalPeople({
+            $and: [{ _id: { $in: withdrawalIds } }, ...withdrawalClauses],
+          })
         : [],
     ]);
     if (conversions.length === 0 && withdrawals.length === 0) return null;
@@ -631,34 +587,20 @@ export class TransactionsService {
     const withdrawalClauses = ownDataClauses('withdrawal', search);
     const [conversions, withdrawals] = await Promise.all([
       lists.conversion && conversionClauses
-        ? this.conversionModel
-            .find(
-              {
-                $and: [
-                  this.listFilterOf('conversion', query, narrowing, access),
-                  ...conversionClauses,
-                ],
-              },
-              { _id: 1 },
-            )
-            .limit(1)
-            .lean()
-            .exec()
+        ? this.port.probeConversions({
+            $and: [
+              this.listFilterOf('conversion', query, narrowing, access),
+              ...conversionClauses,
+            ],
+          })
         : [],
       lists.withdrawal && withdrawalClauses
-        ? this.withdrawModel
-            .find(
-              {
-                $and: [
-                  this.listFilterOf('withdrawal', query, narrowing, access),
-                  ...withdrawalClauses,
-                ],
-              },
-              { _id: 1 },
-            )
-            .limit(1)
-            .lean()
-            .exec()
+        ? this.port.probeWithdrawals({
+            $and: [
+              this.listFilterOf('withdrawal', query, narrowing, access),
+              ...withdrawalClauses,
+            ],
+          })
         : [],
     ]);
     return conversions.length > 0 || withdrawals.length > 0;
@@ -780,10 +722,7 @@ export class TransactionsService {
       ),
     ];
     if (buyerIds.length === 0) return people;
-    const accounts = await this.myCashbackModel
-      .find({ buyerId: { $in: buyerIds } }, { buyerId: 1 })
-      .lean()
-      .exec();
+    const accounts = await this.port.findMyCashbackAccounts(buyerIds);
     if (accounts.length === 0) return people;
     const owners = await this.users.findMembersByLinkedMyCashbackIds(
       accounts.map((account) => String(account._id)),
@@ -842,7 +781,9 @@ export class TransactionsService {
     if (!Types.ObjectId.isValid(id)) {
       throw new NotFoundException(`Transaction ${id} not found`);
     }
-    const objectId = requireObjectId(id);
+    // Refuses an id that is not text (400), as before the move; the port
+    // takes the id as its 24 hexadecimal characters.
+    requireObjectId(id);
     const txType = requireOneOf(
       type,
       ['conversion', 'withdrawal'] as const,
@@ -857,15 +798,12 @@ export class TransactionsService {
     // path must never carry a flag_reason key in any form.
     const adminFlagReason = requireTrimmedString(reason, 500, 'flag reason');
 
-    const model = (txType === 'conversion'
-      ? this.conversionModel
-      : this.withdrawModel) as unknown as FlaggableModel;
     const notFound = () =>
       new NotFoundException(
         `${txType === 'conversion' ? 'Conversion' : 'Withdrawal'} ${id} not found`,
       );
 
-    const existing = await model.findById(objectId).lean().exec();
+    const existing = await this.port.findTransaction(txType, id);
     if (!existing) throw notFound();
     assertInScope(marketCodesOf(existing), access.countrySet);
 
@@ -883,42 +821,25 @@ export class TransactionsService {
       return refuse(existing);
     }
 
-    const note = {
-      flagged,
-      admin_flag_reason: adminFlagReason,
-      admin_flag_reason_flagged: flagged,
-    };
-    const after = { returnDocument: 'after' } as const;
+    // Each write sends the admin's note with the `flagged` value it was sent
+    // with (`admin_flag_reason_flagged`) and answers the row as it is after.
     let result: FlaggableRow | null;
     if (flagged) {
+      // The admin's stamp only while the row is still not flagged; on a row
+      // that is flagged, only the note, and the flag keeps its source.
       result =
-        (await model
-          .findOneAndUpdate(
-            { _id: objectId, flagged: { $ne: true } },
-            mongoSetUpdate({ ...note, flag_source: ADMIN_FLAG_SOURCE }),
-            after,
-          )
-          .lean()
-          .exec()) ??
-        (await model
-          .findOneAndUpdate({ _id: objectId }, mongoSetUpdate(note), after)
-          .lean()
-          .exec());
+        (await this.port.flagIfNotFlagged(txType, id, adminFlagReason)) ??
+        (await this.port.writeFlagNote(txType, id, adminFlagReason));
     } else {
-      result = await model
-        .findOneAndUpdate(
-          refuseSystemFlag
-            ? { _id: objectId, $nor: [systemFlagMongoMatch()] }
-            : { _id: objectId },
-          { ...mongoSetUpdate(note), $unset: { flag_source: 1 } },
-          after,
-        )
-        .lean()
-        .exec();
+      // Clears the flag and its source; with the switch on, guarded on the
+      // flag not being the system's (`systemFlagMongoMatch`, at the write).
+      result = await this.port.removeFlag(txType, id, adminFlagReason, {
+        refuseSystemFlag,
+      });
       if (!result && refuseSystemFlag) {
         // Matched nothing: the row is gone, or the system flagged it after
         // the read.
-        const current = await model.findById(objectId).lean().exec();
+        const current = await this.port.findTransaction(txType, id);
         if (current) return refuse(current);
       }
     }

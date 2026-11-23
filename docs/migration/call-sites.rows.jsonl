@@ -70,7 +70,7 @@
 
 {"module":"admin/tracking-test-orders","calls":3,"inTransaction":0}
 
-{"module":"admin/transactions","calls":19,"inTransaction":0}
+{"module":"admin/transactions","calls":16,"inTransaction":0}
 
 {"module":"admin/universal-search","calls":8,"inTransaction":0}
 
