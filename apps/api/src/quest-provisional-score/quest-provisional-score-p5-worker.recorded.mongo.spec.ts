@@ -207,10 +207,13 @@ function sortKeysRecursively(value: unknown): unknown {
 const HEX64_RE = /^[a-f0-9]{64}$/;
 
 /**
- * Verifies 64-hex `job_key` and `event_key` SHA-256 digests live and replaces
- * them with low-entropy deterministic stand-ins (`job-key-0001`, `event-key-0001`)
- * so recorded JSONs stay free of high-entropy gitleaks false positives without
- * modifying `.gitleaks.toml`.
+ * Checks each 64-hex `job_key` and `event_key` against a preimage spelled out
+ * in this function and hashed with `stableScorePayloadHash`. It does not call
+ * `questScoreTransitionEventKey`: a change inside that function must fail
+ * here. An object that carries the key without those fields (a find filter)
+ * is still replaced with a stand-in. Stand-ins (`job-key-0001`,
+ * `event-key-0001`) keep the recorded JSON free of high-entropy digests, and
+ * `.gitleaks.toml` stays unchanged.
  */
 function createSha256KeyMasker(): {
   reset: () => void;
@@ -269,6 +272,29 @@ function createSha256KeyMasker(): {
                 source_authoritative: obj.source_authoritative === true,
                 source_transition_version:
                   obj.source_transition_version ?? null,
+              }),
+            );
+          }
+          if (
+            key === 'event_key' &&
+            questId !== null &&
+            conversionId !== null &&
+            typeof obj.source_payload_hash === 'string' &&
+            typeof obj.epoch === 'number' &&
+            typeof obj.delta === 'number'
+          ) {
+            const replay_generation = obj.replay_generation;
+            expect(val).toBe(
+              stableScorePayloadHash({
+                quest_id: questId,
+                conversion_id: conversionId,
+                source_payload_hash: obj.source_payload_hash,
+                epoch: obj.epoch,
+                delta: obj.delta,
+                ...(typeof replay_generation === 'number' &&
+                replay_generation > 0
+                  ? { replay_generation }
+                  : {}),
               }),
             );
           }
@@ -975,6 +1001,7 @@ describeLocalMongo(
               status: 'retryable',
               attempts: 1,
               available_at: RECORDED_AT,
+              last_error_code: 'internal_processing_error',
               createdAt: new Date('2026-11-10T02:00:00.000Z'),
             }),
           ]);
@@ -1310,6 +1337,68 @@ describeLocalMongo(
         run: () => caught(() => worker.drainOne(RECORDED_AT)),
       },
       {
+        name: '49d-worker-superseded-version-zero',
+        call: call('QuestProvisionalScoreWorker', 'drainOne', {
+          outcome: 'superseded',
+          transitionVersion: 0,
+        }),
+        prepare: async () => {
+          await clearAll();
+          await connection
+            .collection(COLLECTIONS.quests)
+            .insertOne(questDoc(Q_LIVE));
+          const initial = conversionDoc(CONV_1, { sale_amount: 100 });
+          const updatedAt = new Date('2026-11-11T08:00:00.000Z');
+          const newer = conversionDoc(CONV_1, {
+            sale_amount: 210,
+            lifecycle_transition_version: 0,
+            updatedAt,
+          });
+          await connection.collection(COLLECTIONS.conversions).insertOne(newer);
+          await connection.collection(COLLECTIONS.jobs).insertMany([
+            jobDoc(JOB_1, Q_LIVE, initial, {
+              status: 'leased',
+              available_at: WINDOW_START,
+              lease_token: 'other-leased',
+              lease_expires_at: LEASE_FUTURE,
+            }),
+            jobDoc(JOB_2, Q_LIVE, initial, { status: 'pending' }),
+          ]);
+        },
+        run: () => caught(() => worker.drainOne(RECORDED_AT)),
+      },
+      {
+        name: '49e-worker-superseded-subsecond-updated-at',
+        call: call('QuestProvisionalScoreWorker', 'drainOne', {
+          outcome: 'superseded',
+          updatedAtMillis: 123,
+        }),
+        prepare: async () => {
+          await clearAll();
+          await connection
+            .collection(COLLECTIONS.quests)
+            .insertOne(questDoc(Q_LIVE));
+          const initial = conversionDoc(CONV_1, { sale_amount: 100 });
+          const updatedAt = new Date('2026-11-11T08:00:00.123Z');
+          const newer = conversionDoc(CONV_1, {
+            sale_amount: 220,
+            lifecycle_transition_version: 4,
+            updatedAt,
+          });
+          await connection.collection(COLLECTIONS.conversions).insertOne(newer);
+          await connection.collection(COLLECTIONS.jobs).insertMany([
+            jobDoc(JOB_1, Q_LIVE, initial, {
+              status: 'leased',
+              available_at: WINDOW_START,
+              lease_token: 'other-leased',
+              lease_expires_at: LEASE_FUTURE,
+            }),
+            jobDoc(JOB_2, Q_LIVE, initial, { status: 'pending' }),
+          ]);
+        },
+        run: () => caught(() => worker.drainOne(RECORDED_AT)),
+      },
+      {
         name: '50-worker-tx-lease-lost',
         call: call('QuestProvisionalScoreWorker', 'drainOne', {
           txLeaseLost: true,
@@ -1453,6 +1542,38 @@ describeLocalMongo(
           }),
       },
       {
+        name: '53c-worker-quarantine-lease-lost',
+        call: call('QuestProvisionalScoreWorker', 'drainOne', {
+          quarantined: 'quest_not_found',
+          leaseTakenOver: 'taken-over-by-other-worker',
+        }),
+        prepare: async () => {
+          await clearAll();
+          const c1 = conversionDoc(CONV_1);
+          await connection.collection(COLLECTIONS.conversions).insertOne(c1);
+          await connection.collection(COLLECTIONS.jobs).insertOne(
+            jobDoc(JOB_1, Q_LIVE, c1, {
+              status: 'retryable',
+              attempts: 1,
+              available_at: RECORDED_AT,
+              last_error_code: 'internal_processing_error',
+            }),
+          );
+          jest
+            .spyOn(scoreService, 'prepare')
+            .mockImplementationOnce(async (job) => {
+              await connection
+                .collection(COLLECTIONS.jobs)
+                .updateOne(
+                  { _id: job._id },
+                  { $set: { lease_token: 'taken-over-by-other-worker' } },
+                );
+              throw new QuestProvisionalScoreQuarantineError('quest_not_found');
+            });
+        },
+        run: () => caught(() => worker.drainOne(RECORDED_AT)),
+      },
+      {
         name: '54-worker-retryable-backoff-on-error',
         call: call('QuestProvisionalScoreWorker', 'drainOne', {
           retryableError: true,
@@ -1558,6 +1679,43 @@ describeLocalMongo(
           );
         },
         run: () => caught(() => worker.scheduledDrain()),
+      },
+      {
+        name: '57-worker-claim-store-down',
+        call: call('QuestProvisionalScoreWorker', 'drainOne', {
+          storeDown: 'claim',
+        }),
+        prepare: async () => {
+          await clearAll();
+          const c1 = conversionDoc(CONV_1);
+          await connection.collection(COLLECTIONS.conversions).insertOne(c1);
+          await connection
+            .collection(COLLECTIONS.jobs)
+            .insertOne(jobDoc(JOB_1, Q_LIVE, c1, { status: 'pending' }));
+        },
+        run: () =>
+          caught(async () => {
+            await connection.db!.command({
+              collMod: COLLECTIONS.jobs,
+              validator: {
+                $jsonSchema: {
+                  bsonType: 'object',
+                  properties: { status: { enum: ['__store_down__'] } },
+                },
+              },
+              validationLevel: 'strict',
+              validationAction: 'error',
+            });
+            try {
+              return await worker.drainOne(RECORDED_AT);
+            } finally {
+              await connection.db!.command({
+                collMod: COLLECTIONS.jobs,
+                validator: {},
+                validationLevel: 'off',
+              });
+            }
+          }),
       },
     ];
 
