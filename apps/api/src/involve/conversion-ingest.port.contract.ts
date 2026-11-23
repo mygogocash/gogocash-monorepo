@@ -4710,12 +4710,16 @@ export function describeConversionIngestPortContract(
             (line) => (line.partner_reversal as Row | undefined)?.kind === kind,
           );
 
-        /** The one take-back or restore line, checked by the fields the rule writes. */
+        /**
+         * The one take-back or restore line, checked by the fields the rule
+         * writes; `source` is the network of the order it was written for.
+         */
         const expectLine = (
           line: Row,
           kind: 'take_back' | 'restore',
           member: string,
           orderId: string,
+          source = 'involve',
         ): void => {
           expect(idText(line.user_id)).toBe(member);
           expect(line).toMatchObject({
@@ -4735,7 +4739,7 @@ export function describeConversionIngestPortContract(
           expect(reversal).toMatchObject({
             kind,
             conversion_id: '7001',
-            source: 'involve',
+            source,
             episode: 1,
             brand: 'Synthetic Shop',
           });
@@ -4749,6 +4753,33 @@ export function describeConversionIngestPortContract(
           expect(kept).toHaveLength(1);
           expect(idText(kept[0]._id)).toBe(hex(1509));
           expect(kept[0].amount).toBe(50);
+        };
+
+        /**
+         * A take-back line of 45 THB on `holder` under the order `orderId`'s own
+         * key. To the rule's line lookups (an account and a key) it differs from
+         * the member's line in its account alone. Its amount is its own, so a
+         * lookup that lost its member answers 45 when it finishes the take-back
+         * from it, or counts it as the member's line and writes none.
+         */
+        const sameKeyLine = (orderId: string, holder: string): Row =>
+          takeBackLine(2, orderId, holder, {
+            idempotency_key: takeBackKey(orderId),
+            amount: 45,
+          });
+
+        /** The `sameKeyLine` on `holder` under the order `orderId`'s key, as it was stored. */
+        const sameKeyLineUntouched = async (
+          holder: string,
+          orderId: string,
+        ): Promise<void> => {
+          const kept = (await h.storedAdjustments()).filter(
+            (line) => idText(line._id) === hex(1502),
+          );
+          expect(kept).toHaveLength(1);
+          expect(idText(kept[0].user_id)).toBe(holder);
+          expect(kept[0].idempotency_key).toBe(takeBackKey(orderId));
+          expect(kept[0].amount).toBe(45);
         };
 
         it('turns a reversal of a Confirmed order into one take-back line on its member and opens the order, and answers it', async () => {
@@ -5191,6 +5222,175 @@ export function describeConversionIngestPortContract(
           );
           expect((await storedRow(idOf(wanted))).partner_reversal_count).toBe(
             1,
+          );
+        });
+
+        it.each(NETWORK_ADDRESS_DECOYS)(
+          'for an Optimise rejection, judges no order for %s stored alone, and takes back the wanted order when it is stored before it',
+          async (_label, over, omit) => {
+            process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+            await seedStandIns();
+            const address = {
+              source: 'optimise',
+              provider_account: 'acct-a',
+              provider_conversion_id: 'OPT-1',
+            };
+            const notice = (): Row =>
+              networkNotice(1, {
+                aff_sub1: `user_id:${MEMBER}`,
+                conversion_status: 'rejected',
+                rejection_reason_type: 'cancelled_or_returned',
+              });
+            // The same member's Confirmed order, at an address that differs
+            // from the notice's in one part alone.
+            const decoy = confirmedOrder(
+              1,
+              { _id: hex(763), ...address, ...over },
+              omit,
+            );
+            await h.storeConversions([decoy]);
+
+            await expect(
+              h.port().applyPartnerReversal(notice(), POSTBACK),
+            ).resolves.toEqual({
+              refuseNotice: false,
+              outcome: 'not_judged',
+              reason: 'not_stored',
+            });
+            expect(await h.storedAdjustments()).toHaveLength(1);
+            await otherLineUntouched();
+            await expectStored([decoy]);
+
+            const wanted = confirmedOrder(1, address);
+            await h.storeConversions([wanted]);
+            const from = Date.now();
+
+            await expect(
+              h.port().applyPartnerReversal(notice(), POSTBACK),
+            ).resolves.toEqual({
+              refuseNotice: true,
+              outcome: 'take_back_recorded',
+              episode: 1,
+              amount: 50,
+              currency: 'THB',
+            });
+
+            const mine = (await linesOf('take_back')).filter(
+              (line) => idText(line.user_id) === MEMBER,
+            );
+            expect(mine).toHaveLength(1);
+            expectLine(mine[0], 'take_back', MEMBER, idOf(wanted), 'optimise');
+            await otherLineUntouched();
+            const at = await writtenTime(
+              idOf(wanted),
+              'partner_reversal_open_at',
+              from,
+            );
+            await expectStored(
+              [
+                decoy,
+                {
+                  ...wanted,
+                  partner_reversal_open_at: at,
+                  partner_reversal_count: 1,
+                },
+              ],
+              [idOf(wanted)],
+            );
+          },
+        );
+
+        it("writes the member's own line when another member's line under the order's key is stored first, and leaves that line as it was", async () => {
+          process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+          await seedStandIns();
+          const wanted = confirmedOrder(1);
+          await h.storeConversions([wanted]);
+          await h.storeCompensations([sameKeyLine(idOf(wanted), OTHER_MEMBER)]);
+          const from = Date.now();
+
+          await expect(
+            h.port().applyPartnerReversal(reversalNotice('rejected'), POSTBACK),
+          ).resolves.toEqual({
+            refuseNotice: true,
+            outcome: 'take_back_recorded',
+            episode: 1,
+            amount: 50,
+            currency: 'THB',
+          });
+
+          const mine = (await linesOf('take_back')).filter(
+            (line) => idText(line.user_id) === MEMBER,
+          );
+          expect(mine).toHaveLength(1);
+          expectLine(mine[0], 'take_back', MEMBER, idOf(wanted));
+          await sameKeyLineUntouched(OTHER_MEMBER, idOf(wanted));
+          // The stand-ins' line, the decoy line and the member's new line.
+          expect(await h.storedAdjustments()).toHaveLength(3);
+          const at = await writtenTime(
+            idOf(wanted),
+            'partner_reversal_open_at',
+            from,
+          );
+          await expectStored(
+            [
+              {
+                ...wanted,
+                partner_reversal_open_at: at,
+                partner_reversal_count: 1,
+              },
+            ],
+            [idOf(wanted)],
+          );
+        });
+
+        it("writes the line once on the account the member was merged into when a third account's line under the order's key is stored first, and leaves that line as it was", async () => {
+          process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+          await h.storeOffers(CATALOGUE);
+          await h.storeFeeStructures([FEE_STRUCTURE]);
+          await h.storeMembers([
+            { _id: MEMBER, merged_into_user_id: KEPT_MEMBER },
+            { _id: KEPT_MEMBER },
+            { _id: OTHER_MEMBER },
+          ]);
+          const wanted = confirmedOrder(1);
+          await h.storeConversions([wanted]);
+          // OTHER_MEMBER is neither the closed account nor the kept one.
+          await h.storeCompensations([sameKeyLine(idOf(wanted), OTHER_MEMBER)]);
+          const from = Date.now();
+
+          await expect(
+            h.port().applyPartnerReversal(reversalNotice('rejected'), POSTBACK),
+          ).resolves.toEqual({
+            refuseNotice: true,
+            outcome: 'take_back_recorded',
+            episode: 1,
+            amount: 50,
+            currency: 'THB',
+          });
+
+          // The decoy line and the kept account's new line: none on MEMBER.
+          const lines = await linesOf('take_back');
+          expect(lines).toHaveLength(2);
+          const kept = lines.filter(
+            (line) => idText(line.user_id) === KEPT_MEMBER,
+          );
+          expect(kept).toHaveLength(1);
+          expectLine(kept[0], 'take_back', KEPT_MEMBER, idOf(wanted));
+          await sameKeyLineUntouched(OTHER_MEMBER, idOf(wanted));
+          const at = await writtenTime(
+            idOf(wanted),
+            'partner_reversal_open_at',
+            from,
+          );
+          await expectStored(
+            [
+              {
+                ...wanted,
+                partner_reversal_open_at: at,
+                partner_reversal_count: 1,
+              },
+            ],
+            [idOf(wanted)],
           );
         });
 
