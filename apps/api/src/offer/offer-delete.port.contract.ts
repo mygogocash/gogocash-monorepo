@@ -583,14 +583,17 @@ export function describeOfferDeletePortContract(
         ).resolves.toBe(true);
       });
 
-      it.each<[string, OfferHistoryKey, string, string]>([
-        ['another network', NETWORK, 'accesstrade', 'involve'],
-        ['a manual programme', MANUAL, 'manual', 'involve'],
+      it.each<[string, OfferHistoryKey, string, string, number]>([
+        ['another network', NETWORK, 'accesstrade', 'involve', 502],
+        ['a manual programme', MANUAL, 'manual', 'involve', 900002],
       ])(
-        'finds a tap of %s under its own partner only',
-        async (_case, key, partner, otherPartner) => {
+        'finds a tap of %s under its own offer_id and partner only',
+        async (_case, key, partner, otherPartner, otherOfferId) => {
+          // Each row misses one clause alone: the partner, then the offer_id
+          // (another programme's tap under the same partner).
           await h.insert('tracking_taps', [
             { _id: nextId(), offer_id: key.offer_id, partner: otherPartner },
+            { _id: nextId(), offer_id: otherOfferId, partner },
           ]);
           await expect(port.hasTrackingTaps(OFFER, key, null)).resolves.toBe(
             false,
