@@ -327,7 +327,14 @@ test('a github-actions comment and a depot comment without the app add nothing',
   const rows = classifyAccounts([account()]);
   const counted = tallyLedger({
     comments: [
-      botComment(body, '2026-11-23T01:00:00Z', { login: 'github-actions[bot]', type: 'Bot' }),
+      botComment(body, '2026-11-23T01:00:00Z', {
+        user: { login: 'github-actions[bot]', type: 'Bot' },
+        performed_via_github_app: DEPOT_POSTER.performed_via_github_app,
+      }),
+      botComment(body, '2026-11-23T01:30:00Z', {
+        user: { login: 'someone', type: 'User' },
+        performed_via_github_app: DEPOT_POSTER.performed_via_github_app,
+      }),
       botComment(body, '2026-11-23T02:00:00Z', {
         user: { login: 'depot-code-access[bot]', id: 109253809, type: 'Bot' },
         performed_via_github_app: { slug: 'other-app', id: 1 },
