@@ -40,6 +40,7 @@ import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from './admin-offer-save.mongo.adapter
 import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
 import { UserAdminService } from './user-admin/user-admin-service';
 import { AdminLoginLockout } from './user-admin/admin-login-lockout';
+import { ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER } from './user-admin/admin-login-lockout.mongo.adapter';
 import { AdminInviteService } from './admin-invite.service';
 import { CLOSED_BETA_INVITE_PORT_PROVIDER } from './closed-beta-invite.mongo.adapter';
 import { ClosedBetaInviteService } from './closed-beta-invite.service';
@@ -213,6 +214,7 @@ import { AffiliateCatalogAdminService } from './affiliate-catalog/affiliate-cata
 import { AFFILIATE_CATALOG_PORT_PROVIDER } from './affiliate-catalog/affiliate-catalog.mongo.adapter';
 import { AdminSessionController } from './session/admin-session.controller';
 import { AdminSessionService } from './session/admin-session.service';
+import { ADMIN_SESSION_PORT_PROVIDER } from './session/admin-session.mongo.adapter';
 import { StuckReservationAdminService } from './stuck-reservations/stuck-reservation-admin.service';
 import { StuckReservationAutoClearCron } from './stuck-reservations/stuck-reservation-autoclear.cron';
 import {
@@ -696,8 +698,12 @@ import {
     AFFILIATE_CATALOG_PORT_PROVIDER,
     UserAdminService,
     AdminLoginLockout,
+    // #6402 Part 16: the sign-in lockout's streaks (its raw collection).
+    ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER,
     AdminMyCashbackClaimService,
     AdminSessionService,
+    // #6402 Part 16: the session store (UserAdmin and AdminRefreshChain models).
+    ADMIN_SESSION_PORT_PROVIDER,
     AdminInviteService,
     ClosedBetaInviteService,
     // #6402 Part 8: the closed-beta invite's member read (User model).
