@@ -9,7 +9,7 @@
     "opening": 58,
     "wrapper": 46,
     "wrapper-caller": 91,
-    "unresolved": 75
+    "unresolved": 76
   },
   "wrappers": [
     {
@@ -2064,24 +2064,20 @@
       "kind": "wrapper-caller",
       "file": "offer/offer.service.ts",
       "enclosing": "OfferService.removeOfferWithIntegrity",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "conversionModel",
-        "deeplinkModel",
-        "favoriteOfferModel",
-        "missionOrderModel",
-        "offerModel",
-        "searchBoostModel",
-        "topBrandConfigModel",
-        "trackingTapModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.assertOfferMayBeDeleted",
+        "this.offerDelete.deleteFavorites",
+        "this.offerDelete.deleteOfferUnlessProviderBoundInRun",
+        "this.offerDelete.deleteSearchBoosts",
+        "this.offerDelete.findOffer",
+        "this.offerDelete.removeFromTopBrands",
         "this.policyMediaCleanup.journalCommandOwnedAssets"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
