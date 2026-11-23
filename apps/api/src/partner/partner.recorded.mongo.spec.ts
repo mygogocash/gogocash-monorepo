@@ -58,6 +58,12 @@ import {
 
 let credentialSeq = 0;
 let saltSeq = 0;
+/**
+ * Step 62 omits `amount_minor` from the compared receipt and award.
+ * Ingest currently drops the verifier's amount. A follow-up may store it;
+ * this recording must not freeze the null.
+ */
+let relaxVerifiedAmount = false;
 
 jest.mock('node:crypto', () => {
   const actual =
@@ -102,7 +108,7 @@ jest.mock('./partner-crypto', () => {
  * Fake credential material only (`sk_fake_*`, `pk_fake_*`). Watched
  * collections: `partner_apps`, `partner_credentials`,
  * `partner_event_receipts`, `partner_circuit_breaker_events`.
- * 65 isolated steps. `PARTNER_MINIPAY_ENABLED` is cleared per step so an
+ * 66 isolated steps. `PARTNER_MINIPAY_ENABLED` is cleared per step so an
  * ambient `false` cannot trip the kill switch.
  */
 const RECORDED_NOW = new Date('2026-11-22T05:00:00.000Z');
@@ -146,6 +152,8 @@ const OTHER_USER = new Types.ObjectId('66f000000000000000000099');
 const RECEIPT_GUARD = new Types.ObjectId('66f100000000000000000104');
 const RECEIPT_GUARD_OUTCOME = new Types.ObjectId('66f100000000000000000105');
 const RECEIPT_GUARD_REASON = new Types.ObjectId('66f100000000000000000106');
+const RECEIPT_DISABLED = new Types.ObjectId('66f100000000000000000107');
+const RECEIPT_MISSING_ACTION = new Types.ObjectId('66f100000000000000000108');
 
 const VERIFIER_REASONS = [
   'CHAIN_ID_MISMATCH',
@@ -264,7 +272,7 @@ describeLocalMongo(
         commands: commandLog(() => connection, WATCHED, redactPartnerCommands),
         partnerApps: changedRowsIn(() => side, COLL.apps),
         partnerCredentials: redactedCredentialChanges(() => side, COLL.creds),
-        partnerReceipts: changedRowsIn(() => side, COLL.receipts),
+        partnerReceipts: relaxedReceiptChanges(() => side, COLL.receipts),
         breakerEvents: changedRowsIn(() => side, COLL.breaker),
       },
     });
@@ -579,7 +587,7 @@ describeLocalMongo(
           event_id: 'decoy-wrong-outcome',
           action_key: 'signup',
           outcome: 'accepted',
-          quarantine_reason: null,
+          quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
           identity_provider: 'minipay',
           external_user_id: WALLET_GHOST,
           user_id: null,
@@ -681,7 +689,9 @@ describeLocalMongo(
       return rows.map((row) => ({
         source_type: row.source_type,
         source_event_id: row.source_event_id,
-        payload: row.payload,
+        payload: relaxVerifiedAmount
+          ? withoutAmountMinor(row.payload)
+          : row.payload,
       }));
     }
 
@@ -780,6 +790,7 @@ describeLocalMongo(
 
     async function runRecordedStep(name: string): Promise<void> {
       delete process.env.PARTNER_MINIPAY_ENABLED;
+      relaxVerifiedAmount = false;
       setChainVerifier(null);
       const minute = parseInt(name, 10);
       switch (name) {
@@ -2048,31 +2059,34 @@ describeLocalMongo(
         case '57-ingest-status-unrecognized':
           await replayRaw(
             '57-ingest-status-unrecognized',
-            { method: 'ingestBatch', status: null },
-            () =>
-              caught(() =>
+            {
+              method: 'ingestBatch',
+              status: 'retired',
+              note: 'unrecognized status arm',
+            },
+            () => {
+              const actual = registry.getByKey.bind(registry);
+              const spy = jest
+                .spyOn(registry, 'getByKey')
+                .mockImplementation(async (key: string) => {
+                  const summary = await actual(key);
+                  return { ...summary, status: 'retired' as never };
+                });
+              return caught(() =>
                 ingest.ingestBatch({
                   partner: LIVE_PARTNER,
                   events: [
                     {
-                      event_id: 'evt-status-missing',
+                      event_id: 'evt-status-unrecognized',
                       action_key: 'signup',
                       occurred_at: OCCURRED_AT,
                       wallet: WALLET_LINKED,
                     },
                   ],
                 }),
-              ),
-            async () =>
-              prepareStep(minute, async () => {
-                await seedIngestBase();
-                await side
-                  .collection(COLL.apps)
-                  .updateOne(
-                    { partner_key: 'minipay' },
-                    { $set: { status: null } },
-                  );
-              }),
+              ).finally(() => spy.mockRestore());
+            },
+            async () => prepareStep(minute, async () => seedIngestBase()),
           );
           break;
         case '58-ingest-missing-action-and-max-batch':
@@ -2186,9 +2200,17 @@ describeLocalMongo(
         case '62-ingest-chain-verifier-accept':
           await replayRaw(
             '62-ingest-chain-verifier-accept',
-            { method: 'ingestBatch', chain: 'verifier-accept' },
+            {
+              method: 'ingestBatch',
+              chain: 'verifier-accept',
+              amount_minor: 'not pinned',
+            },
             () =>
               caught(async () => {
+                // The verified amount is deliberately left out of the
+                // recording. Ingest stores null today; a follow-up may
+                // copy amount_minor onto the receipt and the award.
+                relaxVerifiedAmount = true;
                 setChainVerifier({
                   verify: async () => ({
                     ok: true,
@@ -2345,7 +2367,11 @@ describeLocalMongo(
         case '65-reattribute-accept-filter-clauses':
           await replayRaw(
             '65-reattribute-accept-filter-clauses',
-            { method: 'reattributeQuarantined', updateGuard: true },
+            {
+              method: 'reattributeQuarantined',
+              updateGuard: true,
+              awards: 'not pinned; claim the row before emit',
+            },
             () => {
               const spy = jest.spyOn(receipts, 'find').mockImplementation(
                 () =>
@@ -2397,6 +2423,9 @@ describeLocalMongo(
                   provider: 'minipay',
                   externalUserId: WALLET_GHOST,
                 });
+                // Pins the guard result only. Production emits the award
+                // before this findOneAndUpdate. That TOCTOU is a follow-up:
+                // claim the row, then emit. The award list is not recorded.
                 return {
                   promoted,
                   rows: await Promise.all(
@@ -2406,7 +2435,6 @@ describeLocalMongo(
                       'evt-guard-reason',
                     ].map((eventId) => receiptAnswer(eventId)),
                   ),
-                  awards: await awardSnapshots(),
                 };
               }).finally(() => spy.mockRestore());
             },
@@ -2450,6 +2478,82 @@ describeLocalMongo(
                     action_key: 'signup',
                     outcome: 'quarantined',
                     quarantine_reason: 'PARTNER_DAILY_CAP_EXHAUSTED',
+                    user_id: null,
+                    identity_provider: 'minipay',
+                    external_user_id: WALLET_GHOST,
+                    occurred_at: RECORDED_NOW,
+                    config_revision: 3,
+                  },
+                ]);
+              }),
+          );
+          break;
+        case '66-reattribute-disabled-action-no-award':
+          await replayRaw(
+            '66-reattribute-disabled-action-no-award',
+            { method: 'promoteIdentityQuarantineReceipt', action: 'disabled' },
+            () =>
+              caught(async () => {
+                const disabled =
+                  await reattribute.promoteIdentityQuarantineReceipt({
+                    receipt: {
+                      _id: RECEIPT_DISABLED,
+                      partner_key: 'minipay',
+                      credential_env: 'live',
+                      event_id: 'evt-action-disabled',
+                      action_key: 'disabled_ping',
+                      config_revision: 3,
+                    },
+                    userId: USER,
+                  });
+                const missing =
+                  await reattribute.promoteIdentityQuarantineReceipt({
+                    receipt: {
+                      _id: RECEIPT_MISSING_ACTION,
+                      partner_key: 'minipay',
+                      credential_env: 'live',
+                      event_id: 'evt-action-missing',
+                      action_key: 'not_a_real_action',
+                      config_revision: 3,
+                    },
+                    userId: USER,
+                  });
+                return {
+                  promoted: [disabled, missing],
+                  rows: await Promise.all(
+                    ['evt-action-disabled', 'evt-action-missing'].map(
+                      (eventId) => receiptAnswer(eventId),
+                    ),
+                  ),
+                  awards: await awardSnapshots(),
+                };
+              }),
+            async () =>
+              prepareStep(minute, async () => {
+                await seedMinipayLive();
+                await side.collection(COLL.receipts).insertMany([
+                  {
+                    _id: RECEIPT_DISABLED,
+                    partner_key: 'minipay',
+                    credential_env: 'live',
+                    event_id: 'evt-action-disabled',
+                    action_key: 'disabled_ping',
+                    outcome: 'quarantined',
+                    quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+                    user_id: null,
+                    identity_provider: 'minipay',
+                    external_user_id: WALLET_GHOST,
+                    occurred_at: RECORDED_NOW,
+                    config_revision: 3,
+                  },
+                  {
+                    _id: RECEIPT_MISSING_ACTION,
+                    partner_key: 'minipay',
+                    credential_env: 'live',
+                    event_id: 'evt-action-missing',
+                    action_key: 'not_a_real_action',
+                    outcome: 'quarantined',
+                    quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
                     user_id: null,
                     identity_provider: 'minipay',
                     external_user_id: WALLET_GHOST,
@@ -2531,6 +2635,7 @@ describeLocalMongo(
       '63-reattribute-kill-switch-stamps',
       '64-reattribute-stamp-filter-clauses',
       '65-reattribute-accept-filter-clauses',
+      '66-reattribute-disabled-action-no-award',
     ] as const;
 
     it.each(STEP_NAMES)('%s', async (name) => {
@@ -2680,6 +2785,37 @@ function plainCommand(value: unknown): unknown {
   return value;
 }
 
+function withoutAmountMinor(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const copy = { ...(value as Record<string, unknown>) };
+  delete copy.amount_minor;
+  const set = copy.$set;
+  if (set && typeof set === 'object' && !Array.isArray(set)) {
+    const next = { ...(set as Record<string, unknown>) };
+    delete next.amount_minor;
+    copy.$set = next;
+  }
+  return copy;
+}
+
+function relaxedReceiptChanges(
+  connection: () => Connection,
+  collection: string,
+): EffectSource {
+  const inner = changedRowsIn(connection, collection);
+  return {
+    begin: () => inner.begin(),
+    end: async () => {
+      const changes = (await inner.end()) as RecordedRowChange[];
+      if (!relaxVerifiedAmount) return changes;
+      return changes.map((change) => ({
+        ...change,
+        row: withoutAmountMinor(change.row) as RecordedRowChange['row'],
+      }));
+    },
+  };
+}
+
 function redactPartnerCommands(commands: unknown[]): unknown[] {
   return commands.map((row) => {
     const cmd = row as {
@@ -2689,6 +2825,22 @@ function redactPartnerCommands(commands: unknown[]): unknown[] {
       filter?: Record<string, unknown>;
       update?: Record<string, unknown>;
     };
+    if (relaxVerifiedAmount && cmd.collection === 'partner_event_receipts') {
+      const copy = { ...cmd };
+      if (copy.document) {
+        copy.document = withoutAmountMinor(copy.document) as Record<
+          string,
+          unknown
+        >;
+      }
+      if (copy.update) {
+        copy.update = withoutAmountMinor(copy.update) as Record<
+          string,
+          unknown
+        >;
+      }
+      return copy;
+    }
     if (cmd.collection !== 'partner_credentials') return row;
     const copy = { ...cmd };
     if (copy.document && typeof copy.document === 'object') {

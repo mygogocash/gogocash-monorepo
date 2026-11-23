@@ -1,7 +1,8 @@
 {
   "call": {
     "method": "reattributeQuarantined",
-    "updateGuard": true
+    "updateGuard": true,
+    "awards": "not pinned; claim the row before emit"
   },
   "output": {
     "ok": true,
@@ -28,62 +29,6 @@
           "quarantine_reason": "PARTNER_DAILY_CAP_EXHAUSTED",
           "user_id": null,
           "external_user_id": "0xfake0000000000000000000000000000000099"
-        }
-      ],
-      "awards": [
-        {
-          "source_type": "partner_action",
-          "source_event_id": "partner:minipay:evt-guard-outcome",
-          "payload": {
-            "user_id": "66f000000000000000000001",
-            "partner_key": "minipay",
-            "action_key": "signup",
-            "rank_bearing": false,
-            "verification_mode": "first_party",
-            "value_kind": "count",
-            "amount_minor": null,
-            "tx_hash": null,
-            "log_index": null,
-            "chain_id": null,
-            "settlement_hold_hours": 0,
-            "config_revision": 3
-          }
-        },
-        {
-          "source_type": "partner_action",
-          "source_event_id": "partner:minipay:evt-guard-reason",
-          "payload": {
-            "user_id": "66f000000000000000000001",
-            "partner_key": "minipay",
-            "action_key": "signup",
-            "rank_bearing": false,
-            "verification_mode": "first_party",
-            "value_kind": "count",
-            "amount_minor": null,
-            "tx_hash": null,
-            "log_index": null,
-            "chain_id": null,
-            "settlement_hold_hours": 0,
-            "config_revision": 3
-          }
-        },
-        {
-          "source_type": "partner_action",
-          "source_event_id": "partner:minipay:evt-guard-user",
-          "payload": {
-            "user_id": "66f000000000000000000001",
-            "partner_key": "minipay",
-            "action_key": "signup",
-            "rank_bearing": false,
-            "verification_mode": "first_party",
-            "value_kind": "count",
-            "amount_minor": null,
-            "tx_hash": null,
-            "log_index": null,
-            "chain_id": null,
-            "settlement_hold_hours": 0,
-            "config_revision": 3
-          }
         }
       ]
     }

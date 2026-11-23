@@ -1,17 +1,18 @@
 {
   "call": {
     "method": "ingestBatch",
-    "status": null
+    "status": "retired",
+    "note": "unrecognized status arm"
   },
   "output": {
     "ok": true,
     "value": {
       "outcomes": [
         {
-          "event_id": "evt-status-missing",
+          "event_id": "evt-status-unrecognized",
           "outcome": "rejected",
-          "rejection_code": "UNKNOWN_ACTION",
-          "rejection_message": "Partner \"minipay\" is not registered."
+          "rejection_code": "PARTNER_STATUS_BLOCKED",
+          "rejection_message": "Partner status is missing or unrecognized; ingest is blocked."
         }
       ]
     }
@@ -35,7 +36,7 @@
         "collection": "partner_event_receipts",
         "filter": {
           "partner_key": "minipay",
-          "event_id": "evt-status-missing"
+          "event_id": "evt-status-unrecognized"
         },
         "limit": 1,
         "sort": null,
@@ -47,12 +48,12 @@
         "document": {
           "partner_key": "minipay",
           "credential_env": "live",
-          "event_id": "evt-status-missing",
+          "event_id": "evt-status-unrecognized",
           "action_key": "signup",
           "outcome": "rejected",
           "quarantine_reason": null,
-          "rejection_code": "UNKNOWN_ACTION",
-          "rejection_message": "Partner \"minipay\" is not registered.",
+          "rejection_code": "PARTNER_STATUS_BLOCKED",
+          "rejection_message": "Partner status is missing or unrecognized; ingest is blocked.",
           "user_id": null,
           "identity_provider": "",
           "external_user_id": null,
@@ -61,7 +62,7 @@
           "tx_hash": null,
           "log_index": null,
           "chain_id": null,
-          "config_revision": 0,
+          "config_revision": 3,
           "createdAt": {
             "$date": "2026-11-22T05:57:00.000Z"
           },
@@ -83,12 +84,12 @@
           },
           "partner_key": "minipay",
           "credential_env": "live",
-          "event_id": "evt-status-missing",
+          "event_id": "evt-status-unrecognized",
           "action_key": "signup",
           "outcome": "rejected",
           "quarantine_reason": null,
-          "rejection_code": "UNKNOWN_ACTION",
-          "rejection_message": "Partner \"minipay\" is not registered.",
+          "rejection_code": "PARTNER_STATUS_BLOCKED",
+          "rejection_message": "Partner status is missing or unrecognized; ingest is blocked.",
           "user_id": null,
           "identity_provider": "",
           "external_user_id": null,
@@ -97,7 +98,7 @@
           "tx_hash": null,
           "log_index": null,
           "chain_id": null,
-          "config_revision": 0,
+          "config_revision": 3,
           "createdAt": {
             "$date": "2026-11-22T05:57:00.000Z"
           },

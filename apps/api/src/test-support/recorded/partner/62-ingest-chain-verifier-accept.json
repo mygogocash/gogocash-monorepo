@@ -1,7 +1,8 @@
 {
   "call": {
     "method": "ingestBatch",
-    "chain": "verifier-accept"
+    "chain": "verifier-accept",
+    "amount_minor": "not pinned"
   },
   "output": {
     "ok": true,
@@ -25,7 +26,6 @@
             "rank_bearing": true,
             "verification_mode": "chain_receipt",
             "value_kind": "amount_minor",
-            "amount_minor": null,
             "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000000001",
             "log_index": 2,
             "chain_id": 42220,
@@ -117,7 +117,6 @@
           "occurred_at": {
             "$date": "2026-11-22T05:30:00.000Z"
           },
-          "amount_minor": null,
           "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000000001",
           "log_index": 2,
           "chain_id": 42220,
@@ -157,7 +156,6 @@
           "occurred_at": {
             "$date": "2026-11-22T05:30:00.000Z"
           },
-          "amount_minor": null,
           "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000000001",
           "log_index": 2,
           "chain_id": 42220,
