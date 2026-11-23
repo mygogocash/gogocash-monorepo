@@ -41,6 +41,7 @@ import {
 import { AdminController } from './admin.controller';
 import { ADMIN_BANNERS_PORT_PROVIDER } from './admin-banners.mongo.adapter';
 import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.adapter';
+import { ADMIN_DEEP_LINK_LIST_PORT_PROVIDER } from './admin-deep-link-list.mongo.adapter';
 import {
   ADMIN_OFFER_REVIEW_PORT_PROVIDER,
   MongoAdminOfferReviewAdapter,
@@ -667,6 +668,10 @@ describe('AdminService', () => {
         // stand-in below, so the category specs keep their stand-in and
         // expectations.
         ADMIN_CATEGORY_PORT_PROVIDER,
+        // #6402 Part 31: the real deep-link list adapter over the deeplink
+        // model stand-in below, so the deep-link list specs keep their
+        // stand-in and expectations.
+        ADMIN_DEEP_LINK_LIST_PORT_PROVIDER,
         { provide: AdminScopeService, useValue: adminScope },
         { provide: getModelToken(UserAdmin.name), useValue: userAdminModel },
         { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
@@ -6857,40 +6862,9 @@ describe('AdminService', () => {
   });
 
   describe('getDeepLinkList', () => {
-    // Same collision hazard as getConversionAll: a deeplink joins its offer by
-    // offer_id, which is unique only within a source. Key the join off the
-    // deeplink's own source (defaulted to 'involve') so a same-id offer from a
-    // different network can't be $unwind-joined. Involve-only data is unchanged.
-    it('getDeepLinkList > offers $lookup is source-constrained keyed off the deeplink source', async () => {
-      deeplinkModel.aggregate.mockReturnValue(makeQuery([]));
-
-      await service.getDeepLinkList(HQ_ACCESS);
-
-      const pipeline = deeplinkModel.aggregate.mock.calls[0][0];
-      const offerLookup = pipeline.find(
-        (s: any) => s.$lookup && s.$lookup.from === 'offers',
-      ).$lookup;
-      expect(offerLookup.localField).toBeUndefined();
-      expect(offerLookup.foreignField).toBeUndefined();
-      expect(offerLookup.let).toEqual({
-        oid: '$offer_id',
-        src: { $ifNull: ['$source', 'involve'] },
-      });
-      const innerMatch = offerLookup.pipeline.find((s: any) => s.$match).$match;
-      expect(innerMatch.$expr.$and).toEqual(
-        expect.arrayContaining([
-          { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
-          { $eq: ['$offer_id', '$$oid'] },
-        ]),
-      );
-      expect(offerLookup.pipeline.some((s: any) => s.$limit === 1)).toBe(true);
-      // The users join is a different collection (no source dimension) and
-      // stays a plain localField/foreignField lookup.
-      const userLookup = pipeline.find(
-        (s: any) => s.$lookup && s.$lookup.from === 'users',
-      ).$lookup;
-      expect(userLookup.localField).toBe('user_id');
-    });
+    // #6402 Part 31: the case that the offers $lookup is source-constrained
+    // (a pipeline shape) lives with the pipeline, in
+    // admin-deep-link-list.mongo.adapter.spec.ts.
 
     // The joined user used to be the raw users document (mobile, birthdate,
     // provider ids, credit fields) for every member in every market, readable

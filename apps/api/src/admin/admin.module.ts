@@ -35,6 +35,7 @@ import { AdminService } from './admin.service';
 import { ADMIN_BANNERS_PORT_PROVIDER } from './admin-banners.mongo.adapter';
 import { ADMIN_CATEGORY_PORT_PROVIDER } from './admin-category.mongo.adapter';
 import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.adapter';
+import { ADMIN_DEEP_LINK_LIST_PORT_PROVIDER } from './admin-deep-link-list.mongo.adapter';
 import { ADMIN_OFFER_REVIEW_PORT_PROVIDER } from './admin-offer-review.mongo.adapter';
 import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from './admin-offer-save.mongo.adapter';
 import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
@@ -114,6 +115,7 @@ import { MembershipSummaryService } from './membership/membership-summary.servic
 import { MEMBERSHIP_PORT_PROVIDER } from './membership/membership.mongo.adapter';
 import { TrackingLinksController } from './tracking-links/tracking-links.controller';
 import { TrackingLinksService } from './tracking-links/tracking-links.service';
+import { TRACKING_LINKS_PORT_PROVIDER } from './tracking-links/tracking-links.mongo.adapter';
 import { FeatureStatusController } from './feature-status/feature-status.controller';
 import { FeatureStatusService } from './feature-status/feature-status.service';
 
@@ -670,6 +672,8 @@ import {
     ADMIN_OFFER_SAVE_PORT_PROVIDER,
     // #6402 Part 28: the category update methods' port (the Category model).
     ADMIN_CATEGORY_PORT_PROVIDER,
+    // #6402 Part 31: the deep-link list's port (the Deeplink model).
+    ADMIN_DEEP_LINK_LIST_PORT_PROVIDER,
     BrandPagesService,
     // #6402 Part 40a: the brand pages' port (the Offer, Brand, Coupon and
     // FeeRate models).
@@ -761,6 +765,9 @@ import {
     // change runs in TRANSACTION_PORT_PROVIDER, listed below.
     MEMBERSHIP_PORT_PROVIDER,
     TrackingLinksService,
+    // #6402 Part 31: the tracking links' port (the Deeplink and Offer models;
+    // its populate reads members through the User model registered here).
+    TRACKING_LINKS_PORT_PROVIDER,
     FeatureStatusService,
     SubscriptionsService,
     // #6402 Part 22: the subscription plans' port (SubscriptionPlan model), and

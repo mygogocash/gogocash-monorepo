@@ -824,14 +824,16 @@
       "kind": "opening",
       "file": "admin/partner-lists/partner-lists.service.ts",
       "enclosing": "PartnerListsService.accept",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "baselines"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.acceptInSession"
+        "PartnerListsPort.acceptRefusedList",
+        "PartnerListsPort.readBaseline",
+        "this.acceptInRun"
       ],
       "unresolved": false
     },

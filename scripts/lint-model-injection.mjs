@@ -310,6 +310,17 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // handle and injects nothing. (The `shop-links` entry above is the member
   // folder of #6397, another path.)
   'admin/shop-links',
+  // #6402 Part 31: the admin partner lists ("accept this list"). The partner
+  // baselines are behind PartnerListsPort; PartnerFeedBaseline is owned by
+  // the affiliate module and injected only inside the adapter (#6402
+  // question 2, option A). An accept runs on TransactionPort.run; its
+  // activity row is the one named exception below.
+  'admin/partner-lists',
+  // #6402 Part 31: the admin Tracking Links page. The links and the offer
+  // names are behind TrackingLinksPort; Deeplink and Offer are owned by other
+  // modules and injected only inside the adapter (#6402 question 2, option
+  // A). No named exception.
+  'admin/tracking-links',
   // #6405 Part 2: the Transactions page, its flag route and the flag-market
   // backfill. The conversions, withdrawals, MyCashback accounts and flag
   // events are behind TransactionsPort; all four models are owned by other
@@ -573,6 +584,13 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "An Xtra import's apply writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the import's writes (appendImportActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6402 Part 31
+  {
+    file: 'admin/partner-lists/partner-lists.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "Accepting a list writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the accept's transaction (appendAcceptActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
 ]);
 
