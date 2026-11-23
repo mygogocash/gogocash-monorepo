@@ -165,17 +165,6 @@ export function resolvePrivilegedSecondaryAdminAuth(
 }
 
 /**
- * @deprecated Prefer resolvePrivilegedSecondaryAdminAuth. Returns the ready
- * client or null when secondary is absent or missing its privileged key.
- */
-export function getPrivilegedSecondaryAdminAuth(): ReturnType<
-  typeof getAuth
-> | null {
-  const resolved = resolvePrivilegedSecondaryAdminAuth();
-  return resolved.status === 'ready' ? resolved.auth : null;
-}
-
-/**
  * Verify a Firebase ID token against the PRODUCTION project only. Proof and
  * link flows use this, so a token minted by the staging project is refused by
  * each of them. Sign-in is the one path that accepts the staging project, via

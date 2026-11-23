@@ -2187,9 +2187,14 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     rows: (vars) => [
       ...optionalRow('Accounts not erased', vars.count),
       ...optionalRow('Logins still to remove', vars.loginsPending),
-      // Non-PII machine reason when login removal could not run (e.g.
-      // missing_credential / secondary_credential_missing). Ops asks a
-      // developer; the code name is enough to open the right runbook.
+      // Non-PII machine reason. The erasure run sends one value only,
+      // `missing_credential`: the worker has no FIREBASE_SERVICE_ACCOUNT_JSON,
+      // so login removal was skipped for the night. It shows for the whole
+      // night, also beside "Accounts not erased", which that skip never
+      // causes. A login held for the cutover project's missing key
+      // (`secondary_credential_missing`) is counted above with no Cause; that
+      // reason is in the worker's ERROR log only. Ops asks a developer; the
+      // code name is enough to open the right runbook.
       ...optionalRow('Cause', vars.reason),
       ...optionalRow('Night of', vars.occurredAt),
     ],

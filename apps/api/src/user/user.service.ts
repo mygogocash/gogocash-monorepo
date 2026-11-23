@@ -4033,9 +4033,13 @@ export class UserService {
    * Before this, the only trace was an error line in the worker log, and the
    * erasure failed every night for weeks without anyone seeing it.
    *
-   * Counts only: never a name, a phone number, a user id or a login id. One
-   * alert per night — the occurrence id is the date, so a rerun cannot email
-   * twice.
+   * Counts, the night and at most one fixed reason code: never a name, a
+   * phone number, a user id or a login id. The one reason sent is
+   * `missing_credential` (no FIREBASE_SERVICE_ACCOUNT_JSON, so login removal
+   * was skipped tonight). A login held for the cutover project's key
+   * (`secondary_credential_missing`) is counted in `loginsPending` with no
+   * reason. One alert per night: the occurrence id is the date, so a rerun
+   * cannot email twice.
    */
   private async alertIncompleteErasures(
     now: Date,
