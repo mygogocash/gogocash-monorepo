@@ -16,6 +16,8 @@ const MONEY = /^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/;
 export const LEDGER_LINE =
   /account ([A-Z0-9_]{2,20}|none), credit (.+?), model ([^,\s]+), cost_usd ([0-9]+(?:\.[0-9]+)?)/;
 
+const POSTER_LOGIN = 'github-actions[bot]';
+
 function parseIso(value) {
   if (typeof value !== 'string' || !ISO.test(value)) return null;
   const ms = Date.parse(value);
@@ -62,7 +64,7 @@ function inspectAccount(account) {
     return 'bad number';
   }
   if (!Array.isArray(account.credits)) return 'bad number';
-  const enabled = account.enabled !== false;
+  const enabled = account.enabled === true;
   for (const credit of account.credits) {
     if (!credit || typeof credit !== 'object' || Array.isArray(credit)) return 'bad number';
     if (typeof credit.name !== 'string') return 'bad number';
@@ -92,7 +94,7 @@ export function classifyAccounts(accounts) {
       continue;
     }
     let skip = credentialSkip(account);
-    if (skip == null && account.enabled === false) skip = 'disabled';
+    if (skip == null && account.enabled !== true) skip = 'disabled';
     rows.push({ account, problem: null, skip, shapeOk: true, validated: true });
   }
   const labelCount = new Map();
@@ -184,10 +186,12 @@ export function tallyLedger({ comments, rows, ledgerSince, now }) {
   const credits = new Map();
   for (const comment of comments ?? []) {
     const body = typeof comment?.body === 'string' ? comment.body : '';
-    if (!/CI review /.test(body)) continue;
+    const user = comment?.user;
+    if (user?.type !== 'Bot' || user?.login !== POSTER_LOGIN) continue;
+    if (!body.startsWith('CI review ')) continue;
     const created = parseIso(comment?.created_at);
     if (created != null && since != null && created < since) continue;
-    const match = body.match(LEDGER_LINE);
+    const match = LEDGER_LINE.exec(body.split(/\r?\n/)[4] ?? '');
     if (created == null || !match) {
       addUnparsable(global, slots);
       continue;

@@ -74,6 +74,20 @@ function pick(overrides = {}) {
   });
 }
 
+function postedBody(verdictLine, accountLine, head = 'a'.repeat(40)) {
+  return [
+    `CI review ${verdictLine} at ${head.slice(0, 7)}`,
+    '',
+    verdictLine,
+    `HEAD: ${head}`,
+    accountLine,
+  ].join('\n');
+}
+
+function botComment(body, created, user = { login: 'github-actions[bot]', type: 'Bot' }) {
+  return { body, created_at: created, user };
+}
+
 test('the in-flight reserve leaves 3850 cents of a 45 USD day and refuses 3851', () => {
   const wide = account({ daily_cap_usd: 100, total_cap_usd: 480 });
   const fit = pick({
@@ -190,10 +204,7 @@ test('a ledger comment at the same instant as ledger_since counts and reparses',
   assert.match(line, LEDGER_LINE);
   const rows = classifyAccounts([account()]);
   const counted = tallyLedger({
-    comments: [{
-      body: `CI review VERDICT: PASS at aaaaaaa\n\n${line}`,
-      created_at: '2026-11-23T00:00:00.000Z',
-    }],
+    comments: [botComment(postedBody('VERDICT: PASS', line), '2026-11-23T00:00:00.000Z')],
     rows,
     ledgerSince: '2026-11-23T00:00:00Z',
     now: NOW,
@@ -206,10 +217,13 @@ test('a ledger comment at the same instant as ledger_since counts and reparses',
 test('an unknown label is unparsable once and does not land on a credit total', () => {
   const rows = classifyAccounts([account()]);
   const counted = tallyLedger({
-    comments: [{
-      body: 'CI review VERDICT: PASS at aaaaaaa\n\naccount NOPE, credit API credit (Team), model claude-opus-5-5, cost_usd 1, VERDICT: PASS',
-      created_at: '2026-11-23T01:00:00Z',
-    }],
+    comments: [botComment(
+      postedBody(
+        'VERDICT: PASS',
+        'account NOPE, credit API credit (Team), model claude-opus-5-5, cost_usd 1, VERDICT: PASS',
+      ),
+      '2026-11-23T01:00:00Z',
+    )],
     rows,
     ledgerSince: '2026-11-23T00:00:00Z',
     now: NOW,
@@ -222,10 +236,13 @@ test('an unknown label is unparsable once and does not land on a credit total', 
 test('none with a zero cost is ignored and a missing ledger selects no account', () => {
   const rows = classifyAccounts([account()]);
   const counted = tallyLedger({
-    comments: [{
-      body: 'CI review NO VERDICT (dry run) at aaaaaaa\n\naccount none, credit none, model none, cost_usd 0, NO VERDICT (dry run)',
-      created_at: '2026-11-23T01:00:00Z',
-    }],
+    comments: [botComment(
+      postedBody(
+        'NO VERDICT (dry run)',
+        'account none, credit none, model none, cost_usd 0, NO VERDICT (dry run)',
+      ),
+      '2026-11-23T01:00:00Z',
+    )],
     rows,
     ledgerSince: '2026-11-23T00:00:00Z',
     now: NOW,
@@ -239,4 +256,180 @@ test('none with a zero cost is ignored and a missing ledger selects no account',
     hasCredential: () => true,
     ledgerFlag: 'missing',
   }).reason, 'no account');
+});
+
+test('the runner account line is counted when the title contains a none line', () => {
+  const head = 'c'.repeat(40);
+  const modelLine = 'NO VERDICT (account none, credit none, model none, cost_usd 0)';
+  const real = 'account BH1, credit API credit (Team), model claude-opus-5-5, cost_usd 4.87, VERDICT: PASS';
+  const rows = classifyAccounts([account()]);
+  const counted = tallyLedger({
+    comments: [botComment(postedBody(modelLine, real, head), '2026-11-23T01:00:00Z')],
+    rows,
+    ledgerSince: '2026-11-23T00:00:00Z',
+    now: NOW,
+  });
+  assert.equal(counted.globalDaily, 487);
+  assert.equal(counted.accounts.get('BH1').total, 487);
+});
+
+test('ordinary comments and a user ledger line add nothing', () => {
+  const rows = classifyAccounts([account()]);
+  const waiting = 'Waiting for the CI review on #6969 before merge.';
+  const user = { login: 'someone', type: 'User' };
+  const ledger = postedBody(
+    'VERDICT: PASS',
+    'account BH1, credit API credit (Team), model claude-opus-5-5, cost_usd 1.50, VERDICT: PASS',
+  );
+  const buried = 'Waiting for the CI review before account BH1, credit API credit (Team), model claude-opus-5-5, cost_usd 1.50, VERDICT: PASS';
+  const comments = [
+    ...Array.from({ length: 8 }, () => botComment(waiting, '2026-11-23T01:00:00Z', user)),
+    botComment(ledger, '2026-11-23T02:00:00Z', user),
+    botComment(buried, '2026-11-23T03:00:00Z'),
+  ];
+  const counted = tallyLedger({
+    comments,
+    rows,
+    ledgerSince: '2026-11-23T00:00:00Z',
+    now: NOW,
+  });
+  assert.equal(counted.globalDaily, 0);
+  assert.equal(counted.accounts.get('BH1').total, 0);
+});
+
+test('a bot CI review comment with no account line stays unparsable', () => {
+  const head = 'a'.repeat(40);
+  const body = `CI review VERDICT: PASS at ${head.slice(0, 7)}\n\nVERDICT: PASS\nHEAD: ${head}\n`;
+  const counted = tallyLedger({
+    comments: [botComment(body, '2026-11-23T01:00:00Z')],
+    rows: classifyAccounts([account()]),
+    ledgerSince: '2026-11-23T00:00:00Z',
+    now: NOW,
+  });
+  assert.equal(counted.globalDaily, 500);
+});
+
+test('only a boolean true account is selectable', () => {
+  for (const enabled of ['false', 0, null]) {
+    const rows = classifyAccounts([account({ enabled })]);
+    assert.equal(rows[0].skip, 'disabled', String(enabled));
+    assert.equal(pick({ table: table([account({ enabled })]) }).ok, false, String(enabled));
+  }
+  const omitted = account();
+  delete omitted.enabled;
+  assert.equal(classifyAccounts([omitted])[0].skip, 'disabled');
+  assert.equal(pick({ table: table([omitted]) }).ok, false);
+  const off = account({ enabled: false, credits: [] });
+  const offRow = classifyAccounts([off])[0];
+  assert.equal(offRow.problem, null);
+  assert.equal(offRow.skip, 'disabled');
+  const cursor = account({
+    provider: 'cursor',
+    enabled: false,
+    credits: [],
+    daily_cap_usd: 0,
+    total_cap_usd: 0,
+  });
+  assert.equal(classifyAccounts([cursor])[0].skip, 'not wired yet');
+});
+
+test('account shape, caps, credit order, and ledger days stay pinned', () => {
+  const row = (overrides) => classifyAccounts([account(overrides)])[0];
+  assert.equal(row({ label: 'no' }).problem, 'bad label');
+  assert.equal(row({ priority: -1 }).problem, 'bad number');
+  assert.equal(row({ credits: {} }).problem, 'bad number');
+  assert.equal(row({ credits: [null] }).problem, 'bad number');
+  assert.equal(row({ credits: [{ name: 1, allowed_usd: 1, use_until: UNTIL }] }).problem, 'bad number');
+  assert.equal(row({ credits: [credit(UNTIL, -1)] }).problem, 'bad number');
+  assert.equal(row({ federation_rule_id: 1 }).problem, 'bad number');
+  assert.equal(row({ credits: [credit('tomorrow')] }).problem, 'bad date');
+  assert.equal(row({ credits: [] }).problem, 'empty credits');
+  const base = {
+    version: 1,
+    accounts: [],
+    ledger_since: '2026-11-23T00:00:00Z',
+    daily_cap_usd_all: 45,
+  };
+  assert.equal(loadTable({ ...base, version: 2 }).reason, 'unreadable');
+  assert.equal(loadTable({ ...base, ledger_since: 'nope' }).reason, 'unreadable');
+  assert.equal(loadTable({ ...base, daily_cap_usd_all: '45' }).reason, 'unreadable');
+
+  const wideDaily = account({ daily_cap_usd: 100, total_cap_usd: 10 });
+  assert.equal(pick({
+    table: table([wideDaily], 100),
+    tally: tally({ total: 350 }),
+  }).ok, true);
+  assert.equal(pick({
+    table: table([wideDaily], 100),
+    tally: tally({ total: 351 }),
+  }).reason, 'budget');
+
+  const soon = account({
+    credits: [
+      credit('2026-12-20T00:00:00Z', 480, 'Later'),
+      credit('2026-11-30T00:00:00Z', 480, 'Soon'),
+    ],
+  });
+  assert.equal(pick({ table: table([soon]) }).credit, 'Soon');
+
+  const lastRoom = account({
+    daily_cap_usd: 100,
+    total_cap_usd: 100,
+    credits: [
+      credit(UNTIL, 5, 'Tight'),
+      credit('2026-12-20T00:00:00Z', 480, 'Room'),
+    ],
+  });
+  assert.equal(pick({ table: table([lastRoom], 100) }).credit, 'Room');
+
+  const rows = classifyAccounts([account()]);
+  const line = 'account BH1, credit API credit (Team), model claude-opus-5-5, cost_usd 1.50, VERDICT: PASS';
+  const before = tallyLedger({
+    comments: [botComment(postedBody('VERDICT: PASS', line), '2026-11-22T12:00:00Z')],
+    rows,
+    ledgerSince: '2026-11-23T00:00:00Z',
+    now: NOW,
+  });
+  assert.equal(before.globalDaily, 0);
+  assert.equal(before.accounts.get('BH1').total, 0);
+
+  const three = tallyLedger({
+    comments: [botComment(
+      postedBody(
+        'VERDICT: PASS',
+        'account BH1, credit API credit (Team), model claude-opus-5-5, cost_usd 1.234, VERDICT: PASS',
+      ),
+      '2026-11-23T01:00:00Z',
+    )],
+    rows,
+    ledgerSince: '2026-11-23T00:00:00Z',
+    now: NOW,
+  });
+  assert.equal(three.globalDaily, 500);
+
+  const noneCost = tallyLedger({
+    comments: [botComment(
+      postedBody(
+        'VERDICT: PASS',
+        'account none, credit none, model none, cost_usd 1.50, NO VERDICT (dry run)',
+      ),
+      '2026-11-23T01:00:00Z',
+    )],
+    rows,
+    ledgerSince: '2026-11-23T00:00:00Z',
+    now: NOW,
+  });
+  assert.equal(noneCost.globalDaily, 500);
+
+  const yesterday = tallyLedger({
+    comments: [botComment(postedBody('VERDICT: PASS', line), '2026-11-22T12:00:00Z')],
+    rows,
+    ledgerSince: '2026-11-01T00:00:00Z',
+    now: NOW,
+  });
+  assert.equal(yesterday.accounts.get('BH1').total, 150);
+  assert.equal(yesterday.globalDaily, 0);
+
+  assert.equal(classifyAccounts([account({ enabled: false })])[0].skip, 'disabled');
+  assert.equal(pick({ table: table([account({ enabled: false })]) }).ok, false);
 });
