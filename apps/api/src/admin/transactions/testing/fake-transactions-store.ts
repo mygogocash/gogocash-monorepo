@@ -256,7 +256,7 @@ function project(row: Row, projection: unknown): Row {
 }
 
 /** What a read that never called `lean()` answers: a document, not a row. */
-export class FakeTransactionDocument {
+class FakeTransactionDocument {
   constructor(fields: Row) {
     Object.assign(this, clonePlain(fields));
   }
