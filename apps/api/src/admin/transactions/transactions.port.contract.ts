@@ -906,8 +906,10 @@ export function describeTransactionsPortContract(
       });
 
       it('runs the backfill over the port: a dry run writes nothing, apply stamps each event from its row, a second apply stamps nothing', async () => {
+        // A conversion stored before markets were written: it has none.
+        const { market: _none, ...unmarked } = conversion(2);
         await h.insert({
-          conversions: [conversion(1, { market: 'VN' })],
+          conversions: [conversion(1, { market: 'VN' }), unmarked],
           withdrawals: [withdrawal(1, { market: 'TH' })],
           events: [
             flagEvent(1),
@@ -918,6 +920,8 @@ export function describeTransactionsPortContract(
             // Names a row that is not stored, and an id that is none.
             flagEvent(3, { entity_id: conversionHex(9) }),
             flagEvent(4, { entity_id: 'not-an-id' }),
+            // Names the row with no market: left for head office.
+            flagEvent(5, { entity_id: conversionHex(2) }),
           ],
         });
         const port = h.port();
@@ -926,9 +930,9 @@ export function describeTransactionsPortContract(
           await runTransactionFlagMarketBackfill({ port }, { apply: false }),
         ).toEqual({
           mode: 'dry_run',
-          scanned: 4,
+          scanned: 5,
           stamped: 2,
-          no_market: 0,
+          no_market: 1,
           row_missing: 2,
           skipped_changed: 0,
           errors: 0,
@@ -936,14 +940,27 @@ export function describeTransactionsPortContract(
         expect((await h.stored('events')).map(shown)).toEqual(before);
         expect(
           await runTransactionFlagMarketBackfill({ port }, { apply: true }),
-        ).toMatchObject({ mode: 'apply', scanned: 4, stamped: 2 });
+        ).toEqual({
+          mode: 'apply',
+          scanned: 5,
+          stamped: 2,
+          no_market: 1,
+          row_missing: 2,
+          skipped_changed: 0,
+          errors: 0,
+        });
         const markets = (await h.stored('events')).map(
           (event) => (event.metadata as Row).market,
         );
-        expect(markets).toEqual(['VN', 'TH', undefined, undefined]);
+        expect(markets).toEqual(['VN', 'TH', undefined, undefined, undefined]);
         expect(
           await runTransactionFlagMarketBackfill({ port }, { apply: true }),
-        ).toMatchObject({ scanned: 2, stamped: 0, row_missing: 2 });
+        ).toMatchObject({
+          scanned: 3,
+          stamped: 0,
+          no_market: 1,
+          row_missing: 2,
+        });
       });
 
       it('skips an event another writer stamps between the read and the write, and keeps its market', async () => {

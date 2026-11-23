@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
@@ -182,4 +185,24 @@ describe('TransactionsPort wiring (#6405 Part 2)', () => {
       expect(reached.map(([name]) => name)).toEqual([model]);
     },
   );
+
+  /**
+   * The folder is on the data-access layer's lint list, so a model injected
+   * outside the adapter again fails `lint:ci`. Read as the stage-1 audit reads
+   * the list (`audit/stage-1-modules.ts`).
+   */
+  it("lists admin/transactions on the data-access layer's lint list", () => {
+    const lint = readFileSync(
+      path.join(__dirname, '../../../../../scripts/lint-model-injection.mjs'),
+      'utf8',
+    );
+    const list =
+      /MODULES_BEHIND_THE_LAYER\s*=\s*Object\.freeze\(\[([^\]]*)\]/.exec(
+        lint,
+      )?.[1] ?? '';
+    const entries = [
+      ...list.replace(/\/\/.*$/gm, '').matchAll(/'([^']+)'/g),
+    ].map((match) => match[1]);
+    expect(entries).toContain('admin/transactions');
+  });
 });
