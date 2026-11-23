@@ -2,4 +2,4 @@
 
 - Lesson: With this repo's mongoose 9 and its bson, `Types.ObjectId.isValid('abcdefghijkl')` is false and `new Types.ObjectId('abcdefghijkl')` throws a `BSONError`; only 24 hexadecimal characters (either case) are an id. Comments that say `isValid` "also accepts any 12-char string" are stale. So a mutant that swaps a `/^[0-9a-f]{24}$/i` guard for `Types.ObjectId.isValid` is equivalent and proves nothing. Write the widened guard as a regex (`/^[0-9a-z]{12,24}$/i`) and give the contract a 12-character search, a 23-character one and a 25-character one, each beside a row that holds the text, so the widened guard fails on a rejection or an answer.
 - Why: Probed on #6402 Part 12 before writing the mutants of `myCashbackUsersQuery`'s 24-hex branch (`admin-mycashback-users.mongo.adapter.ts`): the `isValid` swap would have passed every step, while the regex widening failed the contract's 12-character case on the fake and on MongoDB.
-- Source: #6402 Part 12 (`apps/api/src/admin/admin-mycashback-users.port.contract.ts`)
+- Source: #6984 (#6402 Part 12, `apps/api/src/admin/admin-mycashback-users.port.contract.ts`)

@@ -763,22 +763,26 @@ export function describeAdminMyCashbackUsersPortContract(
         _id: oid(otherHex(n)),
       });
       // Stored lowest total first. 41 holds three small entries whose sum
-      // beats 42's one larger entry; 43 and 44 tie at 7, and the older, 43,
-      // was stored first; 45 has no list and 46 an empty one (both 0, 46
-      // newer and stored second); 47 holds an entry with no amount beside
-      // one of 5.
+      // beats 42's one larger entry; 47 holds an entry with no amount beside
+      // one of 5. Two pairs tie, and each stores its older account first, so
+      // a tie-break that is dropped and leaves a pair as stored fails. 43 and
+      // 44 tie at 7: 44 is the older (hour 40, against 43's hour 50) but
+      // holds the higher id and the later updatedAt, so a tie-break on `_id`
+      // or `updatedAt`, newest first, puts 44 first and fails. 45 (no list)
+      // and 46 (an empty list) tie at 0: 45 is the older and holds the lower
+      // id, so an `_id` tie-break, lowest first, puts 45 first and fails.
       const BALANCE_WORLD = () => [
         without(account(45), 'balance'),
         account(46, { balance: [], createdAt: hoursAfter(60) }),
         account(47, {
           balance: [entry(undefined, 'THB', 471), entry(5, 'MYR', 472)],
         }),
-        account(43, {
-          balance: [entry(7, 'THB', 431)],
-          createdAt: hoursAfter(40),
-        }),
         account(44, {
           balance: [entry(7, 'THB', 441)],
+          createdAt: hoursAfter(40),
+        }),
+        account(43, {
+          balance: [entry(7, 'THB', 431)],
           createdAt: hoursAfter(50),
         }),
         account(42, { balance: [entry(80, 'THB', 421)] }),
@@ -795,7 +799,7 @@ export function describeAdminMyCashbackUsersPortContract(
         await harness.storeAccounts(...BALANCE_WORLD());
         const rows = await port().listMyCashbackUsersByBalance(NONE, WHOLE);
         expect(idsOf(rows)).toEqual(
-          [41, 42, 44, 43, 47, 46, 45].map(accountHex),
+          [41, 42, 43, 44, 47, 46, 45].map(accountHex),
         );
       });
 
@@ -805,7 +809,7 @@ export function describeAdminMyCashbackUsersPortContract(
           skip: 3,
           limit: 3,
         });
-        expect(idsOf(rows)).toEqual([43, 47, 46].map(accountHex));
+        expect(idsOf(rows)).toEqual([44, 47, 46].map(accountHex));
       });
 
       it('answers every stored field but the two credentials, as stored, and no field of its own', async () => {
