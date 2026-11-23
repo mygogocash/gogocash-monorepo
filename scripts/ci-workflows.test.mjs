@@ -6953,6 +6953,40 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
   const checkInputs = namedStepScript(w, 'Check the dispatch inputs');
   assert.match(checkInputs, /\^\[0-9a-f\]\{40\}\$/);
   assert.match(checkInputs, /\^\[0-9\]\+\$/);
+  assert.match(checkInputs, /\[\[ \$CI_REVIEWER_HEAD =~ \^\[0-9a-f\]\{40\}\$ \]\]/);
+  assert.match(checkInputs, /\[\[ \$CI_REVIEWER_PR =~ \^\[0-9\]\+\$ \]\]/);
+  assert.doesNotMatch(checkInputs, /grep -Eq/);
+  const runDispatchInputs = (head, pr) => {
+    const dir = mkdtempSync(join(tmpdir(), 'ci-reviewer-inputs-'));
+    const output = join(dir, 'output');
+    writeFileSync(output, '');
+    const result = spawnSync('bash', ['-e', '-c', checkInputs], {
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_OUTPUT: output,
+        CI_REVIEWER_HEAD: head,
+        CI_REVIEWER_PR: pr,
+      },
+    });
+    const text = existsSync(output) ? readFileSync(output, 'utf8') : '';
+    rmSync(dir, { recursive: true, force: true });
+    return { status: result.status, text, log: `${result.stdout ?? ''}\n${result.stderr ?? ''}` };
+  };
+  const goodHead = 'a'.repeat(40);
+  const goodInputs = runDispatchInputs(goodHead, '6969');
+  assert.equal(goodInputs.status, 0, goodInputs.log);
+  assert.equal(goodInputs.text, 'inputs_ok=yes\n');
+  const twoLineHead = runDispatchInputs(`${goodHead}\nmain`, '6969');
+  assert.equal(twoLineHead.status, 0, twoLineHead.log);
+  assert.equal(twoLineHead.text, 'inputs_ok=no\n');
+  const twoLinePr = runDispatchInputs(goodHead, '6969\nx');
+  assert.equal(twoLinePr.status, 0, twoLinePr.log);
+  assert.equal(twoLinePr.text, 'inputs_ok=no\n');
+  assert.equal(runDispatchInputs('A'.repeat(40), '6969').text, 'inputs_ok=no\n');
+  assert.equal(runDispatchInputs('a'.repeat(39), '6969').text, 'inputs_ok=no\n');
+  assert.equal(runDispatchInputs(goodHead, '69a').text, 'inputs_ok=no\n');
+  assert.equal(runDispatchInputs('main', '6969').text, 'inputs_ok=no\n');
   assert.match(namedStepScript(w, 'Refuse a bad dispatch input'), /NO VERDICT \(bad input\)/);
   assert.match(prepareJob, /needs\.gate\.outputs\.inputs_ok == 'yes'/);
   assert.match(rawReview, /needs\.gate\.outputs\.inputs_ok == 'yes'/);
@@ -6968,6 +7002,24 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
   assert.equal((w.match(/package-manager-cache: false/g) ?? []).length, 2);
   assert.ok(rawPrepare.indexOf('actions/setup-node@') < rawPrepare.indexOf('name: Decide eligibility'));
   assert.ok(rawReview.indexOf('actions/setup-node@') < rawReview.indexOf('name: Read the verdict ledger'));
+  assert.ok(rawPrepare.indexOf('actions/setup-node@') < rawPrepare.indexOf('actions/checkout@'));
+  assert.ok(rawReview.indexOf('actions/setup-node@') < rawReview.indexOf('actions/checkout@'));
+  const usesStep = (job, marker) => {
+    const at = job.indexOf(marker);
+    assert.notEqual(at, -1, marker);
+    const lineStart = job.lastIndexOf('\n', at);
+    const next = job.indexOf('\n      - ', at);
+    return job.slice(lineStart + 1, next === -1 ? undefined : next);
+  };
+  const prepareNode = usesStep(rawPrepare, 'uses: actions/setup-node@');
+  const reviewNode = usesStep(rawReview, 'uses: actions/setup-node@');
+  assert.match(prepareNode, /continue-on-error: true/);
+  assert.doesNotMatch(reviewNode, /continue-on-error/);
+  const reviewBeforeKey = rawReview.slice(0, rawReview.indexOf('      - name: Review'));
+  assert.equal(reviewBeforeKey.includes('yarn'), false);
+  assert.equal(reviewBeforeKey.includes('npm ci'), false);
+  assert.equal(reviewBeforeKey.includes('npm install'), false);
+  assert.doesNotMatch(reviewBeforeKey, /uses:\s+\.\//);
   assert.doesNotMatch(rawPost, /setup-node/);
   assert.doesNotMatch(rawPost, /actions\/checkout@/);
   assert.doesNotMatch(rawPost, /ANTHROPIC/);
@@ -6977,6 +7029,16 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
     rawPost,
     /if: always\(\) && !cancelled\(\) && needs\.gate\.outputs\.inputs_ok == 'yes' && \(needs\.review\.outputs\.comment == 'post' \|\| needs\.review\.outputs\.comment == 'redacted'\)/,
   );
+  const uploadVerdict = stepBlock(w, 'Upload the verdict');
+  assert.match(uploadVerdict, /^ {8}id: upload\s*$/m);
+  assert.match(uploadVerdict, /if: success\(\)/);
+  assert.match(uploadVerdict, /name: ci-reviewer-verdict/);
+  assert.match(rawReview, /verdict_artifact_id: \$\{\{ steps\.upload\.outputs\.artifact-id \}\}/);
+  const downloadVerdict = stepBlock(w, 'Download the verdict');
+  assert.match(downloadVerdict, /artifact-ids: \$\{\{ needs\.review\.outputs\.verdict_artifact_id \}\}/);
+  assert.match(downloadVerdict, /needs\.review\.result == 'success'/);
+  assert.match(downloadVerdict, /needs\.review\.outputs\.verdict_artifact_id != ''/);
+  assert.doesNotMatch(downloadVerdict, /name: ci-reviewer-verdict/);
 
   assert.match(
     rawReview,
@@ -7033,13 +7095,43 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
   const headStep = stepBlock(w, 'Record the current head');
   assert.match(headStep, /GH_TOKEN: \$\{\{ github\.token \}\}/);
   assert.doesNotMatch(headStep, /ANTHROPIC_API_KEY/);
-  assert.match(namedStepScript(w, 'Record the current head'), /unreadable/);
+  const recordHead = namedStepScript(w, 'Record the current head');
+  assert.match(recordHead, /unreadable/);
+  assert.match(recordHead, /\[\[ \$CI_REVIEWER_PR =~ \^\[0-9\]\+\$ \]\]/);
+  const recordDir = mkdtempSync(join(tmpdir(), 'ci-reviewer-head-'));
+  const recordTemp = join(recordDir, 'runner');
+  mkdirSync(recordTemp);
+  const recorded = spawnSync('bash', ['-e', '-c', recordHead], {
+    encoding: 'utf8',
+    env: {
+      PATH: process.env.PATH,
+      HOME: recordDir,
+      TMPDIR: recordDir,
+      RUNNER_TEMP: recordTemp,
+      GH_TOKEN: 'not-a-token',
+      CI_REVIEWER_PR: '6969\nx',
+    },
+  });
+  const recordedPath = join(recordTemp, 'ci-reviewer-current-head.txt');
+  const recordedText = existsSync(recordedPath) ? readFileSync(recordedPath, 'utf8') : '';
+  const recordedLog = `${recorded.stdout ?? ''}${recorded.stderr ?? ''}`;
+  rmSync(recordDir, { recursive: true, force: true });
+  assert.equal(recorded.status, 0, recordedLog);
+  assert.equal(recordedText, 'unreadable\n');
+  assert.equal(recordedLog.includes('not-a-token'), false);
 
   const post = stepBlock(w, 'Post the verdict comment');
   assert.doesNotMatch(post, /if: always\(\)/);
   assert.match(post, /GH_TOKEN: \$\{\{ github\.token \}\}/);
+  assert.match(post, /GH_REPO: \$\{\{ github\.repository \}\}/);
+  assert.match(post, /REVIEW_RESULT: \$\{\{ needs\.review\.result \}\}/);
+  assert.match(post, /VERDICT_ARTIFACT_ID: \$\{\{ needs\.review\.outputs\.verdict_artifact_id \}\}/);
   assert.doesNotMatch(post, /ANTHROPIC_API_KEY/);
   assert.match(namedStepScript(w, 'Post the verdict comment'), /CI review NO VERDICT \(redacted\) at \$\{head7\}/);
+  assert.match(
+    namedStepScript(w, 'Post the verdict comment'),
+    /if \[ "\$COMMENT" = redacted \]; then[\s\S]*exit 1[\s\S]*\[ "\$COMMENT" = post \] && \[ "\$REVIEW_RESULT" = success \] && \[ -n "\$VERDICT_ARTIFACT_ID" \]/,
+  );
   assert.match(w, /if: success\(\)/);
 
   const isoDate = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/;
@@ -7095,20 +7187,29 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
   assert.match(readme, /scripts\/ci-reviewer\/accounts\.json/);
 
   const { NODE_TEST_CONTEXT: _parentContext, ...childEnv } = process.env;
+  // One helper and one env for the self-check and the hook. The mutant
+  // `const childEnv = { ...process.env }` keeps NODE_TEST_CONTEXT, so the
+  // planted failure exits 0 and the assertion below goes red.
+  const spawnReviewerTests = (files) => spawnSync(
+    process.execPath,
+    ['--test', ...files],
+    { cwd: repoRoot, encoding: 'utf8', env: childEnv },
+  );
   const planted = mkdtempSync(join(tmpdir(), 'ci-reviewer-nested-'));
+  const plantedFile = join(planted, 'fail.test.mjs');
   writeFileSync(
-    join(planted, 'fail.test.mjs'),
+    plantedFile,
     "import test from 'node:test';\nimport assert from 'node:assert/strict';\ntest('fails', () => { assert.equal(1, 2); });\n",
   );
-  const trapped = { ...childEnv, NODE_TEST_CONTEXT: 'child-v8' };
-  const { NODE_TEST_CONTEXT: _again, ...stripped } = trapped;
-  const plantedResult = spawnSync(process.execPath, ['--test', join(planted, 'fail.test.mjs')], {
+  const trapped = spawnSync(process.execPath, ['--test', plantedFile], {
     cwd: repoRoot,
     encoding: 'utf8',
-    env: stripped,
+    env: { ...childEnv, NODE_TEST_CONTEXT: 'child-v8' },
   });
+  const plantedResult = spawnReviewerTests([plantedFile]);
   rmSync(planted, { recursive: true, force: true });
-  assert.equal(plantedResult.status, 1);
+  assert.equal(trapped.status, 0, `${trapped.stdout}\n${trapped.stderr}`);
+  assert.equal(plantedResult.status, 1, `${plantedResult.stdout}\n${plantedResult.stderr}`);
 
   for (const stepName of ['Fetch origin/main', 'Fetch origin/main for review']) {
     assert.match(namedStepScript(w, stepName), /if git /);
@@ -7152,11 +7253,7 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
   if (unitTests.length === 0) {
     assert.deepEqual(unitTests, []);
   } else {
-    const result = spawnSync(
-      process.execPath,
-      ['--test', ...unitTests.map((name) => join('scripts/ci-reviewer', name))],
-      { cwd: repoRoot, encoding: 'utf8', env: childEnv },
-    );
-    assert.equal(result.status, 0);
+    const result = spawnReviewerTests(unitTests.map((name) => join('scripts/ci-reviewer', name)));
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
   }
 });

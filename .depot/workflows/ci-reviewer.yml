@@ -69,10 +69,10 @@ jobs:
         run: |
           set -euo pipefail
           ok=yes
-          if ! printf '%s' "$CI_REVIEWER_HEAD" | grep -Eq '^[0-9a-f]{40}$'; then
+          if ! [[ $CI_REVIEWER_HEAD =~ ^[0-9a-f]{40}$ ]]; then
             ok=no
           fi
-          if ! printf '%s' "$CI_REVIEWER_PR" | grep -Eq '^[0-9]+$'; then
+          if ! [[ $CI_REVIEWER_PR =~ ^[0-9]+$ ]]; then
             ok=no
           fi
           echo "inputs_ok=$ok" >> "$GITHUB_OUTPUT"
@@ -130,6 +130,12 @@ jobs:
     permissions:
       contents: read
     steps:
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        continue-on-error: true
+        with:
+          node-version: "26.5.1"
+          # Installs nothing, so skip the npm cache lookup (#4079).
+          package-manager-cache: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.head }}
@@ -163,11 +169,6 @@ jobs:
             printf '%s\n' failed > "$RUNNER_TEMP/ci-reviewer-fetch.ok"
           fi
           exit 0
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: "26.5.1"
-          # Installs nothing, so skip the npm cache lookup (#4079).
-          package-manager-cache: false
       - name: Decide eligibility
         id: decide
         env:
@@ -344,7 +345,13 @@ jobs:
       pull-requests: read
     outputs:
       comment: ${{ steps.review.outputs.comment }}
+      verdict_artifact_id: ${{ steps.upload.outputs.artifact-id }}
     steps:
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # Installs nothing, so skip the npm cache lookup (#4079).
+          package-manager-cache: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.head }}
@@ -391,7 +398,7 @@ jobs:
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/ci-reviewer-current-head.txt"
-          if ! printf '%s' "$CI_REVIEWER_PR" | grep -Eq '^[0-9]+$'; then
+          if ! [[ $CI_REVIEWER_PR =~ ^[0-9]+$ ]]; then
             printf '%s\n' unreadable > "$out"
             exit 0
           fi
@@ -402,11 +409,6 @@ jobs:
             printf '%s\n' unreadable > "$out"
           fi
           exit 0
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: "26.5.1"
-          # Installs nothing, so skip the npm cache lookup (#4079).
-          package-manager-cache: false
       - name: Read the verdict ledger
         env:
           GH_TOKEN: ${{ github.token }}
@@ -576,6 +578,7 @@ jobs:
           note
           exit 0
       - name: Upload the verdict
+        id: upload
         if: success()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -593,18 +596,21 @@ jobs:
       pull-requests: write
     steps:
       - name: Download the verdict
-        if: needs.review.outputs.comment == 'post'
+        if: needs.review.result == 'success' && needs.review.outputs.comment == 'post' && needs.review.outputs.verdict_artifact_id != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ci-reviewer-verdict
+          artifact-ids: ${{ needs.review.outputs.verdict_artifact_id }}
           path: ${{ runner.temp }}/ci-reviewer-verdict
       - name: Post the verdict comment
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           CI_REVIEWER_PR: ${{ inputs.pr }}
           CI_REVIEWER_HEAD: ${{ inputs.head }}
           CI_REVIEWER_OUT: ${{ runner.temp }}/ci-reviewer-verdict
           COMMENT: ${{ needs.review.outputs.comment }}
+          REVIEW_RESULT: ${{ needs.review.result }}
+          VERDICT_ARTIFACT_ID: ${{ needs.review.outputs.verdict_artifact_id }}
         run: |
           set -euo pipefail
           head7="$(printf '%s' "$CI_REVIEWER_HEAD" | cut -c1-7)"
@@ -612,7 +618,7 @@ jobs:
             gh pr comment "$CI_REVIEWER_PR" --body "CI review NO VERDICT (redacted) at ${head7}"
             exit 1
           fi
-          if [ "$COMMENT" = post ]; then
+          if [ "$COMMENT" = post ] && [ "$REVIEW_RESULT" = success ] && [ -n "$VERDICT_ARTIFACT_ID" ]; then
             gh pr comment "$CI_REVIEWER_PR" --body-file "$CI_REVIEWER_OUT/comment.txt"
           fi
           exit 0
