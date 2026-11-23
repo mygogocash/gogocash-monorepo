@@ -62,7 +62,12 @@ import { WithdrawalDetailService } from './withdrawal-detail/withdrawal-detail.s
 
 // Phase 2A: Transactions
 import { TransactionsController } from './transactions/transactions.controller';
+import { TRANSACTIONS_PORT_PROVIDER } from './transactions/transactions.mongo.adapter';
 import { TransactionsService } from './transactions/transactions.service';
+import {
+  AdminActivityEvent,
+  AdminActivityEventSchema,
+} from './activity/schemas/admin-activity-event.schema';
 
 // Phase 2B: Wallets
 import { WalletsController } from './wallets/wallets.controller';
@@ -454,6 +459,10 @@ import {
       // `autoIndex: false`: registering it builds nothing on deploy.
       { name: MemberMerge.name, schema: MemberMergeSchema },
       { name: UserMyCashback.name, schema: UserMyCashbackSchema },
+      // #6405 Part 2: the Transactions port's adapter reads the flag events
+      // the flag-market backfill stamps. AdminActivityModule registers the
+      // model for itself and exports only its service.
+      { name: AdminActivityEvent.name, schema: AdminActivityEventSchema },
       { name: MyCashbackClaimOtp.name, schema: MyCashbackClaimOtpSchema },
       { name: Banner.name, schema: BannerSchema },
       {
@@ -708,6 +717,9 @@ import {
     WITHDRAWAL_DETAIL_PORT_PROVIDER,
     MEMBER_SUMMARY_PORT_PROVIDER,
     TransactionsService,
+    // #6405 Part 2: the Transactions port (Conversion, Withdraw,
+    // UserMyCashback and AdminActivityEvent models).
+    TRANSACTIONS_PORT_PROVIDER,
     WalletsService,
     RewardsService,
     RewardListService,

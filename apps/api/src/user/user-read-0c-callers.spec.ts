@@ -10,6 +10,7 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 import { SubscriptionsService } from 'src/admin/subscriptions/subscriptions.service';
 import { TrackingLinksService } from 'src/admin/tracking-links/tracking-links.service';
+import { MongoTransactionsAdapter } from 'src/admin/transactions/transactions.mongo.adapter';
 import { TransactionsService } from 'src/admin/transactions/transactions.service';
 import {
   classifyUniversalQuery,
@@ -156,10 +157,13 @@ describe('admin member searches call the User port', () => {
       }),
     };
     const service = new TransactionsService(
+      new MongoTransactionsAdapter(
+        {} as never,
+        {} as never,
+        accounts as never,
+        {} as never,
+      ),
       {} as never,
-      {} as never,
-      {} as never,
-      accounts as never,
       { [read.name]: read.fn } as never,
     ) as unknown as {
       myCashbackPeopleOf(subs: readonly unknown[]): Promise<unknown>;
