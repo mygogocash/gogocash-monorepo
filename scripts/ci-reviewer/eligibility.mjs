@@ -1,6 +1,14 @@
-/** Nine ordered eligibility clauses. A clause returns false only when it rejects. */
+/** Ten ordered eligibility clauses. A clause returns false only when it rejects. */
 
 export const FILE_CAP = 100;
+
+/**
+ * Paths the recorded Mongo suites cover. The reviewer cannot run those suites:
+ * the planner and the suite command are pull request code, and no pull request
+ * code runs in a dispatch run. This fixed list stands in for the planner.
+ */
+const SUITE_DIRS = ['apps/api', 'packages'];
+const SUITE_FILES = ['package.json', 'package-lock.json', '.npmrc', 'scripts/mongo-test-replset.mjs'];
 
 const PROTECTED_DIRS = [
   '.depot',
@@ -30,6 +38,26 @@ export function isProtectedPath(input) {
   return false;
 }
 
+/** True when a changed path is one the recorded suites cover, or the list is not readable. */
+export function needsRecordedSuites(paths) {
+  if (!Array.isArray(paths)) return true;
+  for (const item of paths) {
+    if (typeof item !== 'string') return true;
+    const value = normalizePath(item);
+    if (SUITE_FILES.includes(value)) return true;
+    for (const root of SUITE_DIRS) {
+      if (value === root || value.startsWith(`${root}/`)) return true;
+    }
+  }
+  return false;
+}
+
+/** True when a changed path would be read as an option by a tool that takes a file list. */
+export function hasDashPath(paths) {
+  if (!Array.isArray(paths)) return false;
+  return paths.some((item) => typeof item !== 'string' || item.startsWith('-'));
+}
+
 function tierEmpty(input) {
   return input.tier === undefined || input.tier === null || input.tier === '';
 }
@@ -42,6 +70,13 @@ function hiddenMissing(input) {
 }
 
 const ELIGIBILITY_CLAUSES = [
+  {
+    id: 'no-dash-path',
+    reason: 'dash path',
+    check(input) {
+      return !hasDashPath(input.paths);
+    },
+  },
   {
     id: 'tier-parsed',
     reason: 'eligibility unknown',

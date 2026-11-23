@@ -17,32 +17,32 @@
 # of that job, so the job runs no code from the pull request and
 # restores no cache, and only the Review step acts on text from the
 # pull request. The ledger step copies the comment list to a file
-# with fixed commands. Prepare runs code from the pull request, so it
-# never has id-token.
+# with fixed commands.
+# The federation rule names the run, not the job. So no job of a
+# dispatch run runs code from the pull request: no dependency install,
+# no suite and no script from the checkout. Prepare has no id-token,
+# and it may use the checkout's own runner on a pull request event
+# only, when main has none: that run holds no token the rule accepts.
 # The runner keeps its tokens under RUNNER_TEMP/ci-reviewer-oidc*.
 # The review job's last step removes that folder.
 #
 # The review runner installs @anthropic-ai/claude-agent-sdk@0.3.325
-# with --ignore-scripts in a temp folder outside the checkout.
-# The review job never runs npm ci or npm install in the checkout, and
-# never runs a script from the pull request. Until main has the runner,
-# a dispatch writes NO VERDICT (eligibility unknown) and does not call
-# the API.
-# Prepare may use the checkout's runner only when main has none.
-# Prepare's context downloads into CI_REVIEWER_CONTEXT. CI_REVIEWER_OUT
-# starts empty. The review job never comments. The post job does, and
-# only when the review job outputs that it wrote a verdict to post.
+# with --ignore-scripts and without peers, in a temp folder outside
+# the checkout. Until main has the runner, a dispatch writes
+# NO VERDICT (eligibility unknown) and does not call the API.
+# The review job takes no file from prepare. CI_REVIEWER_OUT starts
+# empty. The review job never comments. The post job does, and only
+# when the review job outputs that it wrote a verdict to post.
 #
 # Files, under CI_REVIEWER_OUT unless noted:
 #   verdict.txt
 #   summary.txt (one line: account, credit, model, cost_usd, verdict)
-#   context.json
 #   comment.txt
 #   post.txt (post, skip or redacted)
-#   need-suites (yes or no; prepare only)
 #   RUNNER_TEMP/ci-reviewer-comments.json
 #   RUNNER_TEMP/ci-reviewer-ledger.ok (ok, missing or unreadable)
 #   RUNNER_TEMP/ci-reviewer-current-head.txt (40-hex oid, or unreadable)
+#   RUNNER_TEMP/ci-reviewer-pr-state.txt (OPEN, CLOSED, MERGED or unreadable)
 #   RUNNER_TEMP/ci-reviewer-fetch.ok (ok or failed)
 # missing means refs/remotes/origin/main has no account table, so nothing is spent.
 # unreadable means the table or the comment read failed. An empty
@@ -117,8 +117,8 @@ jobs:
   prepare:
     needs: [gate]
     if: always() && !cancelled() && (github.event_name == 'pull_request' || (needs.gate.result == 'success' && needs.gate.outputs.inputs_ok == 'yes'))
-    runs-on: "${{ github.event_name == 'workflow_dispatch' && needs.gate.outputs.paid == 'on' && 'depot-ubuntu-24.04-8' || 'depot-ubuntu-24.04' }}"
-    timeout-minutes: 35
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -162,7 +162,6 @@ jobs:
           fi
           exit 0
       - name: Decide eligibility
-        id: decide
         env:
           GITHUB_TOKEN: ""
           GH_TOKEN: ""
@@ -179,14 +178,11 @@ jobs:
           OUT="$CI_REVIEWER_OUT"
           main="$CI_REVIEWER_MAIN_DIR"
           mkdir -p "$OUT" "$main/scripts"
-          printf '%s\n' no > "$OUT/need-suites"
           printf '%s\n' skip > "$OUT/post.txt"
           fail_prepare() {
             printf '%s\n' 'NO VERDICT (error: prepare)' > "$OUT/verdict.txt"
             printf '%s\n' 'NO VERDICT (error: prepare)' > "$OUT/summary.txt"
             printf '%s\n' skip > "$OUT/post.txt"
-            printf '%s\n' no > "$OUT/need-suites"
-            echo "need_suites=no" >> "$GITHUB_OUTPUT"
             if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
               {
                 echo '### CI reviewer'
@@ -214,7 +210,10 @@ jobs:
             tree_code=$?
           else
             tree_code=0
-            if [ -d scripts/ci-reviewer ]; then
+            # The checkout's runner is pull request code. Only a pull request
+            # event may copy it: that run holds no token the federation rule
+            # accepts. A dispatch never copies or starts it.
+            if [ "$CI_REVIEWER_EVENT" = pull_request ] && [ -d scripts/ci-reviewer ]; then
               mkdir -p "$main/scripts/ci-reviewer"
               cp -R scripts/ci-reviewer/. "$main/scripts/ci-reviewer/"
               tree_code=$?
@@ -238,72 +237,6 @@ jobs:
           if [ "$code" -ne 0 ] && [ ! -f "$OUT/verdict.txt" ]; then
             fail_prepare
           fi
-          need=no
-          if [ -f "$OUT/need-suites" ]; then
-            need="$(tr -d '[:space:]' < "$OUT/need-suites")"
-          fi
-          if [ "$need" != yes ]; then
-            need=no
-          fi
-          echo "need_suites=$need" >> "$GITHUB_OUTPUT"
-          if [ "$need" != yes ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$OUT/summary.txt" ]; then
-            {
-              echo '### CI reviewer'
-              cat "$OUT/summary.txt"
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-          exit 0
-      - name: Install workspace dependencies
-        id: setup
-        if: github.event_name == 'workflow_dispatch' && needs.gate.outputs.paid == 'on' && steps.decide.outputs.need_suites == 'yes'
-        continue-on-error: true
-        uses: ./.depot/actions/setup-node-monorepo
-        env:
-          GITHUB_TOKEN: ""
-          GH_TOKEN: ""
-        with:
-          cache-write: "false"
-      - name: Run recorded suites
-        if: github.event_name == 'workflow_dispatch' && needs.gate.outputs.paid == 'on' && steps.decide.outputs.need_suites == 'yes'
-        env:
-          GITHUB_TOKEN: ""
-          GH_TOKEN: ""
-          SETUP_OUTCOME: ${{ steps.setup.outcome }}
-          CI_REVIEWER_EVENT: ${{ github.event_name }}
-          CI_REVIEWER_HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.head }}
-          CI_REVIEWER_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.number || inputs.pr }}
-          CI_REVIEWER_BASE: refs/remotes/origin/main
-          CI_REVIEWER_CHECKOUT: ${{ github.workspace }}
-          CI_REVIEWER_MAIN_DIR: ${{ runner.temp }}/ci-reviewer-main
-          CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}
-          CI_REVIEWER_OUT: ${{ runner.temp }}/ci-reviewer-out
-        run: |
-          set -euo pipefail
-          OUT="$CI_REVIEWER_OUT"
-          main="$CI_REVIEWER_MAIN_DIR"
-          mkdir -p "$OUT"
-          if [ "${SETUP_OUTCOME:-}" != success ]; then
-            printf '%s\n' 'NO VERDICT (suites not run)' > "$OUT/verdict.txt"
-            printf '%s\n' 'NO VERDICT (suites not run)' > "$OUT/summary.txt"
-            printf '%s\n' skip > "$OUT/post.txt"
-            printf '%s\n' no > "$OUT/need-suites"
-            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-              {
-                echo '### CI reviewer'
-                echo 'NO VERDICT (suites not run)'
-              } >> "$GITHUB_STEP_SUMMARY"
-            fi
-            exit 0
-          fi
-          set +e
-          node "$main/scripts/ci-reviewer/runner.mjs" prepare-suites
-          code=$?
-          set -e
-          if [ "$code" -ne 0 ] && [ ! -f "$OUT/verdict.txt" ]; then
-            printf '%s\n' 'NO VERDICT (error: prepare)' > "$OUT/verdict.txt"
-            printf '%s\n' 'NO VERDICT (error: prepare)' > "$OUT/summary.txt"
-            printf '%s\n' skip > "$OUT/post.txt"
-          fi
           if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$OUT/summary.txt" ]; then
             {
               echo '### CI reviewer'
@@ -311,14 +244,6 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
           exit 0
-      - name: Upload the context
-        if: success()
-        continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ci-reviewer-context
-          path: ${{ runner.temp }}/ci-reviewer-out
-          if-no-files-found: ignore
 
   review:
     needs: [gate, prepare]
@@ -377,12 +302,6 @@ jobs:
             printf '%s\n' failed > "$RUNNER_TEMP/ci-reviewer-fetch.ok"
           fi
           exit 0
-      - name: Download the context
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ci-reviewer-context
-          path: ${{ runner.temp }}/ci-reviewer-context
       - name: Record the current head
         env:
           GH_TOKEN: ${{ github.token }}
@@ -390,15 +309,17 @@ jobs:
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/ci-reviewer-current-head.txt"
+          state="$RUNNER_TEMP/ci-reviewer-pr-state.txt"
+          printf '%s\n' unreadable > "$out"
+          printf '%s\n' unreadable > "$state"
           if ! [[ $CI_REVIEWER_PR =~ ^[0-9]+$ ]]; then
-            printf '%s\n' unreadable > "$out"
             exit 0
           fi
-          oid="$(gh pr view "$CI_REVIEWER_PR" --json headRefOid --jq .headRefOid 2>/dev/null || true)"
-          if printf '%s' "$oid" | grep -Eq '^[0-9a-f]{40}$'; then
-            printf '%s\n' "$oid" > "$out"
-          else
-            printf '%s\n' unreadable > "$out"
+          line="$(gh pr view "$CI_REVIEWER_PR" --json headRefOid,state --jq '.headRefOid + " " + .state' 2>/dev/null || true)"
+          whole='^([0-9a-f]{40}) (OPEN|CLOSED|MERGED)$'
+          if [[ $line =~ $whole ]]; then
+            printf '%s\n' "${BASH_REMATCH[1]}" > "$out"
+            printf '%s\n' "${BASH_REMATCH[2]}" > "$state"
           fi
           exit 0
       - name: Read the verdict ledger
@@ -441,8 +362,10 @@ jobs:
             printf '%s\n' unreadable > "$flag"
             exit 0
           fi
+          # At most 32 MiB of comments is read. A longer list is cut short, so
+          # it does not parse below and the ledger is unreadable, never zero.
           set +e
-          body="$(gh api --paginate --slurp "/repos/${GITHUB_REPOSITORY}/issues/comments?since=${since}&per_page=100" 2>/dev/null)"
+          body="$(gh api --paginate --slurp "/repos/${GITHUB_REPOSITORY}/issues/comments?since=${since}&per_page=100" 2>/dev/null | head -c 33554432)"
           api_code=$?
           set -e
           if [ "$api_code" -ne 0 ]; then
@@ -482,7 +405,6 @@ jobs:
           CI_REVIEWER_BASE: refs/remotes/origin/main
           CI_REVIEWER_CHECKOUT: ${{ github.workspace }}
           CI_REVIEWER_MAIN_DIR: ${{ runner.temp }}/ci-reviewer-main
-          CI_REVIEWER_CONTEXT: ${{ runner.temp }}/ci-reviewer-context
           CI_REVIEWER_OUT: ${{ runner.temp }}/ci-reviewer-out
           CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}
         run: |

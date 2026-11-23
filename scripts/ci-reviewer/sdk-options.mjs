@@ -1,9 +1,16 @@
 /** Model choice and the read-only Claude Agent SDK options. */
 
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { OPUS_CAP_CENTS, SONNET_CAP_CENTS } from './accounts.mjs';
 
 export const TOOLS = ['Read', 'Grep', 'Glob'];
-export const SDK_SPEC = '@anthropic-ai/claude-agent-sdk@0.3.325';
+const SDK_NAME = '@anthropic-ai/claude-agent-sdk';
+const SDK_VERSION = '0.3.325';
+export const SDK_SPEC = `${SDK_NAME}@${SDK_VERSION}`;
+/** The platform packages are the SDK's own optional dependencies, pinned to its version. */
+const SDK_PLATFORM = /^@anthropic-ai\/claude-agent-sdk-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /** Built-in names from claude-agent-sdk 0.3.325, minus the allow-list. */
 const BUILTIN_TOOL_NAMES = [
@@ -93,12 +100,65 @@ export function modelCaps(model) {
   };
 }
 
+/**
+ * No install script runs and no peer is resolved or installed. The SDK names
+ * three peers by open range. It loads none of them, and a range can resolve to
+ * a package published today. What is left is pinned exactly.
+ */
 export function planSdkInstall(dir) {
   return {
     command: 'npm',
-    args: ['install', '--ignore-scripts', '--prefix', dir, SDK_SPEC],
+    args: [
+      'install',
+      '--ignore-scripts',
+      '--omit=peer',
+      '--legacy-peer-deps',
+      '--no-audit',
+      '--no-fund',
+      '--prefix',
+      dir,
+      SDK_SPEC,
+    ],
     cwd: dir,
   };
+}
+
+function packageFolders(modules) {
+  const found = [];
+  for (const entry of fs.readdirSync(modules, { withFileTypes: true })) {
+    if (entry.name.startsWith('.')) continue;
+    if (!entry.isDirectory()) return null;
+    if (!entry.name.startsWith('@')) {
+      found.push(entry.name);
+      continue;
+    }
+    for (const child of fs.readdirSync(path.join(modules, entry.name), { withFileTypes: true })) {
+      if (!child.isDirectory()) return null;
+      found.push(`${entry.name}/${child.name}`);
+    }
+  }
+  return found;
+}
+
+/**
+ * True when the folder holds the pinned SDK, any of its platform packages at
+ * the same version, and no other package. The check reads what is on disk, so
+ * it does not depend on which npm ran or on how it read its flags.
+ */
+export function sdkInstallIsPinned(dir) {
+  try {
+    const modules = path.join(dir, 'node_modules');
+    const names = packageFolders(modules);
+    if (!names || !names.includes(SDK_NAME)) return false;
+    for (const name of names) {
+      if (name !== SDK_NAME && !SDK_PLATFORM.test(name)) return false;
+      const manifest = JSON.parse(fs.readFileSync(path.join(modules, name, 'package.json'), 'utf8'));
+      if (manifest?.name !== name || manifest?.version !== SDK_VERSION) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function buildSdkOptions({

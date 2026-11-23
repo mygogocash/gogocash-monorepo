@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { credentialSkip, credentials } from './credentials.mjs';
+import { credentialSkip, credentials, sensitiveEnvValues, skippedEnvNames } from './credentials.mjs';
 
 const REQUEST_URL = 'ACTIONS_ID_TOKEN_REQUEST_URL';
 const REQUEST_TOKEN = 'ACTIONS_ID_TOKEN_REQUEST_TOKEN';
@@ -41,17 +41,18 @@ function okFetch(token = 'minted-token') {
 
 test('a mapped account refreshes every 60 seconds and returns only the federation env', async () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-cred-'));
-  let scheduled = null;
+  const scheduled = [];
   const result = await credentials(account(), env(temp), {
     fetch: okFetch(),
     schedule(fn, ms) {
-      scheduled = ms;
+      scheduled.push(ms);
       assert.equal(typeof fn, 'function');
       return { unref() {} };
     },
   });
   try {
-    assert.equal(scheduled, 60000);
+    // The refresh every 60 seconds, then the one second check for a spent token.
+    assert.deepEqual(scheduled, [60000, 1000]);
     assert.deepEqual(Object.keys(result.env).sort(), [
       'ANTHROPIC_FEDERATION_RULE_ID',
       'ANTHROPIC_IDENTITY_TOKEN_FILE',
@@ -191,23 +192,243 @@ test('the credential directory is a 16 hex suffix and the audience is the api ho
 test('a later refresh failure stays on the first token', async () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-cred-'));
   let calls = 0;
-  let scheduled = null;
+  const scheduled = new Map();
   const result = await credentials(account(), env(temp), {
     fetch: async () => {
       calls += 1;
       if (calls > 1) throw new Error('refresh down');
       return { ok: true, json: async () => ({ value: 'first-token' }) };
     },
-    schedule(fn) {
-      scheduled = fn;
+    schedule(fn, ms) {
+      scheduled.set(ms, fn);
       return { unref() {} };
     },
   });
   try {
-    await scheduled();
+    await scheduled.get(60000)();
+    assert.equal(calls, 2);
     assert.equal(fs.readFileSync(result.env.ANTHROPIC_IDENTITY_TOKEN_FILE, 'utf8'), 'first-token');
   } finally {
     await result.cleanup();
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+// Round 4.
+
+function serialFetch(log) {
+  return async (url, options) => {
+    log.push(options);
+    return { ok: true, status: 200, json: async () => ({ value: `token-${log.length}` }) };
+  };
+}
+
+test('a new Claude token in the cache folder means the identity token is spent, so the next one is minted', async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-cred-'));
+  const mints = [];
+  const scheduled = new Map();
+  let clock = 1000000;
+  const result = await credentials(account(), env(temp), {
+    fetch: serialFetch(mints),
+    now: () => clock,
+    schedule(fn, ms) {
+      scheduled.set(ms, fn);
+      return { unref() {} };
+    },
+  });
+  const tokenFile = result.env.ANTHROPIC_IDENTITY_TOKEN_FILE;
+  const cacheFile = path.join(result.env.CLAUDE_CODE_FEDERATION_CACHE_DIR, 'session.json');
+  const spent = scheduled.get(1000);
+  try {
+    assert.equal(fs.readFileSync(tokenFile, 'utf8'), 'token-1');
+    // Nothing changed in the cache folder: no mint, however late the check runs.
+    clock += 60000;
+    await spent();
+    assert.equal(mints.length, 1);
+    // The CLI stores the Claude token it got for token-1.
+    fs.writeFileSync(cacheFile, '{"access_token":"claude-token-a"}');
+    // Inside the floor the mint waits. It is not dropped.
+    clock = 1000000 + 4999;
+    await spent();
+    assert.equal(mints.length, 1);
+    clock = 1000000 + 5000;
+    await spent();
+    assert.equal(mints.length, 2);
+    assert.equal(fs.readFileSync(tokenFile, 'utf8'), 'token-2');
+    assert.equal(fs.statSync(tokenFile).mode & 0o777, 0o600);
+    // The same cache content again: no further mint.
+    clock += 60000;
+    await spent();
+    assert.equal(mints.length, 2);
+    // A forced refresh stored another Claude token: mint again.
+    fs.writeFileSync(cacheFile, '{"access_token":"claude-token-bb"}');
+    await spent();
+    assert.equal(mints.length, 3);
+    assert.equal(fs.readFileSync(tokenFile, 'utf8'), 'token-3');
+    // The 60 second refresh is still there.
+    await scheduled.get(60000)();
+    assert.equal(fs.readFileSync(tokenFile, 'utf8'), 'token-4');
+  } finally {
+    await result.cleanup();
+    // After cleanup the check does nothing.
+    fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+    fs.writeFileSync(cacheFile, 'late');
+    clock += 60000;
+    await spent();
+    assert.equal(mints.length, 4);
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test('a mint request carries a timeout signal, and a request that hangs is an oidc error', async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-cred-'));
+  const seen = [];
+  const hanging = (url, options) => new Promise((resolve, reject) => {
+    seen.push(options);
+    // Like fetch: it settles only when its signal aborts.
+    options.signal?.addEventListener('abort', () => reject(options.signal.reason));
+  });
+  let guard;
+  const outcome = await Promise.race([
+    credentials(account(), env(temp), { fetch: hanging, mintTimeoutMs: 30 }).then(
+      () => 'resolved',
+      (error) => error,
+    ),
+    new Promise((resolve) => {
+      guard = setTimeout(() => resolve('hung'), 2000);
+    }),
+  ]);
+  clearTimeout(guard);
+  assert.notEqual(outcome, 'hung', 'the mint request has no timeout');
+  assert.equal(outcome.code, 'oidc');
+  assert.equal(outcome.message, 'oidc');
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].signal instanceof AbortSignal, true);
+  assert.deepEqual(oidcLeft(temp), []);
+  fs.rmSync(temp, { recursive: true, force: true });
+});
+
+test('cleanup waits a bounded time for a refresh in flight, then removes the folder', async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-cred-'));
+  const scheduled = new Map();
+  let calls = 0;
+  let release;
+  const result = await credentials(account(), env(temp), {
+    fetch: (url, options) => {
+      calls += 1;
+      if (calls === 1) return Promise.resolve({ ok: true, json: async () => ({ value: 'first-token' }) });
+      // A refresh that ignores its signal and answers only when released.
+      return new Promise((resolve) => {
+        release = () => resolve({ ok: true, json: async () => ({ value: 'late-token' }) });
+      });
+    },
+    cleanupWaitMs: 40,
+    mintTimeoutMs: 60000,
+    schedule(fn, ms) {
+      scheduled.set(ms, fn);
+      return { unref() {} };
+    },
+  });
+  const dir = path.dirname(result.env.ANTHROPIC_IDENTITY_TOKEN_FILE);
+  const inFlight = scheduled.get(60000)();
+  // Let the refresh reach its request before cleanup starts.
+  await new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+  assert.equal(calls, 2);
+  let guard;
+  const outcome = await Promise.race([
+    result.cleanup().then(() => 'cleaned'),
+    new Promise((resolve) => {
+      guard = setTimeout(() => resolve('hung'), 2000);
+    }),
+  ]);
+  clearTimeout(guard);
+  assert.equal(outcome, 'cleaned', 'cleanup waited for the refresh without a bound');
+  assert.equal(fs.existsSync(dir), false);
+  // The late answer writes nothing: the folder stays gone.
+  release();
+  await inFlight;
+  assert.deepEqual(oidcLeft(temp), []);
+  fs.rmSync(temp, { recursive: true, force: true });
+});
+
+test('the scan list holds the request pair and every value whose name says credential', () => {
+  const held = {
+    ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'request-credential-value',
+    ACTIONS_ID_TOKEN_REQUEST_URL: 'https://oidc.example.test/token?run=opaque',
+    DEPOT_TOKEN: 'depot-job-value-0001',
+    DEPOT_CACHE_TOKEN: 'depot-cache-value-0002',
+    ACTIONS_RUNTIME_TOKEN: 'runtime-value-0003',
+    TURBO_TOKEN: 'turbo-value-0004',
+    GITHUB_TOKEN: 'github-value-0005',
+    NODE_AUTH_TOKEN: 'npm-value-0006',
+    ANTHROPIC_API_KEY: 'api-key-value-0007',
+    SOME_CLIENT_SECRET: 'secret-value-0008',
+    DB_PASSWORD: 'password-value-0009',
+  };
+  const plain = {
+    PATH: '/usr/local/bin:/usr/bin',
+    HOME: '/home/runner',
+    RUNNER_TEMP: '/home/runner/work/_temp',
+    CI_REVIEWER_HEAD: 'a'.repeat(40),
+    GITHUB_REPOSITORY: 'mygogocash/gogocash-monorepo',
+    // Too short to scan for without false alarms.
+    GH_TOKEN: 'short',
+    EMPTY_TOKEN: '',
+  };
+  assert.deepEqual(sensitiveEnvValues({ ...plain, ...held }).sort(), Object.values(held).sort());
+  assert.deepEqual(sensitiveEnvValues({}), []);
+  assert.deepEqual(sensitiveEnvValues(undefined), []);
+});
+
+test('the strip list names the request pair, the Depot token and the runtime token', () => {
+  // Written out, so a name dropped from the module fails here.
+  assert.deepEqual(skippedEnvNames().sort(), [
+    'ACTIONS_ID_TOKEN_REQUEST_TOKEN',
+    'ACTIONS_ID_TOKEN_REQUEST_URL',
+    'ACTIONS_RUNTIME_TOKEN',
+    'ANTHROPIC_API_KEY',
+    'ANTHROPIC_AUTH_TOKEN',
+    'ANTHROPIC_PROFILE',
+    'ANTHROPIC_SCOPE',
+    'DEPOT_TOKEN',
+    'GH_TOKEN',
+    'GITHUB_TOKEN',
+    'NODE_AUTH_TOKEN',
+  ]);
+});
+
+test('a refresh that fails does not stop the refreshes after it', async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-cred-'));
+  const scheduled = new Map();
+  let calls = 0;
+  const result = await credentials(account(), env(temp), {
+    fetch: async () => {
+      calls += 1;
+      // The second and third mint fail: one throws, one answers 500.
+      if (calls === 2) throw new Error('network down');
+      if (calls === 3) return { ok: false, status: 500, body: { cancel: async () => {} } };
+      return { ok: true, status: 200, json: async () => ({ value: `token-${calls}` }) };
+    },
+    schedule(fn, ms) {
+      scheduled.set(ms, fn);
+      return { unref() {} };
+    },
+  });
+  const tokenFile = result.env.ANTHROPIC_IDENTITY_TOKEN_FILE;
+  const tick = scheduled.get(60000);
+  try {
+    await tick();
+    await tick();
+    assert.equal(fs.readFileSync(tokenFile, 'utf8'), 'token-1');
+    // The next tick mints again. Chained on the failed one, it would never start.
+    await tick();
+    assert.equal(calls, 4);
+    assert.equal(fs.readFileSync(tokenFile, 'utf8'), 'token-4');
+  } finally {
+    await result.cleanup();
+    assert.deepEqual(oidcLeft(temp), []);
     fs.rmSync(temp, { recursive: true, force: true });
   }
 });

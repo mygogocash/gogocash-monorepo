@@ -196,10 +196,43 @@ test('cursor is not wired yet before the disabled check', () => {
   assert.equal(rows[0].skip, 'not wired yet');
 });
 
-test('the checked-in account table selects no account', () => {
-  const loaded = loadTable(readFileSync(resolve(here, 'accounts.json'), 'utf8'));
+// The rule is tested on a fixture. The checked-in table is Fronk's to edit:
+// filling the four ids and setting enabled to true must not turn a test red.
+function shippedShape() {
+  const off = (label, priority) => account({
+    label,
+    priority,
+    enabled: false,
+    federation_rule_id: '',
+    organization_id: '',
+    service_account_id: '',
+    workspace_id: '',
+  });
+  return [
+    off('BH1', 1),
+    off('BH2', 2),
+    off('GOGOCASH', 3),
+    account({
+      label: 'CURSOR',
+      provider: 'cursor',
+      enabled: false,
+      priority: 9,
+      daily_cap_usd: 0,
+      total_cap_usd: 0,
+      credits: [],
+    }),
+  ];
+}
+
+function pickFrom(accounts) {
+  const loaded = loadTable(JSON.stringify({
+    version: 1,
+    ledger_since: '2026-11-23T00:00:00Z',
+    daily_cap_usd_all: 45,
+    accounts,
+  }));
   assert.equal(loaded.ok, true);
-  const picked = selectAccount({
+  return selectAccount({
     table: loaded,
     tally: tallyLedger({
       comments: [],
@@ -212,7 +245,36 @@ test('the checked-in account table selects no account', () => {
     hasCredential: () => true,
     ledgerFlag: 'ok',
   });
-  assert.equal(picked.reason, 'no account');
+}
+
+test('a table whose accounts are all off selects no account, and one enabled account is selected', () => {
+  const accounts = shippedShape();
+  assert.deepEqual(classifyAccounts(accounts).map((row) => row.skip), [
+    'unmapped',
+    'unmapped',
+    'unmapped',
+    'not wired yet',
+  ]);
+  assert.equal(pickFrom(accounts).reason, 'no account');
+  // Ids alone do not enable an account, and neither does the switch alone.
+  const mapped = { federation_rule_id: 'rule-test', organization_id: 'org-test', service_account_id: 'sa-test', workspace_id: 'ws-test' };
+  assert.equal(pickFrom([{ ...accounts[0], ...mapped }, ...accounts.slice(1)]).reason, 'no account');
+  assert.equal(pickFrom([{ ...accounts[0], enabled: true }, ...accounts.slice(1)]).reason, 'no account');
+  // The edit the docs page describes: the four ids and enabled set to true.
+  const enabled = pickFrom([{ ...accounts[0], ...mapped, enabled: true }, ...accounts.slice(1)]);
+  assert.equal(enabled.ok, true);
+  assert.equal(enabled.account, 'BH1');
+});
+
+test('the checked-in account table loads, whichever accounts it enables', () => {
+  const loaded = loadTable(readFileSync(resolve(here, 'accounts.json'), 'utf8'));
+  assert.equal(loaded.ok, true);
+  const rows = classifyAccounts(loaded.accounts);
+  assert.equal(rows.length > 0, true);
+  for (const row of rows) {
+    assert.equal(row.problem, null, row.account?.label);
+    assert.equal(row.shapeOk, true, row.account?.label);
+  }
 });
 
 test('a ledger comment at the same instant as ledger_since counts and reparses', () => {

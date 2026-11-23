@@ -130,3 +130,24 @@ test('a checkout that lives under the runner home can read its own files', () =>
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+// Round 4.
+
+test('a tool that is not Read, Grep or Glob is refused even with a path inside the checkout', () => {
+  const { root, guard } = layout();
+  try {
+    // Without the refusal these would be allowed: the path is a real file in the checkout.
+    for (const tool of ['Write', 'Edit', 'Bash', 'NotebookEdit', 'WebFetch', 'Agent', 'mcp__files__read', 'read', '']) {
+      for (const input of [{ path: 'note.md' }, { file_path: 'note.md', path: 'note.md' }, { path: '' }, {}]) {
+        assert.deepEqual(
+          guard(tool, input),
+          { behavior: 'deny', message: 'tool not allowed' },
+          `${tool} ${JSON.stringify(input)}`,
+        );
+      }
+    }
+    assert.equal(guard('Glob', { pattern: '*.md', path: 'note.md' }).behavior, 'allow');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

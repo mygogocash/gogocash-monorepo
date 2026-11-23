@@ -18,9 +18,10 @@ import {
   credentials as defaultCredentials,
   federationConfigured,
   oidcRequestPresent,
+  sensitiveEnvValues,
   skippedEnvNames,
 } from './credentials.mjs';
-import { decideEligibility } from './eligibility.mjs';
+import { decideEligibility, hasDashPath, needsRecordedSuites } from './eligibility.mjs';
 import { createCanUseTool } from './path-guard.mjs';
 import { scanTexts } from './secret-scan.mjs';
 import {
@@ -28,15 +29,16 @@ import {
   chooseModel,
   modelCaps,
   planSdkInstall,
+  sdkInstallIsPinned,
 } from './sdk-options.mjs';
 import { formatComment, parseModelVerdict, renderVerdict } from './verdict.mjs';
 
 const HEX = /^[0-9a-f]{40}$/;
-const SUITE_BUDGET_MS = 1200000;
 const DIFF_CAP = 200000;
 const OUTPUT_CAP = 100000;
 const MAX_STEPS = 16;
-const SPEC_LINE = /^\[mongo-specs\] (.+\.(?:mongo\.integration\.spec\.ts|mongo\.spec\.ts|e2e-spec\.ts)): /;
+/** What an SDK error name or result subtype may look like in a public line. */
+const PUBLIC_WORD = /^[A-Za-z0-9_.-]{1,64}$/;
 const SKIP = new Set(skippedEnvNames());
 const TOOL_FILES = ['risk-tier.mjs', 'risk-tier.config.json', 'check-hidden-code.mjs'];
 
@@ -107,7 +109,7 @@ function defaultSpawn(spec) {
   };
 }
 
-function guardSpawn(spec, checkoutReal, spawnImpl) {
+export function guardSpawn(spec, checkoutReal, spawnImpl) {
   try {
     if (!spec || typeof spec.cwd !== 'string' || spec.cwd.length === 0 || !checkoutReal) {
       return { status: 2, signal: null, stdout: '', stderr: '' };
@@ -136,101 +138,6 @@ function guardSpawn(spec, checkoutReal, spawnImpl) {
 function toolResult(run) {
   if (!run || run.status === null) return { status: 2, signal: null, stdout: '', stderr: '' };
   return run;
-}
-
-export function parseSuitePlan(text) {
-  const names = [];
-  for (const line of String(text ?? '').split(/\r?\n/)) {
-    const match = SPEC_LINE.exec(line);
-    if (match) names.push(match[1]);
-  }
-  return names;
-}
-
-function suitePrefix(checkoutReal, tempRoot) {
-  const root = typeof tempRoot === 'string' && tempRoot.length > 0 ? tempRoot : os.tmpdir();
-  const dir = fs.mkdtempSync(path.join(root, 'ci-reviewer-suite-'));
-  try {
-    const real = existingReal(dir);
-    if (!real || inside(checkoutReal, real)) {
-      throw new Error('prefix');
-    }
-    fs.writeFileSync(path.join(real, 'package.json'), '{"private":true}\n');
-    return real;
-  } catch (error) {
-    fs.rmSync(dir, { recursive: true, force: true });
-    throw error;
-  }
-}
-
-export function runSuites({ checkout, base, spawn, toolCwd, env, tempRoot }) {
-  const checkoutReal = existingReal(checkout);
-  const cwd = toolCwd ?? makeToolCwd(env ?? {}, checkoutReal);
-  const spawnImpl = spawn ?? defaultSpawn;
-  const plan = guardSpawn(
-    {
-      command: 'node',
-      args: [
-        path.resolve(checkout, 'scripts/ci/mongo-specs.mjs'),
-        'plan',
-        '--mode',
-        'affected',
-        '--shards',
-        '1',
-        '--base',
-        base,
-      ],
-      cwd,
-      env,
-      shell: false,
-    },
-    checkoutReal,
-    spawnImpl,
-  );
-  if (!plan || plan.status === null || plan.status !== 0) {
-    return { suiteStatus: 'not_run', suiteNames: [], suiteLog: plan?.stdout ?? '' };
-  }
-  const names = parseSuitePlan(plan.stdout);
-  if (names.length === 0) {
-    return { suiteStatus: 'none', suiteNames: [], suiteLog: plan.stdout ?? '' };
-  }
-  let prefix;
-  try {
-    prefix = suitePrefix(checkoutReal, tempRoot);
-  } catch {
-    return { suiteStatus: 'not_run', suiteNames: names, suiteLog: plan.stdout ?? '' };
-  }
-  try {
-    const npm = guardSpawn(
-      {
-        command: 'npm',
-        args: ['run', 'test:mongo', '-w', 'gogocash-api', '--prefix', prefix, '--', ...names],
-        cwd,
-        env,
-        timeout: SUITE_BUDGET_MS,
-        shell: false,
-      },
-      checkoutReal,
-      spawnImpl,
-    );
-    const suiteLog = `${plan.stdout ?? ''}\n${npm?.stdout ?? ''}\n${npm?.stderr ?? ''}`;
-    if (npm && npm.status === null && npm.signal === 'SIGTERM') {
-      return { suiteStatus: 'cap', suiteNames: names, suiteLog };
-    }
-    if (npm && npm.status === null && npm.signal !== 'SIGTERM') {
-      return { suiteStatus: 'not_run', suiteNames: names, suiteLog };
-    }
-    const cannotRun = `${npm?.stdout ?? ''}\n${npm?.stderr ?? ''}`;
-    if (cannotRun.includes('No workspaces found') || cannotRun.includes('Could not read package.json')) {
-      return { suiteStatus: 'not_run', suiteNames: names, suiteLog };
-    }
-    if (!npm || npm.status !== 0) {
-      return { suiteStatus: 'failed', suiteNames: names, suiteLog };
-    }
-    return { suiteStatus: 'passed', suiteNames: names, suiteLog };
-  } finally {
-    fs.rmSync(prefix, { recursive: true, force: true });
-  }
 }
 
 function trustedRoot() {
@@ -315,6 +222,10 @@ export function collectFromTools(options) {
     .split('\0')
     .map((line) => line.trim())
     .filter(Boolean);
+  // A name such as --repo would be read as an option by the classifier and
+  // hide the path after it. Start no tool with such a list: the eligibility
+  // clause no-dash-path refuses it by name.
+  if (hasDashPath(paths)) return { ...unavailable('diff unavailable'), paths };
   const riskScript = canonicalFile(path.join(scriptsDir, 'risk-tier.mjs'));
   const hiddenScript = canonicalFile(path.join(scriptsDir, 'check-hidden-code.mjs'));
   const riskArgs = [riskScript, '--json', '--files', ...paths];
@@ -383,10 +294,7 @@ function final(line, extra = {}) {
     status: 'final',
     line,
     post: extra.post ?? 'skip',
-    spend: extra.spend ?? false,
-    needSuites: Object.prototype.hasOwnProperty.call(extra, 'needSuites') ? extra.needSuites : null,
     writeVerdict: extra.writeVerdict ?? true,
-    writeContext: extra.writeContext ?? null,
     label: extra.label ?? 'none',
     credit: extra.credit ?? 'none',
     model: extra.model ?? 'none',
@@ -394,41 +302,45 @@ function final(line, extra = {}) {
     findings: extra.findings ?? '',
     summaryTail: extra.summaryTail ?? null,
     print: extra.print ?? true,
-    suiteStatus: extra.suiteStatus ?? null,
-    suiteNames: extra.suiteNames ?? null,
-    suiteLog: extra.suiteLog ?? null,
     exitCode: extra.exitCode ?? 0,
     redact: extra.redact ?? false,
     secrets: extra.secrets ?? null,
   };
 }
 
+function readTempLine(env, name) {
+  const temp = readEnv(env, 'RUNNER_TEMP');
+  if (typeof temp !== 'string' || temp.length === 0) return null;
+  try {
+    return fs.readFileSync(path.join(temp, name), 'utf8').trim();
+  } catch {
+    return null;
+  }
+}
+
 function currentHeadMatches(env, head) {
   if (!HEX.test(head ?? '')) return false;
-  const temp = readEnv(env, 'RUNNER_TEMP');
-  if (typeof temp !== 'string' || temp.length === 0) return false;
-  try {
-    const text = fs.readFileSync(path.join(temp, 'ci-reviewer-current-head.txt'), 'utf8').trim();
-    return text === head;
-  } catch {
-    return false;
-  }
+  return readTempLine(env, 'ci-reviewer-current-head.txt') === head;
+}
+
+/** Only the exact word OPEN counts. A closed or merged pull request gets no review. */
+function pullRequestOpen(env) {
+  return readTempLine(env, 'ci-reviewer-pr-state.txt') === 'OPEN';
 }
 
 export function decideReview(state) {
   const phase = state.phase;
-  const known = phase === 'prepare' || phase === 'prepare-suites' || phase === 'dry-run' || phase === 'review';
-  if (state.event === 'pull_request') {
-    return final('NO VERDICT (dry run)', {
-      needSuites: phase === 'prepare' || phase === 'prepare-suites' ? 'no' : null,
-    });
-  }
+  const known = phase === 'prepare' || phase === 'dry-run' || phase === 'review';
+  if (state.event === 'pull_request') return final('NO VERDICT (dry run)');
   if (phase === 'review' && state.headMatches !== true) {
     return final('NO VERDICT (head mismatch)');
   }
+  if (phase === 'review' && state.prOpen !== true) {
+    return final('NO VERDICT (pull request not open)');
+  }
   if (!known) return final('NO VERDICT (error: command)');
   const hex = HEX.test(state.head ?? '');
-  if ((phase === 'prepare' || phase === 'prepare-suites' || phase === 'dry-run') && !hex) {
+  if ((phase === 'prepare' || phase === 'dry-run') && !hex) {
     return final('NO VERDICT (bad input)');
   }
   if (state.eligibility === undefined) return { status: 'collect' };
@@ -456,53 +368,19 @@ export function decideReview(state) {
     credit: state.selection.credit,
     model: state.model,
   };
+  // The recorded suites cannot run here: the planner and the suite command are
+  // pull request code. A change the suites cover is therefore not reviewed.
+  if (needsRecordedSuites(state.eligibility.paths)) {
+    return final('NO VERDICT (suites not run)');
+  }
   if (phase === 'prepare') {
     return final(null, {
       ...named,
       post: 'skip',
-      spend: true,
-      needSuites: 'yes',
       writeVerdict: false,
-      writeContext: 'skipped',
       summaryTail: 'prepare',
       print: false,
-      suiteStatus: 'skipped',
-      suiteLog: '',
-      suiteNames: [],
     });
-  }
-  if (phase === 'prepare-suites') {
-    if (state.suiteRan !== true) return { status: 'read-suite' };
-    return final(null, {
-      ...named,
-      post: 'skip',
-      spend: true,
-      needSuites: 'yes',
-      writeVerdict: false,
-      writeContext: 'suite',
-      summaryTail: 'prepare',
-      print: false,
-      suiteStatus: state.suiteStatus,
-      suiteNames: state.suiteNames,
-      suiteLog: state.suiteLog,
-    });
-  }
-  if (state.contextRead !== true) return { status: 'read-context' };
-  if (scanTexts([state.suiteLog], [])) {
-    return final('NO VERDICT (redacted)', { redact: true, exitCode: 1 });
-  }
-  if (state.suiteStatus === 'failed') {
-    return final('VERDICT: FAIL', {
-      ...named,
-      post: 'post',
-      findings: 'High: the recorded suite failed',
-    });
-  }
-  if (state.suiteStatus === 'cap') {
-    return final('NO VERDICT (cap)', { ...named, post: 'skip' });
-  }
-  if (state.suiteStatus !== 'passed' && state.suiteStatus !== 'none') {
-    return final('NO VERDICT (suites not run)');
   }
   return { status: 'attempt' };
 }
@@ -527,7 +405,7 @@ function emit(decision, ctx) {
   const missingOut = typeof outDir !== 'string' || outDir.length === 0;
   if (decision.redact) {
     if (!missingOut) {
-      for (const name of ['verdict.txt', 'summary.txt', 'comment.txt', 'context.json', 'need-suites']) {
+      for (const name of ['verdict.txt', 'summary.txt', 'comment.txt']) {
         unlinkQuiet(outDir, name);
       }
       writeFile(outDir, 'post.txt', 'redacted\n', ctx.onWrite);
@@ -546,47 +424,27 @@ function emit(decision, ctx) {
     costCents: decision.costCents,
     verdict: decision.summaryTail ?? decision.line,
   });
-  const rendered = decision.writeVerdict === false || !decision.line
-    ? ''
-    : renderVerdict({
-      verdictLine: decision.line,
-      head: ctx.head,
-      accountLine: summaryLine({
-        label: decision.label,
-        credit: decision.credit,
-        model: decision.model,
-        costCents: decision.costCents,
-        verdict: decision.line,
-      }),
-      findings: decision.findings,
-    });
-  const comment = decision.post === 'post' ? formatComment({ verdictText: rendered, head: ctx.head }) : '';
+  const hasVerdict = decision.writeVerdict !== false && Boolean(decision.line);
+  const parts = {
+    verdictLine: decision.line,
+    head: ctx.head,
+    accountLine: summaryLine({
+      label: decision.label,
+      credit: decision.credit,
+      model: decision.model,
+      costCents: decision.costCents,
+      verdict: decision.line,
+    }),
+    findings: decision.findings,
+  };
+  const rendered = hasVerdict ? renderVerdict(parts) : '';
+  const comment = hasVerdict && decision.post === 'post' ? formatComment(parts) : '';
   const secrets = Array.isArray(decision.secrets)
     ? decision.secrets.filter((item) => typeof item === 'string' && item.length >= 8)
     : [];
-  const haystack = [rendered, summary, comment, decision.suiteLog];
+  const haystack = [rendered, summary, comment];
   if (scanTexts(haystack, secrets)) {
     return emit({ ...decision, redact: true, exitCode: 1, secrets: [] }, ctx);
-  }
-  const phase = ctx.phase;
-  if ((phase === 'prepare' || phase === 'prepare-suites') && decision.spend !== true && decision.needSuites == null) {
-    writeFile(outDir, 'need-suites', 'no\n', ctx.onWrite);
-  } else if (typeof decision.needSuites === 'string') {
-    writeFile(outDir, 'need-suites', `${decision.needSuites}\n`, ctx.onWrite);
-  }
-  if (decision.writeContext) {
-    const context = {
-      head: ctx.head,
-      eligibility: {
-        eligible: ctx.eligibility?.eligible === true,
-        reason: ctx.eligibility?.reason ?? null,
-        clause: ctx.eligibility?.clause ?? null,
-      },
-      suiteStatus: decision.suiteStatus ?? 'skipped',
-      suiteNames: decision.suiteNames ?? [],
-      suiteLog: decision.suiteLog ?? '',
-    };
-    writeFile(outDir, 'context.json', `${JSON.stringify(context)}\n`, ctx.onWrite);
   }
   if (rendered) writeFile(outDir, 'verdict.txt', rendered, ctx.onWrite);
   if (rendered || decision.summaryTail) writeFile(outDir, 'summary.txt', `${summary}\n`, ctx.onWrite);
@@ -613,21 +471,6 @@ function readLedger(env) {
     return { flag: 'ok', comments };
   } catch {
     return { flag: 'unreadable', comments: [] };
-  }
-}
-
-function readContextFile(env) {
-  const dir = readEnv(env, 'CI_REVIEWER_CONTEXT');
-  if (typeof dir !== 'string' || dir.length === 0) return { suiteStatus: 'missing', suiteNames: [], suiteLog: '' };
-  try {
-    const data = JSON.parse(fs.readFileSync(path.join(dir, 'context.json'), 'utf8'));
-    return {
-      suiteStatus: data?.suiteStatus ?? 'missing',
-      suiteNames: Array.isArray(data?.suiteNames) ? data.suiteNames : [],
-      suiteLog: typeof data?.suiteLog === 'string' ? data.suiteLog : '',
-    };
-  } catch {
-    return { suiteStatus: 'missing', suiteNames: [], suiteLog: '' };
   }
 }
 
@@ -682,31 +525,47 @@ function userPrompt(state) {
     'Patch:',
     collected.patch ?? '',
     collected.diffNote ? `Note: ${collected.diffNote}` : '',
-    'Suite log:',
-    state.suiteLog ?? '',
   ].filter((line) => line !== '').join('\n');
 }
 
+/** A word from the SDK that is safe in a public line, or the fallback. */
+function publicWord(value, fallback) {
+  const text = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+  return PUBLIC_WORD.test(text) ? text : fallback;
+}
+
 function throwKind(error) {
-  if (error && typeof error.name === 'string' && error.name !== 'Error') return error.name;
+  if (error && typeof error.name === 'string' && error.name !== 'Error') {
+    return publicWord(error.name, 'error');
+  }
   if (error && (typeof error.code === 'string' || typeof error.code === 'number') && String(error.code).length > 0) {
-    return String(error.code);
+    return publicWord(error.code, 'error');
   }
   return 'error';
 }
 
+/**
+ * The last result message of the stream, and what the stream threw, if it did.
+ * The pinned SDK yields an error result and then throws, so the result read
+ * before the throw is kept: it holds the cost and the reason.
+ */
 async function readResult(pending) {
-  const iterable = pending && typeof pending.then === 'function' ? await pending : pending;
-  if (!iterable || typeof iterable[Symbol.asyncIterator] !== 'function') return null;
-  let last = null;
-  for await (const message of iterable) {
-    if (message && message.type === 'result') last = message;
+  let result = null;
+  try {
+    const iterable = pending && typeof pending.then === 'function' ? await pending : pending;
+    if (!iterable || typeof iterable[Symbol.asyncIterator] !== 'function') return { result, thrown: null };
+    for await (const message of iterable) {
+      if (message && message.type === 'result') result = message;
+    }
+  } catch (error) {
+    return { result, thrown: error ?? new Error('stream') };
   }
-  return last;
+  return { result, thrown: null };
 }
 
-function installEnv(env, checkoutReal) {
+function installEnv(env, checkoutReal, made) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-npm-home-'));
+  made.push(home);
   const homeReal = existingReal(home);
   if (!homeReal || inside(checkoutReal, homeReal)) throw new Error('home');
   const out = { HOME: homeReal, TMPDIR: os.tmpdir(), TMP: os.tmpdir() };
@@ -715,23 +574,37 @@ function installEnv(env, checkoutReal) {
   return out;
 }
 
-async function installSdk(ctx) {
+async function installSdk(ctx, made) {
   if (ctx.deps.installSdk) {
     const ok = await ctx.deps.installSdk();
     return ok !== false;
   }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-sdk-'));
+  made.push(dir);
   const real = existingReal(dir);
   if (!real || inside(ctx.checkoutReal, real)) return false;
   fs.writeFileSync(path.join(real, 'package.json'), '{"private":true}\n');
   const plan = planSdkInstall(real);
   const run = guardSpawn(
-    { ...plan, env: installEnv(ctx.env, ctx.checkoutReal), shell: false },
+    { ...plan, env: installEnv(ctx.env, ctx.checkoutReal, made), shell: false },
     ctx.checkoutReal,
     ctx.deps.spawn ?? defaultSpawn,
   );
   if (!run || run.status !== 0) return false;
+  // Only the pinned SDK and its platform package may be on disk. Anything
+  // else came from a range, and a range can resolve to a release of today.
+  if (!sdkInstallIsPinned(real)) return false;
   return real;
+}
+
+function removeQuiet(dirs) {
+  for (const dir of dirs) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* the job's disk is discarded anyway */
+    }
+  }
 }
 
 function sdkEnv(parent, credsEnv) {
@@ -743,6 +616,8 @@ function sdkEnv(parent, credsEnv) {
   }
   for (const name of skippedEnvNames()) delete out[name];
   out.CLAUDE_CODE_DISABLE_FILE_MENTIONS = '1';
+  // No update check, no bootstrap call and no telemetry from the CLI itself.
+  out.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1';
   return out;
 }
 
@@ -814,6 +689,7 @@ async function runAttempt(state, ctx) {
     model: state.model,
   };
   const credsFn = ctx.deps.credentials ?? defaultCredentials;
+  const made = [];
   let creds;
   try {
     creds = await credsFn(account, ctx.env, { fetch: ctx.deps.fetch });
@@ -829,7 +705,7 @@ async function runAttempt(state, ctx) {
     if (!query) {
       let installed;
       try {
-        installed = await installSdk(ctx);
+        installed = await installSdk(ctx, made);
       } catch {
         installed = false;
       }
@@ -851,7 +727,7 @@ async function runAttempt(state, ctx) {
       post: 'post',
       ...extra,
       costCents: extra.costCents ?? caps.capCents,
-      secrets: readCredentialSecrets(creds),
+      secrets: [...readCredentialSecrets(creds), ...sensitiveEnvValues(ctx.env)],
     });
     const homes = [creds.env.HOME].filter((item) => typeof item === 'string' && item.length > 0);
     const githubPaths = ['GITHUB_OUTPUT', 'GITHUB_ENV', 'GITHUB_PATH']
@@ -872,7 +748,7 @@ async function runAttempt(state, ctx) {
     const abortController = new AbortController();
     const timer = setTimeout(() => abortController.abort(), caps.timeoutMs);
     if (typeof timer.unref === 'function') timer.unref();
-    let result;
+    let outcome;
     try {
       const options = buildSdkOptions({
         cwd: ctx.checkout,
@@ -884,13 +760,18 @@ async function runAttempt(state, ctx) {
         maxBudgetUsd: caps.maxBudgetUsd,
         systemPrompt: brief,
       });
-      result = await readResult(query({ prompt: userPrompt(state), options }));
+      outcome = await readResult(query({ prompt: userPrompt(state), options }));
     } catch (error) {
       return paid(`NO VERDICT (error: ${throwKind(error)})`);
     } finally {
       clearTimeout(timer);
     }
-    if (!result) return paid('NO VERDICT (error: result)');
+    const { result, thrown } = outcome;
+    if (!result) {
+      // No result was read, so no cost is known: paid() bills the cap.
+      return paid(thrown ? `NO VERDICT (error: ${throwKind(thrown)})` : 'NO VERDICT (error: result)');
+    }
+    // The reported cost is billed. The cap is billed only when none is readable.
     const costCents = usdToCents(result.total_cost_usd) ?? caps.capCents;
     if (result.subtype === 'error_max_budget_usd') {
       return paid('NO VERDICT (budget)', { costCents });
@@ -899,11 +780,15 @@ async function runAttempt(state, ctx) {
       return paid('NO VERDICT (cap)', { costCents });
     }
     if (result.subtype !== 'success') {
-      const subtype = typeof result.subtype === 'string' && result.subtype.length > 0 ? result.subtype : 'result';
-      return paid(`NO VERDICT (error: ${subtype})`, { costCents });
+      return paid(`NO VERDICT (error: ${publicWord(result.subtype, 'result')})`, { costCents });
     }
     if (result.is_error) {
       return paid('NO VERDICT (error: api)', { costCents });
+    }
+    // A stream that threw after a success result did not end cleanly, so no
+    // verdict is read from it. Its cost is known and is billed.
+    if (thrown) {
+      return paid(`NO VERDICT (error: ${throwKind(thrown)})`, { costCents });
     }
     const text = String(result.result ?? '').slice(0, OUTPUT_CAP);
     const parsed = parseModelVerdict(text, ctx.head);
@@ -911,6 +796,7 @@ async function runAttempt(state, ctx) {
     return paid(parsed.verdict, { costCents, findings: parsed.findings });
   } finally {
     await creds?.cleanup?.();
+    removeQuiet(made);
   }
 }
 
@@ -932,17 +818,13 @@ export async function runCli(deps = {}) {
     event: readEnv(env, 'CI_REVIEWER_EVENT'),
     head,
     headMatches: phase === 'review' ? currentHeadMatches(env, head) : true,
+    prOpen: phase === 'review' ? pullRequestOpen(env) : true,
     eligibility: undefined,
     paid: undefined,
     oidcPresent: undefined,
     ledgerFlag: undefined,
     selection: undefined,
     model: undefined,
-    suiteRan: false,
-    contextRead: false,
-    suiteStatus: undefined,
-    suiteNames: [],
-    suiteLog: '',
     comments: [],
     collected: {},
   };
@@ -955,19 +837,11 @@ export async function runCli(deps = {}) {
     deps,
     checkout,
     checkoutReal,
-    patch: '',
-    stat: '',
-    eligibility: null,
   };
   try {
     for (let step = 0; step < MAX_STEPS; step += 1) {
       const decision = decideReview(state);
-      if (decision.status === 'final') {
-        ctx.eligibility = state.eligibility;
-        ctx.patch = state.collected?.patch ?? '';
-        ctx.stat = state.collected?.stat ?? '';
-        return emit(decision, ctx);
-      }
+      if (decision.status === 'final') return emit(decision, ctx);
       if (decision.status === 'collect') {
         const collected = deps.collect
           ? await deps.collect()
@@ -977,7 +851,9 @@ export async function runCli(deps = {}) {
         continue;
       }
       if (decision.status === 'paid') {
-        state.paid = readEnv(env, 'CI_REVIEWER_PAID');
+        // An unset switch is off, like any value that is not the word on.
+        const paid = readEnv(env, 'CI_REVIEWER_PAID');
+        state.paid = typeof paid === 'string' ? paid : '';
         continue;
       }
       if (decision.status === 'oidc') {
@@ -995,35 +871,8 @@ export async function runCli(deps = {}) {
         state.selection = selectFrom(state, ctx);
         continue;
       }
-      if (decision.status === 'read-suite') {
-        const ran = runSuites({
-          checkout,
-          base: readEnv(env, 'CI_REVIEWER_BASE'),
-          spawn: deps.spawn,
-          env: childEnv(env),
-        });
-        state.suiteRan = true;
-        state.suiteStatus = ran.suiteStatus;
-        state.suiteNames = ran.suiteNames;
-        state.suiteLog = ran.suiteLog;
-        if (scanTexts([ran.suiteLog], [])) {
-          return emit(final('NO VERDICT (redacted)', { redact: true, exitCode: 1 }), ctx);
-        }
-        continue;
-      }
-      if (decision.status === 'read-context') {
-        const context = readContextFile(env);
-        state.contextRead = true;
-        state.suiteStatus = context.suiteStatus;
-        state.suiteNames = context.suiteNames;
-        state.suiteLog = context.suiteLog;
-        continue;
-      }
       if (decision.status === 'attempt') {
-        ctx.eligibility = state.eligibility;
-        ctx.patch = state.collected?.patch ?? '';
-        ctx.stat = state.collected?.stat ?? '';
-        if (scanTexts([ctx.patch, ctx.stat], [])) {
+        if (scanTexts([state.collected?.patch ?? '', state.collected?.stat ?? ''], [])) {
           return emit(final('NO VERDICT (secret shape in diff)'), ctx);
         }
         const attempted = await runAttempt(state, ctx);

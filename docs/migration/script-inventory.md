@@ -12,8 +12,8 @@ the founder confirms the retire list first.
 
 | What | Count |
 | --- | --- |
-| Files that name MongoDB | 184 (147 in `apps/api/scripts`, 37 in `scripts`) |
-| Keep and port | 184 (57 read only, 127 that write) |
+| Files that name MongoDB | 186 (147 in `apps/api/scripts`, 39 in `scripts`) |
+| Keep and port | 186 (59 read only, 127 that write) |
 | Retire (proposed) | 0 |
 | Ask | 0 |
 
@@ -207,9 +207,11 @@ ask rows are not in this estimate.
 | `scripts/backup/local-restore-proof.sh` | keep-and-port | yes (write method) | Named by: another script, package script. |
 | `scripts/backup/mongo-r2-backup.sh` | keep-and-port | no | Named by: Dockerfile, another script, document. |
 | `scripts/backup/mongo-r2-backup.test.mjs` | keep-and-port | no | A test: it follows mongo-r2-backup.sh. |
+| `scripts/ci-reviewer/eligibility.mjs` | keep-and-port | no | Named by: another script. |
+| `scripts/ci-reviewer/eligibility.test.mjs` | keep-and-port | no | A test: it follows eligibility.mjs. |
 | `scripts/ci-reviewer/runner.mjs` | keep-and-port | no | Named by: another script, workflow. |
 | `scripts/ci-reviewer/runner.test.mjs` | keep-and-port | no | A test: it follows runner.mjs. |
-| `scripts/ci/mongo-specs.mjs` | keep-and-port | no | Named by: another script, workflow. |
+| `scripts/ci/mongo-specs.mjs` | keep-and-port | no | Named by: another script, document, workflow. |
 | `scripts/e2e-init-mongo-rs.sh` | keep-and-port | no | Named by: document, knowledge page, package script. |
 | `scripts/e2e-run-tests.sh` | keep-and-port | no | Named by: another script, document, list, package script, workflow. |
 | `scripts/e2e-stack.sh` | keep-and-port | no | Named by: another script, document, knowledge page, package script. |

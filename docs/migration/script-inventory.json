@@ -1,10 +1,10 @@
 {
   "counts": {
-    "rows": 184,
+    "rows": 186,
     "apiScripts": 147,
-    "rootScripts": 37,
-    "keepAndPort": 184,
-    "keepAndPortReadOnly": 57,
+    "rootScripts": 39,
+    "keepAndPort": 186,
+    "keepAndPortReadOnly": 59,
     "keepAndPortWriting": 127,
     "keepAndPortWritingOnlyThroughImports": 56,
     "retire": 0,
@@ -2064,6 +2064,26 @@
       "reason": "A test: it follows mongo-r2-backup.sh."
     },
     {
+      "file": "scripts/ci-reviewer/eligibility.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [
+        "another script"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: another script."
+    },
+    {
+      "file": "scripts/ci-reviewer/eligibility.test.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [],
+      "verdict": "keep-and-port",
+      "reason": "A test: it follows eligibility.mjs."
+    },
+    {
       "file": "scripts/ci-reviewer/runner.mjs",
       "writes": false,
       "writesBecause": [],
@@ -2091,10 +2111,11 @@
       "writesOnlyThroughImports": false,
       "callers": [
         "another script",
+        "document",
         "workflow"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: another script, workflow."
+      "reason": "Named by: another script, document, workflow."
     },
     {
       "file": "scripts/e2e-init-mongo-rs.sh",
