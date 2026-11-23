@@ -293,14 +293,14 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // builds its own models with `mongoose.model` and injects nothing (Plan
   // line 256).
   'admin/membership',
-  // #6402 Part 33: the admin missing-order claims service. Its claim reads,
-  // the hand-off and the note are behind MissingOrdersPort; MissionOrder,
-  // Offer, User, Conversion and FeeRate are owned by other modules and
-  // injected only inside the adapter (#6402 question 2, option A). The two
-  // writes' activity row is the one named exception below. The file alone:
-  // the tracer and the partner record sync still inject models until #6402
-  // Part 34, which lists the folder instead.
-  'admin/missing-orders/missing-orders.service.ts',
+  // #6402 Part 34: the whole admin missing-orders folder. The claim reads,
+  // the hand-off and the note (Part 33), the partner tracer's reads and the
+  // partner record sync's reads and compare-and-set (Part 34) are behind
+  // MissingOrdersPort; MissionOrder, Offer, User, Conversion, FeeRate,
+  // Deeplink, GototrackActivationEvent and TrackingTap are owned by other
+  // modules and injected only inside the adapter (#6402 question 2, option
+  // A). The two claim writes' activity row is the one named exception below.
+  'admin/missing-orders',
   // #6402 Part 30: the admin Shops page and its Commissions Xtra import. The
   // shop links, programmes, order counts and feed are behind ShopLinksPort;
   // ShopLink is admin's own, Offer, Conversion and InvolveShop are owned by
@@ -327,6 +327,17 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // modules and injected only inside the adapter (#6402 question 2, option A).
   // No named exception.
   'admin/transactions',
+  // #6402 Part 16: the admin session service (refresh chains, the account
+  // generation). The admin rows and the refresh chains are behind
+  // AdminSessionPort; UserAdmin and AdminRefreshChain are injected only
+  // inside the adapter, and nothing here is a named exception.
+  'admin/session',
+  // #6402 Part 16: the sign-in lockout. Its streaks (a raw collection) are
+  // behind AdminLoginLockoutPort, and only the adapter takes the connection.
+  // The file alone: `user-admin-service.ts` still injects the UserAdmin model
+  // until #6402 Part 14, which lists the folder instead and drops this entry
+  // (a folder listed with an entry inside it is a finding).
+  'admin/user-admin/admin-login-lockout.ts',
 ]);
 
 /**
