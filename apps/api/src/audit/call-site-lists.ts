@@ -2,9 +2,13 @@ import {
   CALL_SITE_INVENTORY_MARKDOWN_PATH,
   CALL_SITE_ROWS_PATH,
   CALL_SITE_TOTALS_JSON_PATH,
+  callSiteShardPath,
+  callSiteShards,
   renderCallSiteInventoryMarkdown,
   serializeCallSiteRows,
+  serializeCallSiteShard,
   serializeCallSiteTotals,
+  type CallSite,
   type CallSiteInventory,
 } from './call-site-inventory';
 import {
@@ -19,25 +23,30 @@ import {
 } from './stage-1-modules';
 
 /**
- * The files a run of `npm run audit:call-sites -w gogocash-api` writes (#6667).
- * The plain command writes the two rows files, which every Part regenerates
- * and the guard specs check. `totals` adds the files that hold whole-API
- * numbers (the two pages and the two totals files), which only whoever ends a
- * merge batch regenerates and which no spec checks.
+ * The files a run of `npm run audit:call-sites -w gogocash-api` writes.
+ * The plain command writes one shard per source file under
+ * `docs/migration/call-sites/`. The guard specs check those shards.
+ * `totals` also writes the two rows files, the two pages and the two totals
+ * files. Those hold whole-API numbers, so only whoever ends a merge batch
+ * regenerates them, and no spec compares them.
  */
 export function listsToWrite(
-  inventory: CallSiteInventory,
+  inventory: CallSiteInventory & { sites: CallSite[] },
   table: Stage1Modules,
   inputs: Stage1Inputs,
   totals: boolean,
 ): { path: string; text: string }[] {
-  const rows = [
+  const shards = callSiteShards(inventory.sites, inputs.isLocked).map(
+    (shard) => ({
+      path: callSiteShardPath(shard.file),
+      text: serializeCallSiteShard(shard),
+    }),
+  );
+  if (!totals) return shards;
+  return [
+    ...shards,
     { path: CALL_SITE_ROWS_PATH, text: serializeCallSiteRows(inventory) },
     { path: STAGE_1_ROWS_PATH, text: serializeStage1Rows(table) },
-  ];
-  if (!totals) return rows;
-  return [
-    ...rows,
     {
       path: CALL_SITE_TOTALS_JSON_PATH,
       text: serializeCallSiteTotals(inventory),

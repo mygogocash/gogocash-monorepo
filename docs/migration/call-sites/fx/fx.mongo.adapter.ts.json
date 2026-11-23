@@ -1,0 +1,20 @@
+{
+  "file": "fx/fx.mongo.adapter.ts",
+  "module": "fx",
+  "calls": 7,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "FxSourceHealth",
+      "calls": 5,
+      "passingSession": 0
+    },
+    {
+      "model": "FxRateSnapshot",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

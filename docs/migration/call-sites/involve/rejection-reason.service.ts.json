@@ -1,0 +1,20 @@
+{
+  "file": "involve/rejection-reason.service.ts",
+  "module": "involve",
+  "calls": 9,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "UnmappedRejectionNote",
+      "calls": 6,
+      "passingSession": 0
+    },
+    {
+      "model": "RejectionReasonNoteMap",
+      "calls": 3,
+      "passingSession": 0
+    }
+  ]
+}

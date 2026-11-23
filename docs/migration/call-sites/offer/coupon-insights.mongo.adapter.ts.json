@@ -1,0 +1,25 @@
+{
+  "file": "offer/coupon-insights.mongo.adapter.ts",
+  "module": "offer",
+  "calls": 8,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "CouponActivity",
+      "calls": 4,
+      "passingSession": 0
+    },
+    {
+      "model": "Coupon",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "Offer",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

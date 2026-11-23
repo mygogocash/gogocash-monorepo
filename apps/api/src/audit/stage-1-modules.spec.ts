@@ -1,18 +1,27 @@
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
-import { scanCallSites } from './call-site-inventory';
-import { parseRows } from './inventory-rows';
+import {
+  CALL_SITE_SHARDS_DIR,
+  callSiteShardPath,
+  callSiteShards,
+  scanCallSites,
+  type CallSiteShard,
+} from './call-site-inventory';
+import { listShardSourceFiles, parseRows } from './inventory-rows';
 import {
   buildStage1Modules,
   loadStage1Inputs,
+  moduleRowsFromShards,
   PER_UNIT_BAND,
   PER_UNIT_BAND_WITH_MONEY,
   renderStage1ModulesMarkdown,
   serializeStage1Rows,
   serializeStage1Totals,
+  stage1ModulesFromShards,
   STAGE_1_MODULES_MARKDOWN_PATH,
   STAGE_1_REPLAN_PATH,
-  STAGE_1_ROWS_PATH,
   STAGE_1_TOTALS_JSON_PATH,
   type ModuleRow,
 } from './stage-1-modules';
@@ -168,6 +177,14 @@ describe('the Stage 1 module table (#6529 Part 1)', () => {
     const fresh = scanCallSites();
     const inputs = loadStage1Inputs();
     const table = buildStage1Modules(fresh.sites, inputs.isLocked);
+    const diskShards = (): CallSiteShard[] =>
+      listShardSourceFiles(CALL_SITE_SHARDS_DIR).map(
+        (file) =>
+          JSON.parse(
+            readFileSync(callSiteShardPath(file), 'utf8'),
+          ) as CallSiteShard,
+      );
+    const summedRows = () => moduleRowsFromShards(diskShards());
 
     it('total the scan model-call count', () => {
       expect(table.counts['model calls']).toBe(fresh.counts['model calls']);
@@ -176,25 +193,28 @@ describe('the Stage 1 module table (#6529 Part 1)', () => {
       );
     });
 
-    const committedRows = () =>
-      parseRows<ModuleRow>(readFileSync(STAGE_1_ROWS_PATH, 'utf8'));
-
     it('have rows in module name order, one per folder, never in count order (#6667)', () => {
-      const names = committedRows().map((m) => m.module);
+      const names = parseRows<ModuleRow>(serializeStage1Rows(table)).map(
+        (m) => m.module,
+      );
       expect(names).toEqual(
         [...new Set(fresh.sites.map((s) => s.module))].sort(),
       );
       expect(new Set(names).size).toBe(names.length);
     });
 
-    it('rows match a fresh scan (stale? run: npm run audit:call-sites -w gogocash-api)', () => {
-      expect(readFileSync(STAGE_1_ROWS_PATH, 'utf8')).toBe(
-        serializeStage1Rows(table),
+    it("a module total is the sum of that module's shards (wrong module total)", () => {
+      expect(
+        moduleRowsFromShards(callSiteShards(fresh.sites, inputs.isLocked)),
+      ).toEqual(table.modules);
+      expect(summedRows()).toEqual(table.modules);
+      expect(stage1ModulesFromShards(diskShards()).modules).toEqual(
+        table.modules,
       );
     });
 
-    it('rows are the source of the totals: a fresh table counts what the committed rows add up to (#6667)', () => {
-      const rows = committedRows();
+    it('rows are the source of the totals: a fresh table counts what the summed shards add up to (#6667)', () => {
+      const rows = summedRows();
       const sum = (pick: (m: ModuleRow) => number) =>
         rows.reduce((n, m) => n + pick(m), 0);
       expect(sum((m) => m.calls)).toBe(table.counts['model calls']);
@@ -222,16 +242,62 @@ describe('the Stage 1 module table (#6529 Part 1)', () => {
         'movedPassingSession',
         'passingSession',
       ];
-      for (const row of committedRows()) {
+      for (const row of summedRows()) {
         expect(Object.keys(row).sort()).toEqual(allowed);
       }
     });
 
+    it('the usage census reader sums the same model calls as the module rows', () => {
+      const repoRoot = path.resolve(__dirname, '../../../..');
+      const out = spawnSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `import { readCallSiteModuleModels } from './scripts/ops/read-call-site-shards.mjs';
+           process.stdout.write(JSON.stringify(readCallSiteModuleModels(process.cwd())));`,
+        ],
+        { cwd: repoRoot, encoding: 'utf8' },
+      );
+      if (out.status !== 0) {
+        throw new Error(
+          `census reader exit ${out.status} cwd=${repoRoot} node=${process.execPath}\nSTDERR:\n${out.stderr}\nSTDOUT:\n${out.stdout}\nERR:${out.error?.message ?? ''}`,
+        );
+      }
+      const census = JSON.parse(out.stdout) as {
+        module: string;
+        models: { model: string; calls: number }[];
+      }[];
+      const key = (
+        rows: { module: string; models: { model: string; calls: number }[] }[],
+      ) =>
+        rows
+          .map(
+            (row) =>
+              `${row.module}:${row.models
+                .map((model) => `${model.model}=${model.calls}`)
+                .sort()
+                .join(',')}`,
+          )
+          .sort();
+      expect(key(census)).toEqual(
+        key(
+          summedRows().map((row) => ({
+            module: row.module,
+            models: row.models.map(({ model, calls }) => ({ model, calls })),
+          })),
+        ),
+      );
+    });
+
     it('totals files and the page are written on request: not compared with a scan, but they say so (#6667)', () => {
       const page = readFileSync(STAGE_1_MODULES_MARKDOWN_PATH, 'utf8');
-      expect(page.split('\n').slice(0, 6).join('\n')).toMatch(
-        /--totals[\s\S]*may be behind the rows|may be behind the rows[\s\S]*--totals/i,
+      const head = page.split('\n').slice(0, 6).join('\n');
+      expect(head).toMatch(/--totals/);
+      expect(head).toMatch(
+        /may be behind the shard files under `docs\/migration\/call-sites\/`/,
       );
+      expect(head).toMatch(/stage-1-modules\.rows\.jsonl/);
       expect(() =>
         JSON.parse(readFileSync(STAGE_1_TOTALS_JSON_PATH, 'utf8')),
       ).not.toThrow();

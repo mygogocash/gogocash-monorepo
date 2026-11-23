@@ -1,20 +1,35 @@
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 import {
   CALL_SITE_INVENTORY_MARKDOWN_PATH,
   CALL_SITE_ROWS_PATH,
+  CALL_SITE_SHARDS_DIR,
   CALL_SITE_TOTALS_JSON_PATH,
   LOCKED_PATH,
+  callSiteShardPath,
+  callSiteShards,
   renderCallSiteInventoryMarkdown,
   scanCallSites,
   serializeCallSiteRows,
+  serializeCallSiteShard,
   serializeCallSiteTotals,
+  type CallSiteShard,
 } from './call-site-inventory';
 import { listsToWrite } from './call-site-lists';
-import { parseRows } from './inventory-rows';
+import { listShardSourceFiles, parseRows } from './inventory-rows';
 import {
   buildStage1Modules,
   loadStage1Inputs,
+  moduleRowsFromShards,
   STAGE_1_ROWS_PATH,
 } from './stage-1-modules';
 
@@ -739,41 +754,53 @@ describe('call site inventory (#6344)', () => {
     });
   });
 
-  describe('the committed rows (#6667)', () => {
+  describe('the committed shards', () => {
     const fresh = scanCallSites();
-    const committed = () => readFileSync(CALL_SITE_ROWS_PATH, 'utf8');
+    const inputs = loadStage1Inputs();
+    const shards = callSiteShards(fresh.sites, inputs.isLocked);
+    const onDisk = () => listShardSourceFiles(CALL_SITE_SHARDS_DIR);
 
-    it('match a fresh scan (stale? run: npm run audit:call-sites -w gogocash-api)', () => {
-      expect(committed()).toBe(serializeCallSiteRows(fresh));
+    it('has a shard for every source file that has a model call (missing shard)', () => {
+      const present = new Set(onDisk());
+      expect(
+        shards.map((shard) => shard.file).filter((file) => !present.has(file)),
+      ).toEqual([]);
     });
 
-    it('name every module folder with a model call exactly once, in sorted order', () => {
-      const names = parseRows<{ module: string }>(committed()).map(
-        (r) => r.module,
-      );
+    it('has no shard for a source file with no model call (extra shard)', () => {
+      const expected = new Set(shards.map((shard) => shard.file));
+      expect(onDisk().filter((file) => !expected.has(file))).toEqual([]);
+    });
+
+    it('every shard matches the scan byte for byte (stale shard)', () => {
+      for (const shard of shards) {
+        expect(readFileSync(callSiteShardPath(shard.file), 'utf8')).toBe(
+          serializeCallSiteShard(shard),
+        );
+      }
+    });
+
+    it('name every module folder with a model call, and the shard calls add up to the scan', () => {
+      const names = [...new Set(shards.map((shard) => shard.module))].sort();
       expect(names).toEqual(
         [...new Set(fresh.sites.map((s) => s.module))].sort(),
       );
-      expect(new Set(names).size).toBe(names.length);
-    });
-
-    it('are the source of the totals: a fresh scan counts what the committed rows add up to', () => {
-      const rows = parseRows<{ calls: number; inTransaction: number }>(
-        committed(),
-      );
-      const sum = (key: 'calls' | 'inTransaction') =>
-        rows.reduce((n, r) => n + r[key], 0);
-      expect(sum('calls')).toBe(fresh.counts['model calls']);
-      expect(sum('inTransaction')).toBe(
+      const sum = (pick: (shard: CallSiteShard) => number) =>
+        shards.reduce((n, shard) => n + pick(shard), 0);
+      expect(sum((shard) => shard.calls)).toBe(fresh.counts['model calls']);
+      expect(sum((shard) => shard.inTransaction)).toBe(
         fresh.counts['model calls that pass a session'],
       );
-      expect(fresh.byMethod.reduce((n, r) => n + r.calls, 0)).toBe(
-        sum('calls'),
+      expect(fresh.byMethod.reduce((n, row) => n + row.calls, 0)).toBe(
+        sum((shard) => shard.calls),
+      );
+      expect(shards).toHaveLength(
+        new Set(fresh.sites.map((site) => site.file)).size,
       );
     });
   });
 
-  describe('which files a run writes (#6667)', () => {
+  describe('which files a run writes', () => {
     const inventory = scanText(SERVICE);
     const table = buildStage1Modules(inventory.sites, () => false);
     const names = (totals: boolean) =>
@@ -781,41 +808,138 @@ describe('call site inventory (#6344)', () => {
         .map((f) => f.path.replace(/^.*\/docs\/migration\//, ''))
         .sort();
 
-    it('the plain command writes the two rows files and nothing else', () => {
+    it('the plain command writes one shard per source file and not the rows or totals files', () => {
       expect(names(false)).toEqual([
-        'call-sites.rows.jsonl',
-        'stage-1-modules.rows.jsonl',
+        'call-sites/sample/sample.service.ts.json',
       ]);
-      expect(
-        listsToWrite(inventory, table, loadStage1Inputs(), false).map(
-          (f) => f.path,
+      const written = listsToWrite(inventory, table, loadStage1Inputs(), false);
+      expect(written.map((f) => f.path)).not.toContain(CALL_SITE_ROWS_PATH);
+      expect(written.map((f) => f.path)).not.toContain(STAGE_1_ROWS_PATH);
+      expect(written[0].text).toBe(
+        serializeCallSiteShard(
+          callSiteShards(inventory.sites, loadStage1Inputs().isLocked)[0],
         ),
-      ).toContain(CALL_SITE_ROWS_PATH);
-      expect(STAGE_1_ROWS_PATH).toMatch(/stage-1-modules\.rows\.jsonl$/);
+      );
     });
 
-    it('--totals writes the rows files and the four totals files', () => {
+    it('--totals writes the shards and the six whole-API files', () => {
       expect(names(true)).toEqual([
         'call-sites.md',
         'call-sites.rows.jsonl',
         'call-sites.totals.json',
+        'call-sites/sample/sample.service.ts.json',
         'stage-1-modules.md',
         'stage-1-modules.rows.jsonl',
         'stage-1-modules.totals.json',
       ]);
+      expect(
+        listsToWrite(inventory, table, loadStage1Inputs(), true).map(
+          (f) => f.path,
+        ),
+      ).toEqual(
+        expect.arrayContaining([CALL_SITE_ROWS_PATH, STAGE_1_ROWS_PATH]),
+      );
     });
   });
 
   describe('the totals files (#6667)', () => {
-    it('are written on request only: a stale page or totals file is not a failure, but both exist', () => {
+    it('are written on request only: a stale page or totals file is not a failure, but both exist and say the shards are what a test checks', () => {
       const page = readFileSync(CALL_SITE_INVENTORY_MARKDOWN_PATH, 'utf8');
-      expect(page).toMatch(/--totals/);
-      expect(page.split('\n').slice(0, 6).join('\n')).toMatch(
-        /may be behind the rows/i,
+      const head = page.split('\n').slice(0, 6).join('\n');
+      expect(head).toMatch(/--totals/);
+      expect(head).toMatch(
+        /may be behind the shard files under `docs\/migration\/call-sites\/`/,
       );
+      expect(head).toMatch(/call-sites\.rows\.jsonl/);
       expect(() =>
         JSON.parse(readFileSync(CALL_SITE_TOTALS_JSON_PATH, 'utf8')),
       ).not.toThrow();
     });
+  });
+
+  it('two pulls that add calls in different files of the same module merge with no conflict and the summed module total', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'call-site-shard-merge-'));
+    const git = (args: string[]) =>
+      spawnSync('git', args, {
+        cwd: dir,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: 'proof',
+          GIT_AUTHOR_EMAIL: 'proof@example.invalid',
+          GIT_COMMITTER_NAME: 'proof',
+          GIT_COMMITTER_EMAIL: 'proof@example.invalid',
+        },
+      });
+    const shardOf = (file: string, calls: number): CallSiteShard => ({
+      file,
+      module: 'admin',
+      calls,
+      inTransaction: calls === 2 ? 1 : 0,
+      moved: false,
+      locked: false,
+      models: [
+        {
+          model: 'Offer',
+          calls,
+          passingSession: calls === 2 ? 1 : 0,
+        },
+      ],
+    });
+    const commitShard = (branch: string, file: string, calls: number) => {
+      expect(git(['checkout', '-q', '-B', branch, 'main']).status).toBe(0);
+      const full = path.join(dir, 'docs/migration/call-sites', `${file}.json`);
+      mkdirSync(path.dirname(full), { recursive: true });
+      writeFileSync(full, serializeCallSiteShard(shardOf(file, calls)));
+      expect(git(['add', '-A']).status).toBe(0);
+      expect(git(['commit', '-q', '-m', `add ${file}`]).status).toBe(0);
+    };
+    try {
+      expect(git(['init', '-q', '-b', 'main']).status).toBe(0);
+      writeFileSync(path.join(dir, 'README'), 'base\n');
+      expect(git(['add', 'README']).status).toBe(0);
+      expect(git(['commit', '-q', '-m', 'base']).status).toBe(0);
+      commitShard('pull-a', 'admin/a.service.ts', 2);
+      commitShard('pull-b', 'admin/b.service.ts', 1);
+      const names = (range: string) =>
+        (git(['diff', '--name-only', range]).stdout ?? '')
+          .split('\n')
+          .filter((line) => line !== '');
+      const filesA = names('main...pull-a');
+      const filesB = names('main...pull-b');
+      expect(filesA.filter((file) => filesB.includes(file))).toEqual([]);
+      expect(filesA).toEqual([
+        'docs/migration/call-sites/admin/a.service.ts.json',
+      ]);
+      expect(filesB).toEqual([
+        'docs/migration/call-sites/admin/b.service.ts.json',
+      ]);
+      expect(git(['checkout', '-q', 'pull-b']).status).toBe(0);
+      expect(git(['merge', '--no-edit', 'pull-a']).status).toBe(0);
+      const merged = ['admin/a.service.ts', 'admin/b.service.ts'].map(
+        (file) =>
+          JSON.parse(
+            readFileSync(
+              path.join(dir, 'docs/migration/call-sites', `${file}.json`),
+              'utf8',
+            ),
+          ) as CallSiteShard,
+      );
+      const [row] = moduleRowsFromShards(merged);
+      expect(row).toMatchObject({
+        module: 'admin',
+        calls: 3,
+        passingSession: 1,
+        files: 2,
+        distinctModels: 1,
+        movedCalls: 0,
+        lockedCalls: 0,
+      });
+      expect(row.models).toEqual([
+        { model: 'Offer', calls: 3, passingSession: 1 },
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

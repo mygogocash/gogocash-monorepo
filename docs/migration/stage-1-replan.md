@@ -2,7 +2,7 @@
 
 Status: a working page for a founder decision. Nothing here is decided. This is Part 1 and Part 2 of the page: the measured rates, the per-folder table and its limits, and, in the last section, the options for the founder. No date is given, and the last section says why.
 
-The per-folder table is generated, not written here. It is in [stage-1-modules.md](stage-1-modules.md) (its per-folder rows are in `stage-1-modules.rows.jsonl`, its totals in `stage-1-modules.totals.json`). The rows are rewritten by `npm run audit:call-sites -w gogocash-api` in every Part and a test compares them with a fresh scan. The page and the totals are rewritten only by `npm run audit:call-sites -w gogocash-api -- --totals`, by whoever ends a merge batch, so they may be behind the rows. A test checks that the totals line below is not copied from that page.
+The per-folder table is generated, not written here. It is in [stage-1-modules.md](stage-1-modules.md) (its per-folder rows are in `stage-1-modules.rows.jsonl`, its totals in `stage-1-modules.totals.json`). Every Part regenerates the shard files under `docs/migration/call-sites/`, and a test sums those shards into the module rows and compares them with a fresh scan. The page, the totals and the rows file are rewritten only by `npm run audit:call-sites -w gogocash-api -- --totals`, by whoever ends a merge batch, so they may be behind the shards. A test checks that the totals line below is not copied from that page.
 
 ## The three rates
 

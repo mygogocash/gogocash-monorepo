@@ -1,0 +1,20 @@
+{
+  "file": "admin/member-summary/member-summary.mongo.adapter.ts",
+  "module": "admin/member-summary",
+  "calls": 2,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Conversion",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Withdraw",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

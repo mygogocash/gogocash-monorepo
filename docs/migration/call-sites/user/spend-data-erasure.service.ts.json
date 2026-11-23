@@ -1,0 +1,35 @@
+{
+  "file": "user/spend-data-erasure.service.ts",
+  "module": "user",
+  "calls": 7,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "SpendBankConnection",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "SpendImportJob",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "SpendCategory",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "SpendTx",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "SpendWallet",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

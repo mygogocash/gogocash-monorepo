@@ -523,20 +523,28 @@ main red, as #6494 and #6514 did.
   request of its batch (no spec compares those two files).
   `apps/api/scripts/prove-mongo-inventory-merge.mjs` shows the merge behaviour.
 - `npm run audit:call-sites -w gogocash-api` (the plain command, in every
-  Part) updates only the per-module rows,
-  [call-sites.rows.jsonl](../../docs/migration/call-sites.rows.jsonl) and
-  [stage-1-modules.rows.jsonl](../../docs/migration/stage-1-modules.rows.jsonl).
-  A module's row changes when its calls move or merge, and a spec compares the
-  rows with a fresh scan. Two Parts that touch different modules change
-  different lines and merge without a conflict. Two Parts in the SAME module
-  can still conflict, or merge cleanly into a row that is wrong by one (both
-  wrote the same new line): after every merge of main, run the plain command
-  again and check `git status`.
-  `npm run audit:call-sites -w gogocash-api -- --totals` also rewrites the
-  whole-API totals and pages ([call-sites.md](../../docs/migration/call-sites.md),
-  `call-sites.totals.json`, `stage-1-modules.md`, `stage-1-modules.totals.json`).
-  Run it only on the machine that ends a merge batch, in the last pull request
-  of its batch; no spec compares those files, so they may be behind the rows.
+  Part) updates only the per-file shards under
+  [call-sites/](../../docs/migration/call-sites/). One shard per source file
+  that has a model call,
+  `{ file, module, calls, inTransaction, moved, locked, models }`.
+  `stage-1-modules` sums those shards in memory; it does not have its own
+  shard folder. A file's shard changes when its own calls move, and
+  [call-site-inventory.spec.ts](../../apps/api/src/audit/call-site-inventory.spec.ts)
+  compares the shards with a fresh scan.
+  [stage-1-modules.spec.ts](../../apps/api/src/audit/stage-1-modules.spec.ts)
+  asserts each module total is that sum. Two Parts that change different
+  source files change different shard files, so they merge with no conflict
+  and no shared count that can land wrong, including two files of the same
+  module. Two Parts in the same source file conflict on that file's shard.
+  After every merge of main, run the plain command again and check `git status`.
+  `npm run audit:call-sites -w gogocash-api -- --totals` also rewrites
+  [call-sites.rows.jsonl](../../docs/migration/call-sites.rows.jsonl),
+  [stage-1-modules.rows.jsonl](../../docs/migration/stage-1-modules.rows.jsonl),
+  [call-sites.md](../../docs/migration/call-sites.md), `call-sites.totals.json`,
+  [stage-1-modules.md](../../docs/migration/stage-1-modules.md) and
+  `stage-1-modules.totals.json`. Run it only on the machine that ends a merge
+  batch, in the last pull request of its batch. No spec compares those six
+  files, so they may be behind the shards.
   `apps/api/scripts/prove-inventory-merge.mjs` shows the merge behaviour.
 - `npm run audit:transaction-inventory -w gogocash-api` (the plain command,
   in every Part) updates only the per-file shards under

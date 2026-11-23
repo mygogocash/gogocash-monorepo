@@ -1,0 +1,20 @@
+{
+  "file": "ops-alert/alert-sweeps.mongo.adapter.ts",
+  "module": "ops-alert",
+  "calls": 5,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 4,
+      "passingSession": 0
+    },
+    {
+      "model": "Conversion",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}
