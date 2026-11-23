@@ -45,6 +45,12 @@ import { FlashSaleModule } from './flash-sale.module';
  * Lock `_id` is the market string the schema declares. Campaign, coupon,
  * offer and brand `_id` values are ObjectIds. A list seeds limit + 1 rows
  * and two rows whose starts_at match and whose `_id` does not.
+ *
+ * Steps 69–71 fail `admin_activity_events` after the campaign write inside
+ * the transaction, so the recording shows that write and then
+ * `abortTransaction`, and the campaign row is unchanged. Step 75 rejects
+ * the in-transaction lock bump (a rev ceiling the provision update still
+ * passes) and leaves the campaign unwritten.
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
@@ -343,21 +349,20 @@ function tableSnapshot(connection: () => Connection): EffectSource {
     // A store-failure step hides the real collection behind a view that
     // errors. The snapshot reads the hidden collection, so the view's error
     // is the request's and not the harness's.
-    const campaignsName = names.has('flash_sale_campaigns_recorded_src')
-      ? 'flash_sale_campaigns_recorded_src'
-      : 'flash_sale_campaigns';
+    const stored = (name: string) =>
+      names.has(`${name}_recorded_src`) ? `${name}_recorded_src` : name;
     const campaigns = await db
-      .collection(campaignsName)
+      .collection(stored('flash_sale_campaigns'))
       .find({})
       .sort({ _id: 1 })
       .toArray();
     const locks = await db
-      .collection('flash_sale_market_locks')
+      .collection(stored('flash_sale_market_locks'))
       .find({})
       .sort({ _id: 1 })
       .toArray();
     const activity = await db
-      .collection('admin_activity_events')
+      .collection(stored('admin_activity_events'))
       .find({})
       .sort({ _id: 1 })
       .toArray();
@@ -546,6 +551,7 @@ describeLocalMongo(
         (await database.listCollections().toArray()).map((entry) => entry.name),
       );
       if (present.has(src)) await database.collection(src).drop();
+      if (!present.has(name)) await database.createCollection(name);
       await database.collection(name).rename(src);
       await database.createCollection(name, {
         viewOn: src,
@@ -556,6 +562,37 @@ describeLocalMongo(
       } finally {
         await database.collection(name).drop();
         await database.collection(src).rename(name);
+      }
+    }
+
+    /**
+     * The provision update leaves an existing lock's rev alone. A ceiling of
+     * that rev lets provision commit and rejects the in-transaction `$inc`.
+     */
+    async function withLockRevCeiling(
+      maxRev: number,
+      run: () => Promise<void>,
+    ): Promise<void> {
+      const database = db();
+      await database.command({
+        collMod: 'flash_sale_market_locks',
+        validator: {
+          $jsonSchema: {
+            bsonType: 'object',
+            properties: { rev: { maximum: maxRev } },
+          },
+        },
+        validationLevel: 'strict',
+        validationAction: 'error',
+      });
+      try {
+        await run();
+      } finally {
+        await database.command({
+          collMod: 'flash_sale_market_locks',
+          validator: {},
+          validationLevel: 'off',
+        });
       }
     }
 
@@ -1844,8 +1881,8 @@ describeLocalMongo(
 
     it('69-admin-create-store-failure', async () => {
       pinObjectIds(69);
-      await seed({ ...catalog(), locks: [lockRow('ZZ', 7)] });
-      await withFailingCollection('flash_sale_campaigns', () =>
+      await seed({ ...catalog(), locks: [lockRow('KH', 7)] });
+      await withFailingCollection('admin_activity_events', () =>
         started.replay(
           '69-admin-create-store-failure',
           create(campaignBody({ market: 'KH', title: 'Store down' })),
@@ -1859,7 +1896,7 @@ describeLocalMongo(
       expect(
         await db().collection('admin_activity_events').countDocuments({}),
       ).toBe(0);
-      expect(await lockTable().findOne({ _id: 'ZZ' })).toMatchObject({
+      expect(await lockTable().findOne({ _id: 'KH' })).toMatchObject({
         rev: 7,
       });
     });
@@ -1868,6 +1905,7 @@ describeLocalMongo(
       pinObjectIds(70);
       await seed({
         ...catalog(),
+        locks: [lockRow('TH', 7)],
         campaigns: [
           campaignRow(
             CAMPAIGN,
@@ -1879,7 +1917,7 @@ describeLocalMongo(
           ),
         ],
       });
-      await withFailingCollection('flash_sale_campaigns', () =>
+      await withFailingCollection('admin_activity_events', () =>
         started.replay(
           '70-admin-update-store-failure',
           update(CAMPAIGN, campaignBody({ market: 'TH', title: 'Down' })),
@@ -1890,6 +1928,12 @@ describeLocalMongo(
           .collection('flash_sale_campaigns')
           .findOne({ title: 'Stays' }),
       ).toBeTruthy();
+      expect(
+        await db().collection('admin_activity_events').countDocuments({}),
+      ).toBe(0);
+      expect(await lockTable().findOne({ _id: 'TH' })).toMatchObject({
+        rev: 7,
+      });
     });
 
     it('71-admin-delete-store-failure', async () => {
@@ -1907,7 +1951,7 @@ describeLocalMongo(
           ),
         ],
       });
-      await withFailingCollection('flash_sale_campaigns', () =>
+      await withFailingCollection('admin_activity_events', () =>
         started.replay('71-admin-delete-store-failure', remove(CAMPAIGN)),
       );
       expect(
@@ -1915,6 +1959,9 @@ describeLocalMongo(
           .collection('flash_sale_campaigns')
           .findOne({ title: 'Stays' }),
       ).toBeTruthy();
+      expect(
+        await db().collection('admin_activity_events').countDocuments({}),
+      ).toBe(0);
     });
 
     it('72-admin-create-region-scope-commits', () =>
@@ -2008,6 +2055,28 @@ describeLocalMongo(
           { _id: 'ZZ', rev: 7 },
         ],
         activityActions: ['flash_sale.created'],
+      });
+    });
+
+    it('75-admin-create-lock-bump-fails', async () => {
+      pinObjectIds(75);
+      await seed({ ...catalog(), locks: [lockRow('KH', 7)] });
+      await withLockRevCeiling(7, () =>
+        started.replay(
+          '75-admin-create-lock-bump-fails',
+          create(campaignBody({ market: 'KH', title: 'Bump refused' })),
+        ),
+      );
+      expect(
+        await db()
+          .collection('flash_sale_campaigns')
+          .findOne({ title: 'Bump refused' }),
+      ).toBeNull();
+      expect(
+        await db().collection('admin_activity_events').countDocuments({}),
+      ).toBe(0);
+      expect(await lockTable().findOne({ _id: 'KH' })).toMatchObject({
+        rev: 7,
       });
     });
   },
