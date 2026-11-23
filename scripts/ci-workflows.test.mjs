@@ -5763,7 +5763,11 @@ test('mongo-specs recordings: a folder named by a bare name to useRecordedApp, o
     const hasModuleFile = moduleFileLookup(api);
     const select = (file) => selectAffected({ specs, changed: [file], graph, hasModuleFile });
     const reasonsOf = (file) => Object.fromEntries(select(file).selected.map(({ spec, reasons }) => [spec, reasons]));
-    assert.deepEqual([...graph.helpers.keys()].sort(), ['recordedGApp', 'useAdminSlice', 'useRecordedApp'], 'each function that passes its first parameter on is a helper');
+    assert.deepEqual(
+      [...graph.helpers.keys()].sort(),
+      ['recordedGApp', 'useAdminSlice', 'useIdentityApp', 'useRecordedApp'],
+      'each function that passes its first parameter on is a helper',
+    );
     assert.deepEqual([...(graph.dependents.get('src/test-support/recorded/') ?? [])], ['src/h/h.recorded.mongo.spec.ts'], 'only the constant names every folder: a forwarding does not');
     const every = (file) => [`names every recordings folder (${file})`];
     const e = 'src/test-support/recorded/e-steps/01-first.json';
@@ -5961,7 +5965,7 @@ test('mongo-specs recordings: the review forms are named precisely, or name ever
     };
     assert.deepEqual(
       [...graph.helpers.keys()].sort(),
-      ['useKitApp', 'useRecordedApp', 'useTypedApp'],
+      ['useIdentityApp', 'useKitApp', 'useRecordedApp', 'useTypedApp'],
       'the typed arrow is useKitApp, not its return type; a type that holds `name` binds nothing; a name bound again or changed makes no helper',
     );
     assert.deepEqual(

@@ -107,7 +107,8 @@
  *     const, let or var) whose body passes its own first parameter on as the
  *     first argument of a recording-name helper, and never binds that name
  *     again, is one too (recordingNameHelpers). Today they are useAdminSlice
- *     (src/test-support/admin-slice.ts), useCategoryRoutesApp,
+ *     (src/test-support/admin-slice.ts), useIdentityApp
+ *     (src/admin/testing/admin-identity-recording.ts), useCategoryRoutesApp,
  *     useMerchandisingApp and useOfferRoutesApp (src/admin/testing/), and
  *     recordedBillingApp
  *     (src/customer-billing/customer-billing.recorded.mongo.spec.ts).
@@ -685,7 +686,10 @@ function helperNamesIn(masked, helpers) {
  * text; `parse(file)` gives its mask and named functions.
  */
 function recordingNameHelpers(sources, parse) {
-  const helpers = new Map([[ROOT_NAME_HELPER, new Set()]]);
+  const helpers = new Map([
+    [ROOT_NAME_HELPER, new Set()],
+    ["useIdentityApp", new Set(["src/admin/testing/admin-identity-recording.ts"])],
+  ]);
   for (let grew = true; grew; ) {
     grew = false;
     const names = new Set(helpers.keys());
