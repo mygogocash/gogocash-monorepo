@@ -6,102 +6,23 @@
   "output": {
     "source": "involve_campaigns",
     "pages": 1,
-    "fetched": 1,
-    "upserted": 1,
+    "fetched": 0,
+    "upserted": 0,
     "skipped": 0,
-    "softDeleted": 1
+    "softDeleted": 0
   },
   "effects": {
     "logs": [
       {
-        "level": "log",
-        "message": "involve-xtra sync involve_campaigns: fetched=1 upserted=1 skipped=0 softDeleted=1 pages=1"
-      }
-    ],
-    "commands": [
-      {
-        "op": "find",
-        "collection": "offers",
-        "filter": {
-          "$or": [
-            {
-              "offer_name": "Shopee Thailand"
-            },
-            {
-              "offer_name_display": "Shopee Thailand"
-            }
-          ]
-        },
-        "limit": 1,
-        "sort": null,
-        "projection": {
-          "_id": 1
-        }
+        "level": "warn",
+        "message": "campaigns sync returned 0 rows; skipping soft-delete sweep (empty-guard)"
       },
       {
-        "op": "update",
-        "collection": "involve_campaigns",
-        "filter": {
-          "source": "involve_campaigns",
-          "campaignBannerId": 55
-        },
-        "update": {
-          "$setOnInsert": {
-            "__v": 0,
-            "createdAt": {
-              "$date": "2026-11-15T05:23:00.000Z"
-            }
-          },
-          "$set": {
-            "source": "involve_campaigns",
-            "campaignBannerId": 55,
-            "country": "Thailand",
-            "offerName": "Shopee Thailand",
-            "voucherCode": "SAVE20",
-            "trackingLink": "https://invl.me/deal",
-            "categoryKey": null,
-            "withBanner": false,
-            "sourceHash": "0438d71ef23e9b17afd4796cb3f24a4832aad7259e89d88b6f76535b2538c3d9",
-            "offerId": null,
-            "active": true,
-            "syncedAt": {
-              "$date": "2026-11-15T05:23:00.000Z"
-            },
-            "updatedAt": {
-              "$date": "2026-11-15T05:23:00.000Z"
-            }
-          }
-        },
-        "upsert": true,
-        "multi": false
-      },
-      {
-        "op": "update",
-        "collection": "involve_campaigns",
-        "filter": {
-          "source": "involve_campaigns",
-          "campaignBannerId": {
-            "$nin": [
-              55
-            ]
-          },
-          "active": true
-        },
-        "update": {
-          "$set": {
-            "active": false,
-            "syncedAt": {
-              "$date": "2026-11-15T05:23:00.000Z"
-            },
-            "updatedAt": {
-              "$date": "2026-11-15T05:23:00.000Z"
-            }
-          }
-        },
-        "upsert": false,
-        "multi": true
+        "level": "warn",
+        "message": "involve-xtra sync involve_campaigns: 0 rows fetched over 1 page(s)"
       }
     ],
+    "commands": [],
     "shopRows": [
       {
         "source": "involve_shopeextra",
@@ -117,31 +38,12 @@
     ],
     "campaignRows": [
       {
-        "campaignBannerId": 55,
-        "source": "involve_campaigns",
-        "__v": 0,
-        "active": true,
-        "categoryKey": null,
-        "country": "Thailand",
-        "createdAt": "2026-11-15T05:23:00.000Z",
-        "offerId": null,
-        "offerName": "Shopee Thailand",
-        "sourceHash": "0438d71ef23e9b17afd4796cb3f24a4832aad7259e89d88b6f76535b2538c3d9",
-        "syncedAt": "2026-11-15T05:23:00.000Z",
-        "trackingLink": "https://invl.me/deal",
-        "updatedAt": "2026-11-15T05:23:00.000Z",
-        "voucherCode": "SAVE20",
-        "withBanner": false
-      },
-      {
         "source": "involve_campaigns",
         "campaignBannerId": 8001,
-        "active": false,
+        "active": true,
         "country": "Thailand",
         "trackingLink": "https://invl.me/old-deal",
-        "voucherCode": "OLD",
-        "syncedAt": "2026-11-15T05:23:00.000Z",
-        "updatedAt": "2026-11-15T05:23:00.000Z"
+        "voucherCode": "OLD"
       }
     ],
     "partnerCalls": [
@@ -167,10 +69,10 @@
         {
           "source": "involve_campaigns",
           "pages": 1,
-          "fetched": 1,
-          "upserted": 1,
+          "fetched": 0,
+          "upserted": 0,
           "skipped": 0,
-          "soft_deleted": 1
+          "soft_deleted": 0
         }
       ]
     ]

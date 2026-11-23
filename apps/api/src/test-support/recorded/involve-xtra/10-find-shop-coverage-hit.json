@@ -584,6 +584,23 @@
         "active": true,
         "periodEnd": "2026-12-31T23:59:59.000Z",
         "syncedAt": "2026-11-15T05:00:00.000Z"
+      },
+      {
+        "_id": "fixed:65e000000000000000000399",
+        "source": "involve_shopeextra",
+        "marketplace": "shopee",
+        "shopId": 2422275,
+        "shopName": "Coverage Shop Low",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.01,
+        "trackingLink": "https://invl.me/coverage",
+        "active": true,
+        "periodEnd": "2026-12-31T23:59:59.000Z",
+        "syncedAt": "2026-11-15T05:00:00.000Z"
       }
     ],
     "campaignRows": [

@@ -3,21 +3,10 @@
     "method": "memberRateFeePercent",
     "feeModel": "absent"
   },
-  "output": 25,
+  "output": 30,
   "effects": {
     "logs": [],
-    "commands": [
-      {
-        "op": "find",
-        "collection": "feerates",
-        "filter": {},
-        "limit": 1,
-        "sort": null,
-        "projection": {
-          "system": 1
-        }
-      }
-    ],
+    "commands": [],
     "shopRows": [
       {
         "_id": "fixed:65e000000000000000000001",

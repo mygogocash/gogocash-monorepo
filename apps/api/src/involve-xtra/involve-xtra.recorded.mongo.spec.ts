@@ -239,11 +239,16 @@ describeLocalMongo(
       }
     };
 
+    // `undefined` would trigger the default parameter and load the real fee
+    // model. Callers that want the absent-model fallback pass this symbol.
+    const NO_FEE_MODEL = Symbol('absent-fee-model');
+
     function buildExplore(feeModel: unknown = feeRates) {
+      const model = feeModel === NO_FEE_MODEL ? undefined : feeModel;
       return new ExploreService(
         shops as never,
         campaigns as never,
-        feeModel as never,
+        model as never,
       );
     }
 
@@ -445,6 +450,9 @@ describeLocalMongo(
     }
 
     async function seedSyncBaseline() {
+      // Restores the normal feed for the next step in this same test.
+      // A step that needs an empty feed or a partner error sets partnerMode
+      // after this returns; setting it before is wiped.
       partnerMode = 'shopeextra';
       await shops.collection.deleteMany({});
       await campaigns.collection.deleteMany({});
@@ -517,7 +525,7 @@ describeLocalMongo(
         await target.createCollection();
       }
       explore = buildExplore();
-      exploreNoFee = buildExplore(undefined);
+      exploreNoFee = buildExplore(NO_FEE_MODEL);
       sync = buildSync();
       scheduler = new CommissionsXtraScheduler(sync);
 
@@ -594,7 +602,12 @@ describeLocalMongo(
       await runStep(
         filter,
         '02-list-shops-search-and-floor',
-        { method: 'listShops', filters: 'search+cashbackMin' },
+        {
+          method: 'listShops',
+          filters: 'search+cashbackMin+shopType',
+          sort: 'lowest_cashback',
+          limit: 1,
+        },
         () =>
           explore.listShops(
             {
@@ -603,11 +616,76 @@ describeLocalMongo(
               shopType: 'mall',
               sort: 'lowest_cashback',
               page: 1,
-              limit: 5,
+              limit: 1,
             },
             NOW,
           ),
-        seedExploreWorld,
+        async () => {
+          await seedExploreWorld();
+          // One page of one row. The winner changes if lowest_cashback's
+          // ascending sort flips, if shopType is dropped, or if the floor is
+          // dropped. Recorded Alpha is 0.02 mall; these three sit under it.
+          await shops.collection.insertMany([
+            {
+              ...SHOP_LIVE,
+              _id: shopOid(401),
+              shopId: 9101,
+              shopName: 'Alpha Budget',
+              shopType: 'mall',
+              cashbackRate: 0.016,
+            },
+            {
+              ...SHOP_LIVE,
+              _id: shopOid(402),
+              shopId: 9102,
+              shopName: 'Alpha Preferred',
+              shopType: 'preferred',
+              cashbackRate: 0.014,
+            },
+            {
+              ...SHOP_LIVE,
+              _id: shopOid(403),
+              shopId: 9103,
+              shopName: 'Alpha Tiny',
+              shopType: 'mall',
+              cashbackRate: 0.005,
+            },
+          ] as never);
+        },
+      );
+      await runStep(
+        filter,
+        '14-list-shops-latest',
+        { method: 'listShops', sort: 'latest', limit: 2 },
+        () =>
+          explore.listShops(
+            { search: 'Clock', sort: 'latest', page: 1, limit: 2 },
+            NOW,
+          ),
+        async () => {
+          await seedExploreWorld();
+          // `latest` keeps query order. Two syncedAt values make a direction
+          // flip reverse the answer; equal rates so the member-rate reorder
+          // (which latest skips) cannot hide it.
+          await shops.collection.insertMany([
+            {
+              ...SHOP_LIVE,
+              _id: shopOid(501),
+              shopId: 9301,
+              shopName: 'Clock Older',
+              cashbackRate: 0.02,
+              syncedAt: new Date('2026-11-14T00:00:00.000Z'),
+            },
+            {
+              ...SHOP_LIVE,
+              _id: shopOid(502),
+              shopId: 9302,
+              shopName: 'Clock Newer',
+              cashbackRate: 0.02,
+              syncedAt: new Date('2026-11-16T00:00:00.000Z'),
+            },
+          ] as never);
+        },
       );
       await runStep(
         filter,
@@ -639,7 +717,20 @@ describeLocalMongo(
         '05-list-deals-default',
         { method: 'listDeals' },
         () => explore.listDeals({}, NOW),
-        seedExploreWorld,
+        async () => {
+          await seedExploreWorld();
+          // A second live TH voucher that ends sooner, still inside the window
+          // (the clock is 2026-11-15). dateEnd descending puts December ahead
+          // of 20 November; flipping that sort reverses the answer.
+          await campaigns.collection.insertOne({
+            ...CAMPAIGN_TH,
+            _id: shopOid(15),
+            campaignBannerId: 906,
+            campaignName: 'TH Voucher Sooner',
+            voucherCode: 'THSOON',
+            dateEnd: new Date('2026-11-20T00:00:00.000Z'),
+          } as never);
+        },
       );
       await runStep(
         filter,
@@ -659,7 +750,7 @@ describeLocalMongo(
         filter,
         '08-list-shops-by-ids',
         { method: 'listShopsByIds' },
-        () => explore.listShopsByIds([2001, 2002, 9999], 'Thailand', NOW),
+        () => explore.listShopsByIds([2205, 2001, 9999], 'Thailand', NOW),
         seedExploreWorld,
       );
       await runStep(
@@ -674,7 +765,17 @@ describeLocalMongo(
         '10-find-shop-coverage-hit',
         { method: 'findShopCoverage', shopId: 2422275 },
         () => explore.findShopCoverage(2422275, NOW),
-        seedExploreWorld,
+        async () => {
+          await seedExploreWorld();
+          // Same shop id, lower rate. limit 1 plus cashbackRate descending
+          // keeps Coverage Shop; flipping the sort returns this row instead.
+          await shops.collection.insertOne({
+            ...SHOP_COVERAGE,
+            _id: shopOid(399),
+            shopName: 'Coverage Shop Low',
+            cashbackRate: 0.01,
+          } as never);
+        },
       );
       await runStep(
         filter,
@@ -710,8 +811,8 @@ describeLocalMongo(
         { method: 'syncShopeeXtra', emptyFeed: true },
         () => sync.syncShopeeXtra(),
         async () => {
-          partnerMode = 'empty-shops';
           await seedSyncBaseline();
+          partnerMode = 'empty-shops';
         },
       );
       await runStep(
@@ -720,8 +821,8 @@ describeLocalMongo(
         { method: 'syncShopeeXtra', partnerError: true },
         () => caught(() => sync.syncShopeeXtra()),
         async () => {
-          partnerMode = 'error';
           await seedSyncBaseline();
+          partnerMode = 'error';
           await offers.collection.insertOne({
             _id: OFFER_PARENT,
             offer_name: 'Shopee Thailand',
@@ -743,8 +844,8 @@ describeLocalMongo(
         { method: 'syncCampaigns', emptyFeed: true },
         () => sync.syncCampaigns(),
         async () => {
-          partnerMode = 'empty-campaigns';
           await seedSyncBaseline();
+          partnerMode = 'empty-campaigns';
         },
       );
       await runStep(
@@ -826,6 +927,7 @@ describeLocalMongo(
     const STEP_NAMES = [
       '01-list-shops-default',
       '02-list-shops-search-and-floor',
+      '14-list-shops-latest',
       '03-list-shops-platform-offer',
       '04-list-shops-exact-shop-id',
       '13-list-shops-page-two',

@@ -1,24 +1,26 @@
 {
   "call": {
     "method": "listShops",
-    "filters": "search+cashbackMin"
+    "filters": "search+cashbackMin+shopType",
+    "sort": "lowest_cashback",
+    "limit": 1
   },
   "output": {
     "page": 1,
-    "limit": 5,
-    "total": 1,
-    "totalPages": 1,
+    "limit": 1,
+    "total": 2,
+    "totalPages": 2,
     "data": [
       {
-        "_id": "65e000000000000000000001",
-        "shopId": 2001,
-        "shopName": "Recorded Alpha",
+        "_id": "65e000000000000000000401",
+        "shopId": 9101,
+        "shopName": "Alpha Budget",
         "shopType": "mall",
         "shopLink": "https://shopee.co.th/recorded-alpha",
         "parentOfferName": "Shopee Thailand",
         "offerId": "65c000000000000000000002",
         "country": "Thailand",
-        "cashbackRate": 0.015,
+        "cashbackRate": 0.012,
         "periodEnd": "2026-12-31T23:59:59.000Z"
       }
     ]
@@ -123,7 +125,7 @@
             "$options": "i"
           }
         },
-        "limit": 5,
+        "limit": 1,
         "sort": {},
         "projection": {
           "shopId": 1,
@@ -494,6 +496,57 @@
         "offerId": "65c000000000000000000002",
         "country": "Thailand",
         "cashbackRate": 0.028000000000000004,
+        "trackingLink": "https://invl.me/recorded-alpha",
+        "active": true,
+        "periodEnd": "2026-12-31T23:59:59.000Z",
+        "syncedAt": "2026-11-15T05:00:00.000Z"
+      },
+      {
+        "_id": "fixed:65e000000000000000000401",
+        "source": "involve_shopeextra",
+        "marketplace": "shopee",
+        "shopId": 9101,
+        "shopName": "Alpha Budget",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.016,
+        "trackingLink": "https://invl.me/recorded-alpha",
+        "active": true,
+        "periodEnd": "2026-12-31T23:59:59.000Z",
+        "syncedAt": "2026-11-15T05:00:00.000Z"
+      },
+      {
+        "_id": "fixed:65e000000000000000000402",
+        "source": "involve_shopeextra",
+        "marketplace": "shopee",
+        "shopId": 9102,
+        "shopName": "Alpha Preferred",
+        "shopType": "preferred",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.014,
+        "trackingLink": "https://invl.me/recorded-alpha",
+        "active": true,
+        "periodEnd": "2026-12-31T23:59:59.000Z",
+        "syncedAt": "2026-11-15T05:00:00.000Z"
+      },
+      {
+        "_id": "fixed:65e000000000000000000403",
+        "source": "involve_shopeextra",
+        "marketplace": "shopee",
+        "shopId": 9103,
+        "shopName": "Alpha Tiny",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.005,
         "trackingLink": "https://invl.me/recorded-alpha",
         "active": true,
         "periodEnd": "2026-12-31T23:59:59.000Z",

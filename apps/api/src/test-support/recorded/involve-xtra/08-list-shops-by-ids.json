@@ -4,6 +4,18 @@
   },
   "output": [
     {
+      "_id": "65e000000000000000000205",
+      "shopId": 2205,
+      "shopName": "Listed Shop 6",
+      "shopType": "mall",
+      "shopLink": "https://shopee.co.th/recorded-alpha",
+      "parentOfferName": "Shopee Thailand",
+      "offerId": "65c000000000000000000002",
+      "country": "Thailand",
+      "cashbackRate": 0.011200000000000002,
+      "periodEnd": "2026-12-31T23:59:59.000Z"
+    },
+    {
       "_id": "65e000000000000000000001",
       "shopId": 2001,
       "shopName": "Recorded Alpha",
@@ -59,8 +71,8 @@
           "active": true,
           "shopId": {
             "$in": [
+              2205,
               2001,
-              2002,
               9999
             ]
           }

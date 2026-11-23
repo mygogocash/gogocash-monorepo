@@ -5,7 +5,7 @@
   "output": {
     "page": 1,
     "limit": 20,
-    "total": 1,
+    "total": 2,
     "totalPages": 1,
     "data": [
       {
@@ -17,6 +17,17 @@
         "country": "Thailand",
         "categoryKey": "fashion",
         "dateEnd": "2026-12-31T23:59:59.000Z",
+        "offerId": "65c000000000000000000002"
+      },
+      {
+        "_id": "65e000000000000000000015",
+        "campaignBannerId": 906,
+        "offerName": "Shopee Thailand",
+        "campaignName": "TH Voucher Sooner",
+        "voucherCode": "THSOON",
+        "country": "Thailand",
+        "categoryKey": "fashion",
+        "dateEnd": "2026-11-20T00:00:00.000Z",
         "offerId": "65c000000000000000000002"
       }
     ]
@@ -706,6 +717,21 @@
         "categoryKey": "fashion",
         "active": true,
         "dateEnd": "2026-12-31T23:59:59.000Z",
+        "offerId": "65c000000000000000000002",
+        "syncedAt": "2026-11-15T05:00:00.000Z"
+      },
+      {
+        "_id": "fixed:65e000000000000000000015",
+        "source": "involve_campaigns",
+        "campaignBannerId": 906,
+        "offerName": "Shopee Thailand",
+        "campaignName": "TH Voucher Sooner",
+        "voucherCode": "THSOON",
+        "trackingLink": "https://invl.me/th-deal",
+        "country": "Thailand",
+        "categoryKey": "fashion",
+        "active": true,
+        "dateEnd": "2026-11-20T00:00:00.000Z",
         "offerId": "65c000000000000000000002",
         "syncedAt": "2026-11-15T05:00:00.000Z"
       }
