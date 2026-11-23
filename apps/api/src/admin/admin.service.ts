@@ -166,6 +166,7 @@ import {
   AdminCuratedListsPort,
   type RailScope,
 } from './admin-curated-lists.port';
+import { AdminDeepLinkListPort } from './admin-deep-link-list.port';
 import { AdminOfferReviewPort } from './admin-offer-review.port';
 import {
   AdminOfferSavePort,
@@ -208,7 +209,6 @@ import {
 } from 'src/offer/top-brand-membership';
 import { UserService } from 'src/user/user.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
-import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { anomalousApprovedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { resolvePaidOnlyWithdrawFrom } from 'src/common/confirmed-conversion';
 import {
@@ -262,7 +262,6 @@ import {
   isEmptyCountryAssignment,
   isHqCountrySet,
   marketCodesOf,
-  marketScopeFilter,
   mergeMarketScope,
   requireAdminGeoAccess,
   tokensFromOffer,
@@ -935,7 +934,11 @@ export class AdminService {
     // #6402 Part 27b: the landing rails and the curated-list offer check, read
     // and written only through their port (the LandingRailConfig model).
     private readonly curatedLists: AdminCuratedListsPort,
-    @InjectModel(Deeplink.name) private deeplinkModel: Model<Deeplink>,
+    // #6402 Part 31: the deep-link list, read only through its port (the
+    // Deeplink model). In the model's place, so no positional argument
+    // moves. Required: a module without ADMIN_DEEP_LINK_LIST_PORT_PROVIDER
+    // fails to boot.
+    private readonly deepLinkList: AdminDeepLinkListPort,
 
     private readonly storedMediaService: StoredMediaService,
     private involveService: InvolveService,
@@ -5902,53 +5905,8 @@ export class AdminService {
   async getDeepLinkList(access: AdminGeoAccess) {
     requireAdminGeoAccess(access);
     if (isEmptyCountryAssignment(access.countrySet)) return [];
-    const memberScope = marketScopeFilter(access.countrySet);
-    return this.deeplinkModel.aggregate([
-      {
-        // offer_id is unique only WITHIN a source; key the join off the
-        // deeplink's own source (defaulted to 'involve') so a same-id offer
-        // from another network can't be $unwind-joined. For Involve-only data
-        // $$src === 'involve' — byte-identical to the previous behaviour.
-        $lookup: {
-          from: 'offers',
-          let: {
-            oid: '$offer_id',
-            src: { $ifNull: ['$source', 'involve'] },
-          },
-          pipeline: [
-            {
-              $match: {
-                $expr: {
-                  $and: [
-                    { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
-                    { $eq: ['$offer_id', '$$oid'] },
-                  ],
-                },
-              },
-            },
-            { $limit: 1 },
-          ],
-          as: 'offer',
-        },
-      },
-      { $unwind: '$offer' },
-      {
-        // Same shape as the tracking-links list: in-scope members only, and
-        // only their email. The bare join returned the raw users document.
-        // The $unwind below drops deeplinks whose member is out of scope.
-        $lookup: {
-          from: 'users',
-          localField: 'user_id',
-          foreignField: '_id',
-          pipeline: [
-            ...(memberScope ? [{ $match: memberScope }] : []),
-            { $project: { email: 1 } },
-          ],
-          as: 'user',
-        },
-      },
-      { $unwind: '$user' },
-    ]);
+    // #6402 Part 31: the join and the member scope run behind the port.
+    return this.deepLinkList.listDeepLinks(access.countrySet);
   }
 
   /** Return conversions manually created by admins, including legacy quest rewards. */
