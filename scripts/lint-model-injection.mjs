@@ -310,6 +310,12 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // handle and injects nothing. (The `shop-links` entry above is the member
   // folder of #6397, another path.)
   'admin/shop-links',
+  // #6405 Part 2: the Transactions page, its flag route and the flag-market
+  // backfill. The conversions, withdrawals, MyCashback accounts and flag
+  // events are behind TransactionsPort; all four models are owned by other
+  // modules and injected only inside the adapter (#6402 question 2, option A).
+  // No named exception.
+  'admin/transactions',
 ]);
 
 /**

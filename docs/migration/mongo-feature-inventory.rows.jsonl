@@ -148,7 +148,9 @@
 
 {"file":"apps/api/src/admin/tracking-test-orders/tracking-test-orders.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoTrackingTestOrdersAdapter.updateResult","count":1}]}
 
-{"file":"apps/api/src/admin/transactions/transactions.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"TransactionsService.flagTransaction","count":3},{"kind":"pattern-match","enclosing":"TransactionsService.buildConversionFilter","count":2},{"kind":"pattern-match","enclosing":"TransactionsService.buildWithdrawFilter","count":2},{"kind":"pattern-match","enclosing":"memberIdClauses","count":1},{"kind":"pattern-match","enclosing":"ownDataClauses","count":1}]}
+{"file":"apps/api/src/admin/transactions/transactions.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoTransactionsAdapter.flagIfNotFlagged","count":1},{"kind":"find-and-update","enclosing":"MongoTransactionsAdapter.removeFlag","count":1},{"kind":"find-and-update","enclosing":"MongoTransactionsAdapter.writeFlagNote","count":1}]}
+
+{"file":"apps/api/src/admin/transactions/transactions.service.ts","countedUses":[{"kind":"pattern-match","enclosing":"TransactionsService.buildConversionFilter","count":2},{"kind":"pattern-match","enclosing":"TransactionsService.buildWithdrawFilter","count":2},{"kind":"pattern-match","enclosing":"memberIdClauses","count":1},{"kind":"pattern-match","enclosing":"ownDataClauses","count":1}]}
 
 {"file":"apps/api/src/admin/universal-search/universal-search.mongo.adapter.ts","countedUses":[{"kind":"pattern-match","enclosing":"MongoUniversalSearchAdapter.findClaims","count":1}]}
 
