@@ -13,6 +13,7 @@ import {
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import {
   INVOLVE_SHOP_MARKETPLACE,
   INVOLVE_SHOP_SOURCE,
@@ -41,6 +42,7 @@ import {
 import { ShopLink, ShopLinkSchema } from './schemas/shop-link.schema';
 import { ShopLinksController } from './shop-links.controller';
 import { ShopLinksXtraImportService } from './shop-links-xtra-import.service';
+import { SHOP_LINKS_PORT_PROVIDER } from './shop-links.mongo.adapter';
 import { ShopLinksService } from './shop-links.service';
 
 /**
@@ -79,6 +81,10 @@ import { ShopLinksService } from './shop-links.service';
   providers: [
     ShopLinksService,
     ShopLinksXtraImportService,
+    // #6402 Part 30: the services read and write through these two ports,
+    // as `admin.module.ts` wires them.
+    SHOP_LINKS_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     AdminActivityService,
     RolesGuard,
   ],

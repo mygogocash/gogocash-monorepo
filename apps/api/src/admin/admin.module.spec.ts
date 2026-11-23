@@ -8,7 +8,9 @@ import { AdminLoginLockout } from 'src/admin/user-admin/admin-login-lockout';
 import { UserAdminService } from 'src/admin/user-admin/user-admin-service';
 import { GototrackActivationEvent } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { Coupon } from 'src/offer/schemas/coupon.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { QuestOutbox } from 'src/quest-task-engine/schemas/quest-outbox.schema';
 import { QuestTaskProgress } from 'src/quest-task-engine/schemas/quest-task-progress.schema';
 import { ReferralAttributionRepairService } from 'src/admin/referrals/referral-attribution-repair.service';
@@ -36,6 +38,7 @@ import { Membership } from './membership/schemas/membership.schema';
 import { GoGoPassBillingEvent } from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
 import { AdminActivityModule } from './activity/admin-activity.module';
 import { ProgramTakeoverService } from './brand-pages/program-takeover';
+import { BRAND_PAGES_PORT_PROVIDER } from './brand-pages/brand-pages.mongo.adapter';
 import { BrandPagesService } from './brand-pages/brand-pages.service';
 import { MainLinkAutoPickCron } from './brand-pages/main-link-auto-pick.cron';
 import { Brand } from 'src/brand/schemas/brand.schema';
@@ -270,6 +273,23 @@ describe('AdminModule main-link auto-pick wiring', () => {
     expect(providersOf(AdminModule)).toContain(MainLinkAutoPickCron);
     expect(providersOf(AdminModule)).toContain(BrandPagesService);
     expect(featureModelTokens()).toContain(getModelToken(Offer.name));
+  });
+});
+
+/*
+ * #6402 Part 40a: BrandPagesService reads and writes through BrandPagesPort.
+ * The API and the worker both boot AdminModule; a missing port provider
+ * stops the boot, and this names the cause. The adapter injects the Offer,
+ * Brand, Coupon and FeeRate models, so AdminModule registers each.
+ */
+describe('AdminModule brand pages port (#6402 Part 40a)', () => {
+  it('provides the brand pages port beside the service, with every model its adapter injects', () => {
+    expect(providersOf(AdminModule)).toEqual(
+      expect.arrayContaining([BrandPagesService, BRAND_PAGES_PORT_PROVIDER]),
+    );
+    for (const name of [Offer.name, Brand.name, Coupon.name, FeeRate.name]) {
+      expect(featureModelTokens()).toContain(getModelToken(name));
+    }
   });
 });
 

@@ -141,6 +141,7 @@ import { DataAccessModule } from 'src/data-access/data-access.module';
 import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
+import { BRAND_PAGES_PORT_PROVIDER } from './brand-pages/brand-pages.mongo.adapter';
 import { BrandPagesService } from './brand-pages/brand-pages.service';
 import { ProgramTakeoverService } from './brand-pages/program-takeover';
 import { MainLinkAutoPickCron } from './brand-pages/main-link-auto-pick.cron';
@@ -158,6 +159,7 @@ import {
   ShopLinkSchema,
 } from './shop-links/schemas/shop-link.schema';
 import { ShopLinksController } from './shop-links/shop-links.controller';
+import { SHOP_LINKS_PORT_PROVIDER } from './shop-links/shop-links.mongo.adapter';
 import { ShopLinksService } from './shop-links/shop-links.service';
 import { ShopLinksXtraImportService } from './shop-links/shop-links-xtra-import.service';
 import {
@@ -655,6 +657,9 @@ import {
     // models).
     ADMIN_OFFER_SAVE_PORT_PROVIDER,
     BrandPagesService,
+    // #6402 Part 40a: the brand pages' port (the Offer, Brand, Coupon and
+    // FeeRate models).
+    BRAND_PAGES_PORT_PROVIDER,
     // #4537: writes the system's line when a takeover happens.
     ProgramTakeoverService,
     // #3883: the daily auto-pick of a Primary where none is chosen.
@@ -670,6 +675,10 @@ import {
     CATEGORY_ORDER_PORT_PROVIDER,
     ShopLinksService,
     ShopLinksXtraImportService,
+    // #6402 Part 30: the shop links' port (ShopLink, Offer, Conversion and
+    // InvolveShop models); the Xtra import's apply runs in
+    // TRANSACTION_PORT_PROVIDER, listed below.
+    SHOP_LINKS_PORT_PROVIDER,
     AffiliateCatalogAdminService,
     // #6402 Part 41: the catalogue coverage read's port (Offer model).
     AFFILIATE_CATALOG_PORT_PROVIDER,
