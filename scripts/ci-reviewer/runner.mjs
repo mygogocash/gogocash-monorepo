@@ -738,12 +738,31 @@ function sdkEnv(parent, credsEnv) {
 
 const SECRET_FILE_CAP = 256 * 1024;
 
+function pushStringSecrets(secrets, value) {
+  if (typeof value === 'string') {
+    if (value.length >= 8) secrets.push(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) pushStringSecrets(secrets, item);
+    return;
+  }
+  if (value && typeof value === 'object') {
+    for (const item of Object.values(value)) pushStringSecrets(secrets, item);
+  }
+}
+
 function pushFileSecret(secrets, file) {
   try {
     const stat = fs.lstatSync(file);
     if (stat.isSymbolicLink() || !stat.isFile() || stat.size > SECRET_FILE_CAP) return;
     const text = fs.readFileSync(file, 'utf8');
     if (text.length >= 8) secrets.push(text);
+    try {
+      pushStringSecrets(secrets, JSON.parse(text));
+    } catch {
+      /* not json */
+    }
   } catch {
     /* unreadable */
   }

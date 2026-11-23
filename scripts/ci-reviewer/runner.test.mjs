@@ -789,7 +789,15 @@ test('a federation cache secret printed in a finding is redacted', async () => {
         schedule: () => ({ unref() {} }),
       }),
       query: ({ options }) => {
-        writeFileSync(path.join(options.env.CLAUDE_CODE_FEDERATION_CACHE_DIR, 'blob'), cacheSecret);
+        writeFileSync(
+          path.join(options.env.CLAUDE_CODE_FEDERATION_CACHE_DIR, 'session.json'),
+          JSON.stringify({
+            version: 1,
+            type: 'oauth_token',
+            access_token: cacheSecret,
+            expires_at: 1700000000,
+          }),
+        );
         return (async function* () {
           yield {
             type: 'result',
