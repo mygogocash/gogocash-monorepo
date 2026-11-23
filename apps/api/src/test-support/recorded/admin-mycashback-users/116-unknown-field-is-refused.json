@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/update-user/686501000000000000000001",
+    "body": {
+      "mobile": "0800000001",
+      "role": "superadmin"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "153",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"99-vCMzUgJ1fH9M8MAol7py5DAr9GY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "property role should not exist",
+      "timestamp": "2026-11-15T06:56:00.000Z",
+      "path": "/admin/update-user/686501000000000000000001"
+    }
+  },
+  "effects": {
+    "wire": [],
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "userService": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/update-user/686501000000000000000001 -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

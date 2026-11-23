@@ -10,7 +10,7 @@
 
 {"module":"admin/brand-match","calls":3,"inTransaction":0}
 
-{"module":"admin/brand-pages","calls":23,"inTransaction":1}
+{"module":"admin/brand-pages","calls":21,"inTransaction":1}
 
 {"module":"admin/category-order","calls":2,"inTransaction":0}
 
@@ -62,7 +62,7 @@
 
 {"module":"admin/session","calls":6,"inTransaction":0}
 
-{"module":"admin/shop-links","calls":14,"inTransaction":1}
+{"module":"admin/shop-links","calls":13,"inTransaction":1}
 
 {"module":"admin/subscriptions","calls":13,"inTransaction":4}
 
@@ -162,7 +162,7 @@
 
 {"module":"point","calls":188,"inTransaction":14}
 
-{"module":"policy","calls":114,"inTransaction":89}
+{"module":"policy","calls":113,"inTransaction":89}
 
 {"module":"problem-report","calls":5,"inTransaction":0}
 
