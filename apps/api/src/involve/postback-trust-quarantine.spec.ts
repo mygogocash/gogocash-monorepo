@@ -109,6 +109,7 @@ describe('postback trust quarantine (SEC-9)', () => {
         conversionModel as never,
         undefined as never,
         undefined as never,
+        userModel as never,
       ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,

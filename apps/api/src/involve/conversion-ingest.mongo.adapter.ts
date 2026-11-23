@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable, Optional, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
 
@@ -13,10 +13,30 @@ import {
   MANUAL_OFFER_ACTIVATION_SOURCE,
 } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { User } from 'src/user/schemas/user.schema';
+import {
+  type CashbackLockStage,
+  lockConfirmedCashbackAndLog,
+} from 'src/withdraw/cashback-lock';
+import {
+  applyPartnerReversal,
+  type PartnerReversalVerdict,
+} from 'src/withdraw/partner-reversal-line';
+import {
+  type PurchaseTermsOutcome,
+  stampPurchaseTermsSnapshot,
+} from 'src/withdraw/purchase-terms-snapshot';
+import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+import {
+  stampUpsizeMaxCapSnapshot,
+  type UpsizeSnapshotOutcome,
+} from 'src/withdraw/upsize-max-cap-snapshot';
 
 import { CLAIM_ATTACH_RAW_FIELDS } from './claim-attach-unattributed';
 import {
+  type CashbackLockLogger,
   type CatalogueIdentity,
   type CatalogueMerchant,
   ConversionIngestPort,
@@ -24,6 +44,8 @@ import {
   type MintIdentity,
   type MintNetwork,
   type OrderCompensation,
+  type PartnerReversalNotice,
+  type ProviderShopOutcome,
   RELEASE_RECORD_FIELDS,
   type ReleaseRefusalStamp,
   type StoredActivationRow,
@@ -31,6 +53,7 @@ import {
 } from './conversion-ingest.port';
 import { HOLD_KEEP_FIELD } from './hold-keep-record';
 import { HOLD_RELEASE_FIELD } from './hold-release-receipt';
+import { stampProviderShop } from './involve-shopee-shop';
 import {
   CAP_CURRENCY_HOLD_FIELD,
   PROGRAMME_HOLD_FIELD,
@@ -128,6 +151,19 @@ const CLAIM_ATTACH_SELECTION = `attribution_source user_id ${CLAIM_ATTACH_RAW_FI
  * The time a receipt is judged at comes in from the service, which reads the
  * clock where it did. An activation comes back as the read gave it; a
  * compensation comes back as its id's text and its stored creation time.
+ *
+ * The helper-wrapped writes (Part 9) call the withdraw/ rules and
+ * `stampProviderShop` unchanged, with the models the service handed them and
+ * in the same shape: the Conversion and Offer models, the Fee Structure, the
+ * brand-terms history and the line store each `?? null` when this adapter was
+ * built without it, the User model always, and never a session (the forms in
+ * the write fence's transaction stay in the service until #6466 Part 11). So
+ * each rule sends the commands it sent from the service, call for call, and
+ * logs through the logger or the warning the service passes in. The legacy
+ * upsert is the service's one `findOneAndUpdate`: the same filter, the payload
+ * as the update (Mongoose wraps it in a `$set`, adds the timestamps and, on an
+ * insert, the schema defaults), `upsert: true` and `returnDocument: 'after'`,
+ * no `.exec()`, and the answer not read; no duplicate key is caught.
  */
 @Injectable()
 export class MongoConversionIngestAdapter extends ConversionIngestPort {
@@ -141,6 +177,21 @@ export class MongoConversionIngestAdapter extends ConversionIngestPort {
     private readonly activationEventModel: Model<GototrackActivationEvent>,
     @InjectModel(WalletAdjustment.name)
     private readonly walletAdjustmentModel: Model<WalletAdjustment>,
+    // #6466 Part 9: the three models the helper-wrapped writes hand to the
+    // withdraw/ rules, as the service handed them. Optional, after the five
+    // the reads need, so a module or a spec that only reads builds the
+    // adapter as before. The member collection follows a line's owner
+    // through a merge; the service requires it, so a reversal judged here
+    // without it throws (`applyPartnerReversal`).
+    @Optional()
+    @InjectModel(User.name)
+    private readonly userModel?: Model<User>,
+    @Optional()
+    @InjectModel(FeeRate.name)
+    private readonly feeRateModel?: Model<FeeRate>,
+    @Optional()
+    @InjectModel(BrandTermsVersion.name)
+    private readonly brandTermsVersionModel?: Model<BrandTermsVersion>,
   ) {
     super();
   }
@@ -477,6 +528,96 @@ export class MongoConversionIngestAdapter extends ConversionIngestPort {
     return this.activationEventModel
       .findOne({ _id: new Types.ObjectId(activationId) })
       .lean<StoredActivationRow | null>();
+  }
+
+  async upsertLegacyConversion(
+    conversionId: unknown,
+    row: StoredConversionRow,
+  ): Promise<void> {
+    await this.conversionModel.findOneAndUpdate(
+      { conversion_id: conversionId } as never,
+      row as never,
+      { upsert: true, returnDocument: 'after' },
+    );
+  }
+
+  async stampUpsizeSnapshot(
+    conversion: StoredConversionRow,
+    enforceFrom: Date | null,
+  ): Promise<UpsizeSnapshotOutcome> {
+    return stampUpsizeMaxCapSnapshot(
+      {
+        conversionModel: this.conversionModel as never,
+        offerModel: this.offerModel as never,
+        enforceFrom,
+      },
+      conversion,
+    );
+  }
+
+  async stampPurchaseTerms(
+    conversion: StoredConversionRow,
+    firstStoredFrom: Date,
+    warn: (message: string) => void,
+  ): Promise<PurchaseTermsOutcome> {
+    return stampPurchaseTermsSnapshot(
+      {
+        conversionModel: this.conversionModel as never,
+        offerModel: this.offerModel as never,
+        feeRateModel: (this.feeRateModel ?? null) as never,
+        termsVersionModel: (this.brandTermsVersionModel ?? null) as never,
+        warn,
+      },
+      conversion,
+      { firstStoredFrom },
+    );
+  }
+
+  async stampProviderShop(
+    conversion: StoredConversionRow,
+  ): Promise<ProviderShopOutcome> {
+    return stampProviderShop(this.conversionModel as never, conversion);
+  }
+
+  async lockConfirmedCashback(
+    conversion: StoredConversionRow,
+    stage: CashbackLockStage,
+    logger: CashbackLockLogger,
+    failClosed: boolean,
+  ): Promise<void> {
+    await lockConfirmedCashbackAndLog(
+      {
+        conversionModel: this.conversionModel as never,
+        feeRateModel: (this.feeRateModel ?? null) as never,
+      },
+      conversion,
+      stage,
+      logger,
+      { failClosed },
+    );
+  }
+
+  async applyPartnerReversal(
+    priced: StoredConversionRow,
+    notice: PartnerReversalNotice,
+  ): Promise<PartnerReversalVerdict> {
+    if (!this.userModel) {
+      throw new Error(
+        'MongoConversionIngestAdapter.applyPartnerReversal needs the User model: build the adapter with it (the ingest service requires it).',
+      );
+    }
+    return applyPartnerReversal(
+      {
+        conversionModel: this.conversionModel as never,
+        offerModel: this.offerModel as never,
+        feeRateModel: (this.feeRateModel ?? null) as never,
+        walletAdjustmentModel: (this.walletAdjustmentModel ?? null) as never,
+        // #5862 X2: a line follows the order's owner through a merge.
+        userModel: this.userModel as never,
+      },
+      priced,
+      notice,
+    );
   }
 }
 
