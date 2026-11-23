@@ -686,6 +686,10 @@ const MEMBER_REGEX_DECOY = memberId(37);
 const MEMBER_SEARCH_ID = memberId(38);
 const MEMBER_CYCLE_TARGET = memberId(39);
 const MEMBER_PENDING_DECOY = memberId(40);
+/** Requester whose deletion stamps are stored null, as after a cancel. */
+const MEMBER_STORED_NULL_REQUEST = memberId(41);
+/** Pending closure whose row has no `anonymized_at` key. */
+const MEMBER_PENDING_NO_ANONYMIZED_KEY = memberId(42);
 const MEMBER_OTHER = memberId(90);
 const MISSING_MEMBER = memberId(99);
 
@@ -769,6 +773,9 @@ function baseWorld(stepName: string): World {
         referral_code: 'D2C0Y1',
         referred_by: hex(MEMBER_OTHER),
         referral_bonus_eligible: true,
+        // A day before every friend, so a join-date read of this first row
+        // stores inviter_reported on the route-evidence claim (301).
+        createdAt: new Date(SEEDED_AT.getTime() - MS_DAY),
         deletion_requested_at: null,
         deletion_scheduled_for: null,
         anonymized_at: null,
@@ -1962,6 +1969,28 @@ describeLocalMongo(
         as: asMember(MEMBER_PENDING_CLOSURE),
         around: failing(() => failWhenRun(userModel(), 'find', [1])),
       },
+      {
+        name: '509-account-closure-request-stamps-when-requested-at-is-stored-null',
+        req: post('/user/account-deletion'),
+        as: asMember(MEMBER_STORED_NULL_REQUEST),
+        edit: (w) => ({
+          ...w,
+          users: [
+            ...w.users,
+            member(MEMBER_STORED_NULL_REQUEST, 41, {
+              deletion_requested_at: null,
+              deletion_scheduled_for: null,
+            }),
+          ],
+        }),
+      },
+      {
+        // The bearer is not an id. The CAS constructor throws before the
+        // fallback find, so this 500 is the malformed id for both.
+        name: '510-account-closure-request-throws-500-when-bearer-is-not-an-id',
+        req: post('/user/account-deletion'),
+        as: asMember('not-an-id'),
+      },
 
       // -------------------------------------------------------------------
       // Gap 6: POST /user/account-deletion/cancel
@@ -1994,6 +2023,26 @@ describeLocalMongo(
         around: failing(() =>
           failWhenRun(userModel(), 'findOneAndUpdate', [1]),
         ),
+      },
+      {
+        name: '606-account-closure-cancel-clears-dates-when-anonymized-key-is-absent',
+        req: post('/user/account-deletion/cancel'),
+        as: asMember(MEMBER_PENDING_NO_ANONYMIZED_KEY),
+        edit: (w) => ({
+          ...w,
+          users: [
+            ...w.users,
+            member(MEMBER_PENDING_NO_ANONYMIZED_KEY, 42, {
+              deletion_requested_at: EARLIER,
+              deletion_scheduled_for: EXISTING_SCHEDULED_FOR,
+            }),
+          ],
+        }),
+      },
+      {
+        name: '607-account-closure-cancel-throws-500-when-bearer-is-not-an-id',
+        req: post('/user/account-deletion/cancel'),
+        as: asMember('not-an-id'),
       },
 
       // -------------------------------------------------------------------
@@ -2035,6 +2084,11 @@ describeLocalMongo(
         req: get('/user/balance/me/mycashback'),
         as: asMember(MEMBER_ONE_LINK),
         around: failing(() => failWhenRun(mcbModel(), 'find', [1])),
+      },
+      {
+        name: '808-my-mycashback-throws-500-when-bearer-is-not-an-id',
+        req: get('/user/balance/me/mycashback'),
+        as: asMember('not-an-id'),
       },
 
       // -------------------------------------------------------------------
@@ -2084,6 +2138,15 @@ describeLocalMongo(
         name: '909-admin-mycashback-throws-500-when-user-read-fails-without-audit',
         req: get(`/user/balance/me/mycashback/admin/${hex(MEMBER_ONE_LINK)}`),
         around: failing(() => failWhenRun(userModel(), 'findOne', [1])),
+      },
+      {
+        name: '910-admin-mycashback-throws-500-when-id-is-not-an-id',
+        req: get('/user/balance/me/mycashback/admin/not-an-id'),
+      },
+      {
+        name: '911-admin-mycashback-th-reads-member-with-no-market-and-writes-audit',
+        req: get(`/user/balance/me/mycashback/admin/${hex(MEMBER_NO_MARKET)}`),
+        as: THAILAND_ADMIN,
       },
     ];
 
