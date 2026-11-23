@@ -26,6 +26,7 @@ import {
   transactionInventoryShardPath,
   transactionInventoryShards,
   transactionInventoryShardsToDelete,
+  transactionInventoryTotalsFiles,
   writeTransactionInventoryShards,
 } from './transaction-inventory';
 
@@ -41,7 +42,12 @@ import {
  * `tx-sites.json` and `tx-sites.md` are written only with `--totals`. This
  * spec does not compare the committed copies with the scan: one test checks
  * that the committed page names `--totals` and that the committed JSON parses.
- * Other tests pin what a `--totals` run writes, from the scan in memory.
+ * Other tests pin, from the scan in memory, the two files a `--totals` run
+ * writes: the whole JSON as a parsed value, with its final newline, and from
+ * the page only its title line, that it names `--totals`, the words 'may be
+ * behind the shard files' in its first six lines, and the label and number
+ * of each of its four count rows. The page's Wrappers and Sites tables are
+ * not pinned; their rows are in the shards, byte for byte.
  *
  * When it fails: run `npm run audit:transaction-inventory -w gogocash-api`
  * and commit the shard files that changed.
@@ -178,6 +184,17 @@ describe('transaction inventory', () => {
     ]) {
       expect(page).toContain(`\n${row} `);
     }
+  });
+
+  it('the --totals files are the two whole-API entries the write list ends with', () => {
+    const totalsFiles = transactionInventoryTotalsFiles(inventory);
+    expect(totalsFiles.map((file) => file.path)).toEqual([
+      TRANSACTION_INVENTORY_JSON_PATH,
+      TRANSACTION_INVENTORY_MARKDOWN_PATH,
+    ]);
+    expect(transactionInventoryFilesToWrite(inventory, true).slice(-2)).toEqual(
+      totalsFiles,
+    );
   });
 
   it('deletes the shard when its source file loses its last site', () => {

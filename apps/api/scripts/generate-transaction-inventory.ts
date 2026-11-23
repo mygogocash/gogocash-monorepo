@@ -2,9 +2,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import {
-  TRANSACTION_INVENTORY_SHARDS_DIR,
   scanTransactionSites,
-  transactionInventoryFilesToWrite,
+  transactionInventoryTotalsFiles,
   writeTransactionInventoryShards,
 } from '../src/audit/transaction-inventory';
 
@@ -19,7 +18,11 @@ import {
  * `docs/migration/tx-sites.md`. Those hold whole-API numbers that every Part
  * would change, so whoever ends a merge batch runs `--totals`, in the last
  * pull request of the batch only. No spec compares the committed copies with
- * the scan.
+ * the scan. Which two files it writes, and with which text, comes from
+ * `transactionInventoryTotalsFiles`. The spec pins that list: its two paths
+ * in order, the JSON as a parsed value, and of the page the parts that the
+ * spec's header names (not its Wrappers and Sites tables). This script only
+ * reads the flag and writes that list.
  * It reads source files only: no database, no network. It lists the shard
  * folder and refuses a symbolic link before its first write.
  */
@@ -27,12 +30,7 @@ function main(): void {
   const inventory = scanTransactionSites();
   const shardFiles = writeTransactionInventoryShards(inventory);
   if (process.argv.includes('--totals')) {
-    for (const file of transactionInventoryFilesToWrite(inventory, true)) {
-      if (
-        file.path.startsWith(`${TRANSACTION_INVENTORY_SHARDS_DIR}${path.sep}`)
-      ) {
-        continue;
-      }
+    for (const file of transactionInventoryTotalsFiles(inventory)) {
       mkdirSync(path.dirname(file.path), { recursive: true });
       writeFileSync(file.path, file.text);
     }
