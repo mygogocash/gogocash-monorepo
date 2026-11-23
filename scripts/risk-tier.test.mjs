@@ -308,3 +308,54 @@ test('founder-lock blocks when more than 100 files change and allows exactly 100
   assert.match(output, /founder-locked path; founder merges/);
   assert.doesNotMatch(tooMany.stdout, /docs\/founder-lock-cap-0\.md/);
 });
+
+const CI_REVIEWER_LOCKED_PATHS = [
+  'scripts/ci-reviewer/runner.mjs',
+  'scripts/ci-reviewer/accounts.json',
+  'scripts/ci-reviewer/lib/x.mjs',
+  'scripts/ci-workflows.test.mjs',
+];
+
+test('automerge gate locks the CI reviewer runner and the workflow contract test', () => {
+  const run = spawnSync(
+    process.execPath,
+    [
+      script,
+      '--founder-locked',
+      '--files',
+      'scripts/ci-reviewer/runner.mjs',
+      'scripts/ci-workflows.test.mjs',
+    ],
+    { encoding: 'utf8', cwd: repoRoot },
+  );
+  const output = `${run.stdout}\n${run.stderr}`;
+  assert.equal(run.status, 1, output);
+  assert.match(run.stdout, /^scripts\/ci-reviewer\/runner\.mjs$/m);
+  assert.match(run.stdout, /^scripts\/ci-workflows\.test\.mjs$/m);
+  assert.match(output, /founder-locked path; founder merges/);
+});
+
+test('CI reviewer files and the workflow contract test are tier high and founder-locked', () => {
+  const config = loadConfig(configPath);
+  for (const path of CI_REVIEWER_LOCKED_PATHS) {
+    const result = classifyPaths([path], config);
+    assert.equal(result.tier, 'high', path);
+    assert.equal(result.founderLocked, true, path);
+    const hit = result.hits.find((entry) => entry.path === path);
+    assert.ok(hit, path);
+    assert.equal(hit.tier, 'high', path);
+    assert.equal(hit.founderLocked, true, path);
+  }
+});
+
+test('CI reviewer lock globs do not lock a sibling note or the workflows script', () => {
+  const config = loadConfig(configPath);
+  for (const path of ['scripts/ci-reviewer-notes.md', 'scripts/ci-workflows.mjs']) {
+    const result = classifyPaths([path], config);
+    assert.equal(result.founderLocked, false, path);
+    assert.equal(evaluateFounderLock([path], config).blocked, false, path);
+    const run = runFounderLock(['--files', path]);
+    assert.equal(run.status, 0, `${path}\n${run.stdout}\n${run.stderr}`);
+    assert.match(run.stdout, /founder-lock: ok/);
+  }
+});

@@ -159,6 +159,18 @@
       "reason": "promote / release lane scripts"
     },
     {
+      "glob": "scripts/ci-reviewer/**",
+      "tier": "high",
+      "founderLocked": true,
+      "reason": "founder-locked CI reviewer: caps, paying account, eligibility (#6969 Mythos M4)"
+    },
+    {
+      "glob": "scripts/ci-workflows.test.mjs",
+      "tier": "high",
+      "founderLocked": true,
+      "reason": "founder-locked CI workflow contract test: pins the CI reviewer workflow (#6969 Mythos M4)"
+    },
+    {
       "glob": "knowledge/**",
       "tier": "low",
       "reason": "knowledge docs only"
