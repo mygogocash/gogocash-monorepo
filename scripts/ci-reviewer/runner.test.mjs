@@ -1024,10 +1024,12 @@ test('the sdk env is only path plus the federation names', async () => {
       'ANTHROPIC_ORGANIZATION_ID',
       'ANTHROPIC_SERVICE_ACCOUNT_ID',
       'ANTHROPIC_WORKSPACE_ID',
+      'CLAUDE_CODE_DISABLE_FILE_MENTIONS',
       'CLAUDE_CODE_FEDERATION_CACHE_DIR',
       'HOME',
       'PATH',
     ]);
+    assert.equal(seen[0].options.env.CLAUDE_CODE_DISABLE_FILE_MENTIONS, '1');
     assert.equal(seen[0].options.env.HOME, path.join(root, 'cred-home'));
     assert.equal(Object.hasOwn(seen[0].options.env, 'CI_REVIEWER_PAID'), false);
     assert.equal(Object.hasOwn(seen[0].options.env, 'RUNNER_TEMP'), false);

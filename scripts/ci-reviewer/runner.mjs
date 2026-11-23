@@ -732,6 +732,7 @@ function sdkEnv(parent, credsEnv) {
     if (typeof value === 'string') out[key] = value;
   }
   for (const name of skippedEnvNames()) delete out[name];
+  out.CLAUDE_CODE_DISABLE_FILE_MENTIONS = '1';
   return out;
 }
 
