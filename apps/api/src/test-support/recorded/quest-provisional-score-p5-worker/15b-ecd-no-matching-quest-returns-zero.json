@@ -1,0 +1,69 @@
+{
+  "call": {
+    "service": "QuestProvisionalScoreCoordinator",
+    "method": "enqueueConversionDocument",
+    "noMatchingQuest": true
+  },
+  "output": {
+    "ok": true,
+    "value": 0
+  },
+  "effects": {
+    "logs": [],
+    "jobs": [],
+    "leases": [],
+    "states": [],
+    "events": [],
+    "projections": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$or": [
+            {
+              "provisional_scoring.window_start_at": {
+                "$lte": {
+                  "$date": "2026-11-10T05:00:00.000Z"
+                }
+              },
+              "provisional_scoring.window_end_exclusive_at": {
+                "$gt": {
+                  "$date": "2026-11-10T05:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "_id": {
+            "$in": [
+              {
+                "$oid": "640300000000000000000001"
+              },
+              {
+                "$oid": "640300000000000000000002"
+              }
+            ]
+          },
+          "provisional_scoring.policy": "tracked_pending_v1",
+          "provisional_scoring.state": {
+            "$in": [
+              "shadow",
+              "live"
+            ]
+          },
+          "provisional_scoring.arrival_grace_end_at": {
+            "$gt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "provisional_scoring": 1
+        }
+      }
+    ]
+  }
+}

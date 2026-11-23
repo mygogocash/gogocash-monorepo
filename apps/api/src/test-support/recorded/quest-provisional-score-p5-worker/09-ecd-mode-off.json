@@ -1,0 +1,20 @@
+{
+  "call": {
+    "service": "QuestProvisionalScoreCoordinator",
+    "method": "enqueueConversionDocument",
+    "mode": "off"
+  },
+  "output": {
+    "ok": true,
+    "value": 0
+  },
+  "effects": {
+    "logs": [],
+    "jobs": [],
+    "leases": [],
+    "states": [],
+    "events": [],
+    "projections": [],
+    "commands": []
+  }
+}
