@@ -202,10 +202,12 @@ const HEX64_RE = /^[a-f0-9]{64}$/;
  */
 function createSha256KeyMasker(): {
   reset: () => void;
+  expectZeroTransitionVersion: (conversionId: string) => void;
   scrub: (value: unknown) => unknown;
 } {
   const jobKeys = new Map<string, string>();
   const eventKeys = new Map<string, string>();
+  const zeroVersionConversions = new Set<string>();
 
   const toStandIn = (raw: string, kind: 'job_key' | 'event_key'): string => {
     const map = kind === 'job_key' ? jobKeys : eventKeys;
@@ -249,22 +251,21 @@ function createSha256KeyMasker(): {
             conversionId !== null &&
             typeof obj.source_payload_hash === 'string'
           ) {
-            const candidateVersions =
+            const expectedTransitionVersion =
               obj.source_transition_version !== undefined
-                ? [obj.source_transition_version]
-                : [null, 0];
-            expect(
-              candidateVersions.some(
-                (ver) =>
-                  stableScorePayloadHash({
-                    quest_id: questId,
-                    conversion_id: conversionId,
-                    source_payload_hash: obj.source_payload_hash,
-                    source_authoritative: obj.source_authoritative === true,
-                    source_transition_version: ver,
-                  }) === val,
-              ),
-            ).toBe(true);
+                ? obj.source_transition_version
+                : zeroVersionConversions.has(conversionId)
+                  ? 0
+                  : null;
+            expect(val).toBe(
+              stableScorePayloadHash({
+                quest_id: questId,
+                conversion_id: conversionId,
+                source_payload_hash: obj.source_payload_hash,
+                source_authoritative: obj.source_authoritative === true,
+                source_transition_version: expectedTransitionVersion,
+              }),
+            );
           }
           out[key] = toStandIn(val, key);
         } else {
@@ -280,6 +281,10 @@ function createSha256KeyMasker(): {
     reset: () => {
       jobKeys.clear();
       eventKeys.clear();
+      zeroVersionConversions.clear();
+    },
+    expectZeroTransitionVersion: (conversionId: string) => {
+      zeroVersionConversions.add(conversionId);
     },
     scrub,
   };
@@ -1331,6 +1336,7 @@ describeLocalMongo(
         },
         run: () =>
           caught(async () => {
+            keyMasker.expectZeroTransitionVersion(CONV_2);
             const conv = conversionDoc(CONV_1);
             const first = await coordinator.enqueueConversionDocument(
               conv,
