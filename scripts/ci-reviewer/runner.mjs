@@ -210,6 +210,13 @@ export function runSuites({ checkout, base, spawn, toolCwd, env }) {
   if (npm && npm.status === null && npm.signal === 'SIGTERM') {
     return { suiteStatus: 'cap', suiteNames: names, suiteLog };
   }
+  if (npm && npm.status === null && npm.signal !== 'SIGTERM') {
+    return { suiteStatus: 'not_run', suiteNames: names, suiteLog };
+  }
+  const cannotRun = `${npm?.stdout ?? ''}\n${npm?.stderr ?? ''}`;
+  if (cannotRun.includes('No workspaces found') || cannotRun.includes('Could not read package.json')) {
+    return { suiteStatus: 'not_run', suiteNames: names, suiteLog };
+  }
   if (!npm || npm.status !== 0) {
     return { suiteStatus: 'failed', suiteNames: names, suiteLog };
   }
@@ -290,12 +297,12 @@ export function collectFromTools(options) {
   const mergeBase = String(names.stdout ?? '').trim();
   const listed = call({
     command: 'git',
-    args: ['-C', checkout, 'diff', '--name-only', mergeBase, head],
+    args: ['-C', checkout, 'diff', '-z', '--name-only', '--no-renames', mergeBase, head],
     cwd: toolCwd,
   });
   if (listed.status !== 0) return unavailable('diff unavailable');
   const paths = String(listed.stdout ?? '')
-    .split(/\r?\n/)
+    .split('\0')
     .map((line) => line.trim())
     .filter(Boolean);
   const riskScript = canonicalFile(path.join(scriptsDir, 'risk-tier.mjs'));
@@ -382,7 +389,7 @@ function final(line, extra = {}) {
     suiteLog: extra.suiteLog ?? null,
     exitCode: extra.exitCode ?? 0,
     redact: extra.redact ?? false,
-    tokenFile: extra.tokenFile ?? null,
+    secrets: extra.secrets ?? null,
   };
 }
 
@@ -424,9 +431,11 @@ export function decideReview(state) {
   if (state.paid !== 'on') return final('NO VERDICT (paused)');
   if (phase === 'review' && state.oidcPresent === undefined) return { status: 'oidc' };
   if (phase === 'review' && state.oidcPresent !== true) return final('NO VERDICT (no credentials)');
-  if (state.ledgerFlag === undefined) return { status: 'ledger' };
-  if (state.ledgerFlag === 'unreadable') return final('NO VERDICT (error: ledger)');
-  if (state.ledgerFlag === 'missing') return final('NO VERDICT (no account)');
+  if (phase === 'review') {
+    if (state.ledgerFlag === undefined) return { status: 'ledger' };
+    if (state.ledgerFlag === 'unreadable') return final('NO VERDICT (error: ledger)');
+    if (state.ledgerFlag === 'missing') return final('NO VERDICT (no account)');
+  }
   if (state.selection === undefined) return { status: 'select' };
   if (state.selection.ok !== true) {
     const reason = state.selection.reason === 'unreadable' ? 'no account' : state.selection.reason;
@@ -542,18 +551,12 @@ function emit(decision, ctx) {
       findings: decision.findings,
     });
   const comment = decision.post === 'post' ? formatComment({ verdictText: rendered, head: ctx.head }) : '';
-  let tokenText = '';
-  if (typeof decision.tokenFile === 'string' && decision.tokenFile.length > 0) {
-    try {
-      tokenText = fs.readFileSync(decision.tokenFile, 'utf8');
-    } catch {
-      tokenText = '';
-    }
-  }
-  const secrets = tokenText.length >= 8 ? [tokenText] : [];
+  const secrets = Array.isArray(decision.secrets)
+    ? decision.secrets.filter((item) => typeof item === 'string' && item.length >= 8)
+    : [];
   const haystack = [rendered, summary, comment, decision.suiteLog, ctx.patch, ctx.stat];
-  if (scanTexts([tokenText], []) || scanTexts(haystack, secrets)) {
-    return emit({ ...decision, redact: true, exitCode: 1 }, ctx);
+  if (scanTexts(haystack, secrets)) {
+    return emit({ ...decision, redact: true, exitCode: 1, secrets: [] }, ctx);
   }
   const phase = ctx.phase;
   if ((phase === 'prepare' || phase === 'prepare-suites') && decision.spend !== true && decision.needSuites == null) {
@@ -732,6 +735,44 @@ function sdkEnv(parent, credsEnv) {
   return out;
 }
 
+const SECRET_FILE_CAP = 256 * 1024;
+
+function pushFileSecret(secrets, file) {
+  try {
+    const stat = fs.lstatSync(file);
+    if (stat.isSymbolicLink() || !stat.isFile() || stat.size > SECRET_FILE_CAP) return;
+    const text = fs.readFileSync(file, 'utf8');
+    if (text.length >= 8) secrets.push(text);
+  } catch {
+    /* unreadable */
+  }
+}
+
+function walkSecretDir(secrets, dir, depth) {
+  if (depth > 4) return;
+  let entries;
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walkSecretDir(secrets, full, depth + 1);
+    else if (entry.isFile()) pushFileSecret(secrets, full);
+  }
+}
+
+function readCredentialSecrets(creds) {
+  const secrets = [];
+  const tokenFile = creds?.env?.ANTHROPIC_IDENTITY_TOKEN_FILE;
+  if (typeof tokenFile === 'string' && tokenFile.length > 0) pushFileSecret(secrets, tokenFile);
+  const cache = creds?.env?.CLAUDE_CODE_FEDERATION_CACHE_DIR;
+  if (typeof cache === 'string' && cache.length > 0) walkSecretDir(secrets, cache, 0);
+  return secrets;
+}
+
 async function runAttempt(state, ctx) {
   const account = state.selection.entry;
   const named = {
@@ -772,7 +813,14 @@ async function runAttempt(state, ctx) {
       }
     }
     const caps = modelCaps(state.model);
-    const homes = [readEnv(ctx.env, 'HOME'), creds.env.HOME].filter((item) => typeof item === 'string' && item.length > 0);
+    const paid = (line, extra = {}) => final(line, {
+      ...named,
+      post: 'post',
+      ...extra,
+      costCents: extra.costCents ?? caps.capCents,
+      secrets: readCredentialSecrets(creds),
+    });
+    const homes = [creds.env.HOME].filter((item) => typeof item === 'string' && item.length > 0);
     const githubPaths = ['GITHUB_OUTPUT', 'GITHUB_ENV', 'GITHUB_PATH']
       .map((name) => readEnv(ctx.env, name))
       .filter((item) => typeof item === 'string' && item.length > 0);
@@ -784,6 +832,7 @@ async function runAttempt(state, ctx) {
       outDir: readEnv(ctx.env, 'CI_REVIEWER_OUT'),
       githubPaths,
       credentialHome: creds.env.HOME,
+      credentialDir: path.dirname(creds.env.ANTHROPIC_IDENTITY_TOKEN_FILE),
       federationCache: creds.env.CLAUDE_CODE_FEDERATION_CACHE_DIR,
     });
     const brief = fs.readFileSync(new URL('./brief-template.md', import.meta.url), 'utf8').replaceAll('{{HEAD}}', ctx.head);
@@ -804,36 +853,29 @@ async function runAttempt(state, ctx) {
       });
       result = await readResult(query({ prompt: userPrompt(state), options }));
     } catch (error) {
-      return final(`NO VERDICT (error: ${throwKind(error)})`, { ...named, post: 'post' });
+      return paid(`NO VERDICT (error: ${throwKind(error)})`);
     } finally {
       clearTimeout(timer);
     }
-    const tokenFile = creds.env.ANTHROPIC_IDENTITY_TOKEN_FILE;
-    if (!result) return final('NO VERDICT (error: result)', { ...named, post: 'post', tokenFile });
-    const costCents = usdToCents(result.total_cost_usd) ?? 0;
+    if (!result) return paid('NO VERDICT (error: result)');
+    const costCents = usdToCents(result.total_cost_usd) ?? caps.capCents;
     if (result.subtype === 'error_max_budget_usd') {
-      return final('NO VERDICT (budget)', { ...named, post: 'post', costCents, tokenFile });
+      return paid('NO VERDICT (budget)', { costCents });
     }
     if (result.subtype === 'error_max_turns') {
-      return final('NO VERDICT (cap)', { ...named, post: 'post', costCents, tokenFile });
+      return paid('NO VERDICT (cap)', { costCents });
     }
     if (result.subtype !== 'success') {
       const subtype = typeof result.subtype === 'string' && result.subtype.length > 0 ? result.subtype : 'result';
-      return final(`NO VERDICT (error: ${subtype})`, { ...named, post: 'post', costCents, tokenFile });
+      return paid(`NO VERDICT (error: ${subtype})`, { costCents });
     }
     if (result.is_error) {
-      return final('NO VERDICT (error: api)', { ...named, post: 'post', costCents, tokenFile });
+      return paid('NO VERDICT (error: api)', { costCents });
     }
     const text = String(result.result ?? '').slice(0, OUTPUT_CAP);
     const parsed = parseModelVerdict(text, ctx.head);
-    if (!parsed.ok) return final('NO VERDICT (format)', { ...named, post: 'post', costCents, tokenFile });
-    return final(parsed.verdict, {
-      ...named,
-      post: 'post',
-      costCents,
-      findings: parsed.findings,
-      tokenFile,
-    });
+    if (!parsed.ok) return paid('NO VERDICT (format)', { costCents });
+    return paid(parsed.verdict, { costCents, findings: parsed.findings });
   } finally {
     await creds?.cleanup?.();
   }

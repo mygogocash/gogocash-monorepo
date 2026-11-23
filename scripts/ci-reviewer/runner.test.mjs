@@ -12,7 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { skippedEnvNames } from './credentials.mjs';
+import { credentials, skippedEnvNames } from './credentials.mjs';
 import { childEnv, collectFromTools, parseSuitePlan, runCli, runSuites } from './runner.mjs';
 
 const HEAD = 'a'.repeat(40);
@@ -691,4 +691,354 @@ test('the runner source does not name the request env or a key prefix', () => {
   const source = readFileSync(new URL('./runner.mjs', import.meta.url), 'utf8');
   assert.equal(source.includes(`${'ACTIONS_ID_TOKEN' + '_REQUEST_'}`), false);
   assert.equal(source.includes(`${'sk-' + 'ant-'}`), false);
+});
+
+test('prepare without ledger files still asks for suites', async () => {
+  await withRoot(async (root) => {
+    layout(root);
+    rmSync(path.join(root, 'temp', 'ci-reviewer-ledger.ok'));
+    rmSync(path.join(root, 'temp', 'ci-reviewer-comments.json'));
+    const env = envFor(root);
+    delete env.ACTIONS_ID_TOKEN_REQUEST_URL;
+    delete env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+    const result = await run(root, {
+      ...closedDeps(),
+      phase: 'prepare',
+      env,
+      collect: () => eligible(),
+      table: fundedTable(),
+      now: NOW,
+    });
+    assert.equal(result.code, 0);
+    assert.equal(result.stdout, '');
+    assert.equal(readOut(root, 'need-suites'), 'yes\n');
+    assert.notEqual(readOut(root, 'context.json'), null);
+    assert.match(readOut(root, 'summary.txt'), /prepare/);
+    assert.match(readOut(root, 'summary.txt'), /account BH1/);
+    assert.equal(result.stdout.includes('error: ledger'), false);
+  });
+});
+
+test('a token printed from the deleted credential folder is redacted', async () => {
+  await withRoot(async (root) => {
+    const dirs = layout(root);
+    writeFileSync(path.join(dirs.context, 'context.json'), `${JSON.stringify({
+      suiteStatus: 'none',
+      suiteLog: '',
+    })}\n`);
+    const result = await run(root, {
+      phase: 'review',
+      env: envFor(root),
+      collect: () => eligible(),
+      table: fundedTable(),
+      now: NOW,
+      installSdk: () => {
+        throw new Error('install');
+      },
+      credentials: (account, env) => credentials(account, env, {
+        fetch: async () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({ value: 'minted-' + 'token-value' }),
+        }),
+        schedule: () => ({ unref() {} }),
+      }),
+      query: ({ options }) => {
+        const leaked = readFileSync(options.env.ANTHROPIC_IDENTITY_TOKEN_FILE, 'utf8');
+        return (async function* () {
+          yield {
+            type: 'result',
+            subtype: 'success',
+            result: `VERDICT: PASS\nHEAD: ${HEAD}\nLow: ${leaked}\n`,
+            is_error: false,
+            total_cost_usd: 1.25,
+          };
+        })();
+      },
+    });
+    assert.equal(result.code, 1);
+    assert.equal(result.stdout, 'NO VERDICT (redacted)\n');
+    assert.equal(readOut(root, 'comment.txt'), null);
+    assert.equal(readOut(root, 'post.txt'), 'redacted\n');
+  });
+});
+
+test('a federation cache secret printed in a finding is redacted', async () => {
+  await withRoot(async (root) => {
+    const dirs = layout(root);
+    writeFileSync(path.join(dirs.context, 'context.json'), `${JSON.stringify({
+      suiteStatus: 'none',
+      suiteLog: '',
+    })}\n`);
+    const cacheSecret = 'cache-' + 'secret-value';
+    const result = await run(root, {
+      phase: 'review',
+      env: envFor(root),
+      collect: () => eligible(),
+      table: fundedTable(),
+      now: NOW,
+      installSdk: () => {
+        throw new Error('install');
+      },
+      credentials: (account, env) => credentials(account, env, {
+        fetch: async () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({ value: 'minted-' + 'token-value' }),
+        }),
+        schedule: () => ({ unref() {} }),
+      }),
+      query: ({ options }) => {
+        writeFileSync(path.join(options.env.CLAUDE_CODE_FEDERATION_CACHE_DIR, 'blob'), cacheSecret);
+        return (async function* () {
+          yield {
+            type: 'result',
+            subtype: 'success',
+            result: `VERDICT: PASS\nHEAD: ${HEAD}\nLow: ${cacheSecret}\n`,
+            is_error: false,
+            total_cost_usd: 1.25,
+          };
+        })();
+      },
+    });
+    assert.equal(result.code, 1);
+    assert.equal(result.stdout, 'NO VERDICT (redacted)\n');
+    assert.equal(readOut(root, 'comment.txt'), null);
+    assert.equal(readOut(root, 'post.txt'), 'redacted\n');
+  });
+});
+
+test('a thrown review and a missing result count the opus cap', async () => {
+  await withRoot(async (root) => {
+    const dirs = layout(root);
+    writeFileSync(path.join(dirs.context, 'context.json'), `${JSON.stringify({
+      suiteStatus: 'none',
+      suiteLog: '',
+    })}\n`);
+    const calls = [];
+    const cleanups = { count: 0 };
+    const thrown = await run(root, {
+      phase: 'review',
+      env: envFor(root),
+      collect: () => eligible(),
+      table: fundedTable(),
+      now: NOW,
+      installSdk: () => {
+        throw new Error('install');
+      },
+      credentials: credsFor(root, calls, cleanups),
+      query: () => {
+        const error = new Error('secret detail');
+        error.name = 'AbortError';
+        throw error;
+      },
+    });
+    assert.equal(thrown.stdout, 'NO VERDICT (error: AbortError)\n');
+    assert.match(readOut(root, 'summary.txt'), /cost_usd 5,/);
+    assert.match(readOut(root, 'summary.txt'), /account BH1/);
+
+    const missing = await run(root, {
+      phase: 'review',
+      env: envFor(root),
+      collect: () => eligible(),
+      table: fundedTable(),
+      now: NOW,
+      installSdk: () => {
+        throw new Error('install');
+      },
+      credentials: credsFor(root, calls, cleanups),
+      query: () => (async function* () {
+        yield { type: 'assistant' };
+      })(),
+    });
+    assert.equal(missing.stdout, 'NO VERDICT (error: result)\n');
+    assert.match(readOut(root, 'summary.txt'), /cost_usd 5,/);
+  });
+});
+
+test('diff names use nul and no-renames so a move stays protected', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'ci-reviewer-diff-'));
+  try {
+    const checkout = path.join(root, 'checkout');
+    const main = path.join(root, 'main');
+    const tool = path.join(root, 'tool');
+    mkdirSync(checkout);
+    mkdirSync(main);
+    mkdirSync(tool);
+    const seen = [];
+    const listed = '.depot/workflows/ci.yml\0docs/old-ci.yml\0.depot/workflows/é.yml\0';
+    const result = collectFromTools({
+      env: {
+        CI_REVIEWER_CHECKOUT: checkout,
+        CI_REVIEWER_MAIN_DIR: main,
+        CI_REVIEWER_BASE: 'refs/remotes/origin/main',
+        CI_REVIEWER_HEAD: HEAD,
+        PATH: '/usr/bin',
+      },
+      toolCwd: tool,
+      spawn(spec) {
+        seen.push(spec.args);
+        if (spec.args.includes('merge-base')) {
+          return { status: 0, signal: null, stdout: `${HEAD}\n`, stderr: '' };
+        }
+        if (spec.args.includes('--name-only')) {
+          return { status: 0, signal: null, stdout: listed, stderr: '' };
+        }
+        return { status: 0, signal: null, stdout: '', stderr: '' };
+      },
+    });
+    const nameArgs = seen.find((args) => args.includes('--name-only'));
+    assert.ok(nameArgs.includes('-z'));
+    assert.ok(nameArgs.includes('--no-renames'));
+    assert.deepEqual(result.paths, [
+      '.depot/workflows/ci.yml',
+      'docs/old-ci.yml',
+      '.depot/workflows/é.yml',
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a suite that cannot run is not_run', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'ci-reviewer-suite-gap-'));
+  const checkout = path.join(root, 'checkout');
+  const toolCwd = path.join(root, 'tool');
+  mkdirSync(checkout);
+  mkdirSync(toolCwd);
+  const plan = {
+    status: 0,
+    signal: null,
+    stdout: '[mongo-specs] apps/api/src/a.mongo.integration.spec.ts: shard 1\n',
+    stderr: '',
+  };
+  try {
+    const missingWorkspace = runSuites({
+      checkout,
+      base: 'refs/remotes/origin/main',
+      toolCwd,
+      env: { PATH: '/usr/bin' },
+      spawn: (spec) => {
+        if (spec.command === 'npm') {
+          return {
+            status: 1,
+            signal: null,
+            stdout: '',
+            stderr: 'npm error No workspaces found: --workspace=gogocash-api',
+          };
+        }
+        return plan;
+      },
+    });
+    assert.equal(missingWorkspace.suiteStatus, 'not_run');
+
+    const missingPackage = runSuites({
+      checkout,
+      base: 'refs/remotes/origin/main',
+      toolCwd,
+      env: { PATH: '/usr/bin' },
+      spawn: (spec) => {
+        if (spec.command === 'npm') {
+          return { status: 1, signal: null, stdout: '', stderr: 'Could not read package.json' };
+        }
+        return plan;
+      },
+    });
+    assert.equal(missingPackage.suiteStatus, 'not_run');
+
+    const spawnFailed = runSuites({
+      checkout,
+      base: 'refs/remotes/origin/main',
+      toolCwd,
+      env: { PATH: '/usr/bin' },
+      spawn: (spec) => {
+        if (spec.command === 'npm') return { status: null, signal: null, stdout: '', stderr: '' };
+        return plan;
+      },
+    });
+    assert.equal(spawnFailed.suiteStatus, 'not_run');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('budget, turns, is_error, and other subtypes stay public', async () => {
+  await withRoot(async (root) => {
+    const dirs = layout(root);
+    writeFileSync(path.join(dirs.context, 'context.json'), `${JSON.stringify({
+      suiteStatus: 'passed',
+      suiteNames: [],
+      suiteLog: 'ok',
+    })}\n`);
+    const calls = [];
+    const cleanups = { count: 0 };
+    const review = (message) => run(root, {
+      phase: 'review',
+      env: envFor(root),
+      collect: () => eligible(),
+      table: fundedTable(),
+      now: NOW,
+      installSdk: () => {
+        throw new Error('install');
+      },
+      credentials: credsFor(root, calls, cleanups),
+      query: () => (async function* () {
+        yield { type: 'result', is_error: false, total_cost_usd: 1.25, ...message };
+      })(),
+    });
+    const budget = await review({ subtype: 'error_max_budget_usd' });
+    assert.equal(budget.stdout, 'NO VERDICT (budget)\n');
+    const turns = await review({ subtype: 'error_max_turns' });
+    assert.equal(turns.stdout, 'NO VERDICT (cap)\n');
+    const api = await review({ subtype: 'success', is_error: true });
+    assert.equal(api.stdout, 'NO VERDICT (error: api)\n');
+    const other = await review({ subtype: 'error_max_structured_output_retries' });
+    assert.equal(other.stdout, 'NO VERDICT (error: error_max_structured_output_retries)\n');
+  });
+});
+
+test('the sdk env is only path plus the federation names', async () => {
+  await withRoot(async (root) => {
+    const dirs = layout(root);
+    writeFileSync(path.join(dirs.context, 'context.json'), `${JSON.stringify({
+      suiteStatus: 'none',
+      suiteLog: '',
+    })}\n`);
+    const seen = [];
+    const result = await run(root, {
+      phase: 'review',
+      env: envFor(root, { HOME: path.join(root, 'runner-home') }),
+      collect: () => eligible(),
+      table: fundedTable(),
+      now: NOW,
+      installSdk: () => {
+        throw new Error('install');
+      },
+      credentials: credsFor(root, [], { count: 0 }),
+      query: queryFor(seen, passText()),
+    });
+    assert.equal(result.stdout, 'VERDICT: PASS\n');
+    assert.deepEqual(Object.keys(seen[0].options.env).sort(), [
+      'ANTHROPIC_FEDERATION_RULE_ID',
+      'ANTHROPIC_IDENTITY_TOKEN_FILE',
+      'ANTHROPIC_ORGANIZATION_ID',
+      'ANTHROPIC_SERVICE_ACCOUNT_ID',
+      'ANTHROPIC_WORKSPACE_ID',
+      'CLAUDE_CODE_FEDERATION_CACHE_DIR',
+      'HOME',
+      'PATH',
+    ]);
+    assert.equal(seen[0].options.env.HOME, path.join(root, 'cred-home'));
+    assert.equal(Object.hasOwn(seen[0].options.env, 'CI_REVIEWER_PAID'), false);
+    assert.equal(Object.hasOwn(seen[0].options.env, 'RUNNER_TEMP'), false);
+    assert.equal(typeof seen[0].options.canUseTool, 'function');
+    assert.equal(seen[0].options.cwd, path.join(root, 'checkout'));
+    assert.equal(seen[0].options.maxTurns, 30);
+    assert.equal(seen[0].options.maxBudgetUsd, 5);
+    assert.deepEqual(seen[0].options.tools, ['Read', 'Grep', 'Glob']);
+    assert.equal(seen[0].options.strictMcpConfig, true);
+    assert.equal(seen[0].options.permissionMode, 'default');
+    assert.deepEqual(seen[0].options.settings.permissions.ask, ['Read', 'Grep', 'Glob']);
+    assert.equal(seen[0].options.settings.permissions.blockReadsOutsideWorkingDirectories, true);
+  });
 });

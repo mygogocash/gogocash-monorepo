@@ -47,3 +47,16 @@ test('protected paths stop at the directory boundary', () => {
   assert.equal(isProtectedPath('scripts/city'), false);
   assert.equal(decideEligibility(fixture({ paths: ['scripts/city'] })).eligible, true);
 });
+
+test('medium tier and the other protected roots stay pinned', () => {
+  assert.equal(decideEligibility(fixture({ tier: 'medium' })).eligible, true);
+  assert.equal(decideEligibility(fixture({
+    paths: Array.from({ length: FILE_CAP }, () => 'docs/note.md'),
+  })).eligible, true);
+  assert.equal(isProtectedPath('.github/workflows/ci.yml'), true);
+  assert.equal(isProtectedPath('.claude/settings.json'), true);
+  assert.equal(isProtectedPath('scripts/agent-hooks/guard.mjs'), true);
+  assert.equal(isProtectedPath('scripts/risk-tier.config.json'), true);
+  assert.equal(decideEligibility(fixture({ paths: ['.github/workflows/ci.yml'] })).reason, 'protected path');
+  assert.equal(decideEligibility(fixture({ tier: 'high' })).eligible, false);
+});

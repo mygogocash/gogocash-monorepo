@@ -64,3 +64,52 @@ test('SDK options disallow every other built-in and install the pinned spec with
   assert.deepEqual(plan.args, ['install', '--ignore-scripts', '--prefix', '/tmp/sdk', SDK_SPEC]);
   assert.equal(SDK_SPEC, '@anthropic-ai/claude-agent-sdk@0.3.325');
 });
+
+test('sdk options match the pinned ask rules and blocks', () => {
+  const abortController = new AbortController();
+  const options = buildSdkOptions({
+    cwd: '/work/checkout',
+    env: { PATH: '/usr/bin' },
+    model: 'claude-opus-5-5',
+    canUseTool() {},
+    abortController,
+    maxTurns: 30,
+    maxBudgetUsd: 5,
+    systemPrompt: 'brief',
+  });
+  assert.equal(typeof options.canUseTool, 'function');
+  const { canUseTool, abortController: seenAbort, ...rest } = options;
+  assert.equal(seenAbort, abortController);
+  assert.equal(typeof canUseTool, 'function');
+  assert.deepEqual(rest, {
+    cwd: '/work/checkout',
+    tools: ['Read', 'Grep', 'Glob'],
+    allowedTools: ['Read', 'Grep', 'Glob'],
+    settingSources: [],
+    strictMcpConfig: true,
+    mcpServers: {},
+    skills: [],
+    plugins: [],
+    permissionMode: 'default',
+    effort: 'medium',
+    env: { PATH: '/usr/bin' },
+    model: 'claude-opus-5-5',
+    maxTurns: 30,
+    maxBudgetUsd: 5,
+    systemPrompt: 'brief',
+    disallowedTools: disallowedBuiltinTools(),
+    agents: {},
+    settings: {
+      permissions: {
+        allow: ['Read', 'Grep', 'Glob'],
+        ask: ['Read', 'Grep', 'Glob'],
+        blockReadsOutsideWorkingDirectories: true,
+        blockWritesOutsideWorkingDirectories: true,
+        disableBypassPermissionsMode: 'disable',
+      },
+    },
+  });
+  for (const tool of ['Read', 'Grep', 'Glob']) {
+    assert.equal(options.settings.permissions.ask.includes(tool), true);
+  }
+});
