@@ -30,7 +30,11 @@ import {
 } from 'src/test-support/recorded-service-call';
 import { UserIdentityService } from 'src/user/user-identity.service';
 
-import { CELO_ACTION_VERIFIER } from './chain/celo-action-verifier';
+import {
+  CELO_ACTION_VERIFIER,
+  type CeloActionVerifier,
+  type CeloVerifierRejection,
+} from './chain/celo-action-verifier';
 import { PartnerCircuitBreakerService } from './partner-circuit-breaker.service';
 import { PartnerCredentialService } from './partner-credential.service';
 import type { AuthenticatedPartnerRequest } from './partner-credential.guard';
@@ -98,6 +102,8 @@ jest.mock('./partner-crypto', () => {
  * Fake credential material only (`sk_fake_*`, `pk_fake_*`). Watched
  * collections: `partner_apps`, `partner_credentials`,
  * `partner_event_receipts`, `partner_circuit_breaker_events`.
+ * 65 isolated steps. `PARTNER_MINIPAY_ENABLED` is cleared per step so an
+ * ambient `false` cannot trip the kill switch.
  */
 const RECORDED_NOW = new Date('2026-11-22T05:00:00.000Z');
 const OCCURRED_AT = '2026-11-22T05:30:00.000Z';
@@ -129,7 +135,29 @@ const RECEIPT_STAMP = new Types.ObjectId('66f100000000000000000103');
 const LEGACY_OUTBOX = new Types.ObjectId('66f200000000000000000201');
 
 const WALLET_LINKED = '0xfake0000000000000000000000000000000001';
+const WALLET_MIXED = '0xFAKE0000000000000000000000000000000001';
 const WALLET_GHOST = '0xfake0000000000000000000000000000000099';
+const WALLET_UNLINKED = '0xfake0000000000000000000000000000000098';
+const ISSUED_ID = 'pk_fake_0001';
+const ISSUED_SECRET = 'sk_fake_secret_0001';
+const CHAIN_TX =
+  '0xabc0000000000000000000000000000000000000000000000000000000000001';
+const OTHER_USER = new Types.ObjectId('66f000000000000000000099');
+const RECEIPT_GUARD = new Types.ObjectId('66f100000000000000000104');
+const RECEIPT_GUARD_OUTCOME = new Types.ObjectId('66f100000000000000000105');
+const RECEIPT_GUARD_REASON = new Types.ObjectId('66f100000000000000000106');
+
+const VERIFIER_REASONS = [
+  'CHAIN_ID_MISMATCH',
+  'RECEIPT_NOT_FOUND',
+  'RECEIPT_FAILED',
+  'CONFIRMATIONS_INSUFFICIENT',
+  'TRANSFER_LOG_MISSING',
+  'TOKEN_NOT_ALLOWLISTED',
+  'WASH_TRANSFER',
+  'AMOUNT_BELOW_MINIMUM',
+  'RPC_UNAVAILABLE',
+] as const satisfies readonly CeloVerifierRejection[];
 
 const SANDBOX_PARTNER: AuthenticatedPartnerRequest = {
   partner_key: 'minipay',
@@ -242,6 +270,7 @@ describeLocalMongo(
     });
 
     beforeAll(async () => {
+      delete process.env.PARTNER_MINIPAY_ENABLED;
       jest.useFakeTimers({
         now: RECORDED_NOW,
         doNotFake: [
@@ -434,6 +463,56 @@ describeLocalMongo(
           secret_salt: 'salt',
           status: 'active',
         },
+        {
+          partner_key: partnerKey,
+          credential_id: 'pk_fake_decoy_live_same_partner',
+          env: 'live',
+          secret_hash: 'hash',
+          secret_salt: 'salt',
+          status: 'active',
+          created_at: new Date('1970-01-01T00:00:01.000Z'),
+        },
+        {
+          partner_key: 'other_partner',
+          credential_id: 'pk_fake_decoy_sandbox_other',
+          env: 'sandbox',
+          secret_hash: 'hash',
+          secret_salt: 'salt',
+          status: 'active',
+          created_at: new Date('1970-01-01T00:00:02.000Z'),
+        },
+      ]);
+    }
+
+    async function insertActiveCountDecoys(): Promise<void> {
+      await side.collection(COLL.creds).insertMany([
+        {
+          _id: new Types.ObjectId('66f3000000000000000000a1'),
+          partner_key: 'minipay',
+          credential_id: 'pk_fake_decoy_revoked',
+          env: 'sandbox',
+          secret_hash: 'hash',
+          secret_salt: 'salt',
+          status: 'revoked',
+        },
+        {
+          _id: new Types.ObjectId('66f3000000000000000000a2'),
+          partner_key: 'minipay',
+          credential_id: 'pk_fake_decoy_other_env',
+          env: 'live',
+          secret_hash: 'hash',
+          secret_salt: 'salt',
+          status: 'active',
+        },
+        {
+          _id: new Types.ObjectId('66f3000000000000000000a3'),
+          partner_key: 'other_partner',
+          credential_id: 'pk_fake_decoy_other_partner',
+          env: 'sandbox',
+          secret_hash: 'hash',
+          secret_salt: 'salt',
+          status: 'active',
+        },
       ]);
     }
 
@@ -516,7 +595,20 @@ describeLocalMongo(
           quarantine_reason: 'PARTNER_KILL_SWITCH_TRIPPED',
           identity_provider: 'minipay',
           external_user_id: WALLET_GHOST,
-          user_id: USER,
+          user_id: null,
+          occurred_at: now,
+          config_revision: 3,
+        },
+        {
+          partner_key: 'minipay',
+          credential_env: 'live',
+          event_id: 'decoy-wrong-external',
+          action_key: 'signup',
+          outcome: 'quarantined',
+          quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+          identity_provider: 'minipay',
+          external_user_id: WALLET_UNLINKED,
+          user_id: null,
           occurred_at: now,
           config_revision: 3,
         },
@@ -568,11 +660,83 @@ describeLocalMongo(
 
     type PrepareOpts = { registryDecoys?: boolean };
 
+    function setChainVerifier(verifier: CeloActionVerifier | null): void {
+      (
+        ingest as unknown as { chainVerifier: CeloActionVerifier | null }
+      ).chainVerifier = verifier;
+    }
+
+    async function awardSnapshots(): Promise<
+      Array<{
+        source_type: unknown;
+        source_event_id: unknown;
+        payload: unknown;
+      }>
+    > {
+      const rows = await side
+        .collection(COLL.outbox)
+        .find({})
+        .sort({ source_event_id: 1 })
+        .toArray();
+      return rows.map((row) => ({
+        source_type: row.source_type,
+        source_event_id: row.source_event_id,
+        payload: row.payload,
+      }));
+    }
+
+    function hexId(value: unknown): string | null {
+      if (!value) return null;
+      if (typeof value === 'string') return value;
+      const withHex = value as { toHexString?: () => string };
+      if (typeof withHex.toHexString === 'function')
+        return withHex.toHexString();
+      return String(value);
+    }
+
+    async function receiptAnswer(eventId: string): Promise<{
+      event_id: string;
+      outcome: unknown;
+      quarantine_reason: unknown;
+      user_id: string | null;
+      external_user_id: unknown;
+    } | null> {
+      const row = await side.collection(COLL.receipts).findOne({
+        event_id: eventId,
+      });
+      if (!row) return null;
+      return {
+        event_id: eventId,
+        outcome: row.outcome,
+        quarantine_reason: row.quarantine_reason ?? null,
+        user_id: hexId(row.user_id),
+        external_user_id: row.external_user_id ?? null,
+      };
+    }
+
+    function chainEvent(
+      eventId: string,
+      over: Record<string, unknown> = {},
+    ): Record<string, unknown> {
+      return {
+        event_id: eventId,
+        action_key: 'transfer',
+        occurred_at: OCCURRED_AT,
+        wallet: WALLET_LINKED,
+        tx_hash: CHAIN_TX,
+        log_index: 2,
+        chain_id: 42220,
+        ...over,
+      };
+    }
+
     async function prepareStep(
       minute: number,
       extra?: () => Promise<void>,
       opts?: PrepareOpts,
     ): Promise<void> {
+      delete process.env.PARTNER_MINIPAY_ENABLED;
+      setChainVerifier(null);
       stepClock(minute);
       pinObjectIds(minute);
       credentialSeq = 0;
@@ -615,6 +779,8 @@ describeLocalMongo(
     }
 
     async function runRecordedStep(name: string): Promise<void> {
+      delete process.env.PARTNER_MINIPAY_ENABLED;
+      setChainVerifier(null);
       const minute = parseInt(name, 10);
       switch (name) {
         case '01-registry-list-empty':
@@ -788,7 +954,13 @@ describeLocalMongo(
             { method: 'issue', partnerKey: 'minipay', env: 'sandbox' },
             () => caught(() => credentials.issue('minipay', 'sandbox')),
             async () =>
-              prepareStep(minute, async () => issueNMinipaySandbox(1)),
+              prepareStep(minute, async () => {
+                await seedMinipayLive();
+                await insertActiveCountDecoys();
+                const issued = await credentials.issue('minipay', 'sandbox');
+                issuedPlaintext = issued.plaintext_secret;
+                issuedCredentialId = issued.credential_id;
+              }),
           );
           break;
         case '14-credential-issue-cap':
@@ -805,22 +977,19 @@ describeLocalMongo(
             '15-credential-verify-success',
             {
               method: 'verify',
-              credentialId: issuedCredentialId,
+              credentialId: ISSUED_ID,
             },
-            () =>
-              caught(() =>
-                credentials.verify(issuedCredentialId, issuedPlaintext),
-              ),
+            () => caught(() => credentials.verify(ISSUED_ID, ISSUED_SECRET)),
             async () => prepareStep(minute, async () => issueMinipaySandbox()),
           );
           break;
         case '16-credential-verify-wrong-secret':
           await replayRaw(
             '16-credential-verify-wrong-secret',
-            { method: 'verify', credentialId: issuedCredentialId },
+            { method: 'verify', credentialId: ISSUED_ID },
             () =>
               caught(() =>
-                credentials.verify(issuedCredentialId, 'sk_fake_wrong_secret'),
+                credentials.verify(ISSUED_ID, 'sk_fake_wrong_secret'),
               ),
             async () => prepareStep(minute, async () => issueMinipaySandbox()),
           );
@@ -842,10 +1011,9 @@ describeLocalMongo(
             {
               method: 'revoke',
               partnerKey: 'minipay',
-              credentialId: issuedCredentialId,
+              credentialId: ISSUED_ID,
             },
-            () =>
-              caught(() => credentials.revoke('minipay', issuedCredentialId)),
+            () => caught(() => credentials.revoke('minipay', ISSUED_ID)),
             async () => prepareStep(minute, async () => issueMinipaySandbox()),
           );
           break;
@@ -855,14 +1023,13 @@ describeLocalMongo(
             {
               method: 'revoke',
               partnerKey: 'minipay',
-              credentialId: issuedCredentialId,
+              credentialId: ISSUED_ID,
             },
-            () =>
-              caught(() => credentials.revoke('minipay', issuedCredentialId)),
+            () => caught(() => credentials.revoke('minipay', ISSUED_ID)),
             async () =>
               prepareStep(minute, async () => {
                 await issueMinipaySandbox();
-                await credentials.revoke('minipay', issuedCredentialId);
+                await credentials.revoke('minipay', ISSUED_ID);
               }),
           );
           break;
@@ -1013,7 +1180,7 @@ describeLocalMongo(
                       event_id: 'evt-unlinked',
                       action_key: 'signup',
                       occurred_at: OCCURRED_AT,
-                      wallet: WALLET_GHOST,
+                      wallet: WALLET_UNLINKED,
                     },
                   ],
                 }),
@@ -1127,44 +1294,42 @@ describeLocalMongo(
         case '32-ingest-legacy-outbox-skip-emit':
           await replayRaw(
             '32-ingest-legacy-outbox-skip-emit',
-            { method: 'ingestBatch', legacyOutbox: true },
-            async () =>
+            { method: 'ingestBatch', legacyOutbox: ':vN' },
+            () =>
               caught(async () => {
-                await withEnv({ PARTNER_MINIPAY_ENABLED: 'true' }, async () => {
-                  await outbox.create({
-                    _id: LEGACY_OUTBOX,
-                    source_type: 'partner_action',
-                    source_event_id: 'partner:minipay:evt-legacy:v2',
-                    aggregate_id: USER.toHexString(),
-                    event_type: 'partner_action_recorded',
-                    transition_version: 1,
-                    occurred_at: RECORDED_NOW,
-                    payload: {
-                      user_id: USER.toHexString(),
-                      partner_key: 'minipay',
+                const batch = await ingest.ingestBatch({
+                  partner: LIVE_PARTNER,
+                  events: [
+                    {
+                      event_id: 'evt-legacy',
+                      action_key: 'signup',
+                      occurred_at: OCCURRED_AT,
+                      wallet: WALLET_LINKED,
                     },
-                    status: 'pending',
-                    attempts: 0,
-                    available_at: RECORDED_NOW,
-                  });
-                  return ingest.ingestBatch({
-                    partner: LIVE_PARTNER,
-                    events: [
-                      {
-                        event_id: 'evt-legacy',
-                        action_key: 'signup',
-                        occurred_at: OCCURRED_AT,
-                        wallet: WALLET_LINKED,
-                      },
-                    ],
-                  });
+                  ],
                 });
+                return { batch, awards: await awardSnapshots() };
               }),
             async () =>
               prepareStep(minute, async () => {
                 await seedIngestBase();
-                await side.collection(COLL.receipts).deleteMany({
-                  event_id: 'evt-legacy',
+                await outbox.create({
+                  _id: LEGACY_OUTBOX,
+                  source_type: 'partner_action',
+                  source_event_id: 'partner:minipay:evt-legacy:v2',
+                  aggregate_id: USER.toHexString(),
+                  event_type: 'partner_action_recorded',
+                  transition_version: 1,
+                  occurred_at: RECORDED_NOW,
+                  payload: {
+                    user_id: USER.toHexString(),
+                    partner_key: 'minipay',
+                    action_key: 'signup',
+                    legacy: 'v2',
+                  },
+                  status: 'pending',
+                  attempts: 0,
+                  available_at: RECORDED_NOW,
                 });
               }),
           );
@@ -1239,13 +1404,14 @@ describeLocalMongo(
             '35-reattribute-promote-live',
             { method: 'reattributeQuarantined' },
             () =>
-              caught(() =>
-                reattribute.reattributeQuarantined({
+              caught(async () => {
+                const promoted = await reattribute.reattributeQuarantined({
                   userId: USER,
                   provider: 'minipay',
                   externalUserId: WALLET_GHOST,
-                }),
-              ),
+                });
+                return { promoted, awards: await awardSnapshots() };
+              }),
             async () =>
               prepareStep(minute, async () => {
                 await seedMinipayLive();
@@ -1311,13 +1477,14 @@ describeLocalMongo(
             '37-reattribute-sandbox-accept',
             { method: 'reattributeQuarantined', credential_env: 'sandbox' },
             () =>
-              caught(() =>
-                reattribute.reattributeQuarantined({
+              caught(async () => {
+                const promoted = await reattribute.reattributeQuarantined({
                   userId: USER,
                   provider: 'minipay',
                   externalUserId: '0xfake00000000000000000000000000000000ab',
-                }),
-              ),
+                });
+                return { promoted, awards: await awardSnapshots() };
+              }),
             async () =>
               prepareStep(minute, async () => {
                 await seedMinipayLive();
@@ -1617,9 +1784,7 @@ describeLocalMongo(
               const spy = jest.spyOn(receipts, 'findOne').mockImplementation(
                 () =>
                   ({
-                    lean: () => ({
-                      exec: async () => null,
-                    }),
+                    lean: () => Promise.resolve(null),
                   }) as never,
               );
               return caught(() =>
@@ -1696,6 +1861,605 @@ describeLocalMongo(
               ),
           );
           break;
+        case '51-ingest-daily-cap-boundary-accept':
+          await replayRaw(
+            '51-ingest-daily-cap-boundary-accept',
+            { method: 'ingestBatch', already: 1, cap: 2, outcome: 'accepted' },
+            () =>
+              caught(() =>
+                ingest.ingestBatch({
+                  partner: LIVE_PARTNER,
+                  events: [
+                    {
+                      event_id: 'evt-cap-boundary',
+                      action_key: 'signup',
+                      occurred_at: OCCURRED_AT,
+                      wallet: WALLET_LINKED,
+                    },
+                  ],
+                }),
+              ),
+            async () =>
+              prepareStep(minute, async () => {
+                await seedIngestBase();
+                const now = new Date(RECORDED_NOW.getTime() + minute * 60_000);
+                await insertDailyCapDecoys(now);
+                await side.collection(COLL.receipts).insertOne({
+                  partner_key: 'minipay',
+                  credential_env: 'live',
+                  outcome: 'accepted',
+                  event_id: 'cap-seed-boundary',
+                  action_key: 'signup',
+                  occurred_at: now,
+                  createdAt: now,
+                  user_id: USER,
+                  identity_provider: 'minipay',
+                  external_user_id: WALLET_LINKED,
+                  config_revision: 3,
+                });
+              }),
+          );
+          break;
+        case '52-ingest-daily-cap-zero':
+          await replayRaw(
+            '52-ingest-daily-cap-zero',
+            { method: 'ingestBatch', cap: 0 },
+            () =>
+              caught(() =>
+                ingest.ingestBatch({
+                  partner: LIVE_PARTNER,
+                  events: [
+                    {
+                      event_id: 'evt-cap-zero',
+                      action_key: 'signup',
+                      occurred_at: OCCURRED_AT,
+                      wallet: WALLET_LINKED,
+                    },
+                  ],
+                }),
+              ),
+            async () =>
+              prepareStep(minute, async () => {
+                await seedIngestBase();
+                await side
+                  .collection(COLL.apps)
+                  .updateOne(
+                    { partner_key: 'minipay' },
+                    { $set: { daily_point_cap: 0 } },
+                  );
+              }),
+          );
+          break;
+        case '53-ingest-kill-switch-typo-accepts':
+          await replayRaw(
+            '53-ingest-kill-switch-typo-accepts',
+            { method: 'ingestBatch', env: 'FALSE' },
+            () =>
+              caught(() =>
+                withEnv({ PARTNER_MINIPAY_ENABLED: 'FALSE' }, () =>
+                  ingest.ingestBatch({
+                    partner: LIVE_PARTNER,
+                    events: [
+                      {
+                        event_id: 'evt-kill-typo',
+                        action_key: 'signup',
+                        occurred_at: OCCURRED_AT,
+                        wallet: WALLET_LINKED,
+                      },
+                    ],
+                  }),
+                ),
+              ),
+            async () => prepareStep(minute, async () => seedIngestBase()),
+          );
+          break;
+        case '54-ingest-wallet-casefold':
+          await replayRaw(
+            '54-ingest-wallet-casefold',
+            { method: 'ingestBatch', wallet: 'mixed-case' },
+            () =>
+              caught(async () => {
+                const batch = await ingest.ingestBatch({
+                  partner: LIVE_PARTNER,
+                  events: [
+                    {
+                      event_id: 'evt-casefold',
+                      action_key: 'signup',
+                      occurred_at: OCCURRED_AT,
+                      wallet: WALLET_MIXED,
+                    },
+                  ],
+                });
+                return {
+                  batch,
+                  receipt: await receiptAnswer('evt-casefold'),
+                };
+              }),
+            async () => prepareStep(minute, async () => seedIngestBase()),
+          );
+          break;
+        case '55-ingest-replay-window-boundary':
+          await replayRaw(
+            '55-ingest-replay-window-boundary',
+            { method: 'ingestBatch', boundary: 'oldestAllowed' },
+            () => {
+              const nowMs = RECORDED_NOW.getTime() + minute * 60_000;
+              const onBoundary = new Date(nowMs - 24 * 3_600_000).toISOString();
+              const beforeBoundary = new Date(
+                nowMs - 24 * 3_600_000 - 1,
+              ).toISOString();
+              return caught(() =>
+                ingest.ingestBatch({
+                  partner: LIVE_PARTNER,
+                  events: [
+                    {
+                      event_id: 'evt-replay-on-boundary',
+                      action_key: 'signup',
+                      occurred_at: onBoundary,
+                      wallet: WALLET_LINKED,
+                    },
+                    {
+                      event_id: 'evt-replay-before-boundary',
+                      action_key: 'signup',
+                      occurred_at: beforeBoundary,
+                      wallet: WALLET_LINKED,
+                    },
+                  ],
+                }),
+              );
+            },
+            async () => prepareStep(minute, async () => seedIngestBase()),
+          );
+          break;
+        case '56-ingest-amount-zero-accepts':
+          await replayRaw(
+            '56-ingest-amount-zero-accepts',
+            { method: 'ingestBatch', amount: 0 },
+            () =>
+              caught(() =>
+                ingest.ingestBatch({
+                  partner: LIVE_PARTNER,
+                  events: [
+                    {
+                      event_id: 'evt-amount-zero',
+                      action_key: 'ecosystem_interaction',
+                      occurred_at: OCCURRED_AT,
+                      wallet: WALLET_LINKED,
+                      amount: 0,
+                    },
+                  ],
+                }),
+              ),
+            async () =>
+              prepareStep(minute, async () => {
+                const doc = minipayLiveDoc({
+                  actions: minipayLiveDoc().actions.map((action) =>
+                    action.action_key === 'ecosystem_interaction'
+                      ? { ...action, value_kind: 'amount_minor' }
+                      : action,
+                  ),
+                });
+                await side.collection(COLL.apps).insertOne(doc as never);
+                const live = await credentials.issue('minipay', 'live');
+                LIVE_PARTNER.credential_id = live.credential_id;
+              }),
+          );
+          break;
+        case '57-ingest-status-unrecognized':
+          await replayRaw(
+            '57-ingest-status-unrecognized',
+            { method: 'ingestBatch', status: null },
+            () =>
+              caught(() =>
+                ingest.ingestBatch({
+                  partner: LIVE_PARTNER,
+                  events: [
+                    {
+                      event_id: 'evt-status-missing',
+                      action_key: 'signup',
+                      occurred_at: OCCURRED_AT,
+                      wallet: WALLET_LINKED,
+                    },
+                  ],
+                }),
+              ),
+            async () =>
+              prepareStep(minute, async () => {
+                await seedIngestBase();
+                await side
+                  .collection(COLL.apps)
+                  .updateOne(
+                    { partner_key: 'minipay' },
+                    { $set: { status: null } },
+                  );
+              }),
+          );
+          break;
+        case '58-ingest-missing-action-and-max-batch':
+          await replayRaw(
+            '58-ingest-missing-action-and-max-batch',
+            { method: 'ingestBatch', max_batch: 1 },
+            () =>
+              caught(() =>
+                ingest.ingestBatch({
+                  partner: LIVE_PARTNER,
+                  events: [
+                    {
+                      event_id: 'evt-no-action',
+                      occurred_at: OCCURRED_AT,
+                      wallet: WALLET_LINKED,
+                    } as never,
+                    {
+                      event_id: 'evt-over-max',
+                      action_key: 'signup',
+                      occurred_at: OCCURRED_AT,
+                      wallet: WALLET_LINKED,
+                    },
+                  ],
+                }),
+              ),
+            async () =>
+              prepareStep(minute, async () => {
+                await seedIngestBase();
+                await side
+                  .collection(COLL.apps)
+                  .updateOne(
+                    { partner_key: 'minipay' },
+                    { $set: { 'ingest_limits.max_batch': 1 } },
+                  );
+              }),
+          );
+          break;
+        case '59-ingest-chain-fail-closed':
+          await replayRaw(
+            '59-ingest-chain-fail-closed',
+            { method: 'ingestBatch', chain: 'fail-closed' },
+            () =>
+              caught(async () => {
+                const batch = await ingest.ingestBatch({
+                  partner: LIVE_PARTNER,
+                  events: [
+                    chainEvent('evt-chain-amount', { amount: 10 }),
+                    chainEvent('evt-chain-provenance', {
+                      tx_hash: ' ',
+                      log_index: undefined,
+                      chain_id: undefined,
+                    }),
+                    chainEvent('evt-chain-no-verifier'),
+                  ] as never,
+                });
+                return { batch, awards: await awardSnapshots() };
+              }),
+            async () => prepareStep(minute, async () => seedIngestBase()),
+          );
+          break;
+        case '60-ingest-chain-config-missing':
+          await replayRaw(
+            '60-ingest-chain-config-missing',
+            { method: 'ingestBatch', chain: 'no-config' },
+            () =>
+              caught(async () => {
+                const batch = await ingest.ingestBatch({
+                  partner: LIVE_PARTNER,
+                  events: [chainEvent('evt-chain-no-config')] as never,
+                });
+                return { batch, awards: await awardSnapshots() };
+              }),
+            async () =>
+              prepareStep(minute, async () => {
+                await seedIngestBase();
+                await side
+                  .collection(COLL.apps)
+                  .updateOne(
+                    { partner_key: 'minipay' },
+                    { $set: { chain_config: null } },
+                  );
+              }),
+          );
+          break;
+        case '61-ingest-chain-verifier-reject':
+          await replayRaw(
+            '61-ingest-chain-verifier-reject',
+            { method: 'ingestBatch', chain: 'verifier-reject' },
+            () =>
+              caught(async () => {
+                setChainVerifier({
+                  verify: async (input) => ({
+                    ok: false,
+                    reason: input.event_id.slice(
+                      'evt-chain-'.length,
+                    ) as CeloVerifierRejection,
+                    detail: 'mapped',
+                  }),
+                });
+                const batch = await ingest.ingestBatch({
+                  partner: LIVE_PARTNER,
+                  events: VERIFIER_REASONS.map((reason) =>
+                    chainEvent(`evt-chain-${reason}`),
+                  ) as never,
+                });
+                return { batch, awards: await awardSnapshots() };
+              }),
+            async () => prepareStep(minute, async () => seedIngestBase()),
+          );
+          break;
+        case '62-ingest-chain-verifier-accept':
+          await replayRaw(
+            '62-ingest-chain-verifier-accept',
+            { method: 'ingestBatch', chain: 'verifier-accept' },
+            () =>
+              caught(async () => {
+                setChainVerifier({
+                  verify: async () => ({
+                    ok: true,
+                    amount_minor: 250,
+                    token_address: '0xceb0000000000000000000000000000000000001',
+                    recipient: WALLET_LINKED,
+                    confirmations: 3,
+                  }),
+                });
+                const batch = await ingest.ingestBatch({
+                  partner: LIVE_PARTNER,
+                  events: [chainEvent('evt-chain-accept')] as never,
+                });
+                return { batch, awards: await awardSnapshots() };
+              }),
+            async () => prepareStep(minute, async () => seedIngestBase()),
+          );
+          break;
+        case '63-reattribute-kill-switch-stamps':
+          await replayRaw(
+            '63-reattribute-kill-switch-stamps',
+            { method: 'reattributeQuarantined', killSwitch: true },
+            () =>
+              caught(() =>
+                withEnv({ PARTNER_MINIPAY_ENABLED: 'false' }, async () => {
+                  const promoted = await reattribute.reattributeQuarantined({
+                    userId: USER,
+                    provider: 'minipay',
+                    externalUserId: WALLET_GHOST,
+                  });
+                  return {
+                    promoted,
+                    receipt: await receiptAnswer('evt-kill-wait'),
+                    awards: await awardSnapshots(),
+                  };
+                }),
+              ),
+            async () =>
+              prepareStep(minute, async () => {
+                await seedMinipayLive();
+                await side.collection(COLL.receipts).insertOne({
+                  partner_key: 'minipay',
+                  credential_env: 'live',
+                  event_id: 'evt-kill-wait',
+                  action_key: 'signup',
+                  outcome: 'quarantined',
+                  quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+                  user_id: null,
+                  identity_provider: 'minipay',
+                  external_user_id: WALLET_GHOST,
+                  occurred_at: RECORDED_NOW,
+                  config_revision: 3,
+                });
+              }),
+          );
+          break;
+        case '64-reattribute-stamp-filter-clauses':
+          await replayRaw(
+            '64-reattribute-stamp-filter-clauses',
+            { method: 'promoteIdentityQuarantineReceipt', stamp: 'guards' },
+            () =>
+              caught(async () => {
+                const promoted = [];
+                for (const receipt of [
+                  {
+                    _id: RECEIPT_STAMP,
+                    event_id: 'evt-stamp-user',
+                  },
+                  {
+                    _id: RECEIPT_GUARD_OUTCOME,
+                    event_id: 'evt-stamp-outcome',
+                  },
+                  {
+                    _id: RECEIPT_GUARD_REASON,
+                    event_id: 'evt-stamp-reason',
+                  },
+                ]) {
+                  promoted.push(
+                    await reattribute.promoteIdentityQuarantineReceipt({
+                      receipt: {
+                        _id: receipt._id,
+                        partner_key: 'minipay',
+                        credential_env: 'live',
+                        event_id: receipt.event_id,
+                        action_key: 'signup',
+                        config_revision: 3,
+                      },
+                      userId: USER,
+                    }),
+                  );
+                }
+                return {
+                  promoted,
+                  rows: await Promise.all(
+                    [
+                      'evt-stamp-user',
+                      'evt-stamp-outcome',
+                      'evt-stamp-reason',
+                    ].map((eventId) => receiptAnswer(eventId)),
+                  ),
+                  awards: await awardSnapshots(),
+                };
+              }),
+            async () =>
+              prepareStep(minute, async () => {
+                await seedMinipayLive({ status: 'suspended' });
+                await side.collection(COLL.receipts).insertMany([
+                  {
+                    _id: RECEIPT_STAMP,
+                    partner_key: 'minipay',
+                    credential_env: 'live',
+                    event_id: 'evt-stamp-user',
+                    action_key: 'signup',
+                    outcome: 'quarantined',
+                    quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+                    user_id: OTHER_USER,
+                    identity_provider: 'minipay',
+                    external_user_id: WALLET_GHOST,
+                    occurred_at: RECORDED_NOW,
+                    config_revision: 3,
+                  },
+                  {
+                    _id: RECEIPT_GUARD_OUTCOME,
+                    partner_key: 'minipay',
+                    credential_env: 'live',
+                    event_id: 'evt-stamp-outcome',
+                    action_key: 'signup',
+                    outcome: 'accepted',
+                    quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+                    user_id: null,
+                    identity_provider: 'minipay',
+                    external_user_id: WALLET_GHOST,
+                    occurred_at: RECORDED_NOW,
+                    config_revision: 3,
+                  },
+                  {
+                    _id: RECEIPT_GUARD_REASON,
+                    partner_key: 'minipay',
+                    credential_env: 'live',
+                    event_id: 'evt-stamp-reason',
+                    action_key: 'signup',
+                    outcome: 'quarantined',
+                    quarantine_reason: 'PARTNER_KILL_SWITCH_TRIPPED',
+                    user_id: null,
+                    identity_provider: 'minipay',
+                    external_user_id: WALLET_GHOST,
+                    occurred_at: RECORDED_NOW,
+                    config_revision: 3,
+                  },
+                ]);
+              }),
+          );
+          break;
+        case '65-reattribute-accept-filter-clauses':
+          await replayRaw(
+            '65-reattribute-accept-filter-clauses',
+            { method: 'reattributeQuarantined', updateGuard: true },
+            () => {
+              const spy = jest.spyOn(receipts, 'find').mockImplementation(
+                () =>
+                  ({
+                    lean: () =>
+                      Promise.resolve([
+                        {
+                          _id: RECEIPT_GUARD,
+                          partner_key: 'minipay',
+                          credential_env: 'live',
+                          event_id: 'evt-guard-user',
+                          action_key: 'signup',
+                          outcome: 'quarantined',
+                          quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+                          user_id: null,
+                          config_revision: 3,
+                          occurred_at: RECORDED_NOW,
+                        },
+                        {
+                          _id: RECEIPT_GUARD_OUTCOME,
+                          partner_key: 'minipay',
+                          credential_env: 'live',
+                          event_id: 'evt-guard-outcome',
+                          action_key: 'signup',
+                          outcome: 'quarantined',
+                          quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+                          user_id: null,
+                          config_revision: 3,
+                          occurred_at: RECORDED_NOW,
+                        },
+                        {
+                          _id: RECEIPT_GUARD_REASON,
+                          partner_key: 'minipay',
+                          credential_env: 'live',
+                          event_id: 'evt-guard-reason',
+                          action_key: 'signup',
+                          outcome: 'quarantined',
+                          quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+                          user_id: null,
+                          config_revision: 3,
+                          occurred_at: RECORDED_NOW,
+                        },
+                      ]),
+                  }) as never,
+              );
+              return caught(async () => {
+                const promoted = await reattribute.reattributeQuarantined({
+                  userId: USER,
+                  provider: 'minipay',
+                  externalUserId: WALLET_GHOST,
+                });
+                return {
+                  promoted,
+                  rows: await Promise.all(
+                    [
+                      'evt-guard-user',
+                      'evt-guard-outcome',
+                      'evt-guard-reason',
+                    ].map((eventId) => receiptAnswer(eventId)),
+                  ),
+                  awards: await awardSnapshots(),
+                };
+              }).finally(() => spy.mockRestore());
+            },
+            async () =>
+              prepareStep(minute, async () => {
+                await seedMinipayLive();
+                await side.collection(COLL.receipts).insertMany([
+                  {
+                    _id: RECEIPT_GUARD,
+                    partner_key: 'minipay',
+                    credential_env: 'live',
+                    event_id: 'evt-guard-user',
+                    action_key: 'signup',
+                    outcome: 'quarantined',
+                    quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+                    user_id: OTHER_USER,
+                    identity_provider: 'minipay',
+                    external_user_id: WALLET_GHOST,
+                    occurred_at: RECORDED_NOW,
+                    config_revision: 3,
+                  },
+                  {
+                    _id: RECEIPT_GUARD_OUTCOME,
+                    partner_key: 'minipay',
+                    credential_env: 'live',
+                    event_id: 'evt-guard-outcome',
+                    action_key: 'signup',
+                    outcome: 'accepted',
+                    quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+                    user_id: null,
+                    identity_provider: 'minipay',
+                    external_user_id: WALLET_GHOST,
+                    occurred_at: RECORDED_NOW,
+                    config_revision: 3,
+                  },
+                  {
+                    _id: RECEIPT_GUARD_REASON,
+                    partner_key: 'minipay',
+                    credential_env: 'live',
+                    event_id: 'evt-guard-reason',
+                    action_key: 'signup',
+                    outcome: 'quarantined',
+                    quarantine_reason: 'PARTNER_DAILY_CAP_EXHAUSTED',
+                    user_id: null,
+                    identity_provider: 'minipay',
+                    external_user_id: WALLET_GHOST,
+                    occurred_at: RECORDED_NOW,
+                    config_revision: 3,
+                  },
+                ]);
+              }),
+          );
+          break;
         default:
           throw new Error(`Unknown step ${name}`);
       }
@@ -1752,6 +2516,21 @@ describeLocalMongo(
       '48-credential-verify-revoked',
       '49-registry-list-sorted-three',
       '50-credential-list-sandbox-env-filter',
+      '51-ingest-daily-cap-boundary-accept',
+      '52-ingest-daily-cap-zero',
+      '53-ingest-kill-switch-typo-accepts',
+      '54-ingest-wallet-casefold',
+      '55-ingest-replay-window-boundary',
+      '56-ingest-amount-zero-accepts',
+      '57-ingest-status-unrecognized',
+      '58-ingest-missing-action-and-max-batch',
+      '59-ingest-chain-fail-closed',
+      '60-ingest-chain-config-missing',
+      '61-ingest-chain-verifier-reject',
+      '62-ingest-chain-verifier-accept',
+      '63-reattribute-kill-switch-stamps',
+      '64-reattribute-stamp-filter-clauses',
+      '65-reattribute-accept-filter-clauses',
     ] as const;
 
     it.each(STEP_NAMES)('%s', async (name) => {

@@ -1,0 +1,105 @@
+{
+  "call": {
+    "method": "reattributeQuarantined",
+    "killSwitch": true
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "promoted": 0,
+      "receipt": {
+        "event_id": "evt-kill-wait",
+        "outcome": "quarantined",
+        "quarantine_reason": "PARTNER_IDENTITY_UNLINKED",
+        "user_id": "66f000000000000000000001",
+        "external_user_id": "0xfake0000000000000000000000000000000099"
+      },
+      "awards": []
+    }
+  },
+  "effects": {
+    "flushAsync": null,
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000099",
+          "outcome": "quarantined",
+          "quarantine_reason": "PARTNER_IDENTITY_UNLINKED",
+          "user_id": null
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "partner_apps",
+        "filter": {
+          "partner_key": "minipay"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "_id": {
+            "$oid": "6b02859409080706050018a0"
+          },
+          "outcome": "quarantined",
+          "quarantine_reason": "PARTNER_IDENTITY_UNLINKED",
+          "user_id": null
+        },
+        "update": {
+          "$set": {
+            "user_id": {
+              "$oid": "66f000000000000000000001"
+            },
+            "updatedAt": {
+              "$date": "2026-11-22T06:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "partnerApps": [],
+    "partnerCredentials": [],
+    "partnerReceipts": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6b02859409080706050018a0"
+          },
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-kill-wait",
+          "action_key": "signup",
+          "outcome": "quarantined",
+          "quarantine_reason": "PARTNER_IDENTITY_UNLINKED",
+          "user_id": {
+            "$oid": "66f000000000000000000001"
+          },
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000099",
+          "occurred_at": {
+            "$date": "2026-11-22T05:00:00.000Z"
+          },
+          "config_revision": 3,
+          "updatedAt": {
+            "$date": "2026-11-22T06:03:00.000Z"
+          }
+        }
+      }
+    ],
+    "breakerEvents": []
+  }
+}

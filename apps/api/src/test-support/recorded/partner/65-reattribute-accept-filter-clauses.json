@@ -1,0 +1,209 @@
+{
+  "call": {
+    "method": "reattributeQuarantined",
+    "updateGuard": true
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "promoted": 0,
+      "rows": [
+        {
+          "event_id": "evt-guard-user",
+          "outcome": "quarantined",
+          "quarantine_reason": "PARTNER_IDENTITY_UNLINKED",
+          "user_id": "66f000000000000000000099",
+          "external_user_id": "0xfake0000000000000000000000000000000099"
+        },
+        {
+          "event_id": "evt-guard-outcome",
+          "outcome": "accepted",
+          "quarantine_reason": "PARTNER_IDENTITY_UNLINKED",
+          "user_id": null,
+          "external_user_id": "0xfake0000000000000000000000000000000099"
+        },
+        {
+          "event_id": "evt-guard-reason",
+          "outcome": "quarantined",
+          "quarantine_reason": "PARTNER_DAILY_CAP_EXHAUSTED",
+          "user_id": null,
+          "external_user_id": "0xfake0000000000000000000000000000000099"
+        }
+      ],
+      "awards": [
+        {
+          "source_type": "partner_action",
+          "source_event_id": "partner:minipay:evt-guard-outcome",
+          "payload": {
+            "user_id": "66f000000000000000000001",
+            "partner_key": "minipay",
+            "action_key": "signup",
+            "rank_bearing": false,
+            "verification_mode": "first_party",
+            "value_kind": "count",
+            "amount_minor": null,
+            "tx_hash": null,
+            "log_index": null,
+            "chain_id": null,
+            "settlement_hold_hours": 0,
+            "config_revision": 3
+          }
+        },
+        {
+          "source_type": "partner_action",
+          "source_event_id": "partner:minipay:evt-guard-reason",
+          "payload": {
+            "user_id": "66f000000000000000000001",
+            "partner_key": "minipay",
+            "action_key": "signup",
+            "rank_bearing": false,
+            "verification_mode": "first_party",
+            "value_kind": "count",
+            "amount_minor": null,
+            "tx_hash": null,
+            "log_index": null,
+            "chain_id": null,
+            "settlement_hold_hours": 0,
+            "config_revision": 3
+          }
+        },
+        {
+          "source_type": "partner_action",
+          "source_event_id": "partner:minipay:evt-guard-user",
+          "payload": {
+            "user_id": "66f000000000000000000001",
+            "partner_key": "minipay",
+            "action_key": "signup",
+            "rank_bearing": false,
+            "verification_mode": "first_party",
+            "value_kind": "count",
+            "amount_minor": null,
+            "tx_hash": null,
+            "log_index": null,
+            "chain_id": null,
+            "settlement_hold_hours": 0,
+            "config_revision": 3
+          }
+        }
+      ]
+    }
+  },
+  "effects": {
+    "flushAsync": null,
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_apps",
+        "filter": {
+          "partner_key": "minipay"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "_id": {
+            "$oid": "66f100000000000000000104"
+          },
+          "outcome": "quarantined",
+          "quarantine_reason": "PARTNER_IDENTITY_UNLINKED",
+          "user_id": null
+        },
+        "update": {
+          "$set": {
+            "user_id": {
+              "$oid": "66f000000000000000000001"
+            },
+            "outcome": "accepted",
+            "quarantine_reason": null,
+            "updatedAt": {
+              "$date": "2026-11-22T06:05:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "partner_apps",
+        "filter": {
+          "partner_key": "minipay"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "_id": {
+            "$oid": "66f100000000000000000105"
+          },
+          "outcome": "quarantined",
+          "quarantine_reason": "PARTNER_IDENTITY_UNLINKED",
+          "user_id": null
+        },
+        "update": {
+          "$set": {
+            "user_id": {
+              "$oid": "66f000000000000000000001"
+            },
+            "outcome": "accepted",
+            "quarantine_reason": null,
+            "updatedAt": {
+              "$date": "2026-11-22T06:05:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "partner_apps",
+        "filter": {
+          "partner_key": "minipay"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "_id": {
+            "$oid": "66f100000000000000000106"
+          },
+          "outcome": "quarantined",
+          "quarantine_reason": "PARTNER_IDENTITY_UNLINKED",
+          "user_id": null
+        },
+        "update": {
+          "$set": {
+            "user_id": {
+              "$oid": "66f000000000000000000001"
+            },
+            "outcome": "accepted",
+            "quarantine_reason": null,
+            "updatedAt": {
+              "$date": "2026-11-22T06:05:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      }
+    ],
+    "partnerApps": [],
+    "partnerCredentials": [],
+    "partnerReceipts": [],
+    "breakerEvents": []
+  }
+}

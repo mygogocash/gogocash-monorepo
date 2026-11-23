@@ -4,7 +4,29 @@
   },
   "output": {
     "ok": true,
-    "value": 1
+    "value": {
+      "promoted": 1,
+      "awards": [
+        {
+          "source_type": "partner_action",
+          "source_event_id": "partner:minipay:evt-reattribute",
+          "payload": {
+            "user_id": "66f000000000000000000001",
+            "partner_key": "minipay",
+            "action_key": "signup",
+            "rank_bearing": false,
+            "verification_mode": "first_party",
+            "value_kind": "count",
+            "amount_minor": null,
+            "tx_hash": null,
+            "log_index": null,
+            "chain_id": null,
+            "settlement_hold_hours": 0,
+            "config_revision": 3
+          }
+        }
+      ]
+    }
   },
   "effects": {
     "flushAsync": null,

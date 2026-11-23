@@ -1,11 +1,32 @@
 {
   "call": {
     "method": "ingestBatch",
-    "legacyOutbox": true
+    "legacyOutbox": ":vN"
   },
   "output": {
     "ok": true,
-    "value": null
+    "value": {
+      "batch": {
+        "outcomes": [
+          {
+            "event_id": "evt-legacy",
+            "outcome": "accepted"
+          }
+        ]
+      },
+      "awards": [
+        {
+          "source_type": "partner_action",
+          "source_event_id": "partner:minipay:evt-legacy:v2",
+          "payload": {
+            "user_id": "66f000000000000000000001",
+            "partner_key": "minipay",
+            "action_key": "signup",
+            "legacy": "v2"
+          }
+        }
+      ]
+    }
   },
   "effects": {
     "flushAsync": null,

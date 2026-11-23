@@ -1,0 +1,115 @@
+{
+  "call": {
+    "method": "ingestBatch",
+    "chain": "no-config"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "batch": {
+        "outcomes": [
+          {
+            "event_id": "evt-chain-no-config",
+            "outcome": "rejected",
+            "rejection_code": "CHAIN_VERIFICATION_FAILED",
+            "rejection_message": "Partner has no chain_config; refusing to accept chain_receipt event."
+          }
+        ]
+      },
+      "awards": []
+    }
+  },
+  "effects": {
+    "flushAsync": null,
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_apps",
+        "filter": {
+          "partner_key": "minipay"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "partner_key": "minipay",
+          "event_id": "evt-chain-no-config"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "partner_event_receipts",
+        "document": {
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-chain-no-config",
+          "action_key": "transfer",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "CHAIN_VERIFICATION_FAILED",
+          "rejection_message": "Partner has no chain_config; refusing to accept chain_receipt event.",
+          "user_id": null,
+          "identity_provider": "",
+          "external_user_id": null,
+          "occurred_at": null,
+          "amount_minor": null,
+          "tx_hash": null,
+          "log_index": null,
+          "chain_id": null,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T06:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T06:00:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "partnerApps": [],
+    "partnerCredentials": [],
+    "partnerReceipts": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6b0284e00908070605001776"
+          },
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-chain-no-config",
+          "action_key": "transfer",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "CHAIN_VERIFICATION_FAILED",
+          "rejection_message": "Partner has no chain_config; refusing to accept chain_receipt event.",
+          "user_id": null,
+          "identity_provider": "",
+          "external_user_id": null,
+          "occurred_at": null,
+          "amount_minor": null,
+          "tx_hash": null,
+          "log_index": null,
+          "chain_id": null,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T06:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T06:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "breakerEvents": []
+  }
+}

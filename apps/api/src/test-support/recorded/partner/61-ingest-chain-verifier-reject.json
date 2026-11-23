@@ -1,0 +1,775 @@
+{
+  "call": {
+    "method": "ingestBatch",
+    "chain": "verifier-reject"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "batch": {
+        "outcomes": [
+          {
+            "event_id": "evt-chain-CHAIN_ID_MISMATCH",
+            "outcome": "rejected",
+            "rejection_code": "CHAIN_VERIFICATION_FAILED",
+            "rejection_message": "On-chain verification failed: CHAIN_ID_MISMATCH (mapped)."
+          },
+          {
+            "event_id": "evt-chain-RECEIPT_NOT_FOUND",
+            "outcome": "rejected",
+            "rejection_code": "CHAIN_VERIFICATION_FAILED",
+            "rejection_message": "On-chain verification failed: RECEIPT_NOT_FOUND (mapped)."
+          },
+          {
+            "event_id": "evt-chain-RECEIPT_FAILED",
+            "outcome": "rejected",
+            "rejection_code": "CHAIN_VERIFICATION_FAILED",
+            "rejection_message": "On-chain verification failed: RECEIPT_FAILED (mapped)."
+          },
+          {
+            "event_id": "evt-chain-CONFIRMATIONS_INSUFFICIENT",
+            "outcome": "rejected",
+            "rejection_code": "CHAIN_VERIFICATION_FAILED",
+            "rejection_message": "On-chain verification failed: CONFIRMATIONS_INSUFFICIENT (mapped)."
+          },
+          {
+            "event_id": "evt-chain-TRANSFER_LOG_MISSING",
+            "outcome": "rejected",
+            "rejection_code": "CHAIN_VERIFICATION_FAILED",
+            "rejection_message": "On-chain verification failed: TRANSFER_LOG_MISSING (mapped)."
+          },
+          {
+            "event_id": "evt-chain-TOKEN_NOT_ALLOWLISTED",
+            "outcome": "rejected",
+            "rejection_code": "CHAIN_VERIFICATION_FAILED",
+            "rejection_message": "On-chain verification failed: TOKEN_NOT_ALLOWLISTED (mapped)."
+          },
+          {
+            "event_id": "evt-chain-WASH_TRANSFER",
+            "outcome": "rejected",
+            "rejection_code": "CHAIN_VERIFICATION_FAILED",
+            "rejection_message": "On-chain verification failed: WASH_TRANSFER (mapped)."
+          },
+          {
+            "event_id": "evt-chain-AMOUNT_BELOW_MINIMUM",
+            "outcome": "rejected",
+            "rejection_code": "CHAIN_VERIFICATION_FAILED",
+            "rejection_message": "On-chain verification failed: AMOUNT_BELOW_MINIMUM (mapped)."
+          },
+          {
+            "event_id": "evt-chain-RPC_UNAVAILABLE",
+            "outcome": "rejected",
+            "rejection_code": "CHAIN_VERIFICATION_FAILED",
+            "rejection_message": "On-chain verification failed: RPC_UNAVAILABLE (mapped)."
+          }
+        ]
+      },
+      "awards": []
+    }
+  },
+  "effects": {
+    "flushAsync": null,
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_apps",
+        "filter": {
+          "partner_key": "minipay"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "partner_key": "minipay",
+          "event_id": "evt-chain-CHAIN_ID_MISMATCH"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "partner_event_receipts",
+        "document": {
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-chain-CHAIN_ID_MISMATCH",
+          "action_key": "transfer",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "CHAIN_VERIFICATION_FAILED",
+          "rejection_message": "On-chain verification failed: CHAIN_ID_MISMATCH (mapped).",
+          "user_id": null,
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000001",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000000001",
+          "log_index": 2,
+          "chain_id": 42220,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "find",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "partner_key": "minipay",
+          "event_id": "evt-chain-RECEIPT_NOT_FOUND"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "partner_event_receipts",
+        "document": {
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-chain-RECEIPT_NOT_FOUND",
+          "action_key": "transfer",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "CHAIN_VERIFICATION_FAILED",
+          "rejection_message": "On-chain verification failed: RECEIPT_NOT_FOUND (mapped).",
+          "user_id": null,
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000001",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000000001",
+          "log_index": 2,
+          "chain_id": 42220,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "find",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "partner_key": "minipay",
+          "event_id": "evt-chain-RECEIPT_FAILED"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "partner_event_receipts",
+        "document": {
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-chain-RECEIPT_FAILED",
+          "action_key": "transfer",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "CHAIN_VERIFICATION_FAILED",
+          "rejection_message": "On-chain verification failed: RECEIPT_FAILED (mapped).",
+          "user_id": null,
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000001",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000000001",
+          "log_index": 2,
+          "chain_id": 42220,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "find",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "partner_key": "minipay",
+          "event_id": "evt-chain-CONFIRMATIONS_INSUFFICIENT"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "partner_event_receipts",
+        "document": {
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-chain-CONFIRMATIONS_INSUFFICIENT",
+          "action_key": "transfer",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "CHAIN_VERIFICATION_FAILED",
+          "rejection_message": "On-chain verification failed: CONFIRMATIONS_INSUFFICIENT (mapped).",
+          "user_id": null,
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000001",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000000001",
+          "log_index": 2,
+          "chain_id": 42220,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "find",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "partner_key": "minipay",
+          "event_id": "evt-chain-TRANSFER_LOG_MISSING"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "partner_event_receipts",
+        "document": {
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-chain-TRANSFER_LOG_MISSING",
+          "action_key": "transfer",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "CHAIN_VERIFICATION_FAILED",
+          "rejection_message": "On-chain verification failed: TRANSFER_LOG_MISSING (mapped).",
+          "user_id": null,
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000001",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000000001",
+          "log_index": 2,
+          "chain_id": 42220,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "find",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "partner_key": "minipay",
+          "event_id": "evt-chain-TOKEN_NOT_ALLOWLISTED"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "partner_event_receipts",
+        "document": {
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-chain-TOKEN_NOT_ALLOWLISTED",
+          "action_key": "transfer",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "CHAIN_VERIFICATION_FAILED",
+          "rejection_message": "On-chain verification failed: TOKEN_NOT_ALLOWLISTED (mapped).",
+          "user_id": null,
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000001",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000000001",
+          "log_index": 2,
+          "chain_id": 42220,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "find",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "partner_key": "minipay",
+          "event_id": "evt-chain-WASH_TRANSFER"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "partner_event_receipts",
+        "document": {
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-chain-WASH_TRANSFER",
+          "action_key": "transfer",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "CHAIN_VERIFICATION_FAILED",
+          "rejection_message": "On-chain verification failed: WASH_TRANSFER (mapped).",
+          "user_id": null,
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000001",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000000001",
+          "log_index": 2,
+          "chain_id": 42220,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "find",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "partner_key": "minipay",
+          "event_id": "evt-chain-AMOUNT_BELOW_MINIMUM"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "partner_event_receipts",
+        "document": {
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-chain-AMOUNT_BELOW_MINIMUM",
+          "action_key": "transfer",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "CHAIN_VERIFICATION_FAILED",
+          "rejection_message": "On-chain verification failed: AMOUNT_BELOW_MINIMUM (mapped).",
+          "user_id": null,
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000001",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000000001",
+          "log_index": 2,
+          "chain_id": 42220,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "find",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "partner_key": "minipay",
+          "event_id": "evt-chain-RPC_UNAVAILABLE"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "partner_event_receipts",
+        "document": {
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-chain-RPC_UNAVAILABLE",
+          "action_key": "transfer",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "CHAIN_VERIFICATION_FAILED",
+          "rejection_message": "On-chain verification failed: RPC_UNAVAILABLE (mapped).",
+          "user_id": null,
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000001",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000000001",
+          "log_index": 2,
+          "chain_id": 42220,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "partnerApps": [],
+    "partnerCredentials": [],
+    "partnerReceipts": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6b02851c09080706050017da"
+          },
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-chain-CHAIN_ID_MISMATCH",
+          "action_key": "transfer",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "CHAIN_VERIFICATION_FAILED",
+          "rejection_message": "On-chain verification failed: CHAIN_ID_MISMATCH (mapped).",
+          "user_id": null,
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000001",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000000001",
+          "log_index": 2,
+          "chain_id": 42220,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6b02851c09080706050017db"
+          },
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-chain-RECEIPT_NOT_FOUND",
+          "action_key": "transfer",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "CHAIN_VERIFICATION_FAILED",
+          "rejection_message": "On-chain verification failed: RECEIPT_NOT_FOUND (mapped).",
+          "user_id": null,
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000001",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000000001",
+          "log_index": 2,
+          "chain_id": 42220,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6b02851c09080706050017dc"
+          },
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-chain-RECEIPT_FAILED",
+          "action_key": "transfer",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "CHAIN_VERIFICATION_FAILED",
+          "rejection_message": "On-chain verification failed: RECEIPT_FAILED (mapped).",
+          "user_id": null,
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000001",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000000001",
+          "log_index": 2,
+          "chain_id": 42220,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6b02851c09080706050017dd"
+          },
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-chain-CONFIRMATIONS_INSUFFICIENT",
+          "action_key": "transfer",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "CHAIN_VERIFICATION_FAILED",
+          "rejection_message": "On-chain verification failed: CONFIRMATIONS_INSUFFICIENT (mapped).",
+          "user_id": null,
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000001",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000000001",
+          "log_index": 2,
+          "chain_id": 42220,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6b02851c09080706050017de"
+          },
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-chain-TRANSFER_LOG_MISSING",
+          "action_key": "transfer",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "CHAIN_VERIFICATION_FAILED",
+          "rejection_message": "On-chain verification failed: TRANSFER_LOG_MISSING (mapped).",
+          "user_id": null,
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000001",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000000001",
+          "log_index": 2,
+          "chain_id": 42220,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6b02851c09080706050017df"
+          },
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-chain-TOKEN_NOT_ALLOWLISTED",
+          "action_key": "transfer",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "CHAIN_VERIFICATION_FAILED",
+          "rejection_message": "On-chain verification failed: TOKEN_NOT_ALLOWLISTED (mapped).",
+          "user_id": null,
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000001",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000000001",
+          "log_index": 2,
+          "chain_id": 42220,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6b02851c09080706050017e0"
+          },
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-chain-WASH_TRANSFER",
+          "action_key": "transfer",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "CHAIN_VERIFICATION_FAILED",
+          "rejection_message": "On-chain verification failed: WASH_TRANSFER (mapped).",
+          "user_id": null,
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000001",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000000001",
+          "log_index": 2,
+          "chain_id": 42220,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6b02851c09080706050017e1"
+          },
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-chain-AMOUNT_BELOW_MINIMUM",
+          "action_key": "transfer",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "CHAIN_VERIFICATION_FAILED",
+          "rejection_message": "On-chain verification failed: AMOUNT_BELOW_MINIMUM (mapped).",
+          "user_id": null,
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000001",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000000001",
+          "log_index": 2,
+          "chain_id": 42220,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6b02851c09080706050017e2"
+          },
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-chain-RPC_UNAVAILABLE",
+          "action_key": "transfer",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "CHAIN_VERIFICATION_FAILED",
+          "rejection_message": "On-chain verification failed: RPC_UNAVAILABLE (mapped).",
+          "user_id": null,
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000001",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": "0xabc0000000000000000000000000000000000000000000000000000000000001",
+          "log_index": 2,
+          "chain_id": 42220,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T06:01:00.000Z"
+          }
+        }
+      }
+    ],
+    "breakerEvents": []
+  }
+}

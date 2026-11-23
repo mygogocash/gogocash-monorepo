@@ -5,7 +5,10 @@
   },
   "output": {
     "ok": true,
-    "value": 1
+    "value": {
+      "promoted": 1,
+      "awards": []
+    }
   },
   "effects": {
     "flushAsync": null,
@@ -45,7 +48,7 @@
         "collection": "partner_event_receipts",
         "filter": {
           "_id": {
-            "$oid": "6b027f7c0908070605000e7c"
+            "$oid": "6b027f7c0908070605000e7d"
           },
           "outcome": "quarantined",
           "quarantine_reason": "PARTNER_IDENTITY_UNLINKED",
@@ -74,7 +77,7 @@
         "op": "updated",
         "row": {
           "_id": {
-            "$oid": "6b027f7c0908070605000e7c"
+            "$oid": "6b027f7c0908070605000e7d"
           },
           "partner_key": "minipay",
           "credential_env": "sandbox",
