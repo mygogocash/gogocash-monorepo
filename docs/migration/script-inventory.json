@@ -1,10 +1,10 @@
 {
   "counts": {
-    "rows": 182,
+    "rows": 184,
     "apiScripts": 147,
-    "rootScripts": 35,
-    "keepAndPort": 182,
-    "keepAndPortReadOnly": 55,
+    "rootScripts": 37,
+    "keepAndPort": 184,
+    "keepAndPortReadOnly": 57,
     "keepAndPortWriting": 127,
     "keepAndPortWritingOnlyThroughImports": 56,
     "retire": 0,
@@ -2064,6 +2064,27 @@
       "reason": "A test: it follows mongo-r2-backup.sh."
     },
     {
+      "file": "scripts/ci-reviewer/runner.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [
+        "another script",
+        "workflow"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: another script, workflow."
+    },
+    {
+      "file": "scripts/ci-reviewer/runner.test.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [],
+      "verdict": "keep-and-port",
+      "reason": "A test: it follows runner.mjs."
+    },
+    {
       "file": "scripts/ci/mongo-specs.mjs",
       "writes": false,
       "writesBecause": [],
@@ -2393,10 +2414,11 @@
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
-        "another script"
+        "another script",
+        "document"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: API source or test, another script."
+      "reason": "Named by: API source or test, another script, document."
     },
     {
       "file": "scripts/staging-coupon-qa.sh",
