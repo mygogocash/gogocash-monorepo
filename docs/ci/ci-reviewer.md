@@ -24,7 +24,7 @@ Selection reads the account table with `git show` of `refs/remotes/origin/main:s
 
 ## How to update the account table
 
-The checked-in rows stay disabled and their federation ids stay empty. An empty federation id is unmapped, and unmapped wins over disabled. Every account stays disabled until Fronk fills the four federation ids and sets `enabled` to true. Do not invent those ids. The cursor row stays not wired yet.
+The checked-in rows stay disabled and their federation ids stay empty. An empty federation id is unmapped, and unmapped wins over disabled. Every account stays disabled until Fronk fills the four federation ids and sets `enabled` to true. Do not invent those ids. The cursor row stays not wired yet. Each row still names its mapped key so the workflow contract test can see it. The runner reads the federation ids. Removing those names waits on the workflow contract change in round 3.
 
 BH1 and BH2 use `use_until` `2026-12-02T17:00:00Z`. GOGOCASH uses `use_until` `2026-12-12T17:00:00Z`, which is 13 December 2026 00:00 ICT. A credit whose `use_until` equals the current time is expired.
 
