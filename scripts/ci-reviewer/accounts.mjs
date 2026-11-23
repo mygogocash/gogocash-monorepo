@@ -16,7 +16,8 @@ const MONEY = /^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/;
 export const LEDGER_LINE =
   /account ([A-Z0-9_]{2,20}|none), credit (.+?), model ([^,\s]+), cost_usd ([0-9]+(?:\.[0-9]+)?)/;
 
-const POSTER_LOGIN = 'github-actions[bot]';
+const POSTER_LOGIN = 'depot-code-access[bot]';
+const POSTER_APP = 'depot-code-access';
 
 function parseIso(value) {
   if (typeof value !== 'string' || !ISO.test(value)) return null;
@@ -188,6 +189,7 @@ export function tallyLedger({ comments, rows, ledgerSince, now }) {
     const body = typeof comment?.body === 'string' ? comment.body : '';
     const user = comment?.user;
     if (user?.type !== 'Bot' || user?.login !== POSTER_LOGIN) continue;
+    if (comment?.performed_via_github_app?.slug !== POSTER_APP) continue;
     if (!body.startsWith('CI review ')) continue;
     const created = parseIso(comment?.created_at);
     if (created != null && since != null && created < since) continue;

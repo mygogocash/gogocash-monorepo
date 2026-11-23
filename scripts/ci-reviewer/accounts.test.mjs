@@ -84,8 +84,30 @@ function postedBody(verdictLine, accountLine, head = 'a'.repeat(40)) {
   ].join('\n');
 }
 
-function botComment(body, created, user = { login: 'github-actions[bot]', type: 'Bot' }) {
-  return { body, created_at: created, user };
+// Sanitized from issue comment 6858517041 on #6316 (2026-11-13).
+// The live body is not a CI review line. Only the poster fields are kept.
+const DEPOT_POSTER = {
+  user: {
+    login: 'depot-code-access[bot]',
+    id: 109253809,
+    type: 'Bot',
+  },
+  performed_via_github_app: {
+    slug: 'depot-code-access',
+    id: 219785,
+  },
+};
+
+function botComment(body, created, poster = DEPOT_POSTER) {
+  if (poster?.user) {
+    return {
+      body,
+      created_at: created,
+      user: poster.user,
+      performed_via_github_app: poster.performed_via_github_app,
+    };
+  }
+  return { body, created_at: created, user: poster };
 }
 
 test('the in-flight reserve leaves 3850 cents of a 45 USD day and refuses 3851', () => {
@@ -271,6 +293,55 @@ test('the runner account line is counted when the title contains a none line', (
   });
   assert.equal(counted.globalDaily, 487);
   assert.equal(counted.accounts.get('BH1').total, 487);
+});
+
+test('twenty depot reviews at 4.87 USD refuse the day budget', () => {
+  const line = 'account BH1, credit API credit (Team), model claude-opus-5-5, cost_usd 4.87, VERDICT: PASS';
+  const comments = Array.from({ length: 20 }, (_, index) => botComment(
+    postedBody('VERDICT: PASS', line),
+    `2026-11-23T${String(index).padStart(2, '0')}:10:00Z`,
+  ));
+  const rows = classifyAccounts([account()]);
+  const counted = tallyLedger({
+    comments,
+    rows,
+    ledgerSince: '2026-11-23T00:00:00Z',
+    now: NOW,
+  });
+  assert.equal(counted.globalDaily, 9740);
+  const picked = selectAccount({
+    table: table([account()]),
+    tally: counted,
+    now: NOW,
+    capCents: 500,
+    hasCredential: () => true,
+    ledgerFlag: 'ok',
+  });
+  assert.equal(picked.ok, false);
+  assert.equal(picked.reason, 'budget');
+});
+
+test('a github-actions comment and a depot comment without the app add nothing', () => {
+  const line = 'account BH1, credit API credit (Team), model claude-opus-5-5, cost_usd 4.87, VERDICT: PASS';
+  const body = postedBody('VERDICT: PASS', line);
+  const rows = classifyAccounts([account()]);
+  const counted = tallyLedger({
+    comments: [
+      botComment(body, '2026-11-23T01:00:00Z', { login: 'github-actions[bot]', type: 'Bot' }),
+      botComment(body, '2026-11-23T02:00:00Z', {
+        user: { login: 'depot-code-access[bot]', id: 109253809, type: 'Bot' },
+        performed_via_github_app: { slug: 'other-app', id: 1 },
+      }),
+      botComment(body, '2026-11-23T03:00:00Z', {
+        user: { login: 'depot-code-access[bot]', id: 109253809, type: 'Bot' },
+      }),
+    ],
+    rows,
+    ledgerSince: '2026-11-23T00:00:00Z',
+    now: NOW,
+  });
+  assert.equal(counted.globalDaily, 0);
+  assert.equal(counted.accounts.get('BH1').total, 0);
 });
 
 test('ordinary comments and a user ledger line add nothing', () => {
