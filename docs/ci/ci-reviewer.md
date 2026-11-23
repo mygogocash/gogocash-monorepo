@@ -40,7 +40,7 @@ Before a paid review spends, the runner holds back one per-review cap of 5.00 US
 
 ## Suites
 
-`prepare-suites` runs `npm` with `--prefix` pointed at a temporary directory outside the checkout. A suite that cannot run is `NO VERDICT (suites not run)`. A recorded spec that actually fails can still be `VERDICT: FAIL` with `High: the recorded suite failed`. The suite budget is 1200000 milliseconds.
+Affected Mongo specs are never reviewed. `prepare-suites` does not run `npm run test:mongo -w gogocash-api` from the checkout. That command would execute pull request code. The review job keeps the OIDC request credential in its environment and writes the minted token under `$RUNNER_TEMP/ci-reviewer-oidc-<hex>`. A child of the runner can read that environment. The suite command therefore stays not run. It still invokes `npm` with `--prefix` pointed at a temporary directory outside the checkout, which does not run the pull request test script, and that directory is removed when the command returns. A suite that cannot run is `NO VERDICT (suites not run)`. A recorded spec that actually fails can still be `VERDICT: FAIL` with `High: the recorded suite failed`. The suite budget is 1200000 milliseconds.
 
 If the suite log contains a key prefix, the runner writes only `post.txt` as `redacted` and exits 1. The workflow file is not edited. That file then replaces the public line with `NO VERDICT (error: prepare)`.
 

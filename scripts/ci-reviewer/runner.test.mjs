@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdtempSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -622,7 +623,11 @@ test('runSuites keeps the planner outside the checkout and caps a killed npm', a
         };
       }
       const index = spec.args.indexOf('--prefix');
-      prefixes.push(spec.args[index + 1]);
+      const prefix = spec.args[index + 1];
+      prefixes.push(prefix);
+      const prefixReal = realpathSync(prefix);
+      const rel = path.relative(realpathSync(checkout), prefixReal);
+      assert.ok(rel.startsWith('..') || path.isAbsolute(rel));
       return { status: 0, signal: null, stdout: 'ok\n', stderr: '' };
     };
     const passed = runSuites({
@@ -638,9 +643,7 @@ test('runSuites keeps the planner outside the checkout and caps a killed npm', a
     assert.ok(seen[0].args.includes('--base'));
     assert.ok(seen[0].args.includes('refs/remotes/origin/main'));
     assert.equal(seen[1].timeout, 1200000);
-    const prefixReal = realpathSync(prefixes[0]);
-    const rel = path.relative(realpathSync(checkout), prefixReal);
-    assert.ok(rel.startsWith('..') || path.isAbsolute(rel));
+    assert.equal(existsSync(prefixes[0]), false);
 
     const killed = runSuites({
       checkout,
@@ -661,6 +664,7 @@ test('runSuites keeps the planner outside the checkout and caps a killed npm', a
       },
     });
     assert.equal(killed.suiteStatus, 'cap');
+    assert.equal(existsSync(prefixes[1]), false);
 
     const failed = runSuites({
       checkout,
@@ -681,6 +685,7 @@ test('runSuites keeps the planner outside the checkout and caps a killed npm', a
       },
     });
     assert.equal(failed.suiteStatus, 'failed');
+    assert.equal(existsSync(prefixes[2]), false);
   } finally {
     for (const dir of prefixes) rmSync(dir, { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });
@@ -914,6 +919,7 @@ test('a suite that cannot run is not_run', () => {
   const toolCwd = path.join(root, 'tool');
   mkdirSync(checkout);
   mkdirSync(toolCwd);
+  const before = new Set(readdirSync(tmpdir()).filter((name) => name.startsWith('ci-reviewer-suite-')));
   const plan = {
     status: 0,
     signal: null,
@@ -965,6 +971,8 @@ test('a suite that cannot run is not_run', () => {
       },
     });
     assert.equal(spawnFailed.suiteStatus, 'not_run');
+    const left = readdirSync(tmpdir()).filter((name) => name.startsWith('ci-reviewer-suite-') && !before.has(name));
+    assert.deepEqual(left, []);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

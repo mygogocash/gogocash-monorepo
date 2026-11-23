@@ -149,12 +149,17 @@ export function parseSuitePlan(text) {
 
 function suitePrefix(checkoutReal) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-suite-'));
-  const real = existingReal(dir);
-  if (!real || inside(checkoutReal, real)) {
-    throw new Error('prefix');
+  try {
+    const real = existingReal(dir);
+    if (!real || inside(checkoutReal, real)) {
+      throw new Error('prefix');
+    }
+    fs.writeFileSync(path.join(real, 'package.json'), '{"private":true}\n');
+    return real;
+  } catch (error) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    throw error;
   }
-  fs.writeFileSync(path.join(real, 'package.json'), '{"private":true}\n');
-  return real;
 }
 
 export function runSuites({ checkout, base, spawn, toolCwd, env }) {
@@ -194,33 +199,37 @@ export function runSuites({ checkout, base, spawn, toolCwd, env }) {
   } catch {
     return { suiteStatus: 'not_run', suiteNames: names, suiteLog: plan.stdout ?? '' };
   }
-  const npm = guardSpawn(
-    {
-      command: 'npm',
-      args: ['run', 'test:mongo', '-w', 'gogocash-api', '--prefix', prefix, '--', ...names],
-      cwd,
-      env,
-      timeout: SUITE_BUDGET_MS,
-      shell: false,
-    },
-    checkoutReal,
-    spawnImpl,
-  );
-  const suiteLog = `${plan.stdout ?? ''}\n${npm?.stdout ?? ''}\n${npm?.stderr ?? ''}`;
-  if (npm && npm.status === null && npm.signal === 'SIGTERM') {
-    return { suiteStatus: 'cap', suiteNames: names, suiteLog };
+  try {
+    const npm = guardSpawn(
+      {
+        command: 'npm',
+        args: ['run', 'test:mongo', '-w', 'gogocash-api', '--prefix', prefix, '--', ...names],
+        cwd,
+        env,
+        timeout: SUITE_BUDGET_MS,
+        shell: false,
+      },
+      checkoutReal,
+      spawnImpl,
+    );
+    const suiteLog = `${plan.stdout ?? ''}\n${npm?.stdout ?? ''}\n${npm?.stderr ?? ''}`;
+    if (npm && npm.status === null && npm.signal === 'SIGTERM') {
+      return { suiteStatus: 'cap', suiteNames: names, suiteLog };
+    }
+    if (npm && npm.status === null && npm.signal !== 'SIGTERM') {
+      return { suiteStatus: 'not_run', suiteNames: names, suiteLog };
+    }
+    const cannotRun = `${npm?.stdout ?? ''}\n${npm?.stderr ?? ''}`;
+    if (cannotRun.includes('No workspaces found') || cannotRun.includes('Could not read package.json')) {
+      return { suiteStatus: 'not_run', suiteNames: names, suiteLog };
+    }
+    if (!npm || npm.status !== 0) {
+      return { suiteStatus: 'failed', suiteNames: names, suiteLog };
+    }
+    return { suiteStatus: 'passed', suiteNames: names, suiteLog };
+  } finally {
+    fs.rmSync(prefix, { recursive: true, force: true });
   }
-  if (npm && npm.status === null && npm.signal !== 'SIGTERM') {
-    return { suiteStatus: 'not_run', suiteNames: names, suiteLog };
-  }
-  const cannotRun = `${npm?.stdout ?? ''}\n${npm?.stderr ?? ''}`;
-  if (cannotRun.includes('No workspaces found') || cannotRun.includes('Could not read package.json')) {
-    return { suiteStatus: 'not_run', suiteNames: names, suiteLog };
-  }
-  if (!npm || npm.status !== 0) {
-    return { suiteStatus: 'failed', suiteNames: names, suiteLog };
-  }
-  return { suiteStatus: 'passed', suiteNames: names, suiteLog };
 }
 
 function trustedRoot() {
