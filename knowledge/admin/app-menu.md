@@ -55,7 +55,7 @@ device (key `gogocash.onboarding.seen.v1`), not per account.
 
 Above this sits the PostHog kill switch `onboarding-v1` (default **on**): it
 stops the tour in every market at once without a deploy. Country On plus the
-kill switch Off means nobody — the same shape as Spend/Compare's Who rule.
+kill switch Off means nobody — the same shape as Compare's Who rule.
 
 No Beta badge: the tour has no Profile row to pin a pill to.
 
