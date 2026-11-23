@@ -35,6 +35,7 @@ import { AdminService } from './admin.service';
 import { ADMIN_BANNERS_PORT_PROVIDER } from './admin-banners.mongo.adapter';
 import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.adapter';
 import { ADMIN_OFFER_REVIEW_PORT_PROVIDER } from './admin-offer-review.mongo.adapter';
+import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from './admin-offer-save.mongo.adapter';
 import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
 import { UserAdminService } from './user-admin/user-admin-service';
 import { AdminLoginLockout } from './user-admin/admin-login-lockout';
@@ -651,6 +652,9 @@ import {
     // #6402 Part 27c: the Top brands' port (the TopBrandConfig, Offer and
     // Brand models).
     ADMIN_TOP_BRANDS_PORT_PROVIDER,
+    // #6402 Part 43: the offer save's port (the Offer and BrandTermsVersion
+    // models).
+    ADMIN_OFFER_SAVE_PORT_PROVIDER,
     BrandPagesService,
     // #6402 Part 40a: the brand pages' port (the Offer, Brand, Coupon and
     // FeeRate models).

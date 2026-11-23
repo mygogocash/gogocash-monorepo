@@ -7,9 +7,9 @@
   },
   "counts": {
     "opening": 58,
-    "wrapper": 46,
-    "wrapper-caller": 92,
-    "unresolved": 70
+    "wrapper": 47,
+    "wrapper-caller": 91,
+    "unresolved": 74
   },
   "wrappers": [
     {
@@ -208,6 +208,11 @@
       "reach": "public"
     },
     {
+      "name": "executeWithTx",
+      "file": "policy/policy-media-write.service.ts",
+      "reach": "public"
+    },
+    {
       "name": "ingest",
       "file": "quest-task-engine/conversion-lifecycle.service.ts",
       "reach": "public"
@@ -369,70 +374,67 @@
       "kind": "wrapper-caller",
       "file": "admin/admin.service.ts",
       "enclosing": "AdminService.acceptOfferPartnerCurrency > enforced",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "save"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "admin/admin.service.ts",
       "enclosing": "AdminService.updateOfferWithIntegrity",
-      "via": "execute",
+      "via": "executeWithTx",
       "ordinal": 1,
-      "models": [
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "save",
-        "this.categoryIntegrity.policyCategoryAssignmentInSession"
+        "this.categoryIntegrity.policyCategoryAssignment",
+        "this.offerSave.committedProgramme (no session)",
+        "this.offerSave.programmeCategories"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "admin/admin.service.ts",
       "enclosing": "AdminService.updateOfferWithIntegrity",
-      "via": "withPolicyCategoryAssignment",
+      "via": "withPolicyCategoryAssignmentWithTx",
       "ordinal": 1,
-      "models": [
-        "brandTermsVersionModel",
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "save",
-        "this.adminActivity.appendRequired",
+        "storedOffer",
+        "this.appendActivityInRun",
         "this.offerProgrammeBefore",
+        "this.offerSave.acceptPartnerCurrency",
+        "this.offerSave.editProgramme",
+        "this.offerSave.programmeCategories",
+        "this.offerSave.programmeInRun",
         "this.policyMediaCleanup.journalLegacyReplacements",
-        "this.policyMediaRegistry.touchAttachInSession",
+        "this.policyMediaRegistry.touchAttach",
         "this.recordOfferProgrammeActivity",
-        "this.recordOfferTermsVersion",
-        "writePartnerCurrencyAccept"
+        "this.recordOfferTermsVersion"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "admin/admin.service.ts",
       "enclosing": "AdminService.updateOfferWithIntegrity",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "save"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -2837,7 +2839,7 @@
       "unresolved": true
     },
     {
-      "kind": "wrapper-caller",
+      "kind": "wrapper",
       "file": "policy/policy-media-write.service.ts",
       "enclosing": "PolicyMediaWriteService.executeWithTx",
       "via": "commit",
