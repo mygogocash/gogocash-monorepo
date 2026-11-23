@@ -39,7 +39,9 @@ import { GototrackUserSettingsSchema } from './schemas/gototrack-user-settings.s
  * layer. Real `GototrackModule` on a throwaway replica set (`npm run test:mongo`;
  * skipped unless `QA_LOCAL_MONGO_URI` is loopback). Guards, Involve, analytics
  * and tracking-tap are stand-ins; driver commands on the six collections the
- * service touches are pinned per step.
+ * service touches are pinned per step. The mutant driver is
+ * apps/api/scripts/gototrack-recorded-probes.mjs and the alone-step driver is
+ * apps/api/scripts/gototrack-recorded-isolation.mjs.
  */
 @Module({ imports: [GototrackModule] })
 class GototrackRecordedModule {}
