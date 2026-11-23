@@ -1253,6 +1253,29 @@ test("runMongoTests > the tests pass > runs npm test in apps/api in its own proc
   assertCleanedUp(run);
 });
 
+test("runMongoTests > JEST_TEST_NAME_PATTERN and no spec path > returns 1 before anything is downloaded or started", async (t) => {
+  const run = runHarness(t);
+  run.deps.env = { JEST_TEST_NAME_PATTERN: "only-one" };
+  assert.equal(await runMongoTests([], run.deps), 1);
+  assert.deepEqual(run.record.ensure, []);
+  assert.deepEqual(run.record.spawned, []);
+  assert.match(run.record.warnings.join("\n"), /JEST_TEST_NAME_PATTERN/);
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > JEST_TEST_NAME_PATTERN and a spec path > passes it to jest and still runs", async (t) => {
+  const spec = "src/admin/member-merge/member-merge-write.mongo.integration.spec.ts";
+  const run = runHarness(t);
+  run.deps.apiDir = writeTree(t, { [spec]: "process.env.MONGO_TEST_URI;\n" });
+  run.deps.env = { JEST_TEST_NAME_PATTERN: "replays member-merge" };
+  assert.equal(await runMongoTests([spec], run.deps), 0);
+  const [spawned] = run.record.spawned;
+  const patternAt = spawned.args.indexOf("--testNamePattern");
+  assert.equal(spawned.args[patternAt + 1], "replays member-merge");
+  assert.ok(spawned.args.includes(spec));
+  assertCleanedUp(run);
+});
+
 test("runMongoTests > spec paths given > are passed to npm test by path, and nothing is searched", async (t) => {
   const spec = "src/admin/member-merge/member-merge-write.mongo.integration.spec.ts";
   const run = runHarness(t);

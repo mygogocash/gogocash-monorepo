@@ -1478,6 +1478,19 @@ export async function runMongoTests(argv, deps = {}) {
     return 1;
   }
 
+  // A name pattern with no spec path would silently narrow the nightly,
+  // which names no file. The isolation driver sets the variable and passes
+  // the spec path; that combination is the only one that applies it.
+  if (
+    argv.length === 0 &&
+    String(env.JEST_TEST_NAME_PATTERN ?? "").trim() !== ""
+  ) {
+    warn(
+      "refused: JEST_TEST_NAME_PATTERN is set and no spec path was given, so a full run would be narrowed. Unset it, or name the spec file.",
+    );
+    return 1;
+  }
+
   // The specs, before anything is downloaded or started: the paths given,
   // each checked, or with none every spec of the three families that reads
   // one of the URI variables. Each jest set-up gets its own by path.
@@ -1573,8 +1586,8 @@ export async function runMongoTests(argv, deps = {}) {
         "--json",
         `--outputFile=${reportFile}`,
         ...setup.jestArgs,
-        ...(process.env.JEST_TEST_NAME_PATTERN
-          ? ["--testNamePattern", process.env.JEST_TEST_NAME_PATTERN]
+        ...(argv.length > 0 && env.JEST_TEST_NAME_PATTERN
+          ? ["--testNamePattern", env.JEST_TEST_NAME_PATTERN]
           : []),
         "--runTestsByPath",
         ...specs,
