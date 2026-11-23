@@ -821,6 +821,73 @@ test('a federation cache secret printed in a finding is redacted', async () => {
   });
 });
 
+test('a verdict that quotes oauth_token is posted', async () => {
+  await withRoot(async (root) => {
+    const dirs = layout(root);
+    writeFileSync(path.join(dirs.context, 'context.json'), `${JSON.stringify({
+      suiteStatus: 'none',
+      suiteLog: '',
+    })}\n`);
+    const cache = {
+      version: '1.0',
+      type: 'oauth_token',
+      access_token: 'cache-' + 'secret-value',
+      refresh_token: 'refresh-' + 'secret-value',
+      id_token: 'idtok-' + 'secret-value',
+      expires_at: 1700000000,
+    };
+    const review = (finding) => run(root, {
+      phase: 'review',
+      env: envFor(root),
+      collect: () => eligible(),
+      table: fundedTable(),
+      now: NOW,
+      installSdk: () => {
+        throw new Error('install');
+      },
+      credentials: (account, env) => credentials(account, env, {
+        fetch: async () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({ value: 'minted-' + 'token-value' }),
+        }),
+        schedule: () => ({ unref() {} }),
+      }),
+      query: ({ options }) => {
+        writeFileSync(
+          path.join(options.env.CLAUDE_CODE_FEDERATION_CACHE_DIR, 'session.json'),
+          JSON.stringify(cache),
+        );
+        return (async function* () {
+          yield {
+            type: 'result',
+            subtype: 'success',
+            result: passText(finding),
+            is_error: false,
+            total_cost_usd: 1.25,
+          };
+        })();
+      },
+    });
+    const named = await review('The oauth_token field is read here.');
+    assert.equal(named.code, 0);
+    assert.equal(named.stdout, 'VERDICT: PASS\n');
+    assert.equal(readOut(root, 'post.txt'), 'post\n');
+    assert.match(readOut(root, 'verdict.txt'), /oauth_token/);
+    const access = await review(cache.access_token);
+    assert.equal(access.code, 1);
+    assert.equal(access.stdout, 'NO VERDICT (redacted)\n');
+    assert.equal(readOut(root, 'post.txt'), 'redacted\n');
+    assert.equal(readOut(root, 'verdict.txt'), null);
+    const refresh = await review(cache.refresh_token);
+    assert.equal(refresh.code, 1);
+    assert.equal(refresh.stdout, 'NO VERDICT (redacted)\n');
+    const idToken = await review(cache.id_token);
+    assert.equal(idToken.code, 1);
+    assert.equal(idToken.stdout, 'NO VERDICT (redacted)\n');
+  });
+});
+
 test('a thrown review and a missing result count the opus cap', async () => {
   await withRoot(async (root) => {
     const dirs = layout(root);

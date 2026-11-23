@@ -747,17 +747,20 @@ function sdkEnv(parent, credsEnv) {
 
 const SECRET_FILE_CAP = 256 * 1024;
 
-function pushStringSecrets(secrets, value) {
-  if (typeof value === 'string') {
-    if (value.length >= 8) secrets.push(value);
-    return;
-  }
+const TOKEN_SECRET_KEYS = new Set(['access_token', 'refresh_token', 'id_token']);
+
+function pushTokenSecrets(secrets, value) {
   if (Array.isArray(value)) {
-    for (const item of value) pushStringSecrets(secrets, item);
+    for (const item of value) pushTokenSecrets(secrets, item);
     return;
   }
-  if (value && typeof value === 'object') {
-    for (const item of Object.values(value)) pushStringSecrets(secrets, item);
+  if (!value || typeof value !== 'object') return;
+  for (const [key, item] of Object.entries(value)) {
+    if (TOKEN_SECRET_KEYS.has(key) && typeof item === 'string' && item.length >= 8) {
+      secrets.push(item);
+      continue;
+    }
+    if (item && typeof item === 'object') pushTokenSecrets(secrets, item);
   }
 }
 
@@ -768,7 +771,7 @@ function pushFileSecret(secrets, file) {
     const text = fs.readFileSync(file, 'utf8');
     if (text.length >= 8) secrets.push(text);
     try {
-      pushStringSecrets(secrets, JSON.parse(text));
+      pushTokenSecrets(secrets, JSON.parse(text));
     } catch {
       /* not json */
     }
