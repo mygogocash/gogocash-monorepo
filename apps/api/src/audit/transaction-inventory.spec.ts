@@ -4,18 +4,25 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { gitSafeEnv } from 'src/test-support/git-safe-env';
+
 import { listShardSourceFiles } from './inventory-rows';
 import {
+  TRANSACTION_INVENTORY_JSON_PATH,
+  TRANSACTION_INVENTORY_MARKDOWN_PATH,
   TRANSACTION_INVENTORY_SHARDS_DIR,
   scanTransactionSites,
   serializeTransactionInventoryShard,
+  transactionInventoryFilesToWrite,
   transactionInventoryShardPath,
   transactionInventoryShards,
+  transactionInventoryShardsToDelete,
 } from './transaction-inventory';
 
 /**
@@ -27,8 +34,9 @@ import {
  * lists the wrappers and sites of one source file. A transaction added without
  * its shard would be missed when its module moves behind the layer, so this
  * spec re-runs the scan and compares. Counts are computed from that scan.
- * `tx-sites.json` and `tx-sites.md` are written only with `--totals` and this
- * spec does not read them.
+ * `tx-sites.json` and `tx-sites.md` are written only with `--totals`. This
+ * spec does not compare them with the scan. One test checks that the page
+ * names `--totals` and that the JSON parses.
  *
  * When it fails: run `npm run audit:transaction-inventory -w gogocash-api`
  * and commit the shard files that changed.
@@ -63,6 +71,105 @@ describe('transaction inventory', () => {
     }
   });
 
+  it('the committed shards add up to the counts of the scan', () => {
+    const sum = { opening: 0, wrapper: 0, 'wrapper-caller': 0, unresolved: 0 };
+    for (const file of listShardSourceFiles(TRANSACTION_INVENTORY_SHARDS_DIR)) {
+      const { sites } = JSON.parse(
+        readFileSync(transactionInventoryShardPath(file), 'utf8'),
+      ) as { sites: { kind: keyof typeof sum; unresolved: boolean }[] };
+      for (const site of sites) {
+        sum[site.kind] += 1;
+        if (site.unresolved) sum.unresolved += 1;
+      }
+    }
+    expect(sum).toEqual(inventory.counts);
+  });
+
+  it('refuses a symbolic link inside a shard folder and leaves the target in place', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'tx-shard-link-'));
+    const scratch = mkdtempSync(path.join(os.tmpdir(), 'tx-shard-target-'));
+    const victim = path.join(scratch, 'victim.json');
+    const victim2 = path.join(scratch, 'sub', 'victim2.json');
+    try {
+      writeFileSync(victim, '{}\n');
+      mkdirSync(path.dirname(victim2), { recursive: true });
+      writeFileSync(victim2, '{}\n');
+      symlinkSync(scratch, path.join(dir, 'zz-link'));
+      expect(() => listShardSourceFiles(dir)).toThrow(/symbolic link/);
+      expect(readFileSync(victim, 'utf8')).toBe('{}\n');
+      expect(readFileSync(victim2, 'utf8')).toBe('{}\n');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a shard file that does not end in .json', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'tx-shard-stray-'));
+    try {
+      writeFileSync(path.join(dir, 'notes.json.orig'), '{}\n');
+      expect(() => listShardSourceFiles(dir)).toThrow(/must end in \.json/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a plain run writes only shards and --totals adds the two whole-API files', () => {
+    const plain = transactionInventoryFilesToWrite(inventory, false);
+    const withTotals = transactionInventoryFilesToWrite(inventory, true);
+    expect(plain.map((file) => file.path).sort()).toEqual(
+      shards.map((shard) => transactionInventoryShardPath(shard.file)).sort(),
+    );
+    expect(
+      plain.some((file) => file.path === TRANSACTION_INVENTORY_JSON_PATH),
+    ).toBe(false);
+    expect(
+      plain.some((file) => file.path === TRANSACTION_INVENTORY_MARKDOWN_PATH),
+    ).toBe(false);
+    expect(withTotals.slice(0, plain.length)).toEqual(plain);
+    expect(withTotals.slice(plain.length).map((file) => file.path)).toEqual([
+      TRANSACTION_INVENTORY_JSON_PATH,
+      TRANSACTION_INVENTORY_MARKDOWN_PATH,
+    ]);
+  });
+
+  it('deletes the shard when its source file loses its last site', () => {
+    const file = shards[0].file;
+    const without = {
+      ...inventory,
+      wrappers: inventory.wrappers.filter((wrapper) => wrapper.file !== file),
+      sites: inventory.sites.filter((site) => site.file !== file),
+    };
+    expect(
+      transactionInventoryShardsToDelete(
+        shards.map((shard) => shard.file),
+        without,
+      ),
+    ).toEqual([file]);
+    expect(
+      transactionInventoryFilesToWrite(without, false).some((written) =>
+        written.path.endsWith(`/${file}.json`),
+      ),
+    ).toBe(false);
+  });
+
+  it("refuses a shard path of '../x'", () => {
+    expect(() => transactionInventoryShardPath('../x')).toThrow(
+      /not a source file/,
+    );
+  });
+
+  it('the totals page names --totals and the totals JSON parses', () => {
+    const page = readFileSync(TRANSACTION_INVENTORY_MARKDOWN_PATH, 'utf8');
+    expect(page).toMatch(/--totals/);
+    expect(page.split('\n').slice(0, 6).join('\n')).toMatch(
+      /may be behind the shard files/i,
+    );
+    expect(() =>
+      JSON.parse(readFileSync(TRANSACTION_INVENTORY_JSON_PATH, 'utf8')),
+    ).not.toThrow();
+  });
+
   it('two pulls that add sites in different source files merge with no conflict and the sum of the sites', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'tx-shard-merge-'));
     const git = (args: string[]) => {
@@ -70,11 +177,13 @@ describe('transaction inventory', () => {
         cwd: dir,
         encoding: 'utf8',
         env: {
-          ...process.env,
+          ...gitSafeEnv(),
           GIT_AUTHOR_NAME: 'proof',
           GIT_AUTHOR_EMAIL: 'proof@example.invalid',
           GIT_COMMITTER_NAME: 'proof',
           GIT_COMMITTER_EMAIL: 'proof@example.invalid',
+          GIT_CONFIG_NOSYSTEM: '1',
+          GIT_CONFIG_GLOBAL: '/dev/null',
         },
       });
       return result;

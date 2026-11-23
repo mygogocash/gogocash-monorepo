@@ -1,17 +1,13 @@
-import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { listShardSourceFiles } from '../src/audit/inventory-rows';
 import {
-  TRANSACTION_INVENTORY_JSON_PATH,
-  TRANSACTION_INVENTORY_MARKDOWN_PATH,
   TRANSACTION_INVENTORY_SHARDS_DIR,
-  renderTransactionInventoryMarkdown,
   scanTransactionSites,
-  serializeTransactionInventory,
-  serializeTransactionInventoryShard,
+  transactionInventoryFilesToWrite,
   transactionInventoryShardPath,
-  transactionInventoryShards,
+  transactionInventoryShardsToDelete,
 } from '../src/audit/transaction-inventory';
 
 /**
@@ -29,32 +25,33 @@ import {
  */
 function main(): void {
   const inventory = scanTransactionSites();
-  const shards = transactionInventoryShards(inventory);
-  const keep = new Set(shards.map((shard) => shard.file));
-  for (const shard of shards) {
-    const full = transactionInventoryShardPath(shard.file);
-    mkdirSync(path.dirname(full), { recursive: true });
-    writeFileSync(full, serializeTransactionInventoryShard(shard));
+  const totals = process.argv.includes('--totals');
+  const files = transactionInventoryFilesToWrite(inventory, totals);
+  const shardWrites = files.filter((file) =>
+    file.path.startsWith(`${TRANSACTION_INVENTORY_SHARDS_DIR}${path.sep}`),
+  );
+  for (const file of shardWrites) {
+    mkdirSync(path.dirname(file.path), { recursive: true });
+    writeFileSync(file.path, file.text);
   }
-  for (const file of listShardSourceFiles(TRANSACTION_INVENTORY_SHARDS_DIR)) {
-    if (!keep.has(file)) unlinkSync(transactionInventoryShardPath(file));
+  for (const file of transactionInventoryShardsToDelete(
+    listShardSourceFiles(TRANSACTION_INVENTORY_SHARDS_DIR),
+    inventory,
+  )) {
+    const full = transactionInventoryShardPath(file);
+    if (lstatSync(full).isSymbolicLink()) {
+      throw new Error(`refusing a symbolic link: ${full}`);
+    }
+    unlinkSync(full);
   }
-  if (process.argv.includes('--totals')) {
-    mkdirSync(path.dirname(TRANSACTION_INVENTORY_JSON_PATH), {
-      recursive: true,
-    });
-    writeFileSync(
-      TRANSACTION_INVENTORY_JSON_PATH,
-      serializeTransactionInventory(inventory),
-    );
-    writeFileSync(
-      TRANSACTION_INVENTORY_MARKDOWN_PATH,
-      renderTransactionInventoryMarkdown(inventory),
-    );
+  for (const file of files) {
+    if (shardWrites.includes(file)) continue;
+    mkdirSync(path.dirname(file.path), { recursive: true });
+    writeFileSync(file.path, file.text);
   }
   const { counts } = inventory;
   process.stdout.write(
-    `transaction inventory: ${counts.opening} opening, ${counts.wrapper} wrapper sites in ${inventory.wrappers.length} wrappers, ${counts['wrapper-caller']} wrapper callers, ${counts.unresolved} unresolved, ${shards.length} shard files\n`,
+    `transaction inventory: ${counts.opening} opening, ${counts.wrapper} wrapper sites in ${inventory.wrappers.length} wrappers, ${counts['wrapper-caller']} wrapper callers, ${counts.unresolved} unresolved, ${shardWrites.length} shard files\n`,
   );
 }
 

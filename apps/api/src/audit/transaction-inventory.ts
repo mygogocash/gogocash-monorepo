@@ -1733,7 +1733,7 @@ const cell = (values: string[]) =>
   values.length === 0 ? '' : values.map((v) => `\`${v}\``).join(', ');
 
 /** The readable table built from the scan. Written only with `--totals`. */
-export function renderTransactionInventoryMarkdown(
+function renderTransactionInventoryMarkdown(
   inventory: TransactionInventory,
 ): string {
   const { counts, definitions, wrappers, sites } = inventory;
@@ -1839,8 +1839,46 @@ export function transactionInventoryShardPath(file: string): string {
 }
 
 /** The whole-API snapshot (`definitions`, `counts`, wrappers and sites). Written only with `--totals`. */
-export function serializeTransactionInventory(
+function serializeTransactionInventory(
   inventory: TransactionInventory,
 ): string {
   return `${JSON.stringify(inventory, null, 2)}\n`;
+}
+
+/**
+ * The files a run of `npm run audit:transaction-inventory -w gogocash-api`
+ * writes (#6979). The plain command writes one shard per source file. `totals`
+ * adds `tx-sites.json` and `tx-sites.md`, which hold whole-API numbers.
+ */
+export function transactionInventoryFilesToWrite(
+  inventory: TransactionInventory,
+  totals: boolean,
+): { path: string; text: string }[] {
+  const files = transactionInventoryShards(inventory).map((shard) => ({
+    path: transactionInventoryShardPath(shard.file),
+    text: serializeTransactionInventoryShard(shard),
+  }));
+  if (!totals) return files;
+  return [
+    ...files,
+    {
+      path: TRANSACTION_INVENTORY_JSON_PATH,
+      text: serializeTransactionInventory(inventory),
+    },
+    {
+      path: TRANSACTION_INVENTORY_MARKDOWN_PATH,
+      text: renderTransactionInventoryMarkdown(inventory),
+    },
+  ];
+}
+
+/** Shard files on disk whose source file no longer has a wrapper or a site. */
+export function transactionInventoryShardsToDelete(
+  onDisk: readonly string[],
+  inventory: TransactionInventory,
+): string[] {
+  const keep = new Set(
+    transactionInventoryShards(inventory).map((shard) => shard.file),
+  );
+  return onDisk.filter((file) => !keep.has(file));
 }

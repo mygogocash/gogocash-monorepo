@@ -259,7 +259,7 @@ Estimate, not measured: about 660 hand-written lines (535 new, 128 changed, from
 ### Generated lists and lint
 
 - `npm run audit:call-sites -w gogocash-api`, then `npm run audit:transaction-inventory -w gogocash-api`, and `npm run audit:mongo-feature-inventory -w gogocash-api`. Regenerate again after any merge of main.
-- `DailyCheckinService.claim` must stay a row in `docs/migration/tx-sites.md`, now a wrapper-caller via `run` (lesson `docs/agents/lessons/api/2026-11-15-a-service-on-the-transaction-port-must-stay-in-tx-sites.md`). Today it is an opening row naming `checkinModel` (`tx-sites.md:153`).
+- `DailyCheckinService.claim` must stay a row in `docs/migration/tx-sites/daily-checkin/daily-checkin.service.ts.json`, now a wrapper-caller via `run` (lesson `docs/agents/lessons/api/2026-11-15-a-service-on-the-transaction-port-must-stay-in-tx-sites.md`). Today it is an opening row naming `checkinModel`.
 - `MODULES_BEHIND_THE_LAYER` in `scripts/lint-model-injection.mjs` today lists 6 modules: `countries`, `app-chrome`, `home-layout`, `app-open-popup`, `floating-widget`, `ads`. `daily-checkin` is not on it. Add it only with question 11 answered. The Point model reference in `ads/rewarded-ads-double.service.ts` stays as the existing #6403 exception.
 
 ### Out of scope
