@@ -195,10 +195,13 @@ function sortKeysRecursively(value: unknown): unknown {
 const HEX64_RE = /^[a-f0-9]{64}$/;
 
 /**
- * Verifies 64-hex `job_key` and `event_key` SHA-256 digests live and replaces
- * them with low-entropy deterministic stand-ins (`job-key-0001`, `event-key-0001`)
- * so recorded JSONs stay free of high-entropy gitleaks false positives without
- * modifying `.gitleaks.toml`.
+ * Checks each 64-hex `job_key` and `event_key` against a preimage spelled out
+ * in this function and hashed with `stableScorePayloadHash`. It does not call
+ * `questScoreTransitionEventKey`: a change inside that function must fail
+ * here. An object that carries the key without those fields (a find filter)
+ * is still replaced with a stand-in. Stand-ins (`job-key-0001`,
+ * `event-key-0001`) keep the recorded JSON free of high-entropy digests, and
+ * `.gitleaks.toml` stays unchanged.
  */
 function createSha256KeyMasker(): {
   reset: () => void;
@@ -264,6 +267,29 @@ function createSha256KeyMasker(): {
                 source_payload_hash: obj.source_payload_hash,
                 source_authoritative: obj.source_authoritative === true,
                 source_transition_version: expectedTransitionVersion,
+              }),
+            );
+          }
+          if (
+            key === 'event_key' &&
+            questId !== null &&
+            conversionId !== null &&
+            typeof obj.source_payload_hash === 'string' &&
+            typeof obj.epoch === 'number' &&
+            typeof obj.delta === 'number'
+          ) {
+            const replay_generation = obj.replay_generation;
+            expect(val).toBe(
+              stableScorePayloadHash({
+                quest_id: questId,
+                conversion_id: conversionId,
+                source_payload_hash: obj.source_payload_hash,
+                epoch: obj.epoch,
+                delta: obj.delta,
+                ...(typeof replay_generation === 'number' &&
+                replay_generation > 0
+                  ? { replay_generation }
+                  : {}),
               }),
             );
           }
