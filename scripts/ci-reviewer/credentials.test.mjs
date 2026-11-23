@@ -141,6 +141,48 @@ test('a missing request env or empty federation ids create no directory', async 
   fs.rmSync(temp, { recursive: true, force: true });
 });
 
+test('the credential directory is a 16 hex suffix and the audience is the api host', async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-cred-'));
+  let audience = null;
+  const result = await credentials(account(), env(temp), {
+    fetch: async (url) => {
+      audience = new URL(url).searchParams.get('audience');
+      return { ok: true, status: 200, json: async () => ({ value: 'minted-token' }) };
+    },
+    schedule: () => ({ unref() {} }),
+  });
+  try {
+    const dir = path.dirname(result.env.HOME);
+    assert.match(path.basename(dir), /^ci-reviewer-oidc-[0-9a-f]{16}$/);
+    assert.equal((fs.statSync(dir).mode & 0o777), 0o700);
+    assert.equal((fs.statSync(result.env.ANTHROPIC_IDENTITY_TOKEN_FILE).mode & 0o777), 0o600);
+    assert.equal(audience, 'https://api.anthropic.com');
+  } finally {
+    await result.cleanup();
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+
+  let bareAudience = null;
+  const bare = await credentials(account(), {
+    [REQUEST_URL]: 'https://oidc.example.test/token',
+    [REQUEST_TOKEN]: 'request-token-value',
+  }, {
+    fetch: async (url) => {
+      bareAudience = new URL(url).searchParams.get('audience');
+      return { ok: true, status: 200, json: async () => ({ value: 'minted-token' }) };
+    },
+    schedule: () => ({ unref() {} }),
+  });
+  try {
+    const dir = path.dirname(bare.env.HOME);
+    assert.match(path.basename(dir), /^ci-reviewer-oidc-[0-9a-f]{16}$/);
+    assert.equal((fs.statSync(dir).mode & 0o777), 0o700);
+    assert.equal(bareAudience, 'https://api.anthropic.com');
+  } finally {
+    await bare.cleanup();
+  }
+});
+
 test('a later refresh failure stays on the first token', async () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-cred-'));
   let calls = 0;

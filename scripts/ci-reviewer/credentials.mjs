@@ -1,5 +1,6 @@
 /** Federation credentials for one selected account. No API key is read or returned. */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,11 +22,6 @@ const SKIP_ALSO = [
   'ANTHROPIC_AUTH_TOKEN',
   'ANTHROPIC_PROFILE',
   'ANTHROPIC_SCOPE',
-  'ANTHROPIC_API_KEY_CI_REVIEW_BH1',
-  'ANTHROPIC_API_KEY_CI_REVIEW_BH2',
-  'ANTHROPIC_API_KEY_CI_REVIEW_GOGOCASH',
-  'ANTHROPIC_API_KEY_CI_REVIEW_EXTRA1',
-  'ANTHROPIC_API_KEY_CI_REVIEW_EXTRA2',
   'GITHUB_TOKEN',
   'GH_TOKEN',
   'NODE_AUTH_TOKEN',
@@ -130,10 +126,9 @@ export async function credentials(account, env, deps = {}) {
   const requestToken = descriptorValue(env, REQUEST_NAMES[1]);
   const fetchImpl = deps.fetch ?? globalThis.fetch;
   const runnerTemp = descriptorValue(env, 'RUNNER_TEMP');
-  const dir =
-    typeof runnerTemp === 'string' && runnerTemp.length > 0
-      ? path.join(runnerTemp, 'ci-reviewer-oidc')
-      : fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-oidc-'));
+  const suffix = crypto.randomBytes(8).toString('hex');
+  const base = typeof runnerTemp === 'string' && runnerTemp.length > 0 ? runnerTemp : os.tmpdir();
+  const dir = path.join(base, `ci-reviewer-oidc-${suffix}`);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   fs.chmodSync(dir, 0o700);
   const dest = path.join(dir, 'token');
