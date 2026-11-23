@@ -393,3 +393,100 @@ describe('MissingOrderPartnerRecordSync (#3115)', () => {
     expect(result).toMatchObject({ checked: 2, failed: 1, confirmed: 1 });
   });
 });
+
+describe('MissingOrderPartnerRecordSync reads through the port (#6402 Part 34)', () => {
+  /**
+   * A read that honours the sort and the limit it is given, as MongoDB does,
+   * and keeps every call, so the cap and the line limit are pinned by what the
+   * run answers and not only by the arguments.
+   */
+  function honouring(rows: Record<string, unknown>[]) {
+    let key: string | null = null;
+    let direction: 1 | -1 = 1;
+    let cap = Number.POSITIVE_INFINITY;
+    const query: Record<string, jest.Mock> = {};
+    query.select = jest.fn(() => query);
+    query.lean = jest.fn(() => query);
+    query.sort = jest.fn((spec: Record<string, 1 | -1>) => {
+      key = Object.keys(spec)[0];
+      direction = spec[key];
+      return query;
+    });
+    query.limit = jest.fn((count: number) => {
+      cap = count;
+      return query;
+    });
+    query.exec = jest.fn(async () => {
+      const sorted = [...rows];
+      if (key) {
+        const at = (row: Record<string, unknown>) =>
+          (row[key as string] as Date).getTime();
+        sorted.sort((a, b) => (at(a) - at(b)) * direction);
+      }
+      return sorted.slice(0, cap);
+    });
+    return query;
+  }
+
+  it.each([
+    [1001, true],
+    [1000, false],
+  ])(
+    'given %i open claims > then it reads the oldest first, asks for the cap plus one, checks 1000 and reports capped %s',
+    async (count, capped) => {
+      const rows = Array.from({ length: count }, (_, index) =>
+        claim({
+          _id: new Types.ObjectId(),
+          order_id: '  ',
+          createdAt: new Date(Date.UTC(2026, 9, 1) + index * 1000),
+        }),
+      );
+      const query = honouring(rows);
+      const sync = new MissingOrderPartnerRecordSync(
+        new MongoMissingOrdersAdapter(
+          { find: jest.fn(() => query) } as never,
+          {} as never,
+          undefined,
+          {} as never,
+        ),
+      );
+
+      const result = await sync.run({ apply: false, now: NOW });
+
+      expect(query.sort).toHaveBeenCalledWith({ createdAt: 1 });
+      expect(query.limit).toHaveBeenCalledWith(1001);
+      expect(result).toMatchObject({ checked: 1000, capped });
+    },
+  );
+
+  it('given 21 lines of one order > then it reads the newest 20 and the claim links their ids', async () => {
+    const lines = Array.from({ length: 21 }, (_, index) =>
+      shopeeLine({
+        conversion_id: 1000 + index,
+        datetime_conversion: new Date(Date.UTC(2026, 8, 1) + index * 60_000),
+      }),
+    );
+    const query = honouring(lines);
+    const claimModel = claimStore([claim()]);
+    const sync = new MissingOrderPartnerRecordSync(
+      new MongoMissingOrdersAdapter(
+        claimModel as never,
+        {} as never,
+        undefined,
+        { find: jest.fn(() => query) } as never,
+      ),
+    );
+
+    await sync.run({ apply: true, now: NOW });
+
+    expect(query.sort).toHaveBeenCalledWith({ datetime_conversion: -1 });
+    expect(query.limit).toHaveBeenCalledWith(20);
+    const update = (claimModel.updateOne.mock.calls[0] as unknown[])[1] as {
+      $set: Record<string, unknown>;
+    };
+    const ids = update.$set.partner_record_conversion_ids as string[];
+    expect(ids).toHaveLength(20);
+    expect(ids).toContain('1020');
+    expect(ids).not.toContain('1000');
+  });
+});

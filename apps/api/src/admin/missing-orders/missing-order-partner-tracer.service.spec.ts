@@ -789,3 +789,41 @@ describe('MissingOrderPartnerTracer.traceClaim given no claim', () => {
     expect(trackingTapModel.findOne).not.toHaveBeenCalled();
   });
 });
+
+describe('MissingOrderPartnerTracer.traceClaim member and programme ids (#6402 Part 34)', () => {
+  it("reads the claim's programme by its id as held, the links and failed taps by the member's ObjectId, and the receipts by the member's id as text", async () => {
+    const {
+      tracer,
+      offerModel,
+      deeplinkModel,
+      activationModel,
+      trackingTapModel,
+    } = makeTracer({
+      deeplinks: [
+        {
+          source: 'involve',
+          offer_id: 5031,
+          click_date: [new Date('2026-09-18T07:03:00.000Z')],
+        },
+      ],
+    });
+
+    await tracer.traceClaim(CLAIM);
+
+    expect(offerModel.findById).toHaveBeenCalledWith(CLAIM_OFFER_ID);
+    const [links] = deeplinkModel.find.mock.calls[0] as [
+      Record<string, unknown>,
+    ];
+    const [receipts] = activationModel.find.mock.calls[0] as [
+      Record<string, unknown>,
+    ];
+    const [taps] = trackingTapModel.find.mock.calls[0] as [
+      Record<string, unknown>,
+    ];
+    expect(links.user_id).toBeInstanceOf(Types.ObjectId);
+    expect(String(links.user_id)).toBe(String(USER_ID));
+    expect(receipts.user_id).toBe(USER_ID.toHexString());
+    expect(taps.user_id).toBeInstanceOf(Types.ObjectId);
+    expect(String(taps.user_id)).toBe(String(USER_ID));
+  });
+});

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import {
   MODULE_METADATA,
   OPTIONAL_DEPS_METADATA,
@@ -359,6 +362,30 @@ async function wiredTracerAndSync() {
 }
 
 describe("the partner tracer's and the partner-record sync's wiring (#6402 Part 34)", () => {
+  /**
+   * The whole folder is on the data-access layer's lint list, so a model
+   * injected outside the adapter, in the tracer, the sync or any new file of
+   * the folder, fails `lint:ci`. Read as the stage-1 audit reads the list
+   * (`audit/stage-1-modules.ts`).
+   */
+  it("lists the whole admin/missing-orders folder, and not its service file alone, on the data-access layer's lint list", () => {
+    const lint = readFileSync(
+      path.join(__dirname, '../../../../../scripts/lint-model-injection.mjs'),
+      'utf8',
+    );
+    const list =
+      /MODULES_BEHIND_THE_LAYER\s*=\s*Object\.freeze\(\[([^\]]*)\]/.exec(
+        lint,
+      )?.[1] ?? '';
+    const entries = [
+      ...list.replace(/\/\/.*$/gm, '').matchAll(/'([^']+)'/g),
+    ].map((match) => match[1]);
+    expect(entries).toContain('admin/missing-orders');
+    expect(entries).not.toContain(
+      'admin/missing-orders/missing-orders.service.ts',
+    );
+  });
+
   it('lists the tracer and the sync in AdminModule', () => {
     const providers = Reflect.getMetadata(
       MODULE_METADATA.PROVIDERS,
