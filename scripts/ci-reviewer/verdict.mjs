@@ -41,7 +41,9 @@ export function parseModelVerdict(text, head) {
   let verdict = first.startsWith('VERDICT: ') ? first : first;
   if (first === 'VERDICT: PASS' && blockingSeverity(findings)) verdict = 'VERDICT: FAIL';
   if (first === 'VERDICT: FAIL') verdict = 'VERDICT: FAIL';
-  if (first.startsWith('NO VERDICT ')) verdict = first;
+  if (first.startsWith('NO VERDICT ') && match[2] !== undefined && match[2].length > 0) {
+    verdict = 'NO VERDICT (model)';
+  }
   return { ok: true, verdict, findings };
 }
 

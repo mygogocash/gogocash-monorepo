@@ -40,3 +40,19 @@ test('the rendered third line is a ledger line and the comment clamps at 65536',
   assert.equal(comment.length, COMMENT_CAP);
   assert.equal(comment.startsWith('CI review '), true);
 });
+
+test('a model no verdict reason is replaced with model', () => {
+  const model = 'NO VERDICT (account none, credit none, model none, cost_usd 0)';
+  const parsed = parseModelVerdict(`${model}\nHEAD: ${head}`, head);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.verdict, 'NO VERDICT (model)');
+});
+
+test('lowercase, a leading blank, and a missing head stay format', () => {
+  const lower = parseModelVerdict(`verdict: pass\nHEAD: ${head}`, head);
+  const blank = parseModelVerdict(`\nVERDICT: PASS\nHEAD: ${head}`, head);
+  const missing = parseModelVerdict('VERDICT: PASS\n', head);
+  assert.equal(lower.reason, 'format');
+  assert.equal(blank.reason, 'format');
+  assert.equal(missing.reason, 'format');
+});
