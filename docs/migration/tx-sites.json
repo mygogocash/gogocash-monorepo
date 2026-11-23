@@ -9,7 +9,7 @@
     "opening": 58,
     "wrapper": 47,
     "wrapper-caller": 91,
-    "unresolved": 74
+    "unresolved": 75
   },
   "wrappers": [
     {
@@ -442,15 +442,14 @@
       "enclosing": "AdminService.updateCategoryWithIntegrity",
       "via": "execute",
       "ordinal": 1,
-      "models": [
-        "categoryModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.categoryIntegrity.reserveLegacyCategoryRenameInSession",
-        "this.policyMediaCleanup.journalLegacyReplacements"
+        "mongoTokenFor",
+        "this.adminCategory.committedCategory (no session)",
+        "this.categoryIntegrity.reserveLegacyCategoryRenameInSession"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",

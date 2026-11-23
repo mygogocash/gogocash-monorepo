@@ -33,6 +33,7 @@ import { AuthAdminGuard } from './jwt-auth-admin.guard';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
 import { ADMIN_BANNERS_PORT_PROVIDER } from './admin-banners.mongo.adapter';
+import { ADMIN_CATEGORY_PORT_PROVIDER } from './admin-category.mongo.adapter';
 import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.adapter';
 import { ADMIN_OFFER_REVIEW_PORT_PROVIDER } from './admin-offer-review.mongo.adapter';
 import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from './admin-offer-save.mongo.adapter';
@@ -656,6 +657,8 @@ import {
     // #6402 Part 43: the offer save's port (the Offer and BrandTermsVersion
     // models).
     ADMIN_OFFER_SAVE_PORT_PROVIDER,
+    // #6402 Part 28: the category update methods' port (the Category model).
+    ADMIN_CATEGORY_PORT_PROVIDER,
     BrandPagesService,
     // #6402 Part 40a: the brand pages' port (the Offer, Brand, Coupon and
     // FeeRate models).
