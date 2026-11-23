@@ -16,6 +16,11 @@ import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
+import type { BrandTermsVersionReader } from 'src/withdraw/brand-terms-versions';
+import {
+  BrandTermsVersion,
+  BrandTermsVersionSchema,
+} from 'src/withdraw/schemas/brand-terms-version.schema';
 import { createFailingView } from 'src/test-support/mongo-port-contract';
 import {
   checkEveryStepReplayed,
@@ -59,7 +64,10 @@ import {
  * Each step sets the clock from its two-digit prefix before seeding, restores
  * `process.env` after any env-touching step, and seeds decoys so predicates and
  * gates are visible in row effects — not only the command log (accesstrade
- * #6711/#6723 shape). Run one step alone with
+ * #6711/#6723 shape). Steps 39–43 pin the cap-in-force history read, the
+ * purchase-before-history guard, the held-mark entry and email skips, and the
+ * alert-status release: each one is a store read or a store write, and a
+ * mutant that drops it changes this replay. Run one step alone with
  * `npm run test:mongo -w gogocash-api -- -t '01-read-baseline-no-row'`.
  */
 const BASE_CLOCK = new Date('2026-11-17T05:00:00.000Z');
@@ -91,7 +99,15 @@ const OPT_PENDING = '65e100000000000000000016';
 const MISMATCH_ROW = '65e100000000000000000017';
 const MISMATCH_OPT = '65e100000000000000000018';
 const OPT_REJECTED = '65e100000000000000000019';
+const HISTORY_LIVE = '65e10000000000000000001a';
+const HISTORY_EARLY = '65e10000000000000000001b';
+const ENTRY_DONE_ROW = '65e10000000000000000001c';
+const EMAIL_DONE_ROW = '65e10000000000000000001d';
+const ALERT_FAIL_ROW = '65e10000000000000000001e';
 const BRAND_LIVE = '65e200000000000000000099';
+const HISTORY_FROM = new Date('2026-01-01T00:00:00.000Z');
+const BOUGHT_IN_HISTORY = new Date('2026-11-04T03:00:00.000Z');
+const BOUGHT_BEFORE_HISTORY = new Date('2025-12-31T00:00:00.000Z');
 
 const FIXED_OFFERS = new Set([
   INVOLVE,
@@ -114,6 +130,11 @@ const FIXED_OFFERS = new Set([
   MISMATCH_ROW,
   MISMATCH_OPT,
   OPT_REJECTED,
+  HISTORY_LIVE,
+  HISTORY_EARLY,
+  ENTRY_DONE_ROW,
+  EMAIL_DONE_ROW,
+  ALERT_FAIL_ROW,
 ]);
 
 const ACTOR: CatalogueActor = {
@@ -149,7 +170,7 @@ const FEED_INCOMPLETE = {
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
-const WATCHED = ['offers', 'partner_feed_baselines'];
+const WATCHED = ['offers', 'partner_feed_baselines', 'brand_terms_versions'];
 
 const oid = (hex: string) => new Types.ObjectId(hex);
 
@@ -176,6 +197,7 @@ describeLocalMongo(
     jest.setTimeout(120_000);
     let connection: Connection;
     let offers: Model<Offer>;
+    let terms: Model<BrandTermsVersion>;
     let baselines: Model<PartnerFeedBaseline>;
     let brokenBaselines: Model<PartnerFeedBaseline>;
     let transactions = false;
@@ -275,11 +297,13 @@ describeLocalMongo(
       transactions = Boolean(hello.setName);
       offers = connection.model(Offer.name, OfferSchema);
       offerUpdateMany = offers.updateMany.bind(offers);
+      terms = connection.model(BrandTermsVersion.name, BrandTermsVersionSchema);
       baselines = connection.model(
         PartnerFeedBaseline.name,
         PartnerFeedBaselineSchema,
       );
       await offers.createCollection();
+      await terms.createCollection();
       await baselines.createCollection();
       await createFailingView(
         connection,
@@ -1522,6 +1546,284 @@ describeLocalMongo(
           offer_id: 5102,
           merchant_id: 51020,
           offer_name: 'Capped Shop',
+          currency: 'THB',
+          upsize_max_cap: 250,
+        }),
+    );
+
+    function capHistory(from: Date): {
+      from: Date;
+      reader: BrandTermsVersionReader;
+    } {
+      return {
+        from,
+        reader: {
+          findOne(filter, projection, options) {
+            return {
+              lean: () =>
+                terms
+                  .findOne(filter, projection)
+                  .sort(options.sort)
+                  .lean()
+                  .exec(),
+            };
+          },
+        },
+      };
+    }
+
+    async function seedTerms(
+      rows: Array<{
+        effective_from: Date;
+        offer_id: number;
+        max_cap: number | null;
+        cap_currency: 'THB' | 'USD';
+      }>,
+    ) {
+      await terms.deleteMany({});
+      await terms.insertMany(
+        rows.map((row) => ({
+          scope: 'offer' as const,
+          effective_from: row.effective_from,
+          before: {
+            max_cap: row.max_cap,
+            member_rate: 3,
+            cap_currency: row.cap_currency,
+          },
+          after: { max_cap: 15, member_rate: 3, cap_currency: 'USD' as const },
+          offer_source: 'optimise',
+          offer_id: row.offer_id,
+        })),
+      );
+    }
+
+    function liveUsdProgram(id: string, offerId: number) {
+      return seedOffer({
+        _id: oid(id),
+        source: 'optimise',
+        offer_id: offerId,
+        merchant_id: offerId * 10,
+        offer_name: 'History Live USD',
+        currency: 'USD',
+        max_cap: 15,
+      });
+    }
+
+    async function reportHeld(held: HeldCapCurrency[], status: string) {
+      await reportHeldCapCurrencies(
+        {
+          append: async (entry: unknown) => {
+            activityCalls.push(entry);
+          },
+        },
+        {
+          dispatch: async (input: unknown) => {
+            alertCalls.push(input);
+            return { status };
+          },
+        } as never,
+        {
+          source: 'optimise',
+          actor: ACTOR,
+          held,
+          now: new Date(),
+          offers,
+        },
+      );
+    }
+
+    function heldFlags(row: unknown) {
+      const record = (
+        row as { partner_currency_held?: Record<string, unknown> } | null
+      )?.partner_currency_held;
+      return {
+        entry_at: record?.entry_at ?? null,
+        reported_at: record?.reported_at ?? null,
+      };
+    }
+
+    recordStep(
+      '39-cap-mismatch-history-cap-in-force',
+      { fn: 'capCurrencyMismatchFor', gate: 'offerCapInForce' },
+      async () => ({
+        mismatch: await capCurrencyMismatchFor(
+          offers,
+          'optimise',
+          {
+            offer_id: 5301,
+            currency: 'USD',
+            datetime_conversion: BOUGHT_IN_HISTORY,
+          },
+          capHistory(HISTORY_FROM),
+        ),
+      }),
+      async () => {
+        await liveUsdProgram(HISTORY_LIVE, 5301);
+        // The purchase-time cap (THB 500) was replaced after the purchase.
+        // A decoy for another offer sorts first if the offer filter is
+        // dropped, and a version from before the purchase must not win.
+        await seedTerms([
+          {
+            effective_from: new Date('2026-11-04T04:00:00.000Z'),
+            offer_id: 9999,
+            max_cap: 1,
+            cap_currency: 'USD',
+          },
+          {
+            effective_from: new Date('2026-10-01T00:00:00.000Z'),
+            offer_id: 5301,
+            max_cap: 9,
+            cap_currency: 'USD',
+          },
+          {
+            effective_from: new Date('2026-11-05T00:00:00.000Z'),
+            offer_id: 5301,
+            max_cap: 500,
+            cap_currency: 'THB',
+          },
+        ]);
+      },
+    );
+
+    recordStep(
+      '40-cap-mismatch-purchase-before-history',
+      { fn: 'capCurrencyMismatchFor', gate: 'purchase-before-history' },
+      async () => ({
+        mismatch: await capCurrencyMismatchFor(
+          offers,
+          'optimise',
+          {
+            offer_id: 5302,
+            currency: 'USD',
+            datetime_conversion: BOUGHT_BEFORE_HISTORY,
+          },
+          capHistory(HISTORY_FROM),
+        ),
+      }),
+      async () => {
+        await liveUsdProgram(HISTORY_EARLY, 5302);
+        // This version took effect after the purchase, so a read would use
+        // it. The purchase is before BRAND_TERMS_HISTORY_FROM, so the live
+        // caps stay in force and the history collection is not read.
+        await seedTerms([
+          {
+            effective_from: new Date('2026-11-05T00:00:00.000Z'),
+            offer_id: 5302,
+            max_cap: 500,
+            cap_currency: 'THB',
+          },
+        ]);
+      },
+    );
+
+    recordStep(
+      '41-report-held-entry-already-saved',
+      { fn: 'reportHeldCapCurrencies', gate: 'entryDone' },
+      async () => {
+        const held: HeldCapCurrency[] = [];
+        const before = (await offers
+          .findById(ENTRY_DONE_ROW)
+          .lean()) as unknown as Record<string, unknown>;
+        await settleCapCurrency(
+          offers,
+          planCapCurrencyWrite('on', before, { currency: 'SGD' }),
+          before,
+          held,
+        );
+        await reportHeld(held, 'sent');
+        return {
+          records: held.map((entry) => entry.record ?? null),
+          activityCalls: activityCalls.length,
+          alertCalls: alertCalls.length,
+          marks: heldFlags(await readOffer(ENTRY_DONE_ROW)),
+        };
+      },
+      () =>
+        seedOffer({
+          _id: oid(ENTRY_DONE_ROW),
+          source: 'optimise',
+          offer_id: 5303,
+          merchant_id: 53030,
+          offer_name: 'Entry Already Saved',
+          currency: 'THB',
+          upsize_max_cap: 250,
+          partner_currency_held: {
+            currency: 'SGD',
+            kept: 'THB',
+            since: OLD_AT,
+            entry_at: OLD_AT,
+          },
+        }),
+    );
+
+    recordStep(
+      '42-report-held-email-already-sent',
+      { fn: 'reportHeldCapCurrencies', gate: 'emailDone' },
+      async () => {
+        const held: HeldCapCurrency[] = [];
+        const before = (await offers
+          .findById(EMAIL_DONE_ROW)
+          .lean()) as unknown as Record<string, unknown>;
+        await settleCapCurrency(
+          offers,
+          planCapCurrencyWrite('on', before, { currency: 'SGD' }),
+          before,
+          held,
+        );
+        await reportHeld(held, 'sent');
+        return {
+          records: held.map((entry) => entry.record ?? null),
+          activityCalls: activityCalls.length,
+          alertCalls: alertCalls.length,
+          marks: heldFlags(await readOffer(EMAIL_DONE_ROW)),
+        };
+      },
+      () =>
+        seedOffer({
+          _id: oid(EMAIL_DONE_ROW),
+          source: 'optimise',
+          offer_id: 5304,
+          merchant_id: 53040,
+          offer_name: 'Email Already Sent',
+          currency: 'THB',
+          upsize_max_cap: 250,
+          partner_currency_held: {
+            currency: 'SGD',
+            kept: 'THB',
+            since: OLD_AT,
+            reported_at: OLD_AT,
+          },
+        }),
+    );
+
+    recordStep(
+      '43-report-held-alert-failed-releases-email',
+      { fn: 'reportHeldCapCurrencies', gate: 'alert-status' },
+      async () => {
+        const held: HeldCapCurrency[] = [];
+        const before = (await offers
+          .findById(ALERT_FAIL_ROW)
+          .lean()) as unknown as Record<string, unknown>;
+        await settleCapCurrency(
+          offers,
+          planCapCurrencyWrite('on', before, { currency: 'SGD' }),
+          before,
+          held,
+        );
+        await reportHeld(held, 'failed');
+        return {
+          activityCalls: activityCalls.length,
+          alertCalls: alertCalls.length,
+          marks: heldFlags(await readOffer(ALERT_FAIL_ROW)),
+        };
+      },
+      () =>
+        seedOffer({
+          _id: oid(ALERT_FAIL_ROW),
+          source: 'optimise',
+          offer_id: 5305,
+          merchant_id: 53050,
+          offer_name: 'Alert Failed',
           currency: 'THB',
           upsize_max_cap: 250,
         }),

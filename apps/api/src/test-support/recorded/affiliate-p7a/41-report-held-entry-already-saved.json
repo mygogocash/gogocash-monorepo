@@ -1,0 +1,297 @@
+{
+  "call": {
+    "fn": "reportHeldCapCurrencies",
+    "gate": "entryDone"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "records": [
+        {
+          "currency": "SGD",
+          "kept": "THB",
+          "entryDone": true,
+          "emailDone": false
+        }
+      ],
+      "activityCalls": 0,
+      "alertCalls": 1,
+      "marks": {
+        "entry_at": "2026-10-01T00:00:00.000Z",
+        "reported_at": "2026-11-17T05:41:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "warn",
+        "message": "cap_currency_held mode=on source=optimise offer=65e10000000000000000001c kept=THB partner=SGD"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e10000000000000000001c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e10000000000000000001c"
+          },
+          "max_cap": {
+            "$not": {
+              "$gt": 0
+            }
+          },
+          "upsize_max_cap": {
+            "$not": {
+              "$gt": 0
+            }
+          }
+        },
+        "update": {
+          "$unset": {
+            "cap_currency": 1,
+            "partner_currency_held": 1
+          },
+          "$set": {
+            "currency": "SGD",
+            "updatedAt": {
+              "$date": "2026-11-17T05:41:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e10000000000000000001c"
+          },
+          "cap_currency": {
+            "$in": [
+              null
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "cap_currency": "THB",
+            "updatedAt": {
+              "$date": "2026-11-17T05:41:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e10000000000000000001c"
+          },
+          "currency": "THB",
+          "$nor": [
+            {
+              "partner_currency_held.currency": "SGD",
+              "partner_currency_held.kept": "THB"
+            }
+          ]
+        },
+        "update": {
+          "$set": {
+            "partner_currency_held": {
+              "currency": "SGD",
+              "kept": "THB",
+              "since": {
+                "$date": "2026-11-17T05:41:00.000Z"
+              }
+            },
+            "updatedAt": {
+              "$date": "2026-11-17T05:41:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e10000000000000000001c"
+          },
+          "partner_currency_held.currency": "SGD",
+          "partner_currency_held.kept": "THB",
+          "partner_currency_held.reported_at": {
+            "$in": [
+              null
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_currency_held.reported_at": {
+              "$date": "2026-11-17T05:41:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-17T05:41:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e10000000000000000001c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "activityCalls": [],
+    "alertCalls": [
+      {
+        "event": "ops.affiliate.partner_currency_held",
+        "occurrenceId": "cfad3a69852d12a1909e4a597daa7c57",
+        "vars": {
+          "partner": "Optimise",
+          "count": "1",
+          "reason": "held",
+          "items": "Entry Already Saved: caps in THB while the partner sends SGD",
+          "reference": "cfad3a69852d12a1909e4a597daa7c57"
+        },
+        "batchSize": 1
+      }
+    ],
+    "offerChanges": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e10000000000000000001c"
+          },
+          "offer_id": 5303,
+          "merchant_id": 53030,
+          "offer_name": "Entry Already Saved",
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "currency": "THB",
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "countries_iso": [],
+          "commissions": [],
+          "special_commissions": [],
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": 250,
+          "partner_currency_held": {
+            "currency": "SGD",
+            "kept": "THB",
+            "since": {
+              "$date": "2026-10-01T00:00:00.000Z"
+            },
+            "entry_at": {
+              "$date": "2026-10-01T00:00:00.000Z"
+            },
+            "reported_at": {
+              "$date": "2026-11-17T05:41:00.000Z"
+            }
+          },
+          "source": "optimise",
+          "partner_availability": "unknown",
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "status": "approved",
+          "is_global": false,
+          "is_platform": false,
+          "competitor_rates": [],
+          "createdAt": {
+            "$date": "2026-11-17T05:41:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T05:41:00.000Z"
+          },
+          "cap_currency": "THB"
+        }
+      }
+    ],
+    "baselineChanges": [],
+    "offerRows": [
+      {
+        "_id": "fixed:65e10000000000000000001c",
+        "offer_id": 5303,
+        "merchant_id": 53030,
+        "offer_name": "Entry Already Saved",
+        "merchant_domains": [],
+        "is_require_approval": 0,
+        "currency": "THB",
+        "tracking_period_mode": "auto",
+        "flow_type": "three_step",
+        "marketplace_store_offer": false,
+        "countries_iso": [],
+        "commissions": [],
+        "special_commissions": [],
+        "extra_point": 1,
+        "product_type": [],
+        "upsize_start_date": null,
+        "upsize_end_date": null,
+        "upsize_start_time": null,
+        "upsize_end_time": null,
+        "upsize_special_commission": null,
+        "upsize_max_cap": 250,
+        "partner_currency_held": {
+          "currency": "SGD",
+          "kept": "THB",
+          "since": "2026-10-01T00:00:00.000Z",
+          "entry_at": "2026-10-01T00:00:00.000Z",
+          "reported_at": "2026-11-17T05:41:00.000Z"
+        },
+        "source": "optimise",
+        "partner_availability": "unknown",
+        "partner_last_sync_state": "never",
+        "affiliate_network_id": null,
+        "deeplink_store_id": null,
+        "status": "approved",
+        "is_global": false,
+        "is_platform": false,
+        "competitor_rates": [],
+        "createdAt": "2026-11-17T05:41:00.000Z",
+        "updatedAt": "2026-11-17T05:41:00.000Z",
+        "__v": 0,
+        "cap_currency": "THB"
+      }
+    ],
+    "baselineRows": []
+  }
+}
