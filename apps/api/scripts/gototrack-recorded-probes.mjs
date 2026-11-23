@@ -2,14 +2,37 @@
 /**
  * Probe mutants P01-P35 (#6890 review): each should fail
  * gototrack.recorded.mongo.spec.ts on at least one named step.
+ *
+ * Mutations run only in a detached git worktree. The checkout this process
+ * was started from is never written. SIGINT and SIGTERM remove the worktree.
+ * A SIGKILL can leave that worktree directory; it cannot leave a mutated
+ * production file. Set GOTOTRACK_PROBE_ONLY=P01,P16 to run a subset.
  */
-import { execSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, execSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const root = path.join(import.meta.dirname, '../../..');
 const api = path.join(root, 'apps/api');
 const spec = 'src/gototrack/gototrack.recorded.mongo.spec.ts';
+
+const WATCHED = [
+  'apps/api/src/gototrack/gototrack.service.ts',
+  'apps/api/src/gototrack/gototrack-agent.service.ts',
+];
+
+if (process.env.GOTOTRACK_PROBE_INSIDE !== '1') {
+  process.exit(await runOutside());
+}
 
 /** @type {Array<{id:string,file:string,mutate:(s:string)=>string|null,expect:string[]}>} */
 const PROBES = [
@@ -377,9 +400,15 @@ function failedTests(output) {
 
 const backups = new Map();
 const report = [];
+const only = (process.env.GOTOTRACK_PROBE_ONLY ?? '')
+  .split(',')
+  .map((id) => id.trim())
+  .filter(Boolean);
+const probes =
+  only.length > 0 ? PROBES.filter((probe) => only.includes(probe.id)) : PROBES;
 
 try {
-  for (const probe of PROBES) {
+  for (const probe of probes) {
     if (!backups.has(probe.file)) backups.set(probe.file, read(probe.file));
     const next = probe.mutate(read(probe.file));
     if (!next || next === read(probe.file)) {
@@ -408,9 +437,101 @@ try {
 }
 
 const survivors = report.filter((r) => r.status === 'SURVIVED');
+const reportPath = path.join(tmpdir(), 'gototrack-recorded-probes-report.json');
 writeFileSync(
-  path.join(api, 'scripts/gototrack-recorded-probes-report.json'),
+  reportPath,
   JSON.stringify({ report, survivors: survivors.map((s) => s.id) }, null, 2),
 );
+console.error(`report: ${reportPath}`);
 console.log(JSON.stringify(report, null, 2));
 process.exit(survivors.length ? 1 : 0);
+
+function digest(file) {
+  return createHash('sha256').update(readFileSync(file)).digest('hex');
+}
+
+/**
+ * Copy HEAD into a throwaway worktree, run this script there, and delete the
+ * worktree on the way out. Production files stay byte-for-byte as they were.
+ */
+async function runOutside() {
+  const before = WATCHED.map((rel) => digest(path.join(root, rel)));
+  const scratch = mkdtempSync(path.join(tmpdir(), 'gototrack-probes-'));
+  let removed = false;
+  const remove = () => {
+    if (removed) return;
+    removed = true;
+    try {
+      execFileSync('git', ['worktree', 'remove', '--force', scratch], {
+        cwd: root,
+        stdio: 'ignore',
+      });
+    } catch {
+      rmSync(scratch, { recursive: true, force: true });
+      try {
+        execFileSync('git', ['worktree', 'prune'], {
+          cwd: root,
+          stdio: 'ignore',
+        });
+      } catch {
+        // The worktree was already gone.
+      }
+    }
+  };
+  let child = null;
+  const stopChild = () => {
+    if (child?.pid && child.exitCode === null) {
+      try {
+        process.kill(-child.pid, 'SIGTERM');
+      } catch {
+        // The child already exited.
+      }
+    }
+  };
+  const onSignal = (signal) => {
+    stopChild();
+    remove();
+    process.exit(signal === 'SIGINT' ? 130 : 143);
+  };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
+  try {
+    execFileSync('git', ['worktree', 'add', '--detach', scratch, 'HEAD'], {
+      cwd: root,
+      stdio: 'inherit',
+    });
+    for (const rel of ['node_modules', 'apps/api/node_modules']) {
+      const from = path.join(root, rel);
+      const to = path.join(scratch, rel);
+      if (existsSync(from) && !existsSync(to)) symlinkSync(from, to, 'dir');
+    }
+    const code = await new Promise((resolve) => {
+      child = spawn(
+        process.execPath,
+        [path.join(scratch, 'apps/api/scripts/gototrack-recorded-probes.mjs')],
+        {
+          cwd: scratch,
+          stdio: 'inherit',
+          detached: true,
+          env: { ...process.env, GOTOTRACK_PROBE_INSIDE: '1' },
+        },
+      );
+      child.on('error', () => resolve(1));
+      child.on('exit', (status) => resolve(status ?? 1));
+    });
+    const after = WATCHED.map((rel) => digest(path.join(root, rel)));
+    const mutated = before.some((hash, index) => hash !== after[index]);
+    if (mutated) {
+      console.error(
+        'probe run changed production source in the original checkout',
+      );
+      return 1;
+    }
+    return code;
+  } finally {
+    stopChild();
+    remove();
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
+  }
+}
