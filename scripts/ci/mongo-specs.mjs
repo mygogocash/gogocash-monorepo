@@ -107,7 +107,8 @@
  *     const, let or var) whose body passes its own first parameter on as the
  *     first argument of a recording-name helper, and never binds that name
  *     again, is one too (recordingNameHelpers). Today they are useAdminSlice
- *     (src/test-support/admin-slice.ts), useCategoryRoutesApp,
+ *     (src/test-support/admin-slice.ts), useIdentityApp
+ *     (src/admin/testing/admin-identity-recording.ts), useCategoryRoutesApp,
  *     useMerchandisingApp and useOfferRoutesApp (src/admin/testing/), and
  *     recordedBillingApp
  *     (src/customer-billing/customer-billing.recorded.mongo.spec.ts).
@@ -219,7 +220,7 @@ const BINDS_A_BASE = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]*?)?=\
 /** An outside file that runs, and so may read the files beside it. */
 const RUNS = /\.(ts|tsx|js|mjs|cjs|sh|bash|py)$/;
 /** Joins its first argument to src/test-support/recorded/ (recorded-response.ts: `path.join(RECORDINGS_ROOT, name)`). */
-const ROOT_NAME_HELPER = "useRecordedApp";
+const ROOT_NAME_HELPERS = ["useRecordedApp", "useIdentityApp"];
 /** The functions that read recording files; the files that declare them are the recording readers. */
 const RECORDING_READERS = ["useRecordedApp", "recordedResponses", "recordedServiceCalls"];
 const DECLARES_A_RECORDING_READER = new RegExp(`\\bfunction\\s+(?:${RECORDING_READERS.join("|")})\\s*[<(]`);
@@ -679,13 +680,17 @@ function helperNamesIn(masked, helpers) {
 
 /**
  * The recording-name helpers, each with the files where it passes its first
- * parameter on: ROOT_NAME_HELPER, and every named function whose body passes
+ * parameter on: ROOT_NAME_HELPERS, and every named function whose body passes
  * its own first parameter on as the first argument of a recording-name
  * helper, until no new one turns up. `sources` maps each code file to its
  * text; `parse(file)` gives its mask and named functions.
  */
 function recordingNameHelpers(sources, parse) {
-  const helpers = new Map([[ROOT_NAME_HELPER, new Set()]]);
+  const helpers = new Map([["useRecordedApp", new Set()]]);
+  for (const name of ROOT_NAME_HELPERS) {
+    if (name === "useRecordedApp") continue;
+    if ([...sources.values()].some((text) => text.includes(name))) helpers.set(name, new Set());
+  }
   for (let grew = true; grew; ) {
     grew = false;
     const names = new Set(helpers.keys());
