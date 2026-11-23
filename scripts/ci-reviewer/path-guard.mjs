@@ -79,6 +79,7 @@ export function createCanUseTool({
   outDir,
   githubPaths,
   credentialHome,
+  credentialDir,
   federationCache,
 }) {
   const checkoutReal = fs.realpathSync(checkout);
@@ -93,6 +94,7 @@ export function createCanUseTool({
   for (const item of [
     runnerTemp,
     outDir,
+    credentialDir,
     credentialHome,
     federationCache,
     ...(githubPaths ?? []),
@@ -119,9 +121,6 @@ export function createCanUseTool({
     const resolved = resolveUserPath(raw, checkoutReal, primaryHome ?? homeList[0] ?? null);
     if (!resolved) return { behavior: 'deny', message: 'unresolved path' };
     if (isSystemPath(resolved)) return { behavior: 'deny', message: 'system path' };
-    for (const root of homeList) {
-      if (isInside(root, resolved)) return { behavior: 'deny', message: 'home' };
-    }
     for (const root of denied) {
       if (isInside(root, resolved)) return { behavior: 'deny', message: 'denied root' };
     }
