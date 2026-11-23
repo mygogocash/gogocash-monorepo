@@ -1132,18 +1132,19 @@ test('a token shape in the patch or the stat is refused before any spend', async
     const jwtHit = await review(`diff --git a/docs/note.md\n+${jwt}\n`, 'docs/note.md | 1 +\n');
     assert.equal(jwtHit.queries, 0);
     assert.equal(jwtHit.creds, 0);
-    assert.equal(jwtHit.code, 1);
-    assert.equal(jwtHit.stdout, 'NO VERDICT (redacted)\n');
-    assert.equal(readOut(root, 'post.txt'), 'redacted\n');
-    assert.equal(readOut(root, 'summary.txt'), null);
+    assert.equal(jwtHit.code, 0);
+    assert.equal(jwtHit.stdout, 'NO VERDICT (secret shape in diff)\n');
+    assert.equal(readOut(root, 'post.txt'), 'skip\n');
     assert.equal(readOut(root, 'comment.txt'), null);
+    assert.match(readOut(root, 'summary.txt'), /cost_usd 0,/);
     const pemHit = await review('diff --git a/docs/note.md\n+plain\n', pem);
     assert.equal(pemHit.queries, 0);
     assert.equal(pemHit.creds, 0);
-    assert.equal(pemHit.code, 1);
-    assert.equal(pemHit.stdout, 'NO VERDICT (redacted)\n');
-    assert.equal(readOut(root, 'post.txt'), 'redacted\n');
-    assert.equal(readOut(root, 'summary.txt'), null);
+    assert.equal(pemHit.code, 0);
+    assert.equal(pemHit.stdout, 'NO VERDICT (secret shape in diff)\n');
+    assert.equal(readOut(root, 'post.txt'), 'skip\n');
+    assert.equal(readOut(root, 'comment.txt'), null);
+    assert.match(readOut(root, 'summary.txt'), /cost_usd 0,/);
   });
 });
 

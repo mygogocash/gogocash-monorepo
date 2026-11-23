@@ -38,6 +38,8 @@ The credential module returns `env` and `cleanup`. `env` holds the five federati
 
 Before a paid review spends, the runner holds back one per-review cap of 5.00 USD, which is 500 cents, for the previous review whose comment may not be posted yet. The hold is the same for Sonnet and for Opus. A 45 USD day then fits 8 Opus reviews instead of 9. The hold is not added to the posted cost. A unit test fails if the hold is dropped.
 
+A token shape in the patch or the stat prints `NO VERDICT (secret shape in diff)` with post `skip` before any model call, so nothing is posted and nothing is billed, while a posted `NO VERDICT (redacted)` line has no parsed cost and is billed at the 5.00 USD cap on every account.
+
 ## Suites
 
 Affected Mongo specs are never reviewed. `prepare-suites` does not run `npm run test:mongo -w gogocash-api` from the checkout. That command would execute pull request code. The review job keeps the OIDC request credential in its environment and writes the minted token under `$RUNNER_TEMP/ci-reviewer-oidc-<hex>`. A child of the runner can read that environment. The suite command therefore stays not run. It still invokes `npm` with `--prefix` pointed at a temporary directory outside the checkout, which does not run the pull request test script, and that directory is removed when the command returns. A suite that cannot run is `NO VERDICT (suites not run)`. A recorded spec that actually fails can still be `VERDICT: FAIL` with `High: the recorded suite failed`. The suite budget is 1200000 milliseconds.

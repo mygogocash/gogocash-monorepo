@@ -1023,7 +1023,7 @@ export async function runCli(deps = {}) {
         ctx.patch = state.collected?.patch ?? '';
         ctx.stat = state.collected?.stat ?? '';
         if (scanTexts([ctx.patch, ctx.stat], [])) {
-          return emit(final('NO VERDICT (redacted)', { redact: true, exitCode: 1 }), ctx);
+          return emit(final('NO VERDICT (secret shape in diff)'), ctx);
         }
         const attempted = await runAttempt(state, ctx);
         return emit(attempted, ctx);
