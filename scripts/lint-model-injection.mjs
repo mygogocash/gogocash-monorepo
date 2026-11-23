@@ -248,17 +248,17 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // and write only through their ports. User is owned by another module and
   // injected only inside the adapters (#6402 question 2, option A). The rest
   // of customer-billing has not moved (#6404 Steps 5 and 6).
-  "customer-billing/customer-billing.service.ts",
-  "customer-billing/gogopass-index-readiness.service.ts",
-  "customer-billing/gogopass-billing-ledger.service.ts",
-  "customer-billing/gogopass-billing-member-data.service.ts",
+  'customer-billing/customer-billing.service.ts',
+  'customer-billing/gogopass-index-readiness.service.ts',
+  'customer-billing/gogopass-billing-ledger.service.ts',
+  'customer-billing/gogopass-billing-member-data.service.ts',
   // #6404 Part 6: the entitlement service (the pilot slots, the RevenueCat
   // app user id and the paid membership) reads and writes only through
   // CustomerEntitlementPort. User, Membership, MembershipTier and Quest are
   // owned by other modules and injected only inside the adapter (#6402
   // question 2, option A). The RevenueCat webhook and the entitlement
   // refresh have not moved (#6404 Step 5).
-  "customer-billing/customer-entitlement.service.ts",
+  'customer-billing/customer-entitlement.service.ts',
   // #6402 Part 25b: the admin search folder. The featured terms and the
   // blacklist are behind SearchTermsPort (Part 25a), the rules behind
   // SearchRulesPort. Offer is owned by the offer module and injected only
@@ -296,7 +296,7 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // `membership-tier-assignment-migration.ts` is a one-off backfill CLI that
   // builds its own models with `mongoose.model` and injects nothing (Plan
   // line 256).
-  "admin/membership",
+  'admin/membership',
   // #6402 Part 33: the admin missing-order claims service. Its claim reads,
   // the hand-off and the note are behind MissingOrdersPort; MissionOrder,
   // Offer, User, Conversion and FeeRate are owned by other modules and
@@ -304,7 +304,7 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // writes' activity row is the one named exception below. The file alone:
   // the tracer and the partner record sync still inject models until #6402
   // Part 34, which lists the folder instead.
-  "admin/missing-orders/missing-orders.service.ts",
+  'admin/missing-orders/missing-orders.service.ts',
   // #6402 Part 30: the admin Shops page and its Commissions Xtra import. The
   // shop links, programmes, order counts and feed are behind ShopLinksPort;
   // ShopLink is admin's own, Offer, Conversion and InvolveShop are owned by
@@ -313,7 +313,7 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // exception below. `shop-link-index.migration.ts` takes a raw database
   // handle and injects nothing. (The `shop-links` entry above is the member
   // folder of #6397, another path.)
-  "admin/shop-links",
+  'admin/shop-links',
 ]);
 
 /**
