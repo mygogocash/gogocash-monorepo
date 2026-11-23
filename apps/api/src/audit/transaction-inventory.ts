@@ -618,6 +618,14 @@ function walk(scan: Scan, node: TsNode, visit: (n: TsNode) => void): void {
 }
 
 /**
+ * The names a hook's argument is read as the run's session by: `session`, and
+ * the run's token as this scan names one elsewhere (`tx`, `trx`), so a hook
+ * handed the token (`input.commit(assets, tx)`, #6402 Part 43) is the
+ * caller's work, as one handed the session is.
+ */
+const HOOK_SESSION_NAMES = new Set(['session', 'tx', 'trx']);
+
+/**
  * True when a function runs its caller's work inside this call: somewhere in
  * the call's arguments, one of the function's own parameters is called. A
  * parameter called elsewhere in the function (a validator, a logger) is not
@@ -657,7 +665,7 @@ function callsOwnParameterWithin(
         names.has(textOf(callee.expression)) &&
         !stores.has(textOf(callee.expression)) &&
         (Array.isArray(n.arguments) ? n.arguments : []).some(
-          (a) => isNode(a) && mentionsSession(scan, a, new Set(['session'])),
+          (a) => isNode(a) && mentionsSession(scan, a, HOOK_SESSION_NAMES),
         )
       ) {
         if (found === false) found = new Map<string, Set<string>>();
