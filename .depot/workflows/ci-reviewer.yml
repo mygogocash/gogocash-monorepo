@@ -1,0 +1,74 @@
+# DO NOT MERGE. Throwaway probe for PR #6969: which OIDC claims does Depot CI put in a job token
+# requested for audience https://api.anthropic.com (keyless Claude auth)? It prints ONLY the decoded
+# claims and env var NAMES, never the token, its signature or the request credentials. The request
+# credential reaches curl on stdin, never as a command argument. No ::add-mask:: line is used: if
+# Depot ignored that command, the line itself would print the value.
+# It also reports whether RUNNER_TEMP is a real path. Close the PR and delete the branch afterwards.
+name: CI reviewer OIDC claims probe (DO NOT MERGE)
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  claims:
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Request a token for https://api.anthropic.com and print its claims only
+        run: |
+          set -eu
+          summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
+          echo "Env var NAMES only (token-related):"
+          compgen -e | grep -E 'ID_TOKEN|OIDC|TOKEN_REQUEST|^ACTIONS_|^DEPOT_' | sort || true
+          url="${ACTIONS_ID_TOKEN_REQUEST_URL:-}"
+          if [ -z "$url" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
+            echo "OIDC-PROBE: no ACTIONS_ID_TOKEN_REQUEST_URL/TOKEN pair in the environment"
+            echo "### OIDC probe: no token request credentials found" >> "$summary"
+            exit 0
+          fi
+          case "$url" in *\?*) sep='&' ;; *) sep='?' ;; esac
+          body="$RUNNER_TEMP/oidc-response.json"
+          trap 'rm -f "$body"' EXIT
+          code="$(printf 'Authorization: bearer %s\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" | curl -s -o "$body" -w '%{http_code}' -H @- "${url}${sep}audience=https%3A%2F%2Fapi.anthropic.com" || echo curl-failed)"
+          echo "token request HTTP status: $code"
+          python3 -I - "$body" "$summary" <<'PY'
+          import base64, json, sys
+          try:
+              data = json.load(open(sys.argv[1]))
+              tok = data.get("value") or data.get("token") or ""
+              if not tok:
+                  print("OIDC-PROBE: no token in the response; response keys:", sorted(data))
+                  sys.exit(0)
+              seg = tok.split(".")[1]
+              claims = json.loads(base64.urlsafe_b64decode(seg + "=" * (-len(seg) % 4)))
+              if not isinstance(claims, dict):
+                  raise TypeError("claims")
+          except SystemExit:
+              raise
+          except Exception as exc:
+              print("OIDC-PROBE: could not decode (" + type(exc).__name__ + "); nothing printed")
+              sys.exit(0)
+          out = dict(claims)
+          if "jti" in out:
+              out["jti"] = "<present, value not printed>"
+          if isinstance(claims.get("exp"), int) and isinstance(claims.get("iat"), int):
+              out["probe_lifetime_seconds"] = claims["exp"] - claims["iat"]
+          text = json.dumps(out, indent=2, sort_keys=True)
+          print("OIDC-CLAIMS:\n" + text)
+          with open(sys.argv[2], "a") as f:
+              f.write("### OIDC probe claims\n```json\n" + text + "\n```\n")
+          PY
+      - name: Is RUNNER_TEMP a real path
+        run: |
+          real="$(realpath "$RUNNER_TEMP")"
+          if [ -L "$RUNNER_TEMP" ] || [ "$real" != "$RUNNER_TEMP" ]; then verdict=symlinked; else verdict=real; fi
+          echo "RUNNER_TEMP=$RUNNER_TEMP realpath=$real: $verdict"
+          echo "### RUNNER_TEMP: $verdict ($RUNNER_TEMP -> $real)" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
