@@ -27,6 +27,10 @@ function env(temp, extra = {}) {
   };
 }
 
+function oidcLeft(temp) {
+  return fs.readdirSync(temp).filter((name) => name.startsWith('ci-reviewer-oidc'));
+}
+
 function okFetch(token = 'minted-token') {
   return async () => ({
     ok: true,
@@ -68,7 +72,7 @@ test('a mapped account refreshes every 60 seconds and returns only the federatio
   } finally {
     await result.cleanup();
     await result.cleanup();
-    assert.equal(fs.existsSync(path.join(temp, 'ci-reviewer-oidc')), false);
+    assert.deepEqual(oidcLeft(temp), []);
     fs.rmSync(temp, { recursive: true, force: true });
   }
 });
@@ -93,7 +97,7 @@ test('HTTP 401 cancels the body and throws no access', async () => {
   assert.equal(cancel, 1);
   assert.equal(json, 0);
   assert.equal(text, 0);
-  assert.equal(fs.existsSync(path.join(temp, 'ci-reviewer-oidc')), false);
+  assert.deepEqual(oidcLeft(temp), []);
   fs.rmSync(temp, { recursive: true, force: true });
 });
 
@@ -113,6 +117,7 @@ test('a non-401 mint failure is oidc and a token inside the URL never fetches', 
     (error) => error.code === 'oidc' && error.message === 'oidc',
   );
   assert.equal(cancel, 1);
+  assert.deepEqual(oidcLeft(temp), []);
   let fetched = 0;
   await assert.rejects(
     () => credentials(account(), env(temp, { [REQUEST_TOKEN]: 'oidc.example.test' }), {
@@ -135,7 +140,7 @@ test('a missing request env or empty federation ids create no directory', async 
     { fetch: okFetch() },
   );
   assert.deepEqual(empty.env, {});
-  assert.equal(fs.existsSync(path.join(temp, 'ci-reviewer-oidc')), false);
+  assert.deepEqual(oidcLeft(temp), []);
   assert.equal(credentialSkip({ provider: 'cursor', enabled: false }), 'not wired yet');
   assert.equal(credentialSkip({ provider: 'anthropic', federation_rule_id: '' }), 'unmapped');
   fs.rmSync(temp, { recursive: true, force: true });
