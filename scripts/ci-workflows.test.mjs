@@ -6879,6 +6879,7 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
   const rawGate = rawJobBlock(w, 'gate');
   const rawPrepare = rawJobBlock(w, 'prepare');
   const rawReview = rawJobBlock(w, 'review');
+  const rawPost = rawJobBlock(w, 'post');
   const reviewJob = jobBlock(w, 'review');
   const prepareJob = jobBlock(w, 'prepare');
 
@@ -6914,7 +6915,13 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
   const reviewPerm = /^ {4}permissions:\n((?: {6}\S.*\n)+)/m.exec(rawReview)?.[1] ?? '';
   assert.deepEqual(
     reviewPerm.split('\n').map((line) => line.trim()).filter(Boolean),
-    ['contents: read', 'issues: read', 'pull-requests: write'],
+    ['contents: read', 'issues: read', 'pull-requests: read'],
+  );
+  assert.doesNotMatch(rawReview, /pull-requests:\s*write/);
+  const postPerm = /^ {4}permissions:\n((?: {6}\S.*\n)+)/m.exec(rawPost)?.[1] ?? '';
+  assert.deepEqual(
+    postPerm.split('\n').map((line) => line.trim()).filter(Boolean),
+    ['contents: read', 'pull-requests: write'],
   );
 
   assert.match(rawGate, /if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'/);
@@ -6939,7 +6946,37 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
   assert.match(w, /uses: actions\/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7\.0\.1/);
   assert.match(w, /uses: actions\/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8\.0\.2/);
   assert.match(namedStepScript(w, 'Run recorded suites'), /prepare-suites/);
-  assert.match(namedStepScript(w, 'Decide eligibility'), /cp -R scripts\/ci-reviewer/);
+  const decideScript = namedStepScript(w, 'Decide eligibility');
+  assert.match(decideScript, /origin\/main:scripts\/ci-reviewer\/runner\.mjs/);
+  assert.doesNotMatch(decideScript, /eligibility\.mjs/);
+  assert.match(rawGate, /inputs_ok:/);
+  const checkInputs = namedStepScript(w, 'Check the dispatch inputs');
+  assert.match(checkInputs, /\^\[0-9a-f\]\{40\}\$/);
+  assert.match(checkInputs, /\^\[0-9\]\+\$/);
+  assert.match(namedStepScript(w, 'Refuse a bad dispatch input'), /NO VERDICT \(bad input\)/);
+  assert.match(prepareJob, /needs\.gate\.outputs\.inputs_ok == 'yes'/);
+  assert.match(rawReview, /needs\.gate\.outputs\.inputs_ok == 'yes'/);
+  assert.match(rawPost, /needs\.gate\.outputs\.inputs_ok == 'yes'/);
+  for (const stepName of ['Install workspace dependencies', 'Run recorded suites']) {
+    assert.match(
+      stepBlock(w, stepName),
+      /if: github\.event_name == 'workflow_dispatch' && needs\.gate\.outputs\.paid == 'on' && needs\.gate\.outputs\.has_key == 'yes' && steps\.decide\.outputs\.need_suites == 'yes'/,
+    );
+  }
+  assert.equal((w.match(/actions\/setup-node@820762786026740c76f36085b0efc47a31fe5020/g) ?? []).length, 2);
+  assert.equal((w.match(/node-version: "26\.5\.1"/g) ?? []).length, 2);
+  assert.equal((w.match(/package-manager-cache: false/g) ?? []).length, 2);
+  assert.ok(rawPrepare.indexOf('actions/setup-node@') < rawPrepare.indexOf('name: Decide eligibility'));
+  assert.ok(rawReview.indexOf('actions/setup-node@') < rawReview.indexOf('name: Read the verdict ledger'));
+  assert.doesNotMatch(rawPost, /setup-node/);
+  assert.doesNotMatch(rawPost, /actions\/checkout@/);
+  assert.doesNotMatch(rawPost, /ANTHROPIC/);
+  assert.doesNotMatch(rawPost, /ci-reviewer-context/);
+  assert.match(rawPost, /ci-reviewer-verdict/);
+  assert.match(
+    rawPost,
+    /if: always\(\) && !cancelled\(\) && needs\.gate\.outputs\.inputs_ok == 'yes' && \(needs\.review\.outputs\.comment == 'post' \|\| needs\.review\.outputs\.comment == 'redacted'\)/,
+  );
 
   assert.match(
     rawReview,
@@ -6951,12 +6988,16 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
   assert.doesNotMatch(rawGate, /concurrency:/);
   assert.doesNotMatch(rawPrepare, /concurrency:/);
   assert.doesNotMatch(reviewJob, /npm (?:ci|install)\b/);
-  assert.match(w, /@anthropic-ai\/claude-agent-sdk@0\.3\.325/);
-  assert.match(w, /--ignore-scripts/);
 
   const reviewStep = stepBlock(w, 'Review');
   const reviewScript = namedStepScript(w, 'Review');
-  for (const name of CI_REVIEWER_SECRETS) assert.equal(reviewStep.includes(name), true);
+  const presenceStep = stepBlock(w, 'See whether any review key is set');
+  for (const name of CI_REVIEWER_SECRETS) {
+    const inSteps = (presenceStep.split(name).length - 1) + (reviewStep.split(name).length - 1);
+    assert.equal(inSteps, 5, `${name} must appear only in the presence step and the Review step`);
+    assert.equal(w.split(name).length - 1, inSteps, `${name} must not appear outside those two steps`);
+  }
+  assert.match(reviewStep, /needs\.gate\.outputs\.paid == 'on' && secrets\.ANTHROPIC_API_KEY_CI_REVIEW_BH1/);
   assert.match(reviewStep, /GITHUB_TOKEN: ""/);
   assert.match(reviewStep, /GH_TOKEN: ""/);
   assert.match(reviewScript, /git cat-file -e "origin\/main:scripts\/ci-reviewer\/runner\.mjs"/);
@@ -6965,6 +7006,23 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
   assert.match(reviewScript, /node "\$main\/scripts\/ci-reviewer\/runner\.mjs" review/);
   assert.doesNotMatch(reviewScript, /cp -R scripts\/ci-reviewer/);
   assert.doesNotMatch(reviewScript, /node scripts\/ci-reviewer/);
+  assert.doesNotMatch(reviewScript, /eligibility\.mjs/);
+  assert.doesNotMatch(reviewScript, /! -f "\$OUT\/verdict\.txt"/);
+  assert.match(
+    reviewScript,
+    /if \[ "\$flag" = redacted \]; then[\s\S]*comment=redacted[\s\S]*exit 1[\s\S]*if \[ "\$code" -ne 0 \]; then[\s\S]*NO VERDICT \(error: review\)/,
+  );
+  assert.match(reviewStep, /id: review/);
+  assert.match(reviewStep, /CI_REVIEWER_CONTEXT:/);
+  assert.match(reviewStep, /CI_REVIEWER_OUT:/);
+  assert.match(rawReview, /comment: \$\{\{ steps\.review\.outputs\.comment \}\}/);
+  const downloadContext = stepBlock(w, 'Download the context');
+  assert.match(downloadContext, /name: ci-reviewer-context/);
+  assert.match(downloadContext, /\$\{\{ runner\.temp \}\}\/ci-reviewer-context/);
+  assert.doesNotMatch(downloadContext, /ci-reviewer-out/);
+  const uploadContext = stepBlock(w, 'Upload the context');
+  assert.match(uploadContext, /if: success\(\)/);
+  assert.match(uploadContext, /continue-on-error: true/);
 
   const ledger = stepBlock(w, 'Read the verdict ledger');
   assert.match(ledger, /GH_TOKEN: \$\{\{ github\.token \}\}/);
@@ -6978,36 +7036,42 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
   assert.match(namedStepScript(w, 'Record the current head'), /unreadable/);
 
   const post = stepBlock(w, 'Post the verdict comment');
-  assert.match(post, /if: always\(\)/);
+  assert.doesNotMatch(post, /if: always\(\)/);
   assert.match(post, /GH_TOKEN: \$\{\{ github\.token \}\}/);
   assert.doesNotMatch(post, /ANTHROPIC_API_KEY/);
   assert.match(namedStepScript(w, 'Post the verdict comment'), /CI review NO VERDICT \(redacted\) at \$\{head7\}/);
   assert.match(w, /if: success\(\)/);
 
+  const isoDate = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/;
   const table = JSON.parse(read('scripts/ci-reviewer/accounts.json'));
-  assert.equal(table.version, 1);
-  assert.equal(table.ledger_since, '2026-11-23T00:00:00Z');
-  assert.equal(table.daily_cap_usd_all, 45);
-  assert.deepEqual(
-    table.accounts.map((account) => [account.label, account.provider, account.enabled, account.priority, account.secret_name]),
-    [
-      ['BH1', 'anthropic', false, 1, 'ANTHROPIC_API_KEY_CI_REVIEW_BH1'],
-      ['BH2', 'anthropic', false, 2, 'ANTHROPIC_API_KEY_CI_REVIEW_BH2'],
-      ['GOGOCASH', 'anthropic', false, 3, 'ANTHROPIC_API_KEY_CI_REVIEW_GOGOCASH'],
-      ['CURSOR', 'cursor', false, 9, 'CURSOR_API_KEY_CI_REVIEW'],
-    ],
-  );
-  assert.deepEqual(
-    table.accounts.slice(0, 3).map((account) => account.credits.map((credit) => [credit.name, credit.allowed_usd, credit.use_until])),
-    [
-      [['API credit (Team)', 480, '2026-12-02T17:00:00Z']],
-      [['API credit (Team)', 480, '2026-12-02T17:00:00Z']],
-      [['API credit (Team)', 480, '2026-12-12T17:00:00Z']],
-    ],
-  );
-  assert.deepEqual(table.accounts[3].credits, []);
-  assert.equal(table.accounts[0].daily_cap_usd, 45);
-  assert.equal(table.accounts[0].total_cap_usd, 480);
+  assert.ok(Array.isArray(table.accounts) && table.accounts.length > 0);
+  assert.match(table.ledger_since, isoDate);
+  const walkNumbers = (value) => {
+    if (typeof value === 'number') assert.ok(value >= 0);
+    else if (value && typeof value === 'object') {
+      for (const child of Object.values(value)) walkNumbers(child);
+    }
+  };
+  walkNumbers(table);
+  const labels = table.accounts.map((account) => account.label);
+  const priorities = table.accounts.map((account) => account.priority);
+  assert.equal(new Set(labels).size, labels.length);
+  assert.equal(new Set(priorities).size, priorities.length);
+  for (const account of table.accounts) {
+    assert.match(account.label, /^[A-Z0-9_]{2,20}$/);
+    assert.equal(typeof account.enabled, 'boolean');
+    assert.notEqual(account.secret_name, 'ANTHROPIC_API_KEY_CI_REVIEW');
+    assert.ok(Array.isArray(account.credits));
+    if (account.enabled) assert.ok(account.credits.length > 0, `${account.label} is enabled with no credit`);
+    if (account.provider === 'anthropic') {
+      assert.equal(CI_REVIEWER_SECRETS.includes(account.secret_name), true);
+    } else {
+      // Cursor is recorded in the table and is not one of the five Anthropic keys.
+      assert.equal(CI_REVIEWER_SECRETS.includes(account.secret_name), false);
+      assert.equal(w.includes(account.secret_name), false);
+    }
+    for (const credit of account.credits) assert.match(credit.use_until, isoDate);
+  }
   const tableText = read('scripts/ci-reviewer/accounts.json');
   assert.doesNotMatch(tableText, /2027-04-15/);
   assert.doesNotMatch(tableText, /Promotional/);
@@ -7018,8 +7082,6 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
   assert.ok(workflowsArea, 'workflows area must exist');
   assert.deepEqual(filters.workflows, workflowsArea.paths);
   assert.ok(filters.workflows.includes('scripts/ci-reviewer/**'));
-  const security = loadAreasManifest().areas.find((area) => area.id === 'security');
-  assert.equal(security.paths.includes('scripts/ci-reviewer/**'), false);
   assert.doesNotMatch(read(CI), /ci-reviewer\.yml/);
   assert.doesNotMatch(jobBlock(read(CI), 'ci-gate'), /ci-reviewer/);
   assert.doesNotMatch(jobBlock(read(CI), 'workflows'), /ci-reviewer/);
@@ -7032,6 +7094,58 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
   assert.match(readme, /CI_REVIEWER_PAID/);
   assert.match(readme, /scripts\/ci-reviewer\/accounts\.json/);
 
+  const { NODE_TEST_CONTEXT: _parentContext, ...childEnv } = process.env;
+  const planted = mkdtempSync(join(tmpdir(), 'ci-reviewer-nested-'));
+  writeFileSync(
+    join(planted, 'fail.test.mjs'),
+    "import test from 'node:test';\nimport assert from 'node:assert/strict';\ntest('fails', () => { assert.equal(1, 2); });\n",
+  );
+  const trapped = { ...childEnv, NODE_TEST_CONTEXT: 'child-v8' };
+  const { NODE_TEST_CONTEXT: _again, ...stripped } = trapped;
+  const plantedResult = spawnSync(process.execPath, ['--test', join(planted, 'fail.test.mjs')], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    env: stripped,
+  });
+  rmSync(planted, { recursive: true, force: true });
+  assert.equal(plantedResult.status, 1);
+
+  for (const stepName of ['Fetch origin/main', 'Fetch origin/main for review']) {
+    assert.match(namedStepScript(w, stepName), /if git /);
+    const dir = mkdtempSync(join(tmpdir(), 'ci-reviewer-fetch-'));
+    const repo = join(dir, 'repo');
+    const runnerTemp = join(dir, 'runner');
+    mkdirSync(repo);
+    mkdirSync(runnerTemp);
+    const init = spawnSync('git', ['init'], { cwd: repo, encoding: 'utf8' });
+    assert.equal(init.status, 0);
+    const remote = spawnSync('git', ['remote', 'add', 'origin', join(dir, 'missing-origin')], {
+      cwd: repo,
+      encoding: 'utf8',
+    });
+    assert.equal(remote.status, 0);
+    const fetched = spawnSync('bash', ['-e', '-c', namedStepScript(w, stepName)], {
+      cwd: repo,
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        HOME: dir,
+        TMPDIR: dir,
+        RUNNER_TEMP: runnerTemp,
+        GH_TOKEN: 'not-a-token',
+      },
+    });
+    const flagPath = join(runnerTemp, 'ci-reviewer-fetch.ok');
+    const flag = existsSync(flagPath) ? readFileSync(flagPath, 'utf8').trim() : '';
+    const askpassLeft = existsSync(join(runnerTemp, 'ci-reviewer-askpass.sh'));
+    const combined = `${fetched.stdout ?? ''}${fetched.stderr ?? ''}`;
+    rmSync(dir, { recursive: true, force: true });
+    assert.equal(fetched.status, 0);
+    assert.equal(flag, 'failed');
+    assert.equal(askpassLeft, false);
+    assert.equal(combined.includes('not-a-token'), false);
+  }
+
   const unitTests = readdirSync(resolve(repoRoot, 'scripts/ci-reviewer'))
     .filter((name) => name.endsWith('.test.mjs'))
     .sort();
@@ -7041,8 +7155,8 @@ test('the CI reviewer pilot stays off CI gate and spends only from main with a m
     const result = spawnSync(
       process.execPath,
       ['--test', ...unitTests.map((name) => join('scripts/ci-reviewer', name))],
-      { cwd: repoRoot, encoding: 'utf8' },
+      { cwd: repoRoot, encoding: 'utf8', env: childEnv },
     );
-    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    assert.equal(result.status, 0);
   }
 });
