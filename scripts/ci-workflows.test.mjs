@@ -6017,6 +6017,149 @@ test('mongo-specs recordings: the review forms are named precisely, or name ever
   }
 });
 
+// A small apps/api whose recordings are reached through a helper that boots
+// its own app and joins its first parameter onto the recordings root itself,
+// as useIdentityApp does (src/admin/testing/admin-identity-recording.ts),
+// instead of calling useRecordedApp. useWrappedIdentity passes its name on to
+// it. The others look like it and are not: a parameter assigned before the
+// join, the join of a second parameter, of a name after another segment, onto
+// a root whose last segment is not `recorded`, onto a constant, and a join
+// that a comment only describes. Each spec calls its helper with the literal
+// name of a folder that holds one recording, so the folder's own binding is
+// the only way a changed recording can select the spec by that folder.
+const writeRootJoinFixtureApi = (root) => {
+  // `{"pad":""}` and its line break are 11 bytes: each file is exactly `size`.
+  const pad = (letter, size) => `${JSON.stringify({ pad: letter.repeat(size - 11) })}\n`;
+  const uriLine = 'const uri = process.env.QA_LOCAL_MONGO_URI!;\n';
+  const joinRoot = (...tail) => `path.join(__dirname, '../../test-support/recorded'${tail.map((part) => `, ${part}`).join('')})`;
+  const helper = (file, name, params, body) => [
+    `apps/api/src/admin/testing/${file}.ts`,
+    ["import path from 'node:path';", '', `export function ${name}(${params}) {`, ...body.map((line) => `  ${line}`), '}', ''].join('\n'),
+  ];
+  const spec = (folder, file, call, imports) => [
+    `apps/api/src/admin/${folder}/${folder}.recorded.mongo.spec.ts`,
+    `import { ${imports} } from '../testing/${file}';\n${uriLine}${call}\n`,
+  ];
+  const recording = (folder, size) => [`apps/api/src/test-support/recorded/${folder}/01-first.json`, pad(folder[0], size)];
+  const files = Object.fromEntries([
+    [
+      'apps/api/src/admin/testing/identity-app.ts',
+      [
+        "import path from 'node:path';",
+        '',
+        'const ANSWERS_ONLY_ROOT = process.env.RECORDED_ANSWERS_ONLY_ROOT;',
+        '',
+        'export function useIdentityApp(name: string, mongoUri: string, options: object) {',
+        '  const dir = ANSWERS_ONLY_ROOT',
+        '    ? path.join(ANSWERS_ONLY_ROOT, name)',
+        `    : ${joinRoot('name')};`,
+        '  return { dir, mongoUri, options };',
+        '}',
+        '',
+      ].join('\n'),
+    ],
+    [
+      'apps/api/src/admin/testing/identity-kit.ts',
+      [
+        "import { useIdentityApp } from './identity-app';",
+        '',
+        'export function useWrappedIdentity(name: string, uri: string) {',
+        '  return useIdentityApp(name, uri, { wrapped: true });',
+        '}',
+        '',
+      ].join('\n'),
+    ],
+    helper('rebound-app', 'useReboundApp', 'name: string', ['name = `${name}-v2`;', `return ${joinRoot('name')};`]),
+    helper('second-app', 'useSecondApp', 'label: string, name: string', [`return { label, dir: ${joinRoot('name')} };`]),
+    helper('nested-app', 'useNestedApp', 'name: string', [`return ${joinRoot("'nested'", 'name')};`]),
+    helper('lookalike-app', 'useLookalikeApp', 'name: string', ["return path.join(__dirname, '../../test-support/not-recorded', name);"]),
+    [
+      'apps/api/src/admin/testing/constant-app.ts',
+      ["import path from 'node:path';", '', `const ROOT = ${joinRoot()};`, '', 'export function useConstantApp(name: string) {', '  return path.join(ROOT, name);', '}', ''].join('\n'),
+    ],
+    helper('commented-app', 'useCommentedApp', 'name: string', [`// The folder is ${joinRoot('name')} elsewhere.`, 'return { name };']),
+    // The root and the name are arguments of a nested call, not of the join.
+    helper('call-app', 'useCallApp', 'name: string', ["return path.join(wrap(base, '../../test-support/recorded', name, 'tail'));"]),
+    // Double quotes with a slash after the root, and a template with `resolve`.
+    helper('quoted-app', 'useQuotedApp', 'name: string', ['return path.join(__dirname, "../../test-support/recorded/", name);']),
+    helper('ticked-app', 'useTickedApp', 'name: string', ['return path.resolve(__dirname, `../../test-support/recorded`, name);']),
+    spec('session', 'identity-app', "useIdentityApp('id-session', uri, {});", 'useIdentityApp'),
+    spec('lockout', 'identity-app', "const app = useIdentityApp(\n  'id-lockout',\n  uri,\n  {},\n);", 'useIdentityApp'),
+    spec('alias', 'identity-app', "boot('id-alias', uri, {});", 'useIdentityApp as boot'),
+    spec('wrapped', 'identity-kit', "useWrappedIdentity('id-wrapped', uri);", 'useWrappedIdentity'),
+    spec('quoted', 'quoted-app', "useQuotedApp('id-quoted');", 'useQuotedApp'),
+    spec('ticked', 'ticked-app', "useTickedApp('id-ticked');", 'useTickedApp'),
+    spec('rebound', 'rebound-app', "useReboundApp('id-rebound');", 'useReboundApp'),
+    spec('second', 'second-app', "useSecondApp('id-second', 'elsewhere');", 'useSecondApp'),
+    spec('nested', 'nested-app', "useNestedApp('id-nested');", 'useNestedApp'),
+    spec('lookalike', 'lookalike-app', "useLookalikeApp('id-lookalike');", 'useLookalikeApp'),
+    spec('constant', 'constant-app', "useConstantApp('id-constant');", 'useConstantApp'),
+    spec('commented', 'commented-app', "useCommentedApp('id-commented');", 'useCommentedApp'),
+    spec('call', 'call-app', "useCallApp('id-call');", 'useCallApp'),
+    recording('id-session', 1000),
+    recording('id-lockout', 2000),
+    recording('id-alias', 3000),
+    recording('id-wrapped', 4000),
+    recording('id-quoted', 5000),
+    recording('id-ticked', 6000),
+    ...['id-rebound', 'id-second', 'id-nested', 'id-lookalike', 'id-constant', 'id-commented', 'id-call'].map((folder) => recording(folder, 500)),
+  ]);
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), text);
+  }
+  return join(root, 'apps/api');
+};
+
+test('mongo-specs recordings: a helper that joins its own first parameter onto the recordings root binds the folders its call sites name, as a wrapper and an alias do (#6768)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mongo-specs-rootjoin-'));
+  try {
+    const api = writeRootJoinFixtureApi(root);
+    const specs = fullSpecs(api);
+    const graph = apiGraph(api);
+    const hasModuleFile = moduleFileLookup(api);
+    const recorded = (folder) => `src/test-support/recorded/${folder}/01-first.json`;
+    const select = (folder) => selectAffected({ specs, changed: [recorded(folder)], graph, hasModuleFile });
+    // The specs the folder's own binding selects: selectAffected gives a named folder this reason.
+    const boundTo = (folder) => select(folder).selected.filter(({ reasons }) => reasons.includes(`recordings folder ${folder} (${recorded(folder)})`)).map(({ spec }) => spec);
+    assert.deepEqual(
+      [...graph.helpers.keys()].sort(),
+      ['useIdentityApp', 'useQuotedApp', 'useRecordedApp', 'useTickedApp', 'useWrappedIdentity'],
+      'the join of its own first parameter is a helper (with either quote, a template, a slash after the root, join or resolve), and so is a wrapper that passes its name on to it; a parameter assigned first, a second parameter, a name after another segment, a root that does not end in recorded, a constant, a comment and a nested call make none',
+    );
+    const bound = {
+      'id-session': 'src/admin/session/session.recorded.mongo.spec.ts',
+      'id-lockout': 'src/admin/lockout/lockout.recorded.mongo.spec.ts',
+      'id-alias': 'src/admin/alias/alias.recorded.mongo.spec.ts',
+      'id-wrapped': 'src/admin/wrapped/wrapped.recorded.mongo.spec.ts',
+      'id-quoted': 'src/admin/quoted/quoted.recorded.mongo.spec.ts',
+      'id-ticked': 'src/admin/ticked/ticked.recorded.mongo.spec.ts',
+    };
+    for (const [folder, spec] of Object.entries(bound)) {
+      assert.deepEqual(boundTo(folder), [spec], `${folder}: the one spec that calls the helper with its name`);
+      assert.equal(select(folder).selected.find((item) => item.spec === spec).reasons[0], `recordings folder ${folder} (${recorded(folder)})`, `${folder}: the folder's own binding is the first reason`);
+      assert.deepEqual(select(folder).notes, [], `${folder}: bound, so no fallback to every spec that calls a recording helper`);
+    }
+    for (const folder of ['id-rebound', 'id-second', 'id-nested', 'id-lookalike', 'id-constant', 'id-commented', 'id-call']) {
+      assert.deepEqual(boundTo(folder), [], `${folder}: no helper joins it onto the root, so no spec is bound to it`);
+      const { notes } = select(folder);
+      assert.equal(notes.length, 1, folder);
+      assert.match(notes[0], new RegExp(`^No spec names recordings folder ${folder}, so every spec that calls a recording helper is selected \\(\\d+\\)\\.$`), `${folder}: it falls back, as a folder no spec names does`);
+    }
+    // A spec weighs its own bytes plus the folders it names by literal, so a
+    // bound spec carries its recordings and a look-alike's spec does not.
+    const plan = buildPlan({ apiDir: api, mode: 'full', shards: specs.length, changed: { files: [] } });
+    const weightOf = Object.fromEntries(plan.shards.map((shard) => [shard.files[0], shard.weight]));
+    const size = (file) => readFileSync(join(api, file)).length;
+    for (const [folder, bytes] of [['id-session', 1000], ['id-lockout', 2000], ['id-alias', 3000], ['id-wrapped', 4000], ['id-quoted', 5000], ['id-ticked', 6000]]) {
+      assert.equal(weightOf[bound[folder]], size(bound[folder]) + bytes, `${folder}: a bound spec weighs its folder`);
+    }
+    assert.equal(weightOf['src/admin/rebound/rebound.recorded.mongo.spec.ts'], size('src/admin/rebound/rebound.recorded.mongo.spec.ts'), 'a look-alike adds no weight');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 // apps/api specs that load files outside it, each loaded script in a folder
 // of its own: a climbing string, path segments from __dirname, a path from
 // the working folder, a template's folder and a type-only import. The
@@ -6531,6 +6674,37 @@ test('mongo-specs affected on the real apps/api: a file in each recordings folde
   // Another app's change selects nothing on the real tree.
   assert.deepEqual(fullListTriggers({ repoRoot, changed: ['apps/app/package.json'], graph }), []);
   assert.deepEqual(selectAffected({ specs, changed: [], outside: ['apps/app/package.json', 'docs/notes.md'], graph, hasModuleFile }).selected, []);
+});
+
+// The four admin identity specs that came with #6874 call useIdentityApp, which
+// joins its own first parameter onto the recordings root and does not call
+// useRecordedApp. The planner did not read those calls, so a changed recording
+// of any of the four folders selected no spec by its folder and fell back to
+// every spec that calls a recording helper (201 of 440 specs for an
+// admin-session recording, at 7152b691cd).
+test('mongo-specs affected on the real apps/api: a changed admin identity recording selects its spec by its own folder, with no fallback (#6768)', () => {
+  const api = resolve(repoRoot, 'apps/api');
+  const root = join(api, 'src/test-support/recorded');
+  const graph = apiGraph(api);
+  assert.ok(graph.helpers.has('useIdentityApp'), 'useIdentityApp joins its own first parameter onto the recordings root');
+  const identity = {
+    'admin-auth-guard': 'src/admin/jwt-auth-admin.guard.recorded.mongo.spec.ts',
+    'admin-login-lockout': 'src/admin/user-admin/admin-login-lockout.recorded.mongo.spec.ts',
+    'admin-rejection-reasons': 'src/admin/rejection-reasons/rejection-reasons-admin.recorded.mongo.spec.ts',
+    'admin-session': 'src/admin/session/admin-session.recorded.mongo.spec.ts',
+  };
+  for (const [folder, spec] of Object.entries(identity)) {
+    const file = `apps/api/src/test-support/recorded/${firstRecordingIn(root, folder)}`;
+    const plan = buildPlan({ apiDir: api, mode: 'affected', shards: 2, changed: { files: [file] }, graph });
+    const selected = plan.selected.find((item) => item.spec === spec);
+    assert.ok(selected, `${folder}: ${spec} is selected`);
+    assert.ok(selected.reasons[0].startsWith(`recordings folder ${folder} (`), `${folder}: selected by its folder's own binding, not only a fallback: ${selected.reasons.join('; ')}`);
+    assert.deepEqual(plan.notes, [], `${folder}: no fallback to every spec that calls a recording helper`);
+    assert.ok(
+      plan.selected.every(({ reasons }) => !reasons.some((reason) => reason.startsWith('calls a recording helper'))),
+      `${folder}: no spec is selected only because it calls a recording helper`,
+    );
+  }
 });
 
 test('mongo-specs refuses a spec path the shard step could not split safely (#6768)', () => {

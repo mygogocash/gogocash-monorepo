@@ -28,9 +28,9 @@
 
 {"file":"apps/api/src/admin/brand-grouping/brand-grouping.schema.ts","countedUses":[{"kind":"free-form-field","enclosing":"BrandGrouping","count":3}]}
 
-{"file":"apps/api/src/admin/brand-grouping/brand-join.schema.ts","countedUses":[{"kind":"free-form-field","enclosing":"BrandJoin","count":1}]}
+{"file":"apps/api/src/admin/brand-grouping/brand-join.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoBrandJoinAdapter.markJoinUndone","count":1}]}
 
-{"file":"apps/api/src/admin/brand-grouping/brand-join.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"BrandJoinService.undo","count":1}]}
+{"file":"apps/api/src/admin/brand-grouping/brand-join.schema.ts","countedUses":[{"kind":"free-form-field","enclosing":"BrandJoin","count":1}]}
 
 {"file":"apps/api/src/admin/brand-match/brand-match.mongo.adapter.ts","countedUses":[{"kind":"pattern-match","enclosing":"read","count":1}]}
 
@@ -388,11 +388,11 @@
 
 {"file":"apps/api/src/offer/offer-coupon-write.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoOfferCouponWriteAdapter.archiveIfLive","count":1},{"kind":"find-and-update","enclosing":"MongoOfferCouponWriteAdapter.updateCoupon","count":1}]}
 
+{"file":"apps/api/src/offer/offer-delete.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoOfferDeleteAdapter.deleteOfferUnlessProviderBound","count":1}]}
+
 {"file":"apps/api/src/offer/offer-public-cms-read.mongo.adapter.ts","aggregations":[{"enclosing":"MongoOfferPublicCmsReadAdapter.rankApprovedConversionOfferIds","ordinal":1,"stages":["$match","$group","$sort","$limit"],"nestedStages":[],"pipeline":"in call"}]}
 
 {"file":"apps/api/src/offer/offer-storage.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoOfferStorageAdapter.ensureLandingRailMarketIndex","ordinal":1,"via":"collection kept","target":""},{"enclosing":"MongoOfferStorageAdapter.ensureSpecificPageBannerMarketIndex","ordinal":1,"via":"collection kept","target":""},{"enclosing":"MongoOfferStorageAdapter.dropLegacyOfferIndex","ordinal":1,"via":"indexes","target":""},{"enclosing":"MongoOfferStorageAdapter.dropLegacyOfferIndex","ordinal":2,"via":"dropIndex","target":""}]}
-
-{"file":"apps/api/src/offer/offer.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"OfferService.removeOffer","count":1}]}
 
 {"file":"apps/api/src/offer/schemas/offer.schema.ts","countedUses":[{"kind":"free-form-field","enclosing":"Offer","count":2}]}
 
