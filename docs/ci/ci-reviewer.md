@@ -6,7 +6,7 @@ This note is the operator guide for the read-only CI reviewer. Reusable lessons 
 
 A `pull_request` event prints `NO VERDICT (dry run)` and writes need-suites `no`. A manual dry-run phase prints `NO VERDICT (no key)`. That phase does not mint a token and does not read the OIDC request environment.
 
-`CI_REVIEWER_PAID` must equal `on` or the run prints `NO VERDICT (paused)`. Turn paid off with `depot ci vars set CI_REVIEWER_PAID off`. Turn it on with `depot ci vars set CI_REVIEWER_PAID on`. Do not run those commands from this note. Do not print or run a Depot secret command.
+`CI_REVIEWER_PAID` must equal `on` or the run prints `NO VERDICT (paused)`. Turn paid off with `depot ci vars set CI_REVIEWER_PAID --repo mygogocash/gogocash-monorepo --value off`. Turn it on with `depot ci vars set CI_REVIEWER_PAID --repo mygogocash/gogocash-monorepo --value on`. Do not run those commands from this note. Do not print or run a Depot secret command.
 
 A paid review whose OIDC request environment is missing prints `NO VERDICT (no credentials)`. An HTTP 401 from the token exchange prints `NO VERDICT (no access)`. The response body is never printed. Any other token-exchange failure prints `NO VERDICT (error: oidc)` and the error message is not printed.
 
