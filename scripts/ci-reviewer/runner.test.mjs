@@ -1304,6 +1304,15 @@ test('an error result followed by a throw keeps its line and bills the reported 
       assert.equal(LEDGER_LINE.exec(lines[4])[4], cost);
       assert.equal(readOut(root, 'comment.txt').includes('secret detail'), false);
     }
+    // Two results in one stream: the last one is the run's result.
+    const twice = await run(root, reviewDeps(root, {
+      query: () => (async function* () {
+        yield { type: 'result', subtype: 'error_max_turns', is_error: true, total_cost_usd: 0.4 };
+        yield { type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0.75, result: passText() };
+      })(),
+    }));
+    assert.equal(twice.stdout, 'VERDICT: PASS\n');
+    assert.match(readOut(root, 'summary.txt'), /cost_usd 0\.75, VERDICT: PASS\n$/);
     // A throw with no result before it still bills the cap.
     const bare = await run(root, reviewDeps(root, {
       query: () => (async function* () {

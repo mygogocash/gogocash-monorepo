@@ -268,6 +268,28 @@ test('a new Claude token in the cache folder means the identity token is spent, 
     // The 60 second refresh is still there.
     await scheduled.get(60000)();
     assert.equal(fs.readFileSync(tokenFile, 'utf8'), 'token-4');
+    // A later exchange stores a token of the same length: only the file's
+    // time changes. That is still a spent identity token.
+    clock += 60000;
+    fs.writeFileSync(cacheFile, '{"access_token":"claude-token-cc"}');
+    fs.utimesSync(cacheFile, new Date('2026-11-24T00:10:00Z'), new Date('2026-11-24T00:10:00Z'));
+    await spent();
+    assert.equal(mints.length, 5);
+    clock += 60000;
+    fs.utimesSync(cacheFile, new Date('2026-11-24T00:20:00Z'), new Date('2026-11-24T00:20:00Z'));
+    await spent();
+    assert.equal(mints.length, 6);
+    // A cache the CLI keeps one or two folders down is seen as well.
+    clock += 60000;
+    fs.mkdirSync(path.join(path.dirname(cacheFile), 'a', 'b'), { recursive: true });
+    fs.writeFileSync(path.join(path.dirname(cacheFile), 'a', 'first.json'), '{}');
+    await spent();
+    assert.equal(mints.length, 7);
+    clock += 60000;
+    fs.writeFileSync(path.join(path.dirname(cacheFile), 'a', 'b', 'second.json'), '{}');
+    await spent();
+    assert.equal(mints.length, 8);
+    assert.equal(fs.readFileSync(tokenFile, 'utf8'), 'token-8');
   } finally {
     await result.cleanup();
     // After cleanup the check does nothing.
@@ -275,7 +297,27 @@ test('a new Claude token in the cache folder means the identity token is spent, 
     fs.writeFileSync(cacheFile, 'late');
     clock += 60000;
     await spent();
-    assert.equal(mints.length, 4);
+    assert.equal(mints.length, 8);
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test('with nothing passed in, a mint times out after 10 seconds and cleanup waits 5', async (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-cred-'));
+  // Both spies call through. They record the wait each caller asked for.
+  const signalSpy = t.mock.method(AbortSignal, 'timeout');
+  const timerSpy = t.mock.method(globalThis, 'setTimeout');
+  const result = await credentials(account(), env(temp), {
+    fetch: okFetch(),
+    schedule: () => ({ unref() {} }),
+  });
+  try {
+    assert.deepEqual(signalSpy.mock.calls.map((call) => call.arguments[0]), [10000]);
+  } finally {
+    const before = timerSpy.mock.calls.length;
+    await result.cleanup();
+    assert.deepEqual(timerSpy.mock.calls.slice(before).map((call) => call.arguments[1]), [5000]);
+    assert.deepEqual(oidcLeft(temp), []);
     fs.rmSync(temp, { recursive: true, force: true });
   }
 });

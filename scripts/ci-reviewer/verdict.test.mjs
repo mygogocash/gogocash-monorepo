@@ -178,6 +178,36 @@ const BLOCKING_SHAPES = [
   'Risk level: critical',
   '    High: indented',
   '\tHigh: tabbed',
+  // found by the pre-push review of this round: a symbol, a label or a number first
+  `${String.fromCodePoint(0x1f534)} High: the guard is missing.`,
+  `- ${String.fromCodePoint(0x26a0, 0xfe0f)} High: x`,
+  `${String.fromCodePoint(0x1f7e0)} **Medium** - retry loop`,
+  `${String.fromCodePoint(0x2192)} High: x`,
+  'Finding 1 - High: missing guard',
+  `**Finding 1 ${String.fromCodePoint(0x2014)} High**: x`,
+  `H1 ${String.fromCodePoint(0x2014)} High ${String.fromCodePoint(0x2014)} x`,
+  'F-2: High',
+  'Issue #3: High',
+  'Severity level: High',
+  'Finding 1 - Severity: High',
+  'Finding 1 - Risk: High',
+  '1.1 High: x',
+  '2.3.1. High: x',
+  'ii. High: x',
+  'IV) High: x',
+  '[!WARNING] High: x',
+  '> [!CAUTION]\n> High: x',
+  // the word last on the line, after a dash that follows a space, a colon or a bar
+  'The guard is missing - High',
+  `The guard is missing ${String.fromCodePoint(0x2014)} **High**.`,
+  'Missing guard: High',
+  // each of these is caught by one rule only, so no rule can be dropped unseen
+  'The guard is missing (High) in the auth module',
+  'Missing guard [Critical] in the auth module',
+  'The guard is missing. Severity: High. Fix it before the merge.',
+  'The guard is missing (severity = high) and must be fixed',
+  'Finding 1 - Risk: High, the guard is missing',
+  'H2 / Impact: Medium, a retry loop',
 ];
 
 test('every way to write a blocking finding turns a PASS into a FAIL', () => {
@@ -218,6 +248,18 @@ test('a PASS stays a PASS when no finding is blocking', () => {
     'Highlights: none',
     'Criticality was checked',
     'Mediums: none',
+    // a count, a compound word and a plain sentence are not findings
+    '3 high-priority tests were added',
+    '10 medium files changed',
+    'Low: the risk is high.',
+    'Low: a medium-high load is fine',
+    'Low: the load is medium-high',
+    'Low: see finding 2 in the high-level notes',
+    'Finding 2 is low',
+    'Warning: check the high-water mark',
+    `${String.fromCodePoint(0x2705)} No blocking findings.`,
+    '[!NOTE] Low: a typo',
+    'P2 - Low',
   ];
   for (const line of clean) {
     const parsed = parseModelVerdict(text('VERDICT: PASS', line), head);

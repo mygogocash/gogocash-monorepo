@@ -6,17 +6,29 @@ const VERDICT_LINE = /^(VERDICT: PASS|VERDICT: FAIL|NO VERDICT \((.+)\))$/;
 const HEAD_LINE = /^[0-9a-f]{40}$/;
 
 /**
- * What a model may put before a severity word: a bullet, a number, a heading,
- * a quote, a table bar, a bracket, a task box, emphasis or an HTML tag.
+ * What may stand in front of a severity word. In order: a GitHub alert such as
+ * [!WARNING], an HTML tag, any run of characters that are neither letters nor
+ * digits (space, bullet, emphasis, bracket, quote, table bar, arrow, emoji), a
+ * dotted list number ("1.1"), a list number with its mark ("1." "2)"), and a
+ * list letter or roman numeral with its mark ("a)" "ii.").
  */
-const MARKER = /^(?:\s+|[-*+\u2022\u00b7\u2013\u2014]|\d{1,3}[.)]|[A-Za-z][.)](?=\s)|#{1,6}|>|\||\[[ xX]?\](?=\s)|[[({]|[*_~`]+|<\/?[A-Za-z][^>]{0,40}>)/;
-/** A label such as "Severity:" or "Risk level -" in front of the word. */
-const LABEL = /^(?:severity|sev|priority|risk(?:\s+level)?|level|rating|impact)\b[\s*_~`]*[:=\-\u2013\u2014]?/i;
-const BLOCKING_WORD = /^(critical|high|medium)(?![A-Za-z0-9])/i;
+const LEAD = /^(?:\[![A-Za-z]{1,16}\]|<\/?[A-Za-z][^>]{0,40}>|[^\p{L}\p{N}]+|\d{1,3}(?:\.\d{1,3}){1,3}(?=\s)|\d{1,3}(?:\.\d{1,3}){0,3}[.):](?=\s)|(?:[A-Za-z]|[ivxlcdm]{1,6})[.)](?=\s))/iu;
+/**
+ * A label in front of the word: "Severity:", "Risk level -", "Finding 2 -",
+ * "Issue #3:", or a short id such as "H1" or "F-2".
+ */
+const LABEL = /^(?:severity(?:\s+level)?|sev|priority|risk(?:\s+level)?|level|rating|impact|finding|issue|[A-Za-z]{1,2}-?\d{1,3})(?![\p{L}])(?:\s*#?\d{1,3}(?![\p{L}\p{N}]))?/iu;
+const BLOCKING_WORD = /^(critical|high|medium)(?![\p{L}\p{N}])/iu;
 /** The word alone in brackets, anywhere in a line: "Finding 1 (High): ...". */
 const BRACKETED = /[[(]\s*(?:\*\*|__|`)?\s*(critical|high|medium)\s*(?:\*\*|__|`)?\s*[\])]/i;
 /** "Severity: High" anywhere in a line. A separator must stand between the two. */
-const LABELLED = /\bseverity\b[\s*_~`]*[:=|\-\u2013\u2014][\s*_~`:=|\-\u2013\u2014]*(critical|high|medium)(?![A-Za-z0-9])/i;
+const LABELLED = /\bseverity(?:\s+level)?\b[\s*_~`]*[:=|\-\u2013\u2014][\s*_~`:=|\-\u2013\u2014]*(critical|high|medium)(?![A-Za-z0-9])/i;
+/**
+ * The word as the last thing on a line, after a colon, a bar, or a dash that
+ * follows a space: "The guard is missing - High". A hyphen inside a word, as
+ * in "medium-high", is not such a dash.
+ */
+const TRAILING = /(?:(?<=\s)[-\u2013\u2014]|[:|])\s*(?:\*\*|__|`)?(critical|high|medium)(?:\*\*|__|`)?[\s.!)*_`]*$/i;
 
 function takeFindings(text) {
   const lines = String(text ?? '').split(/\r?\n/);
@@ -29,10 +41,10 @@ function takeFindings(text) {
   return lines.slice(start).join('\n').replace(/\n+$/, '');
 }
 
-function stripMarkers(text) {
+function stripLead(text) {
   let rest = text;
   for (let guard = 0; guard < 64; guard += 1) {
-    const match = MARKER.exec(rest);
+    const match = LEAD.exec(rest);
     if (!match) break;
     rest = rest.slice(match[0].length);
   }
@@ -41,9 +53,13 @@ function stripMarkers(text) {
 
 /** True when a line, or one cell of a table row, starts with a blocking word. */
 function startsBlocking(text) {
-  let rest = stripMarkers(text);
-  const label = LABEL.exec(rest);
-  if (label) rest = stripMarkers(rest.slice(label[0].length));
+  let rest = stripLead(text);
+  // Up to three labels in a row: "Finding 1 - Severity: High".
+  for (let labels = 0; labels < 3; labels += 1) {
+    const label = LABEL.exec(rest);
+    if (!label) break;
+    rest = stripLead(rest.slice(label[0].length));
+  }
   return BLOCKING_WORD.test(rest);
 }
 
@@ -51,10 +67,11 @@ function startsBlocking(text) {
  * A net under the model's own first line: a PASS whose findings name a
  * Critical, High or Medium finding is a FAIL. It reads the shape of a line,
  * in any letter case. Prose that only uses one of the words stays a PASS.
+ * It is a net and not a parser: text built to slip through it can.
  */
 function blockingSeverity(text) {
   for (const line of String(text ?? '').split(/\r\n|\r|\n/)) {
-    if (BRACKETED.test(line) || LABELLED.test(line)) return true;
+    if (BRACKETED.test(line) || LABELLED.test(line) || TRAILING.test(line)) return true;
     if (startsBlocking(line)) return true;
     if (line.includes('|') && line.split('|').some((cell) => startsBlocking(cell))) return true;
   }

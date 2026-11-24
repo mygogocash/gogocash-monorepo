@@ -18,7 +18,7 @@ Do not add an API key. Do not tell anyone to add one. The SDK environment never 
 
 The federation rule accepts a token by its run: the event, the branch and the workflow name. It does not name a job. A token minted from any job of a dispatch run on `main` would carry the same claims as the review job's token. Depot's documents say that a job gets the token request credential only with `id-token: write`, and only the review job has that grant. No test in this repository proves that for a second job, so the workflow does not rest on it.
 
-No job of a dispatch run runs code from the pull request. The prepare job checks the head out, and the review job does too, so the files are on disk. Neither job installs a dependency, runs a package script, or starts a file from the checkout. Each job runs `main`'s copy of the runner, which reads the checkout as data with `git`.
+No job of a dispatch run runs code from the pull request. The prepare job checks the head out, and the review job does too, so the files are on disk. Neither job installs a dependency of the checkout, runs one of its package scripts, or starts a file from it. Each job runs `main`'s copy of the runner, which reads the checkout as data with `git`. The one install is the review job's own: the pinned SDK, from npm, into a temp folder outside the checkout.
 
 The prepare job may use the checkout's own copy of the runner in one case: a `pull_request` event, when `main` has no runner yet. A `pull_request` run holds no token the rule accepts. On a dispatch, prepare never copies or starts that copy. Without a runner on `main` it writes `NO VERDICT (error: prepare)`, and the review job writes `NO VERDICT (eligibility unknown)`.
 
@@ -58,7 +58,7 @@ The credential module returns `env` and `cleanup`. `env` holds the five federati
 
 An identity token can be exchanged once. The CLI stores each Claude token it gets in the cache folder. The credential module checks that folder every second. When a file there is new or changed, the token in the file is spent, and the module mints the next one at once. It does not start such a mint sooner than 5 seconds after the mint before it. This matters after a 401 from the API: the CLI then exchanges again at once, and it finds a token it can still exchange.
 
-Two limits remain. A second exchange in the first second or two after an exchange still reads the spent token and fails. The check also depends on the pinned CLI writing its cache file, which was seen on macOS and read in the Linux binary, not run on a Depot runner. In both cases the review ends `NO VERDICT (error: api)` at its true cost, and a new dispatch starts clean.
+Two limits remain. The next token is in the file about 1 to 6 seconds after an exchange: up to a second for the check, the 5 seconds between two mints when a mint was just made, and the mint itself. A second exchange before that still reads the spent token and fails. The check also depends on the pinned CLI writing its cache file, which was seen on macOS and read in the Linux binary, not run on a Depot runner. In both cases the review ends with an error line at its true cost, and a new dispatch starts clean.
 
 ## The SDK install
 
@@ -84,13 +84,21 @@ The posted cost is the cost the SDK reports. The pinned SDK yields an error resu
 - Any other error result prints `NO VERDICT (error: <subtype>)`.
 - A stream that throws after a success result prints `NO VERDICT (error: <kind>)`. No verdict is read from a run that did not end cleanly.
 
-The cap, 5.00 USD for Opus and 1.50 USD for Sonnet, is billed only when no cost is readable: the review threw before any result, or the result held no number.
+The cap, 5.00 USD for Opus and 1.50 USD for Sonnet, is billed when no cost is readable: the review threw before any result, or the result held no number.
+
+A redacted review is the one case that is billed a flat 5.00 USD although its cost was read. Its comment is the post job's fixed line with no account line, so the ledger counts it as unreadable, on every account. Text in a pull request can lead the model to write a token shape, and the verdict is then redacted after the spend. Eight such reviews use up a 45 USD day. That over-counts and never hides spend.
 
 ## The posted comment
 
 The first five lines of a comment are the runner's own: the title, a blank line, the verdict, the head and the account line. The ledger reads the fifth line. The model's findings follow inside one fenced code block, so GitHub shows them as plain text. No image is fetched, no mention notifies anyone, and no HTML renders. The fence is one backtick longer than the longest run of backticks in the findings, so the findings cannot close it. The verdict file in the artifact keeps the findings as the model wrote them.
 
-A `VERDICT: PASS` whose findings name a Critical, High or Medium finding becomes `VERDICT: FAIL`. The check reads the shape of each line in any letter case: the word after a bullet, a number, a heading, a quote, a table bar or a bracket, after a label such as `Severity:`, or alone in brackets anywhere in a line. Prose that only uses one of the words stays a PASS. The check is a net under the model's own first line. It can turn a PASS into a FAIL and never the other way.
+The brief asks the model to start each finding line with its severity word and a colon. A `VERDICT: PASS` whose findings name a Critical, High or Medium finding becomes `VERDICT: FAIL`. The check reads the shape of each line in any letter case:
+
+- the word at the start of a line or of a table cell, after any symbols (a bullet, a heading, a quote, emphasis, a bracket, an arrow, an emoji), after a list mark such as `1.`, `2)`, `1.1`, `a)` or `ii.`, and after a label such as `Severity:`, `Risk level:`, `Finding 2 -`, `Issue #3:` or `H1`;
+- the word alone in brackets anywhere in a line, or after `Severity:` anywhere in a line;
+- the word last on a line, after a colon, a bar, or a dash that follows a space.
+
+Prose that only uses one of the words stays a PASS, and so does a count such as `3 high-priority tests`. The check is a net under the model's own first line, not a parser: text written to slip through it can. It can turn a PASS into a FAIL and never the other way.
 
 ## The verdict scan
 
