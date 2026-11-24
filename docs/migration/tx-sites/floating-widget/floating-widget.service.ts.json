@@ -1,0 +1,23 @@
+{
+  "file": "floating-widget/floating-widget.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "floating-widget/floating-widget.service.ts",
+      "enclosing": "FloatingWidgetService.replaceSet",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "setModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "FloatingWidgetPort.findSet",
+        "FloatingWidgetPort.replaceWidgets",
+        "this.activity.appendRequired"
+      ],
+      "unresolved": false
+    }
+  ]
+}

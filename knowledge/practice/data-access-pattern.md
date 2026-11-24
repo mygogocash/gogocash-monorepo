@@ -538,9 +538,22 @@ main red, as #6494 and #6514 did.
   Run it only on the machine that ends a merge batch, in the last pull request
   of its batch; no spec compares those files, so they may be behind the rows.
   `apps/api/scripts/prove-inventory-merge.mjs` shows the merge behaviour.
-- `npm run audit:transaction-inventory -w gogocash-api` updates
-  [tx-sites.md](../../docs/migration/tx-sites.md). It changes only when a
-  transaction moves.
+- `npm run audit:transaction-inventory -w gogocash-api` (the plain command,
+  in every Part) updates only the per-file shards under
+  [tx-sites/](../../docs/migration/tx-sites/). One shard per source file that
+  has a wrapper or a site, `{ file, wrappers, sites }`. A file's shard changes
+  when its own sites move, and
+  [transaction-inventory.spec.ts](../../apps/api/src/audit/transaction-inventory.spec.ts)
+  compares the shards with a fresh scan. Two Parts that change different
+  source files change different shard files, so they merge with no conflict
+  and no shared count that can land wrong. Two Parts in the same source file
+  conflict on that file's shard. After every merge of main, run the plain
+  command again and check `git status`.
+  `npm run audit:transaction-inventory -w gogocash-api -- --totals` also
+  rewrites [tx-sites.json](../../docs/migration/tx-sites.json) and
+  [tx-sites.md](../../docs/migration/tx-sites.md). Run it only on the machine
+  that ends a merge batch, in the last pull request of its batch. No spec
+  compares those two files, so they may be behind the shards.
 - `npm run audit:script-inventory -w gogocash-api` is needed only when the PR
   names a MongoDB script.
 
