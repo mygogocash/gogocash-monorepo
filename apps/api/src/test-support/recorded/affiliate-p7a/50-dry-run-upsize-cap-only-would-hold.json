@@ -1,0 +1,318 @@
+{
+  "call": {
+    "fn": "reportHeldCapCurrencies",
+    "mode": "dry-run",
+    "gates": [
+      "B15",
+      "B36"
+    ]
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "plan": {
+        "$set": {
+          "currency": "SGD"
+        },
+        "guarded": null,
+        "wouldHold": {
+          "partnerCurrency": "SGD",
+          "from": "THB",
+          "to": "SGD",
+          "capCurrency": "THB",
+          "partnerCapCurrency": "USD"
+        },
+        "clearHeld": false
+      },
+      "held": [
+        {
+          "mode": "dry-run",
+          "program": {
+            "_id": "65e10000000000000000000a",
+            "offer_id": 5103,
+            "merchant_id": 51030,
+            "offer_name": "Dry Run Upsize",
+            "merchant_domains": [],
+            "is_require_approval": 0,
+            "currency": "SGD",
+            "tracking_period_mode": "auto",
+            "flow_type": "three_step",
+            "marketplace_store_offer": false,
+            "countries_iso": [],
+            "commissions": [],
+            "special_commissions": [],
+            "max_cap": 0,
+            "extra_point": 1,
+            "product_type": [],
+            "upsize_start_date": null,
+            "upsize_end_date": null,
+            "upsize_start_time": null,
+            "upsize_end_time": null,
+            "upsize_special_commission": null,
+            "upsize_max_cap": 250,
+            "source": "optimise",
+            "partner_availability": "unknown",
+            "partner_last_sync_state": "never",
+            "affiliate_network_id": null,
+            "deeplink_store_id": null,
+            "status": "approved",
+            "is_global": false,
+            "is_platform": false,
+            "competitor_rates": [],
+            "createdAt": "2026-11-17T05:50:00.000Z",
+            "updatedAt": "2026-11-17T05:50:00.000Z",
+            "__v": 0
+          },
+          "change": {
+            "partnerCurrency": "SGD",
+            "from": "THB",
+            "to": "SGD",
+            "capCurrency": "THB",
+            "partnerCapCurrency": "USD"
+          }
+        }
+      ],
+      "activityCalls": 1,
+      "alertCalls": 1,
+      "after": {
+        "_id": "65e10000000000000000000a",
+        "offer_id": 5103,
+        "merchant_id": 51030,
+        "offer_name": "Dry Run Upsize",
+        "merchant_domains": [],
+        "is_require_approval": 0,
+        "currency": "SGD",
+        "tracking_period_mode": "auto",
+        "flow_type": "three_step",
+        "marketplace_store_offer": false,
+        "countries_iso": [],
+        "commissions": [],
+        "special_commissions": [],
+        "max_cap": 0,
+        "extra_point": 1,
+        "product_type": [],
+        "upsize_start_date": null,
+        "upsize_end_date": null,
+        "upsize_start_time": null,
+        "upsize_end_time": null,
+        "upsize_special_commission": null,
+        "upsize_max_cap": 250,
+        "source": "optimise",
+        "partner_availability": "unknown",
+        "partner_last_sync_state": "never",
+        "affiliate_network_id": null,
+        "deeplink_store_id": null,
+        "status": "approved",
+        "is_global": false,
+        "is_platform": false,
+        "competitor_rates": [],
+        "createdAt": "2026-11-17T05:50:00.000Z",
+        "updatedAt": "2026-11-17T05:50:00.000Z",
+        "__v": 0,
+        "cap_currency": "THB"
+      }
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "warn",
+        "message": "cap_currency_held mode=dry-run source=optimise offer=65e10000000000000000000a kept=THB partner=SGD"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e10000000000000000000a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e10000000000000000000a"
+          }
+        },
+        "update": {
+          "$set": {
+            "currency": "SGD",
+            "updatedAt": {
+              "$date": "2026-11-17T05:50:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e10000000000000000000a"
+          },
+          "cap_currency": {
+            "$in": [
+              null
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "cap_currency": "THB",
+            "updatedAt": {
+              "$date": "2026-11-17T05:50:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e10000000000000000000a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "activityCalls": [
+      {
+        "actor_type": "system",
+        "actor_id": "catalogue-sync:optimise:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "actor_label": "Optimise catalogue sync LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+        "action": "offer.partner_sync.currency_held",
+        "entity_type": "offer",
+        "entity_id": "65e10000000000000000000a",
+        "summary": "Optimise sync would keep Dry Run Upsize in THB (dry run): the partner now sends SGD, and the program has a cap · Partner sync",
+        "occurred_at": "2026-11-17T05:50:00.000Z",
+        "metadata": {
+          "dry_run": true,
+          "source": "optimise",
+          "offer_id": 5103,
+          "currency_kept": "THB",
+          "partner_currency": "SGD",
+          "cap_currency": "THB",
+          "partner_cap_currency": "USD",
+          "max_cap": 0,
+          "upsize_max_cap": 250
+        }
+      }
+    ],
+    "alertCalls": [
+      {
+        "event": "ops.affiliate.partner_currency_held",
+        "occurrenceId": "4181f042d7806b7feb52dcf3d5fbfbca",
+        "vars": {
+          "partner": "Optimise",
+          "count": "1",
+          "reason": "dry_run",
+          "items": "Dry Run Upsize: caps in THB while the partner sends SGD",
+          "reference": "4181f042d7806b7feb52dcf3d5fbfbca"
+        },
+        "batchSize": 1
+      }
+    ],
+    "offerChanges": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e10000000000000000000a"
+          },
+          "offer_id": 5103,
+          "merchant_id": 51030,
+          "offer_name": "Dry Run Upsize",
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "currency": "SGD",
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "countries_iso": [],
+          "commissions": [],
+          "special_commissions": [],
+          "max_cap": 0,
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": 250,
+          "source": "optimise",
+          "partner_availability": "unknown",
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "status": "approved",
+          "is_global": false,
+          "is_platform": false,
+          "competitor_rates": [],
+          "createdAt": {
+            "$date": "2026-11-17T05:50:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T05:50:00.000Z"
+          },
+          "cap_currency": "THB"
+        }
+      }
+    ],
+    "baselineChanges": [],
+    "offerRows": [
+      {
+        "_id": "fixed:65e10000000000000000000a",
+        "offer_id": 5103,
+        "merchant_id": 51030,
+        "offer_name": "Dry Run Upsize",
+        "merchant_domains": [],
+        "is_require_approval": 0,
+        "currency": "SGD",
+        "tracking_period_mode": "auto",
+        "flow_type": "three_step",
+        "marketplace_store_offer": false,
+        "countries_iso": [],
+        "commissions": [],
+        "special_commissions": [],
+        "max_cap": 0,
+        "extra_point": 1,
+        "product_type": [],
+        "upsize_start_date": null,
+        "upsize_end_date": null,
+        "upsize_start_time": null,
+        "upsize_end_time": null,
+        "upsize_special_commission": null,
+        "upsize_max_cap": 250,
+        "source": "optimise",
+        "partner_availability": "unknown",
+        "partner_last_sync_state": "never",
+        "affiliate_network_id": null,
+        "deeplink_store_id": null,
+        "status": "approved",
+        "is_global": false,
+        "is_platform": false,
+        "competitor_rates": [],
+        "createdAt": "2026-11-17T05:50:00.000Z",
+        "updatedAt": "2026-11-17T05:50:00.000Z",
+        "__v": 0,
+        "cap_currency": "THB"
+      }
+    ],
+    "baselineRows": []
+  }
+}

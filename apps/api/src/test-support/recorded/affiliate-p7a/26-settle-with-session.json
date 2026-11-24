@@ -94,7 +94,8 @@
           }
         },
         "upsert": false,
-        "multi": false
+        "multi": false,
+        "inSession": true
       },
       {
         "op": "find",

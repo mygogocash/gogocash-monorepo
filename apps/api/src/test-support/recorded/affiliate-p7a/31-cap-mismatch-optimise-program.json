@@ -48,7 +48,7 @@
         "offer_name": "Optimise Cap THB",
         "merchant_domains": [],
         "is_require_approval": 0,
-        "currency": "THB",
+        "currency": "USD",
         "cap_currency": "THB",
         "tracking_period_mode": "auto",
         "flow_type": "three_step",
