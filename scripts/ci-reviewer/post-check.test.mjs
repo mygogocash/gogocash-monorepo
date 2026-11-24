@@ -489,7 +489,6 @@ test('a missing or unreadable cost is charged at the per-review maximum: the ent
   const unreadable = [
     ['no record', { summary: null }],
     ['an empty record', { summary: '' }],
-    ['no line end', { summary: good }],
     ['two lines', { summary: `${good}\n${good}\n` }],
     ['a second line', { summary: `${good}\nBASE: ${BASE}\n` }],
     ['a cost of zero that main would not write for this account', { summary: 'account none, credit none, model none, cost_usd 0, VERDICT: PASS\n' }],
@@ -527,6 +526,32 @@ test('a missing or unreadable cost is charged at the per-review maximum: the ent
   assert.equal(emptyFolder.posted, ledgerEntry(emptyFolder.head, null));
   // The control: with a whole record the same failed check is charged at its own cost.
   assert.equal(tallyOf((await check(guide(), { findings: 'High: x' })).posted).globalDaily, 125);
+  // A record with no line end is the same record.
+  assertNoVerdict(await check(guide(), { findings: 'High: x', summary: good }), 'artifact: verdict');
+  // A record over 1 KB is not read at all, not even a line main could have
+  // written: here the credit of the table has a name of 1,100 letters.
+  const long = table();
+  long.accounts[0].credits[0].name = 'C'.repeat(1100);
+  const longAccount = `account BH1, credit ${'C'.repeat(1100)}, model claude-opus-5-5`;
+  const oversize = await check(guide(), { account: `${longAccount}, cost_usd 1.25, VERDICT: PASS`, findings: 'High: x' }, { table: long });
+  assert.equal(oversize.stdout, 'NO VERDICT (artifact: verdict)\n');
+  assert.equal(oversize.posted, ledgerEntry(oversize.head, null));
+  // The control: the same table with a name that fits is read.
+  long.accounts[0].credits[0].name = 'C'.repeat(900);
+  const fitsAccount = `account BH1, credit ${'C'.repeat(900)}, model claude-opus-5-5`;
+  const fits = await check(guide(), { account: `${fitsAccount}, cost_usd 1.25, VERDICT: PASS`, findings: 'High: x' }, { table: long });
+  assert.equal(fits.posted, ledgerEntry(fits.head, '1.25', fitsAccount));
+});
+
+test('the ledger entry is scanned like any text this job posts: an entry that holds a value of the job is posted bare', async () => {
+  // The entry is words of main's table and a number. If one of those words is
+  // a value this job must not print, the entry falls back to the bare line.
+  const env = { SOME_TOKEN: 'API credit (Team)' };
+  const result = await check(guide(), { comment: 'not the comment main builds' }, { env });
+  assert.equal(result.code, 1);
+  assert.equal(result.posted, ledgerEntry(result.head, null));
+  // Without that value in the job the same artifact gets its cost written down.
+  assertNoVerdict(await check(guide(), { comment: 'not the comment main builds' }), 'artifact: comment');
 });
 
 test('redacted: the fixed line is posted, nothing of the artifact is read, and the job is red', async () => {

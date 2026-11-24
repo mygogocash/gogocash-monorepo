@@ -8207,6 +8207,8 @@ test('CI reviewer v2: the model gets no tool: tools [], allowedTools [], mcpServ
   assert.equal(runner.split('buildSdkOptions(').length - 1, 1);
   assert.match(runner, /^ {6}options: buildSdkOptions\(\{$/m);
   assert.doesNotMatch(runner, /\b(?:tools|allowedTools|disallowedTools|mcpServers|settingSources|maxTurns|permissionMode|canUseTool)\s*:/);
+  assert.doesNotMatch(runner, /\b(?:allowedTools|disallowedTools|mcpServers|settingSources|maxTurns|permissionMode|canUseTool|strictMcpConfig)\b/);
+  assert.doesNotMatch(runner, /\brequest\s*\.\s*options\b/, 'the options are not changed after they are built');
   // Version 1 gave the model Read, Grep and Glob behind a path guard. Both are gone.
   assert.equal(exists('scripts/ci-reviewer/path-guard.mjs'), false);
   assert.equal(exists('scripts/ci-reviewer/path-guard.test.mjs'), false);

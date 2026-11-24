@@ -174,25 +174,19 @@ function noVerdictComment(reason, head, checked) {
 /**
  * The cost the review job wrote for this review: `summary.txt`, one line. It
  * is read on its own, so a verdict file that fails a check does not take the
- * cost with it. Null when the file is missing, or when its line is not one
- * main could have written for an account of main's table: a cost that cannot
- * be read is never read as a number.
+ * cost with it. It refuses when the file is missing, is over its size, or
+ * when its line is not one main could have written for an account of main's
+ * table: a cost that cannot be read is never read as a number.
  */
 function readCostRecord(dir, table) {
-  try {
-    if (typeof dir !== 'string' || dir.length === 0) return null;
-    const text = asText(readArtifact(dir, 'summary.txt', SUMMARY_BYTES));
-    if (!text.endsWith('\n') || text.indexOf('\n') !== text.length - 1) return null;
-    const line = text.slice(0, -1);
-    // The verdict line ends the record. It must be one of the lines the runner posts.
-    const at = Math.max(line.lastIndexOf(', VERDICT: '), line.lastIndexOf(', NO VERDICT ('));
-    if (at === -1) return null;
-    const verdictLine = line.slice(at + 2);
-    if (!VERDICT.test(verdictLine)) return null;
-    return readAccountLine(line, verdictLine, table);
-  } catch {
-    return null;
-  }
+  const text = asText(readArtifact(dir, 'summary.txt', SUMMARY_BYTES));
+  // The runner writes one line and its line end. A second line fails the checks below.
+  const line = text.endsWith('\n') ? text.slice(0, -1) : text;
+  // The verdict line ends the record. It must be one of the lines the runner posts.
+  const at = Math.max(line.lastIndexOf(', VERDICT: '), line.lastIndexOf(', NO VERDICT ('));
+  const verdictLine = line.slice(at + 2);
+  if (!VERDICT.test(verdictLine)) return refuse('artifact: account');
+  return readAccountLine(line, verdictLine, table);
 }
 
 /**
@@ -206,7 +200,6 @@ function ledgerEntry(dir, head, env, table) {
   const bare = `CI review ${POST_CHECK_LINE} at ${head.slice(0, 7)}\n`;
   try {
     const named = readCostRecord(dir, table);
-    if (named === null) return bare;
     const entry = formatComment({
       verdictLine: POST_CHECK_LINE,
       head,
