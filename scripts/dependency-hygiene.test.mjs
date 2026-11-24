@@ -56,6 +56,8 @@ import { dirname, join, matchesGlob, posix, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 
+import { scrubGitEnv } from "./lib/scrub-git-env.mjs";
+
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const lockPath =
   process.env.DEPENDENCY_HYGIENE_LOCKFILE ??
@@ -1855,6 +1857,7 @@ function rootContextDockerfiles() {
   const listed = spawnSync("git", ["ls-files", "-z", "--", ":(glob)**/railway.json"], {
     cwd: repoRoot,
     encoding: "utf8",
+    env: scrubGitEnv(),
   });
   assert.equal(listed.status, 0, `git ls-files failed: ${listed.stderr}`);
   const railwayFiles = listed.stdout.split("\0").filter(Boolean);
