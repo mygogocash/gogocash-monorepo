@@ -36,6 +36,7 @@ import { ADMIN_BANNERS_PORT_PROVIDER } from './admin-banners.mongo.adapter';
 import { ADMIN_CATEGORY_PORT_PROVIDER } from './admin-category.mongo.adapter';
 import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.adapter';
 import { ADMIN_DEEP_LINK_LIST_PORT_PROVIDER } from './admin-deep-link-list.mongo.adapter';
+import { ADMIN_MYCASHBACK_USERS_PORT_PROVIDER } from './admin-mycashback-users.mongo.adapter';
 import { ADMIN_OFFER_REVIEW_PORT_PROVIDER } from './admin-offer-review.mongo.adapter';
 import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from './admin-offer-save.mongo.adapter';
 import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
@@ -674,6 +675,9 @@ import {
     ADMIN_CATEGORY_PORT_PROVIDER,
     // #6402 Part 31: the deep-link list's port (the Deeplink model).
     ADMIN_DEEP_LINK_LIST_PORT_PROVIDER,
+    // #6402 Part 12: the MyCashback-user methods' port (the UserMyCashback
+    // and User models).
+    ADMIN_MYCASHBACK_USERS_PORT_PROVIDER,
     BrandPagesService,
     // #6402 Part 40a: the brand pages' port (the Offer, Brand, Coupon and
     // FeeRate models).
