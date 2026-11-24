@@ -121,6 +121,9 @@ async function review(fx, extra = {}) {
       table: fundedTable(),
       now: NOW,
       boundary: () => WORD,
+      // A run of a test ends in milliseconds. One that hangs must not hold the
+      // test process open for the 24 minutes of the real deadline.
+      overallTimeoutMs: 20000,
       credentials: async (entry) => {
         spy.creds.push(entry);
         const home = path.join(root, 'cred-home');
@@ -439,7 +442,8 @@ test('time limit: the limit keeps the process alive, so a read that never answer
     const script = [
       'const setup = JSON.parse(process.env.CI_REVIEWER_TEST_SETUP);',
       'const { runCli } = await import(setup.runner);',
-      'process.exitCode = await runCli({ env: setup.env, fetch: () => new Promise(() => {}), dataTimeoutMs: 50 });',
+      // The deadline of the whole run is far away: only the limit of the read can end this one in time.
+      'process.exitCode = await runCli({ env: setup.env, fetch: () => new Promise(() => {}), dataTimeoutMs: 50, overallTimeoutMs: 20000 });',
     ].join('\n');
     const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
       env: { PATH: process.env.PATH, CI_REVIEWER_TEST_SETUP: JSON.stringify(setup) },
