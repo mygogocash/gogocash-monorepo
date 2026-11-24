@@ -17,6 +17,16 @@ const TITLE_CAP = 1024;
  * that limit: #6963's is 65,814 bytes.
  */
 const DESCRIPTION_CAP = 256 * 1024;
+/**
+ * At most this many bytes in the whole user message: 768 KB. The caps of its
+ * parts add up to 657 KB: 1 KB of title, 256 KB of description and 400 KB of
+ * diff text. The rest is for the header lines of the diff, which pr-data.mjs
+ * writes from the paths and does not count, and for the marker lines. With
+ * this cap the input of the one model call has a number, and so has its cost.
+ */
+export const MESSAGE_CAP = 768 * 1024;
+/** At most this many bytes of brief, which is the system prompt: 8 KB. The template is under 3 KB. */
+export const BRIEF_CAP = 8 * 1024;
 
 const BOUNDARY = /^[0-9a-f]{32}$/;
 const SHA = /^[0-9a-f]{40}$/;
@@ -72,7 +82,10 @@ export function buildPrompt({ title, body, diffText, boundary }) {
     end('description', boundary),
     begin('diff', boundary),
   ];
-  return { ok: true, prompt: `${lines.join('\n')}\n${diffText}${end('diff', boundary)}\n` };
+  const prompt = `${lines.join('\n')}\n${diffText}${end('diff', boundary)}\n`;
+  // The whole message, header lines of the diff included. Over the cap the review ends: nothing is cut.
+  if (Buffer.byteLength(prompt, 'utf8') > MESSAGE_CAP) return refusal('incomplete: message size');
+  return { ok: true, prompt };
 }
 
 /**
@@ -105,5 +118,7 @@ export function renderBrief(template, { head, base, boundary }) {
     .replaceAll('{{HEAD}}', head)
     .replaceAll('{{BASE}}', base)
     .replaceAll('{{BOUNDARY}}', boundary);
+  // The brief is sent with every review, so its size is part of the cost of one call.
+  if (Buffer.byteLength(brief, 'utf8') > BRIEF_CAP) return null;
   return brief.includes('{{') ? null : brief;
 }

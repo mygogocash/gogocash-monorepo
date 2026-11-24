@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { OPUS_CAP_CENTS, SONNET_CAP_CENTS } from './accounts.mjs';
+import { BRIEF_CAP, MESSAGE_CAP } from './prompt.mjs';
 
 const SDK_NAME = '@anthropic-ai/claude-agent-sdk';
 const SDK_VERSION = '0.3.325';
@@ -94,18 +95,58 @@ export function chooseModel(paths) {
   return sonnet ? SONNET : OPUS;
 }
 
+/**
+ * The worst case of one model call, in money.
+ *
+ * - The input is at most the user message and the brief at their caps. A token
+ *   is at least one byte of text, so that many bytes are at most that many
+ *   tokens. The allowance is for what the SDK itself adds to a request.
+ * - The output, thinking included, is at most MAX_OUTPUT_TOKENS: the runner
+ *   sets the limit the CLI keeps for one request.
+ * - Prompt caching is off, so the input is billed at the list price and never
+ *   at the higher price of a cache write.
+ *
+ * The prices are Anthropic's list prices in US cents for a million tokens,
+ * read on 24 Nov 2026. Neither model has a higher price for a long prompt.
+ */
+const SDK_ALLOWANCE_TOKENS = 4096;
+const MAX_INPUT_TOKENS = MESSAGE_CAP + BRIEF_CAP + SDK_ALLOWANCE_TOKENS;
+const MAX_OUTPUT_TOKENS = 32000;
+const OPUS_PRICE = { input: 400, output: 2000 };
+const SONNET_PRICE = { input: 200, output: 1000 };
+
+/**
+ * The bounds of one call at one price. The worst case is rounded up to a
+ * whole cent, never down. `holdCents` is what must still be free in the day
+ * before a review starts, and what a review is billed when no cost can be
+ * read: the per-review cap, or the worst case of one call when that is more.
+ * So a day never starts a call it cannot cover.
+ */
+function oneCall(price, capCents) {
+  const worstCaseCents = Math.ceil((MAX_INPUT_TOKENS * price.input + MAX_OUTPUT_TOKENS * price.output) / 1000000);
+  return {
+    maxInputTokens: MAX_INPUT_TOKENS,
+    maxOutputTokens: MAX_OUTPUT_TOKENS,
+    worstCaseCents,
+    holdCents: Math.max(capCents, worstCaseCents),
+  };
+}
+
+/** The limits of one review on one model. */
 export function modelCaps(model) {
   if (model === SONNET) {
     return {
       timeoutMs: 8 * 60 * 1000,
       maxBudgetUsd: SONNET_CAP_CENTS / 100,
       capCents: SONNET_CAP_CENTS,
+      ...oneCall(SONNET_PRICE, SONNET_CAP_CENTS),
     };
   }
   return {
     timeoutMs: 12 * 60 * 1000,
     maxBudgetUsd: OPUS_CAP_CENTS / 100,
     capCents: OPUS_CAP_CENTS,
+    ...oneCall(OPUS_PRICE, OPUS_CAP_CENTS),
   };
 }
 

@@ -5,9 +5,13 @@
  * parser, secret scan and size cap, builds the comment itself, and reads the
  * head of the pull request once more.
  *
- * - A failed check posts nothing.
- * - A head that moved posts no verdict. One NO VERDICT line is posted, with the
- *   cost of the review, so the spend ledger stays whole.
+ * - A failed check posts no verdict and no text of the artifact.
+ * - A head that moved posts no verdict either.
+ * - The review was paid for in both cases, and the comments are the spend
+ *   ledger. So one NO VERDICT line is still posted, in main's own words, with
+ *   the cost of the review. A cost that is missing or cannot be read is not
+ *   read as zero: the line then has no account line, and the ledger counts it
+ *   at the most one review can cost.
  * - This module only reads. It writes the text to post to a file, and the
  *   job's own step posts that file.
  */
@@ -39,6 +43,10 @@ const COMMENT_BYTES = 3 * COMMENT_CAP;
 /** The verdict file holds the findings as the model wrote them: at most 100,000 units, and four short lines. */
 const VERDICT_BYTES = 3 * 100000 + 4096;
 const FLAG_BYTES = 16;
+/** The cost record is one short line: an account, a credit, a model, a cost and a verdict line. */
+const SUMMARY_BYTES = 1024;
+/** The line of a review whose verdict is not posted because a check of this job failed. */
+const POST_CHECK_LINE = 'NO VERDICT (post check)';
 
 class Refused extends Error {
   constructor(reason) {
@@ -164,11 +172,64 @@ function noVerdictComment(reason, head, checked) {
 }
 
 /**
+ * The cost the review job wrote for this review: `summary.txt`, one line. It
+ * is read on its own, so a verdict file that fails a check does not take the
+ * cost with it. Null when the file is missing, or when its line is not one
+ * main could have written for an account of main's table: a cost that cannot
+ * be read is never read as a number.
+ */
+function readCostRecord(dir, table) {
+  try {
+    if (typeof dir !== 'string' || dir.length === 0) return null;
+    const text = asText(readArtifact(dir, 'summary.txt', SUMMARY_BYTES));
+    if (!text.endsWith('\n') || text.indexOf('\n') !== text.length - 1) return null;
+    const line = text.slice(0, -1);
+    // The verdict line ends the record. It must be one of the lines the runner posts.
+    const at = Math.max(line.lastIndexOf(', VERDICT: '), line.lastIndexOf(', NO VERDICT ('));
+    if (at === -1) return null;
+    const verdictLine = line.slice(at + 2);
+    if (!VERDICT.test(verdictLine)) return null;
+    return readAccountLine(line, verdictLine, table);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The ledger entry of a review whose verdict is not posted because a check
+ * failed. It holds main's own words and the cost, and nothing else of the
+ * artifact: no verdict, no finding, no base. Without a readable cost it is
+ * the bare line, which the ledger counts at the most one review can cost, on
+ * every account.
+ */
+function ledgerEntry(dir, head, env, table) {
+  const bare = `CI review ${POST_CHECK_LINE} at ${head.slice(0, 7)}\n`;
+  try {
+    const named = readCostRecord(dir, table);
+    if (named === null) return bare;
+    const entry = formatComment({
+      verdictLine: POST_CHECK_LINE,
+      head,
+      accountLine: summaryLine({ ...named, verdict: POST_CHECK_LINE }),
+      findings: '',
+    });
+    // Words of main's table and a number. It is scanned like any text this job posts.
+    return scanTexts([entry], sensitiveEnvValues(env)) ? bare : entry;
+  } catch {
+    return bare;
+  }
+}
+
+/**
  * What the post job does: { line, comment, exitCode }. `comment` is the text
  * to post, or null to post nothing.
  */
 async function recheck(input, deps = {}) {
   const { mode, dir, repo, pr, head, token, env } = input;
+  // True once this run is known to stand for a review that was paid for: it
+  // has a pull request to post to, a head to name, and the word post.
+  let paid = false;
+  let table = null;
   try {
     const number = String(pr ?? '');
     if (typeof head !== 'string' || !HEX.test(head) || !PULL.test(number)) refuse('bad input');
@@ -177,8 +238,10 @@ async function recheck(input, deps = {}) {
       return { line: 'NO VERDICT (redacted)', comment: `CI review NO VERDICT (redacted) at ${head.slice(0, 7)}\n`, exitCode: 1 };
     }
     if (mode !== 'post') refuse('bad input');
+    paid = true;
+    table = deps.table ?? loadTable();
     if (typeof dir !== 'string' || dir.length === 0) refuse('bad input');
-    const checked = checkArtifact(dir, head, env, deps.table ?? loadTable());
+    const checked = checkArtifact(dir, head, env, table);
 
     // The stale-head rule: the verdict is posted only while the pull request's head is the reviewed head.
     let current = null;
@@ -197,7 +260,9 @@ async function recheck(input, deps = {}) {
     return { line: checked.verdictLine, comment: checked.comment, exitCode: 0 };
   } catch (error) {
     const reason = error instanceof Refused ? error.reason : 'error: post check';
-    return { line: `NO VERDICT (${reason})`, comment: null, exitCode: 1 };
+    // A failed check posts no verdict and no text of the artifact, and the job
+    // is red. A review that was paid for still gets its ledger entry.
+    return { line: `NO VERDICT (${reason})`, comment: paid ? ledgerEntry(dir, head, env, table) : null, exitCode: 1 };
   }
 }
 

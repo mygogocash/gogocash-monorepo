@@ -856,6 +856,9 @@ test('the sdk env is only the path and the federation names', async () => {
     'CLAUDE_CODE_DISABLE_FILE_MENTIONS',
     'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
     'CLAUDE_CODE_FEDERATION_CACHE_DIR',
+    // The two names that bound one call: the output limit, and no prompt cache.
+    'CLAUDE_CODE_MAX_OUTPUT_TOKENS',
+    'DISABLE_PROMPT_CACHING',
     'HOME',
     'PATH',
   ]);
@@ -1320,4 +1323,213 @@ test('the base and head text of the guide fixture is what the model is handed', 
   // The fixture's hunk is the real difference of its two contents: one line.
   assert.equal(GUIDE_BASE.split('\n').filter((line) => !GUIDE_HEAD.split('\n').includes(line)).join(), 'delta');
   assert.equal(GUIDE_HUNK.includes('-delta\n+DELTA'), true);
+});
+
+/** A pull request that changes one test file: the model for it is Sonnet. */
+function testOnly() {
+  return fixture({
+    base: { 'src/a.test.ts': 'old\n' },
+    head: { 'src/a.test.ts': 'new\n' },
+    files: [{ filename: 'src/a.test.ts', status: 'modified', additions: 1, deletions: 1, patch: '@@ -1 +1 @@\n-old\n+new' }],
+  });
+}
+const BH1_SONNET = 'account BH1, credit API credit (Team), model claude-sonnet-5-5';
+
+test('recorded suites: a recording or a recorded spec in the diff ends the run before any spend, and a move-only diff is reviewed', async () => {
+  const line = 'NO VERDICT (needs replay and mutants: seat review)';
+  const stopped = async (spec) => {
+    const fx = fixture(spec);
+    assertStopped(await review(fx), line, { head: fx.head, base: fx.mergeBase });
+    // Stopped by the paths alone: no blob was fetched for it.
+    assert.equal(fx.routes().includes('git/blobs/SHA'), false);
+  };
+  const edit = (name) => ({
+    base: { [name]: 'old\n', 'README.md': 'readme\n' },
+    head: { [name]: 'new\n', 'README.md': 'readme\n' },
+    files: [{ filename: name, status: 'modified', additions: 1, deletions: 1, patch: '@@ -1 +1 @@\n-old\n+new' }],
+  });
+  const recording = 'apps/api/src/test-support/recorded/involve-small-p3/01-list.json';
+  const spec = 'apps/api/src/involve/involve-small-p3.recorded.mongo.spec.ts';
+  // A recording that is changed, added or removed.
+  await stopped(edit(recording));
+  await stopped({
+    base: { 'README.md': 'readme\n' },
+    head: { 'README.md': 'readme\n', [recording]: '{}\n' },
+    files: [{ filename: recording, status: 'added', additions: 1, patch: '@@ -0,0 +1 @@\n+{}' }],
+  });
+  await stopped({
+    base: { 'README.md': 'readme\n', [recording]: '{}\n' },
+    head: { 'README.md': 'readme\n' },
+    files: [{ filename: recording, status: 'removed', deletions: 1, patch: '@@ -1 +0,0 @@\n-{}' }],
+  });
+  // A recorded-suite spec, on MongoDB and on Postgres, among code that is eligible.
+  await stopped(edit(spec));
+  await stopped(edit('apps/api/src/app-chrome/app-chrome.recorded.postgres.spec.ts'));
+  await stopped({
+    base: { 'apps/api/src/involve/involve.service.ts': 'old\n', [spec]: 'old\n' },
+    head: { 'apps/api/src/involve/involve.service.ts': 'new\n', [spec]: 'new\n' },
+    files: [
+      { filename: 'apps/api/src/involve/involve.service.ts', status: 'modified', additions: 1, deletions: 1, patch: '@@ -1 +1 @@\n-old\n+new' },
+      { filename: spec, status: 'modified', additions: 1, deletions: 1, patch: '@@ -1 +1 @@\n-old\n+new' },
+    ],
+  });
+  // A rename out of the recordings folder counts as touching it, and so does one of a recorded spec to another name.
+  await stopped({
+    base: { [recording]: '{}\n' },
+    head: { 'docs/old-recordings/01-list.json': '{}\n' },
+    files: [{ filename: 'docs/old-recordings/01-list.json', status: 'renamed', previous_filename: recording }],
+  });
+  await stopped({
+    base: { [spec]: 'spec\n' },
+    head: { 'apps/api/src/involve/involve-small-p3.mongo.spec.ts': 'spec\n' },
+    files: [{ filename: 'apps/api/src/involve/involve-small-p3.mongo.spec.ts', status: 'renamed', previous_filename: spec }],
+  });
+
+  // The other side of the line. Code that moves behind the layer, a port and
+  // its tests, and an inventory that was regenerated: reviewed.
+  const moved = fixture({
+    base: {
+      'apps/api/src/involve/involve.service.ts': 'old\n',
+      'docs/migration/tx-sites.json': 'old\n',
+      'apps/api/src/test-support/recorded-response.ts': 'old\n',
+    },
+    head: {
+      'apps/api/src/involve/involve.service.ts': 'new\n',
+      'apps/api/src/involve/involve.port.ts': 'new\n',
+      'apps/api/src/involve/involve.port.contract.mongo.spec.ts': 'new\n',
+      'docs/migration/tx-sites.json': 'new\n',
+      'apps/api/src/test-support/recorded-response.ts': 'new\n',
+    },
+    files: [
+      { filename: 'apps/api/src/involve/involve.port.contract.mongo.spec.ts', status: 'added', additions: 1, patch: '@@ -0,0 +1 @@\n+new' },
+      { filename: 'apps/api/src/involve/involve.port.ts', status: 'added', additions: 1, patch: '@@ -0,0 +1 @@\n+new' },
+      { filename: 'apps/api/src/involve/involve.service.ts', status: 'modified', additions: 1, deletions: 1, patch: '@@ -1 +1 @@\n-old\n+new' },
+      { filename: 'apps/api/src/test-support/recorded-response.ts', status: 'modified', additions: 1, deletions: 1, patch: '@@ -1 +1 @@\n-old\n+new' },
+      { filename: 'docs/migration/tx-sites.json', status: 'modified', additions: 1, deletions: 1, patch: '@@ -1 +1 @@\n-old\n+new' },
+    ],
+  });
+  const reviewed = await review(moved);
+  assert.equal(reviewed.stdout, 'VERDICT: PASS\n');
+  assert.equal(reviewed.spy.asked.length, 1);
+});
+
+test('one call is bounded: the output of one request ends at 32,000 tokens and prompt caching is off', async () => {
+  // The job's own environment cannot raise the limit or switch caching back on:
+  // the environment of the SDK is built from nothing.
+  const pushy = { CLAUDE_CODE_MAX_OUTPUT_TOKENS: '128000', DISABLE_PROMPT_CACHING: '0', ENABLE_PROMPT_CACHING_1H: '1', MAX_THINKING_TOKENS: '100000' };
+  for (const fx of [guide(), testOnly()]) {
+    const result = await review(fx, { env: pushy });
+    assert.equal(result.stdout, 'VERDICT: PASS\n');
+    const { env, model } = result.spy.asked[0].options;
+    assert.equal(env.CLAUDE_CODE_MAX_OUTPUT_TOKENS, '32000', model);
+    assert.equal(env.DISABLE_PROMPT_CACHING, '1', model);
+    assert.equal('ENABLE_PROMPT_CACHING_1H' in env, false);
+    assert.equal('MAX_THINKING_TOKENS' in env, false);
+  }
+});
+
+test('the gate holds the worst case of one call: a day whose remaining cap is under it does not start a review', async () => {
+  const spent = (usd) => ({ flag: 'ok', comments: [botComment(ledgerBody(usd))] });
+  // Sonnet. One call can cost 1.92 USD, which is more than the 1.50 USD cap of
+  // a Sonnet review. The day is 45.00 USD, and 5.00 USD is held back for the
+  // review before this one. So 38.08 USD spent leaves exactly a call, and one
+  // cent more does not.
+  const fits = testOnly();
+  const started = await review(fits, { ledger: spent('38.08') });
+  assert.equal(started.stdout, 'VERDICT: PASS\n');
+  assert.equal(started.spy.asked[0].options.model, 'claude-sonnet-5-5');
+  for (const usd of ['38.09', '38.20', '38.50']) {
+    // 38.50 USD leaves the old cap of 1.50 USD and not the worst case of one call.
+    const short = testOnly();
+    assertStopped(await review(short, { ledger: spent(usd) }), 'NO VERDICT (budget)', { head: short.head, base: short.mergeBase });
+  }
+  // Opus. One call can cost 3.84 USD, under the 5.00 USD that is held for it.
+  const opus = guide();
+  assert.equal((await review(opus, { ledger: spent('35') })).stdout, 'VERDICT: PASS\n');
+  for (const usd of ['35.01', '36.17', '41.16']) {
+    // 41.16 USD leaves 3.84 USD: a call fits, and the review before it does not.
+    const short = guide();
+    assertStopped(await review(short, { ledger: spent(usd) }), 'NO VERDICT (budget)', { head: short.head, base: short.mergeBase });
+  }
+});
+
+test('a review whose cost cannot be read is billed the most one review can cost, on Sonnet too', async () => {
+  // The cap of a Sonnet review is 1.50 USD, and one call can cost 1.92 USD. A
+  // cost that cannot be read is billed the larger of the two, never the smaller.
+  const run = async (query) => {
+    const fx = testOnly();
+    return review(fx, { deps: { query: (request) => query(request, fx) } });
+  };
+  const thrown = await run(() => {
+    throw Object.assign(new Error('x'), { name: 'AbortError' });
+  });
+  assert.equal(thrown.files['summary.txt'], `${BH1_SONNET}, cost_usd 1.92, NO VERDICT (error: AbortError)\n`);
+  const missing = await run(() => stream({ type: 'assistant' }));
+  assert.equal(missing.files['summary.txt'], `${BH1_SONNET}, cost_usd 1.92, NO VERDICT (error: result)\n`);
+  const unreadable = await run((request, fx) => stream(success(passText(fx.head), { total_cost_usd: 'nope' })));
+  assert.equal(unreadable.files['summary.txt'], `${BH1_SONNET}, cost_usd 1.92, VERDICT: PASS\n`);
+  // A cost that can be read is billed as it is, also when it is over the cap.
+  const read = await run((request, fx) => stream(success(passText(fx.head), { total_cost_usd: 1.7 })));
+  assert.equal(read.files['summary.txt'], `${BH1_SONNET}, cost_usd 1.70, VERDICT: PASS\n`);
+});
+
+test('the cost of a run is in its artifact, alone in its file: when the post job\'s check fails, the ledger entry it writes carries that cost', async () => {
+  const postJob = (fx, tamper) => async (root, env) => {
+    tamper(path.join(root, 'out'));
+    const chunks = [];
+    const code = await runPostCheck({
+      env: {
+        GITHUB_REPOSITORY: env.GITHUB_REPOSITORY,
+        CI_REVIEWER_PR: env.CI_REVIEWER_PR,
+        CI_REVIEWER_HEAD: env.CI_REVIEWER_HEAD,
+        CI_REVIEWER_COMMENT: 'post',
+        CI_REVIEWER_OUT: path.join(root, 'out'),
+        CI_REVIEWER_POST_OUT: path.join(root, 'post'),
+        CI_REVIEWER_GITHUB_TOKEN: 'post-job-write-token-value',
+      },
+      stdout: { write: (text) => chunks.push(text) },
+      fetch: fx.fetch,
+      table: fundedTable(),
+    });
+    const file = path.join(root, 'post', 'comment.txt');
+    return { code, stdout: chunks.join(''), posted: fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null };
+  };
+  const entry = (head, cost) => `CI review NO VERDICT (post check) at ${head.slice(0, 7)}\n\nNO VERDICT (post check)\nHEAD: ${head}\n${BH1}, cost_usd ${cost}, NO VERDICT (post check)\n`;
+  const tally = (body) => tallyLedger({
+    comments: [botComment(body)],
+    rows: classifyAccounts(fundedTable().accounts),
+    ledgerSince: '2026-11-24T00:00:00Z',
+    now: NOW,
+  });
+
+  // The record the review job writes: one line, the account, the model and the cost.
+  const fx = guide();
+  const spoiled = await review(fx, {
+    deps: { query: () => stream(success(passText(fx.head), { total_cost_usd: 2.37 })) },
+    after: postJob(fx, (out) => fs.writeFileSync(path.join(out, 'comment.txt'), 'CI review VERDICT: PASS at 0000000\n\nVERDICT: PASS\n')),
+  });
+  assert.equal(spoiled.files['summary.txt'], `${BH1}, cost_usd 2.37, VERDICT: PASS\n`);
+  // The post job's check fails. It posts no verdict, and the cost is still written down.
+  assert.equal(spoiled.after.stdout, 'NO VERDICT (artifact: comment)\n');
+  assert.equal(spoiled.after.code, 1);
+  assert.equal(spoiled.after.posted, entry(fx.head, '2.37'));
+  assert.equal(tally(spoiled.after.posted).globalDaily, 237);
+
+  // The verdict file is lost on the way: the record alone is enough.
+  const lost = guide();
+  const noVerdict = await review(lost, { after: postJob(lost, (out) => fs.rmSync(path.join(out, 'verdict.txt'))) });
+  assert.equal(noVerdict.after.stdout, 'NO VERDICT (artifact: missing file)\n');
+  assert.equal(noVerdict.after.posted, entry(lost.head, '1.25'));
+
+  // The record itself is lost: the review is charged the most one review can cost.
+  const blank = guide();
+  const noRecord = await review(blank, {
+    after: postJob(blank, (out) => {
+      fs.rmSync(path.join(out, 'summary.txt'));
+      fs.rmSync(path.join(out, 'verdict.txt'));
+    }),
+  });
+  assert.equal(noRecord.after.code, 1);
+  assert.equal(noRecord.after.posted, `CI review NO VERDICT (post check) at ${blank.head.slice(0, 7)}\n`);
+  assert.equal(tally(noRecord.after.posted).globalDaily, 500);
 });

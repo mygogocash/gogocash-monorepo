@@ -29,6 +29,19 @@ const PROTECTED_DIRS = [
   'scripts/agent-hooks',
 ];
 
+/**
+ * main's recorded suites. A recorded-suite spec replays the recordings of the
+ * recordings folder against a real database. The reviewer has no tool: it
+ * cannot replay a recording and it cannot run a mutant, so a pass on such a
+ * change would be a pass it cannot prove. That change is left to a seat
+ * review. Both rules are fixed here, in main's code, and nothing in a pull
+ * request can change them: the folder is the one main's planner reads
+ * (RECORDED_ROOT in scripts/ci/mongo-specs.mjs), and the name is the one every
+ * recorded suite of main has, on MongoDB and on Postgres.
+ */
+const RECORDINGS_ROOT = 'apps/api/src/test-support/recorded/';
+const RECORDED_SPEC = /(?:^|\/)[^/]+\.recorded\.[a-z0-9-]+\.spec\.ts$/;
+
 /** A reason is fixed words of main's code: lower-case words, with a colon after the first at most. */
 const REASON = /^[a-z]+(?::? [a-z]+){0,5}$/;
 
@@ -49,6 +62,15 @@ export function isProtectedPath(input) {
     if (MAIN_TOOLS.includes(base)) return true;
   }
   return false;
+}
+
+/**
+ * True for a recording, and for a recorded-suite spec: a path whose change
+ * needs a replay against a real database before anyone can call it a pass.
+ */
+export function needsReplay(input) {
+  if (typeof input !== 'string') return true;
+  return input.startsWith(RECORDINGS_ROOT) || RECORDED_SPEC.test(input);
 }
 
 /**
@@ -99,6 +121,10 @@ export function decidePaths(paths, tools) {
     return no('eligibility unknown');
   }
   if (paths.some((item) => isProtectedPath(item))) return no('protected path');
+  // A recording or a recorded-suite spec in the diff: added, changed, removed,
+  // or either name of a renamed file. Code that only moves calls behind the
+  // layer, and an inventory that was regenerated, are not on that list.
+  if (paths.some((item) => needsReplay(item))) return no('needs replay and mutants: seat review');
   return { eligible: true };
 }
 

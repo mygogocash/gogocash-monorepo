@@ -214,7 +214,9 @@ function selectFrom(model, comments, ctx) {
     table,
     tally,
     now,
-    capCents: modelCaps(model).capCents,
+    // What must still be free before a review starts: the per-review cap, or
+    // the worst case of one call when that is more.
+    capCents: modelCaps(model).holdCents,
     hasCredential: federationConfigured,
     ledgerFlag: 'ok',
   });
@@ -309,7 +311,7 @@ function removeQuiet(dirs) {
   }
 }
 
-function sdkEnv(parent, credsEnv) {
+function sdkEnv(parent, credsEnv, caps) {
   const out = {};
   const pathValue = readEnv(parent, 'PATH');
   if (typeof pathValue === 'string' && pathValue.length > 0) out.PATH = pathValue;
@@ -320,6 +322,12 @@ function sdkEnv(parent, credsEnv) {
   out.CLAUDE_CODE_DISABLE_FILE_MENTIONS = '1';
   // No update check, no bootstrap call and no telemetry from the CLI itself.
   out.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1';
+  // The output of one request, thinking included, ends at this many tokens.
+  // The SDK has no option for it: this is the limit the CLI itself keeps.
+  out.CLAUDE_CODE_MAX_OUTPUT_TOKENS = String(caps.maxOutputTokens);
+  // One turn reads no cache, so none is written: the input is billed at the
+  // list price, never at the higher price of a cache write.
+  out.DISABLE_PROMPT_CACHING = '1';
   return out;
 }
 
@@ -448,7 +456,7 @@ async function runAttempt(state, ctx) {
       ...named,
       post: 'post',
       ...extra,
-      costCents: extra.costCents ?? caps.capCents,
+      costCents: extra.costCents ?? caps.holdCents,
       secrets: [...readCredentialSecrets(creds), ...sensitiveEnvValues(ctx.env)],
     });
     const abortController = new AbortController();
@@ -456,7 +464,7 @@ async function runAttempt(state, ctx) {
       prompt: state.prompt,
       options: buildSdkOptions({
         cwd,
-        env: sdkEnv(ctx.env, creds.env),
+        env: sdkEnv(ctx.env, creds.env, caps),
         model: state.model,
         abortController,
         maxBudgetUsd: caps.maxBudgetUsd,
@@ -475,11 +483,11 @@ async function runAttempt(state, ctx) {
     }
     const { result, thrown } = outcome;
     if (!result) {
-      // No result was read, so no cost is known: paid() bills the cap.
+      // No result was read, so no cost is known: paid() bills the most one review can cost.
       return paid(thrown ? `NO VERDICT (error: ${throwKind(thrown)})` : 'NO VERDICT (error: result)');
     }
-    // The reported cost is billed. The cap is billed only when none is readable.
-    const costCents = usdToCents(result.total_cost_usd) ?? caps.capCents;
+    // The reported cost is billed. The most one review can cost is billed only when none is readable.
+    const costCents = usdToCents(result.total_cost_usd) ?? caps.holdCents;
     if (result.subtype === 'error_max_budget_usd') {
       return paid('NO VERDICT (budget)', { costCents });
     }

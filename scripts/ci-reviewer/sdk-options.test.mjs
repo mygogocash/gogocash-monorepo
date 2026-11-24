@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { BRIEF_CAP, MESSAGE_CAP } from './prompt.mjs';
 import {
   REVIEW_MODELS,
   SDK_SPEC,
@@ -147,15 +148,24 @@ test('test and recorded paths use Sonnet and every other path uses Opus', () => 
 });
 
 test('the per-review caps: 1.50 USD and 8 minutes for Sonnet, 5.00 USD and 12 minutes for Opus', () => {
+  // The whole of what a model is given: the three numbers of version 1, and the bounds of one call.
   assert.deepEqual(modelCaps('claude-sonnet-5-5'), {
     timeoutMs: 480000,
     maxBudgetUsd: 1.5,
     capCents: 150,
+    maxInputTokens: 798720,
+    maxOutputTokens: 32000,
+    worstCaseCents: 192,
+    holdCents: 192,
   });
   assert.deepEqual(modelCaps('claude-opus-5-5'), {
     timeoutMs: 720000,
     maxBudgetUsd: 5,
     capCents: 500,
+    maxInputTokens: 798720,
+    maxOutputTokens: 32000,
+    worstCaseCents: 384,
+    holdCents: 500,
   });
   // A model that is not Sonnet gets the larger cap billed, never the smaller one.
   assert.equal(modelCaps('claude-other').capCents, 500);
@@ -306,4 +316,40 @@ test('a package nested inside the SDK or a platform package is refused, at any d
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('the worst case of one call: 3.84 USD on Opus and 1.92 USD on Sonnet, from the caps and the list prices', () => {
+  // The input. The whole user message and the brief at their caps, at most a
+  // token for each byte, and 4,096 tokens for what the SDK itself adds.
+  const maxInput = MESSAGE_CAP + BRIEF_CAP + 4096;
+  assert.equal(maxInput, 768 * 1024 + 8 * 1024 + 4096);
+  // The output of one request, thinking included.
+  const maxOutput = 32000;
+  // US cents for a million tokens: Opus 5.5 at 4 and 20 USD, Sonnet 5.5 at 2 and 10 USD.
+  const dollars = (input, output) => (maxInput * input + maxOutput * output) / 1000000;
+  const opus = modelCaps('claude-opus-5-5');
+  const sonnet = modelCaps('claude-sonnet-5-5');
+  for (const caps of [opus, sonnet]) {
+    assert.equal(caps.maxInputTokens, maxInput);
+    assert.equal(caps.maxOutputTokens, maxOutput);
+    // Both fit in a context of a million tokens, so the request is not refused for its size.
+    assert.ok(caps.maxInputTokens + caps.maxOutputTokens < 1000000);
+  }
+  // 383.488 and 191.744 cents: a worst case is rounded up to a whole cent, never down.
+  assert.equal(dollars(400, 2000), 383.488);
+  assert.equal(dollars(200, 1000), 191.744);
+  assert.equal(opus.worstCaseCents, 384);
+  assert.equal(sonnet.worstCaseCents, 192);
+  // What a review holds before it starts, and is billed when no cost can be
+  // read: the per-review cap, or the worst case of one call when that is more.
+  assert.equal(opus.holdCents, 500);
+  assert.equal(sonnet.holdCents, 192);
+  for (const caps of [opus, sonnet, modelCaps('claude-other')]) {
+    assert.ok(caps.holdCents >= caps.capCents);
+    assert.ok(caps.holdCents >= caps.worstCaseCents);
+    // The ledger counts a review whose cost it cannot read at 5.00 USD. No one call can cost more.
+    assert.ok(caps.worstCaseCents <= 500);
+  }
+  // A model that is not Sonnet is held at the Opus price, never the lower one.
+  assert.equal(modelCaps('claude-other').worstCaseCents, 384);
 });

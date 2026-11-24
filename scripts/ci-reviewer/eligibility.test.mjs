@@ -8,6 +8,7 @@ import {
   decidePaths,
   isProtectedPath,
   loadMainTools,
+  needsReplay,
   scanDescription,
   scanHeadBlobs,
 } from './eligibility.mjs';
@@ -302,4 +303,115 @@ test('hidden text in the title or the description is not handed to the model', a
   assert.deepEqual(scanDescription('A title', 'A body', null), unknown);
   assert.deepEqual(scanDescription('A title', 'A body', () => { throw new Error('x'); }), unknown);
   assert.deepEqual(scanDescription('A title', 'A body', () => 'clean'), unknown);
+});
+
+const SEAT = no('needs replay and mutants: seat review');
+
+test('recorded suites: a recording or a recorded-suite spec in the diff is left to a seat review', async () => {
+  // The reviewer cannot replay a recording or run a mutant. Real paths of main:
+  // a recording, the one script of the recordings folder, and a recorded suite
+  // on MongoDB and on Postgres.
+  const onTheList = [
+    'apps/api/src/test-support/recorded/involve-small-p3/01-list.json',
+    'apps/api/src/test-support/recorded/catalogue-small-effects.ts',
+    'apps/api/src/test-support/recorded/a',
+    'apps/api/src/involve/involve-small-p3.recorded.mongo.spec.ts',
+    'apps/api/src/admin/find-campaign/find-campaign.recorded.mongo.spec.ts',
+    'apps/api/src/app-chrome/app-chrome.recorded.postgres.spec.ts',
+    'packages/contracts/src/x.recorded.mongo.spec.ts',
+    'a.recorded.sqlite-3.spec.ts',
+  ];
+  for (const item of onTheList) {
+    assert.equal(needsReplay(item), true, item);
+    assert.deepEqual(decidePaths([item], calm()), SEAT, item);
+  }
+  // One such path among many others is enough, wherever it stands in the list.
+  const code = ['apps/api/src/admin/brand-match/brand-match.service.ts', 'docs/migration/stage-1-modules.rows.jsonl'];
+  assert.deepEqual(decidePaths([...code, onTheList[4]], calm()), SEAT);
+  assert.deepEqual(decidePaths([onTheList[0], ...code], calm()), SEAT);
+  // With main's own classifier too: the paths are not high, locked or protected, so this rule is what stops them.
+  const tools = await loadMainTools();
+  assert.deepEqual(decidePaths(['apps/api/src/admin/find-campaign/find-campaign.recorded.mongo.spec.ts'], tools), SEAT);
+  assert.deepEqual(decidePaths(['docs/guide.md', 'apps/api/src/test-support/recorded/involve-small-p3/01-list.json'], tools), SEAT);
+  // A path that is not text is not a path that was checked.
+  assert.equal(needsReplay(undefined), true);
+  assert.equal(needsReplay(7), true);
+  // The earlier clauses keep their own words: this rule comes after them.
+  const high = calm({ classifyPaths: () => ({ tier: 'high', founderLocked: false }) });
+  assert.deepEqual(decidePaths([onTheList[0]], high), no('tier'));
+  assert.deepEqual(decidePaths(['scripts/ci/areas.json', onTheList[0]], calm()), no('protected path'));
+});
+
+test('recorded suites: a move-only diff, a regenerated inventory and a code-only diff stay eligible', async () => {
+  // The files of a pull request that only moves calls behind the layer, with
+  // the inventories it regenerates and the tests it adds for the new port.
+  const moveOnly = [
+    'apps/api/src/admin/admin.module.ts',
+    'apps/api/src/admin/find-campaign/find-campaign.service.ts',
+    'apps/api/src/admin/find-campaign/find-campaign.service.spec.ts',
+    'apps/api/src/admin/find-campaign/find-campaign.port.ts',
+    'apps/api/src/admin/find-campaign/find-campaign.port.contract.ts',
+    'apps/api/src/admin/find-campaign/find-campaign.port.contract.mongo.spec.ts',
+    'apps/api/src/admin/find-campaign/find-campaign.port.contract.fake.spec.ts',
+    'apps/api/src/admin/find-campaign/find-campaign.mongo.adapter.ts',
+    'apps/api/src/admin/find-campaign/find-campaign.mongo.adapter.spec.ts',
+    'apps/api/src/admin/brand-match/brand-match.service.mongo.spec.ts',
+    'apps/api/src/admin/testing/fake-catalogue-models.ts',
+    'docs/migration/stage-1-modules.rows.jsonl',
+    'docs/migration/mongo-feature-inventory.rows.jsonl',
+    'docs/migration/tx-sites.json',
+    'docs/migration/tx-sites.md',
+    'docs/agents/lessons/testing/2026-11-21-a-lesson.md',
+  ];
+  for (const item of moveOnly) assert.equal(needsReplay(item), false, item);
+  assert.deepEqual(decidePaths(moveOnly, calm()), yes);
+  assert.deepEqual(decidePaths(moveOnly, await loadMainTools()), yes);
+  // Names that only look like the two rules. The readers of the recordings and
+  // their own unit tests are code, and so is a spec on a real database that
+  // replays nothing.
+  const lookalikes = [
+    'apps/api/src/test-support/recorded-response.ts',
+    'apps/api/src/test-support/recorded-response.spec.ts',
+    'apps/api/src/test-support/recorded-response.mongo.spec.ts',
+    'apps/api/src/test-support/recorded-boot.spec.ts',
+    'apps/api/src/test-support/recorded',
+    'apps/api/src/test-support/recordedx/01.json',
+    'apps/app/src/test-support/recorded/01.json',
+    'src/test-support/recorded/01.json',
+    'docs/apps/api/src/test-support/recorded/01.json',
+    'apps/api/src/offer/offer.mongo.spec.ts',
+    'apps/api/src/offer/offer.mongo.integration.spec.ts',
+    'apps/api/src/offer/offer.recorded.mongo.spec.tsx',
+    'apps/api/src/offer/offer.recorded.mongo.spec.ts.md',
+    'apps/api/src/offer/offer.recorded.spec.ts',
+    'apps/api/src/offer/offer.recorded.mongo.test.ts',
+    'apps/api/src/offer/offer-recorded.mongo.spec.ts',
+    'apps/api/src/offer/recorded.mongo.spec.ts',
+    'apps/api/src/offer/offer.recorded.Mongo.spec.ts',
+    'apps/api/src/offer/offer.recorded.mongo.spec.ts/notes.md',
+  ];
+  for (const item of lookalikes) {
+    assert.equal(needsReplay(item), false, item);
+    assert.deepEqual(decidePaths([item], calm()), yes, item);
+  }
+});
+
+test('recorded suites: a rename out of the recordings folder, or of a recorded spec to another name, counts both ways', async () => {
+  // pr-data.mjs lists the new name and then the old one.
+  const renames = [
+    // out of the recordings folder
+    ['docs/old-recordings/01-list.json', 'apps/api/src/test-support/recorded/involve-small-p3/01-list.json'],
+    // into it
+    ['apps/api/src/test-support/recorded/involve-small-p3/01-list.json', 'docs/old-recordings/01-list.json'],
+    // a recorded spec that loses its name, and a spec that gains it
+    ['apps/api/src/involve/involve-small-p3.mongo.spec.ts', 'apps/api/src/involve/involve-small-p3.recorded.mongo.spec.ts'],
+    ['apps/api/src/involve/involve-small-p3.recorded.mongo.spec.ts', 'apps/api/src/involve/involve-small-p3.mongo.spec.ts'],
+  ];
+  const tools = await loadMainTools();
+  for (const paths of renames) {
+    assert.deepEqual(decidePaths(paths, calm()), SEAT, paths.join(' <- '));
+    assert.deepEqual(decidePaths(paths, tools), SEAT, paths.join(' <- '));
+  }
+  // A rename between two names that are on neither rule is a rename like any other.
+  assert.deepEqual(decidePaths(['apps/api/src/involve/b.service.ts', 'apps/api/src/involve/a.service.ts'], tools), yes);
 });

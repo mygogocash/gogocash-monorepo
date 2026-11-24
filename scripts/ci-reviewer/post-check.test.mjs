@@ -52,6 +52,8 @@ function artifact(dir, head, change = {}) {
   write('verdict.txt', change.verdict === undefined ? renderVerdict(parts) : change.verdict);
   write('comment.txt', change.comment === undefined ? formatComment(parts) : change.comment);
   write('post.txt', change.post === undefined ? 'post\n' : change.post);
+  // The cost record: the account line again, alone in its file.
+  write('summary.txt', change.summary === undefined ? `${account}\n` : change.summary);
   return parts;
 }
 
@@ -84,17 +86,38 @@ async function check(fx, change = {}, extra = {}) {
     });
     const file = path.join(postOut, 'comment.txt');
     const posted = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
-    return { code, stdout: chunks.join(''), posted, parts, artifactComment: parts ? formatComment(parts) : null };
+    return { code, stdout: chunks.join(''), posted, parts, head, artifactComment: parts ? formatComment(parts) : null };
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
 
-/** A failed check: one line, nothing to post, and a red job. */
+/** A run that stands for no paid review, or has no place to post: one line, nothing to post, and a red job. */
 function assertNothing(result, reason) {
   assert.equal(result.stdout, `NO VERDICT (${reason})\n`);
   assert.equal(result.posted, null);
   assert.equal(result.code, 1);
+}
+
+/**
+ * The ledger entry of a review whose verdict is not posted because a check
+ * failed. With a cost: main's own words and the account line. Without one:
+ * the bare line, which the ledger counts at the most one review can cost.
+ */
+function ledgerEntry(head, cost, account = BH1) {
+  const top = `CI review NO VERDICT (post check) at ${head.slice(0, 7)}\n`;
+  if (cost === null) return top;
+  return `${top}\nNO VERDICT (post check)\nHEAD: ${head}\n${account}, cost_usd ${cost}, NO VERDICT (post check)\n`;
+}
+
+/**
+ * A failed check: one line and a red job. No verdict and no text of the
+ * artifact is posted: the whole of what is posted is the ledger entry.
+ */
+function assertNoVerdict(result, reason, cost = '1.25', account = BH1) {
+  assert.equal(result.stdout, `NO VERDICT (${reason})\n`);
+  assert.equal(result.code, 1);
+  assert.equal(result.posted, ledgerEntry(result.head, cost, account));
 }
 
 const built = (prefix, tail) => `${prefix}${tail}`;
@@ -232,10 +255,10 @@ test('the size cap again: a comment over the cap is not posted', async () => {
   const top = `CI review VERDICT: PASS at ${head.slice(0, 7)}\n\nVERDICT: PASS\nHEAD: ${head}\n${BH1}, cost_usd 1.25, VERDICT: PASS\nBASE: ${BASE}\n`;
   const over = `${top}\n\`\`\`\n${'x'.repeat(COMMENT_CAP + 1 - top.length - 10)}\n\`\`\`\n`;
   assert.equal(over.length, COMMENT_CAP + 1);
-  assertNothing(await check(fx, { comment: over }), 'artifact: size');
+  assertNoVerdict(await check(fx, { comment: over }), 'artifact: size');
   // A file that is far over is not read at all.
-  assertNothing(await check(guide(), { comment: 'x'.repeat(3 * COMMENT_CAP + 1) }), 'artifact: size');
-  assertNothing(await check(guide(), { verdict: 'x'.repeat(400000) }), 'artifact: size');
+  assertNoVerdict(await check(guide(), { comment: 'x'.repeat(3 * COMMENT_CAP + 1) }), 'artifact: size');
+  assertNoVerdict(await check(guide(), { verdict: 'x'.repeat(400000) }), 'artifact: size');
   // At the cap, the comment main builds is posted: long findings are cut by main's formatter, inside the block.
   const long = guide();
   const full = await check(long, { findings: `Low: ${'y'.repeat(70000)}` });
@@ -247,9 +270,10 @@ test('the size cap again: a comment over the cap is not posted', async () => {
 test('the parser again: a PASS that main\'s net reads as a FAIL is not posted', async () => {
   // The files agree with each other. Only the parser can tell.
   for (const findings of ['High: the guard is missing', 'Low: ok\nMedium: a broken contract', '| Critical | the key is logged |']) {
-    assertNothing(await check(guide(), { findings }), 'artifact: verdict');
+    assertNoVerdict(await check(guide(), { findings }), 'artifact: verdict');
   }
-  // A verdict line that is not one of the runner's.
+  // A verdict line that is not one of the runner's. The cost record ends in
+  // that line too, so it is not a record main wrote: no cost is read from it.
   const notTheRunners = [
     'VERDICT: MAYBE',
     'PASS',
@@ -267,15 +291,15 @@ test('the parser again: a PASS that main\'s net reads as a FAIL is not posted', 
     '',
   ];
   for (const verdictLine of notTheRunners) {
-    assertNothing(await check(guide(), { verdictLine, findings: '' }), 'artifact: verdict');
+    assertNoVerdict(await check(guide(), { verdictLine, findings: '' }), 'artifact: verdict', null);
   }
   // The base line must be a commit SHA.
   for (const baseLine of ['BASE: unknown', 'BASE: main', `BASE: ${BASE} and more`, `base: ${BASE}`, 'Low: a finding']) {
-    assertNothing(await check(guide(), { baseLine }), 'artifact: verdict');
+    assertNoVerdict(await check(guide(), { baseLine }), 'artifact: verdict');
   }
-  assertNothing(await check(guide(), { verdict: 'VERDICT: PASS\n' }), 'artifact: verdict');
+  assertNoVerdict(await check(guide(), { verdict: 'VERDICT: PASS\n' }), 'artifact: verdict');
   const fx = guide();
-  assertNothing(await check(fx, { verdict: `VERDICT: PASS\nHEAD: ${fx.head}\n${BH1}, cost_usd 1.25, VERDICT: PASS\nBASE: ${BASE}` }), 'artifact: verdict');
+  assertNoVerdict(await check(fx, { verdict: `VERDICT: PASS\nHEAD: ${fx.head}\n${BH1}, cost_usd 1.25, VERDICT: PASS\nBASE: ${BASE}` }), 'artifact: verdict');
 });
 
 test('the secret scan again: a comment with a secret shape, or with a value this job holds, is not posted', async () => {
@@ -285,12 +309,12 @@ test('the secret scan again: a comment with a secret shape, or with a value this
     built('-----', 'BEGIN PRIVATE KEY-----'),
   ];
   for (const shape of shapes) {
-    assertNothing(await check(guide(), { findings: `Low: see ${shape}` }), 'artifact: secret shape');
+    assertNoVerdict(await check(guide(), { findings: `Low: see ${shape}` }), 'artifact: secret shape');
   }
   // The write token of this job itself, and any other credential in its environment.
-  assertNothing(await check(guide(), { findings: `Low: ${POST_TOKEN}` }), 'artifact: secret shape');
+  assertNoVerdict(await check(guide(), { findings: `Low: ${POST_TOKEN}` }), 'artifact: secret shape');
   const env = { DEPOT_TOKEN: 'depot-post-job-value-01' };
-  assertNothing(await check(guide(), { findings: 'Low: depot-post-job-value-01' }, { env }), 'artifact: secret shape');
+  assertNoVerdict(await check(guide(), { findings: 'Low: depot-post-job-value-01' }, { env }), 'artifact: secret shape');
   // A word that names a credential is not one.
   assert.equal((await check(guide(), { findings: 'Low: CI_REVIEWER_GITHUB_TOKEN is read here' })).stdout, 'VERDICT: PASS\n');
 });
@@ -317,15 +341,15 @@ test('the comment must be the text main builds from the verdict file: nothing el
     '',
   ];
   for (const comment of changed) {
-    assertNothing(await check(guide(), { comment }, { head: fx.head }), 'artifact: comment');
+    assertNoVerdict(await check(guide(), { comment }, { head: fx.head }), 'artifact: comment');
   }
 });
 
 test('the artifact must be the review of the head this run was started for', async () => {
   const fx = guide();
   // A whole and consistent artifact, of another head.
-  assertNothing(await check(fx, { head: MOVED }), 'artifact: head');
-  assertNothing(await check(guide(), { verdict: `VERDICT: PASS\nHEAD: unknown\n${BH1}, cost_usd 1.25, VERDICT: PASS\nBASE: ${BASE}\n` }), 'artifact: head');
+  assertNoVerdict(await check(fx, { head: MOVED }), 'artifact: head');
+  assertNoVerdict(await check(guide(), { verdict: `VERDICT: PASS\nHEAD: unknown\n${BH1}, cost_usd 1.25, VERDICT: PASS\nBASE: ${BASE}\n` }), 'artifact: head');
 });
 
 test('the account line must be one main could have written, word for word', async () => {
@@ -344,15 +368,17 @@ test('the account line must be one main could have written, word for word', asyn
     `${BH1}, cost_usd -1, VERDICT: PASS`,
     `${BH1}, cost_usd , VERDICT: PASS`,
     `${BH1}, cost_usd 1.25 @someone, VERDICT: PASS`,
-    // the verdict of the line is not the verdict of the file
-    `${BH1}, cost_usd 1.25, VERDICT: FAIL`,
     `${BH1}, cost_usd 1.25`,
     `<img src=x> ${BH1}, cost_usd 1.25, VERDICT: PASS`,
     '',
   ];
   for (const account of bad) {
-    assertNothing(await check(guide(), { account }), 'artifact: account');
+    // The cost record holds the same line, so no cost is read from it either.
+    assertNoVerdict(await check(guide(), { account }), 'artifact: account', null);
   }
+  // The verdict of the line is not the verdict of the file. As a cost record
+  // the line is whole, so its cost is still written down.
+  assertNoVerdict(await check(guide(), { account: `${BH1}, cost_usd 1.25, VERDICT: FAIL` }), 'artifact: account');
   // Whole dollars and cents are both costs main writes.
   for (const cost of ['0', '5', '1.50', '0.07', '12.34']) {
     const result = await check(guide(), { account: `${BH1}, cost_usd ${cost}, VERDICT: PASS` });
@@ -363,19 +389,19 @@ test('the account line must be one main could have written, word for word', asyn
   // With no table handed in, main's own accounts.json is the table: its labels and credits are accepted.
   const shipped = await check(guide(), {}, { table: undefined });
   assert.equal(shipped.stdout, 'VERDICT: PASS\n');
-  assertNothing(await check(guide(), { account: 'account TEAM9, credit API credit (Team), model claude-opus-5-5, cost_usd 1.25, VERDICT: PASS' }, { table: undefined }), 'artifact: account');
-  // Without main's table there is nothing to read the line against.
-  assertNothing(await check(guide(), {}, { table: { ok: false, reason: 'unreadable' } }), 'artifact: account');
+  assertNoVerdict(await check(guide(), { account: 'account TEAM9, credit API credit (Team), model claude-opus-5-5, cost_usd 1.25, VERDICT: PASS' }, { table: undefined }), 'artifact: account', null);
+  // Without main's table there is nothing to read the line against, and no cost can be read.
+  assertNoVerdict(await check(guide(), {}, { table: { ok: false, reason: 'unreadable' } }), 'artifact: account', null);
 });
 
 test('the artifact must say post, and each of its files must be a plain file of text', async () => {
   for (const post of ['skip\n', 'redacted\n', 'POST\n', 'post now\n', '']) {
-    assertNothing(await check(guide(), { post }), 'artifact: flag');
+    assertNoVerdict(await check(guide(), { post }), 'artifact: flag');
   }
   // The flag is one short word: a longer file is not read.
-  assertNothing(await check(guide(), { post: `post${' '.repeat(20)}\n` }), 'artifact: size');
+  assertNoVerdict(await check(guide(), { post: `post${' '.repeat(20)}\n` }), 'artifact: size');
   for (const missing of ['verdict', 'comment', 'post']) {
-    assertNothing(await check(guide(), { [missing]: null }), 'artifact: missing file');
+    assertNoVerdict(await check(guide(), { [missing]: null }), 'artifact: missing file');
   }
   // A link is not followed: it could lead to a file of this job.
   const linked = (name) => ({ out, root }) => {
@@ -385,18 +411,122 @@ test('the artifact must say post, and each of its files must be a plain file of 
     fs.symlinkSync(target, path.join(out, name));
   };
   for (const name of ['verdict.txt', 'comment.txt', 'post.txt']) {
-    assertNothing(await check(guide(), {}, { arrange: linked(name) }), 'artifact: missing file');
+    assertNoVerdict(await check(guide(), {}, { arrange: linked(name) }), 'artifact: missing file');
   }
   const folder = ({ out }) => {
     fs.rmSync(path.join(out, 'comment.txt'));
     fs.mkdirSync(path.join(out, 'comment.txt'));
   };
-  assertNothing(await check(guide(), {}, { arrange: folder }), 'artifact: missing file');
+  assertNoVerdict(await check(guide(), {}, { arrange: folder }), 'artifact: missing file');
   // Bytes that are not UTF-8.
   const latin = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]);
-  assertNothing(await check(guide(), { comment: latin }), 'artifact: text');
-  assertNothing(await check(guide(), { verdict: latin }), 'artifact: text');
-  assertNothing(await check(guide(), { post: Buffer.from([0xff, 0x0a]) }), 'artifact: text');
+  assertNoVerdict(await check(guide(), { comment: latin }), 'artifact: text');
+  assertNoVerdict(await check(guide(), { verdict: latin }), 'artifact: text');
+  assertNoVerdict(await check(guide(), { post: Buffer.from([0xff, 0x0a]) }), 'artifact: text');
+});
+
+/** The tally of main's ledger for one comment of the bot, posted today. */
+function tallyOf(body) {
+  return tallyLedger({
+    comments: [{
+      body,
+      created_at: '2026-11-24T01:00:00Z',
+      user: { login: 'depot-code-access[bot]', type: 'Bot' },
+      performed_via_github_app: { slug: 'depot-code-access' },
+    }],
+    rows: classifyAccounts(table().accounts),
+    ledgerSince: '2026-11-24T00:00:00Z',
+    now: NOW,
+  });
+}
+
+test('a failed check still writes the cost: the ledger entry holds the cost of the review and no word of the artifact', async () => {
+  // Every kind of failed check, on an artifact whose cost record is whole.
+  const failures = [
+    [{ findings: 'High: the guard is missing' }, 'artifact: verdict'],
+    [{ comment: 'CI review VERDICT: PASS at 0000000\n\nVERDICT: PASS\n' }, 'artifact: comment'],
+    [{ findings: `Low: ${POST_TOKEN}` }, 'artifact: secret shape'],
+    [{ comment: 'x'.repeat(3 * COMMENT_CAP + 1) }, 'artifact: size'],
+    [{ post: 'skip\n' }, 'artifact: flag'],
+    [{ verdict: null }, 'artifact: missing file'],
+    [{ baseLine: 'BASE: unknown' }, 'artifact: verdict'],
+  ];
+  for (const [change, reason] of failures) {
+    const result = await check(guide(), change);
+    assertNoVerdict(result, reason);
+    // The job is red, and nothing of the artifact is posted: no verdict, no finding, no base.
+    for (const word of ['VERDICT: PASS', 'the guard is missing', 'a typo in the guide', 'BASE:', POST_TOKEN]) {
+      assert.equal(result.posted.includes(word), false, `${reason}: ${word} was posted`);
+    }
+    // main's ledger counts the review at the cost the review job wrote: 1.25 USD, on its account.
+    const tally = tallyOf(result.posted);
+    assert.equal(tally.globalDaily, 125, reason);
+    assert.deepEqual(tally.accounts.get('BH1'), { daily: 125, total: 125 }, reason);
+    assert.deepEqual(tally.accounts.get('BH2'), { daily: 0, total: 0 }, reason);
+  }
+  // The cost is the one of the record, whatever it is, on the account and the model of the record.
+  const sonnet = 'account BH2, credit API credit (Team), model claude-sonnet-5-5';
+  const other = await check(guide(), { account: `${sonnet}, cost_usd 0.40, VERDICT: PASS`, findings: 'High: x' });
+  assertNoVerdict(other, 'artifact: verdict', '0.40', sonnet);
+  assert.deepEqual(tallyOf(other.posted).accounts.get('BH2'), { daily: 40, total: 40 });
+  // The record of a paid line that is not a verdict is read the same way.
+  const format = await check(guide(), { verdictLine: 'NO VERDICT (format)', findings: '', comment: 'not the comment main builds' });
+  assertNoVerdict(format, 'artifact: comment');
+  // A failed check never asks GitHub for the head.
+  const fx = guide();
+  await check(fx, { findings: 'High: x' });
+  assert.equal(fx.calls.length, 0);
+});
+
+test('a missing or unreadable cost is charged at the per-review maximum: the entry has no account line', async () => {
+  const linked = ({ out, root }) => {
+    const target = path.join(root, 'elsewhere.txt');
+    fs.writeFileSync(target, fs.readFileSync(path.join(out, 'summary.txt')));
+    fs.rmSync(path.join(out, 'summary.txt'));
+    fs.symlinkSync(target, path.join(out, 'summary.txt'));
+  };
+  const good = `${BH1}, cost_usd 1.25, VERDICT: PASS`;
+  const unreadable = [
+    ['no record', { summary: null }],
+    ['an empty record', { summary: '' }],
+    ['no line end', { summary: good }],
+    ['two lines', { summary: `${good}\n${good}\n` }],
+    ['a second line', { summary: `${good}\nBASE: ${BASE}\n` }],
+    ['a cost of zero that main would not write for this account', { summary: 'account none, credit none, model none, cost_usd 0, VERDICT: PASS\n' }],
+    ['an account that is not main\'s', { summary: 'account XX9, credit API credit (Team), model claude-opus-5-5, cost_usd 0, VERDICT: PASS\n' }],
+    ['a model that is not a review model', { summary: 'account BH1, credit API credit (Team), model some-model, cost_usd 0, VERDICT: PASS\n' }],
+    ['a cost main does not write', { summary: `${BH1}, cost_usd 0.5, VERDICT: PASS\n` }],
+    ['a negative cost', { summary: `${BH1}, cost_usd -5, VERDICT: PASS\n` }],
+    ['no cost', { summary: `${BH1}, cost_usd , VERDICT: PASS\n` }],
+    ['text after the cost', { summary: `${BH1}, cost_usd 0 @someone, VERDICT: PASS\n` }],
+    ['a line that is not a verdict line of the runner', { summary: `${BH1}, cost_usd 0, NO VERDICT (paused)\n` }],
+    ['no verdict line', { summary: `${BH1}, cost_usd 0\n` }],
+    ['bytes that are not text', { summary: Buffer.from([0x63, 0xe9, 0x0a]) }],
+    ['a record over its size', { summary: `${good}${' '.repeat(2000)}\n` }],
+    ['a link', {}, { arrange: linked }],
+    ['no table of main', {}, { table: { ok: false, reason: 'unreadable' } }],
+  ];
+  for (const [label, change, extra = {}] of unreadable) {
+    // The artifact fails a check of its own, so the entry is all that is posted.
+    const result = await check(guide(), { findings: 'High: x', ...change }, extra);
+    assert.equal(result.code, 1, label);
+    assert.equal(result.posted, ledgerEntry(result.head, null), label);
+    // No account line: main's ledger counts 5.00 USD, the most one review can cost, on every account.
+    const tally = tallyOf(result.posted);
+    assert.equal(tally.globalDaily, 500, label);
+    assert.deepEqual(tally.accounts.get('BH1'), { daily: 500, total: 500 }, label);
+    assert.deepEqual(tally.accounts.get('BH2'), { daily: 500, total: 500 }, label);
+  }
+  // No artifact folder at all: the review was paid for, so it is still charged.
+  const noFolder = await check(guide(), {}, { env: { CI_REVIEWER_OUT: undefined }, noArtifact: true });
+  assert.equal(noFolder.stdout, 'NO VERDICT (bad input)\n');
+  assert.equal(noFolder.code, 1);
+  assert.equal(noFolder.posted, ledgerEntry(noFolder.head, null));
+  const emptyFolder = await check(guide(), {}, { noArtifact: true });
+  assert.equal(emptyFolder.stdout, 'NO VERDICT (artifact: missing file)\n');
+  assert.equal(emptyFolder.posted, ledgerEntry(emptyFolder.head, null));
+  // The control: with a whole record the same failed check is charged at its own cost.
+  assert.equal(tallyOf((await check(guide(), { findings: 'High: x' })).posted).globalDaily, 125);
 });
 
 test('redacted: the fixed line is posted, nothing of the artifact is read, and the job is red', async () => {
@@ -413,13 +543,14 @@ test('redacted: the fixed line is posted, nothing of the artifact is read, and t
 });
 
 test('a bad input posts nothing', async () => {
+  // No word that stands for a paid review, or no pull request or head to post
+  // for: there is nothing to record and no place to record it.
   const cases = [
     { env: { CI_REVIEWER_COMMENT: 'skip' } },
     { env: { CI_REVIEWER_COMMENT: undefined } },
     { env: { CI_REVIEWER_COMMENT: 'POST' } },
     { env: { CI_REVIEWER_PR: 'seven' } },
     { env: { CI_REVIEWER_PR: '0' } },
-    { env: { CI_REVIEWER_OUT: undefined } },
     { head: 'main' },
     { head: 'A'.repeat(40) },
   ];
@@ -431,12 +562,15 @@ test('a bad input posts nothing', async () => {
 });
 
 test('the output folder is this job\'s own: a file left there, or the artifact\'s own comment, is never posted', async () => {
-  // A comment file from somewhere else is removed when the check fails.
+  // A comment file from somewhere else is never what is posted: when the check
+  // fails, the file holds the ledger entry and nothing of what was left there.
   const stale = ({ postOut }) => {
     fs.mkdirSync(postOut, { recursive: true });
     fs.writeFileSync(path.join(postOut, 'comment.txt'), 'VERDICT: PASS\n');
   };
-  assertNothing(await check(guide(), { findings: 'High: x' }, { arrange: stale }), 'artifact: verdict');
+  assertNoVerdict(await check(guide(), { findings: 'High: x' }, { arrange: stale }), 'artifact: verdict');
+  // And when the run stands for no paid review, the file is removed.
+  assertNothing(await check(guide(), {}, { arrange: stale, env: { CI_REVIEWER_COMMENT: 'skip' } }), 'bad input');
   // The artifact folder cannot be the output folder.
   const fx = guide();
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-post-same-')));
@@ -468,6 +602,6 @@ test('the output folder is this job\'s own: a file left there, or the artifact\'
 
 test('a failed check never asks for the head: nothing of a bad artifact reaches the API', async () => {
   const fx = guide();
-  assertNothing(await check(fx, { findings: 'High: x' }), 'artifact: verdict');
+  assertNoVerdict(await check(fx, { findings: 'High: x' }), 'artifact: verdict');
   assert.equal(fx.calls.length, 0);
 });
