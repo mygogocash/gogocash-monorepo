@@ -1,0 +1,236 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-refresh/apply",
+    "body": {
+      "reason": "Synthetic reason: checked against the partner export",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0208-no-0001",
+      "idempotency_key": "recorded-request-0208",
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "317",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"13d-TY1TeDAvIe+wry1QK0ldKxPikXg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "cohort": "2099-10",
+      "ingested": 2,
+      "skipped_final": 1,
+      "skipped_backwards": 1,
+      "skipped_never_stored_before_floor": 1,
+      "never_stored_floor_cohort": "2026-01",
+      "failed_rows": 0,
+      "truncated": null,
+      "partner_read_failed": false,
+      "deferred": false,
+      "operation_status": "completed",
+      "idempotency_key": "recorded-request-0208",
+      "replayed": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T08:28:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "conversion.partner_refresh",
+        "entity_type": "conversion_cohort",
+        "entity_id": "2099-10",
+        "summary": "Refreshing Involve conversions for 2099-10",
+        "metadata": {
+          "idempotency_key": "recorded-request-0208",
+          "reason": "Synthetic reason: checked against the partner export",
+          "cohort": "2099-10"
+        }
+      },
+      {
+        "occurred_at": "2099-11-15T08:28:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "conversion.partner_refresh",
+        "entity_type": "conversion_cohort",
+        "entity_id": "2099-10",
+        "summary": "Refreshed Involve conversions for 2099-10 (2 rows pulled)",
+        "metadata": {
+          "idempotency_key": "recorded-request-0208",
+          "reason": "Synthetic reason: checked against the partner export",
+          "cohort": "2099-10",
+          "before": {
+            "cohort": {
+              "total": 9,
+              "pending": 3,
+              "approved": 3,
+              "rejected": 1,
+              "held": 1,
+              "verdict": "SETTLING"
+            }
+          },
+          "after": {
+            "cohort": {
+              "total": 10,
+              "pending": 3,
+              "approved": 4,
+              "rejected": 1,
+              "held": 1,
+              "verdict": "SETTLING"
+            }
+          },
+          "result": {
+            "cohort": "2099-10",
+            "ingested": 2,
+            "skipped_final": 1,
+            "skipped_backwards": 1,
+            "skipped_never_stored_before_floor": 1,
+            "never_stored_floor_cohort": "2026-01",
+            "failed_rows": 0,
+            "truncated": null,
+            "partner_read_failed": false,
+            "deferred": false
+          }
+        }
+      }
+    ],
+    "commands": [
+      "find admin_money_operation_previews {\"find\":\"admin_money_operation_previews\",\"filter\":{\"token\":\"recorded-token-step-0208-no-0001\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0208\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"lock_key\":\"reread:involve:month:2099-10\",\"status\":\"running\"},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_money_operations {\"insert\":\"admin_money_operations\",\"documents\":[{\"idempotency_key\":\"recorded-request-0208\",\"operation\":\"involve.refresh\",\"lock_key\":\"reread:involve:month:2099-10\",\"status\":\"running\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"reason\":\"Synthetic reason: checked against the partner export\",\"params_key\":\"{\\\"cohort\\\":\\\"2099-10\\\"}\",\"preview_token\":\"recorded-token-step-0208-no-0001\",\"progress\":[],\"started_at\":{\"$date\":\"2099-11-15T08:28:00.000Z\"},\"_id\":{\"$oid\":\"f448d7900305060402000002\"},\"createdAt\":{\"$date\":\"2099-11-15T08:28:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T08:28:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T08:28:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"conversion.partner_refresh\",\"entity_type\":\"conversion_cohort\",\"entity_id\":\"2099-10\",\"summary\":\"Refreshing Involve conversions for 2099-10\",\"metadata\":{\"idempotency_key\":\"recorded-request-0208\",\"reason\":\"Synthetic reason: checked against the partner export\",\"cohort\":\"2099-10\"},\"_id\":{\"$oid\":\"f448d7900305060402000003\"},\"__v\":0}],\"ordered\":true}",
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"source\":\"involve\"},{\"source\":{\"$exists\":false}},{\"source\":null}],\"datetime_conversion\":{\"$exists\":true,\"$ne\":null},\"conversion_id\":{\"$gt\":0}}},{\"$project\":{\"cohort\":{\"$dateToString\":{\"format\":\"%Y-%m\",\"date\":\"$datetime_conversion\"}},\"conversion_status\":1,\"payout\":{\"$ifNull\":[\"$payout\",0]},\"updatedAt\":1}},{\"$match\":{\"cohort\":\"2099-10\"}},{\"$group\":{\"_id\":\"$cohort\",\"totalCount\":{\"$sum\":1},\"pendingCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"pending\"]},1,0]}},\"approvedCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"approved\"]},1,0]}},\"paidCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"paid\"]},1,0]}},\"rejectedCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"rejected\"]},1,0]}},\"quarantinedCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"quarantined\"]},1,0]}},\"pendingPayoutThb\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[\"$conversion_status\",\"pending\"]},{\"$isNumber\":\"$payout\"}]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[\"$payout\",100]},6]}},100]},0]}},\"newestUpdatedAt\":{\"$max\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"pending\"]},\"$updatedAt\",null]}}}},{\"$sort\":{\"_id\":1}}],\"cursor\":{}}",
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"source\":\"involve\"},{\"source\":{\"$exists\":false}},{\"source\":null}],\"datetime_conversion\":{\"$exists\":true,\"$ne\":null},\"conversion_id\":{\"$gt\":0}}},{\"$project\":{\"cohort\":{\"$dateToString\":{\"format\":\"%Y-%m\",\"date\":\"$datetime_conversion\"}},\"conversion_status\":1,\"payout\":{\"$ifNull\":[\"$payout\",0]},\"updatedAt\":1}},{\"$match\":{\"cohort\":\"2099-10\"}},{\"$group\":{\"_id\":\"$cohort\",\"totalCount\":{\"$sum\":1},\"pendingCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"pending\"]},1,0]}},\"approvedCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"approved\"]},1,0]}},\"paidCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"paid\"]},1,0]}},\"rejectedCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"rejected\"]},1,0]}},\"quarantinedCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"quarantined\"]},1,0]}},\"pendingPayoutThb\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[\"$conversion_status\",\"pending\"]},{\"$isNumber\":\"$payout\"}]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[\"$payout\",100]},6]}},100]},0]}},\"newestUpdatedAt\":{\"$max\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"pending\"]},\"$updatedAt\",null]}}}},{\"$sort\":{\"_id\":1}}],\"cursor\":{}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T08:28:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"conversion.partner_refresh\",\"entity_type\":\"conversion_cohort\",\"entity_id\":\"2099-10\",\"summary\":\"Refreshed Involve conversions for 2099-10 (2 rows pulled)\",\"metadata\":{\"idempotency_key\":\"recorded-request-0208\",\"reason\":\"Synthetic reason: checked against the partner export\",\"cohort\":\"2099-10\",\"before\":{\"cohort\":{\"total\":9,\"pending\":3,\"approved\":3,\"rejected\":1,\"held\":1,\"verdict\":\"SETTLING\"}},\"after\":{\"cohort\":{\"total\":10,\"pending\":3,\"approved\":4,\"rejected\":1,\"held\":1,\"verdict\":\"SETTLING\"}},\"result\":{\"cohort\":\"2099-10\",\"ingested\":2,\"skipped_final\":1,\"skipped_backwards\":1,\"skipped_never_stored_before_floor\":1,\"never_stored_floor_cohort\":\"2026-01\",\"failed_rows\":0,\"truncated\":null,\"partner_read_failed\":false,\"deferred\":false}},\"_id\":{\"$oid\":\"f448d7900305060402000004\"},\"__v\":0}],\"ordered\":true}",
+      "update admin_money_operations {\"update\":\"admin_money_operations\",\"updates\":[{\"q\":{\"idempotency_key\":\"recorded-request-0208\",\"status\":\"running\"},\"u\":{\"$set\":{\"status\":\"completed\",\"result\":{\"cohort\":\"2099-10\",\"ingested\":2,\"skipped_final\":1,\"skipped_backwards\":1,\"skipped_never_stored_before_floor\":1,\"never_stored_floor_cohort\":\"2026-01\",\"failed_rows\":0,\"truncated\":null,\"partner_read_failed\":false,\"deferred\":false},\"before\":{\"cohort\":{\"total\":9,\"pending\":3,\"approved\":3,\"rejected\":1,\"held\":1,\"verdict\":\"SETTLING\"}},\"after\":{\"cohort\":{\"total\":10,\"pending\":3,\"approved\":4,\"rejected\":1,\"held\":1,\"verdict\":\"SETTLING\"}},\"finished_at\":{\"$date\":\"2099-11-15T08:28:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T08:28:00.000Z\"}}}}],\"ordered\":true}"
+    ],
+    "rows": {
+      "conversions": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "64053000000000000000005a"
+            },
+            "conversion_id": 9690,
+            "conversion_status": "pending",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2099-10-20T03:00:00.000Z"
+            },
+            "offer_id": 401,
+            "offer_name": "Synthetic Shop 401",
+            "payout": 0.019,
+            "source": "involve",
+            "updatedAt": {
+              "$date": "2099-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640530000000000000000001"
+            },
+            "conversion_id": 9601,
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2099-10-15T03:00:00.000Z"
+            },
+            "offer_id": 401,
+            "offer_name": "Synthetic Shop 401",
+            "payout": 24.958,
+            "source": "involve",
+            "updatedAt": {
+              "$date": "2099-11-15T05:00:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_money_operations": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448d7900305060402000002"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "after": {
+              "cohort": {
+                "approved": 4,
+                "held": 1,
+                "pending": 3,
+                "rejected": 1,
+                "total": 10,
+                "verdict": "SETTLING"
+              }
+            },
+            "before": {
+              "cohort": {
+                "approved": 3,
+                "held": 1,
+                "pending": 3,
+                "rejected": 1,
+                "total": 9,
+                "verdict": "SETTLING"
+              }
+            },
+            "createdAt": {
+              "$date": "2099-11-15T08:28:00.000Z"
+            },
+            "finished_at": {
+              "$date": "2099-11-15T08:28:00.000Z"
+            },
+            "idempotency_key": "recorded-request-0208",
+            "lock_key": "reread:involve:month:2099-10",
+            "operation": "involve.refresh",
+            "params_key": "{\"cohort\":\"2099-10\"}",
+            "preview_token": "recorded-token-step-0208-no-0001",
+            "progress": [],
+            "reason": "Synthetic reason: checked against the partner export",
+            "result": {
+              "cohort": "2099-10",
+              "deferred": false,
+              "failed_rows": 0,
+              "ingested": 2,
+              "never_stored_floor_cohort": "2026-01",
+              "partner_read_failed": false,
+              "skipped_backwards": 1,
+              "skipped_final": 1,
+              "skipped_never_stored_before_floor": 1,
+              "truncated": null
+            },
+            "started_at": {
+              "$date": "2099-11-15T08:28:00.000Z"
+            },
+            "status": "completed",
+            "updatedAt": {
+              "$date": "2099-11-15T08:28:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "partnerReads": [
+      [
+        "reconcileInvolveHistoricalCohorts",
+        {
+          "cohorts": [
+            "2099-10"
+          ],
+          "reReadOpenTakeBack": true
+        }
+      ]
+    ]
+  }
+}

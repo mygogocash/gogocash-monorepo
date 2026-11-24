@@ -5,7 +5,10 @@ import { HttpException } from '@nestjs/common';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
 import { Category, CategorySchema } from 'src/offer/schemas/category.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { captureEveryLog } from 'src/test-support/capture-every-log';
@@ -799,13 +802,10 @@ describeLocalMongo(
         offers,
         sources,
         states,
+        policies,
+        lifecycles,
       );
       return new CategoryIntegrityService(
-        connection,
-        categories,
-        policies as never,
-        sources as never,
-        lifecycles as never,
         cleanup,
         registry,
         fence,
@@ -1165,7 +1165,13 @@ describeLocalMongo(
             try {
               let counts: unknown;
               await session.withTransaction(async () => {
-                counts = await service.referenceCounts(TRAVEL_ID, session);
+                // Since #6462 Part 10 the counts take a token, here of the
+                // caller's own transaction: the same session, so the same
+                // commands as the recording made with the session itself.
+                counts = await service.referenceCounts(
+                  TRAVEL_ID,
+                  mongoTokenFor(session),
+                );
               });
               return counts;
             } finally {

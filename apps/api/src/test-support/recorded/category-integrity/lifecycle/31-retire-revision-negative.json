@@ -1,0 +1,33 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "retire",
+    "args": [
+      "646210000000000000000012",
+      {
+        "request_key": "rt-negative",
+        "expected_revision": -1
+      }
+    ]
+  },
+  "output": {
+    "ok": false,
+    "name": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "expected_revision must be a positive integer",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "policies": [],
+    "cleanups": [],
+    "lifecycleCommands": [],
+    "states": [],
+    "commands": []
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/member-merges"
+  },
+  "response": {
+    "status": 501,
+    "headers": {
+      "content-length": "157",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9d-N6YVD3gkNsb9ZgPirnWx1HGdiHw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 501,
+      "message": "Merging accounts is not available yet. Nothing was moved.",
+      "timestamp": "2099-11-15T07:01:00.000Z",
+      "path": "/admin/member-merges"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/member-merges -> 501: Merging accounts is not available yet. Nothing was moved.",
+          "NotImplementedException: Merging accounts is not available yet. Nothing was moved."
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

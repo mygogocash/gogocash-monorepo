@@ -1,11 +1,12 @@
-import type { Model, Types } from 'mongoose';
-
 import {
   offerTermsOf,
   type OfferTerms,
 } from '../withdraw/brand-terms-versions';
 import { cutMoney2 } from '../withdraw/cut-money';
-import type { BrandTermsVersion } from '../withdraw/schemas/brand-terms-version.schema';
+import type {
+  AdminOfferReviewPort,
+  OfferTermsKey,
+} from './admin-offer-review.port';
 
 /**
  * #3106: one brand's terms history for the admin brand page: every save that
@@ -89,18 +90,16 @@ function recordedOfferIdOf(stored: unknown): number | null {
 }
 
 /**
- * The `offer_id` to read for a stored one. A numeric string was written two
+ * The `offer_id`s to read for a stored one. A numeric string was written two
  * ways: as its number by the admin save, and as null by the brand save, which
  * reads the raw document. Both keys are read, so neither save's version goes
  * missing, and `offer_ref` keeps them to this offer.
  */
-function offerIdKeyOf(
-  stored: unknown,
-): number | null | { $in: (number | null)[] } {
+function offerIdsOf(stored: unknown): OfferTermsKey['offerIds'] {
   const recorded = recordedOfferIdOf(stored);
   return typeof stored === 'string' && recorded !== null
-    ? { $in: [recorded, null] }
-    : recorded;
+    ? [recorded, null]
+    : [recorded];
 }
 
 /**
@@ -173,27 +172,23 @@ function withCapCurrencyFilled(
  * The offer's listed versions, newest first (ties newest `_id` first), at
  * most 50, and how many listed versions there are. Reads one offer's history
  * without a pre-filter limit so a hidden none-to-0 row cannot fill the page
- * or the total. The `offer_id` keys are the ones `offerIdKeyOf` gives for
- * the stored id, and the offer's `_id` is the `offer_ref`.
+ * or the total. The `offer_id` keys are the ones `offerIdsOf` gives for the
+ * stored id, and the offer's `_id` is the `offer_ref`. The read goes through
+ * the offer review port (#6402 Part 42); `undefined` when its adapter has no
+ * terms history store, which read nothing.
  */
 export async function listOfferTermsHistory(
-  model: Pick<Model<BrandTermsVersion>, 'find'>,
-  offer: { _id: Types.ObjectId; source?: unknown; offer_id?: unknown },
-): Promise<OfferTermsHistory> {
-  const filter = {
-    scope: 'offer' as const,
-    offer_source: String(offer.source ?? 'involve'),
-    offer_id: offerIdKeyOf(offer.offer_id),
-    offer_ref: offer._id,
-  };
-  const rows = await model
-    .find(filter)
-    .sort({ effective_from: -1, _id: -1 })
-    .lean();
+  versions: Pick<AdminOfferReviewPort, 'offerTermsVersions'>,
+  offer: { _id: string; source?: unknown; offer_id?: unknown },
+): Promise<OfferTermsHistory | undefined> {
+  const rows = await versions.offerTermsVersions({
+    offerSource: String(offer.source ?? 'involve'),
+    offerIds: offerIdsOf(offer.offer_id),
+    offerRef: offer._id,
+  });
+  if (rows === undefined) return undefined;
   const shown = withCapCurrencyFilled(
-    (rows as unknown as Record<string, unknown>[]).map(
-      toOfferTermsHistoryEntry,
-    ),
+    rows.map((row) => toOfferTermsHistoryEntry(row)),
   ).filter((entry) => offerTermsHistoryShows(entry.before, entry.after));
   return {
     data: shown.slice(0, OFFER_TERMS_HISTORY_LIMIT),

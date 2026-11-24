@@ -15,8 +15,11 @@ describe('PolicyController lifecycle contract', () => {
     retire: jest.fn(),
     purge: jest.fn(),
     withPolicyContentMutation: jest.fn(),
+    withPolicyContentMutationWithTx: jest.fn(),
     withNormalWrite: jest.fn(),
   };
+  /** The token of the fence's run, as the integrity service hands it over. */
+  const RUN_TOKEN = { kind: 'transaction-token' } as const;
   const controller = new PolicyController(
     policy as never,
     aggregate as never,
@@ -64,7 +67,8 @@ describe('PolicyController lifecycle contract', () => {
     policy.upsert.mockResolvedValue({ saved: true });
 
     await expect(controller.upsert(dto)).resolves.toEqual({ saved: true });
-    expect(policy.upsert).toHaveBeenCalledWith(dto);
+    expect(policy.upsert).toHaveBeenCalledWith(dto, null);
+    expect(integrity.withPolicyContentMutationWithTx).not.toHaveBeenCalled();
     expect(integrity.withPolicyContentMutation).not.toHaveBeenCalled();
   });
 
@@ -76,18 +80,22 @@ describe('PolicyController lifecycle contract', () => {
     integrity.withNormalWrite.mockImplementation(
       async ({ enforced }: { enforced: () => unknown }) => enforced(),
     );
-    integrity.withPolicyContentMutation.mockImplementation(
-      async (_id: string, writer: (session: unknown) => unknown) =>
-        writer('session'),
+    integrity.withPolicyContentMutationWithTx.mockImplementation(
+      async (_id: string, writer: (tx: unknown) => unknown) =>
+        writer(RUN_TOKEN),
     );
     policy.upsert.mockResolvedValue({ saved: true });
 
     await expect(controller.upsert(dto)).resolves.toEqual({ saved: true });
-    expect(integrity.withPolicyContentMutation).toHaveBeenCalledWith(
+    expect(integrity.withPolicyContentMutationWithTx).toHaveBeenCalledWith(
       dto.category_id,
       expect.any(Function),
     );
-    expect(policy.upsert).toHaveBeenCalledWith(dto, 'session');
+    // #6462 Part 11: the writer gets the run's token, not a session; the
+    // session bridge has no production caller left.
+    expect(policy.upsert).toHaveBeenCalledWith(dto, RUN_TOKEN);
+    expect(policy.upsert.mock.calls[0][1]).toBe(RUN_TOKEN);
+    expect(integrity.withPolicyContentMutation).not.toHaveBeenCalled();
   });
 
   it('does not apply the new-endpoint readiness guard before legacy route dispatch', () => {

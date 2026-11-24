@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/banner-specific-page/all-deals"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "163",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a3-T4qOWZ/rEN87vZl9P+T/Ehh+f0I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Unknown specific page banner target: all-deals",
+      "timestamp": "2026-11-15T11:42:00.000Z",
+      "path": "/admin/banner-specific-page/all-deals"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/banner-specific-page/all-deals -> 400: Unknown specific page banner target: all-deals",
+          "BadRequestException: Unknown specific page banner target: all-deals"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

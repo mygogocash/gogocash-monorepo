@@ -1,0 +1,110 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/commission-management/deeplink",
+    "body": {
+      "offerId": "360100000000000000000001",
+      "deeplink": "https://app.example.invalid/alpha"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "109",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"6d-weuNBitihAAhI3SqDpLBtg6TS8Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "success": true,
+      "data": {
+        "offerId": "360100000000000000000001",
+        "deeplink": "https://app.example.invalid/alpha"
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "app_deeplink": "https://app.example.invalid/alpha",
+            "updatedAt": {
+              "$date": "2026-11-15T05:06:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "360100000000000000000001"
+            },
+            "app_deeplink": "https://app.example.invalid/alpha",
+            "brand_id": {
+              "$oid": "360200000000000000000001"
+            },
+            "commission_store": 3,
+            "commission_tracking": "CPS",
+            "commissions": [
+              {
+                "Commission": "5%",
+                "Note": "Synthetic note"
+              }
+            ],
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "disabled": false,
+            "fee_mode": "auto",
+            "max_cap": 100,
+            "merchant_id": 8001,
+            "offer_id": 8001,
+            "offer_name": "Synthetic Alpha",
+            "offer_name_display": "Synthetic Alpha",
+            "source": "involve",
+            "status": "approved",
+            "tracking_link": "https://involve.example.invalid/alpha",
+            "updatedAt": {
+              "$date": "2026-11-15T05:06:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "partner": []
+  }
+}

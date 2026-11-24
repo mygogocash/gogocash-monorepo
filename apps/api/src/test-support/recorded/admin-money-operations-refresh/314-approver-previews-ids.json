@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-reread-ids/preview",
+    "body": {
+      "conversion_ids": [
+        "9801"
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "384",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"180-S4spIGxGnB5C1F1q2u2wHILi0bY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "preview_token": "recorded-token-step-0314-no-0001",
+      "expires_at": "2099-11-15T10:29:00.000Z",
+      "summary": {
+        "partner": "involve",
+        "conversion_ids": [
+          "9801"
+        ],
+        "count": 1,
+        "note": "Apply asks Involve for each ID again, one at a time, and stores what it reports through the ingest, as the single-ID re-read does: statuses only move forward. An ID Involve does not hold is reported on its own row."
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "insert admin_money_operation_previews {\"insert\":\"admin_money_operation_previews\",\"documents\":[{\"token\":\"recorded-token-step-0314-no-0001\",\"kind\":\"involve.reread_ids\",\"actor_id\":\"recorder-admin\",\"params_key\":\"{\\\"conversion_ids\\\":[\\\"9801\\\"]}\",\"state_hash\":\"3634e47b6f1f286952f0abf90bde9ee021aacf4890f11a72ffe6cfc5f5ae616f\",\"summary\":{\"partner\":\"involve\",\"conversion_ids\":[\"9801\"],\"count\":1,\"note\":\"Apply asks Involve for each ID again, one at a time, and stores what it reports through the ingest, as the single-ID re-read does: statuses only move forward. An ID Involve does not hold is reported on its own row.\"},\"expires_at\":{\"$date\":\"2099-11-15T10:29:00.000Z\"},\"_id\":{\"$oid\":\"f448f0680305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T10:14:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T10:14:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_money_operation_previews": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448f0680305060402000001"
+            },
+            "actor_id": "recorder-admin",
+            "createdAt": {
+              "$date": "2099-11-15T10:14:00.000Z"
+            },
+            "expires_at": {
+              "$date": "2099-11-15T10:29:00.000Z"
+            },
+            "kind": "involve.reread_ids",
+            "params_key": "{\"conversion_ids\":[\"9801\"]}",
+            "state_hash": "3634e47b6f1f286952f0abf90bde9ee021aacf4890f11a72ffe6cfc5f5ae616f",
+            "summary": {
+              "conversion_ids": [
+                "9801"
+              ],
+              "count": 1,
+              "note": "Apply asks Involve for each ID again, one at a time, and stores what it reports through the ingest, as the single-ID re-read does: statuses only move forward. An ID Involve does not hold is reported on its own row.",
+              "partner": "involve"
+            },
+            "token": "recorded-token-step-0314-no-0001",
+            "updatedAt": {
+              "$date": "2099-11-15T10:14:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "partnerReads": []
+  }
+}

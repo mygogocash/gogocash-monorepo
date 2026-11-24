@@ -25,7 +25,7 @@ This page is checked by tests, so it cannot drift from the code:
 - `postgres-core-mapping.spec.ts` reads the Mongoose schemas: every stored
   path of each collection below has exactly one row here.
 - `schema-drift.postgres.spec.ts` builds the schema from every migration on
-  an empty PostgreSQL 18: every column of these tables has a row, each row's
+  an empty PostgreSQL 19: every column of these tables has a row, each row's
   type and null rule are what was built, and the unique-key list below is
   exactly the unique indexes built.
 - `core-money-unique-keys.postgres.spec.ts` refuses a second row under each

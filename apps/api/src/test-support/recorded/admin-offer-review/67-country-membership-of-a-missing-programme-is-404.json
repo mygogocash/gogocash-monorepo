@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/offer/360100000000000000000063/country-membership",
+    "body": {
+      "market": "SG",
+      "op": "add"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "151",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"97-FiPI4M8FwJ8C1c+Ja7WXnAc4/eM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Offer not found",
+      "timestamp": "2026-11-15T06:07:00.000Z",
+      "path": "/admin/offer/360100000000000000000063/country-membership"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000063"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/offer/360100000000000000000063/country-membership -> 404: Offer not found",
+          "HttpException: Offer not found"
+        ]
+      }
+    ],
+    "media": []
+  }
+}

@@ -1,0 +1,193 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/membership/users/200100000000000000000003/tier",
+    "body": {
+      "tierId": "200200000000000000000002"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "466",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1d2-8rHPySpbdKK2Pi0zQYL6lEWF1V8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "200300000000000000000003",
+      "user_id": "200100000000000000000003",
+      "tier_id": {
+        "_id": "200200000000000000000002",
+        "name": "Synthetic Tier Plus",
+        "price": 200,
+        "currency": "THB"
+      },
+      "tier_assignment_started_at": "<the clock of the server that wrote it>",
+      "status": "active",
+      "start_date": "2026-10-15T05:00:00.000Z",
+      "end_date": "2026-12-15T05:00:00.000Z",
+      "cancelled_at": null,
+      "cancellation_reason": null,
+      "createdAt": "2026-11-06T05:00:00.000Z",
+      "updatedAt": "2026-11-15T15:03:00.000Z"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "membershiptiers",
+        "filter": {
+          "_id": {
+            "$oid": "200200000000000000000002"
+          }
+        },
+        "update": {
+          "$inc": {
+            "assignment_fence": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "200100000000000000000003"
+          },
+          "source": {
+            "$in": [
+              "admin",
+              null
+            ]
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "tier_id": {
+                "$oid": "200200000000000000000002"
+              },
+              "tier_assignment_started_at": {
+                "$cond": [
+                  {
+                    "$eq": [
+                      "$tier_id",
+                      {
+                        "$oid": "200200000000000000000002"
+                      }
+                    ]
+                  },
+                  "$tier_assignment_started_at",
+                  "$$NOW"
+                ]
+              }
+            }
+          },
+          {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-11-15T15:03:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "new": true,
+        "sort": null,
+        "fields": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "membershiptiers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "200200000000000000000002"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "name": 1,
+          "price": 1,
+          "currency": 1
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "membershiptiers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "200200000000000000000002"
+            },
+            "assignment_fence": 1,
+            "benefits": [
+              "Synthetic benefit 2"
+            ],
+            "cashback_bonus_percent": 2,
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "is_active": true,
+            "name": "Synthetic Tier Plus",
+            "price": 200,
+            "sort_order": 1,
+            "updatedAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            }
+          }
+        }
+      ],
+      "memberships": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "200300000000000000000003"
+            },
+            "cancellation_reason": null,
+            "cancelled_at": null,
+            "createdAt": {
+              "$date": "2026-11-06T05:00:00.000Z"
+            },
+            "end_date": {
+              "$date": "2026-12-15T05:00:00.000Z"
+            },
+            "start_date": {
+              "$date": "2026-10-15T05:00:00.000Z"
+            },
+            "status": "active",
+            "tier_assignment_started_at": "<the clock of the server that wrote it>",
+            "tier_id": {
+              "$oid": "200200000000000000000002"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T15:03:00.000Z"
+            },
+            "user_id": {
+              "$oid": "200100000000000000000003"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

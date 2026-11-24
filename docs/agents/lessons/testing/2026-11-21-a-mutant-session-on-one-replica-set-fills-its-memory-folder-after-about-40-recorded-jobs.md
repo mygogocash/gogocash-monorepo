@@ -1,0 +1,5 @@
+# A mutant session on one replica set fills its 1 GiB memory folder after about 40 recorded jobs
+
+- Lesson: Every recorded-app boot leaves its databases in the session's one mongod, about 7 MB for a job of two recorded suites, and mongod refuses writes once less than 500 MB of its data folder is free. On the runner's default 1 GiB in-memory folder (`MEMORY_STORAGE_BYTES`, about 213 MB used at the start) that is about 40 recorded jobs, and every later job fails with `available disk space of ... is less than required minimum`, which is not a kill. Give a long recorded session `MEMORY_STORAGE_FULL_BYTES` (2 GiB), or split its list so each part starts on a fresh replica set; grep each job's output and `mongod.log` for `available disk space`, and rerun every job from the first hit.
+- Why: The first #6402 Part 27b session ran 279 jobs on one replica set: 93 light CI jobs, then recorded ones. From the 43rd recorded job on, 88 of the next 144 jobs failed on the floor, and all 144 were rerun; on 2 GiB folders, 93 recorded jobs per replica set ran with room to spare.
+- Source: #6877 (#6402 Part 27b)

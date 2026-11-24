@@ -7,6 +7,7 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
+import { CREDIT_SCORES_PORT_PROVIDER } from 'src/admin/credit-scores/credit-scores.mongo.adapter';
 import { CreditScoresService } from 'src/admin/credit-scores/credit-scores.service';
 import { UserRatingController } from 'src/admin/credit-scores/user-rating.controller';
 import {
@@ -46,7 +47,12 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
     ]),
   ],
   controllers: [UserRatingController],
-  providers: [CreditScoresService, FirebaseAuthGuard],
+  // #6402 Part 23a: the service's reads go through `CreditScoresPort`.
+  providers: [
+    CreditScoresService,
+    CREDIT_SCORES_PORT_PROVIDER,
+    FirebaseAuthGuard,
+  ],
   exports: [CreditScoresService],
 })
 export class RatingModule {}

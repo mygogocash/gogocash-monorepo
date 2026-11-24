@@ -1,0 +1,70 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/user/account-deletion"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "51",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"33-xWrMkWXOQKd2o8fxD7ZiKsKGlG4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "deletionScheduledFor": "2026-12-10T05:00:00.000Z"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "63990100000000000000001a"
+          },
+          "deletion_requested_at": null
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T13:22:00.000Z"
+            },
+            "deletion_scheduled_for": {
+              "$date": "2026-12-15T13:22:00.000Z"
+            },
+            "deletion_requested_at": {
+              "$date": "2026-11-15T13:22:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "sort": null,
+        "fields": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "63990100000000000000001a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [
+      [
+        "accountClosurePayout",
+        "63990100000000000000001a"
+      ]
+    ],
+    "logs": []
+  }
+}

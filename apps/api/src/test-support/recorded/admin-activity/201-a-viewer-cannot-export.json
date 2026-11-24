@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/activity/export"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "185",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b9-ucDEk+AvfMO/aTWi7+97SkiX9fo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T08:21:00.000Z",
+      "path": "/admin/activity/export"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/activity/export -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

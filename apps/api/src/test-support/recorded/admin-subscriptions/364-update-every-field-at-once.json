@@ -1,0 +1,248 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/subscription/plans/200500000000000000000002",
+    "body": {
+      "name": "Synthetic Plan Renamed",
+      "description": "Synthetic new description",
+      "price": 99,
+      "currency": "USD",
+      "billing_cycle": "yearly",
+      "features": [
+        "Synthetic perk X"
+      ],
+      "trial_days": 30,
+      "is_active": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "305",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"131-i0XpycRYmw5UChKpzxJLr65DuP0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "200500000000000000000002",
+      "name": "Synthetic Plan Renamed",
+      "description": "Synthetic new description",
+      "price": 99,
+      "currency": "USD",
+      "billing_cycle": "yearly",
+      "features": [
+        "Synthetic perk X"
+      ],
+      "trial_days": 30,
+      "is_active": false,
+      "createdAt": "2026-11-01T05:00:00.000Z",
+      "updatedAt": "2026-11-15T11:04:00.000Z"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T11:04:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "subscription_plan.updated",
+        "entity_type": "subscription_plan",
+        "entity_id": "200500000000000000000002",
+        "summary": "name Synthetic Plan Quarterly → Synthetic Plan Renamed; description Synthetic description 2 → Synthetic new description; price 129 → 99; currency THB → USD; billing_cycle quarterly → yearly; features [Synthetic feature 2] → [Synthetic perk X]; trial_days 2 → 30; is_active true → false",
+        "metadata": {
+          "changes": [
+            {
+              "field": "name",
+              "from": "Synthetic Plan Quarterly",
+              "to": "Synthetic Plan Renamed"
+            },
+            {
+              "field": "description",
+              "from": "Synthetic description 2",
+              "to": "Synthetic new description"
+            },
+            {
+              "field": "price",
+              "from": 129,
+              "to": 99
+            },
+            {
+              "field": "currency",
+              "from": "THB",
+              "to": "USD"
+            },
+            {
+              "field": "billing_cycle",
+              "from": "quarterly",
+              "to": "yearly"
+            },
+            {
+              "field": "features",
+              "from": [
+                "Synthetic feature 2"
+              ],
+              "to": [
+                "Synthetic perk X"
+              ]
+            },
+            {
+              "field": "trial_days",
+              "from": 2,
+              "to": 30
+            },
+            {
+              "field": "is_active",
+              "from": true,
+              "to": false
+            }
+          ]
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "subscriptionplans",
+        "filter": {
+          "_id": {
+            "$oid": "200500000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "subscriptionplans",
+        "filter": {
+          "_id": {
+            "$oid": "200500000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "name": "Synthetic Plan Renamed",
+            "description": "Synthetic new description",
+            "price": 99,
+            "currency": "USD",
+            "billing_cycle": "yearly",
+            "features": [
+              "Synthetic perk X"
+            ],
+            "trial_days": 30,
+            "is_active": false,
+            "updatedAt": {
+              "$date": "2026-11-15T11:04:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "sort": null,
+        "fields": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T11:04:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "subscription_plan.updated",
+          "entity_type": "subscription_plan",
+          "entity_id": "200500000000000000000002",
+          "summary": "name Synthetic Plan Quarterly <U+2192> Synthetic Plan Renamed; description Synthetic description 2 <U+2192> Synthetic new description; price 129 <U+2192> 99; currency THB <U+2192> USD; billing_cycle quarterly <U+2192> yearly; features [Synthetic feature 2] <U+2192> [Synthetic perk X]; trial_days 2 <U+2192> 30; is_active true <U+2192> false",
+          "metadata": {
+            "changes": [
+              {
+                "field": "name",
+                "from": "Synthetic Plan Quarterly",
+                "to": "Synthetic Plan Renamed"
+              },
+              {
+                "field": "description",
+                "from": "Synthetic description 2",
+                "to": "Synthetic new description"
+              },
+              {
+                "field": "price",
+                "from": 129,
+                "to": 99
+              },
+              {
+                "field": "currency",
+                "from": "THB",
+                "to": "USD"
+              },
+              {
+                "field": "billing_cycle",
+                "from": "quarterly",
+                "to": "yearly"
+              },
+              {
+                "field": "features",
+                "from": [
+                  "Synthetic feature 2"
+                ],
+                "to": [
+                  "Synthetic perk X"
+                ]
+              },
+              {
+                "field": "trial_days",
+                "from": 2,
+                "to": 30
+              },
+              {
+                "field": "is_active",
+                "from": true,
+                "to": false
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "subscriptionplans": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "200500000000000000000002"
+            },
+            "billing_cycle": "yearly",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "USD",
+            "description": "Synthetic new description",
+            "features": [
+              "Synthetic perk X"
+            ],
+            "is_active": false,
+            "name": "Synthetic Plan Renamed",
+            "price": 99,
+            "trial_days": 30,
+            "updatedAt": {
+              "$date": "2026-11-15T11:04:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

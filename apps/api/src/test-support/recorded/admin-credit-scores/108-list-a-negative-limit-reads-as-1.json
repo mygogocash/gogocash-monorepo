@@ -1,0 +1,131 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/credit-scores?limit=-5"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "246",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f6-VLNw22l3GFw6sKQW5t7kakxhGRU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "200100000000000000000004",
+          "email": "member.4@example.invalid",
+          "username": "synthetic_four",
+          "credit_score": 900,
+          "credit_tier": "Platinum",
+          "createdAt": "2026-08-15T05:00:00.000Z"
+        }
+      ],
+      "meta": {
+        "total": 10,
+        "page": 1,
+        "limit": 1,
+        "totalPages": 10
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T06:48:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "credit_score.list_viewed",
+        "entity_type": "credit_score",
+        "summary": "Viewed credit score list",
+        "metadata": {
+          "result_count": 10,
+          "page": 1,
+          "limit": 1,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": [
+            "200100000000000000000004"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T06:48:00.000Z"
+      }
+    ],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {}
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": 1,
+        "sort": [
+          [
+            "credit_score",
+            -1
+          ]
+        ],
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "credit_score": 1,
+          "credit_tier": 1,
+          "createdAt": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:48:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "credit_score.list_viewed",
+          "entity_type": "credit_score",
+          "summary": "Viewed credit score list",
+          "metadata": {
+            "result_count": 10,
+            "page": 1,
+            "limit": 1,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": [
+              "200100000000000000000004"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T06:48:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

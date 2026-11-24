@@ -14,6 +14,7 @@ import { MongoAdminGoGoPassAdapter } from 'src/admin/gogopass/admin-gogopass.mon
 import { AdminGoGoPassService } from 'src/admin/gogopass/admin-gogopass.service';
 import { MongoMemberActivityAdapter } from 'src/admin/member-activity/member-activity.mongo.adapter';
 import { MemberActivityService } from 'src/admin/member-activity/member-activity.service';
+import { MongoMemberSummaryAdapter } from 'src/admin/member-summary/member-summary.mongo.adapter';
 import { MemberSummaryService } from 'src/admin/member-summary/member-summary.service';
 import { AdminMyCashbackClaimService } from 'src/admin/mycashback-claim/admin-mycashback-claim.service';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
@@ -440,8 +441,11 @@ describeLocalMongo(
       };
       return new MemberSummaryService(
         new MongoUserReadAdapter(users as never),
-        { aggregate } as never,
-        { aggregate } as never,
+        // #6402 Part 6: the money models sit behind the summary's port adapter.
+        new MongoMemberSummaryAdapter(
+          { aggregate } as never,
+          { aggregate } as never,
+        ),
       );
     }
 

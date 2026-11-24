@@ -1,0 +1,152 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/subscription/plans/200500000000000000000002",
+    "body": {
+      "name": ""
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "286",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"11e-CVstbdLrRbPJTqZIleCBJM8A3Zk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "200500000000000000000002",
+      "name": "",
+      "description": "Synthetic description 2",
+      "price": 129,
+      "currency": "THB",
+      "billing_cycle": "quarterly",
+      "features": [
+        "Synthetic feature 2"
+      ],
+      "trial_days": 2,
+      "is_active": true,
+      "createdAt": "2026-11-01T05:00:00.000Z",
+      "updatedAt": "2026-11-15T11:20:00.000Z"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T11:20:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "subscription_plan.updated",
+        "entity_type": "subscription_plan",
+        "entity_id": "200500000000000000000002",
+        "summary": "name Synthetic Plan Quarterly → (none)",
+        "metadata": {
+          "changes": [
+            {
+              "field": "name",
+              "from": "Synthetic Plan Quarterly",
+              "to": ""
+            }
+          ]
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "subscriptionplans",
+        "filter": {
+          "_id": {
+            "$oid": "200500000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "subscriptionplans",
+        "filter": {
+          "_id": {
+            "$oid": "200500000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "name": "",
+            "updatedAt": {
+              "$date": "2026-11-15T11:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "sort": null,
+        "fields": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T11:20:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "subscription_plan.updated",
+          "entity_type": "subscription_plan",
+          "entity_id": "200500000000000000000002",
+          "summary": "name Synthetic Plan Quarterly <U+2192> (none)",
+          "metadata": {
+            "changes": [
+              {
+                "field": "name",
+                "from": "Synthetic Plan Quarterly",
+                "to": ""
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "subscriptionplans": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "200500000000000000000002"
+            },
+            "billing_cycle": "quarterly",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "description": "Synthetic description 2",
+            "features": [
+              "Synthetic feature 2"
+            ],
+            "is_active": true,
+            "name": "",
+            "price": 129,
+            "trial_days": 2,
+            "updatedAt": {
+              "$date": "2026-11-15T11:20:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

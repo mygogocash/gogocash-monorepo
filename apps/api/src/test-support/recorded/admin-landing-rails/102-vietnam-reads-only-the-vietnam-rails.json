@@ -1,0 +1,156 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/landing-rails?market=VN"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1656",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"678-JuVf8hPG0xKBGrXTB9VXoM5eoCQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "rails": [
+        {
+          "railId": "trending",
+          "title": "Synthetic Rail 4",
+          "emoji": "",
+          "link": "/synthetic/4",
+          "cardVariant": "brandLogoBadge",
+          "position": 0,
+          "enabled": true,
+          "orderDesktop": [
+            "24b001000000000000000002"
+          ],
+          "orderMobile": [
+            "24b001000000000000000002"
+          ],
+          "brandsDesktop": [
+            {
+              "offerId": "24b001000000000000000002",
+              "cashback": "3%"
+            }
+          ],
+          "brandsMobile": [
+            {
+              "offerId": "24b001000000000000000002",
+              "cashback": "3%"
+            }
+          ]
+        },
+        {
+          "railId": "travel",
+          "title": "Synthetic Rail 5",
+          "emoji": "",
+          "link": "/synthetic/5",
+          "cardVariant": "brandLogoBadge",
+          "position": 1,
+          "enabled": true,
+          "orderDesktop": [
+            "24b001000000000000000002"
+          ],
+          "orderMobile": [
+            "24b001000000000000000002"
+          ],
+          "brandsDesktop": [
+            {
+              "offerId": "24b001000000000000000002",
+              "cashback": "3%"
+            }
+          ],
+          "brandsMobile": [
+            {
+              "offerId": "24b001000000000000000002",
+              "cashback": "3%"
+            }
+          ]
+        }
+      ],
+      "items": [
+        {
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "commissions": [],
+          "special_commissions": [],
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "partner_availability": "unknown",
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "is_global": false,
+          "is_platform": false,
+          "_id": "24b001000000000000000002",
+          "offer_id": 2402,
+          "merchant_id": 2402,
+          "source": "involve",
+          "offer_name": "Synthetic Programme 2",
+          "countries_iso": [
+            "VN"
+          ],
+          "currency": "THB",
+          "status": "approved",
+          "disabled": false,
+          "extra_store": false,
+          "createdAt": "2026-11-01T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "commission_store": 3,
+          "competitor_rates": []
+        }
+      ],
+      "maxRails": 12,
+      "maxBrands": 30
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "landingrailconfigs",
+        "filter": {
+          "market": "VN"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b001000000000000000002"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find landingrailconfigs {\"find\":\"landingrailconfigs\",\"filter\":{\"market\":\"VN\"}}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b001000000000000000002\"}]}}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "media": [],
+    "failures": []
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/held-conversions/decide",
+    "body": {
+      "conversion_id": "9001",
+      "decision": "release",
+      "reason": "   Checked   ",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0125-no-0001",
+      "idempotency_key": "recorded-request-0125-a"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "179",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b3-PSa4yK8qqIFl5/PJfnSPjGDmSWs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "reason must be longer than or equal to 10 characters",
+      "timestamp": "2099-11-15T07:05:00.000Z",
+      "path": "/admin/money-operations/held-conversions/decide"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/held-conversions/decide -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

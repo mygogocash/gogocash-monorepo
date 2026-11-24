@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import { MongoTrackingLinksAdapter } from './tracking-links.mongo.adapter';
 import { TrackingLinksService } from './tracking-links.service';
 
 function chain(result: unknown) {
@@ -38,10 +39,15 @@ describe('TrackingLinksService (#2882)', () => {
     userModel = { find: jest.fn().mockReturnValue(chain([])) };
     offerModel = { find: jest.fn().mockReturnValue(chain([])) };
     givenLinks([]);
+    // #6402 Part 31: the links and the offer names are read through the
+    // port's MongoDB adapter over the same model stand-ins, so every
+    // expectation on the filter the models receive holds as it did.
     service = new TrackingLinksService(
-      deeplinkModel as never,
+      new MongoTrackingLinksAdapter(
+        deeplinkModel as never,
+        offerModel as never,
+      ),
       new MongoUserReadAdapter(userModel as never),
-      offerModel as never,
     );
   });
 

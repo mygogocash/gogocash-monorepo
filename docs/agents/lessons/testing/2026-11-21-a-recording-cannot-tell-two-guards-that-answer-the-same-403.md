@@ -1,0 +1,5 @@
+# A recording cannot tell apart two guards that answer the same 403, so count the read between them in a CI spec
+
+- Lesson: When an earlier guard and a later one refuse with the same status and message, a route recording of the refusal stays byte-identical when the earlier guard is dropped, because the later one refuses after a read the recording does not keep. Pin which guard refused with a CI spec that counts that read, and mutate the earlier guard alone to see it fail there, not only in the recordings.
+- Why: For a region with no markets, `assertCanMutateGlobal` and #6860's `assertInScope` both answer the out-of-scope 403; the second comes after the country registry read, which no merchandising recording keeps. In #6860's mutant session, dropping `assertCanMutateGlobal` from the home or page banner save left steps 107, 307 and 506 unchanged; only the country-team steps and the CI matrix's registry-read count (`listIso2Codes` called 0 times) failed.
+- Source: #6860 (banner write scope, branch `fix/admin-banner-write-scope-6860`)

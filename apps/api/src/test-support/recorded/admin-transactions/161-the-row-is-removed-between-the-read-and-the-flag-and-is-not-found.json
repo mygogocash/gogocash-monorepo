@@ -1,0 +1,76 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/transactions/640510000000000000000001/flag",
+    "body": {
+      "type": "conversion",
+      "flagged": true,
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "174",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ae-LAWrWBW0sw5SPegIPs0CnIHwxiI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Conversion 640510000000000000000001 not found",
+      "timestamp": "2099-11-15T07:41:00.000Z",
+      "path": "/admin/transactions/640510000000000000000001/flag"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"_id\":{\"$oid\":\"640510000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify conversions {\"findAndModify\":\"conversions\",\"query\":{\"_id\":{\"$oid\":\"640510000000000000000001\"},\"flagged\":{\"$ne\":true}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"flagged\":true,\"admin_flag_reason\":\"Synthetic reason the admin typed\",\"admin_flag_reason_flagged\":true,\"flag_source\":\"admin\",\"updatedAt\":{\"$date\":\"2099-11-15T07:41:00.000Z\"}}}}",
+      "findAndModify conversions {\"findAndModify\":\"conversions\",\"query\":{\"_id\":{\"$oid\":\"640510000000000000000001\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"flagged\":true,\"admin_flag_reason\":\"Synthetic reason the admin typed\",\"admin_flag_reason_flagged\":true,\"updatedAt\":{\"$date\":\"2099-11-15T07:41:00.000Z\"}}}}"
+    ],
+    "rows": {
+      "conversions": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "640510000000000000000001"
+            },
+            "aff_sub1": "user_id:640512000000000000000001",
+            "conversion_id": 6405101,
+            "conversion_status": "approved",
+            "createdAt": {
+              "$date": "2099-11-14T03:00:00.000Z"
+            },
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2099-11-14T03:00:00.000Z"
+            },
+            "market": "TH",
+            "offer_id": 501,
+            "offer_name": "Synthetic Shop 1",
+            "payout": 97.87,
+            "source": "involve",
+            "updatedAt": {
+              "$date": "2099-11-14T03:00:00.000Z"
+            },
+            "user_id": {
+              "$oid": "640512000000000000000001"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/transactions/640510000000000000000001/flag -> 404: Conversion 640510000000000000000001 not found",
+          "NotFoundException: Conversion 640510000000000000000001 not found"
+        ]
+      }
+    ]
+  }
+}

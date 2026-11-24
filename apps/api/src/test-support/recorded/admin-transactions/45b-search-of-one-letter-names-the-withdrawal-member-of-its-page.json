@@ -1,0 +1,92 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?search=n&limit=3"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "709",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2c5-UvhmPWyXQT1JA/5ZUxWqFwK2WI8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640511000000000000000001",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000001",
+          "amount": 100,
+          "currency": "THB",
+          "status": "pending",
+          "date": "2099-11-14T06:00:00.000Z",
+          "flagged": false
+        },
+        {
+          "_id": "640510000000000000000001",
+          "type": "conversion",
+          "user_id": "640512000000000000000001",
+          "amount": 97.87,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-11-14T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 1",
+          "flagged": false
+        },
+        {
+          "_id": "640510000000000000000002",
+          "type": "conversion",
+          "user_id": "640512000000000000000001",
+          "amount": 24.958,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-11-13T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 2",
+          "flagged": false
+        }
+      ],
+      "meta": {
+        "total": 28,
+        "page": 1,
+        "limit": 3,
+        "totalPages": 10
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T05:45:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "transaction.member_searched",
+        "entity_type": "user",
+        "summary": "Searched transactions by a MyCashback phone or an account name",
+        "metadata": {
+          "result_count": 28,
+          "page": 1,
+          "limit": 3,
+          "query_kind": "text",
+          "query_len": 1,
+          "subject_ids": [
+            "640512000000000000000001"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2100-11-15T05:45:00.000Z"
+      }
+    ],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"offer_name\":{\"$regex\":\"n\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"n\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"$or\":[{\"account_name\":{\"$regex\":\"n\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"n\",\"$options\":\"i\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"offer_name\":{\"$regex\":\"n\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"n\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]},\"sort\":{\"datetime_conversion\":-1},\"limit\":3}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$and\":[{\"_id\":{\"$in\":[{\"$oid\":\"640511000000000000000001\"}]}},{\"account_name\":{\"$regex\":\"n\",\"$options\":\"i\"}}]},\"projection\":{\"user_id\":1}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$or\":[{\"account_name\":{\"$regex\":\"n\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"n\",\"$options\":\"i\"}}]},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":3}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T05:45:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"transaction.member_searched\",\"entity_type\":\"user\",\"summary\":\"Searched transactions by a MyCashback phone or an account name\",\"metadata\":{\"result_count\":28,\"page\":1,\"limit\":3,\"query_kind\":\"text\",\"query_len\":1,\"subject_ids\":[\"640512000000000000000001\"]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2100-11-15T05:45:00.000Z\"},\"_id\":{\"$oid\":\"f448b15c0305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/banner-specific-page/all-deals",
+    "body": {
+      "link_1": "https://shop.example.invalid/new"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "163",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a3-EM5IMNjitZ3sV+F2mSG5oIiDRf0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Unknown specific page banner target: all-deals",
+      "timestamp": "2026-11-15T10:10:00.000Z",
+      "path": "/admin/banner-specific-page/all-deals"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/banner-specific-page/all-deals -> 400: Unknown specific page banner target: all-deals",
+          "BadRequestException: Unknown specific page banner target: all-deals"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

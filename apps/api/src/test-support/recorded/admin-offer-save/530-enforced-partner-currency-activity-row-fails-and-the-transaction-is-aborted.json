@@ -1,0 +1,122 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/offer/360100000000000000000009/partner-currency",
+    "body": {
+      "currency": "VND",
+      "max_cap": 5,
+      "upsize_max_cap": 2
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "155",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9b-rTi/8AMK1S2IYNQPSWn2TsHPSOI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T13:50:00.000Z",
+      "path": "/admin/offer/360100000000000000000009/partner-currency"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000009"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000009"
+          },
+          "currency": "THB",
+          "max_cap": 100,
+          "upsize_max_cap": 20,
+          "partner_currency_held.currency": "VND",
+          "partner_currency_held.kept": "THB"
+        },
+        "update": {
+          "$unset": {
+            "partner_currency_held": 1
+          },
+          "$set": {
+            "currency": "VND",
+            "cap_currency": "USD",
+            "max_cap": 5,
+            "upsize_max_cap": 2,
+            "updatedAt": {
+              "$date": "2026-11-15T13:50:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "brand_terms_versions",
+        "document": {
+          "scope": "offer",
+          "effective_from": {
+            "$date": "2026-11-15T13:50:00.000Z"
+          },
+          "before": {
+            "max_cap": 100,
+            "member_rate": 3,
+            "cap_currency": "THB"
+          },
+          "after": {
+            "max_cap": 5,
+            "member_rate": 3,
+            "cap_currency": "USD"
+          },
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "actor_role": "superadmin",
+          "offer_ref": {
+            "$oid": "360100000000000000000009"
+          },
+          "offer_source": "involve",
+          "offer_id": 7009,
+          "recorded_at": {
+            "$date": "2026-11-15T13:50:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/offer/360100000000000000000009/partner-currency -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": []
+  }
+}

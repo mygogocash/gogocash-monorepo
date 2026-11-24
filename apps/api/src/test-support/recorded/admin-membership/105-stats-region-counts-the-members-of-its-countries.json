@@ -1,0 +1,137 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/membership/stats"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "43",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2b-IgCJPTzOleueFDNed3RoWl6s4fI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "active_memberships": 4,
+      "new_this_month": 3
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "memberships",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$in": [
+                  {
+                    "$oid": "200100000000000000000001"
+                  },
+                  {
+                    "$oid": "200100000000000000000002"
+                  },
+                  {
+                    "$oid": "200100000000000000000003"
+                  },
+                  {
+                    "$oid": "200100000000000000000005"
+                  },
+                  {
+                    "$oid": "200100000000000000000006"
+                  },
+                  {
+                    "$oid": "200100000000000000000008"
+                  }
+                ]
+              },
+              "status": "active",
+              "createdAt": {
+                "$gte": "<start of the server's local month>"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "maxTimeMS": 5000,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "memberships",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$in": [
+                  {
+                    "$oid": "200100000000000000000001"
+                  },
+                  {
+                    "$oid": "200100000000000000000002"
+                  },
+                  {
+                    "$oid": "200100000000000000000003"
+                  },
+                  {
+                    "$oid": "200100000000000000000005"
+                  },
+                  {
+                    "$oid": "200100000000000000000006"
+                  },
+                  {
+                    "$oid": "200100000000000000000008"
+                  }
+                ]
+              },
+              "status": "active"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "maxTimeMS": 5000,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "market": {
+            "$in": [
+              "LA",
+              "PH",
+              "TH",
+              "VN",
+              null
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "maxTimeMS": 5000,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

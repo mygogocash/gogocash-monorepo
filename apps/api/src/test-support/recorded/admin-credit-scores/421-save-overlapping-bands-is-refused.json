@@ -1,0 +1,61 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/credit-scores/config",
+    "body": {
+      "tiers": [
+        {
+          "name": "Low",
+          "min_score": 0,
+          "max_score": 300,
+          "color": "#606060"
+        },
+        {
+          "name": "High",
+          "min_score": 300,
+          "max_score": 1000,
+          "color": "#606060"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "161",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a1-QlOgvnx/V20uddOZfPMjF/kfpWM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "tiers \"Low\" and \"High\" overlap: 0-300 and 300-1000",
+      "timestamp": "2026-11-15T12:01:00.000Z",
+      "path": "/admin/credit-scores/config"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "creditscoreconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/credit-scores/config -> 400: tiers \"Low\" and \"High\" overlap: 0-300 and 300-1000",
+          "BadRequestException: tiers \"Low\" and \"High\" overlap: 0-300 and 300-1000"
+        ]
+      }
+    ]
+  }
+}

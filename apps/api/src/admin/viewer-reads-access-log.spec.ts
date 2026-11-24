@@ -11,6 +11,7 @@ import { AdminActivityService } from './activity/admin-activity.service';
 import { ADMIN_MCP_READ_KEY } from './admin-mcp-write';
 import { CreditScoresController } from './credit-scores/credit-scores.controller';
 import { CreditScoresService } from './credit-scores/credit-scores.service';
+import { MongoCreditScoresAdapter } from './credit-scores/credit-scores.mongo.adapter';
 import { AuthAdminGuard } from './jwt-auth-admin.guard';
 import { MissingOrdersController } from './missing-orders/missing-orders.controller';
 import { MissingOrdersService } from './missing-orders/missing-orders.service';
@@ -178,13 +179,15 @@ function creditScoresWith(docs: unknown[], fail?: Error) {
   };
   const userModel = { find: jest.fn(() => chain) };
   const service = new CreditScoresService(
-    userModel as never,
     {} as never,
     {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
+    new MongoCreditScoresAdapter(
+      userModel as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    ),
   );
   return { service, userModel };
 }

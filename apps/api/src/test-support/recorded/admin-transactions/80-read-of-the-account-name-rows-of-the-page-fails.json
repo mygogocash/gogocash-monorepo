@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?search=account%20one"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "138",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8a-sL7YMzU67P2I+EHwYB/NOG9sVAo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T06:20:00.000Z",
+      "path": "/admin/transactions?search=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"offer_name\":{\"$regex\":\"account one\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"account one\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"$or\":[{\"account_name\":{\"$regex\":\"account one\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"account one\",\"$options\":\"i\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"offer_name\":{\"$regex\":\"account one\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"account one\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]},\"sort\":{\"datetime_conversion\":-1},\"limit\":20}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$or\":[{\"account_name\":{\"$regex\":\"account one\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"account one\",\"$options\":\"i\"}}]},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":20}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/transactions?search=[redacted] -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/subscription/stats"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "84",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"54-FFQEuX/5xhzcJdACotwKAB+q91s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "by_status": {
+        "active": 7,
+        "cancelled": 1,
+        "expired": 1,
+        "paused": 1
+      },
+      "total_revenue": 1176
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "subscriptions",
+        "pipeline": [
+          {
+            "$group": {
+              "_id": "$status",
+              "count": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "subscriptions",
+        "pipeline": [
+          {
+            "$match": {
+              "status": "active"
+            }
+          },
+          {
+            "$lookup": {
+              "from": "subscriptionplans",
+              "localField": "plan_id",
+              "foreignField": "_id",
+              "as": "plan"
+            }
+          },
+          {
+            "$unwind": {
+              "path": "$plan",
+              "preserveNullAndEmptyArrays": true
+            }
+          },
+          {
+            "$group": {
+              "_id": null,
+              "total_revenue": {
+                "$sum": "$plan.price"
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

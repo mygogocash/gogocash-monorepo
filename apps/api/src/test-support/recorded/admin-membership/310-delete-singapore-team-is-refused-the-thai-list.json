@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/membership/tiers/200200000000000000000004"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "203",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cb-p4f/QZMzML4sKw1tgX1LMvxxWmM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Only admins whose markets include Thailand can change the membership tiers.",
+      "timestamp": "2026-11-15T10:10:00.000Z",
+      "path": "/admin/membership/tiers/200200000000000000000004"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "DELETE /admin/membership/tiers/200200000000000000000004 -> 403: Only admins whose markets include Thailand can change the membership tiers.",
+          "ForbiddenException: Only admins whose markets include Thailand can change the membership tiers."
+        ]
+      }
+    ]
+  }
+}

@@ -5,9 +5,11 @@ server, or when a ticket asks for that run (Part 3 of #6589).
 
 ## What this is
 
-The Postgres specs run on a throwaway server on this Mac by default. Set
-`POSTGRES_TEST_URL` and they run on the server that string names instead. The
-helper is `apps/api/src/test-support/local-postgres.ts`. It never prints
+The Postgres specs run on a throwaway PostgreSQL 19 on this Mac when
+`POSTGRES_TEST_BIN` names its binaries (`npm run test:pg` sets it; without it
+they skip). Set `POSTGRES_TEST_URL` and they run on the server that string
+names instead. The helper is
+`apps/api/src/test-support/local-postgres.ts`. It never prints
 anything about the server: not the host, not the port, not the user, not the
 database name. Every error from the server is replaced by a short one that
 holds a fixed sentence, the error code and the constraint name.

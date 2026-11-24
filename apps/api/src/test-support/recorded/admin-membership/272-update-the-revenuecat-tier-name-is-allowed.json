@@ -1,0 +1,154 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/membership/tiers/200200000000000000000003",
+    "body": {
+      "name": "Synthetic Tier Gold Renamed"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "272",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"110-5tZy7okjK2inJTcHY8ps7X0xS6I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "200200000000000000000003",
+      "name": "Synthetic Tier Gold Renamed",
+      "price": 300,
+      "currency": "THB",
+      "benefits": [
+        "Synthetic benefit 3"
+      ],
+      "cashback_bonus_percent": 3,
+      "is_active": true,
+      "sort_order": 2,
+      "createdAt": "2026-11-01T05:00:00.000Z",
+      "updatedAt": "2026-11-15T09:32:00.000Z"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T09:32:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "membership_tier.updated",
+        "entity_type": "membership_tier",
+        "entity_id": "200200000000000000000003",
+        "summary": "name Synthetic Tier Gold → Synthetic Tier Gold Renamed",
+        "metadata": {
+          "changes": [
+            {
+              "field": "name",
+              "from": "Synthetic Tier Gold",
+              "to": "Synthetic Tier Gold Renamed"
+            }
+          ]
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "membershiptiers",
+        "filter": {
+          "_id": {
+            "$oid": "200200000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "assignment_fence": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "membershiptiers",
+        "filter": {
+          "_id": {
+            "$oid": "200200000000000000000003"
+          }
+        },
+        "update": {
+          "$set": {
+            "name": "Synthetic Tier Gold Renamed",
+            "updatedAt": {
+              "$date": "2026-11-15T09:32:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "sort": null,
+        "fields": {
+          "assignment_fence": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T09:32:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "membership_tier.updated",
+          "entity_type": "membership_tier",
+          "entity_id": "200200000000000000000003",
+          "summary": "name Synthetic Tier Gold <U+2192> Synthetic Tier Gold Renamed",
+          "metadata": {
+            "changes": [
+              {
+                "field": "name",
+                "from": "Synthetic Tier Gold",
+                "to": "Synthetic Tier Gold Renamed"
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "membershiptiers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "200200000000000000000003"
+            },
+            "benefits": [
+              "Synthetic benefit 3"
+            ],
+            "cashback_bonus_percent": 3,
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "is_active": true,
+            "name": "Synthetic Tier Gold Renamed",
+            "price": 300,
+            "sort_order": 2,
+            "updatedAt": {
+              "$date": "2026-11-15T09:32:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

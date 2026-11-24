@@ -1,0 +1,495 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "purge",
+    "args": [
+      "646210000000000000000020",
+      {
+        "request_key": "pg-58-purge-one-object-held-twice-is-journaled-once",
+        "expected_revision": 3
+      }
+    ]
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "request_key": "pg-58-purge-one-object-held-twice-is-journaled-once",
+      "operation": "purge",
+      "category_id": "646210000000000000000020",
+      "purged": true,
+      "cleanup_scheduled": 1,
+      "reference_counts": {
+        "offer_policy_category_id": 0,
+        "offer_categories_normalized": 0,
+        "unique_offers": 0
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "categories": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "646210000000000000000020"
+          },
+          "banner_asset": {
+            "bucket": "media",
+            "content_type": "image/png",
+            "object_key": "categories/recorded/icon/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png",
+            "original_name": "shared.png",
+            "owner_attempt_token": "recorded-attempt",
+            "owner_key": "category-aggregate:recorded:icon",
+            "ownership": "command-owned",
+            "provider": "r2",
+            "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "url": "https://media.example/categories/shared.png"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "image_asset": {
+            "bucket": "media",
+            "content_type": "image/png",
+            "object_key": "categories/recorded/icon/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png",
+            "original_name": "shared.png",
+            "owner_attempt_token": "recorded-attempt",
+            "owner_key": "category-aggregate:recorded:icon",
+            "ownership": "command-owned",
+            "provider": "r2",
+            "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "url": "https://media.example/categories/shared.png"
+          },
+          "lifecycle_status": "retired",
+          "name": "Shared Asset",
+          "name_normalized": "shared asset",
+          "purge_after": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          },
+          "retired_at": {
+            "$date": "2026-10-21T05:00:00.000Z"
+          },
+          "revision": 3,
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "sources": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646210000000000000000037"
+          },
+          "active": false,
+          "category_id": {
+            "$oid": "646210000000000000000020"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "purged_at": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "request_key": "seeded-source-37",
+          "retired_at": {
+            "$date": "2026-10-21T05:00:00.000Z"
+          },
+          "revision": 3,
+          "source": "legacy",
+          "source_key": "shared asset",
+          "tombstoned": true,
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "policies": [],
+    "cleanups": [
+      {
+        "op": "inserted",
+        "row": {
+          "asset": {
+            "bucket": "media",
+            "content_type": "image/png",
+            "object_key": "categories/recorded/icon/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png",
+            "original_name": "shared.png",
+            "owner_attempt_token": "recorded-attempt",
+            "owner_key": "category-aggregate:recorded:icon",
+            "ownership": "command-owned",
+            "provider": "r2",
+            "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "url": "https://media.example/categories/shared.png"
+          },
+          "attempt_token": "<random uuid>",
+          "attempts": 0,
+          "category_id": {
+            "$oid": "646210000000000000000020"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "owner_id": {
+            "$oid": "646210000000000000000020"
+          },
+          "owner_type": "category",
+          "payload_hash": "59b5f452d58ab2eda9af5da915de11581f4b5e6508afe7be68d16744e85fc94f",
+          "reason": "category-purge",
+          "reconciliation_required": false,
+          "request_key": "pg-58-purge-one-object-held-twice-is-journaled-once",
+          "status": "pending",
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "lifecycleCommands": [
+      {
+        "op": "inserted",
+        "row": {
+          "attempt_token": "<random uuid>",
+          "attempts": 1,
+          "category_id": {
+            "$oid": "646210000000000000000020"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "operation": "purge",
+          "payload_hash": "59b5f452d58ab2eda9af5da915de11581f4b5e6508afe7be68d16744e85fc94f",
+          "request_key": "pg-58-purge-one-object-held-twice-is-journaled-once",
+          "response": {
+            "category_id": "646210000000000000000020",
+            "cleanup_scheduled": 1,
+            "operation": "purge",
+            "purged": true,
+            "reference_counts": {
+              "offer_categories_normalized": 0,
+              "offer_policy_category_id": 0,
+              "unique_offers": 0
+            },
+            "request_key": "pg-58-purge-one-object-held-twice-is-journaled-once"
+          },
+          "status": "committed",
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646210000000000000000001"
+          },
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2,
+          "write_epoch": 1,
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "pg-58-purge-one-object-held-twice-is-journaled-once"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "pg-58-purge-one-object-held-twice-is-journaled-once"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$eq": {
+              "$oid": "646210000000000000000020"
+            }
+          },
+          "lifecycle_status": "retired",
+          "revision": {
+            "$eq": 3
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "policy_lifecycle_commands",
+        "document": {
+          "request_key": "pg-58-purge-one-object-held-twice-is-journaled-once",
+          "payload_hash": "59b5f452d58ab2eda9af5da915de11581f4b5e6508afe7be68d16744e85fc94f",
+          "category_id": {
+            "$oid": "646210000000000000000020"
+          },
+          "operation": "purge",
+          "status": "processing",
+          "attempt_token": "<random uuid>",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "distinct",
+        "collection": "policy_category_sources",
+        "key": "source_key",
+        "query": {
+          "category_id": {
+            "$oid": "646210000000000000000020"
+          }
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "distinct",
+        "collection": "offers",
+        "key": "_id",
+        "query": {
+          "policy_category_id": "646210000000000000000020"
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "distinct",
+        "collection": "offers",
+        "key": "_id",
+        "query": {
+          "categories_normalized": {
+            "$in": [
+              "shared asset"
+            ]
+          }
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "pg-58-purge-one-object-held-twice-is-journaled-once"
+          },
+          "payload_hash": {
+            "$eq": "59b5f452d58ab2eda9af5da915de11581f4b5e6508afe7be68d16744e85fc94f"
+          },
+          "attempt_token": {
+            "$eq": "<random uuid>"
+          },
+          "reason": {
+            "$eq": "category-purge"
+          },
+          "asset.object_key": {
+            "$eq": "categories/recorded/icon/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "owner_type": "category",
+            "owner_id": {
+              "$oid": "646210000000000000000020"
+            },
+            "category_id": {
+              "$oid": "646210000000000000000020"
+            },
+            "request_key": "pg-58-purge-one-object-held-twice-is-journaled-once",
+            "payload_hash": "59b5f452d58ab2eda9af5da915de11581f4b5e6508afe7be68d16744e85fc94f",
+            "attempt_token": "<random uuid>",
+            "reason": "category-purge",
+            "asset": {
+              "provider": "r2",
+              "ownership": "command-owned",
+              "owner_key": "category-aggregate:recorded:icon",
+              "owner_attempt_token": "recorded-attempt",
+              "url": "https://media.example/categories/shared.png",
+              "bucket": "media",
+              "object_key": "categories/recorded/icon/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png",
+              "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "original_name": "shared.png",
+              "content_type": "image/png"
+            },
+            "status": "pending",
+            "attempts": 0,
+            "reconciliation_required": false,
+            "createdAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "delete",
+        "collection": "policies",
+        "filter": {
+          "category_id": {
+            "$oid": "646210000000000000000020"
+          }
+        },
+        "limit": 0,
+        "session": "in the transaction"
+      },
+      {
+        "op": "delete",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$eq": {
+              "$oid": "646210000000000000000020"
+            }
+          },
+          "lifecycle_status": "retired",
+          "revision": {
+            "$eq": 3
+          },
+          "purge_after": {
+            "$lte": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "policy_category_sources",
+        "filter": {
+          "category_id": {
+            "$oid": "646210000000000000000020"
+          }
+        },
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "active": false,
+            "tombstoned": true,
+            "purged_at": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "pg-58-purge-one-object-held-twice-is-journaled-once"
+          },
+          "payload_hash": {
+            "$eq": "59b5f452d58ab2eda9af5da915de11581f4b5e6508afe7be68d16744e85fc94f"
+          },
+          "operation": "purge",
+          "status": "processing",
+          "attempt_token": "<random uuid>"
+        },
+        "update": {
+          "$set": {
+            "status": "committed",
+            "response": {
+              "request_key": "pg-58-purge-one-object-held-twice-is-journaled-once",
+              "operation": "purge",
+              "category_id": "646210000000000000000020",
+              "purged": true,
+              "cleanup_scheduled": 1,
+              "reference_counts": {
+                "offer_policy_category_id": 0,
+                "offer_categories_normalized": 0,
+                "unique_offers": 0
+              }
+            },
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}

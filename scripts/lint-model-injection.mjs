@@ -224,6 +224,120 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6402 Part 8: one file. The closed-beta invite sender reads a member by
   // email only through ClosedBetaInvitePort; the rest of admin/ has not moved.
   'admin/closed-beta-invite.service.ts',
+  // #6402 Part 6: the admin member summary, the palette lookup and the
+  // withdrawal detail. Conversion, Withdraw and MissionOrder are owned by
+  // other modules and injected only inside the three adapters; members are
+  // read through UserReadPort (#6402 question 2, option A).
+  'admin/member-summary',
+  'admin/lookup',
+  'admin/withdrawal-detail',
+  // #6402 Part 41: the brand match, Find a campaign, the catalogue coverage
+  // and commission management. Offer, Brand and FeeRate are owned by other
+  // modules and injected only inside the four adapters (#6402 question 2,
+  // option A).
+  'admin/brand-match',
+  'admin/find-campaign',
+  'admin/affiliate-catalog',
+  'admin/commission-management',
+  // #6404 Part 1b: four files. The billing service, the GoGoPass index
+  // readiness check, the ledger writer and the ledger's member reader read
+  // and write only through their ports. User is owned by another module and
+  // injected only inside the adapters (#6402 question 2, option A). The rest
+  // of customer-billing has not moved (#6404 Steps 5 and 6).
+  'customer-billing/customer-billing.service.ts',
+  'customer-billing/gogopass-index-readiness.service.ts',
+  'customer-billing/gogopass-billing-ledger.service.ts',
+  'customer-billing/gogopass-billing-member-data.service.ts',
+  // #6404 Part 6: the entitlement service (the pilot slots, the RevenueCat
+  // app user id and the paid membership) reads and writes only through
+  // CustomerEntitlementPort. User, Membership, MembershipTier and Quest are
+  // owned by other modules and injected only inside the adapter (#6402
+  // question 2, option A). The RevenueCat webhook and the entitlement
+  // refresh have not moved (#6404 Step 5).
+  'customer-billing/customer-entitlement.service.ts',
+  // #6402 Part 25b: the admin search folder. The featured terms and the
+  // blacklist are behind SearchTermsPort (Part 25a), the rules behind
+  // SearchRulesPort. Offer is owned by the offer module and injected only
+  // inside the rules adapter (#6402 question 2, option A).
+  'admin/search',
+  // #6402 Part 22b: the admin subscriptions and their plans. SubscriptionPlan
+  // and Subscription are injected only inside the two adapters; members are
+  // read through UserReadPort. The plan saves' activity event is the one
+  // named exception below.
+  'admin/subscriptions',
+  // #6402 Part 11b: the admin dashboard. Its member, money, and catalogue
+  // and engagement reads are behind three ports (Parts 10, 11 and 11b);
+  // User, UserMyCashback, Conversion, Withdraw, FeeRate, Quest, Deeplink,
+  // Offer, FavoriteOffer and Point are owned by other modules and injected
+  // only inside the three adapters (#6402 question 2, option A).
+  // `dashboard-index.migration.ts` takes a raw collection and injects
+  // nothing; #6407 decides on it.
+  'admin/dashboard',
+  // #6402 Part 26: the admin category order. Category is owned by the offer
+  // module and injected only inside the adapter (#6402 question 2, option
+  // A). The Plan's Part 26 also named `admin/discover`, listed since #6557.
+  'admin/category-order',
+  // #6402 Part 23b: the admin credit scores and the member's own rating.
+  // Their reads (Part 23a) and writes are behind CreditScoresPort.
+  // CreditScoreConfig, CreditScoreAudit and Membership are admin's own; User
+  // and Conversion are owned by other modules. All five are injected only
+  // inside the adapter (#6402 question 2, option A).
+  'admin/credit-scores',
+  // #6402 Part 21b: the admin membership tiers and memberships (Part 21,
+  // MembershipPort) and the membership summary (Part 21b,
+  // MembershipSummaryPort). Membership and MembershipTier are admin's own;
+  // User and GoGoPassBillingEvent are owned by other modules. All four are
+  // injected only inside the two adapters (#6402 question 2, option A). The
+  // tier writes' activity event is the one named exception below.
+  // `membership-tier-assignment-migration.ts` is a one-off backfill CLI that
+  // builds its own models with `mongoose.model` and injects nothing (Plan
+  // line 256).
+  'admin/membership',
+  // #6402 Part 34: the whole admin missing-orders folder. The claim reads,
+  // the hand-off and the note (Part 33), the partner tracer's reads and the
+  // partner record sync's reads and compare-and-set (Part 34) are behind
+  // MissingOrdersPort; MissionOrder, Offer, User, Conversion, FeeRate,
+  // Deeplink, GototrackActivationEvent and TrackingTap are owned by other
+  // modules and injected only inside the adapter (#6402 question 2, option
+  // A). The two claim writes' activity row is the one named exception below.
+  'admin/missing-orders',
+  // #6402 Part 30: the admin Shops page and its Commissions Xtra import. The
+  // shop links, programmes, order counts and feed are behind ShopLinksPort;
+  // ShopLink is admin's own, Offer, Conversion and InvolveShop are owned by
+  // other modules, and all four are injected only inside the adapter (#6402
+  // question 2, option A). The import's activity event is the one named
+  // exception below. `shop-link-index.migration.ts` takes a raw database
+  // handle and injects nothing. (The `shop-links` entry above is the member
+  // folder of #6397, another path.)
+  'admin/shop-links',
+  // #6402 Part 31: the admin partner lists ("accept this list"). The partner
+  // baselines are behind PartnerListsPort; PartnerFeedBaseline is owned by
+  // the affiliate module and injected only inside the adapter (#6402
+  // question 2, option A). An accept runs on TransactionPort.run; its
+  // activity row is the one named exception below.
+  'admin/partner-lists',
+  // #6402 Part 31: the admin Tracking Links page. The links and the offer
+  // names are behind TrackingLinksPort; Deeplink and Offer are owned by other
+  // modules and injected only inside the adapter (#6402 question 2, option
+  // A). No named exception.
+  'admin/tracking-links',
+  // #6405 Part 2: the Transactions page, its flag route and the flag-market
+  // backfill. The conversions, withdrawals, MyCashback accounts and flag
+  // events are behind TransactionsPort; all four models are owned by other
+  // modules and injected only inside the adapter (#6402 question 2, option A).
+  // No named exception.
+  'admin/transactions',
+  // #6402 Part 16: the admin session service (refresh chains, the account
+  // generation). The admin rows and the refresh chains are behind
+  // AdminSessionPort; UserAdmin and AdminRefreshChain are injected only
+  // inside the adapter, and nothing here is a named exception.
+  'admin/session',
+  // #6402 Part 16: the sign-in lockout. Its streaks (a raw collection) are
+  // behind AdminLoginLockoutPort, and only the adapter takes the connection.
+  // The file alone: `user-admin-service.ts` still injects the UserAdmin model
+  // until #6402 Part 14, which lists the folder instead and drops this entry
+  // (a folder listed with an entry inside it is a finding).
+  'admin/user-admin/admin-login-lockout.ts',
 ]);
 
 /**
@@ -442,6 +556,41 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(BrandTermsVersion.name)',
     ticket: '#6466',
     why: 'The service only hands the brand-terms history to stampPurchaseTermsSnapshot, for which the Plan names no Part.',
+  },
+  // #6402 Part 22b
+  {
+    file: 'admin/subscriptions/subscriptions.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "A plan save writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the plan save's transaction (appendPlanActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6402 Part 21b
+  {
+    file: 'admin/membership/membership.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "A tier create, edit or delete writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the tier write's transaction (appendTierActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6402 Part 33
+  {
+    file: 'admin/missing-orders/missing-orders.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "A claim's hand-off or note writes its activity row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the claim write (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6402 Part 30
+  {
+    file: 'admin/shop-links/shop-links-xtra-import.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "An Xtra import's apply writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the import's writes (appendImportActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6402 Part 31
+  {
+    file: 'admin/partner-lists/partner-lists.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "Accepting a list writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the accept's transaction (appendAcceptActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
 ]);
 

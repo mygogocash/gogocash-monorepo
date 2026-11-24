@@ -16,10 +16,12 @@ import {
 } from '../../withdraw/withdraw-status';
 import { HQ_ACCESS as HQ } from '../scope/admin-geo-scope';
 import {
-  DashboardService,
+  MongoDashboardEngagementAdapter,
   buildQuestCountsPipeline,
-  questCountsFromFacet,
-} from './dashboard.service';
+} from './dashboard-engagement.mongo.adapter';
+import { MongoDashboardMembersAdapter } from './dashboard-members.mongo.adapter';
+import { MongoDashboardMoneyAdapter } from './dashboard-money.mongo.adapter';
+import { DashboardService, questCountsFromFacet } from './dashboard.service';
 
 describe('DashboardService response contract', () => {
   const userModel = {
@@ -88,15 +90,25 @@ describe('DashboardService response contract', () => {
     cacheManager.get.mockResolvedValue(undefined);
     cacheManager.set.mockResolvedValue(undefined);
     service = new DashboardService(
-      userModel as never,
-      myCashbackModel as never,
-      conversionModel as never,
-      withdrawModel as never,
-      questModel as never,
-      deeplinkModel as never,
-      offerModel as never,
-      favoriteOfferModel as never,
-      pointModel as never,
+      new MongoDashboardMembersAdapter(
+        userModel as never,
+        myCashbackModel as never,
+        deeplinkModel as never,
+        conversionModel as never,
+        pointModel as never,
+        withdrawModel as never,
+      ),
+      new MongoDashboardMoneyAdapter(
+        conversionModel as never,
+        withdrawModel as never,
+      ),
+      new MongoDashboardEngagementAdapter(
+        questModel as never,
+        deeplinkModel as never,
+        offerModel as never,
+        favoriteOfferModel as never,
+        pointModel as never,
+      ),
       cacheManager as never,
     );
   });
@@ -1821,17 +1833,27 @@ describe('DashboardService response contract', () => {
 
     function serviceWithFee(model: unknown = feeRateModel) {
       return new DashboardService(
-        userModel as never,
-        myCashbackModel as never,
-        conversionModel as never,
-        withdrawModel as never,
-        questModel as never,
-        deeplinkModel as never,
-        offerModel as never,
-        favoriteOfferModel as never,
-        pointModel as never,
+        new MongoDashboardMembersAdapter(
+          userModel as never,
+          myCashbackModel as never,
+          deeplinkModel as never,
+          conversionModel as never,
+          pointModel as never,
+          withdrawModel as never,
+        ),
+        new MongoDashboardMoneyAdapter(
+          conversionModel as never,
+          withdrawModel as never,
+          model as never,
+        ),
+        new MongoDashboardEngagementAdapter(
+          questModel as never,
+          deeplinkModel as never,
+          offerModel as never,
+          favoriteOfferModel as never,
+          pointModel as never,
+        ),
         cacheManager as never,
-        model as never,
       );
     }
 

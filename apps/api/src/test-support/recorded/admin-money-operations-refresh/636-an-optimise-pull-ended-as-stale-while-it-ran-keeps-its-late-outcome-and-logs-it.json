@@ -1,0 +1,200 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/partner-refresh/apply",
+    "body": {
+      "reason": "Synthetic reason: checked against the partner export",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0636-no-0001",
+      "idempotency_key": "recorded-request-0636",
+      "partner": "optimise",
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "223",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"df-tA5P8o2zxLmD1eJzFZzb9KPsk5E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "partner": "optimise",
+      "mode": "cohort",
+      "cohort": "2099-10",
+      "offer_id": null,
+      "range": {
+        "start_date": "2099-10-01",
+        "end_date": "2099-10-31"
+      },
+      "operation_status": "completed",
+      "idempotency_key": "recorded-request-0636",
+      "replayed": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T15:36:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "conversion.partner_refresh",
+        "entity_type": "conversion_cohort",
+        "entity_id": "optimise:2099-10",
+        "summary": "Partner refresh (optimise 2099-10): started",
+        "metadata": {
+          "idempotency_key": "recorded-request-0636",
+          "reason": "Synthetic reason: checked against the partner export",
+          "cohort": "2099-10",
+          "offer_id": null
+        }
+      },
+      {
+        "occurred_at": "2099-11-15T15:36:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "conversion.partner_refresh",
+        "entity_type": "conversion_cohort",
+        "entity_id": "optimise:2099-10",
+        "summary": "Partner refresh (optimise 2099-10)",
+        "metadata": {
+          "idempotency_key": "recorded-request-0636",
+          "reason": "Synthetic reason: checked against the partner export",
+          "cohort": "2099-10",
+          "offer_id": null,
+          "before": {
+            "cohort": {
+              "count": 4
+            }
+          },
+          "after": {
+            "cohort": {
+              "count": 5
+            }
+          },
+          "result": {
+            "partner": "optimise",
+            "mode": "cohort",
+            "cohort": "2099-10",
+            "offer_id": null,
+            "range": {
+              "start_date": "2099-10-01",
+              "end_date": "2099-10-31"
+            }
+          }
+        }
+      }
+    ],
+    "commands": [
+      "find admin_money_operation_previews {\"find\":\"admin_money_operation_previews\",\"filter\":{\"token\":\"recorded-token-step-0636-no-0001\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0636\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"lock_key\":\"reread:optimise:month:2099-10\",\"status\":\"running\"},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_money_operations {\"insert\":\"admin_money_operations\",\"documents\":[{\"idempotency_key\":\"recorded-request-0636\",\"operation\":\"partner.refresh\",\"lock_key\":\"reread:optimise:month:2099-10\",\"status\":\"running\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"reason\":\"Synthetic reason: checked against the partner export\",\"params_key\":\"{\\\"cohort\\\":\\\"2099-10\\\",\\\"offer_id\\\":null,\\\"partner\\\":\\\"optimise\\\"}\",\"preview_token\":\"recorded-token-step-0636-no-0001\",\"progress\":[],\"started_at\":{\"$date\":\"2099-11-15T15:36:00.000Z\"},\"_id\":{\"$oid\":\"f4493be00305060402000002\"},\"createdAt\":{\"$date\":\"2099-11-15T15:36:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T15:36:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T15:36:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"conversion.partner_refresh\",\"entity_type\":\"conversion_cohort\",\"entity_id\":\"optimise:2099-10\",\"summary\":\"Partner refresh (optimise 2099-10): started\",\"metadata\":{\"idempotency_key\":\"recorded-request-0636\",\"reason\":\"Synthetic reason: checked against the partner export\",\"cohort\":\"2099-10\",\"offer_id\":null},\"_id\":{\"$oid\":\"f4493be00305060402000003\"},\"__v\":0}],\"ordered\":true}",
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"source\":\"optimise\",\"datetime_conversion\":{\"$gte\":{\"$date\":\"2099-10-01T00:00:00.000Z\"},\"$lte\":{\"$date\":\"2099-10-31T23:59:59.999Z\"}}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"source\":\"optimise\",\"datetime_conversion\":{\"$gte\":{\"$date\":\"2099-10-01T00:00:00.000Z\"},\"$lte\":{\"$date\":\"2099-10-31T23:59:59.999Z\"}}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T15:36:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"conversion.partner_refresh\",\"entity_type\":\"conversion_cohort\",\"entity_id\":\"optimise:2099-10\",\"summary\":\"Partner refresh (optimise 2099-10)\",\"metadata\":{\"idempotency_key\":\"recorded-request-0636\",\"reason\":\"Synthetic reason: checked against the partner export\",\"cohort\":\"2099-10\",\"offer_id\":null,\"before\":{\"cohort\":{\"count\":4}},\"after\":{\"cohort\":{\"count\":5}},\"result\":{\"partner\":\"optimise\",\"mode\":\"cohort\",\"cohort\":\"2099-10\",\"offer_id\":null,\"range\":{\"start_date\":\"2099-10-01\",\"end_date\":\"2099-10-31\"}}},\"_id\":{\"$oid\":\"f4493be00305060402000004\"},\"__v\":0}],\"ordered\":true}",
+      "update admin_money_operations {\"update\":\"admin_money_operations\",\"updates\":[{\"q\":{\"idempotency_key\":\"recorded-request-0636\",\"status\":\"running\"},\"u\":{\"$set\":{\"status\":\"completed\",\"result\":{\"partner\":\"optimise\",\"mode\":\"cohort\",\"cohort\":\"2099-10\",\"offer_id\":null,\"range\":{\"start_date\":\"2099-10-01\",\"end_date\":\"2099-10-31\"}},\"before\":{\"cohort\":{\"count\":4}},\"after\":{\"cohort\":{\"count\":5}},\"finished_at\":{\"$date\":\"2099-11-15T15:36:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T15:36:00.000Z\"}}}}],\"ordered\":true}",
+      "update admin_money_operations {\"update\":\"admin_money_operations\",\"updates\":[{\"q\":{\"idempotency_key\":\"recorded-request-0636\",\"status\":\"abandoned\"},\"u\":{\"$set\":{\"late_outcome\":{\"status\":\"completed\",\"result\":{\"partner\":\"optimise\",\"mode\":\"cohort\",\"cohort\":\"2099-10\",\"offer_id\":null,\"range\":{\"start_date\":\"2099-10-01\",\"end_date\":\"2099-10-31\"}},\"before\":{\"cohort\":{\"count\":4}},\"after\":{\"cohort\":{\"count\":5}},\"finished_at\":{\"$date\":\"2099-11-15T15:36:00.000Z\"}},\"updatedAt\":{\"$date\":\"2099-11-15T15:36:00.000Z\"}}}}],\"ordered\":true}"
+    ],
+    "rows": {
+      "conversions": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "64053000000000000000005b"
+            },
+            "conversion_id": 9791,
+            "conversion_status": "pending",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2099-10-21T03:00:00.000Z"
+            },
+            "offer_id": 701,
+            "offer_name": "Synthetic Shop 701",
+            "payout": 6.369999999999999,
+            "source": "optimise"
+          }
+        }
+      ],
+      "admin_money_operations": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f4493be00305060402000002"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "createdAt": {
+              "$date": "2099-11-15T15:36:00.000Z"
+            },
+            "error": "lock expired",
+            "finished_at": {
+              "$date": "2099-11-15T15:36:00.000Z"
+            },
+            "idempotency_key": "recorded-request-0636",
+            "late_outcome": {
+              "after": {
+                "cohort": {
+                  "count": 5
+                }
+              },
+              "before": {
+                "cohort": {
+                  "count": 4
+                }
+              },
+              "finished_at": {
+                "$date": "2099-11-15T15:36:00.000Z"
+              },
+              "result": {
+                "cohort": "2099-10",
+                "mode": "cohort",
+                "offer_id": null,
+                "partner": "optimise",
+                "range": {
+                  "end_date": "2099-10-31",
+                  "start_date": "2099-10-01"
+                }
+              },
+              "status": "completed"
+            },
+            "lock_key": "reread:optimise:month:2099-10",
+            "operation": "partner.refresh",
+            "params_key": "{\"cohort\":\"2099-10\",\"offer_id\":null,\"partner\":\"optimise\"}",
+            "preview_token": "recorded-token-step-0636-no-0001",
+            "progress": [],
+            "reason": "Synthetic reason: checked against the partner export",
+            "started_at": {
+              "$date": "2099-11-15T15:36:00.000Z"
+            },
+            "status": "abandoned",
+            "updatedAt": {
+              "$date": "2099-11-15T15:36:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.warn",
+        "args": [
+          "admin_money_operation_late_finish operation=partner.refresh idempotency_key=recorded-request-0636 late_status=completed"
+        ]
+      }
+    ],
+    "partnerReads": [
+      [
+        "syncOptimiseConversions",
+        "2099-10-01",
+        "2099-10-31"
+      ]
+    ]
+  }
+}

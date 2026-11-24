@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/partner-refresh/preview",
+    "body": {
+      "partner": "involve",
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-SMjk5BmBmR8xd0ZQZsZh0C02MnY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T13:53:00.000Z",
+      "path": "/admin/money-operations/partner-refresh/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/partner-refresh/preview -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "partnerReads": [
+      [
+        "previewInvolveCohortReRead",
+        "2099-10",
+        {
+          "maxPages": 50
+        }
+      ]
+    ]
+  }
+}

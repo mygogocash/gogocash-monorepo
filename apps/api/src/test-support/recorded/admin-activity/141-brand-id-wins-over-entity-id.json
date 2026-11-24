@@ -1,0 +1,194 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/activity?brand_id=6402020b0000000000000002&entity_id=6402020e0000000000000002"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1899",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"76b-2pE/WYC3MQl6+fXDNKmjFfdABlk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "64020201000000000000000e",
+          "occurred_at": "2026-11-01T09:40:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "universal_search.viewed",
+          "entity_type": "admin_activity",
+          "summary": "Searched orders, records, claims and members",
+          "metadata": {
+            "result_count": 1,
+            "query_kind": "text",
+            "query_len": 9,
+            "subject_ids": [
+              "6402020b0000000000000002"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": "2126-11-01T05:00:00.000Z",
+          "changes": []
+        },
+        {
+          "_id": "64020201000000000000000c",
+          "occurred_at": "2026-11-01T09:20:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000003",
+          "actor_label": "Synthetic Admin 3",
+          "action": "offer.linked",
+          "entity_type": "offer",
+          "entity_id": "6402020e0000000000000009",
+          "summary": "Linked Synthetic Programme 9",
+          "metadata": {
+            "market": "MY",
+            "brand_id": "6402020b0000000000000001",
+            "subject_ids": [
+              "6402020b0000000000000002",
+              "6402020e0000000000000009"
+            ]
+          },
+          "changes": []
+        },
+        {
+          "_id": "64020201000000000000000a",
+          "occurred_at": "2026-11-01T09:00:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000002",
+          "actor_label": "Synthetic Admin 2",
+          "action": "offer.created",
+          "entity_type": "offer",
+          "entity_id": "6402020e0000000000000007",
+          "summary": "Created Synthetic Programme 7",
+          "metadata": {
+            "market": "VN",
+            "brand_id": "6402020b0000000000000002"
+          },
+          "changes": []
+        },
+        {
+          "_id": "640202010000000000000007",
+          "occurred_at": "2026-11-01T08:20:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "brand.updated",
+          "entity_type": "brand",
+          "entity_id": "6402020b0000000000000002",
+          "summary": "Updated Synthetic Brand 2",
+          "metadata": {
+            "market": "TH",
+            "changes": [
+              {
+                "field": "logo",
+                "from": null,
+                "to": "https://media.example.invalid/brands/2/logo.png"
+              }
+            ]
+          },
+          "changes": [
+            {
+              "field": "logo",
+              "country": null,
+              "before": null,
+              "after": "https://media.example.invalid/brands/2/logo.png",
+              "before_unit": null,
+              "after_unit": null
+            }
+          ]
+        }
+      ],
+      "total": 4,
+      "page": 1,
+      "limit": 20
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "admin_activity_events",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "entity_type": "brand",
+                  "entity_id": "6402020b0000000000000002"
+                },
+                {
+                  "metadata.brand_id": "6402020b0000000000000002"
+                },
+                {
+                  "metadata.subject_ids": "6402020b0000000000000002"
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {
+          "$or": [
+            {
+              "entity_type": "brand",
+              "entity_id": "6402020b0000000000000002"
+            },
+            {
+              "metadata.brand_id": "6402020b0000000000000002"
+            },
+            {
+              "metadata.subject_ids": "6402020b0000000000000002"
+            }
+          ]
+        },
+        "limit": 20,
+        "sort": [
+          [
+            "occurred_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate admin_activity_events {\"aggregate\":\"admin_activity_events\",\"pipeline\":[{\"$match\":{\"$or\":[{\"entity_type\":\"brand\",\"entity_id\":\"6402020b0000000000000002\"},{\"metadata.brand_id\":\"6402020b0000000000000002\"},{\"metadata.subject_ids\":\"6402020b0000000000000002\"}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find admin_activity_events {\"find\":\"admin_activity_events\",\"filter\":{\"$or\":[{\"entity_type\":\"brand\",\"entity_id\":\"6402020b0000000000000002\"},{\"metadata.brand_id\":\"6402020b0000000000000002\"},{\"metadata.subject_ids\":\"6402020b0000000000000002\"}]},\"sort\":{\"occurred_at\":-1},\"skip\":0,\"limit\":20}",
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": []
+  }
+}

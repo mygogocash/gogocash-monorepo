@@ -1,0 +1,154 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/membership/tiers/200200000000000000000002",
+    "body": {
+      "sort_order": 0
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "264",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"108-FOD10O+/qOyqFmy4w+otBGpjYFM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "200200000000000000000002",
+      "name": "Synthetic Tier Plus",
+      "price": 200,
+      "currency": "THB",
+      "benefits": [
+        "Synthetic benefit 2"
+      ],
+      "cashback_bonus_percent": 2,
+      "is_active": true,
+      "sort_order": 0,
+      "createdAt": "2026-11-01T05:00:00.000Z",
+      "updatedAt": "2026-11-15T09:24:00.000Z"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T09:24:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "membership_tier.updated",
+        "entity_type": "membership_tier",
+        "entity_id": "200200000000000000000002",
+        "summary": "sort_order 1 → 0",
+        "metadata": {
+          "changes": [
+            {
+              "field": "sort_order",
+              "from": 1,
+              "to": 0
+            }
+          ]
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "membershiptiers",
+        "filter": {
+          "_id": {
+            "$oid": "200200000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "assignment_fence": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "membershiptiers",
+        "filter": {
+          "_id": {
+            "$oid": "200200000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "sort_order": 0,
+            "updatedAt": {
+              "$date": "2026-11-15T09:24:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "sort": null,
+        "fields": {
+          "assignment_fence": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T09:24:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "membership_tier.updated",
+          "entity_type": "membership_tier",
+          "entity_id": "200200000000000000000002",
+          "summary": "sort_order 1 <U+2192> 0",
+          "metadata": {
+            "changes": [
+              {
+                "field": "sort_order",
+                "from": 1,
+                "to": 0
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "membershiptiers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "200200000000000000000002"
+            },
+            "benefits": [
+              "Synthetic benefit 2"
+            ],
+            "cashback_bonus_percent": 2,
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "is_active": true,
+            "name": "Synthetic Tier Plus",
+            "price": 200,
+            "sort_order": 0,
+            "updatedAt": {
+              "$date": "2026-11-15T09:24:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

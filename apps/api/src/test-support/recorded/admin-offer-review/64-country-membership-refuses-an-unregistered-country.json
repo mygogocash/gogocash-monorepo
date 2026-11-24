@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/offer/360100000000000000000001/country-membership",
+    "body": {
+      "market": "ZZ",
+      "op": "add"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "183",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b7-VrpcPel29cuoF6cM3i7D5TpGEa8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Unknown country ZZ. Create it in Markets first.",
+      "timestamp": "2026-11-15T06:04:00.000Z",
+      "path": "/admin/offer/360100000000000000000001/country-membership"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/offer/360100000000000000000001/country-membership -> 400: Unknown country ZZ. Create it in Markets first.",
+          "BadRequestException: Unknown country ZZ. Create it in Markets first."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

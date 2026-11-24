@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-refresh/apply",
+    "body": {
+      "reason": "Synthetic reason: checked against the partner export",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0240-no-0001",
+      "idempotency_key": "recorded-request-240b",
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "155",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9b-nbABnIigR/tWKawYXwi5bXJI8Wg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "cohort": "2099-10",
+      "ingested": 0,
+      "reason": "reconciliation_disabled",
+      "operation_status": "refused",
+      "idempotency_key": "recorded-request-240b",
+      "replayed": true
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-240b\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "partnerReads": []
+  }
+}

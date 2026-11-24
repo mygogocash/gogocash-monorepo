@@ -1,0 +1,86 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/membership/users/200100000000000000000002/cancel",
+    "body": {
+      "reason": "Synthetic reason two"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "225",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e1-uignsJroF/JHVLYZQ9W8WMjMZ58\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This membership is managed by RevenueCat and must be changed through the billing provider.",
+      "timestamp": "2026-11-15T16:44:00.000Z",
+      "path": "/admin/membership/users/200100000000000000000002/cancel"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "200100000000000000000002"
+          },
+          "source": {
+            "$in": [
+              "admin",
+              null
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "cancelled",
+            "cancelled_at": {
+              "$date": "2026-11-15T16:44:00.000Z"
+            },
+            "cancellation_reason": "Synthetic reason two",
+            "updatedAt": {
+              "$date": "2026-11-15T16:44:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "sort": null,
+        "fields": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "200100000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/membership/users/200100000000000000000002/cancel -> 409: This membership is managed by RevenueCat and must be changed through the billing provider.",
+          "ConflictException: This membership is managed by RevenueCat and must be changed through the billing provider."
+        ]
+      }
+    ]
+  }
+}

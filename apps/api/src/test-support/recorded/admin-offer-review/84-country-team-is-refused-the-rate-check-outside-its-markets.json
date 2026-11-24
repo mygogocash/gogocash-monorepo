@@ -1,0 +1,62 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/offer/360100000000000000000008/member-rate-check"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "180",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b4-NgL2MI19i35Ig7Jg9enW9gH2fIM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T06:24:00.000Z",
+      "path": "/admin/offer/360100000000000000000008/member-rate-check"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000008"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "commission_store": 1,
+          "commissions": 1,
+          "product_type": 1,
+          "upsize_special_commission": 1,
+          "upsize_product_types": 1,
+          "countries": 1,
+          "countries_iso": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/offer/360100000000000000000008/member-rate-check -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

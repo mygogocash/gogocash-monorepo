@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/membership/tiers",
+    "body": {
+      "name": "Synthetic Tier Created",
+      "cashback_bonus_percent": -0.5
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "149",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"95-nEYGECTkV9WaV65cPVfDACRyr8w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "cashback_bonus_percent must not be less than 0",
+      "timestamp": "2026-11-15T08:38:00.000Z",
+      "path": "/admin/membership/tiers"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/membership/tiers -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

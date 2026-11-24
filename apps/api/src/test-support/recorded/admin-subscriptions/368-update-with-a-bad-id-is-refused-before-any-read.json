@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/subscription/plans/not-an-id",
+    "body": {
+      "name": "Synthetic Renamed"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "153",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"99-J8pBxrYFmTVpRUD/kQHCMzLcFwA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The plan id you provided is not valid.",
+      "timestamp": "2026-11-15T11:08:00.000Z",
+      "path": "/admin/subscription/plans/not-an-id"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/subscription/plans/not-an-id -> 400: The plan id you provided is not valid.",
+          "BadRequestException: The plan id you provided is not valid."
+        ]
+      }
+    ]
+  }
+}

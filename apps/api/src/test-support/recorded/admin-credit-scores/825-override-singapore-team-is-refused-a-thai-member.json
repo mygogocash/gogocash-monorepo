@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/credit-scores/200100000000000000000002/override",
+    "body": {
+      "newScore": 650,
+      "reason": "Synthetic reason"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "179",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b3-WSWwXM1zwdv3a05cCvGLgOWt2ag\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T18:45:00.000Z",
+      "path": "/admin/credit-scores/200100000000000000000002/override"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "200100000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/credit-scores/200100000000000000000002/override -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/held-conversions/decide",
+    "body": {
+      "conversion_id": "9001",
+      "decision": "release",
+      "reason": "Synthetic reason the reviewer checked",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0134-no-0001",
+      "idempotency_key": "recorded-request-0134-a"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-TWsEQEyobkAYNbD1FRLbObpd0zM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T07:14:00.000Z",
+      "path": "/admin/money-operations/held-conversions/decide"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operation_previews {\"find\":\"admin_money_operation_previews\",\"filter\":{\"token\":\"recorded-token-step-0134-no-0001\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0134-a\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"lock_key\":\"held:9001\",\"status\":\"running\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/held-conversions/decide -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

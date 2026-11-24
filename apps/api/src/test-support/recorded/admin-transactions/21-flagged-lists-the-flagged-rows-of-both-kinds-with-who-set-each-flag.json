@@ -1,0 +1,132 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?flagged=true"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1951",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"79f-vZ/PZzscmgODIaae1IFPeux8jM8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640510000000000000000005",
+          "type": "conversion",
+          "user_id": "",
+          "amount": 74835839.85,
+          "currency": "THB",
+          "status": "rejected",
+          "date": "2099-11-10T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 5",
+          "flagged": true,
+          "flag_source": "system"
+        },
+        {
+          "_id": "640510000000000000000006",
+          "type": "conversion",
+          "user_id": "",
+          "amount": 2.675,
+          "currency": "THB",
+          "status": "quarantined",
+          "date": "2099-11-09T12:00:00.000Z",
+          "offer_name": "Synthetic Shop 6",
+          "flagged": true,
+          "flag_source": "admin",
+          "admin_flag_reason": "Synthetic note of an admin flag"
+        },
+        {
+          "_id": "640511000000000000000006",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000001",
+          "amount": 100,
+          "currency": "THB",
+          "status": "pending",
+          "date": "2099-10-30T03:00:00.000Z",
+          "flagged": true,
+          "flag_source": "system"
+        },
+        {
+          "_id": "640511000000000000000009",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000003",
+          "amount": 100,
+          "currency": "THB",
+          "status": "pending",
+          "date": "2099-10-08T03:00:00.000Z",
+          "flagged": true,
+          "flag_source": "admin",
+          "admin_flag_reason": "Synthetic note on a withdrawal"
+        },
+        {
+          "_id": "640510000000000000000010",
+          "type": "conversion",
+          "user_id": "",
+          "amount": 97.87,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-10-05T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 16",
+          "flagged": true,
+          "flag_source": "system"
+        },
+        {
+          "_id": "640510000000000000000011",
+          "type": "conversion",
+          "user_id": "",
+          "amount": 97.87,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-10-04T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 17",
+          "flagged": true,
+          "flag_source": "admin"
+        },
+        {
+          "_id": "640510000000000000000012",
+          "type": "conversion",
+          "user_id": "",
+          "amount": 97.87,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-10-03T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 18",
+          "flagged": true,
+          "flag_source": "system"
+        },
+        {
+          "_id": "640510000000000000000013",
+          "type": "conversion",
+          "user_id": "",
+          "amount": 97.87,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-10-02T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 19",
+          "flagged": true,
+          "flag_source": "system"
+        }
+      ],
+      "meta": {
+        "total": 8,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"flagged\":true}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"flagged\":true}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"flagged\":true},\"sort\":{\"datetime_conversion\":-1},\"limit\":20}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"flagged\":true},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":20}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

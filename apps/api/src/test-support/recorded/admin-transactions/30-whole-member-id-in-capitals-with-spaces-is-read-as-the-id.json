@@ -1,0 +1,69 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?search=%20%2064051200000000000000000B%20%20"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "267",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10b-NWNXoQAhyg2wXu6HQ5oRYxm2qg0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640510000000000000000018",
+          "type": "conversion",
+          "user_id": "",
+          "amount": 97.87,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-09-27T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 24",
+          "flagged": false
+        }
+      ],
+      "meta": {
+        "total": 1,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T05:30:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "transaction.member_searched",
+        "entity_type": "user",
+        "entity_id": "64051200000000000000000b",
+        "summary": "Searched transactions by User ID",
+        "metadata": {
+          "result_count": 1,
+          "page": 1,
+          "limit": 20,
+          "query_kind": "objectid",
+          "query_len": 24,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "2100-11-15T05:30:00.000Z"
+      }
+    ],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"offer_name\":{\"$regex\":\"  64051200000000000000000B  \",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"  64051200000000000000000B  \",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]},{\"user_id\":{\"$oid\":\"64051200000000000000000b\"}},{\"aff_sub1\":{\"$regex\":\"64051200000000000000000b\",\"$options\":\"i\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"$or\":[{\"account_name\":{\"$regex\":\"  64051200000000000000000B  \",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"  64051200000000000000000B  \",\"$options\":\"i\"}},{\"user_id\":{\"$oid\":\"64051200000000000000000b\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"offer_name\":{\"$regex\":\"  64051200000000000000000B  \",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"  64051200000000000000000B  \",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]},{\"user_id\":{\"$oid\":\"64051200000000000000000b\"}},{\"aff_sub1\":{\"$regex\":\"64051200000000000000000b\",\"$options\":\"i\"}}]},\"sort\":{\"datetime_conversion\":-1},\"limit\":20}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$or\":[{\"account_name\":{\"$regex\":\"  64051200000000000000000B  \",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"  64051200000000000000000B  \",\"$options\":\"i\"}},{\"user_id\":{\"$oid\":\"64051200000000000000000b\"}}]},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":20}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T05:30:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"transaction.member_searched\",\"entity_type\":\"user\",\"entity_id\":\"64051200000000000000000b\",\"summary\":\"Searched transactions by User ID\",\"metadata\":{\"result_count\":1,\"page\":1,\"limit\":20,\"query_kind\":\"objectid\",\"query_len\":24,\"subject_ids\":[]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2100-11-15T05:30:00.000Z\"},\"_id\":{\"$oid\":\"f448add80305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-reread-ids/preview",
+    "body": {
+      "conversion_ids": [
+        "9801"
+      ]
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "223",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"df-7Jo8jOyC28dsshw9g/+uhX7Ppds\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).",
+      "timestamp": "2099-11-15T10:10:00.000Z",
+      "path": "/admin/money-operations/involve-reread-ids/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/involve-reread-ids/preview -> 403: Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).",
+          "ForbiddenException: Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false)."
+        ]
+      }
+    ],
+    "partnerReads": []
+  }
+}

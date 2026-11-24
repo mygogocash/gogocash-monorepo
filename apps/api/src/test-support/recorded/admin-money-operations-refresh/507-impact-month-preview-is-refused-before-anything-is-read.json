@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/partner-refresh/preview",
+    "body": {
+      "partner": "impact",
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "226",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e2-vN4S710VMYR1ySlr6Fq0yKBGbI4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Impact admin refresh needs a public single-month JobService entry; use the nightly re-read for now.",
+      "timestamp": "2099-11-15T13:27:00.000Z",
+      "path": "/admin/money-operations/partner-refresh/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/partner-refresh/preview -> 400: Impact admin refresh needs a public single-month JobService entry; use the nightly re-read for now.",
+          "BadRequestException: Impact admin refresh needs a public single-month JobService entry; use the nightly re-read for now."
+        ]
+      }
+    ],
+    "partnerReads": []
+  }
+}

@@ -63,11 +63,11 @@ import {
  *
  * Needs a real MongoDB (QA_LOCAL_MONGO_URI, a loopback URI: `npm run
  * test:mongo -w gogocash-api -- src/app-chrome/app-chrome.parity.spec.ts`)
- * and a PostgreSQL: the throwaway one of `local-postgres.ts` (PG18_BIN), or the
- * server `POSTGRES_TEST_URL` names (the helper never prints it, and every
- * table lives in a random schema it drops). The MongoDB side stays local. When
- * either store is missing, the whole file skips. Plain `npx jest` skips it for
- * lack of MongoDB, which is what CI does.
+ * and a PostgreSQL: the throwaway one of `local-postgres.ts`
+ * (POSTGRES_TEST_BIN), or the server `POSTGRES_TEST_URL` names (the helper
+ * never prints it, and every table lives in a random schema it drops). The
+ * MongoDB side stays local. When either store is missing, the whole file
+ * skips. Plain `npx jest` skips it for lack of MongoDB, which is what CI does.
  */
 
 /** A difference between the two stores that this spec found and pins. */

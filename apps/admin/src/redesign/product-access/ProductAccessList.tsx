@@ -112,8 +112,7 @@ export default function ProductAccessList({
     );
 
   // After an Add or a Remove: the page's read (for the count) and this list.
-  // The other product's list, whose reads are access-log rows, and the reach
-  // did not change.
+  // The reach did not change.
   async function readAgain() {
     await Promise.all([
       queryClient.invalidateQueries({
@@ -177,8 +176,8 @@ export default function ProductAccessList({
   // part that stays: the removed row's button is gone, and the Add button is
   // off until the next member is found. This runs after the dialog's own
   // close, which hands focus back to the row it was opened from. Focus that
-  // the admin has since moved elsewhere, such as the other product's Add
-  // box, stays where it is.
+  // the admin has since moved elsewhere, such as the Change on Markets link,
+  // stays where it is.
   const addedAt = addMutation.isSuccess ? addMutation.submittedAt : 0;
   useEffect(() => {
     if (addedAt && focusStaysIn(boxRef.current)) {

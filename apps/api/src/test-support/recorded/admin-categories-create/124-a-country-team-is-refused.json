@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/create-category",
+    "body": {
+      "data": {
+        "name": "Synthetic Gated"
+      }
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "155",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9b-cKNZxErDusce7K+7LAwpCqSYQHA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Country teams cannot change worldwide brand settings.",
+      "timestamp": "2026-11-15T07:04:00.000Z",
+      "path": "/admin/create-category"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/create-category -> 403: Country teams cannot change worldwide brand settings.",
+          "ForbiddenException: Country teams cannot change worldwide brand settings."
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

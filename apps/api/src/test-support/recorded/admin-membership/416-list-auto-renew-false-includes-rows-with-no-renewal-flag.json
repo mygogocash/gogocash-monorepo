@@ -1,0 +1,268 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/membership/users?autoRenew=false"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "3260",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cbc-/Md3XzR3hhegGNidwg0yFik9wF8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "200300000000000000000007",
+          "user_id": null,
+          "tier_id": {
+            "_id": "200200000000000000000002",
+            "name": "Synthetic Tier Plus",
+            "price": 200,
+            "currency": "THB"
+          },
+          "tier_assignment_started_at": "2026-10-15T05:00:00.000Z",
+          "status": "active",
+          "start_date": "2026-10-15T05:00:00.000Z",
+          "end_date": "2026-12-15T05:00:00.000Z",
+          "cancelled_at": null,
+          "cancellation_reason": null,
+          "source": "admin",
+          "createdAt": "2026-11-13T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z"
+        },
+        {
+          "_id": "200300000000000000000004",
+          "user_id": {
+            "_id": "200100000000000000000004",
+            "email": "member.4@example.invalid",
+            "username": "synthetic_four"
+          },
+          "tier_id": {
+            "_id": "200200000000000000000003",
+            "name": "Synthetic Tier Gold",
+            "price": 300,
+            "currency": "THB"
+          },
+          "tier_assignment_started_at": "2026-10-15T05:00:00.000Z",
+          "status": "active",
+          "start_date": "2026-10-15T05:00:00.000Z",
+          "end_date": "2026-12-15T05:00:00.000Z",
+          "cancelled_at": null,
+          "cancellation_reason": null,
+          "source": "revenuecat",
+          "createdAt": "2026-11-12T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "will_renew": false
+        },
+        {
+          "_id": "200300000000000000000001",
+          "user_id": {
+            "_id": "200100000000000000000001",
+            "email": "member.1@example.invalid",
+            "username": "synthetic_one"
+          },
+          "tier_id": {
+            "_id": "200200000000000000000002",
+            "name": "Synthetic Tier Plus",
+            "price": 200,
+            "currency": "THB"
+          },
+          "tier_assignment_started_at": "2026-10-15T05:00:00.000Z",
+          "status": "active",
+          "start_date": "2026-10-15T05:00:00.000Z",
+          "end_date": "2026-12-15T05:00:00.000Z",
+          "cancelled_at": null,
+          "cancellation_reason": null,
+          "source": "admin",
+          "createdAt": "2026-11-10T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z"
+        },
+        {
+          "_id": "200300000000000000000006",
+          "user_id": {
+            "_id": "200100000000000000000006",
+            "email": "member.6@example.invalid",
+            "username": "synthetic.six+"
+          },
+          "tier_id": {
+            "_id": "200200000000000000000002",
+            "name": "Synthetic Tier Plus",
+            "price": 200,
+            "currency": "THB"
+          },
+          "tier_assignment_started_at": "2026-10-15T05:00:00.000Z",
+          "status": "cancelled",
+          "start_date": "2026-10-15T05:00:00.000Z",
+          "end_date": "2026-12-15T05:00:00.000Z",
+          "cancelled_at": "2026-11-09T05:00:00.000Z",
+          "cancellation_reason": "Synthetic reason",
+          "source": "admin",
+          "createdAt": "2026-11-08T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z"
+        },
+        {
+          "_id": "200300000000000000000003",
+          "user_id": {
+            "_id": "200100000000000000000003",
+            "email": "member.3@example.invalid",
+            "username": "synthetic_three"
+          },
+          "tier_id": {
+            "_id": "200200000000000000000001",
+            "name": "Synthetic Tier Basic",
+            "price": 100,
+            "currency": "THB"
+          },
+          "tier_assignment_started_at": "2026-10-15T05:00:00.000Z",
+          "status": "active",
+          "start_date": "2026-10-15T05:00:00.000Z",
+          "end_date": "2026-12-15T05:00:00.000Z",
+          "cancelled_at": null,
+          "cancellation_reason": null,
+          "createdAt": "2026-11-06T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z"
+        },
+        {
+          "_id": "200300000000000000000005",
+          "user_id": {
+            "_id": "200100000000000000000005",
+            "email": "member.5@example.invalid",
+            "username": "synthetic_five"
+          },
+          "tier_id": {
+            "_id": "200200000000000000000001",
+            "name": "Synthetic Tier Basic",
+            "price": 100,
+            "currency": "THB"
+          },
+          "tier_assignment_started_at": "2026-10-15T05:00:00.000Z",
+          "status": "expired",
+          "start_date": "2026-10-15T05:00:00.000Z",
+          "end_date": "2026-11-03T05:00:00.000Z",
+          "cancelled_at": null,
+          "cancellation_reason": null,
+          "source": "admin",
+          "createdAt": "2026-09-15T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z"
+        }
+      ],
+      "meta": {
+        "total": 6,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "memberships",
+        "pipeline": [
+          {
+            "$match": {
+              "will_renew": {
+                "$ne": true
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {
+          "will_renew": {
+            "$ne": true
+          }
+        },
+        "limit": 20,
+        "sort": [
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "membershiptiers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "200200000000000000000001"
+              },
+              {
+                "$oid": "200200000000000000000002"
+              },
+              {
+                "$oid": "200200000000000000000003"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "name": 1,
+          "price": 1,
+          "currency": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "200100000000000000000001"
+              },
+              {
+                "$oid": "200100000000000000000003"
+              },
+              {
+                "$oid": "200100000000000000000004"
+              },
+              {
+                "$oid": "200100000000000000000005"
+              },
+              {
+                "$oid": "200100000000000000000006"
+              },
+              {
+                "$oid": "200100000000000000000046"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

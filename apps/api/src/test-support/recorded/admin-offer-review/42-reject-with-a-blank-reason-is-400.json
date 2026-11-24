@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/offer/360100000000000000000001/reject",
+    "body": {
+      "reason": "   "
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "152",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"98-6XH/lEdD1vyagbX2Fj5ErBON7co\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Rejection reason is required",
+      "timestamp": "2026-11-15T05:42:00.000Z",
+      "path": "/admin/offer/360100000000000000000001/reject"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/offer/360100000000000000000001/reject -> 400: Rejection reason is required",
+          "HttpException: Rejection reason is required"
+        ]
+      }
+    ],
+    "media": []
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/offer/360100000000000000000010/terms-history"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "306",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"132-dQz9Wl4AOEJ/Qk6I+aM+Y0MccpA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "36060000000000000000000c",
+          "effective_from": "2026-11-02T00:00:00.000Z",
+          "actor": {
+            "id": "seed-admin",
+            "label": "seed-admin@example.invalid",
+            "role": "superadmin"
+          },
+          "before": {
+            "max_cap": 100,
+            "member_rate": 3,
+            "cap_currency": "THB"
+          },
+          "after": {
+            "max_cap": 120,
+            "member_rate": 3,
+            "cap_currency": "THB"
+          }
+        }
+      ],
+      "total": 1
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000010"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "countries": 1,
+          "countries_iso": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brand_terms_versions",
+        "filter": {
+          "scope": "offer",
+          "offer_source": "involve",
+          "offer_id": 7016,
+          "offer_ref": {
+            "$oid": "360100000000000000000010"
+          }
+        },
+        "limit": null,
+        "sort": [
+          [
+            "effective_from",
+            -1
+          ],
+          [
+            "_id",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [],
+    "media": []
+  }
+}

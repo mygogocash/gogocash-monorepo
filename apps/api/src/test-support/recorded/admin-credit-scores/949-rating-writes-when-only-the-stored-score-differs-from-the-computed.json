@@ -1,0 +1,461 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/user/rating"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1254",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"4e6-JW4x3hpx05pbzHtVV6YpORrXxEw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "score": 63,
+      "tier": "Bronze",
+      "max_score": 1000,
+      "points_to_next": 138,
+      "next_tier": "Silver",
+      "tiers": [
+        {
+          "name": "Bronze",
+          "min_score": 0,
+          "max_score": 200,
+          "color": "#CD7F32",
+          "benefit_keys": [
+            "cashback_every_purchase",
+            "standard_payout",
+            "all_quests"
+          ]
+        },
+        {
+          "name": "Silver",
+          "min_score": 201,
+          "max_score": 500,
+          "color": "#C0C0C0",
+          "benefit_keys": [
+            "cashback_every_purchase",
+            "standard_payout",
+            "all_quests",
+            "priority_support",
+            "exclusive_quests"
+          ]
+        },
+        {
+          "name": "Gold",
+          "min_score": 501,
+          "max_score": 800,
+          "color": "#FFD700",
+          "benefit_keys": [
+            "cashback_every_purchase",
+            "standard_payout",
+            "all_quests",
+            "priority_support",
+            "exclusive_quests",
+            "exclusive_offers"
+          ]
+        },
+        {
+          "name": "Platinum",
+          "min_score": 801,
+          "max_score": 1000,
+          "color": "#E5E4E2",
+          "benefit_keys": [
+            "cashback_every_purchase",
+            "standard_payout",
+            "all_quests",
+            "priority_support",
+            "exclusive_quests",
+            "exclusive_offers",
+            "vip_support",
+            "early_access"
+          ]
+        }
+      ],
+      "breakdown": {
+        "conversion_count": 0,
+        "total_spend": 0,
+        "referral_count": 0,
+        "account_age_days": 92,
+        "weighted_conversion": 0,
+        "weighted_spend": 0,
+        "weighted_referral": 0,
+        "weighted_age": 0.06301369863013699,
+        "raw_total": 0.06301369863013699,
+        "final_score": 63,
+        "base_score": 63,
+        "gogopass_bonus_score": 0
+      },
+      "verification": {
+        "email_verified": false,
+        "phone_verified": false,
+        "profile_complete": false
+      },
+      "monthly": {
+        "spend": 0,
+        "transactions": 0
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "200100000000000000000005"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "200100000000000000000005"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": null,
+              "total": {
+                "$sum": "$sale_amount"
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "creditscoreaudits",
+        "filter": {
+          "user_id": {
+            "$oid": "200100000000000000000005"
+          }
+        },
+        "limit": 1,
+        "sort": [
+          [
+            "createdAt",
+            -1
+          ],
+          [
+            "_id",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "creditscoreconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "creditscoreconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "200100000000000000000005"
+          },
+          "end_date": {
+            "$gt": {
+              "$date": "2026-11-15T20:49:00.000Z"
+            }
+          },
+          "last_verified_at": {
+            "$gte": {
+              "$date": "2026-11-14T20:49:00.000Z"
+            }
+          },
+          "provider_entitlement_id": "gogopass",
+          "provider_environment": "production",
+          "provider_product_id": {
+            "$in": [
+              "gogopass_annual_thb_v2",
+              "gogopass_monthly_thb_v2"
+            ]
+          },
+          "source": "revenuecat",
+          "start_date": {
+            "$lte": {
+              "$date": "2026-11-15T20:49:00.000Z"
+            }
+          },
+          "status": "active",
+          "tier_id": {
+            "$oid": "200200000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "referred_by": "200100000000000000000005"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "200100000000000000000005"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "200100000000000000000005"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "200100000000000000000005"
+          },
+          "credit_score": 60,
+          "credit_tier": "Bronze"
+        },
+        "update": {
+          "$set": {
+            "credit_score": 63,
+            "credit_tier": "Bronze",
+            "updatedAt": {
+              "$date": "2026-11-15T20:49:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "creditscoreaudits",
+        "document": {
+          "user_id": {
+            "$oid": "200100000000000000000005"
+          },
+          "previous_score": 60,
+          "new_score": 63,
+          "previous_tier": "Bronze",
+          "new_tier": "Bronze",
+          "change_type": "calculated",
+          "reason": "auto_recompute_on_read",
+          "admin_id": null,
+          "admin_label": null,
+          "admin_role": null,
+          "score_breakdown": {
+            "conversion_count": 0,
+            "total_spend": 0,
+            "referral_count": 0,
+            "account_age_days": 92,
+            "weighted_conversion": 0,
+            "weighted_spend": 0,
+            "weighted_referral": 0,
+            "weighted_age": 0.06301369863013699,
+            "raw_total": 0.06301369863013699,
+            "final_score": 63,
+            "base_score": 63,
+            "gogopass_bonus_score": 0
+          },
+          "createdAt": {
+            "$date": "2026-11-15T20:49:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T20:49:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "200100000000000000000005"
+              },
+              "createdAt": {
+                "$gte": {
+                  "$date": "2026-11-01T00:00:00.000Z"
+                }
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "200100000000000000000005"
+              },
+              "createdAt": {
+                "$gte": {
+                  "$date": "2026-11-01T00:00:00.000Z"
+                }
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": null,
+              "total": {
+                "$sum": "$sale_amount"
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "200100000000000000000005"
+            },
+            "createdAt": {
+              "$date": "2026-08-15T05:00:00.000Z"
+            },
+            "credit_score": 63,
+            "credit_tier": "Bronze",
+            "email": "member.5@example.invalid",
+            "id_firebase": "synthetic-firebase-5",
+            "market": "VN",
+            "updatedAt": {
+              "$date": "2026-11-15T20:49:00.000Z"
+            },
+            "username": "synthetic_five"
+          }
+        }
+      ],
+      "creditscoreaudits": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6afa1abc0200060402000001"
+            },
+            "admin_id": null,
+            "admin_label": null,
+            "admin_role": null,
+            "change_type": "calculated",
+            "createdAt": {
+              "$date": "2026-11-15T20:49:00.000Z"
+            },
+            "new_score": 63,
+            "new_tier": "Bronze",
+            "previous_score": 60,
+            "previous_tier": "Bronze",
+            "reason": "auto_recompute_on_read",
+            "score_breakdown": {
+              "account_age_days": 92,
+              "base_score": 63,
+              "conversion_count": 0,
+              "final_score": 63,
+              "gogopass_bonus_score": 0,
+              "raw_total": 0.06301369863013699,
+              "referral_count": 0,
+              "total_spend": 0,
+              "weighted_age": 0.06301369863013699,
+              "weighted_conversion": 0,
+              "weighted_referral": 0,
+              "weighted_spend": 0
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T20:49:00.000Z"
+            },
+            "user_id": {
+              "$oid": "200100000000000000000005"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

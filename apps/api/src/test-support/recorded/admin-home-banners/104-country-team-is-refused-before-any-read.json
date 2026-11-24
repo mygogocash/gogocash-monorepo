@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/banner-home",
+    "body": {
+      "link_1": "https://shop.example.invalid/new"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "151",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"97-jylnQsR4vOtvcOND6zjfCQK7Nek\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Country teams cannot change worldwide brand settings.",
+      "timestamp": "2026-11-15T06:44:00.000Z",
+      "path": "/admin/banner-home"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/banner-home -> 403: Country teams cannot change worldwide brand settings.",
+          "ForbiddenException: Country teams cannot change worldwide brand settings."
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

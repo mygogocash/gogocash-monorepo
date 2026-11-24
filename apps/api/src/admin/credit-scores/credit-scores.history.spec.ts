@@ -29,6 +29,7 @@ import {
 } from '../scope/admin-geo-scope';
 import { CreditScoresController } from './credit-scores.controller';
 import { CreditScoresService } from './credit-scores.service';
+import { MongoCreditScoresAdapter } from './credit-scores.mongo.adapter';
 
 /*
  * #3480 (BE-25, board 3A): a member's credit score by Bangkok month, built
@@ -269,13 +270,15 @@ function makeService(users: Row[] = [member()], rows: Row[] = U1_ROWS) {
   const audit = fakeAuditModel(rows);
   const user = fakeUserModel(users);
   const service = new CreditScoresService(
-    user.model as never,
-    {} as never,
-    audit.model as never,
     {} as never,
     {} as never,
-    {} as never,
-    {} as never,
+    new MongoCreditScoresAdapter(
+      user.model as never,
+      {} as never,
+      audit.model as never,
+      {} as never,
+      {} as never,
+    ),
   );
   return { service, audit, user };
 }

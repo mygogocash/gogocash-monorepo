@@ -20,6 +20,7 @@ import { compileTransactionModules } from 'src/data-access/transaction-store.tes
 import { PointPort } from 'src/point/point.port';
 import { PointPostgresAdapter } from 'src/point/point.postgres.adapter';
 import {
+  postgresTestBin,
   postgresTestSkipReason,
   startLocalServer,
   type LocalServer,
@@ -236,9 +237,7 @@ describeLive(
       );
       savedRewards = snapshotDailyRewardsEnv();
       generatePrismaClient();
-      server = await startLocalServer(
-        process.env.PG18_BIN ?? '/opt/homebrew/opt/postgresql@18/bin',
-      );
+      server = await startLocalServer(postgresTestBin());
       const certificate = new URL(server.url).searchParams.get('sslrootcert');
       if (certificate === null) {
         throw new Error('the throwaway server has no certificate');

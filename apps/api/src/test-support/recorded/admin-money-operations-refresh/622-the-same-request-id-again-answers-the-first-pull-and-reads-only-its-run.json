@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/partner-refresh/apply",
+    "body": {
+      "reason": "Synthetic reason: checked against the partner export",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0622-no-0001",
+      "idempotency_key": "recorded-request-0622",
+      "partner": "optimise",
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "222",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"de-p+M4y/FUZ/iV2+E4Z+ENlCSSEq8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "partner": "optimise",
+      "mode": "cohort",
+      "cohort": "2099-10",
+      "offer_id": null,
+      "range": {
+        "start_date": "2099-10-01",
+        "end_date": "2099-10-31"
+      },
+      "operation_status": "completed",
+      "idempotency_key": "recorded-request-0622",
+      "replayed": true
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0622\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "partnerReads": []
+  }
+}

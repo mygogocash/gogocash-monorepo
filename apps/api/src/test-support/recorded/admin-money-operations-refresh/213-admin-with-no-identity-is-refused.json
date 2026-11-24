@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-refresh/apply",
+    "body": {
+      "reason": "Synthetic reason: checked against the partner export",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0213-no-0001",
+      "idempotency_key": "recorded-request-0213",
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "189",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bd-fqGYj2EHBOyDEkh4HTgHxWAzSl0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2099-11-15T08:33:00.000Z",
+      "path": "/admin/money-operations/involve-refresh/apply"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/involve-refresh/apply -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ],
+    "partnerReads": []
+  }
+}

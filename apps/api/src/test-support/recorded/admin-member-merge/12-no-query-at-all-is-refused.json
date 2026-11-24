@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/member-merges/preview"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "146",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"92-17tCJsRmXPsi8ERlAo0pOStrXF8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The user id you provided is not valid.",
+      "timestamp": "2099-11-15T05:12:00.000Z",
+      "path": "/admin/member-merges/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/member-merges/preview -> 400: The user id you provided is not valid.",
+          "BadRequestException: The user id you provided is not valid."
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

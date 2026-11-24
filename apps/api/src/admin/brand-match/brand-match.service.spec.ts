@@ -9,11 +9,12 @@ import {
 } from '@gogocash/contracts';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import { MongoBrandMatchAdapter } from './brand-match.mongo.adapter';
 import {
   BRAND_MATCH_CLOSE_NAME_READ_LIMIT,
   BRAND_MATCH_SAME_NAME_READ_LIMIT,
-  BrandMatchService,
-} from './brand-match.service';
+} from './brand-match.port';
+import { BrandMatchService } from './brand-match.service';
 
 type Row = Record<string, unknown>;
 
@@ -165,8 +166,7 @@ function makeService(
   };
   const brandModel = fakeBrandModel(options.brands ?? BRANDS);
   const service = new BrandMatchService(
-    offerModel as never,
-    brandModel as never,
+    new MongoBrandMatchAdapter(offerModel as never, brandModel as never),
   );
   return { service, offerModel, brandModel, offerQueries };
 }

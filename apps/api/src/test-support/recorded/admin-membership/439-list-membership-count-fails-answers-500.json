@@ -1,0 +1,118 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/membership/users"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "124",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7c-+Um6Wr5lTfVSKCCJ3EzE/QnMXBY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T12:19:00.000Z",
+      "path": "/admin/membership/users"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {},
+        "limit": 20,
+        "sort": [
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "membershiptiers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "200200000000000000000001"
+              },
+              {
+                "$oid": "200200000000000000000002"
+              },
+              {
+                "$oid": "200200000000000000000003"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "name": 1,
+          "price": 1,
+          "currency": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "200100000000000000000001"
+              },
+              {
+                "$oid": "200100000000000000000002"
+              },
+              {
+                "$oid": "200100000000000000000003"
+              },
+              {
+                "$oid": "200100000000000000000004"
+              },
+              {
+                "$oid": "200100000000000000000005"
+              },
+              {
+                "$oid": "200100000000000000000006"
+              },
+              {
+                "$oid": "200100000000000000000008"
+              },
+              {
+                "$oid": "200100000000000000000046"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/membership/users -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

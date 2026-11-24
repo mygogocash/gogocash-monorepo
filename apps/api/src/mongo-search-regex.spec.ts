@@ -18,11 +18,16 @@ const mongoSearchSources = [
 /** Services flagged by CodeQL that must route regex/search through mongo-query helpers. */
 const mongoQueryHelperSources = [
   'src/admin/admin.service.ts',
-  'src/admin/credit-scores/credit-scores.service.ts',
+  // #4361: the credit-score list's search (an email or a username); #6402
+  // Part 23a moved it from the service to its adapter.
+  'src/admin/credit-scores/credit-scores.mongo.adapter.ts',
   // #4209: the GoGoPass member search (username part or member id); #6402
   // Part 9b moved it from the service to its adapter.
   'src/admin/gogopass/admin-gogopass.mongo.adapter.ts',
   'src/admin/membership/membership.service.ts',
+  // #4209 and #5633: the membership list's member search (an email or a
+  // username); #6402 Part 21 moved it from the service to its adapter.
+  'src/admin/membership/membership.mongo.adapter.ts',
   'src/admin/missing-orders/missing-orders.service.ts',
   'src/admin/referrals/referrals.service.ts',
   'src/admin/search/search.service.ts',

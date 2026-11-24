@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/claim-attach/preview",
+    "body": {
+      "conversion_id": "9109",
+      "user_id": "640521000000000000000013",
+      "order_id": "6405000000000009"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "145",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"91-U4agVAuSm6fpACT6eHsgmk0hLrw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T08:10:00.000Z",
+      "path": "/admin/money-operations/claim-attach/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":9109,\"source\":{\"$in\":[\"involve\",null]}},\"projection\":{\"conversion_id\":1,\"provider_conversion_id\":1,\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1},\"limit\":1,\"singleBatch\":true}",
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"status\":{\"$ne\":\"rejected\"}},\"projection\":{\"_id\":1,\"user_id\":1,\"order_id\":1,\"orderId\":1,\"status\":1,\"offer_snapshot\":1,\"createdAt\":1},\"limit\":5001,\"maxTimeMS\":5000}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/claim-attach/preview -> 500: NOT_A_DECIMAL: 12,50",
+          "Error: NOT_A_DECIMAL: 12,50"
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": [
+      [
+        "previewClaimAttach",
+        "9109",
+        "640521000000000000000013"
+      ]
+    ]
+  }
+}

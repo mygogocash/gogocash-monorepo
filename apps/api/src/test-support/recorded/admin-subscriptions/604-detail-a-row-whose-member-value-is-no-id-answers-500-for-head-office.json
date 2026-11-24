@@ -1,0 +1,73 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/subscription/subscriptions/200600000000000000000007"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "159",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9f-LpBN6Ncdwa5XSOo2+87p1jXk9zU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T15:04:00.000Z",
+      "path": "/admin/subscription/subscriptions/200600000000000000000007"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "subscriptionplans",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "200500000000000000000001"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "name": 1,
+          "description": 1,
+          "price": 1,
+          "currency": 1,
+          "billing_cycle": 1,
+          "features": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "subscriptions",
+        "filter": {
+          "_id": {
+            "$oid": "200600000000000000000007"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/subscription/subscriptions/200600000000000000000007 -> 500: Cast to ObjectId failed for value \"not-an-id\" (type string) at path \"_id\" for model \"User\"",
+          "CastError: Cast to ObjectId failed for value \"not-an-id\" (type string) at path \"_id\" for model \"User\""
+        ]
+      }
+    ]
+  }
+}

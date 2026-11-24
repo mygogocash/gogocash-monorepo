@@ -10,6 +10,7 @@ import path from 'node:path';
 import { HttpException } from '@nestjs/common';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
+import { MongoAdminLookupAdapter } from 'src/admin/lookup/admin-lookup.mongo.adapter';
 import { AdminLookupService } from 'src/admin/lookup/admin-lookup.service';
 import { MemberLookupService } from 'src/admin/member-lookup/member-lookup.service';
 import { MembershipSummaryService } from 'src/admin/membership/membership-summary.service';
@@ -18,6 +19,7 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { SubscriptionsService } from 'src/admin/subscriptions/subscriptions.service';
+import { MongoTransactionsAdapter } from 'src/admin/transactions/transactions.mongo.adapter';
 import { TransactionsService } from 'src/admin/transactions/transactions.service';
 import {
   classifyUniversalQuery,
@@ -456,9 +458,8 @@ describeLocalMongo('Admin User list reads, recorded (#6399 Part 0c)', () => {
   function lookup(users: Model<User>) {
     return new AdminLookupService(
       port(users),
-      {} as never,
-      {} as never,
-      {} as never,
+      // #6402 Part 6: the record models sit behind the lookup's port adapter.
+      new MongoAdminLookupAdapter({} as never, {} as never, {} as never),
     ) as unknown as {
       findMembers(q: string, access: AdminGeoAccess): Promise<unknown>;
       ownersInMemberScope(
@@ -485,7 +486,6 @@ describeLocalMongo('Admin User list reads, recorded (#6399 Part 0c)', () => {
     return new MembershipSummaryService(
       {} as never,
       port(users),
-      {} as never,
     ) as unknown as {
       scopedMemberIds(
         search: string | undefined,
@@ -497,6 +497,7 @@ describeLocalMongo('Admin User list reads, recorded (#6399 Part 0c)', () => {
   function subscriptions(users: Model<User>) {
     return new SubscriptionsService(
       port(users),
+      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -522,10 +523,13 @@ describeLocalMongo('Admin User list reads, recorded (#6399 Part 0c)', () => {
       exec: async () => accounts,
     };
     return new TransactionsService(
+      new MongoTransactionsAdapter(
+        {} as never,
+        {} as never,
+        { find: () => query } as never,
+        {} as never,
+      ),
       {} as never,
-      {} as never,
-      {} as never,
-      { find: () => query } as never,
       port(users),
     ) as unknown as {
       myCashbackPeopleOf(

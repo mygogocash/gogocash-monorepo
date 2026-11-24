@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/offer/360100000000000000000001/terms-history"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "152",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"98-6io3Zmlf7iQG24p1QoEp5cDMsf8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T06:51:00.000Z",
+      "path": "/admin/offer/360100000000000000000001/terms-history"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/offer/360100000000000000000001/terms-history -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": []
+  }
+}

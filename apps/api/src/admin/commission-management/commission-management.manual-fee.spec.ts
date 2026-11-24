@@ -1,5 +1,6 @@
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { CommissionManagementController } from './commission-management.controller';
+import { MongoCommissionManagementAdapter } from './commission-management.mongo.adapter';
 import { CommissionManagementService } from './commission-management.service';
 
 /**
@@ -62,10 +63,12 @@ function setup(
     })),
   };
   const service = new CommissionManagementService(
-    offerModel as never,
+    new MongoCommissionManagementAdapter(
+      offerModel as never,
+      feeRateModel as never,
+    ),
     registry as never,
     adminActivity as never,
-    feeRateModel as never,
   );
   return { service, offerModel, adminActivity, feeRateModel };
 }

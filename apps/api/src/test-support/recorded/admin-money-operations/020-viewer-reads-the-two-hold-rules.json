@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/money-operations/held-conversion-rules"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "668",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"29c-Dds8CB3rnRQfcx9KoEea15L2wDU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "rules": [
+        {
+          "flag_reason": "predates_mint",
+          "title": "Order dated before the member's first link",
+          "release_policy": "manual_partner_check",
+          "summary": "No automatic rule decides this hold yet. Check the order with the partner before releasing. Involve authoritative pull may release it when the partner re-confirms.",
+          "auto_enabled": false
+        },
+        {
+          "flag_reason": "unconfirmed_first_approval",
+          "title": "Approved on first sight, not yet confirmed",
+          "release_policy": "manual_partner_check",
+          "summary": "No automatic rule decides this hold yet. Check the order with the partner before releasing. Involve authoritative pull may release it when the partner re-confirms.",
+          "auto_enabled": false
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [],
+    "adminService": [],
+    "ingest": []
+  }
+}

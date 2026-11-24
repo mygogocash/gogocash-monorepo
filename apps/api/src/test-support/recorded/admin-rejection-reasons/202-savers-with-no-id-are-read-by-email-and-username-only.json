@@ -1,0 +1,177 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rejection-reasons/mapped"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1271",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"4f7-nEnx6OPkjarLO85jZJhB0172/Ps\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "note_key": "duplicate order",
+          "sample_note": "Duplicate order",
+          "source": "optimise",
+          "type": "repeat",
+          "mapped_by": "label_by_username",
+          "mapped_by_label": "label-by-username@example.invalid",
+          "mapped_at": "2099-11-11T03:00:00.000Z",
+          "sightings": 2
+        },
+        {
+          "note_key": "customer cancelled",
+          "sample_note": null,
+          "source": "involve",
+          "type": "cancelled_or_returned",
+          "mapped_by": "label-by-email@example.invalid",
+          "mapped_by_label": "label-by-email@example.invalid",
+          "mapped_at": "2099-11-11T02:00:00.000Z",
+          "sightings": 7
+        },
+        {
+          "note_key": "spaced saver",
+          "sample_note": null,
+          "source": null,
+          "type": "shop_decided",
+          "mapped_by": " label-by-email@example.invalid ",
+          "mapped_by_label": null,
+          "mapped_at": "2099-11-11T01:00:00.000Z",
+          "sightings": 0
+        },
+        {
+          "note_key": "saver with no email",
+          "sample_note": null,
+          "source": null,
+          "type": "another_link",
+          "mapped_by": "no_email_saver",
+          "mapped_by_label": "no_email_saver",
+          "mapped_at": "2099-11-11T00:00:00.000Z",
+          "sightings": 0
+        },
+        {
+          "note_key": "saver left blank",
+          "sample_note": null,
+          "source": null,
+          "type": "repeat",
+          "mapped_by": "",
+          "mapped_by_label": null,
+          "mapped_at": "2099-11-10T22:00:00.000Z",
+          "sightings": 0
+        },
+        {
+          "note_key": "saved at as text",
+          "sample_note": null,
+          "source": null,
+          "type": "repeat",
+          "mapped_by": "unknown_saver",
+          "mapped_by_label": null,
+          "mapped_at": "2099-10-01T00:00:00.000Z",
+          "sightings": 0
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "rejection_reason_note_maps",
+        "filter": {},
+        "limit": 100,
+        "sort": [
+          [
+            "mapped_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "note_key": {
+            "$in": [
+              "duplicate order",
+              "customer cancelled",
+              "spaced saver",
+              "saver with no email",
+              "saver left blank",
+              "saved at as text"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "$or": [
+            {
+              "email": {
+                "$in": [
+                  "label_by_username",
+                  "label-by-email@example.invalid",
+                  "no_email_saver",
+                  "unknown_saver"
+                ]
+              }
+            },
+            {
+              "username": {
+                "$in": [
+                  "label_by_username",
+                  "label-by-email@example.invalid",
+                  "no_email_saver",
+                  "unknown_saver"
+                ]
+              }
+            }
+          ]
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find rejection_reason_note_maps {\"find\":\"rejection_reason_note_maps\",\"filter\":{},\"sort\":{\"mapped_at\":-1},\"limit\":100}",
+      "find unmapped_rejection_notes {\"find\":\"unmapped_rejection_notes\",\"filter\":{\"note_key\":{\"$in\":[\"duplicate order\",\"customer cancelled\",\"spaced saver\",\"saver with no email\",\"saver left blank\",\"saved at as text\"]}}}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"$or\":[{\"email\":{\"$in\":[\"label_by_username\",\"label-by-email@example.invalid\",\"no_email_saver\",\"unknown_saver\"]}},{\"username\":{\"$in\":[\"label_by_username\",\"label-by-email@example.invalid\",\"no_email_saver\",\"unknown_saver\"]}}]},\"projection\":{\"email\":1,\"username\":1}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

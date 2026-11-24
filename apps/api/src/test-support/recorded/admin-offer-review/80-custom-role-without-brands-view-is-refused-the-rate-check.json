@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/offer/360100000000000000000001/member-rate-check"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "218",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"da-9Z/az/eXcJ/pfF3K/0qLz5kAbbA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T06:20:00.000Z",
+      "path": "/admin/offer/360100000000000000000001/member-rate-check"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/offer/360100000000000000000001/member-rate-check -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

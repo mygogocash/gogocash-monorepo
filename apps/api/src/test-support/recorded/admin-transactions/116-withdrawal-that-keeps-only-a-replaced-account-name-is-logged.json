@@ -1,0 +1,67 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions/640511000000000000000007"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "480",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1e0-9dkW+maGE/nb5wHGGpbDdRFNjzE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "640511000000000000000007",
+      "type": "withdrawal",
+      "user_id": "640512000000000000000003",
+      "amount": 100,
+      "currency": "THB",
+      "status": "returned",
+      "date": "2099-10-10T03:00:00.000Z",
+      "flagged": false,
+      "raw": {
+        "_id": "640511000000000000000007",
+        "user_id": "640512000000000000000003",
+        "amount_total": 100,
+        "currency": "THB",
+        "status": "returned",
+        "market": "TH",
+        "createdAt": "2099-10-10T03:00:00.000Z",
+        "updatedAt": "2099-10-10T03:00:00.000Z",
+        "payout_correction_previous_account_name": "Synthetic Old Name"
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T06:56:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "transaction.detail_viewed",
+        "entity_type": "withdrawal",
+        "entity_id": "640511000000000000000007",
+        "summary": "Viewed a withdrawal with its account details",
+        "metadata": {
+          "result_count": 1,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": [
+            "640512000000000000000003"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2100-11-15T06:56:00.000Z"
+      }
+    ],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000007\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000007\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T06:56:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"transaction.detail_viewed\",\"entity_type\":\"withdrawal\",\"entity_id\":\"640511000000000000000007\",\"summary\":\"Viewed a withdrawal with its account details\",\"metadata\":{\"result_count\":1,\"query_kind\":\"empty\",\"query_len\":0,\"subject_ids\":[\"640512000000000000000003\"]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2100-11-15T06:56:00.000Z\"},\"_id\":{\"$oid\":\"f448c2000305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

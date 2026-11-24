@@ -23,6 +23,8 @@ import {
   GOGOPASS_LAUNCH_PRODUCT_IDS,
 } from 'src/customer-billing/revenuecat.options';
 import { REVENUECAT_OPTIONS } from 'src/customer-billing/revenuecat.types';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import { TransactionPort } from 'src/data-access/transaction.port';
 import { User } from 'src/user/schemas/user.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
@@ -30,6 +32,7 @@ import { RolesGuard } from '../roles.guard';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { MembershipController } from './membership.controller';
+import { MEMBERSHIP_PORT_PROVIDER } from './membership.mongo.adapter';
 import { MembershipService } from './membership.service';
 import { MembershipSummaryService } from './membership-summary.service';
 import { MembershipTier } from './schemas/membership-tier.schema';
@@ -138,6 +141,13 @@ describe('PUT /admin/membership/tiers/:id: the tier RevenueCat maps stays On (#5
     const providers: Provider[] = [
       Reflector,
       MembershipService,
+      // #6402 Part 21: the service reads and writes through its port, over
+      // the model stand-ins below, in runs of the tier model's sessions.
+      MEMBERSHIP_PORT_PROVIDER,
+      {
+        provide: TransactionPort,
+        useValue: new MongoTransactionAdapter(tiers.model.db as never),
+      },
       { provide: MembershipSummaryService, useValue: {} },
       { provide: getModelToken(User.name), useValue: {} },
       { provide: getModelToken(MembershipTier.name), useValue: tiers.model },

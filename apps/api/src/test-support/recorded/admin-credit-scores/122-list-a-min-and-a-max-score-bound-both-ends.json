@@ -1,0 +1,161 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/credit-scores?minScore=120&maxScore=650"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "598",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"256-MrMEeN+1D8Y2EOquoARz82VhPLQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "200100000000000000000001",
+          "email": "member.1@example.invalid",
+          "username": "synthetic_one",
+          "credit_score": 650,
+          "credit_tier": "Gold",
+          "createdAt": "2026-02-01T05:00:00.000Z"
+        },
+        {
+          "_id": "200100000000000000000002",
+          "email": "member.2@example.invalid",
+          "username": "synthetic_two",
+          "credit_score": 420,
+          "credit_tier": "Silver",
+          "createdAt": "2026-08-15T05:00:00.000Z"
+        },
+        {
+          "_id": "200100000000000000000003",
+          "email": "member.3@example.invalid",
+          "username": "synthetic_three",
+          "credit_score": 120,
+          "credit_tier": "Bronze",
+          "createdAt": "2026-10-01T05:00:00.000Z"
+        }
+      ],
+      "meta": {
+        "total": 3,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T07:02:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "credit_score.list_viewed",
+        "entity_type": "credit_score",
+        "summary": "Viewed credit score list",
+        "metadata": {
+          "result_count": 3,
+          "page": 1,
+          "limit": 20,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": [
+            "200100000000000000000001",
+            "200100000000000000000002",
+            "200100000000000000000003"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T07:02:00.000Z"
+      }
+    ],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "credit_score": {
+                "$gte": 120,
+                "$lte": 650
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "credit_score": {
+            "$gte": 120,
+            "$lte": 650
+          }
+        },
+        "limit": 20,
+        "sort": [
+          [
+            "credit_score",
+            -1
+          ]
+        ],
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "credit_score": 1,
+          "credit_tier": 1,
+          "createdAt": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T07:02:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "credit_score.list_viewed",
+          "entity_type": "credit_score",
+          "summary": "Viewed credit score list",
+          "metadata": {
+            "result_count": 3,
+            "page": 1,
+            "limit": 20,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": [
+              "200100000000000000000001",
+              "200100000000000000000002",
+              "200100000000000000000003"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T07:02:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

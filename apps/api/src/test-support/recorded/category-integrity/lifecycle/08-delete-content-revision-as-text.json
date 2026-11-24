@@ -1,0 +1,33 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "deleteContent",
+    "args": [
+      "646210000000000000000011",
+      {
+        "request_key": "dc-revision-text",
+        "expected_revision": "3"
+      }
+    ]
+  },
+  "output": {
+    "ok": false,
+    "name": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "expected_revision must be a positive integer",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "policies": [],
+    "cleanups": [],
+    "lifecycleCommands": [],
+    "states": [],
+    "commands": []
+  }
+}

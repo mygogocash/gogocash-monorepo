@@ -1,0 +1,151 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/session/refresh",
+    "headers": {
+      "origin": "https://admin.gogocash.co",
+      "cookie": "admin_refresh_token=<token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a001000000000000000002\",\"typ\":\"admin_refresh\",\"session_channel\":\"web\",\"session_version\":3,\"remember\":false,\"jti\":\"13a0aaaa-0000-4000-8000-000000000002\",\"chain\":\"13a0cccc-0000-4000-8000-000000000002\",\"chain_persisted\":true,\"iat\":4098409200,\"exp\":4099014000}>"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "429",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1ad-Q2/mnudxKYLNrhvqV49Ht5xgpJ8\"",
+      "set-cookie": [
+        "admin_refresh_token=<token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a001000000000000000002\",\"typ\":\"admin_refresh\",\"session_channel\":\"web\",\"session_version\":3,\"remember\":false,\"jti\":\"13a00000-0000-4000-8000-000000000001\",\"chain\":\"13a0cccc-0000-4000-8000-000000000002\",\"chain_persisted\":true,\"iat\":4098409200,\"exp\":4099014000}>; Max-Age=2592000; Path=/admin/session; Expires=Tue, 15 Dec 2099 07:00:00 GMT; HttpOnly; SameSite=Strict"
+      ],
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "token": "<token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a001000000000000000002\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"email\":\"admin-2@example.invalid\",\"username\":\"Synthetic Admin 2\",\"role\":\"superadmin\",\"session_version\":3,\"iat\":4098409200,\"exp\":4098410100}>",
+      "expires_in": 900,
+      "refresh_expires_in": 604800
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "admin_refresh_chains",
+        "filter": {
+          "chain_id": "13a0cccc-0000-4000-8000-000000000002",
+          "admin_id": {
+            "$oid": "13a001000000000000000002"
+          },
+          "session_channel": "web",
+          "revoked_at": null
+        },
+        "update": [
+          {
+            "$set": {
+              "current_jti": {
+                "$cond": [
+                  {
+                    "$eq": [
+                      "$current_jti",
+                      "13a0aaaa-0000-4000-8000-000000000002"
+                    ]
+                  },
+                  "13a00000-0000-4000-8000-000000000001",
+                  "$current_jti"
+                ]
+              },
+              "expires_at": {
+                "$cond": [
+                  {
+                    "$eq": [
+                      "$current_jti",
+                      "13a0aaaa-0000-4000-8000-000000000002"
+                    ]
+                  },
+                  {
+                    "$date": "2099-11-22T07:00:00.000Z"
+                  },
+                  "$expires_at"
+                ]
+              },
+              "revoked_at": {
+                "$cond": [
+                  {
+                    "$eq": [
+                      "$current_jti",
+                      "13a0aaaa-0000-4000-8000-000000000002"
+                    ]
+                  },
+                  "$revoked_at",
+                  {
+                    "$date": "2099-11-15T07:00:00.000Z"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$set": {
+              "updatedAt": {
+                "$date": "2099-11-15T07:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "new": false,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a001000000000000000002\"}},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify admin_refresh_chains {\"findAndModify\":\"admin_refresh_chains\",\"query\":{\"chain_id\":\"13a0cccc-0000-4000-8000-000000000002\",\"admin_id\":{\"$oid\":\"13a001000000000000000002\"},\"session_channel\":\"web\",\"revoked_at\":null},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":[{\"$set\":{\"current_jti\":{\"$cond\":[{\"$eq\":[\"$current_jti\",\"13a0aaaa-0000-4000-8000-000000000002\"]},\"13a00000-0000-4000-8000-000000000001\",\"$current_jti\"]},\"expires_at\":{\"$cond\":[{\"$eq\":[\"$current_jti\",\"13a0aaaa-0000-4000-8000-000000000002\"]},{\"$date\":\"2099-11-22T07:00:00.000Z\"},\"$expires_at\"]},\"revoked_at\":{\"$cond\":[{\"$eq\":[\"$current_jti\",\"13a0aaaa-0000-4000-8000-000000000002\"]},\"$revoked_at\",{\"$date\":\"2099-11-15T07:00:00.000Z\"}]}}},{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T07:00:00.000Z\"}}}]}"
+    ],
+    "rows": {
+      "admin_refresh_chains": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "13a002000000000000000002"
+            },
+            "admin_id": {
+              "$oid": "13a001000000000000000002"
+            },
+            "chain_id": "13a0cccc-0000-4000-8000-000000000002",
+            "createdAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "current_jti": "13a00000-0000-4000-8000-000000000001",
+            "expires_at": {
+              "$date": "2099-11-22T07:00:00.000Z"
+            },
+            "revoked_at": null,
+            "session_channel": "web",
+            "updatedAt": {
+              "$date": "2099-11-15T07:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "accessCheck": []
+  }
+}

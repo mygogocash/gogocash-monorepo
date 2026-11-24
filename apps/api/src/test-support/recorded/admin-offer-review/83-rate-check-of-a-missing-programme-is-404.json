@@ -1,0 +1,62 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/offer/360100000000000000000063/member-rate-check"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "150",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"96-lzE60BWJvOCQ9Zek0PEYyhVxbQ0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Offer not found",
+      "timestamp": "2026-11-15T06:23:00.000Z",
+      "path": "/admin/offer/360100000000000000000063/member-rate-check"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000063"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "commission_store": 1,
+          "commissions": 1,
+          "product_type": 1,
+          "upsize_special_commission": 1,
+          "upsize_product_types": 1,
+          "countries": 1,
+          "countries_iso": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/offer/360100000000000000000063/member-rate-check -> 404: Offer not found",
+          "NotFoundException: Offer not found"
+        ]
+      }
+    ],
+    "media": []
+  }
+}

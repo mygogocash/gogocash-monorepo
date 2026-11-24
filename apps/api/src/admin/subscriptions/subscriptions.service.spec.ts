@@ -2,7 +2,9 @@ import { NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { SubscriptionsService } from './subscriptions.service';
+import { MongoSubscriptionPlansAdapter } from './subscription-plans.mongo.adapter';
 
 /*
  * #3960 (1 Nov ready check, item 2): a subscription plan is a money setting
@@ -46,14 +48,16 @@ describe('SubscriptionsService plan saves, with their event (#3960)', () => {
   });
 
   function serviceOver(planModel: Record<string, unknown>) {
+    const model = {
+      db: { startSession: jest.fn().mockResolvedValue(session) },
+      ...planModel,
+    };
     return new SubscriptionsService(
       new MongoUserReadAdapter({} as never),
-      {
-        db: { startSession: jest.fn().mockResolvedValue(session) },
-        ...planModel,
-      } as never,
+      new MongoSubscriptionPlansAdapter(model as never),
       {} as never,
       { append, appendRequired } as never,
+      new MongoTransactionAdapter(model.db as never),
     );
   }
 

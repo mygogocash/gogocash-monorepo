@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/subscription/plans/200500000000000000000004"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "207",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cf-1XXihOwZA9yOWt/Cu/cOd0BhV20\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Only admins whose markets include Thailand can change the subscription plans.",
+      "timestamp": "2026-11-15T11:46:00.000Z",
+      "path": "/admin/subscription/plans/200500000000000000000004"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "DELETE /admin/subscription/plans/200500000000000000000004 -> 403: Only admins whose markets include Thailand can change the subscription plans.",
+          "ForbiddenException: Only admins whose markets include Thailand can change the subscription plans."
+        ]
+      }
+    ]
+  }
+}

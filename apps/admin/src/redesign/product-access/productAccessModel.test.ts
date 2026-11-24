@@ -22,7 +22,10 @@ import {
   withMode,
 } from "./productAccessModel";
 
-/** A chrome matrix with only the parts this page reads. */
+/**
+ * A chrome matrix with only the parts this page reads. The API's matrix still
+ * carries a `spend` feature (#6834 step 4 drops it); the page reads none of it.
+ */
 function chrome(
   live: Record<string, Array<"spend" | "compare">>,
   codes: readonly string[],
@@ -45,8 +48,8 @@ const NINE = ["TH", "VN", "PH", "LA", "MY", "ID", "SG", "KH", "MM"];
 describe("productCountries", () => {
   it("given Thailand on of nine > then Thailand on and 8 off", () => {
     const countries = productCountries(
-      chrome({ TH: ["spend"] }, NINE),
-      "spend",
+      chrome({ TH: ["compare"] }, NINE),
+      "compare",
     );
     expect(countries.on).toEqual(["Thailand"]);
     expect(countries.offCount).toBe(8);
@@ -54,6 +57,12 @@ describe("productCountries", () => {
   });
 
   it("given a feature that is only hidden > then it is not on", () => {
+    const countries = productCountries(chrome({}, NINE), "compare");
+    expect(countries.on).toEqual([]);
+    expect(countries.offCount).toBe(9);
+  });
+
+  it("given only another feature on in Thailand > then GoGoCompare is not on there", () => {
     const countries = productCountries(
       chrome({ TH: ["spend"] }, NINE),
       "compare",
@@ -116,7 +125,6 @@ describe("brakeWord", () => {
 
 function view(): ProductAccessView {
   return {
-    spend: { product: "spend", mode: "allowlist", grant_count: 3 },
     compare: {
       product: "compare",
       mode: "off",
@@ -129,23 +137,13 @@ function view(): ProductAccessView {
 describe("apiBrakeFor", () => {
   it("given GoGoCompare > then its api_brake_on", () => {
     expect(apiBrakeFor(view(), "compare")).toBe(false);
-  });
-
-  it("given GoGoSpend > then no brake", () => {
-    expect(apiBrakeFor(view(), "spend")).toBeUndefined();
+    const open = view();
+    open.compare.api_brake_on = true;
+    expect(apiBrakeFor(open, "compare")).toBe(true);
   });
 });
 
 describe("withMode", () => {
-  it("given a saved GoGoSpend mode > then only GoGoSpend's mode changes", () => {
-    const before = view();
-    expect(withMode(before, "spend", "off")).toEqual({
-      ...before,
-      spend: { ...before.spend, mode: "off" },
-    });
-    expect(before.spend.mode).toBe("allowlist");
-  });
-
   it("given a saved GoGoCompare mode > then only GoGoCompare's mode changes", () => {
     const before = view();
     expect(withMode(before, "compare", "everyone")).toEqual({
@@ -177,19 +175,19 @@ describe("grantLabel", () => {
 
 describe("everyoneConsequence", () => {
   it("given the count > then the countries and the number, and the list stays", () => {
-    const text = everyoneConsequence("spend", ["Thailand"], {
+    const text = everyoneConsequence("compare", ["Thailand"], {
       kind: "count",
       value: 41280,
     });
     expect(text).toContain(
-      "Every member in Thailand can use GoGoSpend at once.",
+      "Every member in Thailand can use GoGoCompare at once.",
     );
     expect(text).toContain("Members it reaches: 41,280.");
     expect(text).toContain("The member list stays saved.");
   });
 
   it("given a refusal (R112) > then the API's words and no number", () => {
-    const text = everyoneConsequence("spend", ["Thailand", "Vietnam"], {
+    const text = everyoneConsequence("compare", ["Thailand", "Vietnam"], {
       kind: "refused",
       words: "This record is outside your assigned markets.",
     });
@@ -202,24 +200,17 @@ describe("everyoneConsequence", () => {
 
   it("given no route yet > then waiting on the server", () => {
     expect(
-      everyoneConsequence("spend", ["Thailand"], { kind: "waiting" }),
+      everyoneConsequence("compare", ["Thailand"], { kind: "waiting" }),
     ).toContain("Members it reaches: waiting on the server.");
   });
 
   it("given a failed count > then could not count with the words", () => {
     expect(
-      everyoneConsequence("spend", ["Thailand"], {
+      everyoneConsequence("compare", ["Thailand"], {
         kind: "failed",
         words: "Internal server error",
       }),
     ).toContain("Members it reaches: could not count. Internal server error");
-  });
-
-  it("given no country is on > then nobody until Markets switches one on", () => {
-    const text = everyoneConsequence("spend", [], { kind: "count", value: 0 });
-    expect(text).toContain(
-      "GoGoSpend is switched on in no country, so nobody can use it until a country is switched on in Markets.",
-    );
   });
 
   it("given GoGoCompare > then visitors who are not signed in are named", () => {
@@ -258,7 +249,7 @@ describe("everyoneConsequence", () => {
     );
   });
 
-  it("given GoGoCompare with the safety brake off, or GoGoSpend > then no brake sentence", () => {
+  it("given GoGoCompare with the safety brake off, or no brake value > then no brake sentence", () => {
     const brake = "Price checks stay stopped";
     expect(
       everyoneConsequence(
@@ -268,13 +259,9 @@ describe("everyoneConsequence", () => {
         true,
       ),
     ).not.toContain(brake);
+    // Only a brake that is known to be on says so; an unread one says nothing.
     expect(
-      everyoneConsequence(
-        "spend",
-        ["Thailand"],
-        { kind: "count", value: 5 },
-        false,
-      ),
+      everyoneConsequence("compare", ["Thailand"], { kind: "count", value: 5 }),
     ).not.toContain(brake);
   });
 });
@@ -284,21 +271,9 @@ describe("everyoneConsequence", () => {
 // question does not say every member loses it. Null countries (they could not
 // be read again) keep the words that say every member loses it.
 describe("offConsequence", () => {
-  it("given GoGoSpend on in a country > then every member loses access, and the list stays", () => {
-    expect(offConsequence("spend", ["Thailand"])).toBe(
-      "Every member loses access to GoGoSpend at once. Nobody can use it until it is switched back on here. The member list stays saved.",
-    );
-  });
-
-  it("given GoGoCompare on in a country > then visitors who are not signed in lose it too", () => {
+  it("given GoGoCompare on in a country > then every member and visitors who are not signed in lose it, and the list stays", () => {
     expect(offConsequence("compare", ["Thailand"])).toBe(
       "Every member loses access to GoGoCompare at once, and so do visitors who are not signed in. Nobody can use it until it is switched back on here. The member list stays saved.",
-    );
-  });
-
-  it("given GoGoSpend on in no country > then no member uses it in the app now", () => {
-    expect(offConsequence("spend", [])).toBe(
-      "GoGoSpend is switched on in no country, so no member can use it in the app now. Nobody can use it until it is switched back on here. The member list stays saved.",
     );
   });
 
@@ -309,9 +284,6 @@ describe("offConsequence", () => {
   });
 
   it("given countries that could not be read again > then every member loses access", () => {
-    expect(offConsequence("spend", null)).toBe(
-      offConsequence("spend", ["Thailand"]),
-    );
     expect(offConsequence("compare", null)).toBe(
       offConsequence("compare", ["Thailand"]),
     );
@@ -321,44 +293,32 @@ describe("offConsequence", () => {
 // Review r5 M2: an empty list lets nobody in, so leaving Everyone for it cuts
 // every member off, as Off does, and asks first.
 describe("emptyListConsequence", () => {
-  it("given GoGoSpend on in a country > then the list is empty and every member loses access", () => {
-    expect(emptyListConsequence("spend", ["Thailand"])).toBe(
-      "The list is empty. Every member loses access to GoGoSpend at once. Only members added to the list can use it.",
-    );
-  });
-
-  it("given GoGoCompare on in a country > then visitors who are not signed in lose it too", () => {
+  it("given GoGoCompare on in a country > then the list is empty and every member and visitor loses it", () => {
     expect(emptyListConsequence("compare", ["Thailand"])).toBe(
       "The list is empty. Every member loses access to GoGoCompare at once, and so do visitors who are not signed in. Only members added to the list can use it.",
     );
   });
 
   it("given no country on > then no member uses it in the app now", () => {
-    expect(emptyListConsequence("spend", [])).toBe(
-      "The list is empty. GoGoSpend is switched on in no country, so no member can use it in the app now. Only members added to the list can use it.",
-    );
     expect(emptyListConsequence("compare", [])).toBe(
       "The list is empty. GoGoCompare is switched on in no country, so no member can use it in the app now. Visitors who are not signed in lose it at once. Only members added to the list can use it.",
     );
   });
 
   it("given countries that could not be read again > then every member loses access", () => {
-    expect(emptyListConsequence("spend", null)).toBe(
-      emptyListConsequence("spend", ["Thailand"]),
+    expect(emptyListConsequence("compare", null)).toBe(
+      emptyListConsequence("compare", ["Thailand"]),
     );
   });
 
   // #5302 review r1 L1: a region lead's count covers only its own
   // countries, so the list may hold members elsewhere, who keep access.
   it("given a count of the admin's countries only > then says no member in your countries is on the list", () => {
-    expect(emptyListConsequence("spend", ["Thailand"], true)).toBe(
-      "No member in your countries is on the list. Every member in your countries loses access to GoGoSpend at once. Only members added to the list can use it.",
-    );
     expect(emptyListConsequence("compare", ["Thailand"], true)).toBe(
       "No member in your countries is on the list. Every member in your countries loses access to GoGoCompare at once, and so do visitors who are not signed in. Only members added to the list can use it.",
     );
-    expect(emptyListConsequence("spend", [], true)).toBe(
-      "No member in your countries is on the list. GoGoSpend is switched on in no country, so no member can use it in the app now. Only members added to the list can use it.",
+    expect(emptyListConsequence("compare", [], true)).toBe(
+      "No member in your countries is on the list. GoGoCompare is switched on in no country, so no member can use it in the app now. Visitors who are not signed in lose it at once. Only members added to the list can use it.",
     );
   });
 });

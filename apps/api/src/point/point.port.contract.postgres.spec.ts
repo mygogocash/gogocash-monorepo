@@ -28,9 +28,9 @@ import {
 } from './point.postgres.adapter';
 
 /**
- * #6602 Part 4: the Point port on a PostgreSQL 18, running the same contract
+ * #6602 Part 4: the Point port on a PostgreSQL 19, running the same contract
  * as the MongoDB adapter, unchanged. The server is the throwaway one the
- * helper starts; without PostgreSQL 18 binaries the spec skips.
+ * helper starts; without PostgreSQL 19 binaries the spec skips.
  */
 const skipReason = postgresTestSkipReason();
 const describePostgres = skipReason === null ? describe : describe.skip;

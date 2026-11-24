@@ -1,0 +1,70 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/subscription/stats"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "126",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7e-bDd6brnQSUVXDSk+kDfvhfRIhoc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T06:50:00.000Z",
+      "path": "/admin/subscription/stats"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "subscriptions",
+        "pipeline": [
+          {
+            "$match": {
+              "status": "active"
+            }
+          },
+          {
+            "$lookup": {
+              "from": "subscriptionplans",
+              "localField": "plan_id",
+              "foreignField": "_id",
+              "as": "plan"
+            }
+          },
+          {
+            "$unwind": {
+              "path": "$plan",
+              "preserveNullAndEmptyArrays": true
+            }
+          },
+          {
+            "$group": {
+              "_id": null,
+              "total_revenue": {
+                "$sum": "$plan.price"
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/subscription/stats -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

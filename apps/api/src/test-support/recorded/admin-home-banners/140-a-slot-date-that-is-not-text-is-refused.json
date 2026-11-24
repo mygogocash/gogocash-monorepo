@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/banner-home",
+    "body": {
+      "start_date_1": 20261005
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "127",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7f-Xu52VK8StJtL09eldSWd05+RbWQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "start_date_1 must be a string",
+      "timestamp": "2026-11-15T07:20:00.000Z",
+      "path": "/admin/banner-home"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/banner-home -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/commission-management/deeplink",
+    "body": {
+      "offerId": "360100000000000000000063",
+      "deeplink": "https://app.example.invalid/x"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "132",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"84-cHIbay8dexHa58G9tndPWq8NZqY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Offer not found",
+      "timestamp": "2026-11-15T06:13:00.000Z",
+      "path": "/admin/commission-management/deeplink"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000063"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/commission-management/deeplink -> 404: Offer not found",
+          "NotFoundException: Offer not found"
+        ]
+      }
+    ],
+    "partner": []
+  }
+}

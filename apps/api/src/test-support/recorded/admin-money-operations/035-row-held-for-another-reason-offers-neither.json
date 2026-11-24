@@ -1,0 +1,128 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/held-conversions/preview",
+    "body": {
+      "conversion_id": "9019"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "818",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"332-mrJhlKlDH7NXhS2z/Ox8Mr2bNHA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "preview_token": "recorded-token-step-0035-no-0001",
+      "expires_at": "2099-11-15T05:50:00.000Z",
+      "summary": {
+        "conversion_id": 9019,
+        "offer_id": 301,
+        "offer_name": "Synthetic Shop 301",
+        "member_ref": "...000013",
+        "market": "TH",
+        "payout": "97.87",
+        "currency": "THB",
+        "conversion_status": "quarantined",
+        "flag_reason": "amount_out_of_range",
+        "awaiting_fx": false,
+        "held_since": "2099-11-01T22:00:00.000Z",
+        "ordered_at": "2099-11-01T21:00:00.000Z",
+        "source": "involve",
+        "evidence": "no_user",
+        "open_hold": false,
+        "original_conversion_status": "approved",
+        "release": {
+          "possible": false,
+          "restores_to": null,
+          "refusal": "wrong_flag_reason"
+        },
+        "release_refused_reason": null,
+        "kept": null,
+        "rule": null,
+        "keep": {
+          "possible": false,
+          "effect": "Stays held and unpaid. A later reviewed release is still possible.",
+          "refusal": "not_an_open_hold",
+          "note_only": false,
+          "current_note": null
+        }
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":9019},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_money_operation_previews {\"insert\":\"admin_money_operation_previews\",\"documents\":[{\"token\":\"recorded-token-step-0035-no-0001\",\"kind\":\"held_conversion\",\"actor_id\":\"recorder-admin\",\"params_key\":\"{\\\"conversion_id\\\":\\\"9019\\\"}\",\"state_hash\":\"c7fc2ad2a482e7cf6272834c0c8e4edb5e9e2e127fd52731f8e2392a0433d73f\",\"summary\":{\"conversion_id\":9019,\"offer_id\":301,\"offer_name\":\"Synthetic Shop 301\",\"member_ref\":\"...000013\",\"market\":\"TH\",\"payout\":\"97.87\",\"currency\":\"THB\",\"conversion_status\":\"quarantined\",\"flag_reason\":\"amount_out_of_range\",\"awaiting_fx\":false,\"held_since\":{\"$date\":\"2099-11-01T22:00:00.000Z\"},\"ordered_at\":{\"$date\":\"2099-11-01T21:00:00.000Z\"},\"source\":\"involve\",\"evidence\":\"no_user\",\"open_hold\":false,\"original_conversion_status\":\"approved\",\"release\":{\"possible\":false,\"restores_to\":null,\"refusal\":\"wrong_flag_reason\"},\"release_refused_reason\":null,\"kept\":null,\"rule\":null,\"keep\":{\"possible\":false,\"effect\":\"Stays held and unpaid. A later reviewed release is still possible.\",\"refusal\":\"not_an_open_hold\",\"note_only\":false,\"current_note\":null}},\"expires_at\":{\"$date\":\"2099-11-15T05:50:00.000Z\"},\"_id\":{\"$oid\":\"f448af040305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T05:35:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T05:35:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_money_operation_previews": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448af040305060402000001"
+            },
+            "actor_id": "recorder-admin",
+            "createdAt": {
+              "$date": "2099-11-15T05:35:00.000Z"
+            },
+            "expires_at": {
+              "$date": "2099-11-15T05:50:00.000Z"
+            },
+            "kind": "held_conversion",
+            "params_key": "{\"conversion_id\":\"9019\"}",
+            "state_hash": "c7fc2ad2a482e7cf6272834c0c8e4edb5e9e2e127fd52731f8e2392a0433d73f",
+            "summary": {
+              "awaiting_fx": false,
+              "conversion_id": 9019,
+              "conversion_status": "quarantined",
+              "currency": "THB",
+              "evidence": "no_user",
+              "flag_reason": "amount_out_of_range",
+              "held_since": {
+                "$date": "2099-11-01T22:00:00.000Z"
+              },
+              "keep": {
+                "current_note": null,
+                "effect": "Stays held and unpaid. A later reviewed release is still possible.",
+                "note_only": false,
+                "possible": false,
+                "refusal": "not_an_open_hold"
+              },
+              "kept": null,
+              "market": "TH",
+              "member_ref": "...000013",
+              "offer_id": 301,
+              "offer_name": "Synthetic Shop 301",
+              "open_hold": false,
+              "ordered_at": {
+                "$date": "2099-11-01T21:00:00.000Z"
+              },
+              "original_conversion_status": "approved",
+              "payout": "97.87",
+              "release": {
+                "possible": false,
+                "refusal": "wrong_flag_reason",
+                "restores_to": null
+              },
+              "release_refused_reason": null,
+              "rule": null,
+              "source": "involve"
+            },
+            "token": "recorded-token-step-0035-no-0001",
+            "updatedAt": {
+              "$date": "2099-11-15T05:35:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "adminService": [],
+    "ingest": []
+  }
+}

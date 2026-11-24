@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/session/mcp/exchange",
+    "headers": {},
+    "body": {
+      "accessToken": "<token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"email\":\"admin-2@example.invalid\",\"iat\":4098426840,\"exp\":4098427740}>"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "167",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a7-mYO6xu/3XX1/X+2jsxY6jdc5Tz8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is no longer valid. Please sign in again.",
+      "timestamp": "2099-11-15T11:54:00.000Z",
+      "path": "/admin/session/mcp/exchange"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/session/mcp/exchange -> 401: Your admin session is no longer valid. Please sign in again.",
+          "UnauthorizedException: Your admin session is no longer valid. Please sign in again."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "accessCheck": []
+  }
+}

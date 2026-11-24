@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?type=refund"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "179",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b3-OsQJp6ST38Pl9YL8yKQFdJvEfwQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "type must be one of the following values: conversion, withdrawal",
+      "timestamp": "2099-11-15T06:02:00.000Z",
+      "path": "/admin/transactions?type=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/transactions?type=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

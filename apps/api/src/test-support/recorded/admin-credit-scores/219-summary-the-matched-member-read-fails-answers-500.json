@@ -1,0 +1,70 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/credit-scores/summary?search=member"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "147",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"93-9j3cQ0cyJlYomGogNEpUbvFUXDs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T08:39:00.000Z",
+      "path": "/admin/credit-scores/summary?search=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "email": {
+                    "$regex": "member",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "username": {
+                    "$regex": "member",
+                    "$options": "i"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": "$credit_tier",
+              "count": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "maxTimeMS": 5000,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/credit-scores/summary?search=[redacted] -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

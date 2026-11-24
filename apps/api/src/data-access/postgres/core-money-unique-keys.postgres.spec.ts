@@ -18,7 +18,7 @@ import {
 
 /**
  * #6409 (Neon S2.2): every unique key the money code relies on, on a real
- * PostgreSQL 18, built from every migration file on an empty schema.
+ * PostgreSQL 19, built from every migration file on an empty schema.
  *
  * The list is the production index list of 15 Nov 2026 (#6348,
  * docs/migration/stage-0-evidence.md) together with every unique index the

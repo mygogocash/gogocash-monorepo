@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/user/rating"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "113",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"71-2qwKyipAA+RI5B5pksz1cvNH28k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T20:34:00.000Z",
+      "path": "/user/rating"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /user/rating -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

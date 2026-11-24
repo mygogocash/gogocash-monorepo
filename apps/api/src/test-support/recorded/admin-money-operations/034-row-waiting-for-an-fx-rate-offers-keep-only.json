@@ -1,0 +1,157 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/held-conversions/preview",
+    "body": {
+      "conversion_id": "9003"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "1144",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"478-zHtV4ABqT5+FgcrxcocScyfM5cs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "preview_token": "recorded-token-step-0034-no-0001",
+      "expires_at": "2099-11-15T05:49:00.000Z",
+      "summary": {
+        "conversion_id": 9003,
+        "offer_id": 301,
+        "offer_name": "Synthetic Shop 301",
+        "member_ref": "...000003",
+        "market": "TH",
+        "payout": "12.345678",
+        "currency": "USD",
+        "conversion_status": "quarantined",
+        "flag_reason": "unconfirmed_first_approval",
+        "awaiting_fx": true,
+        "held_since": "2099-11-01T06:00:00.000Z",
+        "ordered_at": "2099-11-01T05:00:00.000Z",
+        "source": "involve",
+        "evidence": "other_brand_only",
+        "open_hold": true,
+        "original_conversion_status": "approved",
+        "release": {
+          "possible": false,
+          "restores_to": null,
+          "refusal": "fx_pending"
+        },
+        "release_refused_reason": null,
+        "kept": null,
+        "rule": {
+          "flag_reason": "unconfirmed_first_approval",
+          "title": "Approved on first sight, not yet confirmed",
+          "release_policy": "manual_partner_check",
+          "summary": "No automatic rule decides this hold yet. Check the order with the partner before releasing. Involve authoritative pull may release it when the partner re-confirms.",
+          "auto_enabled": false
+        },
+        "keep": {
+          "possible": true,
+          "effect": "Stays held and unpaid. A later reviewed release is still possible.",
+          "refusal": null,
+          "note_only": false,
+          "current_note": null
+        }
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":9003},\"limit\":1,\"singleBatch\":true}",
+      "find deeplinks {\"find\":\"deeplinks\",\"filter\":{\"$or\":[{\"user_id\":{\"$in\":[\"640521000000000000000003\",{\"$oid\":\"640521000000000000000003\"}]}},{\"owner_id\":{\"$in\":[\"640521000000000000000003\",{\"$oid\":\"640521000000000000000003\"}]}}]},\"projection\":{\"offer_id\":1}}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"offer_id\":{\"$in\":[301,303]}},\"projection\":{\"offer_id\":1,\"brand_id\":1}}",
+      "insert admin_money_operation_previews {\"insert\":\"admin_money_operation_previews\",\"documents\":[{\"token\":\"recorded-token-step-0034-no-0001\",\"kind\":\"held_conversion\",\"actor_id\":\"recorder-admin\",\"params_key\":\"{\\\"conversion_id\\\":\\\"9003\\\"}\",\"state_hash\":\"656ce5086b4cf3066acc4bdb9f4b30904f215f6207441c54985783dda6b37b1b\",\"summary\":{\"conversion_id\":9003,\"offer_id\":301,\"offer_name\":\"Synthetic Shop 301\",\"member_ref\":\"...000003\",\"market\":\"TH\",\"payout\":\"12.345678\",\"currency\":\"USD\",\"conversion_status\":\"quarantined\",\"flag_reason\":\"unconfirmed_first_approval\",\"awaiting_fx\":true,\"held_since\":{\"$date\":\"2099-11-01T06:00:00.000Z\"},\"ordered_at\":{\"$date\":\"2099-11-01T05:00:00.000Z\"},\"source\":\"involve\",\"evidence\":\"other_brand_only\",\"open_hold\":true,\"original_conversion_status\":\"approved\",\"release\":{\"possible\":false,\"restores_to\":null,\"refusal\":\"fx_pending\"},\"release_refused_reason\":null,\"kept\":null,\"rule\":{\"flag_reason\":\"unconfirmed_first_approval\",\"title\":\"Approved on first sight, not yet confirmed\",\"release_policy\":\"manual_partner_check\",\"summary\":\"No automatic rule decides this hold yet. Check the order with the partner before releasing. Involve authoritative pull may release it when the partner re-confirms.\",\"auto_enabled\":false},\"keep\":{\"possible\":true,\"effect\":\"Stays held and unpaid. A later reviewed release is still possible.\",\"refusal\":null,\"note_only\":false,\"current_note\":null}},\"expires_at\":{\"$date\":\"2099-11-15T05:49:00.000Z\"},\"_id\":{\"$oid\":\"f448aec80305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T05:34:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T05:34:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_money_operation_previews": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448aec80305060402000001"
+            },
+            "actor_id": "recorder-admin",
+            "createdAt": {
+              "$date": "2099-11-15T05:34:00.000Z"
+            },
+            "expires_at": {
+              "$date": "2099-11-15T05:49:00.000Z"
+            },
+            "kind": "held_conversion",
+            "params_key": "{\"conversion_id\":\"9003\"}",
+            "state_hash": "656ce5086b4cf3066acc4bdb9f4b30904f215f6207441c54985783dda6b37b1b",
+            "summary": {
+              "awaiting_fx": true,
+              "conversion_id": 9003,
+              "conversion_status": "quarantined",
+              "currency": "USD",
+              "evidence": "other_brand_only",
+              "flag_reason": "unconfirmed_first_approval",
+              "held_since": {
+                "$date": "2099-11-01T06:00:00.000Z"
+              },
+              "keep": {
+                "current_note": null,
+                "effect": "Stays held and unpaid. A later reviewed release is still possible.",
+                "note_only": false,
+                "possible": true,
+                "refusal": null
+              },
+              "kept": null,
+              "market": "TH",
+              "member_ref": "...000003",
+              "offer_id": 301,
+              "offer_name": "Synthetic Shop 301",
+              "open_hold": true,
+              "ordered_at": {
+                "$date": "2099-11-01T05:00:00.000Z"
+              },
+              "original_conversion_status": "approved",
+              "payout": "12.345678",
+              "release": {
+                "possible": false,
+                "refusal": "fx_pending",
+                "restores_to": null
+              },
+              "release_refused_reason": null,
+              "rule": {
+                "auto_enabled": false,
+                "flag_reason": "unconfirmed_first_approval",
+                "release_policy": "manual_partner_check",
+                "summary": "No automatic rule decides this hold yet. Check the order with the partner before releasing. Involve authoritative pull may release it when the partner re-confirms.",
+                "title": "Approved on first sight, not yet confirmed"
+              },
+              "source": "involve"
+            },
+            "token": "recorded-token-step-0034-no-0001",
+            "updatedAt": {
+              "$date": "2099-11-15T05:34:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "adminService": [],
+    "ingest": [
+      [
+        "issuedMintIds",
+        "640521000000000000000003",
+        301,
+        "involve",
+        77
+      ],
+      [
+        "earliestIssuedMintAt",
+        "640521000000000000000003",
+        301,
+        "involve",
+        77
+      ]
+    ]
+  }
+}

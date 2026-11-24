@@ -6,6 +6,7 @@ import {
   BrandGrouping,
   BrandGroupingSchema,
 } from 'src/admin/brand-grouping/brand-grouping.schema';
+import { MongoBrandGroupingAdapter } from 'src/admin/brand-grouping/brand-grouping.mongo.adapter';
 import { BrandGroupingService } from 'src/admin/brand-grouping/brand-grouping.service';
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import {
@@ -367,13 +368,10 @@ describeLocalMongo(
           offers,
           sources as never,
           states as never,
+          policies as never,
+          commands as never,
         );
         const integrity = new CategoryIntegrityService(
-          connection,
-          categories,
-          policies as never,
-          sources as never,
-          commands as never,
           {} as never,
           {} as never,
           fence,
@@ -382,10 +380,7 @@ describeLocalMongo(
           new MongoTransactionAdapter(connection),
         );
         const grouping = new BrandGroupingService(
-          offers,
-          brands,
-          groupings,
-          routes,
+          new MongoBrandGroupingAdapter(offers, brands, groupings, routes),
           integrity,
           { touchAttachInSession: async () => ({ tracked: false }) } as never,
           { appendRequired: async () => undefined } as never,

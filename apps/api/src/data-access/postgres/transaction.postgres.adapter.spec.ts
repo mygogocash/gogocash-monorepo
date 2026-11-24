@@ -4,6 +4,7 @@ import pg from 'pg';
 import type { Pool } from 'pg';
 
 import {
+  externalPostgresConfigured,
   postgresTestSkipReason,
   startTestPostgres,
   type TestPostgres,
@@ -33,7 +34,7 @@ import {
 /**
  * What the shared contract does not pin: Prisma's three error shapes, the
  * lock timeout, Prisma's own timers, a client kept after run, and a
- * connection that dies mid-run. Throwaway PostgreSQL 18.
+ * connection that dies mid-run. Throwaway PostgreSQL 19.
  */
 const skipReason = postgresTestSkipReason();
 const describePostgres = skipReason === null ? describe : describe.skip;
@@ -1586,7 +1587,8 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
         'a session SET of a name that starts with local.',
         "SET local.foo = 'bar'",
       ],
-      // #6725's review, FP11: PostgreSQL 18.7 reads both as session settings.
+      // #6725's review, FP11: PostgreSQL 19 reads both as session settings,
+      // as 18.7 did (#6864).
       [
         'a session SET of local . foo, with spaces before the dot',
         "SET local . foo = 'a'",
@@ -1600,7 +1602,8 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
         "SELECT set_config('lock_timeout', '1316ms', -- x\rfalse)",
       ],
       // #6725's review, finding 3: with it off, a plain string can hide a
-      // statement from the guard.
+      // statement from the guard. PostgreSQL 19 refuses `off` itself
+      // (#6864); the guard still refuses every change of the setting.
       [
         'SET LOCAL standard_conforming_strings',
         'SET LOCAL standard_conforming_strings = off',
@@ -1914,8 +1917,10 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
             await c.$executeRawUnsafe(
               'SET LOCAL standard_conforming_strings = off',
             );
-            // With the setting off, the first string runs to the second
-            // quote and the COMMIT is a statement.
+            // Where the setting can be off (before PostgreSQL 19), the first
+            // string runs to the second quote and the COMMIT is a statement.
+            // On 19 the server refuses `off` (the next test), so here the
+            // guard alone answers: it refuses before the server sees the SET.
             await c.$executeRawUnsafe(
               "SELECT 'x\\' AS a, '; COMMIT; SELECT ''",
             );
@@ -1933,6 +1938,42 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
           committed: [0, 0],
         });
       });
+
+      // #6864: PostgreSQL 19 keeps standard_conforming_strings on. Sent past
+      // the adapter, these three forms that turn it off are refused by the
+      // server too (0A000), so for them the guard is defence in depth. A
+      // hosted server may be another major, so this runs on the throwaway
+      // server only, whose version the helper checks.
+      (externalPostgresConfigured() ? it.skip : it)(
+        'the throwaway PostgreSQL 19 refuses standard_conforming_strings = off itself (#6864)',
+        async () => {
+          const client = await plainPool(1).connect();
+          try {
+            const answers: string[] = [];
+            for (const statement of [
+              'SET LOCAL standard_conforming_strings = off',
+              "SELECT set_config('standard_conforming_strings', 'off', true)",
+              'SET standard_conforming_strings = off',
+            ]) {
+              await client.query('BEGIN');
+              answers.push(await stateOf(client.query(statement)));
+              await client.query('ROLLBACK');
+            }
+            const shown = await client.query(
+              'SHOW standard_conforming_strings',
+            );
+            expect({
+              answers,
+              setting: shown.rows[0].standard_conforming_strings,
+            }).toEqual({
+              answers: ['0A000', '0A000', '0A000'],
+              setting: 'on',
+            });
+          } finally {
+            client.release();
+          }
+        },
+      );
 
       it("lets fn read through a checkout of its own from the same pool, and commits both of fn's writes (F1)", async () => {
         const pool = plainPool(2);

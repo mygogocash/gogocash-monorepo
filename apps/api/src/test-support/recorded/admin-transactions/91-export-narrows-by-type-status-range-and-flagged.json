@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions/export?type=withdrawal&status=pending&range=30d"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-disposition": "attachment; filename=transactions.csv",
+      "content-length": "498",
+      "content-type": "text/csv; charset=utf-8",
+      "etag": "W/\"1f2-sW5W4LtrZLXw6gyAIPoiZzR+y/k\"",
+      "x-powered-by": "Express"
+    },
+    "body": "_id,type,user_id,amount,currency,status,date,offer_name,flagged\n640511000000000000000001,withdrawal,640512000000000000000001,100,THB,pending,2099-11-14T06:00:00.000Z,,false\n640511000000000000000010,withdrawal,640512000000000000000003,100,THB,pending,2099-11-08T16:59:59.999Z,,false\n640511000000000000000006,withdrawal,640512000000000000000001,100,THB,pending,2099-10-30T03:00:00.000Z,,true\n64051100000000000000000c,withdrawal,640512000000000000000003,100,THB,pending,2099-10-16T17:00:00.000Z,,false"
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"status\":\"pending\",\"createdAt\":{\"$gte\":{\"$date\":\"2099-10-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2099-11-15T06:31:00.000Z\"}}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"status\":\"pending\",\"createdAt\":{\"$gte\":{\"$date\":\"2099-10-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2099-11-15T06:31:00.000Z\"}}},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":100}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

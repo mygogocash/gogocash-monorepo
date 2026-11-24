@@ -149,13 +149,34 @@ import { Brand } from 'src/brand/schemas/brand.schema';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
 import { OfferDisplayTags } from 'src/offer/offer-display-tags.util';
 import { assertMaxCapNotNegative } from 'src/offer/negative-max-cap';
-import { Category } from 'src/offer/schemas/category.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
 import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
-import { Banner } from 'src/offer/schemas/banner.schema';
+import {
+  AdminBannersPort,
+  type BannerFields,
+  type BannerRow,
+  type HomeBannerSlot,
+  type PageBannerSlot,
+} from './admin-banners.port';
+import { AdminCategoryPort } from './admin-category.port';
+import {
+  AdminCuratedListsPort,
+  type RailScope,
+} from './admin-curated-lists.port';
+import { AdminDeepLinkListPort } from './admin-deep-link-list.port';
+import { AdminOfferReviewPort } from './admin-offer-review.port';
+import {
+  AdminOfferSavePort,
+  type ProgrammeEdit,
+  type ProgrammeRow,
+} from './admin-offer-save.port';
+import {
+  AdminTopBrandsPort,
+  type TopBrandScope,
+} from './admin-top-brands.port';
 import {
   DEFAULT_BANNER_LINK_KIND,
   isBannerAppDestination,
@@ -163,12 +184,10 @@ import {
 import {
   parsePublicCountryQuery,
   requireAdminCmsMarket,
+  type AdminCmsMarket,
 } from 'src/utils/strict-cms-market';
-import { ALL_BRAND_BANNER_MODEL } from 'src/offer/schemas/banner.schema';
-import { SPECIFIC_PAGE_BANNER_MODEL } from 'src/offer/schemas/specific-page-banner.schema';
 import { requireSpecificPageBannerTarget } from 'src/offer/specific-page-banner.contract';
 import { TopBrandConfig } from 'src/offer/schemas/top-brand-config.schema';
-import { LandingRailConfig } from 'src/offer/schemas/landing-rail-config.schema';
 import {
   MAX_TOP_BRANDS,
   normalizeTopBrandEntries,
@@ -190,7 +209,6 @@ import {
 } from 'src/offer/top-brand-membership';
 import { UserService } from 'src/user/user.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
-import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { anomalousApprovedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { resolvePaidOnlyWithdrawFrom } from 'src/common/confirmed-conversion';
 import {
@@ -220,7 +238,6 @@ import {
 import {
   partnerCurrencyAcceptedEntry,
   partnerCurrencyNotHeld,
-  writePartnerCurrencyAccept,
 } from './offer-partner-currency-accept';
 import {
   CONVERSION_EXPORT_MARKET_MESSAGE,
@@ -245,7 +262,6 @@ import {
   isEmptyCountryAssignment,
   isHqCountrySet,
   marketCodesOf,
-  marketScopeFilter,
   mergeMarketScope,
   requireAdminGeoAccess,
   tokensFromOffer,
@@ -261,9 +277,15 @@ import {
   normalizeSlugSegment,
   requireFiniteNumber,
   requireObjectId,
+  requireObjectIdHex,
   requireOneOf,
   requireTrimmedString,
 } from 'src/common/mongo-query';
+import {
+  mongoSessionOf,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { resolveAdminOfferLinkFields } from './admin-offer-link-fields';
 import {
   heldMemberId,
@@ -337,10 +359,7 @@ import {
   refusesAboveLimit,
 } from 'src/offer/member-rate-refusal';
 import { programFeeModePatch } from 'src/offer/program-fee-mode';
-import {
-  INVOLVE_SHOP_SOURCE,
-  InvolveShop,
-} from 'src/involve-xtra/schemas/involve-shop.schema';
+import { InvolveShop } from 'src/involve-xtra/schemas/involve-shop.schema';
 import type { CompetitorRate } from 'src/offer/competitor-rates';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
 import { buildSuggestedAppDeeplink } from './commission-management/commission-partner.util';
@@ -366,6 +385,18 @@ import {
  * save names no admin: no history row.
  */
 type OfferProgrammeAudit = { actor: AdminActor; access: AdminGeoAccess };
+
+/**
+ * #6402 Part 43: a programme row from `AdminOfferSavePort`, read with the
+ * offer schema's field types. The port types its rows loosely; each holds
+ * the fields its read selects, with the values the service read before the
+ * move (as stored, or as the schema reads them back).
+ */
+type StoredOffer = Offer & { _id: unknown };
+
+/** A port row read as `StoredOffer` (a type assertion only; nothing is copied). */
+const storedOffer = (row: ProgrammeRow | null) =>
+  row as unknown as StoredOffer | null;
 
 type AdminOfferUpdateData = {
   logo_desktop?: Express.Multer.File;
@@ -843,6 +874,33 @@ function foldedCompanionByRequest<
   return byRequest;
 }
 
+/**
+ * The landing rails a resolved merchandising market means (#6402 Part 27b):
+ * head office with no market means every rail of every market, as the rail
+ * calls always did; any other caller one market.
+ */
+function railScopeOf(
+  resolved: { kind: 'legacy' } | { kind: 'market'; market: string },
+): RailScope {
+  return resolved.kind === 'legacy'
+    ? { by: 'every-market' }
+    : { by: 'market', market: resolved.market };
+}
+
+/**
+ * The Top brands config a resolved merchandising market means (#6402 Part
+ * 27c): head office with no market means the first config the store holds,
+ * whatever its market, as the Top brands calls always did; any other caller
+ * one market.
+ */
+function topBrandScopeOf(
+  resolved: { kind: 'legacy' } | { kind: 'market'; market: string },
+): TopBrandScope {
+  return resolved.kind === 'legacy'
+    ? { by: 'any-market' }
+    : { by: 'market', market: resolved.market };
+}
+
 @Injectable()
 export class AdminService {
   /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
@@ -860,20 +918,27 @@ export class AdminService {
     @InjectModel(FeeRate.name) private feeRateModel: Model<FeeRate>,
     @InjectModel(Offer.name) private offerModel: Model<Offer>,
     @InjectModel(Brand.name) private brandModel: Model<Brand>,
-    @InjectModel(Category.name) private categoryModel: Model<Category>,
+    // #6402 Part 28: the categories the update methods read and save, only
+    // through their port. In the Category model's place, so no positional
+    // argument moves. Required: a module without
+    // ADMIN_CATEGORY_PORT_PROVIDER fails to boot.
+    private readonly adminCategory: AdminCategoryPort,
     @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
     @InjectModel(UserMyCashback.name)
     private userMyCashbackModel: Model<UserMyCashback>,
-    @InjectModel(Banner.name) private bannerModel: Model<Banner>,
-    @InjectModel(ALL_BRAND_BANNER_MODEL)
-    private allBrandBannerModel: Model<Banner>,
-    @InjectModel(SPECIFIC_PAGE_BANNER_MODEL)
-    private specificPageBannerModel: Model<Banner>,
+    // #6402 Part 27: the home, page and legacy all-brand banners, read and
+    // written only through their port (the three banner models).
+    private readonly banners: AdminBannersPort,
     @InjectModel(TopBrandConfig.name)
     private topBrandConfigModel: Model<TopBrandConfig>,
-    @InjectModel(LandingRailConfig.name)
-    private landingRailConfigModel: Model<LandingRailConfig>,
-    @InjectModel(Deeplink.name) private deeplinkModel: Model<Deeplink>,
+    // #6402 Part 27b: the landing rails and the curated-list offer check, read
+    // and written only through their port (the LandingRailConfig model).
+    private readonly curatedLists: AdminCuratedListsPort,
+    // #6402 Part 31: the deep-link list, read only through its port (the
+    // Deeplink model). In the model's place, so no positional argument
+    // moves. Required: a module without ADMIN_DEEP_LINK_LIST_PORT_PROVIDER
+    // fails to boot.
+    private readonly deepLinkList: AdminDeepLinkListPort,
 
     private readonly storedMediaService: StoredMediaService,
     private involveService: InvolveService,
@@ -920,6 +985,30 @@ export class AdminService {
     // against. Provided by AdminModule. Without it no region id is known, so a
     // region scope is refused (400); a country scope names no region.
     @Optional() private readonly adminScope?: AdminScopeService,
+    // #6402 Part 42: the offer review's reads and writes (approve, reject,
+    // the country membership, the member-rate check and the terms history),
+    // and the Fee Structure and Xtra shop reads the offer save shares. Last,
+    // so no positional argument moves. Not `@Optional()`: a module without
+    // ADMIN_OFFER_REVIEW_PORT_PROVIDER fails to boot; the `?` only lets the
+    // older positional constructions that stop before it compile.
+    private readonly offerReview?: AdminOfferReviewPort,
+    // #6402 Part 27c: the Top brands config and the offer and brand reads
+    // around it, read and written only through their port. Last, so no
+    // positional argument moves (the TopBrandConfig and Brand models stay in
+    // their places until Part 44, the first for the offer module's membership
+    // bridge). Not `@Optional()`: a module without
+    // ADMIN_TOP_BRANDS_PORT_PROVIDER fails to boot; the `?` only lets the
+    // older positional constructions that stop before it compile.
+    private readonly topBrands?: AdminTopBrandsPort,
+    // #6402 Part 43: the offer save's reads and writes (the brand page's
+    // save, its checks and the programme history's before, the partner
+    // currency accept and the brand terms history), read and written only
+    // through their port. Last, so no positional argument moves (the Offer
+    // and BrandTermsVersion models stay injected until Part 44, for the
+    // money half). Not `@Optional()`: a module without
+    // ADMIN_OFFER_SAVE_PORT_PROVIDER fails to boot; the `?` only lets the
+    // older positional constructions that stop before it compile.
+    private readonly offerSave?: AdminOfferSavePort,
   ) {}
 
   private async registeredCmsCodes(): Promise<readonly string[]> {
@@ -3166,7 +3255,9 @@ export class AdminService {
     assertMaxCapNotNegative(updateData.max_cap, 'Max cap');
     assertMaxCapNotNegative(updateData.upsize_max_cap, 'Upsize Max cap');
     if (!isHqCountrySet(access.countrySet)) {
-      const existingOffer = await this.offerModel.findById(id).lean().exec();
+      const existingOffer = storedOffer(
+        await this.offerSave.programmeForMarkets(id),
+      );
       if (!existingOffer) {
         throw new HttpException('Offer not found', 404);
       }
@@ -3187,11 +3278,9 @@ export class AdminService {
       typeof updateData.tracking_link === 'string' &&
       isAccesstradeTrackingLink(updateData.tracking_link.trim())
     ) {
-      const row = await this.offerModel
-        .findById(requireObjectId(id))
-        .select('source')
-        .lean()
-        .exec();
+      const row = storedOffer(
+        await this.offerSave.programmeSource(requireObjectIdHex(id)),
+      );
       if (row && row.source !== 'accesstrade') {
         throw accesstradeLinkRefused();
       }
@@ -3324,11 +3413,9 @@ export class AdminService {
       return rest;
     }
     if (capCurrencyGuardMode() !== 'on') return rest;
-    const stored = (await this.offerModel
-      .findById(requireObjectId(id))
-      .select('currency cap_currency max_cap upsize_max_cap')
-      .lean()
-      .exec()) as StoredCaps | null;
+    const stored = (await this.offerSave.programmeCaps(
+      requireObjectIdHex(id),
+    )) as StoredCaps | null;
     // Throws the 400 before any upload, Top Brands sync or write. The write
     // decides again on the row it loads (`capCurrencySavePatch`).
     capCurrencySavePatch(stored, rest, 'on');
@@ -3357,11 +3444,9 @@ export class AdminService {
     const { upsize_max_cap_currency: sentCurrency, ...rest } = updateData;
     let stored: { upsize_max_cap?: unknown; currency?: unknown } | null = null;
     if (sentCurrency !== undefined) {
-      stored = (await this.offerModel
-        .findById(requireObjectId(id))
-        .select('upsize_max_cap currency')
-        .lean()
-        .exec()) as typeof stored;
+      stored = (await this.offerSave.programmeUpsizeCap(
+        requireObjectIdHex(id),
+      )) as typeof stored;
       if (!stored) return rest;
     }
     const check = checkAdminV2UpsizeMaxCapCurrency({
@@ -3407,10 +3492,9 @@ export class AdminService {
   ): Promise<Record<string, unknown>> {
     requireAdminGeoAccess(access);
     const objectId = requireObjectId(id);
-    const before = (await this.offerModel
-      .findById(objectId)
-      .lean()
-      .exec()) as unknown as Record<string, unknown> | null;
+    const before = (await this.offerSave.programmeToAccept(
+      objectId.toHexString(),
+    )) as unknown as Record<string, unknown> | null;
     if (!before) throw new NotFoundException('Offer not found');
     assertOfferWritable(tokensFromOffer(before), access);
     const check = checkAdminV2PartnerCurrencyAccept({
@@ -3424,22 +3508,22 @@ export class AdminService {
         ? partnerCurrencyNotHeld(check.message)
         : new BadRequestException(check.message);
     }
-    const save = async (session?: import('mongoose').ClientSession) => {
-      const after = await writePartnerCurrencyAccept(
-        this.offerModel as never,
-        {
-          programId: objectId,
-          storedCurrency: before.currency,
-          storedCaps: {
-            max_cap: before.max_cap,
-            upsize_max_cap: before.upsize_max_cap,
+    const save = async (tx: TransactionToken | null) => {
+      const after: Record<string, unknown> =
+        await this.offerSave.acceptPartnerCurrency(
+          {
+            programId: objectId.toHexString(),
+            storedCurrency: before.currency,
+            storedCaps: {
+              max_cap: before.max_cap,
+              upsize_max_cap: before.upsize_max_cap,
+            },
+            held: check.held,
+            write: check.write,
           },
-          held: check.held,
-          write: check.write,
-        },
-        session,
-      );
-      await this.recordOfferTermsVersion(before, after, actor, session);
+          tx,
+        );
+      await this.recordOfferTermsVersion(before, after, actor, tx);
       // The accept's own entry names both cap currencies. The program
       // history row of an ordinary save would print the old cap in the new
       // currency, so it is not written here.
@@ -3455,16 +3539,14 @@ export class AdminService {
         ),
         now: new Date(),
       });
-      if (session) await this.adminActivity.appendRequired(entry, session);
+      if (tx) await this.appendActivityInRun(entry, tx);
       else await this.adminActivity.append(entry);
       return after;
     };
     return this.categoryIntegrity.withNormalWrite({
-      legacy: () => save(),
+      legacy: () => save(null),
       enforced: () =>
-        this.categoryIntegrity.withIntegrityMutation((session) =>
-          save(session),
-        ),
+        this.categoryIntegrity.withIntegrityMutationWithTx((tx) => save(tx)),
     });
   }
 
@@ -3490,7 +3572,7 @@ export class AdminService {
      * so it commits or aborts with the save, and a row that cannot be saved
      * fails the save. Without one (the legacy path) it is appended after.
      */
-    session?: import('mongoose').ClientSession;
+    tx?: TransactionToken;
   }): Promise<void> {
     const fields = OFFER_PROGRAMME_AUDIT_FIELDS.filter(
       (field) => input.patch[field] !== undefined,
@@ -3531,11 +3613,25 @@ export class AdminService {
         ...offerProgrammeActivityMetadata({ brandId, changes }),
       },
     };
-    if (input.session) {
-      await this.adminActivity.appendRequired(entry, input.session);
+    if (input.tx) {
+      await this.appendActivityInRun(entry, input.tx);
       return;
     }
     await this.adminActivity.append(entry);
+  }
+
+  /**
+   * #6402 Part 43: an activity row of the offer save written in its run.
+   * `AdminActivityService.appendRequired` still takes a MongoDB session, so
+   * the run's token hands its session over until that service moves behind
+   * the data-access layer. This is the one reference to `mongoSessionOf` in
+   * this file. A failed write is not caught: it ends the run.
+   */
+  private appendActivityInRun(
+    entry: AppendActivityInput,
+    tx: TransactionToken,
+  ): Promise<void> {
+    return this.adminActivity.appendRequired(entry, mongoSessionOf(tx));
   }
 
   /**
@@ -3550,25 +3646,12 @@ export class AdminService {
    */
   private async offerProgrammeBefore(
     id: string,
-    session?: import('mongoose').ClientSession,
+    tx?: TransactionToken,
   ): Promise<Record<string, unknown> | null> {
-    const query = this.offerModel.findById(requireObjectId(id));
-    if (session) query.session(session);
-    const row = await query
-      .select(
-        [
-          '_id',
-          'brand_id',
-          'offer_name',
-          'offer_name_display',
-          'currency',
-          'countries',
-          'countries_iso',
-          ...OFFER_PROGRAMME_AUDIT_FIELDS,
-        ].join(' '),
-      )
-      .lean()
-      .exec();
+    const row = await this.offerSave.programmeHistoryFields(
+      requireObjectIdHex(id),
+      tx,
+    );
     return row as unknown as Record<string, unknown> | null;
   }
 
@@ -3583,11 +3666,9 @@ export class AdminService {
     id: string,
     updateData: AdminOfferUpdateData,
   ): Promise<AdminOfferUpdateData> {
-    const offer = await this.offerModel
-      .findById(requireObjectId(id))
-      .select('source offer_id merchant_id tracking_link merchant_domains')
-      .lean()
-      .exec();
+    const offer = storedOffer(
+      await this.offerSave.programmeShopNowFields(requireObjectIdHex(id)),
+    );
     if (!offer) throw new NotFoundException('Offer not found');
     const page = updateData.shop_now_url;
     if (typeof page !== 'string' || !page.trim()) {
@@ -3699,9 +3780,8 @@ export class AdminService {
       | undefined,
     after: unknown,
     actor?: AdminActor,
-    session?: import('mongoose').ClientSession,
+    tx?: TransactionToken | null,
   ): Promise<void> {
-    if (!this.brandTermsVersionModel) return;
     const record = offerTermsVersionRecord({
       before,
       after: after as { max_cap?: unknown; commission_store?: unknown } | null,
@@ -3709,12 +3789,12 @@ export class AdminService {
       actor,
     });
     if (!record) return;
-    if (session) {
-      await this.brandTermsVersionModel.create([record], { session });
+    if (tx) {
+      await this.offerSave.addOfferTermsVersion(record, tx);
       return;
     }
     try {
-      await this.brandTermsVersionModel.create([record]);
+      await this.offerSave.addOfferTermsVersion(record, null);
     } catch (error) {
       new Logger('AdminService').error(
         `brand_terms_version_not_recorded offer=${String(before._id)} reason=${
@@ -3758,13 +3838,9 @@ export class AdminService {
   ): Promise<{ stored: boolean | null; markets: string[] } | undefined> {
     const sendsAnswer = typeof updateData.cashback_allowed === 'boolean';
     if (!sendsAnswer && updateData.extra_store !== true) return undefined;
-    const offer = await this.offerModel
-      .findById(requireObjectId(id))
-      .select(
-        'status disabled extra_store partner_availability cashback_allowed countries countries_iso commission_store product_type source tracking_link',
-      )
-      .lean()
-      .exec();
+    const offer = storedOffer(
+      await this.offerSave.programmeGoLiveFields(requireObjectIdHex(id)),
+    );
     if (!offer) throw new NotFoundException('Offer not found');
     if (!sendsAnswer) {
       assertAdminSaveGoLiveAnswered(offer, updateData);
@@ -3819,11 +3895,7 @@ export class AdminService {
     ];
     if (unique.length === 0) return;
 
-    const offers = await this.offerModel
-      .find({ _id: { $in: unique } })
-      .select('_id disabled status countries_iso countries')
-      .lean()
-      .exec();
+    const offers = await this.curatedLists.curatableOffers(unique);
     const byId = new Map(
       (offers ?? []).map((offer) => [String(offer._id), offer]),
     );
@@ -3866,11 +3938,7 @@ export class AdminService {
       ...new Set(lists.flatMap((list) => list.map((entry) => entry.offerId))),
     ];
     if (offerIds.length === 0) return lists.map((list) => [...list]);
-    const offers = await this.offerModel
-      .find({ _id: { $in: offerIds } })
-      .select('_id brand_id')
-      .lean()
-      .exec();
+    const offers = await this.topBrands.offerBrandLinks(offerIds);
     const brandIdByOfferId = new Map(
       offers.map((offer) => [
         String(offer._id),
@@ -3914,11 +3982,7 @@ export class AdminService {
       ),
     ];
     const offers = offerIds.length
-      ? await this.offerModel
-          .find({ _id: { $in: offerIds } })
-          .select('_id offer_name brand_id')
-          .lean()
-          .exec()
+      ? await this.topBrands.activityOffers(offerIds)
       : [];
     const brandIds = [
       ...new Set(
@@ -3931,11 +3995,7 @@ export class AdminService {
       ),
     ];
     const brands = brandIds.length
-      ? await this.brandModel
-          .find({ _id: { $in: brandIds } })
-          .select('_id brand_name')
-          .lean()
-          .exec()
+      ? await this.topBrands.activityBrands(brandIds)
       : [];
     const brandNameById = new Map(
       brands.map((brand) => [String(brand._id), brand.brand_name]),
@@ -4037,7 +4097,8 @@ export class AdminService {
     updateData: AdminOfferUpdateData,
     actor?: AdminActor,
   ) {
-    const offer = await this.offerModel.findById(requireObjectId(id)).exec();
+    const offerKey = requireObjectIdHex(id);
+    const offer = storedOffer(await this.offerSave.programmeToEdit(offerKey));
     if (!offer) throw new NotFoundException('Offer not found');
     // #3112: before any media upload or write.
     assertAdminSaveGoLiveAnswered(offer, updateData);
@@ -4076,10 +4137,10 @@ export class AdminService {
       (isOfferCoverMediaRef(String(offer.logo_circle ?? ''), offer)
         ? null
         : offer.logo_circle);
-    const saved = await this.offerModel
-      .findByIdAndUpdate(
-        requireObjectId(id),
-        mongoSetUpdate({
+    const saved = await this.offerSave.editProgramme(
+      offerKey,
+      {
+        set: {
           logo_desktop: nextLogoDesktop,
           logo_mobile: nextLogoMobile,
           logo: nextLogoDesktop || nextLogoMobile || offer.logo,
@@ -4177,10 +4238,10 @@ export class AdminService {
             ? { brand_color: updateData.brand_color }
             : {}),
           ...resolveAdminOfferLifecyclePatch(offer, updateData),
-        }),
-        { returnDocument: 'after' },
-      )
-      .exec();
+        },
+      },
+      null,
+    );
     await this.recordOfferTermsVersion(offer, saved, actor);
     return saved;
   }
@@ -4191,7 +4252,8 @@ export class AdminService {
     actor?: AdminActor,
     programmeAudit?: OfferProgrammeAudit,
   ) {
-    const offer = await this.offerModel.findById(requireObjectId(id)).exec();
+    const offerKey = requireObjectIdHex(id);
+    const offer = storedOffer(await this.offerSave.programmeToEdit(offerKey));
     if (!offer) {
       throw new NotFoundException('Offer not found');
     }
@@ -4346,11 +4408,11 @@ export class AdminService {
     const cleanupAttemptToken = cleanupRequestKey ? randomUUID() : undefined;
     const save = async (
       assignment: Record<string, unknown>,
-      session?: import('mongoose').ClientSession,
+      tx?: TransactionToken,
     ) => {
       let currentForCleanup = offer;
       if (cleanupRequestKey) {
-        if (!session) {
+        if (!tx) {
           throw new ServiceUnavailableException(
             'Brand media could not be saved: the integrity-write transaction ' +
               'was unavailable (a database session is required for media ' +
@@ -4358,41 +4420,38 @@ export class AdminService {
               'integrity/transaction backend needs attention.',
           );
         }
-        const current = await this.offerModel
-          .findById(requireObjectId(id))
-          .session(session)
-          .lean();
+        const current = storedOffer(
+          await this.offerSave.programmeInRun(offerKey, tx),
+        );
         if (!current) throw new NotFoundException('Offer not found');
-        currentForCleanup = current as typeof offer;
+        currentForCleanup = current;
       }
       const { unset_policy_category_id, ...assignmentSet } = assignment;
       const updateDocument = buildUpdateDocument();
-      if (cleanupRequestKey && session) {
+      if (cleanupRequestKey && tx) {
         for (const url of new Set(
           [logoAsset, bannerAsset].filter((value): value is string =>
             Boolean(value),
           ),
         )) {
-          await this.policyMediaRegistry.touchAttachInSession(url, session);
+          await this.policyMediaRegistry.touchAttach(url, tx);
         }
       }
-      const mutation = mongoSetUpdate({
-        ...updateDocument.$set,
-        ...assignmentSet,
-      }) as Record<string, unknown>;
-      if (unset_policy_category_id === true) {
-        mutation.$unset = { policy_category_id: 1 };
-      }
+      const edit: ProgrammeEdit = {
+        set: { ...updateDocument.$set, ...assignmentSet },
+        ...(unset_policy_category_id === true
+          ? { unsetPolicyCategory: true as const }
+          : {}),
+      };
       // #3982, #5466: the programme history's before, in this transaction.
       const programmeBefore = programmeAudit
-        ? await this.offerProgrammeBefore(id, session)
+        ? await this.offerProgrammeBefore(id, tx)
         : null;
-      const saved = await this.offerModel
-        .findByIdAndUpdate(requireObjectId(id), mutation, {
-          returnDocument: 'after',
-          ...(session ? { session } : {}),
-        })
-        .exec();
+      const saved = await this.offerSave.editProgramme(
+        offerKey,
+        edit,
+        tx ?? null,
+      );
       if (cleanupRequestKey && cleanupAttemptToken) {
         const replacedReferences = new Set<unknown>();
         if (logoAsset) {
@@ -4439,10 +4498,10 @@ export class AdminService {
             reason: 'offer-replaced',
             references: [...replacedReferences],
           },
-          session,
+          tx,
         );
       }
-      await this.recordOfferTermsVersion(offer, saved, actor, session);
+      await this.recordOfferTermsVersion(offer, saved, actor, tx);
       if (programmeAudit && programmeBefore && saved) {
         await this.recordOfferProgrammeActivity({
           offerId: id,
@@ -4450,7 +4509,7 @@ export class AdminService {
           after: saved as unknown as Record<string, unknown>,
           patch: updateData as unknown as Record<string, unknown>,
           ...programmeAudit,
-          session,
+          tx,
         });
       }
       return saved;
@@ -4458,7 +4517,7 @@ export class AdminService {
     let saved: unknown;
     if (cleanupRequestKey) {
       const ownerId = requireObjectId(id);
-      saved = await this.policyMediaWrite.execute({
+      saved = await this.policyMediaWrite.executeWithTx({
         requestKey: cleanupRequestKey,
         payloadHash: policyMediaWritePayloadHash({
           request_key: cleanupRequestKey,
@@ -4493,49 +4552,45 @@ export class AdminService {
               ]
             : []),
         ],
-        commit: async (assets, session) => {
+        commit: async (assets, tx) => {
           logoAssetProof = assets.logo;
           bannerAssetProof = assets.banner;
           logoAsset = logoAssetProof?.url;
           bannerAsset = bannerAssetProof?.url;
           let assignment: Record<string, unknown> = {};
           if (updateData.policy_category_id !== undefined) {
-            const current = await this.offerModel
-              .findById(ownerId)
-              .session(session)
-              .select('categories')
-              .lean();
+            const current = await this.offerSave.programmeCategories(
+              offerKey,
+              tx,
+            );
             if (!current) throw new NotFoundException('Offer not found');
-            assignment =
-              await this.categoryIntegrity.policyCategoryAssignmentInSession(
-                updateData.policy_category_id,
-                current.categories,
-                session,
-              );
+            assignment = await this.categoryIntegrity.policyCategoryAssignment(
+              updateData.policy_category_id,
+              current.categories,
+              tx,
+            );
           }
-          return save(assignment, session);
+          return save(assignment, tx);
         },
-        readCommittedOwner: () =>
-          this.offerModel.findById(ownerId).read('primary').exec(),
+        readCommittedOwner: () => this.offerSave.committedProgramme(offerKey),
       });
     } else {
       saved =
         updateData.policy_category_id !== undefined
-          ? await this.categoryIntegrity.withPolicyCategoryAssignment(
+          ? await this.categoryIntegrity.withPolicyCategoryAssignmentWithTx(
               updateData.policy_category_id,
-              async (session) => {
-                const current = await this.offerModel
-                  .findById(requireObjectId(id))
-                  .session(session)
-                  .select('categories')
-                  .lean();
+              async (tx) => {
+                const current = await this.offerSave.programmeCategories(
+                  offerKey,
+                  tx,
+                );
                 if (!current) throw new NotFoundException('Offer not found');
                 return current.categories;
               },
               save,
             )
-          : await this.categoryIntegrity.withIntegrityMutation((session) =>
-              save({}, session),
+          : await this.categoryIntegrity.withIntegrityMutationWithTx((tx) =>
+              save({}, tx),
             );
     }
     if (cleanupRequestKey) {
@@ -4591,7 +4646,7 @@ export class AdminService {
     // Only read the before snapshot when an actor will write an activity row,
     // so media-integrity recovery paths keep their existing findById order.
     const before = actor?.id
-      ? await this.categoryModel.findById(id).lean()
+      ? await this.adminCategory.storedCategory(id)
       : null;
     const result = await this.categoryIntegrity.withNormalWrite({
       legacy: () => this.updateCategoryLegacy(id, updateData),
@@ -4639,7 +4694,7 @@ export class AdminService {
     id: string,
     updateData: AdminCategoryUpdateData,
   ) {
-    const data = await this.categoryModel.findById(id).exec();
+    const data = await this.adminCategory.categoryToEdit(id);
     if (!data) throw new NotFoundException('Category not found');
     const image = updateData.image
       ? await this.storedMediaService.replace(
@@ -4655,39 +4710,30 @@ export class AdminService {
           data.banner,
         )
       : undefined;
-    try {
-      return await this.categoryModel
-        .findByIdAndUpdate(
-          requireObjectId(id),
-          {
-            ...(updateData.name !== undefined ? { name: updateData.name } : {}),
-            image: image ?? data.image,
-            banner: banner ?? data.banner,
-          },
-          { returnDocument: 'after' },
-        )
-        .exec();
-    } catch (error) {
-      if (
-        error &&
-        typeof error === 'object' &&
-        'code' in error &&
-        error.code === 11000 &&
-        updateData.name !== undefined
-      ) {
-        throw new BadRequestException(
-          `A category named "${updateData.name}" already exists.`,
-        );
-      }
-      throw error;
+    // #6402 Part 28: a duplicate key on a save that carries a name comes back
+    // as the named result; any other store error (a duplicate on a save with
+    // no name included) leaves the port as the store threw it, as before.
+    const saved = await this.adminCategory.saveLegacyCategory(
+      requireObjectId(id).toHexString(),
+      {
+        ...(updateData.name !== undefined ? { name: updateData.name } : {}),
+        image: image ?? data.image,
+        banner: banner ?? data.banner,
+      },
+    );
+    if (saved.outcome === 'duplicate') {
+      throw new BadRequestException(
+        `A category named "${updateData.name}" already exists.`,
+      );
     }
+    return saved.category;
   }
 
   private async updateCategoryWithIntegrity(
     id: string,
     updateData: AdminCategoryUpdateData,
   ) {
-    const data = await this.categoryModel.findById(id).exec();
+    const data = await this.adminCategory.categoryToEdit(id);
     if (!data) {
       throw new NotFoundException('Category not found');
     }
@@ -4698,6 +4744,7 @@ export class AdminService {
       );
     }
     const ownerId = requireObjectId(id);
+    const categoryKey = ownerId.toHexString();
     const requestKey = `category-media:${ownerId}:${randomUUID()}`;
     const cleanupAttemptToken = randomUUID();
     const saved = await this.policyMediaWrite.execute({
@@ -4732,11 +4779,25 @@ export class AdminService {
             ]
           : []),
       ],
+      // #6402 Part 28: the owner commit keeps `execute`'s session, through
+      // the Part 1 bridge, as the #6402 Plan says for this Part: the rename
+      // reservation still takes the session, and the category reads and
+      // writes and the cleanup journal take a token bridged from it
+      // (`mongoTokenFor`). A duplicate key in the save ends the run as
+      // `DuplicateKeyError` (the adapter's `duplicateIn` spoils this token),
+      // and `execute` hands the store's own error to the failure resolution,
+      // as before: the command's `last_error` and the 500's log line keep the
+      // store's text, which `executeWithTx` would replace with the port's.
+      // Nothing in this commit may catch a store error: only this token is
+      // spoiled, so a swallowed duplicate would leave the run's own token
+      // usable and the driver would run the commit again for up to 120 s
+      // (the #6668 review's L1).
       commit: async (assets, session) => {
-        const current = await this.categoryModel
-          .findOne({ _id: ownerId, lifecycle_status: 'active' })
-          .session(session)
-          .lean();
+        const tx = mongoTokenFor(session);
+        const current = await this.adminCategory.activeCategoryInRun(
+          categoryKey,
+          tx,
+        );
         if (!current) {
           throw new NotFoundException('Category not found or inactive');
         }
@@ -4762,17 +4823,12 @@ export class AdminService {
           set.banner_asset = assets.banner;
           replaced.push(current.banner_asset ?? current.banner);
         }
-        const updated = await this.categoryModel
-          .findOneAndUpdate(
-            {
-              _id: ownerId,
-              lifecycle_status: 'active',
-              revision: current.revision,
-            },
-            { $set: set, $inc: { revision: 1 } },
-            { returnDocument: 'after', session },
-          )
-          .lean();
+        const updated = await this.adminCategory.saveCategoryAtRevision(
+          categoryKey,
+          current.revision,
+          set,
+          tx,
+        );
         if (!updated) {
           throw new ConflictException(
             'Category changed; refresh and try again.',
@@ -4787,12 +4843,12 @@ export class AdminService {
             reason: 'legacy-category-replaced',
             references: replaced.filter(Boolean),
           },
-          session,
+          tx,
         );
         return updated;
       },
       readCommittedOwner: () =>
-        this.categoryModel.findById(ownerId).read('primary').lean(),
+        this.adminCategory.committedCategory(categoryKey),
     });
     return this.surfaceMediaCleanup(
       saved,
@@ -5255,13 +5311,18 @@ export class AdminService {
 
   private async updateBanner(
     updateData: UpdateBannerHomeDto,
-    model: Model<Banner>,
+    store: {
+      /** The stored banner the save starts from: the slot's row, or null. */
+      read: () => Promise<BannerRow | null>;
+      /** Sets the save's fields on the slot's row, or inserts one (upsert). */
+      write: (fields: BannerFields) => Promise<void>;
+      /** The legacy banner that stands in when the slot has no row. */
+      fallback?: () => Promise<BannerRow | null>;
+    },
     mediaFolder: (typeof MEDIA_FOLDER)[keyof typeof MEDIA_FOLDER],
     successMessage: string,
     options: {
-      fallbackModel?: Model<Banner>;
       deferMediaCleanup?: boolean;
-      filter?: Record<string, unknown>;
       identity?: Record<string, unknown>;
       slotCount?: 3 | 5;
       activity?: {
@@ -5273,14 +5334,15 @@ export class AdminService {
       };
     } = {},
   ) {
-    const filter = options.filter ?? {};
     const slotCount = options.slotCount ?? 5;
-    let data = await model.findOne(filter).exec();
-    const fallbackData = options.fallbackModel
-      ? await options.fallbackModel.findOne().exec()
-      : null;
+    let data = await store.read();
+    const fallbackData = store.fallback ? await store.fallback() : null;
     if (!data && fallbackData) {
-      data = fallbackData;
+      // The legacy banner's schema has no `target` path, so its document
+      // read none even where a stored row held one; the change list below
+      // compares against what that document read.
+      const { target: _notALegacyPath, ...legacyRow } = fallbackData;
+      data = legacyRow as BannerRow;
     }
     const current = (data ?? {}) as Record<string, any>;
     const fallbackMedia = new Set<string>();
@@ -5499,13 +5561,7 @@ export class AdminService {
       );
 
     try {
-      await model
-        .findOneAndUpdate(
-          filter,
-          { $set: payload },
-          { upsert: true, returnDocument: 'after' },
-        )
-        .exec();
+      await store.write(payload);
     } catch (error) {
       if (options.deferMediaCleanup) {
         await cleanupMedia(stagedUploads);
@@ -5540,7 +5596,7 @@ export class AdminService {
   }
 
   private async resolveHomeBannerWriteOptions(market?: string): Promise<{
-    filter: Record<string, unknown>;
+    slot: HomeBannerSlot;
     identity: Record<string, unknown>;
   }> {
     const parsed = requireAdminCmsMarket(
@@ -5549,21 +5605,22 @@ export class AdminService {
     );
     if (parsed.kind === 'market') {
       return {
-        filter: { market: parsed.code },
+        slot: { by: 'market', market: parsed.code },
         identity: { market: parsed.code },
       };
     }
-    const namedTh = await this.bannerModel.findOne({ market: 'TH' }).exec();
+    const namedTh = await this.banners.homeBanner({
+      by: 'market',
+      market: 'TH',
+    });
     if (namedTh) {
-      return { filter: { _id: namedTh._id }, identity: {} };
+      return { slot: { by: 'id', id: namedTh._id }, identity: {} };
     }
-    const untagged = await this.bannerModel
-      .findOne({ market: { $exists: false } })
-      .exec();
+    const untagged = await this.banners.homeBanner({ by: 'untagged' });
     if (untagged) {
-      return { filter: { _id: untagged._id }, identity: {} };
+      return { slot: { by: 'id', id: untagged._id }, identity: {} };
     }
-    return { filter: { market: { $exists: false } }, identity: {} };
+    return { slot: { by: 'untagged' }, identity: {} };
   }
 
   async updateBannerHome(
@@ -5574,18 +5631,33 @@ export class AdminService {
   ) {
     requireAdminGeoAccess(access);
     assertCanMutateGlobal(access);
-    requireAdminCmsMarket(market, await this.registeredCmsCodes());
+    const parsed = requireAdminCmsMarket(
+      market,
+      await this.registeredCmsCodes(),
+    );
+    // #6860 (Fronk, 21 Nov 2026: "restrict writes after Part 27, reads stay
+    // open"): a region saves only its own markets' banners. The save writes
+    // the row of the market it names, and no market, an empty one and TH name
+    // Thailand's, so a market outside the region's countries is refused with
+    // the out-of-scope 403 before any banner is read. Head office saves any
+    // market, and a country team was refused above.
+    assertInScope(
+      [parsed.kind === 'market' ? parsed.code : 'TH'],
+      access.countrySet,
+    );
     return this.resolveHomeBannerWriteOptions(market).then(
-      ({ filter, identity }) => {
+      ({ slot, identity }) => {
         const marketCode =
           typeof identity.market === 'string' ? identity.market : undefined;
         return this.updateBanner(
           updateData,
-          this.bannerModel,
+          {
+            read: () => this.banners.homeBanner(slot),
+            write: (fields) => this.banners.writeHomeBanner(slot, fields),
+          },
           MEDIA_FOLDER.BANNER_HOME,
           'Update banner home success',
           {
-            filter,
             identity,
             activity: actor?.id
               ? {
@@ -5627,20 +5699,38 @@ export class AdminService {
     requireAdminGeoAccess(access);
     assertCanMutateGlobal(access);
     const target = requireSpecificPageBannerTarget(targetValue);
-    const { filter, identity } =
-      await this.resolveSpecificPageBannerWriteOptions(target, market);
+    const parsed = requireAdminCmsMarket(
+      market,
+      await this.registeredCmsCodes(),
+    );
+    // #6860: as for the home banner, a region saves only its own markets'
+    // page banners, before any banner is read. The all-brands page takes no
+    // market (`updateAllBrandBanner`), so it saves Thailand's row and needs
+    // TH among the region's countries.
+    assertInScope(
+      [parsed.kind === 'market' ? parsed.code : 'TH'],
+      access.countrySet,
+    );
+    const { slot, identity } = await this.resolveSpecificPageBannerWriteOptions(
+      target,
+      parsed,
+    );
     const marketCode =
       typeof identity.market === 'string' ? identity.market : 'TH';
     return this.updateBanner(
       updateData,
-      this.specificPageBannerModel,
+      {
+        read: () => this.banners.pageBanner(slot),
+        write: (fields) => this.banners.writePageBanner(slot, fields),
+        fallback:
+          target === 'all-brands'
+            ? () => this.banners.legacyAllBrandBanner()
+            : undefined,
+      },
       MEDIA_FOLDER.BANNER_SPECIFIC_PAGE,
       `Update ${target} specific page banner success`,
       {
         deferMediaCleanup: true,
-        fallbackModel:
-          target === 'all-brands' ? this.allBrandBannerModel : undefined,
-        filter,
         identity,
         slotCount: 3,
         activity: actor?.id
@@ -5658,35 +5748,31 @@ export class AdminService {
 
   private async resolveSpecificPageBannerWriteOptions(
     target: string,
-    market?: string,
+    parsed: AdminCmsMarket,
   ): Promise<{
-    filter: Record<string, unknown>;
+    slot: PageBannerSlot;
     identity: Record<string, unknown>;
   }> {
-    const parsed = requireAdminCmsMarket(
-      market,
-      await this.registeredCmsCodes(),
-    );
     if (parsed.kind === 'market') {
       return {
-        filter: { target, market: parsed.code },
+        slot: { by: 'market', target, market: parsed.code },
         identity: { target, market: parsed.code },
       };
     }
-    const namedTh = await this.specificPageBannerModel
-      .findOne({ target, market: 'TH' })
-      .exec();
+    const namedTh = await this.banners.pageBanner({
+      by: 'market',
+      target,
+      market: 'TH',
+    });
     if (namedTh) {
-      return { filter: { _id: namedTh._id }, identity: { target } };
+      return { slot: { by: 'id', id: namedTh._id }, identity: { target } };
     }
-    const untagged = await this.specificPageBannerModel
-      .findOne({ target, market: { $exists: false } })
-      .exec();
+    const untagged = await this.banners.pageBanner({ by: 'untagged', target });
     if (untagged) {
-      return { filter: { _id: untagged._id }, identity: { target } };
+      return { slot: { by: 'id', id: untagged._id }, identity: { target } };
     }
     return {
-      filter: { target, market: { $exists: false } },
+      slot: { by: 'untagged', target },
       identity: { target },
     };
   }
@@ -5702,13 +5788,16 @@ export class AdminService {
       return null;
     }
     if (parsed.kind === 'market') {
-      return this.bannerModel.findOne({ market: parsed.code }).exec();
+      return this.banners.homeBanner({ by: 'market', market: parsed.code });
     }
-    const namedTh = await this.bannerModel.findOne({ market: 'TH' }).exec();
+    const namedTh = await this.banners.homeBanner({
+      by: 'market',
+      market: 'TH',
+    });
     if (namedTh) {
       return namedTh;
     }
-    return this.bannerModel.findOne({ market: { $exists: false } }).exec();
+    return this.banners.homeBanner({ by: 'untagged' });
   }
 
   async getAllBrandBanner() {
@@ -5727,23 +5816,25 @@ export class AdminService {
       return null;
     }
     if (parsed.kind === 'market') {
-      return this.specificPageBannerModel
-        .findOne({ target, market: parsed.code })
-        .exec();
+      return this.banners.pageBanner({
+        by: 'market',
+        target,
+        market: parsed.code,
+      });
     }
-    const namedTh = await this.specificPageBannerModel
-      .findOne({ target, market: 'TH' })
-      .exec();
+    const namedTh = await this.banners.pageBanner({
+      by: 'market',
+      target,
+      market: 'TH',
+    });
     if (namedTh) {
       return namedTh;
     }
-    const untagged = await this.specificPageBannerModel
-      .findOne({ target, market: { $exists: false } })
-      .exec();
+    const untagged = await this.banners.pageBanner({ by: 'untagged', target });
     if (untagged || target !== 'all-brands') {
       return untagged;
     }
-    return this.allBrandBannerModel.findOne().exec();
+    return this.banners.legacyAllBrandBanner();
   }
 
   async streamStoredMedia(stored: string) {
@@ -5814,53 +5905,8 @@ export class AdminService {
   async getDeepLinkList(access: AdminGeoAccess) {
     requireAdminGeoAccess(access);
     if (isEmptyCountryAssignment(access.countrySet)) return [];
-    const memberScope = marketScopeFilter(access.countrySet);
-    return this.deeplinkModel.aggregate([
-      {
-        // offer_id is unique only WITHIN a source; key the join off the
-        // deeplink's own source (defaulted to 'involve') so a same-id offer
-        // from another network can't be $unwind-joined. For Involve-only data
-        // $$src === 'involve' — byte-identical to the previous behaviour.
-        $lookup: {
-          from: 'offers',
-          let: {
-            oid: '$offer_id',
-            src: { $ifNull: ['$source', 'involve'] },
-          },
-          pipeline: [
-            {
-              $match: {
-                $expr: {
-                  $and: [
-                    { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
-                    { $eq: ['$offer_id', '$$oid'] },
-                  ],
-                },
-              },
-            },
-            { $limit: 1 },
-          ],
-          as: 'offer',
-        },
-      },
-      { $unwind: '$offer' },
-      {
-        // Same shape as the tracking-links list: in-scope members only, and
-        // only their email. The bare join returned the raw users document.
-        // The $unwind below drops deeplinks whose member is out of scope.
-        $lookup: {
-          from: 'users',
-          localField: 'user_id',
-          foreignField: '_id',
-          pipeline: [
-            ...(memberScope ? [{ $match: memberScope }] : []),
-            { $project: { email: 1 } },
-          ],
-          as: 'user',
-        },
-      },
-      { $unwind: '$user' },
-    ]);
+    // #6402 Part 31: the join and the member scope run behind the port.
+    return this.deepLinkList.listDeepLinks(access.countrySet);
   }
 
   /** Return conversions manually created by admins, including legacy quest rewards. */
@@ -5928,13 +5974,9 @@ export class AdminService {
         maxBrands: MAX_TOP_BRANDS,
       };
     }
-    const config =
-      resolved.kind === 'legacy'
-        ? await this.topBrandConfigModel.findOne().lean().exec()
-        : await this.topBrandConfigModel
-            .findOne({ market: resolved.market })
-            .lean()
-            .exec();
+    const config = await this.topBrands.topBrandConfig(
+      topBrandScopeOf(resolved),
+    );
     const brandsDesktop = resolveDeviceBrandEntries(config, 'desktop');
     const brandsMobile = resolveDeviceBrandEntries(config, 'mobile');
     const orderDesktop = brandsDesktop.map((entry) => entry.offerId);
@@ -5959,10 +6001,7 @@ export class AdminService {
     // spreads each offer, and a spread document keeps only `$__`, `$isNew` and
     // `_doc`, which dropped `_id`, `commission_store` and `product_type`, so
     // every label was '' and `items` was empty (#3129).
-    const offers = await this.offerModel
-      .find({ _id: { $in: unionIds } })
-      .lean()
-      .exec();
+    const offers = await this.topBrands.listedOffers(unionIds);
     const brandIds = [
       ...new Set(
         offers
@@ -5974,21 +6013,16 @@ export class AdminService {
       ),
     ];
     const brands = brandIds.length
-      ? await this.brandModel
-          .find({ _id: { $in: brandIds } })
-          .select(
-            'brand_name logo logo_asset logo_circle logo_circle_asset banner banner_asset',
-          )
-          .lean()
+      ? await this.topBrands.listedBrands(brandIds)
       : [];
     const brandById = new Map(
-      brands.map((brand) => [String((brand as { _id: unknown })._id), brand]),
+      brands.map((brand) => [String(brand._id), brand]),
     );
     const presentedOffers = offers.map((offer) =>
       projectIntegrationWithBrandPresentation(
         ((offer.brand_id ? brandById.get(String(offer.brand_id)) : undefined) ??
-          {}) as Brand,
-        offer,
+          {}) as unknown as Brand,
+        offer as unknown as Offer & { _id: string },
       ),
     );
     const offerById = new Map(
@@ -6077,8 +6111,6 @@ export class AdminService {
       if (resolved.kind === 'empty') {
         throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
       }
-      const configFilter =
-        resolved.kind === 'legacy' ? {} : { market: resolved.market };
       // #3960: saved-list names are checked before the write so a failed
       // lookup refuses the save. The previous lists come from the atomic
       // write's before-document (#4176 LOW).
@@ -6088,23 +6120,11 @@ export class AdminService {
           persistedMobile,
         );
       }
-      const previousConfig = await this.topBrandConfigModel
-        .findOneAndUpdate(
-          configFilter,
-          {
-            $set: {
-              brands: persistedDesktop,
-              brandsDesktop: persistedDesktop,
-              brandsMobile: persistedMobile,
-              ...(resolved.kind === 'market'
-                ? { market: resolved.market }
-                : {}),
-            },
-          },
-          { upsert: true, returnDocument: 'before' },
-        )
-        .lean()
-        .exec();
+      const previousConfig = await this.topBrands.writeTopBrandLists(
+        topBrandScopeOf(resolved),
+        persistedDesktop,
+        persistedMobile,
+      );
       await mirrorTopBrandExtraStoreFlags(
         this.offerModel,
         topBrandMemberIds(brandsDesktop, brandsMobile),
@@ -6156,26 +6176,14 @@ export class AdminService {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
     }
 
-    const configFilter =
-      resolved.kind === 'legacy' ? {} : { market: resolved.market };
     if (actor?.id) {
       await this.assertTopBrandActivityNames(persistedBrands, persistedBrands);
     }
-    const previousConfig = await this.topBrandConfigModel
-      .findOneAndUpdate(
-        configFilter,
-        {
-          $set: {
-            brands: persistedBrands,
-            brandsDesktop: persistedBrands,
-            brandsMobile: persistedBrands,
-            ...(resolved.kind === 'market' ? { market: resolved.market } : {}),
-          },
-        },
-        { upsert: true, returnDocument: 'before' },
-      )
-      .lean()
-      .exec();
+    const previousConfig = await this.topBrands.writeTopBrandLists(
+      topBrandScopeOf(resolved),
+      persistedBrands,
+      persistedBrands,
+    );
     await mirrorTopBrandExtraStoreFlags(
       this.offerModel,
       topBrandMemberIds(normalizedBrands, normalizedBrands),
@@ -6228,12 +6236,7 @@ export class AdminService {
       };
     }
     const rails = sortLandingRails(
-      resolved.kind === 'legacy'
-        ? await this.landingRailConfigModel.find().lean().exec()
-        : await this.landingRailConfigModel
-            .find({ market: resolved.market })
-            .lean()
-            .exec(),
+      await this.curatedLists.landingRails(railScopeOf(resolved)),
     );
 
     const unionIds = [
@@ -6246,9 +6249,7 @@ export class AdminService {
     ];
 
     const offers =
-      unionIds.length === 0
-        ? []
-        : await this.offerModel.find({ _id: { $in: unionIds } }).exec();
+      unionIds.length === 0 ? [] : await this.curatedLists.railOffers(unionIds);
     const offerById = new Map(
       offers.map((offer) => [String(offer._id), offer]),
     );
@@ -6329,54 +6330,20 @@ export class AdminService {
     );
 
     const keepRailIds = rails.map((rail) => rail.railId);
+    const scope = railScopeOf(resolved);
     // Remove rails the admin dropped from the list (replace-set semantics).
     // Country / explicit-market writes must not delete HQ rails that share
     // a railId — identity is `{ railId, market }`.
-    await this.landingRailConfigModel
-      .deleteMany(
-        resolved.kind === 'legacy'
-          ? { railId: { $nin: keepRailIds } }
-          : { market: resolved.market, railId: { $nin: keepRailIds } },
-      )
-      .exec();
+    await this.curatedLists.removeLandingRailsExcept(scope, keepRailIds);
 
     for (const rail of rails) {
-      try {
-        await this.landingRailConfigModel.updateOne(
-          resolved.kind === 'legacy'
-            ? { railId: rail.railId }
-            : { railId: rail.railId, market: resolved.market },
-          {
-            $set: {
-              railId: rail.railId,
-              title: rail.title,
-              emoji: rail.emoji,
-              link: rail.link,
-              cardVariant: rail.cardVariant,
-              position: rail.position,
-              enabled: rail.enabled,
-              brands: rail.brands,
-              brandsDesktop: rail.brandsDesktop,
-              brandsMobile: rail.brandsMobile,
-              ...(resolved.kind === 'market'
-                ? { market: resolved.market }
-                : {}),
-            },
-          },
-          { upsert: true },
+      // A store refusal of a second rail of one id and market is the port's
+      // `'duplicate'`; any other failure rejects, as it always did.
+      const written = await this.curatedLists.writeLandingRail(scope, rail);
+      if (written === 'duplicate') {
+        throw new BadRequestException(
+          'A landing rail with this id already exists in this market.',
         );
-      } catch (error) {
-        if (
-          error &&
-          typeof error === 'object' &&
-          'code' in error &&
-          error.code === 11000
-        ) {
-          throw new BadRequestException(
-            'A landing rail with this id already exists in this market.',
-          );
-        }
-        throw error;
       }
     }
 
@@ -6416,25 +6383,18 @@ export class AdminService {
     await this.countries.assertRegistered(market);
     assertInScope([market], access.countrySet);
 
-    const existing = await this.offerModel
-      .findById(requireObjectId(id))
-      .select('countries_iso countries')
-      .lean()
-      .exec();
+    // An id that is not one is refused (400) before any read, as before.
+    requireObjectId(id);
+    const existing = await this.offerReview.offerMarkets(id);
     if (!existing) {
       throw new HttpException('Offer not found', 404);
     }
     assertOfferWritable(tokensFromOffer(existing), access);
 
-    const update =
-      input.op === 'add'
-        ? { $addToSet: { countries_iso: market } }
-        : { $pull: { countries_iso: market } };
-    const saved = await this.offerModel
-      .findByIdAndUpdate(id, update, { returnDocument: 'after' })
-      .select('countries_iso')
-      .lean()
-      .exec();
+    const saved = await this.offerReview.changeOfferMarket(id, {
+      op: input.op,
+      market,
+    });
     const countries_iso = Array.isArray(saved?.countries_iso)
       ? saved.countries_iso.filter(
           (code): code is string => typeof code === 'string',
@@ -6463,7 +6423,7 @@ export class AdminService {
     if (!Types.ObjectId.isValid(offerId)) {
       throw new HttpException('Invalid offer id', 400);
     }
-    const existing = await this.offerModel.findById(offerId).lean().exec();
+    const existing = await this.offerReview.offerToReview(offerId);
     if (!existing) {
       throw new HttpException('Offer not found', 404);
     }
@@ -6493,37 +6453,19 @@ export class AdminService {
       // #3130 slice D: and a rules record that allows cashback.
       await this.programmeRules.assertGoLiveAllowed(offerId);
     }
-    const update = {
-      $set: {
-        status: 'approved',
-        reviewed_by: adminId,
-        reviewed_at: new Date(),
-        ...(existingPartnerName && !existing.offer_name
-          ? { offer_name: existingPartnerName }
-          : {}),
-        ...(existingPartnerName && !existing.offer_name_display
-          ? { offer_name_display: existingPartnerName }
-          : {}),
-        ...(answer !== undefined ? { cashback_allowed: answer } : {}),
-      },
-      $unset: { rejection_reason: '' },
-    };
-    // Saving the answer matches only a row that is still unanswered (`null`
-    // also matches a missing field), so an answer stored meanwhile wins.
-    const updated =
-      answer !== undefined
-        ? await this.offerModel
-            .findOneAndUpdate(
-              { _id: offerId, cashback_allowed: null },
-              update,
-              {
-                returnDocument: 'after',
-              },
-            )
-            .exec()
-        : await this.offerModel
-            .findByIdAndUpdate(offerId, update, { returnDocument: 'after' })
-            .exec();
+    // Saving the answer writes only a row that is still unanswered (the port
+    // waits on it), so an answer stored meanwhile wins: null, then the 409.
+    const updated = await this.offerReview.approveOffer(offerId, {
+      reviewed_by: adminId,
+      reviewed_at: new Date(),
+      ...(existingPartnerName && !existing.offer_name
+        ? { offer_name: existingPartnerName }
+        : {}),
+      ...(existingPartnerName && !existing.offer_name_display
+        ? { offer_name_display: existingPartnerName }
+        : {}),
+      ...(answer !== undefined ? { cashback_allowed: answer } : {}),
+    });
     if (!updated) {
       if (answer !== undefined) throw cashbackAllowedAlreadyAnsweredConflict();
       throw new HttpException('Offer not found', 404);
@@ -6549,9 +6491,7 @@ export class AdminService {
    * fee payouts take), with the 30% fallback, so members get 70% by default.
    */
   private async memberRateFeePercent(): Promise<number> {
-    const fee = (await this.feeRateModel.findOne().exec()) as {
-      system?: unknown;
-    } | null;
+    const fee = await this.offerReview.feeStructure();
     return resolveMemberRateFeePercent(fee?.system);
   }
 
@@ -6623,13 +6563,9 @@ export class AdminService {
     feePercent: number,
     mode: MemberRateRefuseMode,
   ): Promise<boolean> {
-    const stored = await this.offerModel
-      .findById(requireObjectId(id))
-      .select(
-        'source offer_id commission_store commissions product_type upsize_special_commission upsize_product_types',
-      )
-      .lean()
-      .exec();
+    const stored = storedOffer(
+      await this.offerSave.programmeMemberRates(requireObjectIdHex(id)),
+    );
     if (!stored) return false;
     return enforceMemberRateCeiling({
       mode,
@@ -6672,13 +6608,9 @@ export class AdminService {
     access: AdminGeoAccess,
   ): Promise<MemberRateCheck & { refuses_above: boolean }> {
     requireAdminGeoAccess(access);
-    const offer = await this.offerModel
-      .findById(requireObjectId(offerId))
-      .select(
-        'source offer_id offer_name offer_name_display commission_store commissions product_type upsize_special_commission upsize_product_types countries countries_iso',
-      )
-      .lean()
-      .exec();
+    // An id that is not one is refused (400) before any read, as before.
+    requireObjectId(offerId);
+    const offer = await this.offerReview.memberRateOffer(offerId);
     if (!offer) throw new NotFoundException('Offer not found');
     assertOfferReadable(tokensFromOffer(offer), access.countrySet);
     const check = memberRateCheck(
@@ -6701,20 +6633,14 @@ export class AdminService {
   }
 
   /**
-   * #3129 item 4. Active Xtra shops linked to this offer. Read only. No model
-   * (a spec, or a module that did not register it) means no shops to flag.
+   * #3129 item 4. Active Xtra shops linked to this offer. Read only. No id,
+   * or a port with no Xtra shop store (an adapter built without the model,
+   * as a spec builds it), means no shops to flag. The id is a read row's
+   * `_id`, which crosses the port as its text.
    */
   private async xtraShopsForOffer(offerId: unknown): Promise<unknown[]> {
-    if (!this.involveShopModel || offerId == null || offerId === '') return [];
-    return this.involveShopModel
-      .find({
-        offerId,
-        active: true,
-        source: INVOLVE_SHOP_SOURCE,
-      })
-      .select('shopId shopName cashbackRate commissionRateRaw')
-      .lean()
-      .exec();
+    if (offerId == null || offerId === '') return [];
+    return this.offerReview.activeXtraShops(String(offerId));
   }
 
   /**
@@ -6727,19 +6653,20 @@ export class AdminService {
    */
   async getOfferTermsHistory(id: string, access: AdminGeoAccess) {
     requireAdminGeoAccess(access);
-    const offer = await this.offerModel
-      .findById(requireObjectId(id))
-      .select('source offer_id countries countries_iso')
-      .lean()
-      .exec();
+    // An id that is not one is refused (400) before any read, as before.
+    requireObjectId(id);
+    const offer = await this.offerReview.termsHistoryOffer(id);
     if (!offer) throw new NotFoundException('Offer not found');
     assertOfferReadable(tokensFromOffer(offer), access.countrySet);
-    if (!this.brandTermsVersionModel) {
+    // `undefined`: a port with no terms history store (an adapter built
+    // without the model) read nothing, as the service without it did.
+    const history = await listOfferTermsHistory(this.offerReview, offer);
+    if (!history) {
       throw new ServiceUnavailableException(
         'The brand terms history is not available.',
       );
     }
-    return listOfferTermsHistory(this.brandTermsVersionModel, offer);
+    return history;
   }
 
   /** Reject an offer. Reason is required for audit and is surfaced on the detail view. */
@@ -6757,26 +6684,16 @@ export class AdminService {
     if (!trimmed) {
       throw new HttpException('Rejection reason is required', 400);
     }
-    const existing = await this.offerModel.findById(offerId).lean().exec();
+    const existing = await this.offerReview.offerToReview(offerId);
     if (!existing) {
       throw new HttpException('Offer not found', 404);
     }
     assertOfferWritable(tokensFromOffer(existing), access);
-    const updated = await this.offerModel
-      .findByIdAndUpdate(
-        offerId,
-        {
-          $set: {
-            status: 'rejected',
-            extra_store: false,
-            reviewed_by: adminId,
-            reviewed_at: new Date(),
-            rejection_reason: trimmed,
-          },
-        },
-        { returnDocument: 'after' },
-      )
-      .exec();
+    const updated = await this.offerReview.rejectOffer(offerId, {
+      reviewed_by: adminId,
+      reviewed_at: new Date(),
+      rejection_reason: trimmed,
+    });
     if (!updated) {
       throw new HttpException('Offer not found', 404);
     }

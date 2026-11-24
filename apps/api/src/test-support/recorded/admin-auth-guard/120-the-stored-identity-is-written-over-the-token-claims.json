@@ -1,0 +1,71 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/guard-probe/read",
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a001000000000000000002\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"email\":\"old-address@example.invalid\",\"username\":\"Old Display Name\",\"role\":\"viewer\",\"session_version\":3,\"permissions\":[\"conversion:manage\"],\"iat\":4098409200,\"exp\":4098410100}>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "312",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"138-/1RJPpNdiEjO3mgBROX5kPycMoU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "user": {
+        "sub": "13a001000000000000000002",
+        "typ": "admin_access",
+        "session_channel": "web",
+        "email": "admin-2@example.invalid",
+        "username": "Synthetic Admin 2",
+        "role": "superadmin",
+        "session_version": 3,
+        "permissions": [
+          "conversion:manage"
+        ],
+        "iat": 4098409200,
+        "exp": 4098410100,
+        "scope": {
+          "kind": "country",
+          "countryCodes": [
+            "TH"
+          ]
+        }
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a001000000000000000002\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

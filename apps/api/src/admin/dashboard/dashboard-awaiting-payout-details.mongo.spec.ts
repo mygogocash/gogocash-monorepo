@@ -7,6 +7,9 @@ import {
 import { WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import { MongoDashboardMembersAdapter } from './dashboard-members.mongo.adapter';
+import { MongoDashboardEngagementAdapter } from './dashboard-engagement.mongo.adapter';
+import { MongoDashboardMoneyAdapter } from './dashboard-money.mongo.adapter';
 import { DashboardService } from './dashboard.service';
 
 /*
@@ -128,15 +131,22 @@ describeLocalMongo(
         distinct: async () => [],
       };
       service = new DashboardService(
-        empty as never,
-        empty as never,
-        empty as never,
-        recorded as never,
-        empty as never,
-        empty as never,
-        empty as never,
-        { aggregate: async () => [] } as never,
-        empty as never,
+        new MongoDashboardMembersAdapter(
+          empty as never,
+          empty as never,
+          empty as never,
+          empty as never,
+          empty as never,
+          recorded as never,
+        ),
+        new MongoDashboardMoneyAdapter(empty as never, recorded as never),
+        new MongoDashboardEngagementAdapter(
+          empty as never,
+          empty as never,
+          empty as never,
+          { aggregate: async () => [] } as never,
+          empty as never,
+        ),
         {
           get: async () => ({ cached: true }),
           set: async () => undefined,

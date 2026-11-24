@@ -1,3 +1,4 @@
+import { MongoAdminOfferReviewAdapter } from './admin-offer-review.mongo.adapter';
 import { AdminService } from './admin.service';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
 
@@ -12,12 +13,16 @@ describe('AdminService.patchOfferCountryMembership', () => {
 
   /**
    * Hand-built rather than Nest-injected, so every collaborator the method
-   * touches has to be attached here explicitly.
+   * touches has to be attached here explicitly. #6402 Part 42: the offer
+   * review port is the real adapter over the same model stand-ins.
    */
   function makeService() {
     const service = Object.create(AdminService.prototype) as AdminService;
     Object.assign(service as unknown as Record<string, unknown>, {
-      offerModel: { findById, findByIdAndUpdate },
+      offerReview: new MongoAdminOfferReviewAdapter(
+        { findById, findByIdAndUpdate } as never,
+        {} as never,
+      ),
       countries: { assertRegistered },
     });
     return service;

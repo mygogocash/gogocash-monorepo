@@ -1,0 +1,89 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/partner-refresh/preview",
+    "body": {
+      "partner": "optimise",
+      "cohort": "2099-10",
+      "offer_id": "701"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "481",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1e1-XKLbkJwDiBGxdNP+GoDkovInZIU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "preview_token": "recorded-token-step-0518-no-0001",
+      "expires_at": "2099-11-15T13:53:00.000Z",
+      "summary": {
+        "partner": "optimise",
+        "mode": "cohort",
+        "cohort": "2099-10",
+        "offer_id": 701,
+        "range": {
+          "start_date": "2099-10-01",
+          "end_date": "2099-10-31"
+        },
+        "cohort_before": {
+          "count": 2
+        },
+        "apply_enabled": false,
+        "note": "Apply will pull optimise rows for 2099-10 via JobService when ADMIN_PARTNER_REFRESH_APPLY_ENABLED=1. offer_id=701 is recorded for the operator; the partner pull is still the whole month."
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"source\":\"optimise\",\"datetime_conversion\":{\"$gte\":{\"$date\":\"2099-10-01T00:00:00.000Z\"},\"$lte\":{\"$date\":\"2099-10-31T23:59:59.999Z\"}},\"offer_id\":701}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "insert admin_money_operation_previews {\"insert\":\"admin_money_operation_previews\",\"documents\":[{\"token\":\"recorded-token-step-0518-no-0001\",\"kind\":\"partner.refresh\",\"actor_id\":\"recorder-admin\",\"params_key\":\"{\\\"cohort\\\":\\\"2099-10\\\",\\\"offer_id\\\":701,\\\"partner\\\":\\\"optimise\\\"}\",\"state_hash\":\"b013a4a2bc0dbe7ef45a119f94464c642d2fe78c565b2994420a3da8d8e56a36\",\"summary\":{\"partner\":\"optimise\",\"mode\":\"cohort\",\"cohort\":\"2099-10\",\"offer_id\":701,\"range\":{\"start_date\":\"2099-10-01\",\"end_date\":\"2099-10-31\"},\"cohort_before\":{\"count\":2},\"apply_enabled\":false,\"note\":\"Apply will pull optimise rows for 2099-10 via JobService when ADMIN_PARTNER_REFRESH_APPLY_ENABLED=1. offer_id=701 is recorded for the operator; the partner pull is still the whole month.\"},\"expires_at\":{\"$date\":\"2099-11-15T13:53:00.000Z\"},\"_id\":{\"$oid\":\"f44920380305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T13:38:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T13:38:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_money_operation_previews": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f44920380305060402000001"
+            },
+            "actor_id": "recorder-admin",
+            "createdAt": {
+              "$date": "2099-11-15T13:38:00.000Z"
+            },
+            "expires_at": {
+              "$date": "2099-11-15T13:53:00.000Z"
+            },
+            "kind": "partner.refresh",
+            "params_key": "{\"cohort\":\"2099-10\",\"offer_id\":701,\"partner\":\"optimise\"}",
+            "state_hash": "b013a4a2bc0dbe7ef45a119f94464c642d2fe78c565b2994420a3da8d8e56a36",
+            "summary": {
+              "apply_enabled": false,
+              "cohort": "2099-10",
+              "cohort_before": {
+                "count": 2
+              },
+              "mode": "cohort",
+              "note": "Apply will pull optimise rows for 2099-10 via JobService when ADMIN_PARTNER_REFRESH_APPLY_ENABLED=1. offer_id=701 is recorded for the operator; the partner pull is still the whole month.",
+              "offer_id": 701,
+              "partner": "optimise",
+              "range": {
+                "end_date": "2099-10-31",
+                "start_date": "2099-10-01"
+              }
+            },
+            "token": "recorded-token-step-0518-no-0001",
+            "updatedAt": {
+              "$date": "2099-11-15T13:38:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "partnerReads": []
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions/640510000000000000000007"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "145",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"91-Z6OEj1FxXGIN28VPnSCyxhtvjfE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T07:11:00.000Z",
+      "path": "/admin/transactions/640510000000000000000007"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"_id\":{\"$oid\":\"640510000000000000000007\"}},\"limit\":1,\"singleBatch\":true}",
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"buyerId\":{\"$in\":[\"tmn.0800000007\"]}},\"projection\":{\"buyerId\":1}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/transactions/640510000000000000000007 -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,129 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/membership/users?limit=1"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "627",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"273-i/p4orqpYVR9bNSkAnPGTZeRCiw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "200300000000000000000008",
+          "user_id": {
+            "_id": "200100000000000000000008",
+            "email": "member.8@example.invalid",
+            "username": "synthetic_eight"
+          },
+          "tier_id": {
+            "_id": "200200000000000000000003",
+            "name": "Synthetic Tier Gold",
+            "price": 300,
+            "currency": "THB"
+          },
+          "tier_assignment_started_at": "2026-10-15T05:00:00.000Z",
+          "status": "active",
+          "start_date": "2026-10-15T05:00:00.000Z",
+          "end_date": "2026-12-15T05:00:00.000Z",
+          "cancelled_at": null,
+          "cancellation_reason": null,
+          "source": "revenuecat",
+          "createdAt": "2026-11-14T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "will_renew": true
+        }
+      ],
+      "meta": {
+        "total": 8,
+        "page": 1,
+        "limit": 1,
+        "totalPages": 8
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "memberships",
+        "pipeline": [
+          {
+            "$match": {}
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {},
+        "limit": 1,
+        "sort": [
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "membershiptiers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "200200000000000000000003"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "name": 1,
+          "price": 1,
+          "currency": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "200100000000000000000008"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

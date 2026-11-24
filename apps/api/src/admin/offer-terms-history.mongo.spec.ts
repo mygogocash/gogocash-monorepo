@@ -10,6 +10,7 @@ import {
   BrandTermsVersionSchema,
 } from 'src/withdraw/schemas/brand-terms-version.schema';
 
+import { MongoAdminOfferReviewAdapter } from './admin-offer-review.mongo.adapter';
 import { listOfferTermsHistory } from './offer-terms-history';
 
 /**
@@ -111,8 +112,21 @@ suite('Offer terms history on a real Mongo (#5438 slice 3, M1)', () => {
     await termsModel.create(record);
   }
 
+  // #6402 Part 42: the history reads through the offer review port; the
+  // real adapter holds this spec's terms model, and the offer's `_id`
+  // crosses as its text.
   const read = async (offer: ReturnType<typeof program>) =>
-    (await listOfferTermsHistory(termsModel, offer)).data.map((entry) => ({
+    (
+      await listOfferTermsHistory(
+        new MongoAdminOfferReviewAdapter(
+          {} as never,
+          {} as never,
+          undefined,
+          termsModel,
+        ),
+        { ...offer, _id: offer._id.toHexString() },
+      )
+    ).data.map((entry) => ({
       before: [entry.before.max_cap, entry.before.cap_currency],
       after: [entry.after.max_cap, entry.after.cap_currency],
     }));

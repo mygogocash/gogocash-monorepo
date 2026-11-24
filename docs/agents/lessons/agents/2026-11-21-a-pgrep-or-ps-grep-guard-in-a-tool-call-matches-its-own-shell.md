@@ -1,0 +1,5 @@
+# A `pgrep -f` or `ps | grep` guard in a tool call matches the call's own shell
+
+- Lesson: In a Bash tool call the whole command text sits in the call's own `zsh -c` argument, so `pgrep -f "<pattern>"`, and a `ps | grep "<pattern>"` whose own `grep` is not filtered out, find that shell and report a process that is not running. A guard such as "stop if a session is running" then stops for nothing. Check for a session by what it wrote instead (the session log's closing `end` line, or its out folder's `summary.jsonl` count against the jobs file), or read the full `ps -axo pid,ppid,command` listing once and match on the process's own argv (`node <path>/session.mjs`), and never touch another builder's session that the same listing shows.
+- Why: #6402 Part 27c's re-clone guard stopped three times on its own shell while the session had finished (its log ended `end 2026-11-21T14:52:26Z`); the listing showed only other builders' sessions (`t6462-p10`, `t6402-p37-mut`).
+- Source: #6883 (#6402 Part 27c)

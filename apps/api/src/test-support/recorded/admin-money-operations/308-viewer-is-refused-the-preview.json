@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/mycashback/preview",
+    "body": {
+      "account_id": "640524000000000000000001"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "205",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cd-wsrZxiGZR6Zydyw3ULZ2DDAnJP8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2099-11-15T10:08:00.000Z",
+      "path": "/admin/money-operations/mycashback/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/mycashback/preview -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

@@ -5,6 +5,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { MongoCustomerBillingAccountAdapter } from './customer-billing-account.mongo.adapter';
 import { CustomerBillingService } from './customer-billing.service';
 import type {
   CustomerBillingOptions,
@@ -60,7 +61,11 @@ function makeService(
   return {
     options,
     provider,
-    service: new CustomerBillingService(userModel as any, provider, options),
+    service: new CustomerBillingService(
+      new MongoCustomerBillingAccountAdapter(userModel as any),
+      provider,
+      options,
+    ),
     userModel,
   };
 }

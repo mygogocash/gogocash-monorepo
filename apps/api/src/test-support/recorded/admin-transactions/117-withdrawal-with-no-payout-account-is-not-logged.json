@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions/640511000000000000000005"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "433",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1b1-cXCKhTgpdHZFTxj3MqAB8MASIP0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "640511000000000000000005",
+      "type": "withdrawal",
+      "user_id": "640512000000000000000002",
+      "amount": 100,
+      "currency": "THB",
+      "status": "awaiting_payout_details",
+      "date": "2099-11-08T17:00:00.000Z",
+      "flagged": false,
+      "raw": {
+        "_id": "640511000000000000000005",
+        "user_id": "640512000000000000000002",
+        "amount_total": 100,
+        "currency": "THB",
+        "status": "awaiting_payout_details",
+        "createdAt": "2099-11-08T17:00:00.000Z",
+        "updatedAt": "2099-11-08T17:00:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000005\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000005\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

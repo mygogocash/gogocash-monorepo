@@ -3,22 +3,27 @@ import { Types } from 'mongoose';
 import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
 
 /**
- * In-memory stand-in for the four collections `MongoCategoryIntegrityAdapter`
+ * In-memory stand-in for the six collections `MongoCategoryIntegrityAdapter`
  * reads and writes: categories, offers, category sources and the integrity
- * state (#6462 Part 8). The real adapter runs the port contract on it, so the
- * CI unit suite, which skips the replica-set specs, sees the same behaviour.
+ * state (#6462 Part 8), and policies and lifecycle commands (#6462 Part 10).
+ * The real adapter runs the port contract on it, so the CI unit suite, which
+ * skips the replica-set specs, sees the same behaviour.
  *
  * It matches with the shared `mongoFilterMatches` and casts nothing: an
- * ObjectId matches only an equal ObjectId, a string only an equal string. It
- * keeps the unique keys MongoDB keeps: a category's `name`, its string
+ * ObjectId matches only an equal ObjectId, a string only an equal string. A
+ * condition `{ $eq: value }` alone is read as the equality it is, both when
+ * matching and in the row an upsert inserts, as MongoDB does. It keeps
+ * the unique keys MongoDB keeps: a category's `name`, its string
  * `name_normalized` (the partial index), a source's `source` with its
- * `source_key`, and the state's `key`. A write that breaks one fails with a
- * store error coded 11000, as MongoDB's does. A category made by `create`
- * takes the schema's defaults, active at revision 1. Updates (one row, or
- * every matching row with `updateMany`) know `$set`, `$unset`, `$inc` and an
- * upsert's `$setOnInsert`; anything else throws, so a
- * write it cannot model fails loud. A projection keeps `_id` and the fields it
- * names.
+ * `source_key`, the state's `key`, a policy's `category_id` and a lifecycle
+ * command's `request_key`. A write that breaks one fails with a store error
+ * coded 11000, as MongoDB's does. A category made by `create` takes the
+ * schema's defaults, active at revision 1. Updates (one row, or every
+ * matching row with `updateMany`) know `$set`, `$unset`, `$inc` and an
+ * upsert's `$setOnInsert`; anything else throws, so a write it cannot model
+ * fails loud. `deleteOne` removes the first matching row and `deleteMany`
+ * every one, each answering its `deletedCount`. A projection keeps `_id` and
+ * the fields it names.
  *
  * A transaction is a session from `connection().startSession()`, driven by
  * the real `MongoTransactionAdapter`. Transactions run one at a time. A write
@@ -127,6 +132,43 @@ class FakeQuery<T> implements PromiseLike<T> {
   }
 }
 
+/**
+ * The filter with each `{ $eq: value }` condition read as the equality it is,
+ * which the shared matcher does not take. A condition that holds `$eq` beside
+ * another operator, or a pattern, throws: the fake does not guess.
+ */
+function withEqualities(filter: Row): Row {
+  const out: Row = {};
+  for (const [field, condition] of Object.entries(filter)) {
+    if (isPlainObject(condition) && '$eq' in condition) {
+      if (Object.keys(condition).length !== 1) {
+        throw new Error(
+          `fake category integrity store: $eq beside another operator on ${field}`,
+        );
+      }
+      if (condition.$eq instanceof RegExp || isPlainObject(condition.$eq)) {
+        throw new Error(
+          `fake category integrity store: $eq on a pattern or document on ${field}`,
+        );
+      }
+      out[field] = condition.$eq;
+    } else {
+      out[field] = condition;
+    }
+  }
+  return out;
+}
+
+/**
+ * A matcher for the filter, `$eq` read as an equality. The filter is read
+ * once, before any row, so an `$eq` the fake refuses fails even when no
+ * row is stored.
+ */
+function matcher(filter: Row): (row: Row) => boolean {
+  const wanted = withEqualities(filter);
+  return (row) => mongoFilterMatches(row, wanted);
+}
+
 function sessionOf(options: { session?: unknown } | undefined) {
   return options?.session instanceof FakeSession ? options.session : undefined;
 }
@@ -199,7 +241,7 @@ class FakeModel {
 
   findOne(filter: Row, projection?: Record<string, 1>): FakeQuery<Row | null> {
     return new FakeQuery(() => {
-      const found = this.rows.find((row) => mongoFilterMatches(row, filter));
+      const found = this.rows.find(matcher(filter));
       if (!found) return null;
       if (!projection) return clone(found);
       const kept: Row = { _id: clone(found._id) };
@@ -212,9 +254,10 @@ class FakeModel {
 
   distinct(field: string, filter: Row): FakeQuery<unknown[]> {
     return new FakeQuery(() => {
+      const matches = matcher(filter);
       const values: unknown[] = [];
       for (const row of this.rows) {
-        if (!mongoFilterMatches(row, filter) || !(field in row)) continue;
+        if (!matches(row) || !(field in row)) continue;
         const value = row[field];
         if (!values.some((seen) => sameValue(seen, value))) {
           values.push(clone(value));
@@ -263,11 +306,12 @@ class FakeModel {
         );
       }
       const session = sessionOf(options);
-      const found = this.rows.find((row) => mongoFilterMatches(row, filter));
+      const found = this.rows.find(matcher(filter));
       if (!found) {
         if (!options.upsert) return null;
         const row: Row = { _id: new Types.ObjectId() };
-        for (const [field, value] of Object.entries(filter)) {
+        // An upsert stores the filter's equalities, `$eq` ones included.
+        for (const [field, value] of Object.entries(withEqualities(filter))) {
           if (!isPlainObject(value)) row[field] = clone(value);
         }
         applyUpdate(row, update, true);
@@ -309,9 +353,7 @@ class FakeModel {
   ): FakeQuery<{ matchedCount: number; modifiedCount: number }> {
     return new FakeQuery(() => {
       const session = sessionOf(options);
-      const matched = this.rows.filter((row) =>
-        mongoFilterMatches(row, filter),
-      );
+      const matched = this.rows.filter(matcher(filter));
       const staged = matched.map((row) => {
         const after = clone(row);
         applyUpdate(after, update, false);
@@ -338,6 +380,40 @@ class FakeModel {
       return { matchedCount: matched.length, modifiedCount: matched.length };
     });
   }
+
+  /** Removes the first matching row (#6462 Part 10's policy delete). */
+  deleteOne(
+    filter: Row,
+    options: { session?: unknown } = {},
+  ): FakeQuery<{ deletedCount: number }> {
+    return new FakeQuery(() => this.remove(filter, options, 1));
+  }
+
+  /** Removes every matching row (#6462 Part 10's purge). */
+  deleteMany(
+    filter: Row,
+    options: { session?: unknown } = {},
+  ): FakeQuery<{ deletedCount: number }> {
+    return new FakeQuery(() => this.remove(filter, options, Infinity));
+  }
+
+  private remove(
+    filter: Row,
+    options: { session?: unknown },
+    limit: number,
+  ): { deletedCount: number } {
+    const session = sessionOf(options);
+    const doomed = this.rows.filter(matcher(filter)).slice(0, limit);
+    for (const row of doomed) {
+      const index = this.rows.indexOf(row);
+      this.rows.splice(index, 1);
+      // Put back where it was, so the store's order survives a rollback.
+      session?.remember(() => {
+        this.rows.splice(Math.min(index, this.rows.length), 0, row);
+      });
+    }
+    return { deletedCount: doomed.length };
+  }
 }
 
 function storeFailure(): Error {
@@ -357,6 +433,8 @@ export function throwingCategoryIntegrityModel(): unknown {
     distinct: failing,
     findOneAndUpdate: failing,
     updateMany: failing,
+    deleteOne: failing,
+    deleteMany: failing,
     create: async () => {
       throw storeFailure();
     },
@@ -368,6 +446,8 @@ export class FakeCategoryIntegrityStore {
   readonly offers: Row[] = [];
   readonly sources: Row[] = [];
   readonly states: Row[] = [];
+  readonly policies: Row[] = [];
+  readonly commands: Row[] = [];
   private turn: Promise<void> = Promise.resolve();
 
   categoryModel(): unknown {
@@ -401,6 +481,18 @@ export class FakeCategoryIntegrityStore {
     ]);
   }
 
+  policyModel(): unknown {
+    return new FakeModel('policies', this.policies, [
+      { fields: ['category_id'] },
+    ]);
+  }
+
+  commandModel(): unknown {
+    return new FakeModel('policy_lifecycle_commands', this.commands, [
+      { fields: ['request_key'] },
+    ]);
+  }
+
   /** The `startSession` the real `MongoTransactionAdapter` calls. */
   connection(): unknown {
     return { startSession: async () => new FakeSession(this) };
@@ -427,6 +519,8 @@ export class FakeCategoryIntegrityStore {
       this.offers,
       this.sources,
       this.states,
+      this.policies,
+      this.commands,
     ]) {
       rows.length = 0;
     }

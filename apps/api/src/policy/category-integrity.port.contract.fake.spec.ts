@@ -11,7 +11,8 @@ import {
 
 /**
  * The port contract on the real adapter over the in-memory store, so CI
- * (which skips the replica-set spec) runs it too (#6462 Part 8).
+ * (which skips the replica-set spec) runs it too (#6462 Part 8; the policies
+ * and lifecycle commands since Part 10).
  */
 describe('MongoCategoryIntegrityAdapter on the fake store (#6462 Part 8)', () => {
   const store = new FakeCategoryIntegrityStore();
@@ -28,11 +29,15 @@ describe('MongoCategoryIntegrityAdapter on the fake store (#6462 Part 8)', () =>
         store.offerModel() as never,
         store.sourceModel() as never,
         store.stateModel() as never,
+        store.policyModel() as never,
+        store.commandModel() as never,
       ),
     transactions: () =>
       new MongoTransactionAdapter(store.connection() as never),
     brokenPort: () =>
       new MongoCategoryIntegrityAdapter(
+        throwingCategoryIntegrityModel() as never,
+        throwingCategoryIntegrityModel() as never,
         throwingCategoryIntegrityModel() as never,
         throwingCategoryIntegrityModel() as never,
         throwingCategoryIntegrityModel() as never,
@@ -57,8 +62,16 @@ describe('MongoCategoryIntegrityAdapter on the fake store (#6462 Part 8)', () =>
     storeOffers: async (rows) => {
       store.offers.push(...rows.map((row) => ({ ...row })));
     },
+    storePolicies: async (rows) => {
+      store.policies.push(...rows.map((row) => ({ ...row })));
+    },
+    storeCommands: async (rows) => {
+      store.commands.push(...rows.map((row) => ({ ...row })));
+    },
     categoryRows: async () => byId(store.categories),
     aliasRows: async () => byId(store.sources),
+    policyRows: async () => byId(store.policies),
+    commandRows: async () => byId(store.commands),
     withoutBookkeeping: (row) => row,
   }));
 });

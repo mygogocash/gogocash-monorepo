@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-offer/360100000000000000000063",
+    "headers": {
+      "content-type": "multipart/form-data; boundary=SyntheticBoundary36"
+    },
+    "body": "--SyntheticBoundary36\r\nContent-Disposition: form-data; name=\"logo_desktop\"; filename=\"logo.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of logo.png\r\n--SyntheticBoundary36--\r\n"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "139",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8b-uBYw2zFJBE5clE7CExR32SJQLP8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Offer not found",
+      "timestamp": "2026-11-15T08:52:00.000Z",
+      "path": "/admin/update-offer/360100000000000000000063"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000063"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-offer/360100000000000000000063 -> 404: Offer not found",
+          "NotFoundException: Offer not found"
+        ]
+      }
+    ],
+    "media": []
+  }
+}

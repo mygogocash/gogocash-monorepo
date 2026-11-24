@@ -1,0 +1,206 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/credit-scores/200100000000000000000002/override",
+    "body": {
+      "newScore": 201,
+      "reason": "Synthetic reason"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "394",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"18a-ZUxsHoBgfNXjgwusOSfsz2FsaKc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "user_id": "200100000000000000000002",
+      "previous_score": 420,
+      "new_score": 201,
+      "previous_tier": "Silver",
+      "new_tier": "Silver",
+      "change_type": "manual_override",
+      "reason": "Synthetic reason",
+      "admin_id": "recorder-admin",
+      "admin_label": "recorder@example.invalid",
+      "admin_role": "superadmin",
+      "_id": "6af9f8840200060402000001",
+      "createdAt": "2026-11-15T18:23:00.000Z",
+      "updatedAt": "2026-11-15T18:23:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T18:23:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "credit_score.overridden",
+        "entity_type": "user",
+        "entity_id": "200100000000000000000002",
+        "summary": "Credit score 420 → 201 (Silver → Silver)",
+        "metadata": {
+          "previous_score": 420,
+          "new_score": 201,
+          "previous_tier": "Silver",
+          "new_tier": "Silver",
+          "reason": "Synthetic reason"
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "creditscoreconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "200100000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "200100000000000000000002"
+          },
+          "anonymized_at": null
+        },
+        "update": {
+          "$set": {
+            "credit_score": 201,
+            "credit_tier": "Silver",
+            "updatedAt": {
+              "$date": "2026-11-15T18:23:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "creditscoreaudits",
+        "document": {
+          "user_id": {
+            "$oid": "200100000000000000000002"
+          },
+          "previous_score": 420,
+          "new_score": 201,
+          "previous_tier": "Silver",
+          "new_tier": "Silver",
+          "change_type": "manual_override",
+          "reason": "Synthetic reason",
+          "admin_id": "recorder-admin",
+          "admin_label": "recorder@example.invalid",
+          "admin_role": "superadmin",
+          "createdAt": {
+            "$date": "2026-11-15T18:23:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T18:23:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T18:23:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "credit_score.overridden",
+          "entity_type": "user",
+          "entity_id": "200100000000000000000002",
+          "summary": "Credit score 420 <U+2192> 201 (Silver <U+2192> Silver)",
+          "metadata": {
+            "previous_score": 420,
+            "new_score": 201,
+            "previous_tier": "Silver",
+            "new_tier": "Silver",
+            "reason": "Synthetic reason"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "200100000000000000000002"
+            },
+            "createdAt": {
+              "$date": "2026-08-15T05:00:00.000Z"
+            },
+            "credit_score": 201,
+            "credit_tier": "Silver",
+            "email": "member.2@example.invalid",
+            "id_firebase": "synthetic-firebase-2",
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2026-11-15T18:23:00.000Z"
+            },
+            "username": "synthetic_two"
+          }
+        }
+      ],
+      "creditscoreaudits": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af9f8840200060402000001"
+            },
+            "admin_id": "recorder-admin",
+            "admin_label": "recorder@example.invalid",
+            "admin_role": "superadmin",
+            "change_type": "manual_override",
+            "createdAt": {
+              "$date": "2026-11-15T18:23:00.000Z"
+            },
+            "new_score": 201,
+            "new_tier": "Silver",
+            "previous_score": 420,
+            "previous_tier": "Silver",
+            "reason": "Synthetic reason",
+            "updatedAt": {
+              "$date": "2026-11-15T18:23:00.000Z"
+            },
+            "user_id": {
+              "$oid": "200100000000000000000002"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

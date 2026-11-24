@@ -25,7 +25,10 @@ import { AdminRegion } from '../scope/admin-region.schema';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { MembershipController } from './membership.controller';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { MembershipService } from './membership.service';
+import { MongoMembershipAdapter } from './membership.mongo.adapter';
+import { MongoMembershipSummaryAdapter } from './membership-summary.mongo.adapter';
 import { MembershipSummaryService } from './membership-summary.service';
 
 /*
@@ -273,16 +276,21 @@ function makeStores(stored: Stored = {}, failing?: Failing) {
     ),
   };
   const service = new MembershipSummaryService(
-    membershipModel as never,
+    new MongoMembershipSummaryAdapter(
+      membershipModel as never,
+      ledgerModel as never,
+    ),
     new MongoUserReadAdapter(userModel as never),
-    ledgerModel as never,
   );
   const list = new MembershipService(
-    userModel as never,
+    new MongoMembershipAdapter(
+      userModel as never,
+      {} as never,
+      membershipModel as never,
+    ),
     {} as never,
-    membershipModel as never,
     {} as never,
-    {} as never,
+    new MongoTransactionAdapter({} as never),
   );
   return {
     service,

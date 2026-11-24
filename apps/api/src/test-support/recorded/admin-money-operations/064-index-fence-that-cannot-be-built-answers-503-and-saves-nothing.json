@@ -1,0 +1,66 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/held-conversions/preview",
+    "body": {
+      "conversion_id": "9004"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "194",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c2-4tZ05D6RWBvFbatK+pK2ijMl/NM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Money operations are temporarily unavailable. Nothing was written.",
+      "timestamp": "2099-11-15T06:04:00.000Z",
+      "path": "/admin/money-operations/held-conversions/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":9004},\"limit\":1,\"singleBatch\":true}",
+      "find deeplinks {\"find\":\"deeplinks\",\"filter\":{\"$or\":[{\"user_id\":{\"$in\":[\"640521000000000000000004\",{\"$oid\":\"640521000000000000000004\"}]}},{\"owner_id\":{\"$in\":[\"640521000000000000000004\",{\"$oid\":\"640521000000000000000004\"}]}}]},\"projection\":{\"offer_id\":1}}",
+      "createIndexes admin_money_operation_previews {\"createIndexes\":\"admin_money_operation_previews\",\"indexes\":[{\"expireAfterSeconds\":0,\"name\":\"ttl_expires_at\",\"key\":{\"expires_at\":1}}]}",
+      "createIndexes admin_money_operation_previews {\"createIndexes\":\"admin_money_operation_previews\",\"indexes\":[{\"unique\":true,\"name\":\"token_1\",\"key\":{\"token\":1}}]}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "admin_money_operations_index_setup_failed reason=mongo down"
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/held-conversions/preview -> 503: Money operations are temporarily unavailable. Nothing was written.",
+          "ServiceUnavailableException: Money operations are temporarily unavailable. Nothing was written."
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": [
+      [
+        "issuedMintIds",
+        "640521000000000000000004",
+        301,
+        "involve",
+        77
+      ],
+      [
+        "earliestIssuedMintAt",
+        "640521000000000000000004",
+        301,
+        "involve",
+        77
+      ]
+    ]
+  }
+}

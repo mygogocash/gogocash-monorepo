@@ -1,0 +1,102 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/subscription/plans/200500000000000000000002",
+    "body": {}
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "310",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"136-If2klX8wk0s/eIi/cH5JiO/jUHs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "200500000000000000000002",
+      "name": "Synthetic Plan Quarterly",
+      "description": "Synthetic description 2",
+      "price": 129,
+      "currency": "THB",
+      "billing_cycle": "quarterly",
+      "features": [
+        "Synthetic feature 2"
+      ],
+      "trial_days": 2,
+      "is_active": true,
+      "createdAt": "2026-11-01T05:00:00.000Z",
+      "updatedAt": "2026-11-15T11:06:00.000Z"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "subscriptionplans",
+        "filter": {
+          "_id": {
+            "$oid": "200500000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "subscriptionplans",
+        "filter": {
+          "_id": {
+            "$oid": "200500000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T11:06:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "sort": null,
+        "fields": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "subscriptionplans": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "200500000000000000000002"
+            },
+            "billing_cycle": "quarterly",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "description": "Synthetic description 2",
+            "features": [
+              "Synthetic feature 2"
+            ],
+            "is_active": true,
+            "name": "Synthetic Plan Quarterly",
+            "price": 129,
+            "trial_days": 2,
+            "updatedAt": {
+              "$date": "2026-11-15T11:06:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

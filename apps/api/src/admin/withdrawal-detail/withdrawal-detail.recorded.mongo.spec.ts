@@ -38,6 +38,7 @@ import {
   type Setup,
 } from '../member-summary/testing/recorded-reads';
 import { WithdrawalDetailController } from './withdrawal-detail.controller';
+import { WITHDRAWAL_DETAIL_PORT_PROVIDER } from './withdrawal-detail.mongo.adapter';
 import { WithdrawalDetailService } from './withdrawal-detail.service';
 
 /**
@@ -242,7 +243,13 @@ type Step = {
     ]),
   ],
   controllers: [WithdrawalDetailController],
-  providers: [WithdrawalDetailService, AdminActivityService, RolesGuard],
+  providers: [
+    WithdrawalDetailService,
+    // #6402 Part 6: the detail's reads go through their port.
+    WITHDRAWAL_DETAIL_PORT_PROVIDER,
+    AdminActivityService,
+    RolesGuard,
+  ],
 })
 class WithdrawalDetailRecordedModule {}
 

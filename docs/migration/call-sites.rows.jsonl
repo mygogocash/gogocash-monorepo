@@ -1,22 +1,22 @@
 {"module":"accesstrade","calls":7,"inTransaction":0}
 
-{"module":"admin","calls":149,"inTransaction":31}
+{"module":"admin","calls":134,"inTransaction":31}
 
 {"module":"admin/activity","calls":10,"inTransaction":1}
 
 {"module":"admin/affiliate-catalog","calls":1,"inTransaction":0}
 
-{"module":"admin/brand-grouping","calls":64,"inTransaction":12}
+{"module":"admin/brand-grouping","calls":53,"inTransaction":3}
 
 {"module":"admin/brand-match","calls":3,"inTransaction":0}
 
-{"module":"admin/brand-pages","calls":23,"inTransaction":1}
+{"module":"admin/brand-pages","calls":21,"inTransaction":1}
 
 {"module":"admin/category-order","calls":2,"inTransaction":0}
 
 {"module":"admin/commission-management","calls":4,"inTransaction":0}
 
-{"module":"admin/credit-scores","calls":27,"inTransaction":0}
+{"module":"admin/credit-scores","calls":26,"inTransaction":0}
 
 {"module":"admin/dashboard","calls":31,"inTransaction":0}
 
@@ -34,9 +34,9 @@
 
 {"module":"admin/member-summary","calls":2,"inTransaction":0}
 
-{"module":"admin/membership","calls":24,"inTransaction":8}
+{"module":"admin/membership","calls":20,"inTransaction":7}
 
-{"module":"admin/missing-orders","calls":32,"inTransaction":2}
+{"module":"admin/missing-orders","calls":26,"inTransaction":2}
 
 {"module":"admin/money-operations","calls":23,"inTransaction":0}
 
@@ -58,19 +58,19 @@
 
 {"module":"admin/scope","calls":3,"inTransaction":0}
 
-{"module":"admin/search","calls":28,"inTransaction":0}
+{"module":"admin/search","calls":23,"inTransaction":0}
 
 {"module":"admin/session","calls":6,"inTransaction":0}
 
-{"module":"admin/shop-links","calls":14,"inTransaction":1}
+{"module":"admin/shop-links","calls":13,"inTransaction":1}
 
-{"module":"admin/subscriptions","calls":14,"inTransaction":5}
+{"module":"admin/subscriptions","calls":13,"inTransaction":4}
 
 {"module":"admin/tracking-links","calls":3,"inTransaction":0}
 
 {"module":"admin/tracking-test-orders","calls":3,"inTransaction":0}
 
-{"module":"admin/transactions","calls":19,"inTransaction":0}
+{"module":"admin/transactions","calls":16,"inTransaction":0}
 
 {"module":"admin/universal-search","calls":8,"inTransaction":0}
 
@@ -106,7 +106,7 @@
 
 {"module":"countries","calls":5,"inTransaction":0}
 
-{"module":"customer-billing","calls":47,"inTransaction":0}
+{"module":"customer-billing","calls":39,"inTransaction":0}
 
 {"module":"daily-checkin","calls":8,"inTransaction":4}
 
@@ -146,7 +146,7 @@
 
 {"module":"notification-campaign","calls":47,"inTransaction":0}
 
-{"module":"offer","calls":104,"inTransaction":12}
+{"module":"offer","calls":99,"inTransaction":9}
 
 {"module":"ops-alert","calls":41,"inTransaction":0}
 
@@ -162,7 +162,7 @@
 
 {"module":"point","calls":188,"inTransaction":14}
 
-{"module":"policy","calls":117,"inTransaction":90}
+{"module":"policy","calls":112,"inTransaction":88}
 
 {"module":"problem-report","calls":5,"inTransaction":0}
 
@@ -180,8 +180,6 @@
 
 {"module":"shop-links","calls":2,"inTransaction":0}
 
-{"module":"spend","calls":45,"inTransaction":1}
-
 {"module":"sponsor","calls":43,"inTransaction":0}
 
 {"module":"support-inbox","calls":106,"inTransaction":0}
@@ -192,7 +190,7 @@
 
 {"module":"tracking-tap","calls":11,"inTransaction":0}
 
-{"module":"user","calls":131,"inTransaction":6}
+{"module":"user","calls":138,"inTransaction":6}
 
 {"module":"withdraw","calls":199,"inTransaction":66}
 

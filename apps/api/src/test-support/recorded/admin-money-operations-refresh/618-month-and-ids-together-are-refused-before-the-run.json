@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/partner-refresh/apply",
+    "body": {
+      "reason": "Synthetic reason: checked against the partner export",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0618-no-0001",
+      "idempotency_key": "recorded-request-0618",
+      "partner": "involve",
+      "cohort": "2099-10",
+      "conversion_ids": [
+        "9801"
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "207",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cf-RgTgg85nqbRqptcpLBnvFAVBerU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Send either cohort (month mode) or conversion_ids (ID batch), not both or neither.",
+      "timestamp": "2099-11-15T15:18:00.000Z",
+      "path": "/admin/money-operations/partner-refresh/apply"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/partner-refresh/apply -> 400: Send either cohort (month mode) or conversion_ids (ID batch), not both or neither.",
+          "BadRequestException: Send either cohort (month mode) or conversion_ids (ID batch), not both or neither."
+        ]
+      }
+    ],
+    "partnerReads": []
+  }
+}

@@ -5,6 +5,7 @@ import { inspect } from 'node:util';
 import pg from 'pg';
 
 import {
+  postgresTestBin,
   postgresTestSkipReason,
   startLocalServer,
   type LocalServer,
@@ -180,9 +181,7 @@ describeLive(
 
     beforeAll(async () => {
       generatePrismaClient();
-      server = await startLocalServer(
-        process.env.PG18_BIN ?? '/opt/homebrew/opt/postgresql@18/bin',
-      );
+      server = await startLocalServer(postgresTestBin());
       const parsed = new URL(server.url);
       const certificatePath = parsed.searchParams.get('sslrootcert');
       if (certificatePath === null) {

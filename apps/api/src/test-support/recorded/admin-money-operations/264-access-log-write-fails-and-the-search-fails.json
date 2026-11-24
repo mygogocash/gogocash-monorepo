@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/money-operations/mycashback/stranded?q=640524000000000000000001"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "157",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9d-DHiGTSqAs+aKdRYDsQeE6bDVwYo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T09:24:00.000Z",
+      "path": "/admin/money-operations/mycashback/stranded?q=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$lookup\":{\"from\":\"users\",\"localField\":\"_id\",\"foreignField\":\"mycashback_linked_ids\",\"pipeline\":[{\"$project\":{\"_id\":1}}],\"as\":\"owners\"}},{\"$match\":{\"owners\":{\"$size\":0},\"balance.0\":{\"$exists\":true}}},{\"$project\":{\"_id\":1,\"buyerId\":1,\"phoneNumber\":1,\"email\":1,\"balance\":1}},{\"$sort\":{\"_id\":1}}],\"cursor\":{}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/money-operations/mycashback/stranded?q=[redacted] -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

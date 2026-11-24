@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/create-category",
+    "body": {
+      "data": {
+        "name": ""
+      },
+      "name": "Synthetic Flat"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "118",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"76-aSw4bhqjyeKReDSzkyELSi3RvXY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "name is required",
+      "timestamp": "2026-11-15T06:43:00.000Z",
+      "path": "/admin/create-category"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/create-category -> 400: name is required",
+          "BadRequestException: name is required"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

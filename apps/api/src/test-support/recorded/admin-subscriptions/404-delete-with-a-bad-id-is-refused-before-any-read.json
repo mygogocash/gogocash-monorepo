@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/subscription/plans/not-an-id"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "153",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"99-3AHGvX/5UanGR9TpkW6D1wdC+k4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The plan id you provided is not valid.",
+      "timestamp": "2026-11-15T11:44:00.000Z",
+      "path": "/admin/subscription/plans/not-an-id"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "DELETE /admin/subscription/plans/not-an-id -> 400: The plan id you provided is not valid.",
+          "BadRequestException: The plan id you provided is not valid."
+        ]
+      }
+    ]
+  }
+}

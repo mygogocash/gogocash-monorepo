@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { MongoAdminLookupAdapter } from 'src/admin/lookup/admin-lookup.mongo.adapter';
 import { AdminLookupService } from 'src/admin/lookup/admin-lookup.service';
 import { MemberLookupService } from 'src/admin/member-lookup/member-lookup.service';
 import { MembershipSummaryService } from 'src/admin/membership/membership-summary.service';
@@ -8,7 +9,9 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { SubscriptionsService } from 'src/admin/subscriptions/subscriptions.service';
+import { MongoTrackingLinksAdapter } from 'src/admin/tracking-links/tracking-links.mongo.adapter';
 import { TrackingLinksService } from 'src/admin/tracking-links/tracking-links.service';
+import { MongoTransactionsAdapter } from 'src/admin/transactions/transactions.mongo.adapter';
 import { TransactionsService } from 'src/admin/transactions/transactions.service';
 import {
   classifyUniversalQuery,
@@ -51,9 +54,8 @@ describe('admin member searches call the User port', () => {
     const read = called('findAdminLookupMembers');
     const service = new AdminLookupService(
       { [read.name]: read.fn } as never,
-      {} as never,
-      {} as never,
-      {} as never,
+      // #6402 Part 6: the record models sit behind the lookup's port adapter.
+      new MongoAdminLookupAdapter({} as never, {} as never, {} as never),
     ) as unknown as {
       findMembers(q: string, access: AdminGeoAccess): Promise<unknown>;
     };
@@ -97,7 +99,6 @@ describe('admin member searches call the User port', () => {
     const service = new MembershipSummaryService(
       {} as never,
       { [read.name]: read.fn } as never,
-      {} as never,
     ) as unknown as {
       scopedMemberIds(
         search: string | undefined,
@@ -112,6 +113,7 @@ describe('admin member searches call the User port', () => {
     const read = called('filterMemberIdsInScope');
     const service = new SubscriptionsService(
       { [read.name]: read.fn } as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -134,10 +136,10 @@ describe('admin member searches call the User port', () => {
     const email = called('listMemberIdsByEmailSearch');
     const market = called('listMemberIdsInMarketScope');
     const links = emptyFind();
+    // #6402 Part 31: the links and offer names sit behind the port's adapter.
     const service = new TrackingLinksService(
-      links as never,
+      new MongoTrackingLinksAdapter(links as never, emptyFind() as never),
       { [email.name]: email.fn, [market.name]: market.fn } as never,
-      emptyFind() as never,
     );
     await service.list({ search: 'a.b' }, HQ_ACCESS);
     await service.list({}, TH);
@@ -156,10 +158,13 @@ describe('admin member searches call the User port', () => {
       }),
     };
     const service = new TransactionsService(
+      new MongoTransactionsAdapter(
+        {} as never,
+        {} as never,
+        accounts as never,
+        {} as never,
+      ),
       {} as never,
-      {} as never,
-      {} as never,
-      accounts as never,
       { [read.name]: read.fn } as never,
     ) as unknown as {
       myCashbackPeopleOf(subs: readonly unknown[]): Promise<unknown>;

@@ -1,0 +1,136 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/credit-scores/config",
+    "body": {
+      "weights": {
+        "conversion_count": 0.25
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "130",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"82-FURbG5aJ+86LFMV86RqwvX0cA+E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "tiers": [],
+      "weights": {
+        "conversion_count": 0.25,
+        "total_spend": 0.25,
+        "referral_count": 0.25,
+        "account_age_days": 0.25
+      },
+      "max_score": 1000
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T11:45:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "credit_score.config_updated",
+        "entity_type": "credit_score_config",
+        "summary": "Updated credit score configuration",
+        "metadata": {
+          "changed_fields": [
+            "weights"
+          ]
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "creditscoreconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "creditscoreconfigs",
+        "filter": {},
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2026-11-15T11:45:00.000Z"
+            },
+            "__v": 0,
+            "tiers": [],
+            "max_score": 1000
+          },
+          "$set": {
+            "weights": {
+              "conversion_count": 0.25,
+              "total_spend": 0.25,
+              "referral_count": 0.25,
+              "account_age_days": 0.25
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T11:45:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "sort": null,
+        "fields": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T11:45:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "credit_score.config_updated",
+          "entity_type": "credit_score_config",
+          "summary": "Updated credit score configuration",
+          "metadata": {
+            "changed_fields": [
+              "weights"
+            ]
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "creditscoreconfigs": [
+        {
+          "op": "inserted",
+          "row": {
+            "createdAt": {
+              "$date": "2026-11-15T11:45:00.000Z"
+            },
+            "max_score": 1000,
+            "tiers": [],
+            "updatedAt": {
+              "$date": "2026-11-15T11:45:00.000Z"
+            },
+            "weights": {
+              "account_age_days": 0.25,
+              "conversion_count": 0.25,
+              "referral_count": 0.25,
+              "total_spend": 0.25
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

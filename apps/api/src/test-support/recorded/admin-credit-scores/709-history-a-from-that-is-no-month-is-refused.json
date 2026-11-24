@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/credit-scores/200100000000000000000001/history?from=abc"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "192",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c0-D+plRzcGZMm/irHnjmzdPkN0G1k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Months must be real months written YYYY-MM.",
+      "timestamp": "2026-11-15T16:49:00.000Z",
+      "path": "/admin/credit-scores/200100000000000000000001/history?from=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "200100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "createdAt": 1,
+          "credit_score": 1,
+          "credit_tier": 1,
+          "market": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/credit-scores/200100000000000000000001/history?from=[redacted] -> 400: Months must be real months written YYYY-MM.",
+          "BadRequestException: Months must be real months written YYYY-MM."
+        ]
+      }
+    ]
+  }
+}

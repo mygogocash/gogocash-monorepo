@@ -1,0 +1,77 @@
+{
+  "call": {
+    "service": "AdminActivityService",
+    "method": "listEntityHistory",
+    "input": {
+      "entity_type": "user",
+      "entity_id": "6402020e0000000000000002",
+      "actions": [
+        "wallet.frozen",
+        "wallet.unfrozen"
+      ]
+    }
+  },
+  "output": {
+    "threw": "Error",
+    "code": null,
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {
+          "entity_type": "user",
+          "entity_id": "6402020e0000000000000002",
+          "action": {
+            "$in": [
+              "wallet.frozen",
+              "wallet.unfrozen"
+            ]
+          },
+          "access_kind": {
+            "$ne": "read"
+          }
+        },
+        "limit": 20,
+        "sort": [
+          [
+            "occurred_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_activity_events {\"find\":\"admin_activity_events\",\"filter\":{\"entity_type\":\"user\",\"entity_id\":\"6402020e0000000000000002\",\"action\":{\"$in\":[\"wallet.frozen\",\"wallet.unfrozen\"]},\"access_kind\":{\"$ne\":\"read\"}},\"sort\":{\"occurred_at\":-1},\"skip\":0,\"limit\":20}"
+    ],
+    "rows": {},
+    "heard": [],
+    "logs": [],
+    "failures": [
+      {
+        "model": "AdminActivityEvent",
+        "method": "countDocuments",
+        "nth": 1,
+        "call": [
+          {
+            "entity_type": "user",
+            "entity_id": "6402020e0000000000000002",
+            "action": {
+              "$in": [
+                "wallet.frozen",
+                "wallet.unfrozen"
+              ]
+            },
+            "access_kind": {
+              "$ne": "read"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

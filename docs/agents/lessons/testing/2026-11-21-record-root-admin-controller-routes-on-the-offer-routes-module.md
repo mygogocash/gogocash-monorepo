@@ -1,0 +1,5 @@
+# Record root admin controller routes on the offer routes module, with the whole wire text
+
+- Lesson: Routes of the root `admin.controller.ts` can be recorded without booting `AdminModule`. Import `AdminOfferRoutesRecordedModule` (`admin/testing/offer-routes-recording.ts`: the real controller and `AdminService`) as it is, and replace `MediaModule` with a stand-in of your own. Record each command twice: the ordered summary (`commandLog` in `brand-grouping/testing/recorded-effects.ts`) and the whole wire text (`commandLog` in `member-activity/testing/recorded-effects.ts`). The replay compares parsed JSON with `toStrictEqual`, which ignores key order, and the summary drops `limit`, `singleBatch` and a `findAndModify`'s `fields` and `sort`. A text compares byte for byte.
+- Why: #6816 left banners, top brands, landing rails and categories out because the slice harness would not boot `AdminModule`. #6402 Part 24b records ten of those routes on the offer routes module with `admin/testing/merchandising-routes-app.ts`, and its wire texts pin the key order of every upsert's `$set`, which sets the field order of the rows it inserts.
+- Source: #6859 (#6402 Part 24b)

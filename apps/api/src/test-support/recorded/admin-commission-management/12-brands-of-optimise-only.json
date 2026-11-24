@@ -1,0 +1,83 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/commission-management/brands?networkId=optimise"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "681",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2a9-0Bz1MwKrWBIyRrVWA1b33RK0vqY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "360100000000000000000002",
+          "name": "Synthetic Bravo",
+          "merchantId": 8002,
+          "currency": "SGD",
+          "partnerRates": [
+            "3.5%"
+          ],
+          "adminCommission": null,
+          "maxCap": 40,
+          "partnerMaxCap": null,
+          "trackingLink": "",
+          "appDeeplink": "https://app.example.invalid/bravo",
+          "affiliateNetworkId": "optimise",
+          "affiliateNetworkName": "Optimise"
+        },
+        {
+          "id": "360100000000000000000009",
+          "name": "Synthetic Global Flag",
+          "merchantId": 8009,
+          "currency": "THB",
+          "partnerRates": [],
+          "adminCommission": null,
+          "maxCap": null,
+          "partnerMaxCap": null,
+          "trackingLink": "",
+          "appDeeplink": "https://app.gogocash.co/shop/360100000000000000000009?currency=THB&affNetwork=optimise",
+          "affiliateNetworkId": "optimise",
+          "affiliateNetworkName": "Optimise"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$ne": "rejected"
+          },
+          "source": "optimise"
+        },
+        "limit": 200,
+        "sort": [
+          [
+            "offer_name_display",
+            1
+          ],
+          [
+            "offer_name",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [],
+    "partner": []
+  }
+}

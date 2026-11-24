@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/held-conversions/decide",
+    "body": {
+      "conversion_id": "9001",
+      "decision": "release",
+      "reason": "Synthetic reason the reviewer checked",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0100-no-0001",
+      "idempotency_key": "recorded-request-0100-a"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "160",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a0-Ib9X/XITLdGphUxFt+HBBiedogU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "released": true,
+      "conversion_id": "9001",
+      "restored_status": "approved",
+      "operation_status": "completed",
+      "idempotency_key": "recorded-request-0100-a",
+      "replayed": true
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0100-a\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "adminService": [],
+    "ingest": []
+  }
+}

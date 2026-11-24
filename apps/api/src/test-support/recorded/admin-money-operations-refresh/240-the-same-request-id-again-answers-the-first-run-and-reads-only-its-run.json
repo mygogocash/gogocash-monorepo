@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-refresh/apply",
+    "body": {
+      "reason": "Synthetic reason: checked against the partner export",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0240-no-0001",
+      "idempotency_key": "recorded-request-0240",
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "316",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"13c-IWzHocxlm64ZrjeWk9JmxcSegow\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "cohort": "2099-10",
+      "ingested": 2,
+      "skipped_final": 1,
+      "skipped_backwards": 1,
+      "skipped_never_stored_before_floor": 1,
+      "never_stored_floor_cohort": "2026-01",
+      "failed_rows": 0,
+      "truncated": null,
+      "partner_read_failed": false,
+      "deferred": false,
+      "operation_status": "completed",
+      "idempotency_key": "recorded-request-0240",
+      "replayed": true
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0240\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "partnerReads": []
+  }
+}

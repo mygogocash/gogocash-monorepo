@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-refresh/preview",
+    "body": {
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "171",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ab-gVWONpJd8/7aS4CLkdJSREdHF8c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Money and attribution decisions are HQ-only.",
+      "timestamp": "2099-11-15T07:10:00.000Z",
+      "path": "/admin/money-operations/involve-refresh/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/involve-refresh/preview -> 403: Money and attribution decisions are HQ-only.",
+          "ForbiddenException: Money and attribution decisions are HQ-only."
+        ]
+      }
+    ],
+    "partnerReads": []
+  }
+}

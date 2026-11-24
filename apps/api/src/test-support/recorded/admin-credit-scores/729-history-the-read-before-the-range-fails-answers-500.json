@@ -1,0 +1,88 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/credit-scores/200100000000000000000001/history"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-P9dVGLf6cZdizB6HDuD0WwJfSI4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T17:09:00.000Z",
+      "path": "/admin/credit-scores/200100000000000000000001/history"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "creditscoreaudits",
+        "filter": {
+          "user_id": {
+            "$oid": "200100000000000000000001"
+          },
+          "createdAt": {
+            "$gte": {
+              "$date": "2026-01-31T17:00:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": [
+          [
+            "createdAt",
+            1
+          ],
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": {
+          "_id": 0,
+          "previous_score": 1,
+          "previous_tier": 1,
+          "new_score": 1,
+          "new_tier": 1,
+          "createdAt": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "200100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "createdAt": 1,
+          "credit_score": 1,
+          "credit_tier": 1,
+          "market": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/credit-scores/200100000000000000000001/history -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

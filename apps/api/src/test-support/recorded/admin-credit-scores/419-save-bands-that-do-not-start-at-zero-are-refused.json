@@ -1,0 +1,61 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/credit-scores/config",
+    "body": {
+      "tiers": [
+        {
+          "name": "Low",
+          "min_score": 1,
+          "max_score": 300,
+          "color": "#606060"
+        },
+        {
+          "name": "High",
+          "min_score": 301,
+          "max_score": 1000,
+          "color": "#606060"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "145",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"91-YppoNOyhgyjug6s9mRQVZMSZUSQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "the lowest tier must start at 0, got 1",
+      "timestamp": "2026-11-15T11:59:00.000Z",
+      "path": "/admin/credit-scores/config"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "creditscoreconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/credit-scores/config -> 400: the lowest tier must start at 0, got 1",
+          "BadRequestException: the lowest tier must start at 0, got 1"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,122 @@
+{
+  "call": {
+    "service": "AdminActivityService",
+    "method": "appendRequired",
+    "input": {
+      "actor_type": "admin",
+      "actor_id": "6402020a0000000000000001",
+      "actor_label": "Synthetic Admin 1",
+      "action": "brand.updated",
+      "entity_type": "brand",
+      "entity_id": "6402020b0000000000000002",
+      "summary": "Updated Synthetic Brand 2",
+      "metadata": {
+        "market": "TH",
+        "changes": [
+          {
+            "field": "name",
+            "from": "A",
+            "to": "B"
+          }
+        ]
+      }
+    },
+    "session": "none"
+  },
+  "output": {
+    "returned": null
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T07:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "brand.updated",
+          "entity_type": "brand",
+          "entity_id": "6402020b0000000000000002",
+          "summary": "Updated Synthetic Brand 2",
+          "metadata": {
+            "market": "TH",
+            "changes": [
+              {
+                "field": "name",
+                "from": "A",
+                "to": "B"
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T07:00:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"6402020a0000000000000001\",\"actor_label\":\"Synthetic Admin 1\",\"action\":\"brand.updated\",\"entity_type\":\"brand\",\"entity_id\":\"6402020b0000000000000002\",\"summary\":\"Updated Synthetic Brand 2\",\"metadata\":{\"market\":\"TH\",\"changes\":[{\"field\":\"name\",\"from\":\"A\",\"to\":\"B\"}]},\"_id\":{\"$oid\":\"6af958706402000202000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af958706402000202000001"
+            },
+            "action": "brand.updated",
+            "actor_id": "6402020a0000000000000001",
+            "actor_label": "Synthetic Admin 1",
+            "actor_type": "admin",
+            "entity_id": "6402020b0000000000000002",
+            "entity_type": "brand",
+            "metadata": {
+              "changes": [
+                {
+                  "field": "name",
+                  "from": "A",
+                  "to": "B"
+                }
+              ],
+              "market": "TH"
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T07:00:00.000Z"
+            },
+            "summary": "Updated Synthetic Brand 2"
+          }
+        }
+      ]
+    },
+    "heard": [
+      {
+        "listener": "first",
+        "input": {
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "brand.updated",
+          "entity_type": "brand",
+          "entity_id": "6402020b0000000000000002",
+          "summary": "Updated Synthetic Brand 2",
+          "metadata": {
+            "market": "TH",
+            "changes": [
+              {
+                "field": "name",
+                "from": "A",
+                "to": "B"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "logs": [],
+    "failures": []
+  }
+}

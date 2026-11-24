@@ -20,6 +20,7 @@ import {
 import { type RecordedRequest } from 'src/test-support/recorded-response';
 
 import { CategoryOrderController } from './category-order.controller';
+import { CATEGORY_ORDER_PORT_PROVIDER } from './category-order.mongo.adapter';
 import { CategoryOrderService } from './category-order.service';
 import {
   RECORDING_ADMIN,
@@ -46,8 +47,9 @@ import {
  * #6402 Part 24: what `PUT /admin/category-order` answers and writes, recorded
  * on today's code before any call moves behind the data-access layer. The
  * controller and the service are listed in `AdminModule` and have no module of
- * their own, so a small module here wires exactly them, the real
- * `AdminScopeModule`, the audit service and the Category and audit models.
+ * their own, so a small module here wires exactly them, the service's port
+ * (#6402 Part 26), the real `AdminScopeModule`, the audit service and the
+ * Category and audit models.
  * The route saves the display order of the active categories: the body must
  * list every active category once, else 409 and nothing is written.
  *
@@ -72,7 +74,12 @@ import {
     ]),
   ],
   controllers: [CategoryOrderController],
-  providers: [CategoryOrderService, AdminActivityService, RolesGuard],
+  providers: [
+    CategoryOrderService,
+    CATEGORY_ORDER_PORT_PROVIDER,
+    AdminActivityService,
+    RolesGuard,
+  ],
 })
 class CategoryOrderRecordedModule {}
 

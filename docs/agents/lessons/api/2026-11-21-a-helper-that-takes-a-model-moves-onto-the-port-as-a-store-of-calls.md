@@ -1,0 +1,5 @@
+# A service helper that takes a model moves onto the port as a store of calls
+
+- Lesson: When one service helper is generic over a Mongoose model (it takes `model`, a `filter` and a `fallbackModel` as parameters and is called for several collections), do not give the port a "collection" parameter. Give the port one intent method per collection and slot, and hand the helper a small store object built from them (`{ read, write, fallback? }` closures over the caller's slot). The helper keeps its order of calls (read, then fallback, then write), each call keeps its own model, and a parameter default that no caller reached (`filter ?? {}`) disappears instead of becoming a port method.
+- Why: `AdminService.updateBanner` wrote the home banner and the page banners through one `model.findOneAndUpdate(filter, ...)` call site. Each caller now passes its own `homeBanner`/`writeHomeBanner` or `pageBanner`/`writePageBanner` pair, so the inventories show one find-and-update and one upsert per collection in the adapter, and the 158 recorded banner steps replay byte for byte, wire texts included.
+- Source: #6868 (#6402 Part 27)

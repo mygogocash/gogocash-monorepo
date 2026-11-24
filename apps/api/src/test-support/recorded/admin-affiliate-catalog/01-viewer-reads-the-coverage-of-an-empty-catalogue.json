@@ -1,0 +1,163 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/affiliate/catalog-coverage"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "586",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"24a-3QE5/F+kNvzRN+nKaWZiNvLB+2U\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "sources": [
+        {
+          "source": "involve",
+          "enabled": false,
+          "total": 0,
+          "approved": 0,
+          "pending_review": 0,
+          "rejected": 0,
+          "last_synced_at": null
+        },
+        {
+          "source": "optimise",
+          "enabled": false,
+          "total": 0,
+          "approved": 0,
+          "pending_review": 0,
+          "rejected": 0,
+          "last_synced_at": null
+        },
+        {
+          "source": "accesstrade",
+          "enabled": false,
+          "total": 0,
+          "approved": 0,
+          "pending_review": 0,
+          "rejected": 0,
+          "last_synced_at": null
+        },
+        {
+          "source": "impact",
+          "enabled": false,
+          "total": 0,
+          "approved": 0,
+          "pending_review": 0,
+          "rejected": 0,
+          "last_synced_at": null
+        },
+        {
+          "source": "manual",
+          "enabled": false,
+          "total": 0,
+          "approved": 0,
+          "pending_review": 0,
+          "rejected": 0,
+          "last_synced_at": null
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$group": {
+              "_id": {
+                "$cond": [
+                  {
+                    "$or": [
+                      {
+                        "$eq": [
+                          "$source",
+                          null
+                        ]
+                      },
+                      {
+                        "$eq": [
+                          "$source",
+                          ""
+                        ]
+                      }
+                    ]
+                  },
+                  "involve",
+                  "$source"
+                ]
+              },
+              "total": {
+                "$sum": 1
+              },
+              "approved": {
+                "$sum": {
+                  "$cond": [
+                    {
+                      "$and": [
+                        {
+                          "$ne": [
+                            "$status",
+                            "pending_review"
+                          ]
+                        },
+                        {
+                          "$ne": [
+                            "$status",
+                            "rejected"
+                          ]
+                        }
+                      ]
+                    },
+                    1,
+                    0
+                  ]
+                }
+              },
+              "pending_review": {
+                "$sum": {
+                  "$cond": [
+                    {
+                      "$eq": [
+                        "$status",
+                        "pending_review"
+                      ]
+                    },
+                    1,
+                    0
+                  ]
+                }
+              },
+              "rejected": {
+                "$sum": {
+                  "$cond": [
+                    {
+                      "$eq": [
+                        "$status",
+                        "rejected"
+                      ]
+                    },
+                    1,
+                    0
+                  ]
+                }
+              },
+              "last_synced_at": {
+                "$max": "$partner_last_synced_at"
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [],
+    "calls": []
+  }
+}

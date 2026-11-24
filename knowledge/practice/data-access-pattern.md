@@ -40,7 +40,7 @@ ran on Neon.
   generator and a datasource and no models; the `prisma:generate` script; and
   [prisma-client.spec.ts](../../apps/api/src/data-access/postgres/prisma-client.spec.ts),
   which generates the client itself and runs it over `@prisma/adapter-pg` on the
-  throwaway PostgreSQL 18.
+  throwaway PostgreSQL 19.
 - **Not in the PR:** an adapter, a Nest provider, a model, a migration, or any
   `src/` file that imports the client. Tables are still made by the
   hand-written SQL migrations; Prisma Migrate is not used.

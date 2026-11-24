@@ -1,0 +1,88 @@
+{
+  "call": {
+    "service": "AdminActivityService",
+    "method": "exportCsv",
+    "input": {},
+    "access": "head office",
+    "rows": 10000
+  },
+  "output": {
+    "returned": {
+      "rowCount": 10000,
+      "lines": 10002,
+      "header": "<BOM>id,occurred_at,actor_type,actor_id,actor_label,action,access_kind,entity_type,entity_id,market,summary,changes,metadata,via",
+      "first": "640202010000000000002af7,2026-11-01T05:00:09.999Z,system,,,offer.synced,write,offer,,,Synced,,,",
+      "last": "6402020100000000000003e8,2026-11-01T05:00:00.000Z,system,,,offer.synced,write,offer,,,Synced,,,",
+      "ends_with_a_newline": true
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "admin_activity_events",
+        "pipeline": [
+          {
+            "$match": {
+              "access_kind": {
+                "$ne": "read"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {
+          "access_kind": {
+            "$ne": "read"
+          }
+        },
+        "limit": 10001,
+        "sort": [
+          [
+            "occurred_at",
+            -1
+          ]
+        ],
+        "projection": {
+          "occurred_at": 1,
+          "actor_type": 1,
+          "actor_id": 1,
+          "actor_label": 1,
+          "action": 1,
+          "entity_type": 1,
+          "entity_id": 1,
+          "summary": 1,
+          "metadata": 1,
+          "access_kind": 1,
+          "via": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "getMore",
+        "collection": "admin_activity_events",
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate admin_activity_events {\"aggregate\":\"admin_activity_events\",\"pipeline\":[{\"$match\":{\"access_kind\":{\"$ne\":\"read\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find admin_activity_events {\"find\":\"admin_activity_events\",\"filter\":{\"access_kind\":{\"$ne\":\"read\"}},\"sort\":{\"occurred_at\":-1},\"projection\":{\"occurred_at\":1,\"actor_type\":1,\"actor_id\":1,\"actor_label\":1,\"action\":1,\"entity_type\":1,\"entity_id\":1,\"summary\":1,\"metadata\":1,\"access_kind\":1,\"via\":1},\"limit\":10001}"
+    ],
+    "rows": {},
+    "heard": [],
+    "logs": [],
+    "failures": []
+  }
+}

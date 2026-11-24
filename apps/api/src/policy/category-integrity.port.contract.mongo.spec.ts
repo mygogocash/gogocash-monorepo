@@ -1,7 +1,10 @@
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
 import { Category, CategorySchema } from 'src/offer/schemas/category.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import {
@@ -20,6 +23,11 @@ import {
   PolicyIntegrityState,
   PolicyIntegrityStateSchema,
 } from './schemas/policy-integrity-state.schema';
+import {
+  PolicyLifecycleCommand,
+  PolicyLifecycleCommandSchema,
+} from './schemas/policy-lifecycle-command.schema';
+import { Policy, PolicySchema } from './schemas/policy.schema';
 
 /**
  * #6462 Part 8. The category integrity port on a real replica set. A failing
@@ -48,14 +56,23 @@ describeLocalMongo(
     let offers: Model<Offer>;
     let sources: Model<PolicyCategorySource>;
     let states: Model<PolicyIntegrityState>;
+    let policies: Model<Policy>;
+    let commands: Model<PolicyLifecycleCommand>;
     let broken: MongoCategoryIntegrityAdapter;
 
     const adapter = () =>
-      new MongoCategoryIntegrityAdapter(categories, offers, sources, states);
+      new MongoCategoryIntegrityAdapter(
+        categories,
+        offers,
+        sources,
+        states,
+        policies,
+        commands,
+      );
 
     async function reset(): Promise<void> {
       await Promise.all(
-        [categories, offers, sources, states].map((model) =>
+        [categories, offers, sources, states, policies, commands].map((model) =>
           model.collection.deleteMany({}),
         ),
       );
@@ -90,8 +107,13 @@ describeLocalMongo(
         PolicyIntegrityState.name,
         PolicyIntegrityStateSchema,
       );
+      policies = connection.model(Policy.name, PolicySchema);
+      commands = connection.model(
+        PolicyLifecycleCommand.name,
+        PolicyLifecycleCommandSchema,
+      );
       // The unique keys are the server's own. Offers are only read here.
-      for (const model of [categories, sources, states]) {
+      for (const model of [categories, sources, states, policies, commands]) {
         await model.createCollection();
         await model.createIndexes();
       }
@@ -118,6 +140,12 @@ describeLocalMongo(
           'PolicyIntegrityStateFailing',
           PolicyIntegrityStateSchema,
         )) as never,
+        (await failing(policies, 'PolicyFailing', PolicySchema)) as never,
+        (await failing(
+          commands,
+          'PolicyLifecycleCommandFailing',
+          PolicyLifecycleCommandSchema,
+        )) as never,
       );
     });
 
@@ -141,8 +169,12 @@ describeLocalMongo(
       storeCategories: (rows) => store(categories, rows),
       storeAliases: (rows) => store(sources, rows),
       storeOffers: (rows) => store(offers, rows),
+      storePolicies: (rows) => store(policies, rows),
+      storeCommands: (rows) => store(commands, rows),
       categoryRows: () => rowsOf(categories),
       aliasRows: () => rowsOf(sources),
+      policyRows: () => rowsOf(policies),
+      commandRows: () => rowsOf(commands),
       withoutBookkeeping,
     }));
 
@@ -155,11 +187,15 @@ describeLocalMongo(
           offers.collection.name,
           sources.collection.name,
           states.collection.name,
+          policies.collection.name,
+          commands.collection.name,
         ]).toEqual([
           'categories',
           'offers',
           'policy_category_sources',
           'policy_integrity_states',
+          'policies',
+          'policy_lifecycle_commands',
         ]);
         const unique = async (model: Model<any>) =>
           (await model.collection.indexes())
@@ -185,6 +221,12 @@ describeLocalMongo(
         ]);
         expect(await unique(states)).toEqual([
           { key: { key: 1 }, partialFilterExpression: undefined },
+        ]);
+        expect(await unique(policies)).toEqual([
+          { key: { category_id: 1 }, partialFilterExpression: undefined },
+        ]);
+        expect(await unique(commands)).toEqual([
+          { key: { request_key: 1 }, partialFilterExpression: undefined },
         ]);
       });
 
@@ -217,6 +259,8 @@ describeLocalMongo(
             offers,
             sources,
             model,
+            policies,
+            commands,
           );
 
           await expect(onSecondary.activationLatch()).resolves.toMatchObject({
@@ -276,7 +320,7 @@ describeLocalMongo(
         });
       });
 
-      it("the caller-session reads answer the port's reads, inside the caller's own transaction", async () => {
+      it("the reference-count reads with a token of the caller's own transaction read inside it (#6462 Part 10)", async () => {
         const id = new Types.ObjectId();
         const text = id.toHexString();
         const offerIds = [new Types.ObjectId(), new Types.ObjectId()];
@@ -309,16 +353,14 @@ describeLocalMongo(
               ],
               { session },
             );
+            const tx = mongoTokenFor(session);
             seen = {
-              names: await adapter().categoryNamesInSession(id, session),
-              keys: await adapter().aliasKeysInSession(id, session),
-              direct: await adapter().offerIdsByPolicyCategoryInSession(
-                text,
-                session,
-              ),
-              normalized: await adapter().offerIdsByNormalizedCategoryInSession(
+              names: await adapter().categoryNames(id, tx),
+              keys: await adapter().aliasKeys(id, tx),
+              direct: await adapter().offerIdsByPolicyCategory(text, tx),
+              normalized: await adapter().offerIdsByNormalizedCategory(
                 ['fresh finds'],
-                session,
+                tx,
               ),
               portOutside: await adapter().categoryNames(id),
             };
@@ -334,24 +376,6 @@ describeLocalMongo(
             normalized: [offerIds[1]],
             portOutside: null,
           });
-        } finally {
-          await session.endSession();
-        }
-      });
-
-      it('the caller-session reads throw for a broken store', async () => {
-        const session = await connection.startSession();
-        try {
-          for (const read of [
-            () => broken.categoryNamesInSession(new Types.ObjectId(), session),
-            () => broken.aliasKeysInSession(new Types.ObjectId(), session),
-            () => broken.offerIdsByPolicyCategoryInSession('text', session),
-            () => broken.offerIdsByNormalizedCategoryInSession(['k'], session),
-          ]) {
-            await expect(read()).rejects.toMatchObject({
-              code: expect.any(Number),
-            });
-          }
         } finally {
           await session.endSession();
         }

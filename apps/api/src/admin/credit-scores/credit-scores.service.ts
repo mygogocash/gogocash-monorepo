@@ -4,8 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import {
   ADMIN_V2_SCORE_HISTORY_MAX_MONTHS,
   ADMIN_V2_SCORE_HISTORY_MONTH_MESSAGE,
@@ -17,39 +16,24 @@ import {
   type AdminV2ScoreHistoryResponse,
   type AdminV2SummaryResponse,
 } from '@gogocash/contracts';
+import { requireFiniteNumber, requireObjectId } from 'src/common/mongo-query';
 import {
-  mongoCaseInsensitiveRegex,
-  mongoEq,
-  mongoFilter,
-  requireFiniteNumber,
-  requireObjectId,
-} from 'src/common/mongo-query';
-import { User } from 'src/user/schemas/user.schema';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import {
-  CreditScoreConfig,
   CreditScoreTier,
   CreditScoreWeights,
 } from './schemas/credit-score-config.schema';
-import { CreditScoreAudit } from './schemas/credit-score-audit.schema';
 import {
   UpdateCreditScoreConfigDto,
   scoreHistoryMonthIndex,
 } from './dto/credit-score.dto';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminActor } from '../activity/admin-activity.actor';
-import { Membership } from '../membership/schemas/membership.schema';
 import { applyGoGoPassRatingBoost } from 'src/customer-billing/gogopass-benefits';
-import {
-  revenueCatBenefitMembershipFilter,
-  revenueCatMembershipQualifiesForBenefitAt,
-} from 'src/customer-billing/revenuecat-benefit-eligibility';
+import { revenueCatMembershipQualifiesForBenefitAt } from 'src/customer-billing/revenuecat-benefit-eligibility';
 import {
   REVENUECAT_OPTIONS,
   type RevenueCatOptions,
 } from 'src/customer-billing/revenuecat.types';
 import {
-  NOT_ERASED,
   assertMemberNotErased,
   erasedMemberRefusal,
 } from 'src/user/erased-member-refusal';
@@ -58,14 +42,17 @@ import {
   assertInScope,
   isEmptyCountryAssignment,
   marketCodesOf,
-  mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import {
-  ADMIN_V2_SUMMARY_MAX_TIME_MS,
   adminV2SummaryBlock,
   noSummaryPart,
 } from '../summary/admin-v2-summary';
+import {
+  CreditScoresPort,
+  NO_CREDIT_TIER,
+  type CreditScoreListQuery,
+} from './credit-scores.port';
 
 export interface ScoreBreakdown {
   conversion_count: number;
@@ -100,47 +87,11 @@ export type CreditScoreListFilters = {
   maxScore?: string;
 };
 
-/** The tier a member with no stored tier shows as (`findAll` rows). */
-const NO_CREDIT_TIER = 'none';
-
 /*
  * #3480 (BE-25): score history by Asia/Bangkok month. A month is held as its
  * count of months since year 0, so ranges are plain integer arithmetic.
  * Bangkok is a fixed UTC+7 with no DST, so a constant offset is exact.
  */
-
-/** The member fields the history reads: scope, opening month, fallback. */
-const SCORE_HISTORY_USER_FIELDS = 'createdAt credit_score credit_tier market';
-type ScoreHistoryUser = {
-  createdAt?: unknown;
-  credit_score?: number;
-  credit_tier?: string;
-  market?: unknown;
-};
-/** `createdAt` comes from `timestamps: true`; the range filter needs a Date. */
-type ScoreHistoryRow = {
-  previous_score: number;
-  previous_tier: string;
-  new_score: number;
-  new_tier: string;
-  createdAt: Date;
-};
-/** The last row before the range only gives the score it ends on. */
-const SCORE_HISTORY_BEFORE_FIELDS = {
-  _id: 0,
-  new_score: 1,
-  new_tier: 1,
-  createdAt: 1,
-} as const;
-/** A row from the range on also gives the score before it (the first row). */
-const SCORE_HISTORY_ROW_FIELDS = {
-  _id: 0,
-  previous_score: 1,
-  previous_tier: 1,
-  new_score: 1,
-  new_tier: 1,
-  createdAt: 1,
-} as const;
 
 /** The Bangkok calendar month `at` falls in. */
 function bangkokMonthIndex(at: Date): number {
@@ -190,19 +141,11 @@ function sentMonthOr(value: unknown, fallback: number): number {
 @Injectable()
 export class CreditScoresService {
   constructor(
-    @InjectModel(User.name)
-    private readonly userModel: Model<User>,
-    @InjectModel(CreditScoreConfig.name)
-    private readonly creditScoreConfigModel: Model<CreditScoreConfig>,
-    @InjectModel(CreditScoreAudit.name)
-    private readonly creditScoreAuditModel: Model<CreditScoreAudit>,
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
     private readonly adminActivity: AdminActivityService,
-    @InjectModel(Membership.name)
-    private readonly membershipModel: Model<Membership>,
     @Inject(REVENUECAT_OPTIONS)
     private readonly revenueCatOptions: RevenueCatOptions,
+    // #6402 Parts 23a and 23b: every read and write goes through the port.
+    private readonly creditScores: CreditScoresPort,
   ) {}
 
   async findAll(
@@ -226,18 +169,11 @@ export class CreditScoresService {
       };
     }
 
-    const scopedFilter = this.listFilter(query, access);
+    const scoped = this.listQuery(query, access);
 
     const [users, total] = await Promise.all([
-      this.userModel
-        .find(mongoFilter(scopedFilter))
-        .select('email username credit_score credit_tier createdAt')
-        .sort({ credit_score: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean()
-        .exec(),
-      this.userModel.countDocuments(mongoFilter(scopedFilter)).exec(),
+      this.creditScores.listMembers(scoped, { skip, limit }),
+      this.creditScores.countMembers(scoped),
     ]);
 
     const data = users.map((u) => ({
@@ -261,31 +197,15 @@ export class CreditScoresService {
   }
 
   /**
-   * #4361: the list's filter and market scope, built in one place for the
+   * #4361: the list's filters and market scope, given in one place to the
    * rows (`findAll`) and the tier counts (`summary`), so the two cannot
-   * drift. A member with no stored tier shows as `none`, so `tier=none` also
-   * matches a missing or null tier. An unreadable score bound is a 400
-   * before any read.
+   * drift. The port builds the filter (#6402 Part 23a); an unreadable score
+   * bound is a 400 here, before any read.
    */
-  private listFilter(
+  private listQuery(
     query: CreditScoreListFilters,
     access: AdminGeoAccess,
-  ): Record<string, any> {
-    const filter: Record<string, any> = {};
-
-    if (query.search) {
-      const searchRegex = mongoCaseInsensitiveRegex(query.search);
-      filter.$or = [{ email: searchRegex }, { username: searchRegex }];
-    }
-
-    if (query.tier) {
-      const tier = query.tier.trim();
-      filter.credit_tier =
-        tier === NO_CREDIT_TIER
-          ? { $in: [NO_CREDIT_TIER, null] }
-          : mongoEq(tier);
-    }
-
+  ): CreditScoreListQuery {
     const minScore =
       query.minScore !== undefined && query.minScore !== ''
         ? requireFiniteNumber(query.minScore, 'min score')
@@ -295,15 +215,13 @@ export class CreditScoresService {
         ? requireFiniteNumber(query.maxScore, 'max score')
         : undefined;
 
-    if (minScore !== undefined && maxScore !== undefined) {
-      filter.credit_score = { $gte: minScore, $lte: maxScore };
-    } else if (minScore !== undefined) {
-      filter.credit_score = { $gte: minScore };
-    } else if (maxScore !== undefined) {
-      filter.credit_score = { $lte: maxScore };
-    }
-
-    return mergeMarketScope(filter, access.countrySet);
+    return {
+      countrySet: access.countrySet,
+      search: query.search,
+      tier: query.tier,
+      minScore,
+      maxScore,
+    };
   }
 
   /**
@@ -322,22 +240,12 @@ export class CreditScoresService {
     // Superadmin-editable tier names: `constructor` must count as an own key.
     const counted = new Map<string, number>();
     if (!isEmptyCountryAssignment(access.countrySet)) {
-      const filter = this.listFilter({ ...query, tier: undefined }, access);
-      const groups = (await this.userModel
-        .aggregate(
-          [
-            { $match: mongoFilter(filter) },
-            { $group: { _id: '$credit_tier', count: { $sum: 1 } } },
-          ],
-          { maxTimeMS: ADMIN_V2_SUMMARY_MAX_TIME_MS },
-        )
-        .exec()) as Array<{ _id?: unknown; count?: unknown }>;
+      const groups = await this.creditScores.countMembersPerTier(
+        this.listQuery({ ...query, tier: undefined }, access),
+      );
       for (const group of groups) {
-        const tier = group._id == null ? NO_CREDIT_TIER : String(group._id);
-        counted.set(
-          tier,
-          (counted.get(tier) ?? 0) + Math.trunc(Number(group.count) || 0),
-        );
+        const tier = group.tier ?? NO_CREDIT_TIER;
+        counted.set(tier, (counted.get(tier) ?? 0) + group.count);
       }
     }
     return adminV2SummaryBlock(
@@ -365,14 +273,9 @@ export class CreditScoresService {
     if (!query.search?.trim() || isEmptyCountryAssignment(access.countrySet)) {
       return [];
     }
-    const rows = await this.userModel
-      .find(mongoFilter(this.listFilter({ ...query, tier: undefined }, access)))
-      .select('_id')
-      .sort({ _id: -1 })
-      .limit(100)
-      .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
-      .lean();
-    return rows.map((row) => String(row._id));
+    return this.creditScores.listMatchedMemberIds(
+      this.listQuery({ ...query, tier: undefined }, access),
+    );
   }
 
   /**
@@ -414,7 +317,7 @@ export class CreditScoresService {
   }
 
   async getConfig() {
-    const existing = await this.creditScoreConfigModel.findOne().lean().exec();
+    const existing = await this.creditScores.findConfig();
 
     if (existing) {
       return this.toPublicConfig(existing);
@@ -691,14 +594,7 @@ export class CreditScoresService {
 
     if (data.max_score !== undefined) patch.max_score = data.max_score;
 
-    const config = await this.creditScoreConfigModel
-      .findOneAndUpdate(
-        {},
-        { $set: patch },
-        { returnDocument: 'after', upsert: true },
-      )
-      .lean()
-      .exec();
+    const config = await this.creditScores.saveConfig(patch);
 
     await this.adminActivity.append({
       actor_type: 'admin',
@@ -721,7 +617,9 @@ export class CreditScoresService {
   async getUserDetail(userId: string, access: AdminGeoAccess = HQ_ACCESS) {
     const userObjectId = requireObjectId(userId, 'user id');
 
-    const user = await this.userModel.findById(userObjectId).lean().exec();
+    const user = await this.creditScores.findDetailMember(
+      userObjectId.toHexString(),
+    );
     if (!user) {
       throw new NotFoundException(`User ${userId} not found`);
     }
@@ -744,17 +642,15 @@ export class CreditScoresService {
 
   async getAudit(userId: string, access: AdminGeoAccess = HQ_ACCESS) {
     const userObjectId = requireObjectId(userId, 'user id');
-    const user = await this.userModel.findById(userObjectId).lean().exec();
+    const user = await this.creditScores.findAuditMember(
+      userObjectId.toHexString(),
+    );
     if (!user) {
       throw new NotFoundException(`User ${userId} not found`);
     }
     assertInScope(marketCodesOf(user), access.countrySet);
 
-    return this.creditScoreAuditModel
-      .find({ user_id: userObjectId })
-      .sort({ createdAt: -1 })
-      .lean()
-      .exec();
+    return this.creditScores.listScoreChanges(userObjectId.toHexString());
   }
 
   /**
@@ -780,11 +676,8 @@ export class CreditScoresService {
     now: Date = new Date(),
   ): Promise<AdminV2ScoreHistoryResponse> {
     const userObjectId = requireObjectId(userId, 'user id');
-    const user = await this.userModel
-      .findById(userObjectId)
-      .select(SCORE_HISTORY_USER_FIELDS)
-      .lean<ScoreHistoryUser | null>()
-      .exec();
+    const memberId = userObjectId.toHexString();
+    const user = await this.creditScores.findHistoryMember(memberId);
     if (!user) {
       throw new NotFoundException(`User ${userId} not found`);
     }
@@ -814,18 +707,8 @@ export class CreditScoresService {
 
     const rangeStart = bangkokMonthStart(shownFrom);
     const [before, rows] = await Promise.all([
-      this.creditScoreAuditModel
-        .findOne({ user_id: userObjectId, createdAt: { $lt: rangeStart } })
-        .sort({ createdAt: -1, _id: -1 })
-        .select(SCORE_HISTORY_BEFORE_FIELDS)
-        .lean<Pick<ScoreHistoryRow, 'new_score' | 'new_tier'> | null>()
-        .exec(),
-      this.creditScoreAuditModel
-        .find({ user_id: userObjectId, createdAt: { $gte: rangeStart } })
-        .sort({ createdAt: 1, _id: 1 })
-        .select(SCORE_HISTORY_ROW_FIELDS)
-        .lean<ScoreHistoryRow[]>()
-        .exec(),
+      this.creditScores.findScoreChangeBefore(memberId, rangeStart),
+      this.creditScores.listScoreChangesFrom(memberId, rangeStart),
     ]);
 
     // The score the range opens on: the last row before it; else, before the
@@ -880,7 +763,8 @@ export class CreditScoresService {
       throw new BadRequestException('reason should not be empty');
     }
 
-    const user = await this.userModel.findById(userObjectId).lean().exec();
+    const memberId = userObjectId.toHexString();
+    const user = await this.creditScores.findOverrideMember(memberId);
     if (!user) {
       throw new NotFoundException(`User ${userId} not found`);
     }
@@ -894,24 +778,17 @@ export class CreditScoresService {
     const previousTier = user.credit_tier ?? 'none';
     const newTier = this.determineTier(newScore, config.tiers);
 
-    // NOT_ERASED: a purge that commits after the read leaves this unmatched.
-    const write = await this.userModel
-      .updateOne(
-        { _id: userObjectId, ...NOT_ERASED },
-        {
-          $set: {
-            credit_score: newScore,
-            credit_tier: newTier,
-          },
-        },
-      )
-      .exec();
-    if (write.matchedCount !== 1) {
+    // The write leaves an erased member alone: a purge that commits after
+    // the read makes it stale.
+    const write = await this.creditScores.setOverrideScore(memberId, {
+      credit_score: newScore,
+      credit_tier: newTier,
+    });
+    if (write !== 'written') {
       throw erasedMemberRefusal();
     }
 
-    const audit = await this.creditScoreAuditModel.create({
-      user_id: userObjectId,
+    const audit = await this.creditScores.addScoreChange(memberId, {
       previous_score: previousScore,
       new_score: newScore,
       previous_tier: previousTier,
@@ -943,7 +820,7 @@ export class CreditScoresService {
       },
     });
 
-    return audit.toObject();
+    return audit;
   }
 
   /**
@@ -958,7 +835,8 @@ export class CreditScoresService {
    */
   async getOrRefreshCustomerRating(userId: string) {
     const userObjectId = requireObjectId(userId, 'user id');
-    const user = await this.userModel.findById(userObjectId).lean().exec();
+    const memberId = userObjectId.toHexString();
+    const user = await this.creditScores.findRatedMember(memberId);
     if (!user) {
       throw new NotFoundException(`User ${userId} not found`);
     }
@@ -966,13 +844,11 @@ export class CreditScoresService {
     const config = await this.getConfig();
     const breakdown = await this.calculateScore(userObjectId.toHexString());
     const queriedAt = new Date();
-    const activeGoGoPass = await this.membershipModel
-      .findOne({
-        user_id: userObjectId,
-        ...revenueCatBenefitMembershipFilter(this.revenueCatOptions, queriedAt),
-      })
-      .lean()
-      .exec();
+    const activeGoGoPass = await this.creditScores.findBoostMembership(
+      memberId,
+      this.revenueCatOptions,
+      queriedAt,
+    );
     // Qualify against the clock *after* the read. A last_verified_at stamped
     // during the query (or 1ms of CI load) is still "now", not in the future.
     const now = new Date();
@@ -980,7 +856,7 @@ export class CreditScoresService {
       breakdown.final_score,
       config.max_score ?? 1000,
       revenueCatMembershipQualifiesForBenefitAt(
-        activeGoGoPass as unknown as Record<string, unknown> | null,
+        activeGoGoPass,
         this.revenueCatOptions,
         now,
         now,
@@ -998,11 +874,7 @@ export class CreditScoresService {
     // it. While the newest audit row is that override of the stored score,
     // this read returns the stored score and tier, so the write below is
     // skipped and no automatic row is added.
-    const latestAudit = await this.creditScoreAuditModel
-      .findOne({ user_id: userObjectId })
-      .sort({ createdAt: -1, _id: -1 })
-      .lean()
-      .exec();
+    const latestAudit = await this.creditScores.findLatestScoreChange(memberId);
     const overrideHolds = manualOverrideHolds(latestAudit, previousScore);
     let score = overrideHolds ? previousScore : rating.effectiveScore;
     // #4070 OD1 (founder, 31 Oct 2026): while the override holds, keep the
@@ -1017,20 +889,17 @@ export class CreditScoresService {
       // score and tier this read loaded, so an admin override that lands after
       // the read makes the filter miss and stands. `?? null` also matches an
       // account that never stored the fields.
-      const written = await this.userModel
-        .updateOne(
-          {
-            _id: userObjectId,
-            credit_score: user.credit_score ?? null,
-            credit_tier: user.credit_tier ?? null,
-          },
-          { $set: { credit_score: score, credit_tier: tier } },
-        )
-        .exec();
+      const written = await this.creditScores.setCalculatedScore(
+        memberId,
+        {
+          credit_score: user.credit_score ?? null,
+          credit_tier: user.credit_tier ?? null,
+        },
+        { credit_score: score, credit_tier: tier },
+      );
 
-      if (written.matchedCount === 1) {
-        await this.creditScoreAuditModel.create({
-          user_id: userObjectId,
+      if (written === 'written') {
+        await this.creditScores.addScoreChange(memberId, {
           previous_score: previousScore,
           new_score: score,
           previous_tier: previousTier,
@@ -1047,10 +916,7 @@ export class CreditScoresService {
         // The score changed after this read loaded it (an admin override, or
         // a concurrent read that wrote first). Keep what is stored, add no
         // automatic row, and answer with the stored score and tier.
-        const current = await this.userModel
-          .findById(userObjectId)
-          .lean()
-          .exec();
+        const current = await this.creditScores.findCurrentScore(memberId);
         score = current?.credit_score ?? 0;
         tier = current?.credit_tier ?? 'none';
       }
@@ -1081,27 +947,10 @@ export class CreditScoresService {
     const monthStart = new Date();
     monthStart.setUTCDate(1);
     monthStart.setUTCHours(0, 0, 0, 0);
-    const [monthlyTxn, monthlySpendAgg] = await Promise.all([
-      this.conversionModel
-        .countDocuments({
-          user_id: userObjectId,
-          createdAt: { $gte: monthStart },
-        })
-        .exec(),
-      this.conversionModel
-        .aggregate([
-          {
-            $match: {
-              user_id: userObjectId,
-              createdAt: { $gte: monthStart },
-            },
-          },
-          { $group: { _id: null, total: { $sum: '$sale_amount' } } },
-        ])
-        .exec(),
+    const [monthlyTxn, monthlySpend] = await Promise.all([
+      this.creditScores.countConversionsSince(memberId, monthStart),
+      this.creditScores.sumConversionSpendSince(memberId, monthStart),
     ]);
-    const monthlySpend =
-      monthlySpendAgg.length > 0 ? (monthlySpendAgg[0].total ?? 0) : 0;
 
     return {
       score,
@@ -1145,20 +994,13 @@ export class CreditScoresService {
     const config = await this.getConfig();
     const { weights, max_score } = config;
 
-    const [user, conversionCount, spendResult, referralCount] =
+    const [user, conversionCount, totalSpend, referralCount] =
       await Promise.all([
-        this.userModel.findById(userId).lean().exec(),
-        this.conversionModel.countDocuments({ user_id: objectId }).exec(),
-        this.conversionModel
-          .aggregate([
-            { $match: { user_id: objectId } },
-            { $group: { _id: null, total: { $sum: '$sale_amount' } } },
-          ])
-          .exec(),
-        this.userModel.countDocuments({ referred_by: userId }).exec(),
+        this.creditScores.findScoredMember(userId),
+        this.creditScores.countConversions(objectId.toHexString()),
+        this.creditScores.sumConversionSpend(objectId.toHexString()),
+        this.creditScores.countReferredMembers(userId),
       ]);
-
-    const totalSpend = spendResult.length > 0 ? (spendResult[0].total ?? 0) : 0;
 
     const accountCreated = (user as any)?.createdAt
       ? new Date((user as any).createdAt)

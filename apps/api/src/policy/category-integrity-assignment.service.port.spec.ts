@@ -132,11 +132,6 @@ function makeHarness(options: { attempts?: number } = {}) {
   const service = new CategoryIntegrityService(
     {} as never,
     {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
     fence as never,
     recorded(port) as unknown as CategoryIntegrityPort,
     recorded(callerSessions) as never,

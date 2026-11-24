@@ -1,0 +1,61 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/credit-scores/config",
+    "body": {
+      "tiers": [
+        {
+          "name": "Low",
+          "min_score": 0,
+          "max_score": 300,
+          "color": "#606060"
+        },
+        {
+          "name": "High",
+          "min_score": 302,
+          "max_score": 1000,
+          "color": "#606060"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "184",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b8-AHLvEu8+Tz+BN54hHRkdFK9U4WU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "scores 301-301 fall between \"Low\" and \"High\" and would resolve to no tier",
+      "timestamp": "2026-11-15T12:02:00.000Z",
+      "path": "/admin/credit-scores/config"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "creditscoreconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/credit-scores/config -> 400: scores 301-301 fall between \"Low\" and \"High\" and would resolve to no tier",
+          "BadRequestException: scores 301-301 fall between \"Low\" and \"High\" and would resolve to no tier"
+        ]
+      }
+    ]
+  }
+}

@@ -13,6 +13,11 @@ import {
 } from '@nestjs/common';
 import { createConnection, Types } from 'mongoose';
 import {
+  mongoSessionOf,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
+import {
   ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES,
   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
@@ -34,6 +39,16 @@ import {
   payoutNewOf,
 } from 'src/test-support/payout-new-evaluator';
 import { AdminController } from './admin.controller';
+import { ADMIN_BANNERS_PORT_PROVIDER } from './admin-banners.mongo.adapter';
+import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.adapter';
+import { ADMIN_DEEP_LINK_LIST_PORT_PROVIDER } from './admin-deep-link-list.mongo.adapter';
+import {
+  ADMIN_OFFER_REVIEW_PORT_PROVIDER,
+  MongoAdminOfferReviewAdapter,
+} from './admin-offer-review.mongo.adapter';
+import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
+import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from './admin-offer-save.mongo.adapter';
+import { ADMIN_CATEGORY_PORT_PROVIDER } from './admin-category.mongo.adapter';
 import { AdminService } from './admin.service';
 import { ROLE_GRANT_FORBIDDEN_MESSAGE } from './admin-role-grant';
 import { SELF_APPROVAL_FORBIDDEN_MESSAGE } from './two-person-approval';
@@ -197,6 +212,47 @@ function makeOfferDocumentQuery(rows: Record<string, unknown>[]) {
   return query;
 }
 
+/**
+ * #6402 Part 28: a stand-in session whose transaction is open, as the durable
+ * media write's run hands its owner commit one (the category commit bridges
+ * it to a token with `mongoTokenFor`). The open transaction is a property
+ * that is not enumerable, so the session still equals the stand-in session
+ * the specs expect wherever the adapter hands it on.
+ */
+function withOpenTransaction<T extends object>(session: T): T {
+  if (!(session as { transaction?: unknown }).transaction) {
+    Object.defineProperty(session, 'transaction', {
+      value: { isActive: true },
+      enumerable: false,
+    });
+  }
+  return session;
+}
+
+/**
+ * #6402 Part 43: a run token for a stand-in session, as `mongoTokenFor`
+ * makes one for a session whose transaction is open.
+ */
+function standInToken(session: object): TransactionToken {
+  return mongoTokenFor(withOpenTransaction(session) as never);
+}
+
+/** Matches a run token whose session (`mongoSessionOf`) matches `session`. */
+function tokenOf(session: unknown) {
+  return {
+    asymmetricMatch: (actual: unknown) => {
+      try {
+        return expect
+          .objectContaining(session as object)
+          .asymmetricMatch(mongoSessionOf(actual as TransactionToken));
+      } catch {
+        return false;
+      }
+    },
+    toAsymmetricMatcher: () => 'a run token of the stand-in session',
+  };
+}
+
 describe('AdminService', () => {
   let service: AdminService;
   // The live regions an invite or edit names a region against (#5650).
@@ -240,14 +296,20 @@ describe('AdminService', () => {
     reserveLegacyCategoryRenameInSession: jest.Mock;
     withIntegrityMutation: jest.Mock;
     policyCategoryAssignmentInSession: jest.Mock;
+    withIntegrityMutationWithTx: jest.Mock;
+    withPolicyCategoryAssignmentWithTx: jest.Mock;
+    policyCategoryAssignment: jest.Mock;
   };
   let policyMediaCleanup: {
     journalLegacyReplacements: jest.Mock;
     journalUncertainUploads: jest.Mock;
     processRequest: jest.Mock;
   };
-  let policyMediaWrite: { execute: jest.Mock };
-  let policyMediaRegistry: { touchAttachInSession: jest.Mock };
+  let policyMediaWrite: { execute: jest.Mock; executeWithTx: jest.Mock };
+  let policyMediaRegistry: {
+    touchAttachInSession: jest.Mock;
+    touchAttach: jest.Mock;
+  };
   let adminActivity: {
     append: jest.Mock;
     appendRequired: jest.Mock;
@@ -504,6 +566,36 @@ describe('AdminService', () => {
             (assignment) => assignment,
           ),
       ),
+      // #6402 Part 43: the offer save speaks the token forms. Each one runs
+      // through its session form above and hands on a run token whose session
+      // is the stand-in session that form hands over, so the specs'
+      // overrides and expectations of the session forms stay as they were.
+      withIntegrityMutationWithTx: jest.fn((fn) =>
+        categoryIntegrity.withIntegrityMutation((session: object) =>
+          fn(standInToken(session)),
+        ),
+      ),
+      withPolicyCategoryAssignmentWithTx: jest.fn(
+        (policyCategoryId, rawCategory, writer) =>
+          categoryIntegrity.withPolicyCategoryAssignment(
+            policyCategoryId,
+            typeof rawCategory === 'function'
+              ? (session: object) => rawCategory(standInToken(session))
+              : rawCategory,
+            (assignment: unknown, session?: object) =>
+              writer(
+                assignment,
+                session === undefined ? undefined : standInToken(session),
+              ),
+          ),
+      ),
+      policyCategoryAssignment: jest.fn((policyCategoryId, rawCategory, tx) =>
+        categoryIntegrity.policyCategoryAssignmentInSession(
+          policyCategoryId,
+          rawCategory,
+          mongoSessionOf(tx),
+        ),
+      ),
     };
     policyMediaCleanup = {
       journalLegacyReplacements: jest.fn().mockResolvedValue([]),
@@ -512,6 +604,10 @@ describe('AdminService', () => {
     };
     policyMediaRegistry = {
       touchAttachInSession: jest.fn().mockResolvedValue({ tracked: false }),
+      // #6402 Part 43: the token form runs through the session form.
+      touchAttach: jest.fn((url, tx) =>
+        policyMediaRegistry.touchAttachInSession(url, mongoSessionOf(tx)),
+      ),
     };
     policyMediaWrite = {
       execute: jest.fn(async (input) => {
@@ -524,9 +620,18 @@ describe('AdminService', () => {
           assets[upload.role] = { url };
         }
         return categoryIntegrity.withIntegrityMutation((session) =>
-          input.commit(assets, session),
+          input.commit(assets, withOpenTransaction(session)),
         );
       }),
+      // #6402 Part 43: the token form runs through the session form, its
+      // owner commit handed the run token of the stand-in session.
+      executeWithTx: jest.fn((input) =>
+        policyMediaWrite.execute({
+          ...input,
+          commit: (assets: unknown, session: object) =>
+            input.commit(assets, standInToken(session)),
+        }),
+      ),
     };
 
     adminScope = {
@@ -541,6 +646,32 @@ describe('AdminService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         AdminService,
+        // #6402 Part 27: the real banners adapter over the model stand-ins
+        // below, so the banner specs keep their stand-ins and expectations.
+        ADMIN_BANNERS_PORT_PROVIDER,
+        // #6402 Part 27b: the real curated-lists adapter over the rail and
+        // offer model stand-ins below, so the rail specs keep theirs.
+        ADMIN_CURATED_LISTS_PORT_PROVIDER,
+        // #6402 Part 42: the real offer review adapter over the offer, Fee
+        // Structure, Xtra shop and terms history stand-ins below, so the
+        // offer review specs keep their stand-ins and expectations.
+        ADMIN_OFFER_REVIEW_PORT_PROVIDER,
+        // #6402 Part 27c: the real Top brands adapter over the Top brand
+        // config, offer and brand model stand-ins below, so the Top brands
+        // specs keep their stand-ins and expectations.
+        ADMIN_TOP_BRANDS_PORT_PROVIDER,
+        // #6402 Part 43: the real offer save adapter over the offer and
+        // terms history model stand-ins below, so the offer save specs keep
+        // their stand-ins and expectations.
+        ADMIN_OFFER_SAVE_PORT_PROVIDER,
+        // #6402 Part 28: the real category adapter over the category model
+        // stand-in below, so the category specs keep their stand-in and
+        // expectations.
+        ADMIN_CATEGORY_PORT_PROVIDER,
+        // #6402 Part 31: the real deep-link list adapter over the deeplink
+        // model stand-in below, so the deep-link list specs keep their
+        // stand-in and expectations.
+        ADMIN_DEEP_LINK_LIST_PORT_PROVIDER,
         { provide: AdminScopeService, useValue: adminScope },
         { provide: getModelToken(UserAdmin.name), useValue: userAdminModel },
         { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
@@ -6731,40 +6862,9 @@ describe('AdminService', () => {
   });
 
   describe('getDeepLinkList', () => {
-    // Same collision hazard as getConversionAll: a deeplink joins its offer by
-    // offer_id, which is unique only within a source. Key the join off the
-    // deeplink's own source (defaulted to 'involve') so a same-id offer from a
-    // different network can't be $unwind-joined. Involve-only data is unchanged.
-    it('getDeepLinkList > offers $lookup is source-constrained keyed off the deeplink source', async () => {
-      deeplinkModel.aggregate.mockReturnValue(makeQuery([]));
-
-      await service.getDeepLinkList(HQ_ACCESS);
-
-      const pipeline = deeplinkModel.aggregate.mock.calls[0][0];
-      const offerLookup = pipeline.find(
-        (s: any) => s.$lookup && s.$lookup.from === 'offers',
-      ).$lookup;
-      expect(offerLookup.localField).toBeUndefined();
-      expect(offerLookup.foreignField).toBeUndefined();
-      expect(offerLookup.let).toEqual({
-        oid: '$offer_id',
-        src: { $ifNull: ['$source', 'involve'] },
-      });
-      const innerMatch = offerLookup.pipeline.find((s: any) => s.$match).$match;
-      expect(innerMatch.$expr.$and).toEqual(
-        expect.arrayContaining([
-          { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
-          { $eq: ['$offer_id', '$$oid'] },
-        ]),
-      );
-      expect(offerLookup.pipeline.some((s: any) => s.$limit === 1)).toBe(true);
-      // The users join is a different collection (no source dimension) and
-      // stays a plain localField/foreignField lookup.
-      const userLookup = pipeline.find(
-        (s: any) => s.$lookup && s.$lookup.from === 'users',
-      ).$lookup;
-      expect(userLookup.localField).toBe('user_id');
-    });
+    // #6402 Part 31: the case that the offers $lookup is source-constrained
+    // (a pipeline shape) lives with the pipeline, in
+    // admin-deep-link-list.mongo.adapter.spec.ts.
 
     // The joined user used to be the raw users document (mobile, birthdate,
     // provider ids, credit fields) for every member in every market, readable
@@ -7397,12 +7497,14 @@ describe('AdminService', () => {
 
     it('getOfferTermsHistory > given a service built without the brand terms history model > then it answers 503, not an empty list or a TypeError (#3106)', async () => {
       // The Nest-built `service` always has the model; only a service built
-      // without the optional model reaches this guard.
+      // without the optional model reaches this guard. #6402 Part 42: the
+      // model is the offer review adapter's now, so this one is built
+      // without it.
       const withoutHistory = Object.create(
         AdminService.prototype,
       ) as AdminService;
       Object.assign(withoutHistory as unknown as Record<string, unknown>, {
-        offerModel,
+        offerReview: new MongoAdminOfferReviewAdapter(offerModel, feeRateModel),
       });
       offerModel.findById.mockReturnValue(makeQuery(vnOffer()));
 
@@ -9119,7 +9221,7 @@ describe('AdminService', () => {
           reason: 'offer-replaced',
           references: expect.arrayContaining(['old-logo', 'keep-mobile']),
         }),
-        expect.objectContaining({ id: 'integrity-session' }),
+        tokenOf({ id: 'integrity-session' }),
       );
       expect(policyMediaCleanup.processRequest).toHaveBeenCalledWith(
         expect.stringMatching(/^offer-media:/),
@@ -9239,7 +9341,7 @@ describe('AdminService', () => {
             'old-mobile-banner',
           ]),
         }),
-        expect.objectContaining({ id: 'integrity-session' }),
+        tokenOf({ id: 'integrity-session' }),
       );
       expect(storedMediaService.deleteStored).not.toHaveBeenCalledWith(
         'old-banner',
@@ -13347,13 +13449,15 @@ describe('AdminService', () => {
         }),
         expect.objectContaining({ session: { id: 'integrity-session' } }),
       );
+      // #6402 Part 28: the journal is written with the commit's token, bridged
+      // from the run's session.
       expect(policyMediaCleanup.journalLegacyReplacements).toHaveBeenCalledWith(
         expect.objectContaining({
           owner_type: 'category',
           reason: 'legacy-category-replaced',
           references: ['old-wide.png'],
         }),
-        { id: 'integrity-session' },
+        tokenOf({ id: 'integrity-session' }),
       );
     });
 

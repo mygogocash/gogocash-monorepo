@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/membership/users/summary?tierId=not-an-id"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "167",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a7-ZgQfIntRWuX18oPTwXzF5mWU70w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The tier id you provided is not valid.",
+      "timestamp": "2026-11-15T14:20:00.000Z",
+      "path": "/admin/membership/users/summary?tierId=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/membership/users/summary?tierId=[redacted] -> 400: The tier id you provided is not valid.",
+          "BadRequestException: The tier id you provided is not valid."
+        ]
+      }
+    ]
+  }
+}

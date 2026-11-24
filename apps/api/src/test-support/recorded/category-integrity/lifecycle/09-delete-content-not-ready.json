@@ -1,0 +1,52 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "deleteContent",
+    "args": [
+      "646210000000000000000011",
+      {
+        "request_key": "dc-not-ready",
+        "expected_revision": 3
+      }
+    ],
+    "fence": "cold, with no migration marker"
+  },
+  "output": {
+    "ok": false,
+    "name": "ServiceUnavailableException",
+    "status": 503,
+    "response": {
+      "statusCode": 503,
+      "code": "POLICY_CATEGORY_INTEGRITY_NOT_READY",
+      "message": "Policy category mutations are unavailable until the integrity migration is complete.",
+      "reason": "Durable migration marker is absent or stale"
+    }
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "policies": [],
+    "cleanups": [],
+    "lifecycleCommands": [],
+    "states": [],
+    "commands": [
+      {
+        "op": "hello"
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ]
+  }
+}

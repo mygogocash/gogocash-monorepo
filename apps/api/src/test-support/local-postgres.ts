@@ -31,8 +31,10 @@ export { redactedDriverError };
  *   helper uses it as it is and never prints it. Each run makes schemas of
  *   its own with random names and drops them at the end; it touches nothing
  *   else on the server.
- * - Otherwise the helper starts a throwaway PostgreSQL 18 from the binaries
- *   of `PG18_BIN` (default: Homebrew's `postgresql@18`). The server lives in a
+ * - Otherwise the helper starts a throwaway PostgreSQL 19 from the binaries
+ *   in the folder `POSTGRES_TEST_BIN` names. There is no default folder:
+ *   `npm run test:pg` (`scripts/postgres-test.mjs`) sets the variable, and a
+ *   plain `npm test` without it starts no server. The server lives in a
  *   private temporary folder, listens on 127.0.0.1 only, on a free port, has
  *   TLS with a self-signed certificate and password sign-in, and is deleted
  *   afterwards. It never touches a PostgreSQL service on the machine.
@@ -56,7 +58,88 @@ export { redactedDriverError };
  * fixed label.
  */
 
-const DEFAULT_PG18_BIN = '/opt/homebrew/opt/postgresql@18/bin';
+/**
+ * The major version of the throwaway server (#6864: 19 since Fronk's decision
+ * of 21 Nov 2026; it was 18). The version check and every refusal follow
+ * this one number.
+ */
+const POSTGRES_TEST_MAJOR = 19;
+
+/**
+ * The variable that named the binaries before #6864 moved the specs to 19.
+ * It is never read as a folder. While it is set, no throwaway server starts:
+ * `postgresTestBin` refuses, and so does `postgresTestSkipReason` unless
+ * `POSTGRES_TEST_URL` names a server (a run on that server needs no
+ * binaries). Each refusal names `POSTGRES_TEST_BIN`, so an old shell setting
+ * cannot point a run at the old binaries.
+ */
+const LEFTOVER_BIN_VARIABLE = 'PG18_BIN';
+
+/**
+ * Why no throwaway server starts when `POSTGRES_TEST_BIN` is not set (or is
+ * empty). The helper has no default folder on purpose (#6864): with one that
+ * exists on a machine, every plain `npm test` there would start a server for
+ * each Postgres spec file.
+ */
+const NO_BIN_MESSAGE = `no throwaway PostgreSQL ${POSTGRES_TEST_MAJOR} without POSTGRES_TEST_BIN: set it to the folder of the PostgreSQL ${POSTGRES_TEST_MAJOR} binaries (npm run test:pg does), or set POSTGRES_TEST_URL for a server`;
+
+/** The folder `POSTGRES_TEST_BIN` names, or `null` when it is not set or empty. */
+function namedBin(env: NodeJS.ProcessEnv): string | null {
+  const bin = env.POSTGRES_TEST_BIN;
+  return bin === undefined || bin === '' ? null : bin;
+}
+
+/**
+ * Why no throwaway server can start from the binaries `POSTGRES_TEST_BIN`
+ * names, or `null` when one can: a leftover `PG18_BIN`, no folder, a folder
+ * without the binaries, a PostgreSQL that is not version 19, or no openssl.
+ */
+function localServerReason(env: NodeJS.ProcessEnv): string | null {
+  if (env[LEFTOVER_BIN_VARIABLE] !== undefined) {
+    return `${LEFTOVER_BIN_VARIABLE} is set, but the throwaway PostgreSQL is version ${POSTGRES_TEST_MAJOR} now and takes its binaries from POSTGRES_TEST_BIN: unset ${LEFTOVER_BIN_VARIABLE} (and set POSTGRES_TEST_BIN, or POSTGRES_TEST_URL for a server)`;
+  }
+  const bin = namedBin(env);
+  if (bin === null) return NO_BIN_MESSAGE;
+  for (const program of ['postgres', 'initdb']) {
+    if (!existsSync(path.join(bin, program))) {
+      return `no PostgreSQL ${POSTGRES_TEST_MAJOR} binaries in ${bin} (set POSTGRES_TEST_BIN, or POSTGRES_TEST_URL for a server)`;
+    }
+  }
+  try {
+    const version = execFileSync(path.join(bin, 'postgres'), ['--version'], {
+      encoding: 'utf8',
+    });
+    const major = /\(PostgreSQL\) (\d+)\./.exec(version)?.[1];
+    if (major !== String(POSTGRES_TEST_MAJOR)) {
+      const found =
+        major === undefined
+          ? 'a PostgreSQL of an unknown version'
+          : `PostgreSQL ${major}`;
+      return `${bin} holds ${found}, not version ${POSTGRES_TEST_MAJOR} (set POSTGRES_TEST_BIN to the PostgreSQL ${POSTGRES_TEST_MAJOR} binaries)`;
+    }
+    execFileSync('openssl', ['version'], { stdio: 'ignore' });
+  } catch {
+    return `the PostgreSQL ${POSTGRES_TEST_MAJOR} binaries or openssl cannot be run`;
+  }
+  return null;
+}
+
+/**
+ * The folder the throwaway server's binaries come from: the one
+ * `POSTGRES_TEST_BIN` names, and nothing else. It makes the same checks as
+ * `postgresTestSkipReason` (no leftover `PG18_BIN`, the binaries are there
+ * and are version 19, openssl runs) and throws that reason otherwise, also
+ * while `POSTGRES_TEST_URL` is set: a spec that starts a throwaway server of
+ * its own beside a named server cannot start it from the wrong binaries.
+ */
+export function postgresTestBin(env: NodeJS.ProcessEnv = process.env): string {
+  const reason = localServerReason(env);
+  const bin = namedBin(env);
+  if (reason !== null || bin === null) {
+    throw new Error(reason ?? NO_BIN_MESSAGE);
+  }
+  return bin;
+}
 
 /**
  * Every schema the helper creates starts with this text, then eight random
@@ -247,24 +330,7 @@ export function postgresTestSkipReason(
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
   if (readExternalUrl(env) !== null) return null;
-  const bin = env.PG18_BIN ?? DEFAULT_PG18_BIN;
-  for (const program of ['postgres', 'initdb']) {
-    if (!existsSync(path.join(bin, program))) {
-      return `no PostgreSQL 18 binaries in ${bin} (set PG18_BIN, or POSTGRES_TEST_URL for a server)`;
-    }
-  }
-  try {
-    const version = execFileSync(path.join(bin, 'postgres'), ['--version'], {
-      encoding: 'utf8',
-    });
-    if (!/\) 18\./.test(version)) {
-      return `${bin} holds a PostgreSQL that is not version 18`;
-    }
-    execFileSync('openssl', ['version'], { stdio: 'ignore' });
-  } catch {
-    return 'the PostgreSQL 18 binaries or openssl cannot be run';
-  }
-  return null;
+  return localServerReason(env);
 }
 
 export interface TestPostgres {
@@ -777,9 +843,7 @@ export async function startTestPostgres(
   const stopDeadlineMs = options.stopDeadlineMs ?? STOP_DEADLINE_MS;
 
   const local =
-    source === 'local'
-      ? await startLocalServer(process.env.PG18_BIN ?? DEFAULT_PG18_BIN)
-      : null;
+    source === 'local' ? await startLocalServer(postgresTestBin()) : null;
   // The value is read here and held in this closure; nothing prints it.
   const localUrl = local ? local.url : undefined;
   // `enableChannelBinding` is read by `pg` but missing from its type package.

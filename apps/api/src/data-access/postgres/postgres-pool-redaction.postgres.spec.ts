@@ -9,6 +9,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 
 import {
+  postgresTestBin,
   postgresTestSkipReason,
   startLocalServer,
   type LocalServer,
@@ -16,7 +17,7 @@ import {
 import { createPostgresPool } from './postgres-pool';
 
 /**
- * Leak test for the production pool against the throwaway PostgreSQL 18.
+ * Leak test for the production pool against the throwaway PostgreSQL.
  *
  * The helper's certificate names localhost and 127.0.0.1, so a connection to
  * that address matches. The certificate case points a different host name at
@@ -195,7 +196,7 @@ function routeHost(hostname: string, address: string): () => void {
   };
 }
 
-describeLive('Postgres pool redaction on PostgreSQL 18', () => {
+describeLive('Postgres pool redaction on PostgreSQL 19', () => {
   let server: LocalServer | undefined;
   let restoreTrust: (() => void) | undefined;
   let port = 0;
@@ -206,9 +207,7 @@ describeLive('Postgres pool redaction on PostgreSQL 18', () => {
   const secrets: string[] = [];
 
   beforeAll(async () => {
-    server = await startLocalServer(
-      process.env.PG18_BIN ?? '/opt/homebrew/opt/postgresql@18/bin',
-    );
+    server = await startLocalServer(postgresTestBin());
     const parsed = new URL(server.url);
     const certificatePath = parsed.searchParams.get('sslrootcert');
     if (certificatePath === null)

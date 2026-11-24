@@ -4,7 +4,10 @@ import {
   ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
   ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
 } from '@gogocash/contracts';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { MembershipService } from '../admin/membership/membership.service';
+import { MongoMembershipAdapter } from 'src/admin/membership/membership.mongo.adapter';
+import { MongoCustomerEntitlementAdapter } from './customer-entitlement.mongo.adapter';
 import { CustomerEntitlementService } from './customer-entitlement.service';
 import type {
   RevenueCatEntitlementProvider,
@@ -154,11 +157,15 @@ function makeService(
     questModel,
     questTransactions,
     service: new CustomerEntitlementService(
-      userModel as never,
-      tierModel as never,
-      membershipModel as never,
-      permitModel as never,
-      questModel as never,
+      // #6404 Part 6: the stand-ins behind the real adapter, so every
+      // expectation on a model call checks what the adapter sends.
+      new MongoCustomerEntitlementAdapter(
+        userModel as never,
+        tierModel as never,
+        membershipModel as never,
+        permitModel as never,
+        questModel as never,
+      ),
       questTransactions as never,
       provider,
       options,
@@ -1362,11 +1369,10 @@ describe('the tier RevenueCat maps after a refused Off (#5535)', () => {
     const tier = sharedTier(true);
     const { options, service } = makeService({ tierModel: tier.model });
     const admin = new MembershipService(
-      {} as never,
-      tier.model as never,
-      {} as never,
+      new MongoMembershipAdapter({} as never, tier.model as never, {} as never),
       { append: jest.fn(), appendRequired: jest.fn() } as never,
       options,
+      new MongoTransactionAdapter(tier.model.db as never),
     );
 
     const refused = await admin

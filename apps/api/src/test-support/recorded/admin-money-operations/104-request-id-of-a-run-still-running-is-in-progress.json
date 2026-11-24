@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/held-conversions/decide",
+    "body": {
+      "conversion_id": "9001",
+      "decision": "release",
+      "reason": "Synthetic reason the reviewer checked",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0104-no-0001",
+      "idempotency_key": "recorded-request-0104-a"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "226",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e2-oNxYFi38y61kic6jafchEa5ELQQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This change is still running. Refresh in a moment to see the result.",
+      "code": "OPERATION_IN_PROGRESS",
+      "timestamp": "2099-11-15T06:44:00.000Z",
+      "path": "/admin/money-operations/held-conversions/decide"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0104-a\"},\"limit\":1,\"singleBatch\":true}",
+      "update admin_money_operations {\"update\":\"admin_money_operations\",\"updates\":[{\"q\":{\"idempotency_key\":\"recorded-request-0104-a\",\"status\":\"running\",\"started_at\":{\"$lt\":{\"$date\":\"2099-11-15T06:14:00.000Z\"}}},\"u\":{\"$set\":{\"status\":\"abandoned\",\"finished_at\":{\"$date\":\"2099-11-15T06:44:00.000Z\"},\"error\":\"lock expired\",\"updatedAt\":{\"$date\":\"2099-11-15T06:44:00.000Z\"}}},\"multi\":true}],\"ordered\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0104-a\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/held-conversions/decide -> 409: This change is still running. Refresh in a moment to see the result.",
+          "ConflictException: This change is still running. Refresh in a moment to see the result."
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

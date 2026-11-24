@@ -1,0 +1,88 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/offer/360100000000000000000001/member-rate-check"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "182",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b6-IJeIbzKb32LShZRp1NUBGnWBEGM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "fee_percent": 30,
+      "member_share_percent": 70,
+      "has_member_rate": true,
+      "above_partner": false,
+      "status": "ok",
+      "percent_ceiling": 3.5,
+      "amount_ceilings": {},
+      "findings": [],
+      "refuses_above": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "commission_store": 1,
+          "commissions": 1,
+          "product_type": 1,
+          "upsize_special_commission": 1,
+          "upsize_product_types": 1,
+          "countries": 1,
+          "countries_iso": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "involve_shops",
+        "filter": {
+          "offerId": {
+            "$oid": "360100000000000000000001"
+          },
+          "active": true,
+          "source": "involve_shopeextra"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "shopId": 1,
+          "shopName": 1,
+          "cashbackRate": 1,
+          "commissionRateRaw": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [],
+    "media": []
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-offer/360100000000000000000001",
+    "body": {
+      "merchant_domains": "d0.example.invalid,d1.example.invalid,d2.example.invalid,d3.example.invalid,d4.example.invalid,d5.example.invalid,d6.example.invalid,d7.example.invalid,d8.example.invalid,d9.example.invalid,d10.example.invalid,d11.example.invalid,d12.example.invalid,d13.example.invalid,d14.example.invalid,d15.example.invalid,d16.example.invalid,d17.example.invalid,d18.example.invalid,d19.example.invalid,d20.example.invalid"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "165",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a5-UgBqUV16l0d1WSG/3vVZZ6zIqt8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "merchant_domains accepts at most 20 hosts",
+      "timestamp": "2026-11-15T06:16:00.000Z",
+      "path": "/admin/update-offer/360100000000000000000001"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-offer/360100000000000000000001 -> 400: merchant_domains accepts at most 20 hosts",
+          "BadRequestException: merchant_domains accepts at most 20 hosts"
+        ]
+      }
+    ],
+    "media": []
+  }
+}

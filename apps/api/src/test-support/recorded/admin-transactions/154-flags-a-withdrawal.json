@@ -1,0 +1,91 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/transactions/640511000000000000000001/flag",
+    "body": {
+      "type": "withdrawal",
+      "flagged": true,
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "266",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10a-BMZdld8Hw4XkZHp6N+9Df/9PQF4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "640511000000000000000001",
+      "type": "withdrawal",
+      "user_id": "640512000000000000000001",
+      "amount": 100,
+      "currency": "THB",
+      "status": "pending",
+      "date": "2099-11-14T06:00:00.000Z",
+      "flagged": true,
+      "flag_source": "admin",
+      "admin_flag_reason": "Synthetic reason the admin typed"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T07:34:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "transaction.flag",
+        "entity_type": "withdrawal",
+        "entity_id": "640511000000000000000001",
+        "summary": "Flagged withdrawal with an admin note",
+        "metadata": {
+          "flagged": true,
+          "admin_flag_reason": "Synthetic reason the admin typed",
+          "flag_source": "admin",
+          "market": "TH",
+          "scope_kind": "hq"
+        }
+      }
+    ],
+    "commands": [
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000001\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify withdraws {\"findAndModify\":\"withdraws\",\"query\":{\"_id\":{\"$oid\":\"640511000000000000000001\"},\"flagged\":{\"$ne\":true}},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"return_reason\":0,\"return_evidence_file\":0},\"update\":{\"$set\":{\"flagged\":true,\"admin_flag_reason\":\"Synthetic reason the admin typed\",\"admin_flag_reason_flagged\":true,\"flag_source\":\"admin\",\"updatedAt\":{\"$date\":\"2099-11-15T07:34:00.000Z\"}}}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T07:34:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"transaction.flag\",\"entity_type\":\"withdrawal\",\"entity_id\":\"640511000000000000000001\",\"summary\":\"Flagged withdrawal with an admin note\",\"metadata\":{\"flagged\":true,\"admin_flag_reason\":\"Synthetic reason the admin typed\",\"flag_source\":\"admin\",\"market\":\"TH\",\"scope_kind\":\"hq\"},\"_id\":{\"$oid\":\"f448cae80305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "withdraws": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640511000000000000000001"
+            },
+            "account_name": "Synthetic Account One",
+            "account_number": "0000000001",
+            "admin_flag_reason": "Synthetic reason the admin typed",
+            "admin_flag_reason_flagged": true,
+            "amount_total": 100,
+            "bank_name": "Synthetic Bank North",
+            "createdAt": {
+              "$date": "2099-11-14T06:00:00.000Z"
+            },
+            "currency": "THB",
+            "flag_source": "admin",
+            "flagged": true,
+            "market": "TH",
+            "status": "pending",
+            "updatedAt": {
+              "$date": "2099-11-15T07:34:00.000Z"
+            },
+            "user_id": {
+              "$oid": "640512000000000000000001"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

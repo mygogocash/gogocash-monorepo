@@ -1,0 +1,90 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/mycashback/adjudicate",
+    "body": {
+      "account_id": "640524000000000000000001",
+      "user_id": "640521000000000000000013",
+      "reason": "Synthetic reason the reviewer checked",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0339-no-0001",
+      "idempotency_key": "recorded-request-0339-a"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "207",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cf-kwU909h5nJBcpEEPZqfb/n15FUc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This record changed after you previewed it. Nothing was written. Preview it again.",
+      "timestamp": "2099-11-15T10:39:00.000Z",
+      "path": "/admin/money-operations/mycashback/adjudicate"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operation_previews {\"find\":\"admin_money_operation_previews\",\"filter\":{\"token\":\"recorded-token-step-0339-no-0001\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0339-a\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"lock_key\":\"mycashback:640524000000000000000001\",\"status\":\"running\"},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_money_operations {\"insert\":\"admin_money_operations\",\"documents\":[{\"idempotency_key\":\"recorded-request-0339-a\",\"operation\":\"mycashback.adjudicate\",\"lock_key\":\"mycashback:640524000000000000000001\",\"status\":\"running\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"reason\":\"Synthetic reason the reviewer checked\",\"params_key\":\"{\\\"account_id\\\":\\\"640524000000000000000001\\\",\\\"user_id\\\":\\\"640521000000000000000013\\\"}\",\"preview_token\":\"recorded-token-step-0339-no-0001\",\"progress\":[],\"started_at\":{\"$date\":\"2099-11-15T10:39:00.000Z\"},\"_id\":{\"$oid\":\"f448f6440305060402000002\"},\"createdAt\":{\"$date\":\"2099-11-15T10:39:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T10:39:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"mycashback_id\":{\"$in\":[{\"$oid\":\"640524000000000000000001\"},\"640524000000000000000001\"]}}},{\"$match\":{\"status\":{\"$in\":[\"pending\",\"awaiting_payout_details\",\"approved\",\"paid\",\"completed\"]},\"mycashback_id.0\":{\"$exists\":true}}},{\"$project\":{\"_id\":0,\"user_id\":1,\"mycashback_id\":1,\"status\":1,\"amount_net\":1,\"currency\":1}},{\"$unwind\":\"$mycashback_id\"},{\"$group\":{\"_id\":{\"userId\":\"$user_id\",\"mycashbackId\":\"$mycashback_id\",\"currency\":\"$currency\"},\"statuses\":{\"$addToSet\":\"$status\"},\"withdrawCount\":{\"$sum\":1},\"amountNet\":{\"$sum\":\"$amount_net\"}}},{\"$project\":{\"_id\":0,\"userId\":\"$_id.userId\",\"mycashbackId\":\"$_id.mycashbackId\",\"currency\":\"$_id.currency\",\"statuses\":1,\"withdrawCount\":1,\"amountNet\":1}},{\"$sort\":{\"userId\":1,\"mycashbackId\":1,\"currency\":1}}],\"cursor\":{}}",
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$oid\":\"640524000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"mobile\":{\"$in\":[\"0800000101\",\"00800000101\",\"+66800000101\",\"66800000101\"]}},{\"verified_phone_e164\":{\"$in\":[\"0800000101\",\"00800000101\",\"+66800000101\",\"66800000101\"]}},{\"email\":{\"$regex\":\"^buyer\\\\.1@example\\\\.invalid$\",\"$options\":\"i\"}}]},\"projection\":{\"_id\":1}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64052100000000000000000b\"},{\"$oid\":\"64052100000000000000000d\"},{\"$oid\":\"64052100000000000000000e\"},{\"$oid\":\"640521000000000000000012\"},{\"$oid\":\"640521000000000000000013\"}]}},\"projection\":{\"_id\":1,\"mobile\":1,\"email\":1,\"verified_phone_e164\":1,\"createdAt\":1,\"disabled\":1,\"mycashback_linked_ids\":1,\"anonymized_at\":1,\"deletion_requested_at\":1}}",
+      "find users {\"find\":\"users\",\"filter\":{\"mycashback_linked_ids\":{\"$oid\":\"640524000000000000000001\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "update admin_money_operations {\"update\":\"admin_money_operations\",\"updates\":[{\"q\":{\"idempotency_key\":\"recorded-request-0339-a\",\"status\":\"running\"},\"u\":{\"$set\":{\"status\":\"failed\",\"error\":\"This record changed after you previewed it. Nothing was written. Preview it again.\",\"finished_at\":{\"$date\":\"2099-11-15T10:39:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T10:39:00.000Z\"}}}}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_money_operations": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448f6440305060402000002"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "createdAt": {
+              "$date": "2099-11-15T10:39:00.000Z"
+            },
+            "error": "This record changed after you previewed it. Nothing was written. Preview it again.",
+            "finished_at": {
+              "$date": "2099-11-15T10:39:00.000Z"
+            },
+            "idempotency_key": "recorded-request-0339-a",
+            "lock_key": "mycashback:640524000000000000000001",
+            "operation": "mycashback.adjudicate",
+            "params_key": "{\"account_id\":\"640524000000000000000001\",\"user_id\":\"640521000000000000000013\"}",
+            "preview_token": "recorded-token-step-0339-no-0001",
+            "progress": [],
+            "reason": "Synthetic reason the reviewer checked",
+            "started_at": {
+              "$date": "2099-11-15T10:39:00.000Z"
+            },
+            "status": "failed",
+            "updatedAt": {
+              "$date": "2099-11-15T10:39:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/mycashback/adjudicate -> 409: This record changed after you previewed it. Nothing was written. Preview it again.",
+          "ConflictException: This record changed after you previewed it. Nothing was written. Preview it again."
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

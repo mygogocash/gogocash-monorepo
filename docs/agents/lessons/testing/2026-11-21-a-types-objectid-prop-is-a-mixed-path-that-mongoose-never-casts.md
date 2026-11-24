@@ -1,0 +1,5 @@
+# A `type: Types.ObjectId` prop is a Mixed path that Mongoose never casts
+
+- Lesson: Before a fake model casts a filter path, or a PR calls an id sent as text "equivalent because Mongoose casts it", read the path's type from the schema: `Schema.path('<field>').instance`. `@Prop({ type: Types.ObjectId })` (the bson class, not `MongooseSchema.Types.ObjectId`) makes a **Mixed** path, so a 24-hex text in a filter goes to MongoDB as text and matches no stored ObjectId. On such a path the adapter must build the ObjectId main sent, and the fake must compare the value as given.
+- Why: #6402 Part 42's fake cast `brand_terms_versions.offer_ref` like `_id`, so mutant `TV-ref-text` (the terms read's `offer_ref` sent as text) passed the fake contract while failing 7 MongoDB contract tests, and the first draft of the PR body listed it as equivalent. A `node -r ./scripts/register-swc-runtime.cjs` probe printed `offer_ref path instance: Mixed` (InvolveShop's `offerId`, declared `MongooseSchema.Types.ObjectId`, is `ObjectId`).
+- Source: #6402 (Part 42, `apps/api/src/admin/testing/fake-offer-review-models.ts`)

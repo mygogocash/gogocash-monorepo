@@ -1,0 +1,190 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/credit-scores/200100000000000000000004"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "430",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1ae-RFIMiNukzKRQ7Ite1djuzzeuBV4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "user": {
+        "_id": "200100000000000000000004",
+        "email": "member.4@example.invalid",
+        "username": "synthetic_four",
+        "credit_score": 900,
+        "credit_tier": "Platinum",
+        "createdAt": "2026-08-15T05:00:00.000Z"
+      },
+      "breakdown": {
+        "conversion_count": 0,
+        "total_spend": 0,
+        "referral_count": 0,
+        "account_age_days": 92,
+        "weighted_conversion": 0,
+        "weighted_spend": 0,
+        "weighted_referral": 0,
+        "weighted_age": 0.06301369863013699,
+        "raw_total": 0.06301369863013699,
+        "final_score": 63
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T13:37:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "credit_score.detail_viewed",
+        "entity_type": "user",
+        "entity_id": "200100000000000000000004",
+        "summary": "Viewed a member's credit score",
+        "metadata": {
+          "result_count": 1,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T13:37:00.000Z"
+      }
+    ],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "200100000000000000000004"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "200100000000000000000004"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": null,
+              "total": {
+                "$sum": "$sale_amount"
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "creditscoreconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "referred_by": "200100000000000000000004"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "200100000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "200100000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T13:37:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "credit_score.detail_viewed",
+          "entity_type": "user",
+          "entity_id": "200100000000000000000004",
+          "summary": "Viewed a member's credit score",
+          "metadata": {
+            "result_count": 1,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": []
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T13:37:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

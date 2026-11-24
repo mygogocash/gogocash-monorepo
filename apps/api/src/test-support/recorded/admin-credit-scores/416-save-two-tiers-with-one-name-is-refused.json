@@ -1,0 +1,61 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/credit-scores/config",
+    "body": {
+      "tiers": [
+        {
+          "name": "Same",
+          "min_score": 0,
+          "max_score": 300,
+          "color": "#606060"
+        },
+        {
+          "name": "Same",
+          "min_score": 301,
+          "max_score": 1000,
+          "color": "#606060"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "132",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"84-cOz8VUZgKcwggOG1/rAujaFGN6I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "tier names must be unique",
+      "timestamp": "2026-11-15T11:56:00.000Z",
+      "path": "/admin/credit-scores/config"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "creditscoreconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/credit-scores/config -> 400: tier names must be unique",
+          "BadRequestException: tier names must be unique"
+        ]
+      }
+    ]
+  }
+}

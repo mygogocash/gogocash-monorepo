@@ -32,8 +32,16 @@ import { AuthAdminGuard } from './jwt-auth-admin.guard';
 
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
+import { ADMIN_BANNERS_PORT_PROVIDER } from './admin-banners.mongo.adapter';
+import { ADMIN_CATEGORY_PORT_PROVIDER } from './admin-category.mongo.adapter';
+import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.adapter';
+import { ADMIN_DEEP_LINK_LIST_PORT_PROVIDER } from './admin-deep-link-list.mongo.adapter';
+import { ADMIN_OFFER_REVIEW_PORT_PROVIDER } from './admin-offer-review.mongo.adapter';
+import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from './admin-offer-save.mongo.adapter';
+import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
 import { UserAdminService } from './user-admin/user-admin-service';
 import { AdminLoginLockout } from './user-admin/admin-login-lockout';
+import { ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER } from './user-admin/admin-login-lockout.mongo.adapter';
 import { AdminInviteService } from './admin-invite.service';
 import { CLOSED_BETA_INVITE_PORT_PROVIDER } from './closed-beta-invite.mongo.adapter';
 import { ClosedBetaInviteService } from './closed-beta-invite.service';
@@ -44,15 +52,25 @@ import {
   AdminInviteStateSchema,
 } from './schemas/admin-invite-state.schema';
 import { DashboardController } from './dashboard/dashboard.controller';
+import { DASHBOARD_ENGAGEMENT_PORT_PROVIDER } from './dashboard/dashboard-engagement.mongo.adapter';
+import { DASHBOARD_MEMBERS_PORT_PROVIDER } from './dashboard/dashboard-members.mongo.adapter';
+import { DASHBOARD_MONEY_PORT_PROVIDER } from './dashboard/dashboard-money.mongo.adapter';
 import { DashboardService } from './dashboard/dashboard.service';
 import { MemberSummaryController } from './member-summary/member-summary.controller';
+import { MEMBER_SUMMARY_PORT_PROVIDER } from './member-summary/member-summary.mongo.adapter';
 import { MemberSummaryService } from './member-summary/member-summary.service';
 import { WithdrawalDetailController } from './withdrawal-detail/withdrawal-detail.controller';
+import { WITHDRAWAL_DETAIL_PORT_PROVIDER } from './withdrawal-detail/withdrawal-detail.mongo.adapter';
 import { WithdrawalDetailService } from './withdrawal-detail/withdrawal-detail.service';
 
 // Phase 2A: Transactions
 import { TransactionsController } from './transactions/transactions.controller';
+import { TRANSACTIONS_PORT_PROVIDER } from './transactions/transactions.mongo.adapter';
 import { TransactionsService } from './transactions/transactions.service';
+import {
+  AdminActivityEvent,
+  AdminActivityEventSchema,
+} from './activity/schemas/admin-activity-event.schema';
 
 // Phase 2B: Wallets
 import { WalletsController } from './wallets/wallets.controller';
@@ -69,6 +87,7 @@ import { RewardKeyReleaseService } from './rewards/reward-key-release.service';
 // Phase 3A: Missing Orders
 import { MissingOrdersController } from './missing-orders/missing-orders.controller';
 import { MissingOrdersService } from './missing-orders/missing-orders.service';
+import { MISSING_ORDERS_PORT_PROVIDER } from './missing-orders/missing-orders.mongo.adapter';
 import { MissingOrderPartnerTracer } from './missing-orders/missing-order-partner-tracer.service';
 import { MissingOrderPartnerRecordSync } from './missing-orders/missing-order-partner-record.sync';
 import { MissingOrderPartnerRecordCron } from './missing-orders/missing-order-partner-record.cron';
@@ -91,24 +110,32 @@ import { CreditScoresController } from './credit-scores/credit-scores.controller
 // Phase 4B: Membership
 import { MembershipController } from './membership/membership.controller';
 import { MembershipService } from './membership/membership.service';
+import { MEMBERSHIP_SUMMARY_PORT_PROVIDER } from './membership/membership-summary.mongo.adapter';
 import { MembershipSummaryService } from './membership/membership-summary.service';
+import { MEMBERSHIP_PORT_PROVIDER } from './membership/membership.mongo.adapter';
 import { TrackingLinksController } from './tracking-links/tracking-links.controller';
 import { TrackingLinksService } from './tracking-links/tracking-links.service';
+import { TRACKING_LINKS_PORT_PROVIDER } from './tracking-links/tracking-links.mongo.adapter';
 import { FeatureStatusController } from './feature-status/feature-status.controller';
 import { FeatureStatusService } from './feature-status/feature-status.service';
 
 // Phase 5: Subscriptions
 import { SubscriptionsController } from './subscriptions/subscriptions.controller';
 import { SubscriptionsService } from './subscriptions/subscriptions.service';
+import { SUBSCRIPTION_PLANS_PORT_PROVIDER } from './subscriptions/subscription-plans.mongo.adapter';
+import { SUBSCRIPTIONS_PORT_PROVIDER } from './subscriptions/subscriptions.mongo.adapter';
 
 // Phase 6: Discover & Search
 import { DiscoverController } from './discover/discover.controller';
 import { DISCOVER_SECTION_PORT_PROVIDER } from './discover/discover-section.mongo.adapter';
 import { DiscoverService } from './discover/discover.service';
 import { SearchController } from './search/search.controller';
+import { SEARCH_RULES_PORT_PROVIDER } from './search/search-rules.mongo.adapter';
+import { SEARCH_TERMS_PORT_PROVIDER } from './search/search-terms.mongo.adapter';
 import { SearchService } from './search/search.service';
 import { CommissionManagementController } from './commission-management/commission-management.controller';
 import { CommissionManagementService } from './commission-management/commission-management.service';
+import { COMMISSION_MANAGEMENT_PORT_PROVIDER } from './commission-management/commission-management.mongo.adapter';
 import { WithdrawFeeCouponsController } from './withdraw-fee-coupons/withdraw-fee-coupons.controller';
 import { WithdrawFeeCouponsService } from './withdraw-fee-coupons/withdraw-fee-coupons.service';
 import { AdminActivityModule } from './activity/admin-activity.module';
@@ -119,22 +146,29 @@ import { BrandGroupingModule } from './brand-grouping/brand-grouping.module';
 import { PartnerListsModule } from './partner-lists/partner-lists.module';
 import { TrackingTestOrdersModule } from './tracking-test-orders/tracking-test-orders.module';
 import { CountriesModule } from 'src/countries/countries.module';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
+import { BRAND_PAGES_PORT_PROVIDER } from './brand-pages/brand-pages.mongo.adapter';
 import { BrandPagesService } from './brand-pages/brand-pages.service';
 import { ProgramTakeoverService } from './brand-pages/program-takeover';
 import { MainLinkAutoPickCron } from './brand-pages/main-link-auto-pick.cron';
 import { FindCampaignController } from './find-campaign/find-campaign.controller';
 import { FindCampaignService } from './find-campaign/find-campaign.service';
+import { FIND_CAMPAIGN_PORT_PROVIDER } from './find-campaign/find-campaign.mongo.adapter';
 import { BrandMatchController } from './brand-match/brand-match.controller';
 import { BrandMatchService } from './brand-match/brand-match.service';
+import { BRAND_MATCH_PORT_PROVIDER } from './brand-match/brand-match.mongo.adapter';
 import { CategoryOrderController } from './category-order/category-order.controller';
 import { CategoryOrderService } from './category-order/category-order.service';
+import { CATEGORY_ORDER_PORT_PROVIDER } from './category-order/category-order.mongo.adapter';
 import {
   ShopLink,
   ShopLinkSchema,
 } from './shop-links/schemas/shop-link.schema';
 import { ShopLinksController } from './shop-links/shop-links.controller';
+import { SHOP_LINKS_PORT_PROVIDER } from './shop-links/shop-links.mongo.adapter';
 import { ShopLinksService } from './shop-links/shop-links.service';
 import { ShopLinksXtraImportService } from './shop-links/shop-links-xtra-import.service';
 import {
@@ -155,6 +189,7 @@ import { MemberMessagesService } from './member-activity/member-messages.service
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { MemberLookupService } from './member-lookup/member-lookup.service';
 import { AdminLookupController } from './lookup/admin-lookup.controller';
+import { ADMIN_LOOKUP_PORT_PROVIDER } from './lookup/admin-lookup.mongo.adapter';
 import { AdminLookupService } from './lookup/admin-lookup.service';
 import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
 import { ADMIN_GOGOPASS_PORT_PROVIDER } from './gogopass/admin-gogopass.mongo.adapter';
@@ -178,8 +213,10 @@ import {
 import { InvolveQuotaAdminController } from './involve-quota/involve-quota-admin.controller';
 import { AffiliateCatalogAdminController } from './affiliate-catalog/affiliate-catalog-admin.controller';
 import { AffiliateCatalogAdminService } from './affiliate-catalog/affiliate-catalog-admin.service';
+import { AFFILIATE_CATALOG_PORT_PROVIDER } from './affiliate-catalog/affiliate-catalog.mongo.adapter';
 import { AdminSessionController } from './session/admin-session.controller';
 import { AdminSessionService } from './session/admin-session.service';
+import { ADMIN_SESSION_PORT_PROVIDER } from './session/admin-session.mongo.adapter';
 import { StuckReservationAdminService } from './stuck-reservations/stuck-reservation-admin.service';
 import { StuckReservationAutoClearCron } from './stuck-reservations/stuck-reservation-autoclear.cron';
 import {
@@ -403,6 +440,9 @@ import {
     // WithdrawService is re-provided.
     MarketAvailabilityModule,
     CountriesModule,
+    // #6402 Part 22: the pool the transaction port reads when the store is
+    // Postgres, as every module that provides the port imports it.
+    DataAccessModule,
     MongooseModule.forFeature([
       { name: UserAdmin.name, schema: UserAdminSchema },
       { name: AdminRefreshChain.name, schema: AdminRefreshChainSchema },
@@ -424,6 +464,10 @@ import {
       // `autoIndex: false`: registering it builds nothing on deploy.
       { name: MemberMerge.name, schema: MemberMergeSchema },
       { name: UserMyCashback.name, schema: UserMyCashbackSchema },
+      // #6405 Part 2: the Transactions port's adapter reads the flag events
+      // the flag-market backfill stamps. AdminActivityModule registers the
+      // model for itself and exports only its service.
+      { name: AdminActivityEvent.name, schema: AdminActivityEventSchema },
       { name: MyCashbackClaimOtp.name, schema: MyCashbackClaimOtpSchema },
       { name: Banner.name, schema: BannerSchema },
       {
@@ -611,29 +655,84 @@ import {
   ],
   providers: [
     AdminService,
+    // #6402 Part 27: the admin banners' port (the Banner, SpecificPageBanner
+    // and AllBrandBanner models).
+    ADMIN_BANNERS_PORT_PROVIDER,
+    // #6402 Part 27b: the landing rails' and curated-list check's port (the
+    // LandingRailConfig and Offer models).
+    ADMIN_CURATED_LISTS_PORT_PROVIDER,
+    // #6402 Part 42: the offer review's port (the Offer, FeeRate, InvolveShop
+    // and BrandTermsVersion models).
+    ADMIN_OFFER_REVIEW_PORT_PROVIDER,
+    // #6402 Part 27c: the Top brands' port (the TopBrandConfig, Offer and
+    // Brand models).
+    ADMIN_TOP_BRANDS_PORT_PROVIDER,
+    // #6402 Part 43: the offer save's port (the Offer and BrandTermsVersion
+    // models).
+    ADMIN_OFFER_SAVE_PORT_PROVIDER,
+    // #6402 Part 28: the category update methods' port (the Category model).
+    ADMIN_CATEGORY_PORT_PROVIDER,
+    // #6402 Part 31: the deep-link list's port (the Deeplink model).
+    ADMIN_DEEP_LINK_LIST_PORT_PROVIDER,
     BrandPagesService,
+    // #6402 Part 40a: the brand pages' port (the Offer, Brand, Coupon and
+    // FeeRate models).
+    BRAND_PAGES_PORT_PROVIDER,
     // #4537: writes the system's line when a takeover happens.
     ProgramTakeoverService,
     // #3883: the daily auto-pick of a Primary where none is chosen.
     MainLinkAutoPickCron,
     FindCampaignService,
     BrandMatchService,
+    // #6402 Part 41: Find a campaign's and the brand match's reads' ports
+    // (Offer and Brand models).
+    FIND_CAMPAIGN_PORT_PROVIDER,
+    BRAND_MATCH_PORT_PROVIDER,
     CategoryOrderService,
+    // #6402 Part 26: the category order's port (Category model).
+    CATEGORY_ORDER_PORT_PROVIDER,
     ShopLinksService,
     ShopLinksXtraImportService,
+    // #6402 Part 30: the shop links' port (ShopLink, Offer, Conversion and
+    // InvolveShop models); the Xtra import's apply runs in
+    // TRANSACTION_PORT_PROVIDER, listed below.
+    SHOP_LINKS_PORT_PROVIDER,
     AffiliateCatalogAdminService,
+    // #6402 Part 41: the catalogue coverage read's port (Offer model).
+    AFFILIATE_CATALOG_PORT_PROVIDER,
     UserAdminService,
     AdminLoginLockout,
+    // #6402 Part 16: the sign-in lockout's streaks (its raw collection).
+    ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER,
     AdminMyCashbackClaimService,
     AdminSessionService,
+    // #6402 Part 16: the session store (UserAdmin and AdminRefreshChain models).
+    ADMIN_SESSION_PORT_PROVIDER,
     AdminInviteService,
     ClosedBetaInviteService,
     // #6402 Part 8: the closed-beta invite's member read (User model).
     CLOSED_BETA_INVITE_PORT_PROVIDER,
     DashboardService,
+    // #6402 Part 10: the dashboard's member counts, member mix and growth
+    // reads' port (User, UserMyCashback, Deeplink, Conversion, Point and
+    // Withdraw models).
+    DASHBOARD_MEMBERS_PORT_PROVIDER,
+    // #6402 Part 11: the dashboard's money reads' port (Conversion,
+    // Withdraw and FeeRate models).
+    DASHBOARD_MONEY_PORT_PROVIDER,
+    // #6402 Part 11b: the dashboard's catalogue and engagement reads' port
+    // (Quest, Deeplink, Offer, FavoriteOffer and Point models).
+    DASHBOARD_ENGAGEMENT_PORT_PROVIDER,
     WithdrawalDetailService,
     MemberSummaryService,
+    // #6402 Part 6: the withdrawal detail's and the member summary's reads'
+    // ports (Withdraw and Conversion models).
+    WITHDRAWAL_DETAIL_PORT_PROVIDER,
+    MEMBER_SUMMARY_PORT_PROVIDER,
     TransactionsService,
+    // #6405 Part 2: the Transactions port (Conversion, Withdraw,
+    // UserMyCashback and AdminActivityEvent models).
+    TRANSACTIONS_PORT_PROVIDER,
     WalletsService,
     RewardsService,
     RewardListService,
@@ -645,6 +744,10 @@ import {
     // #5484: a money approver releases a refused reward key that never paid.
     RewardKeyReleaseService,
     MissingOrdersService,
+    // #6402 Part 33: the missing-order claims' port (MissionOrder, Offer,
+    // User, Conversion and FeeRate models). Each hand-off and note runs in
+    // TRANSACTION_PORT_PROVIDER, listed below.
+    MISSING_ORDERS_PORT_PROVIDER,
     MissingOrderPartnerTracer,
     MissingOrderPartnerRecordSync,
     MissingOrderPartnerRecordCron,
@@ -654,13 +757,36 @@ import {
     ReferralAttributionRepairService,
     MembershipService,
     MembershipSummaryService,
+    // #6402 Part 21b: the membership summary's port (Membership and
+    // GoGoPassBillingEvent models).
+    MEMBERSHIP_SUMMARY_PORT_PROVIDER,
+    // #6402 Part 21: the membership tiers' and memberships' port (User,
+    // MembershipTier and Membership models). Each tier save, delete and
+    // change runs in TRANSACTION_PORT_PROVIDER, listed below.
+    MEMBERSHIP_PORT_PROVIDER,
     TrackingLinksService,
+    // #6402 Part 31: the tracking links' port (the Deeplink and Offer models;
+    // its populate reads members through the User model registered here).
+    TRACKING_LINKS_PORT_PROVIDER,
     FeatureStatusService,
     SubscriptionsService,
+    // #6402 Part 22: the subscription plans' port (SubscriptionPlan model), and
+    // the transaction port each plan save and its activity event run in.
+    SUBSCRIPTION_PLANS_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
+    // #6402 Part 22b: the subscriptions' port (Subscription model).
+    SUBSCRIPTIONS_PORT_PROVIDER,
     DiscoverService,
     DISCOVER_SECTION_PORT_PROVIDER,
     SearchService,
+    SEARCH_TERMS_PORT_PROVIDER,
+    // #6402 Part 25b: the search rules, the boost rules and their shop reads
+    // (SearchBoostRule and Offer models).
+    SEARCH_RULES_PORT_PROVIDER,
     CommissionManagementService,
+    // #6402 Part 41: the commission brand list, Get best rate and Save link
+    // port (Offer and FeeRate models).
+    COMMISSION_MANAGEMENT_PORT_PROVIDER,
     WithdrawFeeCouponsService,
     StuckReservationAdminService,
     AdminMoneyOperationsService,
@@ -678,6 +804,9 @@ import {
     MEMBER_MESSAGES_PORT_PROVIDER,
     MemberLookupService,
     AdminLookupService,
+    // #6402 Part 6: the palette lookup's record reads' port (Conversion,
+    // Withdraw and MissionOrder models).
+    ADMIN_LOOKUP_PORT_PROVIDER,
     AdminGoGoPassService,
     // #6402 Part 9b: the GoGoPass reads' port (Membership, waiver and point models).
     ADMIN_GOGOPASS_PORT_PROVIDER,

@@ -1,0 +1,69 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions/640511000000000000000001"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "519",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"207-p9jTE/OoNwRUwke3ExH+vKwTU9s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "640511000000000000000001",
+      "type": "withdrawal",
+      "user_id": "640512000000000000000001",
+      "amount": 100,
+      "currency": "THB",
+      "status": "pending",
+      "date": "2099-11-14T06:00:00.000Z",
+      "flagged": false,
+      "raw": {
+        "_id": "640511000000000000000001",
+        "user_id": "640512000000000000000001",
+        "amount_total": 100,
+        "currency": "THB",
+        "status": "pending",
+        "market": "TH",
+        "createdAt": "2099-11-14T06:00:00.000Z",
+        "updatedAt": "2099-11-14T06:00:00.000Z",
+        "account_name": "Synthetic Account One",
+        "account_number": "0000000001",
+        "bank_name": "Synthetic Bank North"
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T06:54:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "transaction.detail_viewed",
+        "entity_type": "withdrawal",
+        "entity_id": "640511000000000000000001",
+        "summary": "Viewed a withdrawal with its account details",
+        "metadata": {
+          "result_count": 1,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": [
+            "640512000000000000000001"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2100-11-15T06:54:00.000Z"
+      }
+    ],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000001\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T06:54:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"transaction.detail_viewed\",\"entity_type\":\"withdrawal\",\"entity_id\":\"640511000000000000000001\",\"summary\":\"Viewed a withdrawal with its account details\",\"metadata\":{\"result_count\":1,\"query_kind\":\"empty\",\"query_len\":0,\"subject_ids\":[\"640512000000000000000001\"]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2100-11-15T06:54:00.000Z\"},\"_id\":{\"$oid\":\"f448c1880305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?search=0800000007&page=2"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-xwvkKBbKZxMXjdX8gebclYskXOA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T06:23:00.000Z",
+      "path": "/admin/transactions?search=[redacted]&page=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"offer_name\":{\"$regex\":\"0800000007\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"0800000007\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"$or\":[{\"account_name\":{\"$regex\":\"0800000007\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"0800000007\",\"$options\":\"i\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"offer_name\":{\"$regex\":\"0800000007\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"0800000007\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]},\"sort\":{\"datetime_conversion\":-1},\"limit\":40}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$and\":[{\"$or\":[{\"account_name\":{\"$regex\":\"0800000007\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"0800000007\",\"$options\":\"i\"}}]},{\"account_name\":{\"$regex\":\"0800000007\",\"$options\":\"i\"}}]},\"projection\":{\"_id\":1},\"limit\":1}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$or\":[{\"account_name\":{\"$regex\":\"0800000007\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"0800000007\",\"$options\":\"i\"}}]},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":40}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/transactions?search=[redacted]&page=[redacted] -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

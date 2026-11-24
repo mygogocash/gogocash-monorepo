@@ -1,0 +1,198 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/offer/360100000000000000000002/approve",
+    "body": {
+      "cashback_allowed": false
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "1053",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"41d-wqGFG0As+TPHTv5/IzsUWI/yurw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "merchant_domains": [],
+      "is_require_approval": 0,
+      "tracking_period_mode": "auto",
+      "flow_type": "three_step",
+      "marketplace_store_offer": false,
+      "special_commissions": [],
+      "extra_point": 1,
+      "product_type": [],
+      "upsize_start_date": null,
+      "upsize_end_date": null,
+      "upsize_start_time": null,
+      "upsize_end_time": null,
+      "upsize_special_commission": null,
+      "upsize_max_cap": null,
+      "partner_availability": "unknown",
+      "partner_last_sync_state": "never",
+      "affiliate_network_id": null,
+      "deeplink_store_id": null,
+      "is_global": false,
+      "is_platform": false,
+      "_id": "360100000000000000000002",
+      "offer_id": 7002,
+      "merchant_id": 7002,
+      "source": "involve",
+      "countries_iso": [
+        "TH"
+      ],
+      "currency": "THB",
+      "createdAt": "2026-11-01T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:12:00.000Z",
+      "status": "approved",
+      "disabled": false,
+      "commission_store": 3,
+      "commissions": [
+        {
+          "Commission": "5%"
+        }
+      ],
+      "partner_display_name": "  Synthetic Partner Two  ",
+      "cashback_allowed": false,
+      "offer_name": "Synthetic Partner Two",
+      "offer_name_display": "Synthetic Partner Two",
+      "reviewed_at": "2026-11-15T05:12:00.000Z",
+      "reviewed_by": "recorder-admin",
+      "competitor_rates": []
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:12:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder-admin",
+        "action": "offer.approved",
+        "entity_type": "offer",
+        "entity_id": "360100000000000000000002",
+        "summary": "Approved offer",
+        "metadata": {
+          "market": "TH",
+          "scope_kind": "hq",
+          "cashback_allowed": false
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "partner_display_name": 1,
+          "partner_description": 1,
+          "description": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "cashback_allowed": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000002"
+          },
+          "cashback_allowed": null
+        },
+        "update": {
+          "$unset": {
+            "rejection_reason": ""
+          },
+          "$set": {
+            "status": "approved",
+            "reviewed_by": "recorder-admin",
+            "reviewed_at": {
+              "$date": "2026-11-15T05:12:00.000Z"
+            },
+            "offer_name": "Synthetic Partner Two",
+            "offer_name_display": "Synthetic Partner Two",
+            "cashback_allowed": false,
+            "updatedAt": {
+              "$date": "2026-11-15T05:12:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "360100000000000000000002"
+            },
+            "cashback_allowed": false,
+            "commission_store": 3,
+            "commissions": [
+              {
+                "Commission": "5%"
+              }
+            ],
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "disabled": false,
+            "merchant_id": 7002,
+            "offer_id": 7002,
+            "offer_name": "Synthetic Partner Two",
+            "offer_name_display": "Synthetic Partner Two",
+            "partner_display_name": "  Synthetic Partner Two  ",
+            "reviewed_at": {
+              "$date": "2026-11-15T05:12:00.000Z"
+            },
+            "reviewed_by": "recorder-admin",
+            "source": "involve",
+            "status": "approved",
+            "updatedAt": {
+              "$date": "2026-11-15T05:12:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "media": []
+  }
+}

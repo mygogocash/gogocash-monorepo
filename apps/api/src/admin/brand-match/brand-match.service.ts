@@ -1,6 +1,4 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 import {
   ADMIN_V2_BRAND_MATCH_ALREADY_ADDED_MESSAGE,
   ADMIN_V2_BRAND_MATCH_BAD_WEBSITE_MESSAGE,
@@ -11,9 +9,7 @@ import {
   type AdminV2BrandMatchRequest,
   type AdminV2BrandMatchResponse,
 } from '@gogocash/contracts';
-import { Brand } from 'src/brand/schemas/brand.schema';
 import { parsePartnerProgrammeName } from 'src/offer/offer-display-name';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import {
   brandCountries,
   isWorldwideLink,
@@ -32,9 +28,9 @@ import {
   type AdminCountrySet,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+import { BrandMatchPort, type BrandMatchBrandRow } from './brand-match.port';
 import {
   brandNameKey,
-  brandNameReadPatterns,
   matchReason,
   nameRelation,
   programWebsites,
@@ -43,75 +39,9 @@ import {
   type CountryCandidateInput,
 } from './brand-match.rule';
 
-/**
- * Most brands the same-name read returns: brands whose whole name reads as
- * the compared name. Read on its own, so close names never push one out.
- */
-export const BRAND_MATCH_SAME_NAME_READ_LIMIT = 50;
-/**
- * Most brands the close-name read returns: the same first word as a whole
- * word, or the same letters and digits. Far above any real set; a brand
- * this cuts can only be a similar name (or a same name stored with
- * programme text, "Shopee TH"), never one the same-name read finds.
- */
-export const BRAND_MATCH_CLOSE_NAME_READ_LIMIT = 100;
-
-/** A live brand or a switched-off one; a deleted brand is left out (#3981). */
-const LIVE_OR_SWITCHED_OFF = [
-  { disabled: false },
-  { disabled: true, switched_off: { $type: 'object' } },
-];
-
-export type BrandMatchRead = {
-  filter: Record<string, unknown>;
-  sort: Record<string, 1>;
-  limit: number;
-};
-
-/**
- * The brand reads for a name key, same name first (exported so the
- * real-Mongo spec explains these exact queries). Each is an anchored,
- * case-insensitive pattern on `brand_name` over the `{ disabled,
- * brand_name }` index (the Brands list search reads the same index): it
- * scans index keys and fetches only matching brands. Sorted by name then
- * `_id`, so a cap always keeps the same brands.
- */
-export function brandMatchReads(key: string): BrandMatchRead[] {
-  const patterns = brandNameReadPatterns(key);
-  if (!patterns) return [];
-  const read = (pattern: string, limit: number): BrandMatchRead => ({
-    filter: {
-      brand_name: { $regex: pattern, $options: 'i' },
-      $or: LIVE_OR_SWITCHED_OFF,
-    },
-    sort: { brand_name: 1, _id: 1 },
-    limit,
-  });
-  return [
-    read(patterns.same, BRAND_MATCH_SAME_NAME_READ_LIMIT),
-    read(patterns.close, BRAND_MATCH_CLOSE_NAME_READ_LIMIT),
-  ];
-}
-
-/** The campaign row: identity, brand, the partner's name, countries, website. */
-const CAMPAIGN_FIELDS =
-  'source offer_id brand_id offer_name partner_display_name countries countries_iso is_global merchant_domains preview_url';
-const BRAND_FIELDS =
-  'brand_name logo is_global default_country disabled switched_off';
-const PROGRAM_FIELDS =
-  'brand_id source countries countries_iso is_global merchant_domains preview_url';
-
 type StoredRow = Record<string, unknown>;
 
-type BrandRow = {
-  _id: unknown;
-  brand_name?: unknown;
-  logo?: unknown;
-  is_global?: unknown;
-  default_country?: unknown;
-  disabled?: unknown;
-  switched_off?: unknown;
-};
+type BrandRow = BrandMatchBrandRow;
 
 /** One of our brands the rule matched, with what each country needs. */
 type MatchedBrand = {
@@ -168,14 +98,12 @@ function partnerLabels(sources: readonly unknown[]): string[] {
  * #5486 slice B: the brand match per country (board 4B) and the Create new
  * duplicate check (4E, 4F). Read only. The rule is in `brand-match.rule.ts`;
  * this reads the campaign, our candidate brands and their programs, and
- * keeps to the admin's markets.
+ * keeps to the admin's markets. #6402 Part 41: every read goes through
+ * `BrandMatchPort`.
  */
 @Injectable()
 export class BrandMatchService {
-  constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
-    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
-  ) {}
+  constructor(private readonly port: BrandMatchPort) {}
 
   async match(
     input: AdminV2BrandMatchRequest,
@@ -252,17 +180,10 @@ export class BrandMatchService {
   private async campaignRows(
     input: AdminV2BrandMatchRequest,
   ): Promise<StoredRow[]> {
-    const source =
-      input.partner === 'involve' ? { $in: ['involve', null] } : input.partner;
-    const rows = (await this.offerModel
-      .find({ source, offer_id: Number(input.campaign_id) } as Record<
-        string,
-        unknown
-      >)
-      .select(CAMPAIGN_FIELDS)
-      .limit(2)
-      .lean()
-      .exec()) as unknown as StoredRow[];
+    const rows = await this.port.findCampaignRows(
+      input.partner,
+      Number(input.campaign_id),
+    );
     return [...rows].sort((a, b) =>
       String(a._id) < String(b._id)
         ? -1
@@ -276,7 +197,7 @@ export class BrandMatchService {
    * Our brands the rule matches and the admin's markets may read, with
    * the programs the admin may read.
    *
-   * Two brand reads (`brandMatchReads`): the same name, then close names,
+   * Two brand reads (`findBrandsByName`): the same name, then close names,
    * merged by id. The patterns fold accents on Latin letters as the rule
    * does ("Cafe" reads "Café") and skip leading punctuation ("@Home"). A
    * deleted brand is left out in the query; a switched-off one is kept.
@@ -287,20 +208,7 @@ export class BrandMatchService {
     access: AdminGeoAccess,
   ): Promise<MatchedBrand[]> {
     const { countrySet } = access;
-    const reads = brandMatchReads(key);
-    if (reads.length === 0) return [];
-    const results = await Promise.all(
-      reads.map(
-        async (read) =>
-          (await this.brandModel
-            .find(read.filter)
-            .select(BRAND_FIELDS)
-            .sort(read.sort)
-            .limit(read.limit)
-            .lean()
-            .exec()) as unknown as BrandRow[],
-      ),
-    );
+    const results = await this.port.findBrandsByName(key);
     const byId = new Map<string, BrandRow>();
     for (const brand of results.flat()) {
       if (!byId.has(String(brand._id))) byId.set(String(brand._id), brand);
@@ -315,13 +223,9 @@ export class BrandMatchService {
       .filter((entry) => entry.relation !== null);
     if (named.length === 0) return [];
 
-    const programs = (await this.offerModel
-      .find({
-        brand_id: { $in: named.map((entry) => entry.brand._id) },
-      } as Record<string, unknown>)
-      .select(PROGRAM_FIELDS)
-      .lean()
-      .exec()) as unknown as StoredRow[];
+    const programs = await this.port.findProgrammesOfBrands(
+      named.map((entry) => entry.brand._id),
+    );
     const byBrand = new Map<string, StoredRow[]>();
     for (const program of programs) {
       const id = String(program.brand_id);
