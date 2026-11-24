@@ -2,13 +2,14 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { NotFoundException } from '@nestjs/common';
 import { TransactionsService } from './transactions.service';
+import { TRANSACTIONS_PORT_PROVIDER } from './transactions.mongo.adapter';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
-import { User } from 'src/user/schemas/user.schema';
 import { UserReadPort } from 'src/user/user-read.port';
 import { Types } from 'mongoose';
 import { AdminActivityService } from '../activity/admin-activity.service';
+import { AdminActivityEvent } from '../activity/schemas/admin-activity-event.schema';
 
 const ACTOR = {
   id: 'admin-1',
@@ -52,15 +53,20 @@ describe('TransactionsService', () => {
 
     activityService = { append: jest.fn().mockResolvedValue(undefined) };
 
+    // #6405 Part 2: the service reads and writes through TransactionsPort,
+    // here the real adapter over these model stand-ins, so each assertion on
+    // a model call checks what the adapter sends.
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         TransactionsService,
+        TRANSACTIONS_PORT_PROVIDER,
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
         { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
         { provide: AdminActivityService, useValue: activityService },
         // #5341 review round 1: who a MyCashback phone sub names.
         { provide: getModelToken(UserMyCashback.name), useValue: {} },
-        { provide: getModelToken(User.name), useValue: {} },
+        // The flag-market backfill's events; no test here reads them.
+        { provide: getModelToken(AdminActivityEvent.name), useValue: {} },
         { provide: UserReadPort, useValue: {} },
       ],
     }).compile();

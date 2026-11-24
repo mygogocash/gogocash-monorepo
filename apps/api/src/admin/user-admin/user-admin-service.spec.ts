@@ -18,6 +18,7 @@ import {
   AdminLoginLockedException,
   AdminLoginLockout,
 } from './admin-login-lockout';
+import { MongoAdminLoginLockoutAdapter } from './admin-login-lockout.mongo.adapter';
 
 const actor = { id: 'admin-1', label: 'owner@gogocash.co' };
 
@@ -746,9 +747,11 @@ describe('UserAdminService login backoff', () => {
         docs.delete(_id);
       },
     };
-    const lockout = new AdminLoginLockout({
-      collection: () => col,
-    } as never);
+    const lockout = new AdminLoginLockout(
+      new MongoAdminLoginLockoutAdapter({
+        collection: () => col,
+      } as never),
+    );
     const { service } = buildService(lockout);
 
     for (let i = 0; i < 5; i += 1) {

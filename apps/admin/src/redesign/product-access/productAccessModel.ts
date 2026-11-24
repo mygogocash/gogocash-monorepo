@@ -29,15 +29,13 @@ export function grantsKey(product: ProductAccessProduct) {
   return [...PRODUCT_ACCESS_KEY, "grants", product] as const;
 }
 
-export const PRODUCTS: readonly ProductAccessProduct[] = ["spend", "compare"];
+export const PRODUCTS: readonly ProductAccessProduct[] = ["compare"];
 
 export const PRODUCT_NAME: Record<ProductAccessProduct, string> = {
-  spend: "GoGoSpend",
   compare: "GoGoCompare",
 };
 
 export const PRODUCT_JOB: Record<ProductAccessProduct, string> = {
-  spend: "Track daily spending in the app.",
   compare: "Compare one product's price across shops.",
 };
 
@@ -114,12 +112,12 @@ export function brakeWord(apiBrakeOn: boolean): "on" | "off" {
   return apiBrakeOn ? "off" : "on";
 }
 
-/** GoGoCompare's `api_brake_on`; GoGoSpend has no brake. */
+/** GoGoCompare's `api_brake_on`. */
 export function apiBrakeFor(
   view: ProductAccessView,
   product: ProductAccessProduct,
-): boolean | undefined {
-  return product === "compare" ? view.compare.api_brake_on : undefined;
+): boolean {
+  return view[product].api_brake_on;
 }
 
 /**
@@ -131,9 +129,7 @@ export function withMode(
   product: ProductAccessProduct,
   mode: ProductAccessMode,
 ): ProductAccessView {
-  return product === "spend"
-    ? { ...view, spend: { ...view.spend, mode } }
-    : { ...view, compare: { ...view.compare, mode } };
+  return { ...view, [product]: { ...view[product], mode } };
 }
 
 /** How a listed member is named: the email, else the phone, else null. */
@@ -218,27 +214,21 @@ export function everyoneConsequence(
       `Every member in ${joinNames(countriesOn)} can use ${name} at once.`,
       reachLine(reach),
     );
-  } else if (product === "compare") {
+  } else {
     // `/compare/rank` lets guests in on Everyone with no country check, so
     // "nobody" would not be true here.
     parts.push(
       `${name} is switched on in no country, so no member can use it in the app until a country is switched on in Markets.`,
     );
-  } else {
-    parts.push(
-      `${name} is switched on in no country, so nobody can use it until a country is switched on in Markets.`,
-    );
   }
-  if (product === "compare" && apiBrakeOn === false) {
+  if (apiBrakeOn === false) {
     parts.push("Price checks stay stopped while the safety brake is on.");
   }
-  if (product === "compare") {
-    parts.push(
-      countriesOn.length > 0
-        ? "Visitors who are not signed in can use it too; they are not counted."
-        : "Visitors who are not signed in can still use it; they are not counted.",
-    );
-  }
+  parts.push(
+    countriesOn.length > 0
+      ? "Visitors who are not signed in can use it too; they are not counted."
+      : "Visitors who are not signed in can still use it; they are not counted.",
+  );
   parts.push(
     `The member list stays saved. Switch back to "${MODE_LABEL.allowlist}" to use it again.`,
   );
@@ -260,14 +250,9 @@ function whoLosesIt(
 ): string {
   const name = PRODUCT_NAME[product];
   if (countriesOn !== null && countriesOn.length === 0) {
-    const members = `${name} is switched on in no country, so no member can use it in the app now.`;
-    return product === "compare"
-      ? `${members} Visitors who are not signed in lose it at once.`
-      : members;
+    return `${name} is switched on in no country, so no member can use it in the app now. Visitors who are not signed in lose it at once.`;
   }
-  return product === "compare"
-    ? `${who} loses access to ${name} at once, and so do visitors who are not signed in.`
-    : `${who} loses access to ${name} at once.`;
+  return `${who} loses access to ${name} at once, and so do visitors who are not signed in.`;
 }
 
 /**

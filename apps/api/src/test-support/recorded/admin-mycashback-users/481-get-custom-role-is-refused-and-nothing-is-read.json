@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/list-mycashback-users"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "191",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bf-LMmQ+RcPVuI0ox3laoa549wtoaY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T13:01:00.000Z",
+      "path": "/admin/list-mycashback-users"
+    }
+  },
+  "effects": {
+    "wire": [],
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "userService": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/list-mycashback-users -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

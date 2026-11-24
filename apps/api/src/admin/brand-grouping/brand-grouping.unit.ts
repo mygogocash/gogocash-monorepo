@@ -1,5 +1,4 @@
 import { Logger } from '@nestjs/common';
-import type { ClientSession } from 'mongoose';
 
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import type { CategoryIntegrityService } from 'src/policy/category-integrity.service';
@@ -54,46 +53,14 @@ async function putBack(undo: Undo): Promise<void> {
 }
 
 /**
- * The write unit brand grouping (#2875) and the brand join (#5486 slice C)
- * share: one transaction once the category-integrity switch is on. Before
- * that there are no transactions, so each write registers how to put it back
- * and a failure puts everything back, newest first (`putBack`; the first error
- * is the one thrown). The brand join still runs in a session: this is its unit
- * until it moves behind the layer (#6402 Part 38).
- */
-export function runInOneUnit<T>(
-  categoryIntegrity: Pick<
-    CategoryIntegrityService,
-    'withNormalWrite' | 'withIntegrityMutation'
-  >,
-  work: (
-    session: ClientSession | undefined,
-    compensate: Compensate,
-  ) => Promise<T>,
-): Promise<T> {
-  return categoryIntegrity.withNormalWrite({
-    legacy: async () => {
-      const undo: Undo = [];
-      try {
-        return await work(undefined, (run, step) => undo.push({ run, step }));
-      } catch (error) {
-        await putBack(undo);
-        throw error;
-      }
-    },
-    enforced: () =>
-      categoryIntegrity.withIntegrityMutation((session) =>
-        work(session, () => undefined),
-      ),
-  });
-}
-
-/**
- * The same unit for a caller that speaks the transaction token (#6402 Part
- * 37, brand grouping). With the category-integrity switch on, `work` gets the
- * token of one fenced transaction (`withIntegrityMutationWithTx`: a duplicate
- * key ends the run with `DuplicateKeyError`); before that it gets `null` and
- * the put-back list, as `runInOneUnit` does.
+ * The write unit brand grouping (#2875, on the token since #6402 Part 37) and
+ * the brand join (#5486 slice C, on the token since #6402 Part 38) share. With
+ * the category-integrity switch on, `work` gets the token of one fenced
+ * transaction (`withIntegrityMutationWithTx`: a duplicate key ends the run
+ * with `DuplicateKeyError`). Before that there are no transactions, so `work`
+ * gets `null` and each write registers how to put it back: a failure puts
+ * everything back, newest first (`putBack`; the first error is the one
+ * thrown).
  */
 export function runInOneUnitWithTx<T>(
   categoryIntegrity: Pick<

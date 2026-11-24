@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/list-mycashback-users/summary?page=10001"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "167",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a7-gvY1xyHvhxioPiHsv86DZsXUCXI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "page must not be greater than 10000",
+      "timestamp": "2026-11-15T13:31:00.000Z",
+      "path": "/admin/list-mycashback-users/summary?page=[redacted]"
+    }
+  },
+  "effects": {
+    "wire": [],
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "userService": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/list-mycashback-users/summary?page=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

@@ -507,8 +507,8 @@ function owningDeclaration(scan: Scan, node: TsNode): TsNode | null {
 
 /**
  * The name of a wrapper: taken from the declaration itself, never from an
- * inner arrow function. `runInOneUnit` returns an object whose `enforced`
- * property holds the transaction call; the wrapper is `runInOneUnit`.
+ * inner arrow function. `runInOneUnitWithTx` passes an object whose `enforced`
+ * property holds the transaction call; the wrapper is `runInOneUnitWithTx`.
  */
 function declarationName(scan: Scan, declaration: TsNode): string {
   const k = scan.kinds;
@@ -618,6 +618,14 @@ function walk(scan: Scan, node: TsNode, visit: (n: TsNode) => void): void {
 }
 
 /**
+ * The names a hook's argument is read as the run's session by: `session`, and
+ * the run's token as this scan names one elsewhere (`tx`, `trx`), so a hook
+ * handed the token (`input.commit(assets, tx)`, #6402 Part 43) is the
+ * caller's work, as one handed the session is.
+ */
+const HOOK_SESSION_NAMES = new Set(['session', 'tx', 'trx']);
+
+/**
  * True when a function runs its caller's work inside this call: somewhere in
  * the call's arguments, one of the function's own parameters is called. A
  * parameter called elsewhere in the function (a validator, a logger) is not
@@ -657,7 +665,7 @@ function callsOwnParameterWithin(
         names.has(textOf(callee.expression)) &&
         !stores.has(textOf(callee.expression)) &&
         (Array.isArray(n.arguments) ? n.arguments : []).some(
-          (a) => isNode(a) && mentionsSession(scan, a, new Set(['session'])),
+          (a) => isNode(a) && mentionsSession(scan, a, HOOK_SESSION_NAMES),
         )
       ) {
         if (found === false) found = new Map<string, Set<string>>();
@@ -1413,7 +1421,8 @@ export function scanTransactionSites(
     const callee = calledNode(scan, call);
     if (!callee) return null;
     const viaProperty = callee.kind === scan.kinds.PropertyAccessExpression;
-    // `import { runInOneUnit as oneUnit }`: the wrapper is `runInOneUnit`.
+    // `import { runInOneUnitWithTx as oneUnit }`: the wrapper is
+    // `runInOneUnitWithTx`.
     const name = viaProperty ? written : (file.imports.get(written) ?? written);
     const viaNamespace =
       viaProperty &&

@@ -1,0 +1,5 @@
+# A fake store can cast filters with the real schema, offline
+
+- Lesson: When an adapter hands Mongoose a filter with text ids where the service did (`find({ _id: { $in: ids } })`, `findById(id)`), a fake model that compares values as MongoDB does finds nothing, because Mongoose would have cast the text first. Do not cast by hand in the fake: build the query on the real model of a connection that never connects and cast it, `const q = model.find(filter); q.cast(model, q.getFilter())`. It casts exactly where Mongoose casts (`_id`, `$in`, `$ne`, `$elemMatch` sub-fields of a sub-document array) and throws `CastError` for text that is no id, while stored values stay uncast, so a row stored with a text id still never matches an id.
+- Why: In #6402 Part 40a the brand list and the brand page read brands by text ids, as the service did before the move; the fake matched them only after the schema cast, and the same contract (54 tests) then passed on the fake and on a real replica set, type decoys included (an offer whose `brand_id` is stored as text, a coupon whose `offer_id` is).
+- Source: #6402 (Part 40a, `testing/fake-brand-pages-models.ts` `castFilter`)

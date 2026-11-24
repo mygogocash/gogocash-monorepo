@@ -16,10 +16,14 @@ import { OFFER_CATALOGUE_READ_PORT_PROVIDER } from './offer-catalogue-read.mongo
 import { OFFER_CATEGORY_READ_PORT_PROVIDER } from './offer-category-read.mongo.adapter';
 import { OFFER_COUPON_READ_PORT_PROVIDER } from './offer-coupon-read.mongo.adapter';
 import { OFFER_COUPON_WRITE_PORT_PROVIDER } from './offer-coupon-write.mongo.adapter';
+import { OFFER_DELETE_PORT_PROVIDER } from './offer-delete.mongo.adapter';
 import { OFFER_PUBLIC_CMS_READ_PORT_PROVIDER } from './offer-public-cms-read.mongo.adapter';
 import { BRAND_NAME_LOOKUP_PORT_PROVIDER } from './brand-name-lookup.mongo.adapter';
 import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
-import { TransactionPort } from 'src/data-access/transaction.port';
+import {
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
 import {
   MongoOfferFavoriteAdapter,
   OFFER_FAVORITE_PORT_PROVIDER,
@@ -147,8 +151,31 @@ describe('OfferService', () => {
     assertPolicyCategoryAssignmentReady: jest.Mock;
     withPolicyCategoryAssignment: jest.Mock;
     withIntegrityMutation: jest.Mock;
+    withIntegrityMutationWithTx: jest.Mock;
     policyCategoryAssignmentInSession: jest.Mock;
   };
+  // #6463 Part 17: the programme delete's run takes a token. Its session is
+  // the stand-in `{ id: 'integrity-session' }`: the transaction methods the
+  // token's adapter calls are not enumerable, so the expectations written for
+  // the session form (`{ session: { id: 'integrity-session' } }`) still name
+  // it. Each run's token is kept, in order.
+  let integrityTokens: TransactionToken[];
+  const integritySession = Object.defineProperties(
+    { id: 'integrity-session' },
+    {
+      withTransaction: {
+        value: async (work: () => Promise<unknown>) => work(),
+      },
+      endSession: { value: async () => undefined },
+    },
+  );
+  const integrityRun = (fn: (tx: TransactionToken) => Promise<unknown>) =>
+    new MongoTransactionAdapter({
+      startSession: async () => integritySession,
+    } as never).run(async (tx) => {
+      integrityTokens.push(tx);
+      return fn(tx);
+    });
   let analytics: { capture: jest.Mock };
   let adminActivity: { append: jest.Mock; appendRequired: jest.Mock };
   // #3960: coupon saves and their event share one transaction.
@@ -158,6 +185,7 @@ describe('OfferService', () => {
   };
 
   beforeEach(async () => {
+    integrityTokens = [];
     analytics = { capture: jest.fn().mockResolvedValue(undefined) };
     adminActivity = {
       append: jest.fn().mockResolvedValue(undefined),
@@ -337,6 +365,7 @@ describe('OfferService', () => {
       withIntegrityMutation: jest.fn((writer) =>
         writer({ id: 'integrity-session' }),
       ),
+      withIntegrityMutationWithTx: jest.fn(integrityRun),
       policyCategoryAssignmentInSession: jest.fn(
         async (policyCategoryId, rawCategory) =>
           categoryIntegrity.withPolicyCategoryAssignment(
@@ -384,6 +413,8 @@ describe('OfferService', () => {
         // #6463 Part 15: the coupon writes over the stand-in models, and the
         // transaction port over the coupon model's stand-in connection.
         OFFER_COUPON_WRITE_PORT_PROVIDER,
+        // #6463 Part 17: the programme delete over the same model stand-ins.
+        OFFER_DELETE_PORT_PROVIDER,
         {
           provide: TransactionPort,
           useValue: new MongoTransactionAdapter(couponModel.db as never),
@@ -2952,7 +2983,9 @@ describe('OfferService', () => {
           },
         ],
       });
-      expect(categoryIntegrity.withIntegrityMutation).not.toHaveBeenCalled();
+      expect(
+        categoryIntegrity.withIntegrityMutationWithTx,
+      ).not.toHaveBeenCalled();
       expect(policyMediaCleanup.processRequest).not.toHaveBeenCalled();
     });
 
@@ -3010,8 +3043,13 @@ describe('OfferService', () => {
           reason: 'content-delete',
           assets: [logoAsset, bannerAsset],
         }),
-        { id: 'integrity-session' },
+        expect.anything(),
       );
+      // The journal takes the run's own token (#6463 Part 17).
+      expect(integrityTokens).toHaveLength(1);
+      expect(
+        policyMediaCleanup.journalCommandOwnedAssets.mock.calls[0][1],
+      ).toBe(integrityTokens[0]);
       expect(favoriteOfferModel.deleteMany).toHaveBeenCalledWith(
         { offer_id: new Types.ObjectId(id) },
         { session: { id: 'integrity-session' } },
@@ -3067,9 +3105,9 @@ describe('OfferService', () => {
     it('removeOffer > resolves an unknown committed transaction from primary before cleanup', async () => {
       const id = new Types.ObjectId().toHexString();
       const transactionError = new Error('commit response lost');
-      categoryIntegrity.withIntegrityMutation.mockImplementationOnce(
-        async (writer) => {
-          await writer({ id: 'integrity-session' });
+      categoryIntegrity.withIntegrityMutationWithTx.mockImplementationOnce(
+        async (fn) => {
+          await integrityRun(fn);
           throw transactionError;
         },
       );
@@ -3088,9 +3126,9 @@ describe('OfferService', () => {
     it('removeOffer > refuses cleanup when an unknown transaction still has its owner on primary', async () => {
       const id = new Types.ObjectId().toHexString();
       const transactionError = new Error('transaction rolled back');
-      categoryIntegrity.withIntegrityMutation.mockImplementationOnce(
-        async (writer) => {
-          await writer({ id: 'integrity-session' });
+      categoryIntegrity.withIntegrityMutationWithTx.mockImplementationOnce(
+        async (fn) => {
+          await integrityRun(fn);
           throw transactionError;
         },
       );
@@ -3106,9 +3144,9 @@ describe('OfferService', () => {
 
     it('removeOffer > refuses cleanup when the authoritative primary reread fails', async () => {
       const id = new Types.ObjectId().toHexString();
-      categoryIntegrity.withIntegrityMutation.mockImplementationOnce(
-        async (writer) => {
-          await writer({ id: 'integrity-session' });
+      categoryIntegrity.withIntegrityMutationWithTx.mockImplementationOnce(
+        async (fn) => {
+          await integrityRun(fn);
           throw new Error('commit response lost');
         },
       );

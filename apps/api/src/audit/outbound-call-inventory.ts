@@ -87,7 +87,7 @@ export const TRANSACTION_OPENER_NAMES = [
   'withAdminRosterLock',
   'writeWithActivity',
   'clearRows',
-  'runInOneUnit',
+  'runInOneUnitWithTx',
   'inOneUnit',
   'executeLifecycle',
 ] as const;

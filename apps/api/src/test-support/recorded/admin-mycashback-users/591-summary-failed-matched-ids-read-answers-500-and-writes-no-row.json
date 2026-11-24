@@ -1,0 +1,271 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/list-mycashback-users/summary?search=sharedname"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "155",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9b-tPnY/94O3AX40d9+V1Re+7pzaOg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T14:51:00.000Z",
+      "path": "/admin/list-mycashback-users/summary?search=[redacted]"
+    }
+  },
+  "effects": {
+    "wire": [
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$match\":{\"$or\":[{\"email\":{\"$regex\":\"sharedname\",\"$options\":\"i\"}},{\"phoneNumber\":{\"$regex\":\"sharedname\",\"$options\":\"i\"}},{\"buyerId\":{\"$regex\":\"sharedname\",\"$options\":\"i\"}},{\"firstName\":{\"$regex\":\"sharedname\",\"$options\":\"i\"}},{\"lastName\":{\"$regex\":\"sharedname\",\"$options\":\"i\"}}],\"_id\":{\"$in\":[{\"$oid\":\"686502000000000000000015\"},{\"$oid\":\"68650200000000000000001a\"},{\"$oid\":\"686502000000000000000033\"}]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$match\":{\"$or\":[{\"email\":{\"$regex\":\"sharedname\",\"$options\":\"i\"}},{\"phoneNumber\":{\"$regex\":\"sharedname\",\"$options\":\"i\"}},{\"buyerId\":{\"$regex\":\"sharedname\",\"$options\":\"i\"}},{\"firstName\":{\"$regex\":\"sharedname\",\"$options\":\"i\"}},{\"lastName\":{\"$regex\":\"sharedname\",\"$options\":\"i\"}}],\"_id\":{\"$nin\":[{\"$oid\":\"686502000000000000000015\"},{\"$oid\":\"68650200000000000000001a\"},{\"$oid\":\"686502000000000000000033\"}]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$match\":{\"$or\":[{\"email\":{\"$regex\":\"sharedname\",\"$options\":\"i\"}},{\"phoneNumber\":{\"$regex\":\"sharedname\",\"$options\":\"i\"}},{\"buyerId\":{\"$regex\":\"sharedname\",\"$options\":\"i\"}},{\"firstName\":{\"$regex\":\"sharedname\",\"$options\":\"i\"}},{\"lastName\":{\"$regex\":\"sharedname\",\"$options\":\"i\"}}],\"banned\":true}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "distinct users {\"distinct\":\"users\",\"key\":\"mycashback_linked_ids\",\"query\":{},\"maxTimeMS\":5000}"
+    ],
+    "commands": [
+      {
+        "op": "distinct",
+        "collection": "users",
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "usermycashbacks",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "email": {
+                    "$regex": "sharedname",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "phoneNumber": {
+                    "$regex": "sharedname",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "buyerId": {
+                    "$regex": "sharedname",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "firstName": {
+                    "$regex": "sharedname",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "lastName": {
+                    "$regex": "sharedname",
+                    "$options": "i"
+                  }
+                }
+              ],
+              "_id": {
+                "$in": [
+                  {
+                    "$oid": "686502000000000000000015"
+                  },
+                  {
+                    "$oid": "68650200000000000000001a"
+                  },
+                  {
+                    "$oid": "686502000000000000000033"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "usermycashbacks",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "email": {
+                    "$regex": "sharedname",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "phoneNumber": {
+                    "$regex": "sharedname",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "buyerId": {
+                    "$regex": "sharedname",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "firstName": {
+                    "$regex": "sharedname",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "lastName": {
+                    "$regex": "sharedname",
+                    "$options": "i"
+                  }
+                }
+              ],
+              "_id": {
+                "$nin": [
+                  {
+                    "$oid": "686502000000000000000015"
+                  },
+                  {
+                    "$oid": "68650200000000000000001a"
+                  },
+                  {
+                    "$oid": "686502000000000000000033"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "usermycashbacks",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "email": {
+                    "$regex": "sharedname",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "phoneNumber": {
+                    "$regex": "sharedname",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "buyerId": {
+                    "$regex": "sharedname",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "firstName": {
+                    "$regex": "sharedname",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "lastName": {
+                    "$regex": "sharedname",
+                    "$options": "i"
+                  }
+                }
+              ],
+              "banned": true
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "userService": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/list-mycashback-users/summary?search=[redacted] -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "UserMyCashback",
+        "method": "find",
+        "nth": 1,
+        "call": [
+          {
+            "$or": [
+              {
+                "email": {
+                  "$regex": "sharedname",
+                  "$options": "i"
+                }
+              },
+              {
+                "phoneNumber": {
+                  "$regex": "sharedname",
+                  "$options": "i"
+                }
+              },
+              {
+                "buyerId": {
+                  "$regex": "sharedname",
+                  "$options": "i"
+                }
+              },
+              {
+                "firstName": {
+                  "$regex": "sharedname",
+                  "$options": "i"
+                }
+              },
+              {
+                "lastName": {
+                  "$regex": "sharedname",
+                  "$options": "i"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

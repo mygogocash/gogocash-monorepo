@@ -19,6 +19,12 @@
  * Flags: --apply, --dry-run (--dry-run wins if both are passed),
  * --confirm-target (required with --apply).
  * Reads MONGO_URI from the environment. Take a mongodump before APPLY.
+ *
+ * #6405 Part 2: the backfill reads and writes through `TransactionsPort`.
+ * This script builds `MongoTransactionsAdapter` by hand over its own models,
+ * as AdminModule's Nest wiring would: the three it used before, and the
+ * MyCashback account model the adapter's constructor also takes (the
+ * backfill never reads it).
  */
 import 'dotenv/config';
 import mongoose, { Model } from 'mongoose';
@@ -32,6 +38,11 @@ import {
   runTransactionFlagMarketBackfill,
   type TransactionFlagMarketBackfillDeps,
 } from '../src/admin/transactions/transaction-flag-market-backfill';
+import { MongoTransactionsAdapter } from '../src/admin/transactions/transactions.mongo.adapter';
+import {
+  UserMyCashback,
+  UserMyCashbackSchema,
+} from '../src/user/schemas/user-my-cashback.schema';
 import {
   Conversion,
   ConversionSchema,
@@ -93,14 +104,17 @@ async function main() {
   );
   await mongoose.connect(uri);
   try {
-    const deps = {
-      activityModel: modelOf<AdminActivityEvent>(
-        AdminActivityEvent.name,
-        AdminActivityEventSchema,
+    const deps: TransactionFlagMarketBackfillDeps = {
+      port: new MongoTransactionsAdapter(
+        modelOf<Conversion>(Conversion.name, ConversionSchema),
+        modelOf<Withdraw>(Withdraw.name, WithdrawSchema),
+        modelOf<UserMyCashback>(UserMyCashback.name, UserMyCashbackSchema),
+        modelOf<AdminActivityEvent>(
+          AdminActivityEvent.name,
+          AdminActivityEventSchema,
+        ),
       ),
-      conversionModel: modelOf<Conversion>(Conversion.name, ConversionSchema),
-      withdrawModel: modelOf<Withdraw>(Withdraw.name, WithdrawSchema),
-    } as unknown as TransactionFlagMarketBackfillDeps;
+    };
 
     const report = await runTransactionFlagMarketBackfill(deps, options);
     console.log(JSON.stringify({ target: expectedTarget, ...report }, null, 2));
