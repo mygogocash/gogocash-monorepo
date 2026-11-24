@@ -53,7 +53,7 @@
           "command": "npm run lint:ci -w gogocash-api"
         }
       ],
-      "ciJobs": ["api-typecheck", "api-lint", "api-test"],
+      "ciJobs": ["api-typecheck", "api-lint", "api-test-shard-1", "api-test-shard-2", "api-test-shard-3", "api-test"],
       "shellKey": "API"
     },
     {
