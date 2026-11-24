@@ -55,6 +55,24 @@ const BASE_BRANCH = 'main';
 const DATA_TIMEOUT_MS = 5 * 60 * 1000;
 /** The install of the pinned SDK may take 3 minutes. */
 const INSTALL_TIMEOUT_MS = 3 * 60 * 1000;
+/**
+ * The whole run must end within 24 minutes. Its own limits add up to 20: 5
+ * for the read, 3 for the install and 12 for the model call on Opus. This one
+ * is for a step that never answers in a way none of those limits sees. The
+ * job's own limit is 30 minutes, and a job that reaches it writes nothing.
+ */
+const OVERALL_TIMEOUT_MS = 24 * 60 * 1000;
+/** After its files are written the process may take this long to end by itself. */
+const EXIT_GRACE_MS = 2000;
+/**
+ * The mark that the model call has started, in CI_REVIEWER_OUT. From this
+ * file on, the review may have been paid for. A run that ends without a
+ * decision of its own is then billed at the most one review can cost: by this
+ * file's last catch, and by the job's step when the process itself is gone.
+ */
+const STARTED_MARK = 'call-started';
+/** What the deadline answers. It is no decision, so it is compared by identity. */
+const EXPIRED = Symbol('expired');
 
 function readEnv(env, name) {
   if (!env || typeof name !== 'string') return undefined;
@@ -135,6 +153,7 @@ function emit(decision, ctx) {
         unlinkQuiet(outDir, name);
       }
       writeFile(outDir, 'post.txt', 'redacted\n', ctx.onWrite);
+      unlinkQuiet(outDir, STARTED_MARK);
     }
     stdout.write('NO VERDICT (redacted)\n');
     return 1;
@@ -169,6 +188,9 @@ function emit(decision, ctx) {
   writeFile(outDir, 'summary.txt', `${summary}\n`, ctx.onWrite);
   if (comment) writeFile(outDir, 'comment.txt', comment, ctx.onWrite);
   writeFile(outDir, 'post.txt', `${decision.post}\n`, ctx.onWrite);
+  // The decision is written, so the mark has done its work. It goes last: a
+  // run that stops between the two leaves the mark and no decision to post.
+  unlinkQuiet(outDir, STARTED_MARK);
   stdout.write(`${decision.line}\n`);
   return decision.exitCode ?? 0;
 }
@@ -214,8 +236,8 @@ function selectFrom(model, comments, ctx) {
     table,
     tally,
     now,
-    // What must still be free before a review starts: the per-review cap, or
-    // the worst case of one call when that is more.
+    // What must still be free before a review starts: the most one review can
+    // cost. That is the per-review cap, which the worst case of a review is inside.
     capCents: modelCaps(model).holdCents,
     hasCredential: federationConfigured,
     ledgerFlag: 'ok',
@@ -239,22 +261,69 @@ function throwKind(error) {
 }
 
 /**
+ * The cost the CLI reports, in whole cents. A part of a cent is billed as a
+ * cent: the ledger never counts less than was spent. The number is first
+ * read to a millionth of a dollar, so 0.6000000000000001 is 60 cents and not 61.
+ */
+function reportedCents(value) {
+  if (usdToCents(value) === null) return null;
+  const cents = Math.ceil(Math.round(value * 1000000) / 10000);
+  return Number.isSafeInteger(cents) ? cents : null;
+}
+
+/**
+ * The mark of a model call that is about to start. It is written before the
+ * call, and the call does not start without it. `ctx.started` holds the same
+ * fact for this process: who pays, and the most the review can cost.
+ */
+function markStarted(ctx, named, caps, abortController) {
+  const outDir = readEnv(ctx.env, 'CI_REVIEWER_OUT');
+  if (typeof outDir === 'string' && outDir.length > 0) writeFile(outDir, STARTED_MARK, 'started\n', ctx.onWrite);
+  ctx.started = { named, holdCents: caps.holdCents, abort: () => abortController.abort() };
+}
+
+/**
+ * The line of a run that ended outside its own steps: the deadline, or an
+ * error nothing else caught. Once the model call has started it is a paid
+ * line. No cost is known, so the most one review can cost is billed.
+ */
+function lost(ctx, line) {
+  if (!ctx.started) return final(line);
+  return final(line, {
+    ...ctx.started.named,
+    post: 'post',
+    costCents: ctx.started.holdCents,
+    secrets: sensitiveEnvValues(ctx.env),
+  });
+}
+
+/**
  * The last result message of the stream, and what the stream threw, if it did.
  * The pinned SDK yields an error result and then throws, so the result read
  * before the throw is kept: it holds the cost and the reason.
+ *
+ * It also counts the requests that were lost. The CLI says so each time it
+ * sends a failed request again. A failure with an HTTP status was refused by
+ * the API and is not billed. One with no status broke off with no answer: the
+ * API may have billed it, and the cost the CLI reports leaves it out.
+ * `lastLost` is true when the last failure seen was of that kind.
  */
 async function readResult(pending) {
-  let result = null;
+  const seen = { result: null, thrown: null, lostRequests: 0, lastLost: false };
   try {
     const iterable = pending && typeof pending.then === 'function' ? await pending : pending;
-    if (!iterable || typeof iterable[Symbol.asyncIterator] !== 'function') return { result, thrown: null };
+    if (!iterable || typeof iterable[Symbol.asyncIterator] !== 'function') return seen;
     for await (const message of iterable) {
-      if (message && message.type === 'result') result = message;
+      if (message && message.type === 'result') seen.result = message;
+      if (message && message.type === 'system' && message.subtype === 'api_retry') {
+        seen.lastLost = !Number.isInteger(message.error_status);
+        if (seen.lastLost) seen.lostRequests += 1;
+      }
     }
   } catch (error) {
-    return { result, thrown: error ?? new Error('stream') };
+    seen.thrown = error ?? new Error('stream');
   }
-  return { result, thrown: null };
+  return seen;
 }
 
 /**
@@ -325,6 +394,9 @@ function sdkEnv(parent, credsEnv, caps) {
   // The output of one request, thinking included, ends at this many tokens.
   // The SDK has no option for it: this is the limit the CLI itself keeps.
   out.CLAUDE_CODE_MAX_OUTPUT_TOKENS = String(caps.maxOutputTokens);
+  // A failed request is sent again at most this often. A request that broke
+  // off may have been billed, so their number is part of what a review can cost.
+  out.CLAUDE_CODE_MAX_RETRIES = String(caps.maxRetries);
   // One turn reads no cache, so none is written: the input is billed at the
   // list price, never at the higher price of a cache write.
   out.DISABLE_PROMPT_CACHING = '1';
@@ -471,6 +543,12 @@ async function runAttempt(state, ctx) {
         systemPrompt: state.brief,
       }),
     };
+    // From here on the review may be paid for. The mark comes first.
+    try {
+      markStarted(ctx, named, caps, abortController);
+    } catch {
+      return final('NO VERDICT (error: runner)');
+    }
     const timer = timers.setTimeout(() => abortController.abort(), caps.timeoutMs);
     if (typeof timer?.unref === 'function') timer.unref();
     let outcome;
@@ -482,12 +560,18 @@ async function runAttempt(state, ctx) {
       timers.clearTimeout(timer);
     }
     const { result, thrown } = outcome;
+    // Every request that broke off with no answer is billed at the worst case
+    // of one request: the cost the CLI reports does not hold it. When the run
+    // itself ended in a failure of that kind, the last request is one more.
+    const failed = !result || result.subtype !== 'success' || result.is_error === true || Boolean(thrown);
+    const lostCents = (outcome.lostRequests + (failed && outcome.lastLost ? 1 : 0)) * caps.laterRequestCents;
     if (!result) {
-      // No result was read, so no cost is known: paid() bills the most one review can cost.
-      return paid(thrown ? `NO VERDICT (error: ${throwKind(thrown)})` : 'NO VERDICT (error: result)');
+      // No result was read, so no cost is known: the most one review can cost is billed.
+      const line = thrown ? `NO VERDICT (error: ${throwKind(thrown)})` : 'NO VERDICT (error: result)';
+      return paid(line, { costCents: caps.holdCents + lostCents });
     }
     // The reported cost is billed. The most one review can cost is billed only when none is readable.
-    const costCents = usdToCents(result.total_cost_usd) ?? caps.holdCents;
+    const costCents = (reportedCents(result.total_cost_usd) ?? caps.holdCents) + lostCents;
     if (result.subtype === 'error_max_budget_usd') {
       return paid('NO VERDICT (budget)', { costCents });
     }
@@ -515,7 +599,13 @@ async function runAttempt(state, ctx) {
     if (!parsed.ok) return paid('NO VERDICT (format)', { costCents });
     return paid(parsed.verdict, { costCents, findings: parsed.findings });
   } finally {
-    await creds?.cleanup?.();
+    // A cleanup that fails must not take the decision with it: the cost of a
+    // paid review is in that decision. The job's last step removes the folder anyway.
+    try {
+      await creds?.cleanup?.();
+    } catch {
+      /* the folder is removed by the job's last step */
+    }
     removeQuiet(made);
   }
 }
@@ -576,8 +666,17 @@ async function collect(ctx, signal) {
   const described = scanDescription(data.title, data.body, tools.scanText);
   if (!described.eligible) return end(`NO VERDICT (${described.reason})`);
 
+  // The model follows from the paths, and the cap on the whole message from
+  // the model: the cost of a review is computed from that cap.
+  const model = chooseModel(data.paths);
   const boundary = (deps.boundary ?? newBoundary)();
-  const built = buildPrompt({ title: data.title, body: data.body, diffText: data.diffText, boundary });
+  const built = buildPrompt({
+    title: data.title,
+    body: data.body,
+    diffText: data.diffText,
+    boundary,
+    messageCap: modelCaps(model).maxMessageBytes,
+  });
   if (!built.ok) return end(`NO VERDICT (${built.reason})`);
   if (scanTexts([data.diffText], [])) return end('NO VERDICT (secret shape in diff)');
   if (scanTexts([data.title, data.body], [])) return end('NO VERDICT (secret shape in description)');
@@ -590,7 +689,7 @@ async function collect(ctx, signal) {
   }
   const hidden = await scanHeadBlobs(data.files, (sha) => reader.blob(sha), tools.scanText);
   if (!hidden.eligible) return end(`NO VERDICT (${hidden.reason})`);
-  return { data, boundary, prompt: built.prompt };
+  return { data, boundary, prompt: built.prompt, model };
 }
 
 /** `collect`, under the time limit. A read that is still going when the limit is reached is stopped. */
@@ -642,7 +741,7 @@ async function review(ctx) {
   }
   if (!brief) return final('NO VERDICT (error: brief)');
 
-  const model = chooseModel(collected.data.paths);
+  const { model } = collected;
   const selection = selectFrom(model, ledger.comments, ctx);
   if (selection.ok !== true) {
     const reason = selection.reason === 'unreadable' ? 'no account' : selection.reason;
@@ -655,11 +754,23 @@ export async function runCli(deps = {}) {
   const env = deps.env ?? process.env;
   const stdout = deps.stdout ?? process.stdout;
   const head = typeof readEnv(env, 'CI_REVIEWER_HEAD') === 'string' ? readEnv(env, 'CI_REVIEWER_HEAD') : '';
-  const ctx = { env, stdout, onWrite: deps.onWrite, head, base: null, deps };
+  const ctx = { env, stdout, onWrite: deps.onWrite, head, base: null, deps, started: null };
+  // One deadline for the whole run. It is not unref'd: it is what ends a run
+  // that waits on something that never answers.
+  let timer;
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(EXPIRED), deps.overallTimeoutMs ?? OVERALL_TIMEOUT_MS);
+  });
   try {
-    return emit(await review(ctx), ctx);
+    const decision = await Promise.race([review(ctx), deadline]);
+    if (decision !== EXPIRED) return emit(decision, ctx);
+    // The call is told to stop. Its answer is not waited for.
+    ctx.started?.abort();
+    return emit(lost(ctx, 'NO VERDICT (error: deadline)'), ctx);
   } catch {
-    return emit(final('NO VERDICT (error: runner)'), ctx);
+    return emit(lost(ctx, 'NO VERDICT (error: runner)'), ctx);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -688,5 +799,10 @@ if (isDirectRun()) {
       }
       process.stdout.write('NO VERDICT (error: runner)\n');
       process.exitCode = 0;
+    })
+    .finally(() => {
+      // The files are written. A child or a request that never ends must not
+      // hold the step open until the job's own limit, which records nothing.
+      setTimeout(() => process.exit(), EXIT_GRACE_MS).unref();
     });
 }

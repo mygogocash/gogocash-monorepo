@@ -18,13 +18,13 @@ const TITLE_CAP = 1024;
  */
 const DESCRIPTION_CAP = 256 * 1024;
 /**
- * At most this many bytes in the whole user message: 768 KB. The caps of its
- * parts add up to 657 KB: 1 KB of title, 256 KB of description and 400 KB of
- * diff text. The rest is for the header lines of the diff, which pr-data.mjs
- * writes from the paths and does not count, and for the marker lines. With
- * this cap the input of the one model call has a number, and so has its cost.
+ * The cap on the whole user message is not written here. It is a number of
+ * the model the review runs on, in sdk-options.mjs, where the cost of a
+ * review is computed from it: `buildPrompt` is handed it as `messageCap`.
+ * The caps of the parts add up to more (1 KB of title, 256 KB of description
+ * and 400 KB of diff text), so the cap on the whole decides for a pull
+ * request that is large in more than one of them.
  */
-export const MESSAGE_CAP = 768 * 1024;
 /** At most this many bytes of brief, which is the system prompt: 8 KB. The template is under 3 KB. */
 export const BRIEF_CAP = 8 * 1024;
 
@@ -62,8 +62,10 @@ function wholeText(value) {
  * block. The diff is `diffText` as it is, byte for byte, so the count check
  * can read it back out of the message that is sent.
  */
-export function buildPrompt({ title, body, diffText, boundary }) {
+export function buildPrompt({ title, body, diffText, boundary, messageCap }) {
   if (typeof boundary !== 'string' || !BOUNDARY.test(boundary)) return refusal('error: framing');
+  // No cap, no message: the cost of a review is computed from this number.
+  if (!Number.isSafeInteger(messageCap) || messageCap <= 0) return refusal('error: framing');
   if (!wholeText(title) || !wholeText(body)) return refusal('incomplete: description');
   if (Buffer.byteLength(title, 'utf8') > TITLE_CAP || Buffer.byteLength(body, 'utf8') > DESCRIPTION_CAP) {
     return refusal('incomplete: description size');
@@ -84,7 +86,7 @@ export function buildPrompt({ title, body, diffText, boundary }) {
   ];
   const prompt = `${lines.join('\n')}\n${diffText}${end('diff', boundary)}\n`;
   // The whole message, header lines of the diff included. Over the cap the review ends: nothing is cut.
-  if (Buffer.byteLength(prompt, 'utf8') > MESSAGE_CAP) return refusal('incomplete: message size');
+  if (Buffer.byteLength(prompt, 'utf8') > messageCap) return refusal('incomplete: message size');
   return { ok: true, prompt };
 }
 

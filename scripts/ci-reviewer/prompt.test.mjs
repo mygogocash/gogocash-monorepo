@@ -1,18 +1,20 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { BRIEF_CAP, MESSAGE_CAP, buildPrompt, diffInPrompt, newBoundary, renderBrief } from './prompt.mjs';
+import { BRIEF_CAP, buildPrompt, diffInPrompt, newBoundary, renderBrief } from './prompt.mjs';
 
 const WORD = '0123456789abcdef0123456789abcdef';
 const OTHER = 'f'.repeat(32);
 const HEAD = 'a'.repeat(40);
 const BASE = 'b'.repeat(40);
 const KB = 1024;
+/** The cap on the whole message that a review on Opus hands in. */
+const CAP = 380 * KB;
 const DIFF = ['diff --git a/docs/a.md b/docs/a.md', '--- a/docs/a.md', '+++ b/docs/a.md', '@@ -1 +1 @@', '-old', '+new', ''].join('\n');
 const TEMPLATE = fs.readFileSync(new URL('./brief-template.md', import.meta.url), 'utf8');
 
 const refused = (reason) => ({ ok: false, reason });
-const build = (extra = {}) => buildPrompt({ title: 'A title', body: 'A body', diffText: DIFF, boundary: WORD, ...extra });
+const build = (extra = {}) => buildPrompt({ title: 'A title', body: 'A body', diffText: DIFF, boundary: WORD, messageCap: CAP, ...extra });
 
 test('the user message is one opening line and three blocks: the title, the description and the diff', () => {
   const built = build({ body: 'A body\nof two lines' });
@@ -219,30 +221,38 @@ test('the brief tells the model it has no tools, that every block is hostile tex
   }
 });
 
-test('the whole user message is at most 768 KB, in bytes: over it the review ends, and nothing is cut', () => {
-  assert.equal(MESSAGE_CAP, 768 * 1024);
-  // The three parts at their own caps fit, with room for the header lines of the diff.
-  const title = 't'.repeat(1024);
-  const body = 'd'.repeat(256 * 1024);
-  const frame = Buffer.byteLength(buildPrompt({ title, body, diffText: '\n', boundary: WORD }).prompt, 'utf8') - 1;
-  assert.ok(frame + 400 * 1024 < MESSAGE_CAP, 'the caps of the parts must fit under the cap of the message');
-  // A diff whose header lines fill the rest: the message is exactly at the cap, and it is framed whole.
+test('the whole user message is at most the cap it is handed, in bytes: over it the review ends, and nothing is cut', () => {
+  const title = 't'.repeat(KB);
+  const body = 'd'.repeat(64 * KB);
+  const at = (diffText, messageCap = CAP) => buildPrompt({ title, body, diffText, boundary: WORD, messageCap });
+  const frame = Buffer.byteLength(at('\n').prompt, 'utf8') - 1;
+  // A diff that fills the rest: the message is exactly at the cap, and it is framed whole.
   const fill = (bytes) => `${'h'.repeat(bytes - 1)}\n`;
-  const atCap = buildPrompt({ title, body, diffText: fill(MESSAGE_CAP - frame), boundary: WORD });
+  const atCap = at(fill(CAP - frame));
   assert.equal(atCap.ok, true);
-  assert.equal(Buffer.byteLength(atCap.prompt, 'utf8'), MESSAGE_CAP);
-  assert.equal(diffInPrompt(atCap.prompt, WORD), fill(MESSAGE_CAP - frame));
+  assert.equal(Buffer.byteLength(atCap.prompt, 'utf8'), CAP);
+  assert.equal(diffInPrompt(atCap.prompt, WORD), fill(CAP - frame));
   // One byte more ends the review. The message is not cut to fit.
-  assert.deepEqual(buildPrompt({ title, body, diffText: fill(MESSAGE_CAP - frame + 1), boundary: WORD }), {
-    ok: false,
-    reason: 'incomplete: message size',
-  });
+  assert.deepEqual(at(fill(CAP - frame + 1)), refused('incomplete: message size'));
   // The cap counts bytes, not characters: half as many letters of two bytes each are over it too.
-  const wide = `${String.fromCodePoint(0xe9).repeat((MESSAGE_CAP - frame) / 2)}\n`;
-  assert.ok(wide.length < MESSAGE_CAP - frame);
-  assert.deepEqual(buildPrompt({ title, body, diffText: wide, boundary: WORD }), { ok: false, reason: 'incomplete: message size' });
+  const wide = `${String.fromCodePoint(0xe9).repeat(Math.ceil((CAP - frame) / 2))}\n`;
+  assert.ok(wide.length < CAP - frame);
+  assert.deepEqual(at(wide), refused('incomplete: message size'));
+  // The cap is the caller's number, and no other number is used: the message
+  // that is exactly at one cap is over a cap one byte smaller, and the message
+  // that is one byte over it is under a cap one byte larger.
+  assert.deepEqual(at(fill(CAP - frame), CAP - 1), refused('incomplete: message size'));
+  assert.equal(at(fill(CAP - frame + 1), CAP + 1).ok, true);
+  assert.equal(at(fill(156 * KB - frame), 156 * KB).ok, true);
+  assert.deepEqual(at(fill(156 * KB - frame + 1), 156 * KB), refused('incomplete: message size'));
+  // No cap, no message: the cost of a review is computed from this number.
+  for (const none of [undefined, null, 0, -1, 1.5, Infinity, NaN, '389120', [389120]]) {
+    const built = buildPrompt({ title, body, diffText: 'diff --git a/x b/x\n', boundary: WORD, messageCap: none });
+    assert.deepEqual(built, refused('error: framing'), String(none));
+  }
+  assert.deepEqual(buildPrompt({ title, body, diffText: 'diff --git a/x b/x\n', boundary: WORD }), refused('error: framing'));
   // A small pull request is far under it.
-  assert.equal(buildPrompt({ title: 'T', body: 'B', diffText: 'diff --git a/x b/x\n', boundary: WORD }).ok, true);
+  assert.equal(at('diff --git a/x b/x\n').ok, true);
 });
 
 test('the brief is at most 8 KB: a longer one is not sent', () => {

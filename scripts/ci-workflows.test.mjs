@@ -8187,7 +8187,12 @@ test('CI reviewer v2: the model gets no tool: tools [], allowedTools [], mcpServ
     skills: ['a'],
     plugins: ['b'],
     agents: { c: {} },
+    verbatimPrompts: false,
   });
+  // The user message holds text of the pull request. The CLI is told to send it
+  // as written: it does not read it for @ mentions or slash commands, and so
+  // copies no word of it into a message of its own, outside the marked blocks.
+  assert.strictEqual(options.verbatimPrompts, true);
   assert.deepEqual(options.tools, []);
   assert.deepEqual(options.allowedTools, []);
   assert.deepEqual(options.mcpServers, {});
@@ -8207,7 +8212,7 @@ test('CI reviewer v2: the model gets no tool: tools [], allowedTools [], mcpServ
   assert.equal(runner.split('buildSdkOptions(').length - 1, 1);
   assert.match(runner, /^ {6}options: buildSdkOptions\(\{$/m);
   assert.doesNotMatch(runner, /\b(?:tools|allowedTools|disallowedTools|mcpServers|settingSources|maxTurns|permissionMode|canUseTool)\s*:/);
-  assert.doesNotMatch(runner, /\b(?:allowedTools|disallowedTools|mcpServers|settingSources|maxTurns|permissionMode|canUseTool|strictMcpConfig)\b/);
+  assert.doesNotMatch(runner, /\b(?:allowedTools|disallowedTools|mcpServers|settingSources|maxTurns|permissionMode|canUseTool|strictMcpConfig|verbatimPrompts)\b/);
   assert.doesNotMatch(runner, /\brequest\s*\.\s*options\b/, 'the options are not changed after they are built');
   // Version 1 gave the model Read, Grep and Glob behind a path guard. Both are gone.
   assert.equal(exists('scripts/ci-reviewer/path-guard.mjs'), false);
