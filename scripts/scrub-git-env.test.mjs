@@ -4,7 +4,7 @@
 // later spawn cannot drop it.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -396,12 +396,65 @@ function isAllowed(filePath) {
   return Object.keys(ALLOW_LIST).some((key) => norm === key || norm.endsWith(`/${key}`));
 }
 
+// A spread of the scrubbed object does not delete a key already set beside it.
+// Reject GIT_DIR, and a spread of process.env, when either is written after
+// scrubGitEnv() in the same object. Passing that object back through
+// scrubGitEnv() is still clean: the call strips GIT_* again. GIT_AUTHOR_*,
+// GIT_COMMITTER_*, GIT_CONFIG_* and GIT_TERMINAL_PROMPT stay allowed.
+function reintroducesUnsafeGitEnv(text) {
+  const mask = codeMask(text);
+  const callRe = /scrubGitEnv\s*\(/g;
+  let match;
+  while ((match = callRe.exec(text))) {
+    if (!mask[match.index]) continue;
+    const open = match.index + match[0].length - 1;
+    let depth = 0;
+    let close = -1;
+    for (let i = open; i < text.length; i += 1) {
+      if (!mask[i]) continue;
+      if (text[i] === "(") depth += 1;
+      else if (text[i] === ")") {
+        depth -= 1;
+        if (depth === 0) {
+          close = i;
+          break;
+        }
+      }
+    }
+    if (close < 0) continue;
+    let brace = 0;
+    let end = text.length;
+    for (let i = close + 1; i < text.length; i += 1) {
+      if (!mask[i]) continue;
+      const char = text[i];
+      if (char === "{" || char === "(" || char === "[") brace += 1;
+      else if (char === "}" || char === ")" || char === "]") {
+        brace -= 1;
+        if (brace < 0) {
+          end = i;
+          break;
+        }
+      } else if (char === ";" && brace === 0) {
+        end = i;
+        break;
+      }
+    }
+    let visible = "";
+    for (let i = close + 1; i < end; i += 1) if (mask[i]) visible += text[i];
+    if (/\bGIT_DIR\b/.test(visible) || /\.\.\.\s*process\.env\b/.test(visible)) return true;
+  }
+  return false;
+}
+
 function callGuarded(source, call, mask) {
   if (!source.includes("scrub-git-env")) return false;
   const callText = source.slice(call.nameAt, call.close + 1);
+  if (reintroducesUnsafeGitEnv(callText)) return false;
   if (callText.includes("scrubGitEnv")) return true;
   for (const name of valueIdentifiers(source, call.open + 1, call.close, mask)) {
-    if (bindingBody(source, name, call.nameAt, mask).includes("scrubGitEnv")) return true;
+    const body = bindingBody(source, name, call.nameAt, mask);
+    if (!body.includes("scrubGitEnv") || reintroducesUnsafeGitEnv(body)) continue;
+    return true;
   }
   return false;
 }
@@ -436,12 +489,12 @@ function isTestFile(rel) {
   return rel.startsWith("scripts/") && (rel.endsWith(".test.mjs") || rel.endsWith(".test.ts"));
 }
 
-function collectTests(dir, acc) {
+function collectTests(dir, acc, root) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (SKIP_DIRS.has(entry.name)) continue;
     const full = join(dir, entry.name);
-    if (entry.isDirectory()) collectTests(full, acc);
-    else if (entry.isFile() && isTestFile(relative(repoRoot, full).split(sep).join("/"))) acc.push(full);
+    if (entry.isDirectory()) collectTests(full, acc, root);
+    else if (entry.isFile() && isTestFile(relative(root, full).split(sep).join("/"))) acc.push(full);
   }
   return acc;
 }
@@ -477,7 +530,7 @@ function resolveImport(fromFile, spec, root) {
 }
 
 export function unguardedGitSpawns(root) {
-  const queue = collectTests(root, []);
+  const queue = collectTests(root, [], root);
   for (const rel of GATE_SCRIPTS) queue.push(resolve(root, rel));
   const seen = new Set();
   const violations = [];
@@ -492,6 +545,32 @@ export function unguardedGitSpawns(root) {
       const resolved = resolveImport(file, spec, root);
       if (resolved) queue.push(resolved);
     }
+  }
+  return violations.sort();
+}
+
+const CARD_DELIVERY_TEST_DIR = ".claude/skills/gogocash-card-delivery/scripts/tests";
+const UNSET_LOCAL_GIT_ENV = 'for v in $(git rev-parse --local-env-vars); do unset "$v"; done';
+
+function shellRunsGit(text) {
+  for (const line of text.split("\n")) {
+    const hash = line.indexOf("#");
+    const code = (hash === -1 ? line : line.slice(0, hash)).trim();
+    if (code.includes("git rev-parse --local-env-vars")) continue;
+    if (/(^|[\s;&|(`])git(\s|$)/.test(code)) return true;
+  }
+  return false;
+}
+
+export function shellTestsMissingGitEnvUnset(root) {
+  const dir = join(root, CARD_DELIVERY_TEST_DIR);
+  if (!existsSync(dir)) return [];
+  const violations = [];
+  for (const name of readdirSync(dir)) {
+    if (!name.startsWith("test-") || !name.endsWith(".sh")) continue;
+    const text = readFileSync(join(dir, name), "utf8");
+    if (!shellRunsGit(text)) continue;
+    if (!text.includes(UNSET_LOCAL_GIT_ENV)) violations.push(`${CARD_DELIVERY_TEST_DIR}/${name}`);
   }
   return violations.sort();
 }
@@ -619,6 +698,83 @@ test("a spread of process.env does not count", () => {
     "",
   ].join("\n");
   assert.deepEqual(gitSpawnsMissingHelper(source), ["<fixture>:2"]);
+});
+
+test("a binding or an object that adds GIT_DIR back is a violation", () => {
+  const source = [
+    "import { scrubGitEnv } from './lib/scrub-git-env.mjs';",
+    "const poisoned = { ...scrubGitEnv(), GIT_DIR };",
+    "spawnSync('git', ['init', 'victim'], { env: poisoned });",
+    "spawnSync('git', ['init', 'victim'], { env: { ...scrubGitEnv(), GIT_DIR } });",
+    "",
+  ].join("\n");
+  assert.deepEqual(gitSpawnsMissingHelper(source), ["<fixture>:3", "<fixture>:4"]);
+});
+
+test("a spread of process.env after scrubGitEnv is a violation", () => {
+  const source = [
+    "import { scrubGitEnv } from './lib/scrub-git-env.mjs';",
+    "spawnSync('git', ['status'], { env: { ...scrubGitEnv(), ...process.env } });",
+    "",
+  ].join("\n");
+  assert.deepEqual(gitSpawnsMissingHelper(source), ["<fixture>:2"]);
+});
+
+test("scrubGitEnv of a poisoned object, and a later safe git key, stay clean", () => {
+  const source = [
+    "import { scrubGitEnv } from './lib/scrub-git-env.mjs';",
+    "const poisoned = { ...scrubGitEnv(), GIT_DIR };",
+    "execFileSync('git', ['init', 'victim'], { env: scrubGitEnv(poisoned) });",
+    "execFileSync('git', ['status'], { env: { ...scrubGitEnv(), GIT_TERMINAL_PROMPT: '0' } });",
+    "execFileSync('git', ['status'], { env: { ...scrubGitEnv(), GIT_AUTHOR_NAME: 't', GIT_CONFIG_GLOBAL: '/dev/null' } });",
+    "",
+  ].join("\n");
+  assert.deepEqual(gitSpawnsMissingHelper(source), []);
+});
+
+test("unguardedGitSpawns reports a path relative to the root it is given", () => {
+  const root = mkdtempSync(join(tmpdir(), "scrub-walk-root-"));
+  const scriptsDir = join(root, "scripts");
+  mkdirSync(scriptsDir);
+  writeFileSync(join(scriptsDir, "bad.test.mjs"), "spawnSync('git', ['status']);\n");
+  try {
+    assert.deepEqual(unguardedGitSpawns(root), ["scripts/bad.test.mjs:1"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a card-delivery shell test that runs git must unset local git env vars", () => {
+  const root = mkdtempSync(join(tmpdir(), "scrub-shell-"));
+  const dir = join(root, CARD_DELIVERY_TEST_DIR);
+  mkdirSync(dir, { recursive: true });
+  const rel = `${CARD_DELIVERY_TEST_DIR}/test-bad.sh`;
+  try {
+    writeFileSync(join(dir, "test-bad.sh"), "#!/usr/bin/env bash\ngit init -q\n");
+    assert.deepEqual(shellTestsMissingGitEnvUnset(root), [rel]);
+    writeFileSync(join(dir, "test-bad.sh"), `#!/usr/bin/env bash\n${UNSET_LOCAL_GIT_ENV}\ngit init -q\n`);
+    writeFileSync(join(dir, "test-quiet.sh"), "#!/usr/bin/env bash\n# git init stays a comment\necho ok\n");
+    assert.deepEqual(shellTestsMissingGitEnvUnset(root), []);
+    assert.deepEqual(shellTestsMissingGitEnvUnset(repoRoot), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("promote-status sets GIT_TERMINAL_PROMPT after the scrub", () => {
+  const source = readFileSync(join(repoRoot, "scripts/promote-status.mjs"), "utf8");
+  assert.match(source, /env:\s*\{\s*\.\.\.scrubGitEnv\(\),\s*GIT_TERMINAL_PROMPT:\s*["']0["']\s*\}/);
+});
+
+test("prove merge scripts scrub the env when the command is git", () => {
+  for (const rel of [
+    "apps/api/scripts/prove-inventory-merge.mjs",
+    "apps/api/scripts/prove-mongo-inventory-merge.mjs",
+  ]) {
+    const source = readFileSync(join(repoRoot, rel), "utf8");
+    assert.match(source, /from ['"].*scrub-git-env\.mjs['"]/);
+    assert.match(source, /cmd === ['"]git['"][\s\S]*scrubGitEnv\(\)/);
+  }
 });
 
 test("gitleaks is not a git binary spawn", () => {

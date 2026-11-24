@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+for v in $(git rev-parse --local-env-vars); do unset "$v"; done
 # Throwaway-repo tests for closeout.sh with a stub gh. Nothing here talks to GitHub.
 # usage: test-closeout.sh [closeout.sh]   (needs git and jq)
 # CARD_TEST_SHELL=zsh runs closeout.sh through zsh (it must hand itself to bash).

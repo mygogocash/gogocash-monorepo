@@ -155,7 +155,10 @@ export function manifestFreshness(manifest, laneSha, served) {
 }
 
 function git(args) {
-  return execFileSync("git", args, { encoding: "utf8", env: scrubGitEnv() }).trim();
+  return execFileSync("git", args, {
+    encoding: "utf8",
+    env: { ...scrubGitEnv(), GIT_TERMINAL_PROMPT: "0" },
+  }).trim();
 }
 
 function githubCheckRuns(sha) {
