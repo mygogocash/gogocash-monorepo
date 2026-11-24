@@ -13,6 +13,9 @@
 //     jest's counts in it show no failed test, failed suite or run error;
 //   - every spec file jest lists ran in exactly one shard, and no shard ran a
 //     file jest does not list;
+//   - every coverage map counts each of its statements, functions and branch
+//     locations with a whole number (hitErrors); some shard's tests loaded a
+//     source file, and the merged map holds a file (emptyCoverageErrors);
 //   - the shards' coverage, merged as one unsharded run builds it
 //     (mergeCoverage), meets apps/api's jest coverageThreshold, checked by
 //     jest's own CoverageReporter.
@@ -148,8 +151,63 @@ export function partitionErrors(listed, shards) {
 
 const MAPS = ['statementMap', 'fnMap', 'branchMap'];
 const HITS = ['s', 'f', 'b', 'bT'];
-const sameMaps = (a, b) => MAPS.every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key]));
+// bT (istanbul's reportLogic counts) is on some binary-expression branches
+// only, so two maps with the same branchMap can still differ in it.
+const logicIds = (data) => Object.keys(data.bT ?? {}).sort().join();
+const sameMaps = (a, b) =>
+  MAPS.every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key])) && logicIds(a) === logicIds(b);
 const sameHits = (a, b) => HITS.every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key]));
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isCount = (hits) => Number.isInteger(hits) && hits >= 0;
+// JSON would print NaN and Infinity as null.
+const shown = (value) => {
+  if (value === undefined) return 'missing';
+  if (typeof value === 'number') return String(value);
+  if (Array.isArray(value)) return `[${value.map(shown).join(', ')}]`;
+  return JSON.stringify(value) ?? String(value);
+};
+
+/**
+ * What is wrong with one file's hit counts, which addHits sums and istanbul
+ * totals. `s` and `f` must count exactly the ids of statementMap and fnMap;
+ * `b` exactly the ids of branchMap, and `bT` (when there) some of them, each
+ * with one count per branch location; and every count must be a whole number
+ * of at least 0. A missing count adds up to NaN, a string concatenates, and
+ * istanbul counts a file's statements from the keys of `s`, so the merge
+ * refuses such a map: it never sums it or checks it against the thresholds.
+ */
+export function hitErrors(data) {
+  if (!isRecord(data)) return [`is ${shown(data)}, not a coverage map`];
+  const errors = [];
+  for (const [key, mapKey] of [['s', 'statementMap'], ['f', 'fnMap'], ['b', 'branchMap'], ['bT', 'branchMap']]) {
+    if (key === 'bT' && data.bT === undefined) continue;
+    if (!isRecord(data[mapKey]) || !isRecord(data[key])) {
+      errors.push(`has no ${isRecord(data[mapKey]) ? key : mapKey}`);
+      continue;
+    }
+    const ids = Object.keys(data[key]);
+    const mapIds = Object.keys(data[mapKey]);
+    const inMap = (id) => Object.hasOwn(data[mapKey], id);
+    if (key === 'bT' ? !ids.every(inMap) : ids.length !== mapIds.length || !ids.every(inMap)) {
+      errors.push(`${key} does not count ${key === 'bT' ? 'only' : 'exactly'} the ids of ${mapKey}`);
+    }
+    // An id the map does not have is reported above; check the counts of the rest.
+    const bad = Object.entries(data[key]).filter(
+      ([id, hits]) =>
+        inMap(id) &&
+        (key === 's' || key === 'f'
+          ? !isCount(hits)
+          : !Array.isArray(hits) || hits.length !== data[mapKey][id]?.locations?.length || !hits.every(isCount)),
+    );
+    if (bad.length > 0) {
+      const [id, hits] = bad[0];
+      const want = key === 's' || key === 'f' ? 'a whole number of at least 0' : 'one such count per branch location';
+      errors.push(`${key} has ${bad.length} bad count${bad.length === 1 ? '' : 's'}: ${key}.${id} is ${shown(hits)}, not ${want}`);
+    }
+  }
+  return errors;
+}
+
 const addHits = (into, from) => {
   for (const key of ['s', 'f']) {
     for (const id of Object.keys(into[key])) into[key][id] += from[key][id];
@@ -173,14 +231,24 @@ const addHits = (into, from) => {
  *     hits index by index. A loaded file none of them has a map for (nothing
  *     in it maps back to the source) is left out, as one run leaves it out.
  *   - a file no shard loaded takes the zero-hit map every shard built.
- * Anything else (maps that differ where they must match, a loaded file only
- * some of its shards have) is an error, never a guess.
+ * Anything else (a map whose hit counts do not fit it (hitErrors), maps that
+ * differ where they must match, a loaded file only some of its shards have)
+ * is an error, never a guess.
  */
 export function mergeCoverage(shards) {
   const errors = [];
   const coverage = {};
   const files = [...new Set(shards.flatMap((shard) => Object.keys(shard.coverage)))].sort();
   for (const file of files) {
+    const malformed = shards.flatMap((shard) =>
+      Object.hasOwn(shard.coverage, file)
+        ? hitErrors(shard.coverage[file]).map((problem) => `${file}: the coverage of shard ${shard.index} ${problem}`)
+        : [],
+    );
+    if (malformed.length > 0) {
+      errors.push(...malformed);
+      continue;
+    }
     const loadedBy = shards.filter((shard) => shard.loaded.has(file));
     if (loadedBy.length === 0) {
       const [first, ...others] = shards.map((shard) => shard.coverage[file]).filter(Boolean);
@@ -209,6 +277,24 @@ export function mergeCoverage(shards) {
     coverage[file] = merged;
   }
   return { coverage, errors };
+}
+
+/**
+ * Why the merged coverage measures nothing: no shard's tests loaded a source
+ * file, or the merged map holds no file. Jest's threshold check cannot fail
+ * either one: its global group checks nothing when the map has no files (the
+ * `if (coverage)` guard in CoverageReporter#_checkThreshold), and a file with
+ * no statements counts as 100%. So the join refuses both before that check.
+ */
+function emptyCoverageErrors(shards, coverage) {
+  const errors = [];
+  if (shards.every((shard) => shard.loaded.size === 0)) {
+    errors.push('no shard loaded a source file: the tests measured no coverage');
+  }
+  if (Object.keys(coverage).length === 0) {
+    errors.push('the merged coverage has no files: there is nothing to check the thresholds on');
+  }
+  return errors;
 }
 
 /**
@@ -311,7 +397,10 @@ function join_(args, { repoRoot, log, error }) {
   if (errors.length === 0) {
     const merged = mergeCoverage(shards);
     errors.push(...merged.errors);
-    if (merged.errors.length === 0) {
+    if (merged.errors.length === 0) errors.push(...emptyCoverageErrors(shards, merged.coverage));
+    if (errors.length === 0) {
+      const loaded = new Set(shards.flatMap((shard) => [...shard.loaded]));
+      log(`merged coverage: ${Object.keys(merged.coverage).length} files; the tests loaded ${loaded.size} source files`);
       const thresholdError = enforceThresholds(merged.coverage, repoRoot);
       if (thresholdError) errors.push(`the merged coverage misses apps/api's coverageThreshold: ${thresholdError.message}`);
     }

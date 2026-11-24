@@ -1837,6 +1837,197 @@ test('api · tests: the join fails on a missing shard, a failed shard, a stray s
   }
 });
 
+test('api · tests: the join fails when no shard loaded a source file or the merged coverage has no files', () => {
+  // Jest's threshold check passes both: its global group checks nothing on a
+  // map with no files, and a file with no statements counts as 100%.
+  const dir = mkdtempSync(join(tmpdir(), 'api-shards-empty-'));
+  try {
+    const apiRoot = resolve(repoRoot, 'apps/api', JSON.parse(read('apps/api/package.json')).jest.rootDir);
+    const runnerRoot = '/runner/apps/api/src';
+    const specs = ['a.spec.ts', 'b.spec.ts', 'c.spec.ts'];
+    const list = join(dir, 'list.json');
+    writeFileSync(list, JSON.stringify(specs.map((file) => join(apiRoot, file))));
+    const results = {
+      numTotalTestSuites: 1,
+      numPassedTestSuites: 1,
+      numFailedTestSuites: 0,
+      numPendingTestSuites: 0,
+      numRuntimeErrorTestSuites: 0,
+      numTotalTests: 1,
+      numPassedTests: 1,
+      numFailedTests: 0,
+      numPendingTests: 0,
+      numTodoTests: 0,
+      snapshotFailure: false,
+      wasInterrupted: false,
+      runExecError: null,
+    };
+    const writeShards = (loadedFiles, coverage) =>
+      specs.forEach((spec, i) => {
+        const folder = join(dir, `${SHARD_ARTIFACT}${i + 1}`);
+        mkdirSync(folder, { recursive: true });
+        const report = { shard: { index: i + 1, count: 3 }, rootDir: runnerRoot, results, testFiles: [spec], loadedFiles };
+        writeFileSync(join(folder, SHARD_REPORT), JSON.stringify(report));
+        writeFileSync(join(folder, 'coverage-final.json'), JSON.stringify(coverage));
+      });
+    const run = () => {
+      const lines = [];
+      const code = apiTestShardsMain(['join', '--shards', '3', '--dir', dir, '--list', list], {
+        log: (line) => lines.push(line),
+        error: (line) => lines.push(line),
+      });
+      return { code, out: lines.join('\n') };
+    };
+
+    // The first pass's reproduction: three passing shards, each spec file run
+    // once, every coverage-final.json `{}` and no source file loaded.
+    writeShards([], {});
+    let result = run();
+    assert.equal(result.code, 1, result.out);
+    assert.match(result.out, /::error::no shard loaded a source file/);
+    assert.match(result.out, /::error::the merged coverage has no files/);
+    assert.doesNotMatch(result.out, /meets the thresholds/);
+
+    // A loaded file no shard has a map for stays out, as in one run: empty.
+    writeShards(['x.ts'], {});
+    result = run();
+    assert.equal(result.code, 1, result.out);
+    assert.doesNotMatch(result.out, /no shard loaded a source file/);
+    assert.match(result.out, /::error::the merged coverage has no files/);
+
+    // Only a zero-hit map with nothing in it: 100% to jest, loaded by no test.
+    const nothing = { path: `${runnerRoot}/y.ts`, statementMap: {}, fnMap: {}, branchMap: {}, s: {}, f: {}, b: {} };
+    writeShards([], { [`${runnerRoot}/y.ts`]: nothing });
+    result = run();
+    assert.equal(result.code, 1, result.out);
+    assert.match(result.out, /::error::no shard loaded a source file/);
+    assert.doesNotMatch(result.out, /the merged coverage has no files/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('api · tests: the merge refuses hit counts that are missing or not whole numbers, so no NaN or string reaches the thresholds', () => {
+  const at = (line) => ({ start: { line, column: 0 }, end: { line, column: 9 } });
+  const map = (s, f = { 0: 1 }, b = { 0: [1, 0] }) => ({
+    statementMap: { 0: at(1), 1: at(2), 2: at(3) },
+    fnMap: { 0: { name: 'f', decl: at(1), loc: at(1), line: 1 } },
+    branchMap: { 0: { type: 'if', loc: at(2), locations: [at(2), at(3)], line: 2 } },
+    s,
+    f,
+    b,
+  });
+  const merge = (second, loaded = ['x.ts']) =>
+    mergeCoverage([
+      { index: 1, coverage: { 'x.ts': map({ 0: 1, 1: 0, 2: 2 }) }, loaded: new Set(loaded) },
+      { index: 2, coverage: { 'x.ts': second }, loaded: new Set(loaded) },
+    ]);
+  const fine = merge(map({ 0: 0, 1: 4, 2: 0 }, { 0: 2 }, { 0: [0, 3] }));
+  assert.deepEqual(fine.errors, []);
+  assert.deepEqual(fine.coverage['x.ts'].s, { 0: 1, 1: 4, 2: 2 });
+
+  const noS = map({});
+  delete noS.s;
+  const noF = map({ 0: 0, 1: 0, 2: 0 });
+  delete noF.f;
+  for (const [second, problem] of [
+    // The first pass's NaN: `+=` added the count shard 2 does not have.
+    [map({ 0: 0, 1: 4 }), 's does not count exactly the ids of statementMap'],
+    [noS, 'has no s'],
+    [noF, 'has no f'],
+    [map({ 0: 0, 1: 4, 2: Number.NaN }), 's has 1 bad count: s.2 is NaN, not a whole number of at least 0'],
+    [map({ 0: 0, 1: 4, 2: null }), 's has 1 bad count: s.2 is null, not a whole number of at least 0'],
+    // "0" is truthy, so istanbul would count the statement as covered.
+    [map({ 0: '0', 1: '0', 2: 0 }), 's has 2 bad counts: s.0 is "0", not a whole number of at least 0'],
+    [map({ 0: 0, 1: Number.POSITIVE_INFINITY, 2: 0 }), 's has 1 bad count: s.1 is Infinity, not a whole number of at least 0'],
+    [map({ 0: 0, 1: -1, 2: 0 }), 's has 1 bad count: s.1 is -1, not a whole number of at least 0'],
+    [map({ 0: 0, 1: 0, 2: 0 }, { 0: 0.5 }), 'f has 1 bad count: f.0 is 0.5, not a whole number of at least 0'],
+    [map({ 0: 0, 1: 0, 2: 0 }, { 0: 0 }, { 0: [1] }), 'b has 1 bad count: b.0 is [1], not one such count per branch location'],
+    [{ ...map({ 0: 0, 1: 0, 2: 0 }), bT: { 1: [0, 0] } }, 'bT does not count only the ids of branchMap'],
+  ]) {
+    const { coverage, errors } = merge(second);
+    assert.deepEqual(errors, [`x.ts: the coverage of shard 2 ${problem}`], problem);
+    assert.equal(coverage['x.ts'], undefined, `a malformed map is never merged (${problem})`);
+  }
+  // A zero-hit map is checked too: no shard loaded the file, so it is taken as is.
+  const zeroHit = merge(map({ 0: '0', 1: 0, 2: 0 }), []);
+  assert.deepEqual(zeroHit.errors, ['x.ts: the coverage of shard 2 s has 1 bad count: s.0 is "0", not a whole number of at least 0']);
+  // reportLogic counts on one shard's map only: the maps differ, never summed.
+  assert.deepEqual(merge({ ...map({ 0: 0, 1: 0, 2: 0 }), bT: { 0: [0, 0] } }).errors, [
+    'x.ts: the shards that loaded it built different coverage maps',
+  ]);
+});
+
+test('CI gate accepts exactly success or skipped from each job it needs; failure, cancelled or anything else fails it', () => {
+  const ci = read(CI);
+  const gate = jobBlock(ci, 'ci-gate');
+  const script = workflowStepScript(ci, 'Require every gate job to have passed (or been skipped)');
+  assert.match(script, /^set -euo pipefail$/m);
+  assert.equal(
+    /^for r in "\$\{results\[@\]\}"; do\n([\s\S]*?)\ndone$/m.exec(script)?.[1],
+    [
+      '  case "$r" in',
+      '    success|skipped) : ;;',
+      '    *) echo "::error::A required gate job did not pass (saw: $r)"; exit 1 ;;',
+      '  esac',
+    ].join('\n'),
+    'only success and skipped may pass; every other result must exit 1',
+  );
+  assert.deepEqual(gateResultReferences(gate), gateDependencies(gate), 'the gate reads the result of every job it needs, once each');
+});
+
+test("api · tests: the shard contract tests run jest, so they run alone in their own job and pre-push step, outside the delivery suite's parallel run, and still gate CI", () => {
+  // In test:delivery-scripts' parallel `node --test` run their jest runs held
+  // the 4-vCPU runner at 82-95% CPU, and a mongo-r2-backup signal test timed
+  // out at its 15 s limit (#6994 fix round 1).
+  const SHARD_TESTS = 'scripts/ci/api-test-shards.test.mjs';
+  assert.ok(exists(SHARD_TESTS));
+  const { scripts } = JSON.parse(read('package.json'));
+  assert.equal(scripts['test:api-test-shards'], `node --test ${SHARD_TESTS}`);
+  assert.ok(
+    !scripts['test:delivery-scripts'].split(/\s+/).includes(SHARD_TESTS),
+    "the shard contract tests must not share the delivery suite's parallel run",
+  );
+
+  const ci = read(CI);
+  const job = jobBlock(ci, 'delivery-api-shards');
+  const delivery = jobBlock(ci, 'delivery');
+  const condition = (block) => /^ {4}if:\s*(.+?)\s*$/m.exec(block)?.[1];
+  assert.match(job, /^ {4}name: delivery scripts · api test shards$/m);
+  assert.match(job, /^ {4}needs: changes$/m);
+  assert.equal(condition(job), "needs.changes.outputs.delivery == 'true'");
+  assert.equal(condition(job), condition(delivery), 'it runs exactly when the delivery job runs');
+  assert.match(job, /^ {4}runs-on: depot-ubuntu-24\.04-4$/m);
+  assert.match(job, /^ {4}timeout-minutes: 10$/m);
+  assert.doesNotMatch(job, /continue-on-error|\|\| true|set \+e/, 'a failing test must fail the job');
+  assert.doesNotMatch(job, /^ {8}if:/m, 'no step of it may be skipped');
+  const steps = jobSteps(job);
+  assert.equal(steps.length, 3, 'checkout, setup, the tests');
+  assert.match(steps[0], /^ {6}- uses: actions\/checkout@[0-9a-f]{40} /);
+  assert.match(steps[1], /^ {6}- uses: \.\/\.depot\/actions\/setup-node-monorepo\s*$/);
+  assert.deepEqual(runLines(steps[2]), ['npm run test:api-test-shards']);
+  assert.doesNotMatch(delivery, /api-test-shards/, 'the delivery job must not run them next to its timing tests');
+
+  const gate = jobBlock(ci, 'ci-gate');
+  assert.ok(gateDependencies(gate).includes('delivery-api-shards'), 'ci-gate must need delivery-api-shards');
+  assert.ok(gateResultReferences(gate).includes('delivery-api-shards'), 'ci-gate must inspect the delivery-api-shards result');
+
+  const area = loadAreasManifest().areas.find(({ id }) => id === 'delivery');
+  assert.ok(areaMatches(SHARD_TESTS, area), 'a change to the tests must run them');
+  assert.ok(area.ciJobs.includes('delivery-api-shards'));
+  assert.equal(
+    area.localCommands.find(({ command }) => command === 'npm run test:api-test-shards')?.label,
+    'repo · api test shards',
+  );
+  const prePush = stripComments(read(PRE_PUSH));
+  const block = prePush.slice(prePush.indexOf('if [ "$DELIVERY_SCRIPTS" = 1 ]; then'));
+  assert.match(
+    block.slice(0, block.indexOf('\nfi\n')),
+    /^ {2}run 'repo · api test shards' npm run test:api-test-shards$/m,
+    'pre-push must run them when the delivery area changes',
+  );
+});
+
 test('the knowledge suite runs with plain node and no install, importing only built-ins and repo files', () => {
   const knowledge = jobBlock(read(CI), 'knowledge');
   assert.doesNotMatch(knowledge, /setup-node-monorepo/, 'knowledge must not install node_modules');

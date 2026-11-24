@@ -560,6 +560,24 @@ jobs:
       # the zsh passes are skipped when the runner has no zsh).
       - run: bash .claude/skills/gogocash-card-delivery/scripts/tests/run-all.sh
 
+  # The api test shard contract (scripts/ci/api-test-shards.test.mjs) runs jest
+  # for real: four --listTests calls and a shard run that builds coverage for
+  # every api source file. Inside the delivery suite's parallel `node --test`
+  # run it held the 4-vCPU runner at 82-95% CPU for about 30 s, and a
+  # mongo-r2-backup signal test timed out at its 15 s limit (#6994 fix round 1).
+  # Its own job keeps that load away from the timing tests and adds no time to
+  # the delivery job, which is the longest CI job. Same paths condition.
+  delivery-api-shards:
+    name: delivery scripts · api test shards
+    needs: changes
+    if: needs.changes.outputs.delivery == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run test:api-test-shards
+
   workflows:
     name: workflow contract · drift guard
     needs: changes
@@ -792,6 +810,7 @@ jobs:
         gototrack,
         knowledge,
         delivery,
+        delivery-api-shards,
         workflows,
         repo-wide,
         secrets,
@@ -818,6 +837,7 @@ jobs:
             "${{ needs.gototrack.result }}"
             "${{ needs.knowledge.result }}"
             "${{ needs.delivery.result }}"
+            "${{ needs.delivery-api-shards.result }}"
             "${{ needs.workflows.result }}"
             "${{ needs.repo-wide.result }}"
             "${{ needs.secrets.result }}"

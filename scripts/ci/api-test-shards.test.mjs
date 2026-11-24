@@ -1,10 +1,12 @@
 // Pins the `api · tests` split (./api-test-shards.mjs and
 // ./api-test-shard-reporter.mjs) to jest itself: its own spec list, its own
 // --shard, its own coverage threshold check, and the shard command in
-// .depot/workflows/ci.yml run for real. These need node_modules, so they run
-// in `npm run test:delivery-scripts` (the delivery job installs), not in the
-// install-free workflow contract job, which tests the same modules without
-// jest (scripts/ci-workflows.test.mjs).
+// .depot/workflows/ci.yml run for real. These need node_modules and keep the
+// CPU busy for about 40 s, so they run alone, in `npm run test:api-test-shards`
+// (CI's delivery-api-shards job, and pre-push's delivery block). They are not
+// in the delivery suite's parallel run, where they starved a mongo-r2-backup
+// timing test (#6994), nor in the install-free workflow contract job, which
+// tests the same modules without jest (scripts/ci-workflows.test.mjs).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,7 +15,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SHARD_REPORT } from './api-test-shard-reporter.mjs';
-import { apiJestConfig, apiSpecFiles, enforceThresholds, jestShard, main, reportErrors } from './api-test-shards.mjs';
+import { apiJestConfig, apiSpecFiles, enforceThresholds, hitErrors, jestShard, main, reportErrors } from './api-test-shards.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const { rootDir } = apiJestConfig(repoRoot);
@@ -144,6 +146,19 @@ test('the join passes three consistent shards whose merged coverage meets the th
     result = run();
     assert.equal(result.code, 1);
     assert.match(result.out, /::error::the merged coverage misses apps\/api's coverageThreshold: Jest: Coverage for statements/);
+
+    // Shard 3 hits 60 to 99 again, but its map has no count for statement
+    // 99. Summed with `+=`, that count was NaN, which istanbul took as one
+    // uncovered statement (99 of 102), so the join passed. It must refuse.
+    writeShard(3, 'c.spec.ts', (k) => (k >= 60 ? 1 : 0));
+    const third = join(dir, 'api-test-shard-3', 'coverage-final.json');
+    const coverage = JSON.parse(readFileSync(third, 'utf8'));
+    delete coverage[`${runnerRoot}/x.ts`].s['99'];
+    writeFileSync(third, JSON.stringify(coverage));
+    result = run();
+    assert.equal(result.code, 1, result.out);
+    assert.match(result.out, /::error::x\.ts: the coverage of shard 3 s does not count exactly the ids of statementMap/);
+    assert.doesNotMatch(result.out, /meets the thresholds/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -182,6 +197,8 @@ test('the shard command in ci.yml runs under jest and writes the report and cove
     assert.ok(report.loadedFiles.length > 0, 'the shard loaded source files');
     assert.deepEqual(report.loadedFiles.filter((file) => !covered.has(file)), [], 'every loaded file has its coverage');
     assert.ok(covered.size > report.loadedFiles.length, 'the files no test loaded are there too, with zero hits');
+    // The merge's hit check accepts jest's own maps, loaded and zero-hit.
+    for (const [file, data] of Object.entries(coverage)) assert.deepEqual(hitErrors(data), [], file);
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
