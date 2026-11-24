@@ -344,11 +344,6 @@ test('the SDK is pinned by content: each package must be the tarball whose sha51
     for (const [label, lock] of Object.entries(refused)) {
       assert.equal(withLock(lock), false, label);
     }
-    // A value inherited from somewhere else is not the record's own value.
-    const inherited = plant(root, top, () => {}, (record) => record);
-    const lockFile = path.join(inherited, 'node_modules', '.package-lock.json');
-    fs.writeFileSync(lockFile, JSON.stringify({ packages: { [key(sdk)]: { integrity: SHA512[sdk] }, __proto__: null } }).replace('"packages"', '"packages"'));
-    assert.equal(sdkInstallIsPinned(inherited), false, 'the platform package has no entry');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

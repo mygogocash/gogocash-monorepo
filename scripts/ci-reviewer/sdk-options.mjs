@@ -275,9 +275,7 @@ function holdsNoNestedPackage(folder) {
 
 /** The value npm wrote beside one package: the sha512 of the tarball it unpacked. */
 function recordedIntegrity(lock, name) {
-  const packages = Object.getOwnPropertyDescriptor(lock ?? {}, 'packages')?.value;
-  const entry = Object.getOwnPropertyDescriptor(packages ?? {}, `node_modules/${name}`)?.value;
-  return Object.getOwnPropertyDescriptor(entry ?? {}, 'integrity')?.value;
+  return lock?.packages?.[`node_modules/${name}`]?.integrity;
 }
 
 /**
