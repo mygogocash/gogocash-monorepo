@@ -498,7 +498,8 @@ function reconcile(listed, changed) {
   return files;
 }
 
-function isInsideRepository(dir) {
+/** True when a folder, or any folder above it, holds a `.git` entry. */
+export function isInsideRepository(dir) {
   for (let at = dir; ; at = path.dirname(at)) {
     try {
       fs.lstatSync(path.join(at, '.git'));
