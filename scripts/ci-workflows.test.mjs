@@ -5152,6 +5152,41 @@ test('pull request runs only read the Trivy DB; a push to main saves it after a 
   assert.match(steps[restoreAt], new RegExp(`uses:\\s*actions/cache/restore@${CACHE_PIN}\\b`));
 });
 
+// #6969: trivy-fs ran its node --test contracts on the runner image's own
+// Node. A test that passed on Node 26.5.1 in every other job failed only
+// there. Pin the step the lane jobs use, under the node --test step's own
+// condition, so the contracts never run without Node 26.5.1 set up first.
+test('trivy-fs pins Node 26.5.1 before its node --test step', () => {
+  const w = read(DEVSECOPS);
+  const isSetupNode = (step) => /^ {6}- uses: actions\/setup-node@/.test(step);
+  // A step's lines, without comments, trailing blanks or empty lines.
+  const lines = (step) => step.split('\n').map((line) => line.trimEnd()).filter(Boolean);
+  const steps = jobSteps(jobBlock(w, 'trivy-fs'));
+  const setupAt = steps.findIndex(isSetupNode);
+  const testAt = steps.findIndex((step) => /^ {8}run: node --test /m.test(step));
+  assert.equal(steps.filter(isSetupNode).length, 1, 'trivy-fs must run setup-node exactly once');
+  assert.notEqual(testAt, -1, 'trivy-fs must run its contracts with node --test');
+  assert.ok(setupAt < testAt, 'setup-node must run before the node --test step');
+  const condition = stepCondition(steps[testAt]);
+  assert.ok(condition, 'the node --test step keeps its reuse condition');
+  const [uses, ...rest] = lines(steps[setupAt]);
+  assert.deepEqual(
+    rest,
+    [
+      `        if: ${condition}`,
+      '        with:',
+      '          node-version: "26.5.1"',
+      '          package-manager-cache: false',
+    ],
+    'trivy-fs must pin Node 26.5.1 without the npm cache, under the node --test condition',
+  );
+  for (const job of ['hidden-code', 'provenance']) {
+    const lane = jobSteps(jobBlock(w, job)).find(isSetupNode);
+    assert.ok(lane, `${job} must run setup-node`);
+    assert.deepEqual([uses, ...rest.slice(1)], lines(lane), `trivy-fs must use the setup-node step ${job} uses`);
+  }
+});
+
 test('actions/cache with its post-step save stays where no main run reads what it saves (#6768)', () => {
   // ci.yml mutation runs on pull requests only and keys on the PR number; the
   // e2e-preview job runs on main and preview only; the macOS lane is a manual
