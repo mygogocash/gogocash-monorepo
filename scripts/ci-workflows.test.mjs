@@ -7531,11 +7531,11 @@ const CI_REVIEWER_POST_IF =
 // pull request, after the edit has been read against the named tests.
 //
 // sha256 of the whole workflow file: `shasum -a 256 .depot/workflows/ci-reviewer.yml`.
-const CI_REVIEWER_WORKFLOW_SHA256 = '7abf0f7fbc234b32be20773f120ae206ca45b88fdc6c6eca02bb62991fb8d3fc';
+const CI_REVIEWER_WORKFLOW_SHA256 = '2bed0a862b8a6e5ba1fa7ae86ac9d34b18565c9fd05eb98c47ad18adecc698a4';
 // sha256 of the review job, from its `review:` line to the line before
 // `post:`. Every line of that job runs with the token request credential in
 // its environment.
-const CI_REVIEWER_REVIEW_JOB_SHA256 = '8fb93e1c959c68e2947322daa2683add245dbc4ce5037f3091ebcbceb04cc3ad';
+const CI_REVIEWER_REVIEW_JOB_SHA256 = '45485c652e4070aecf536ffca8e4ee8e16b4f0a3d01a72b95413f8145a5dd7ab';
 // sha256 of the `Read the verdict ledger` step, name to last line. It is the
 // only step of the review job besides Review that reads text people wrote
 // (the comment list). Change this value only together with a review of the
@@ -8230,10 +8230,19 @@ test('CI reviewer v2: the review job is the fixed step list, and its one runner 
   // added, dropped or moved without changing this list.
   assert.deepEqual(jobStepIds(rawReview), CI_REVIEWER_REVIEW_STEPS);
   assert.match(rawReview, /^ {4}runs-on: depot-ubuntu-24\.04$/m);
-  // The runner's own limits add up to about 21 minutes, so the job has more.
+  // The runner's own limits add up to 20 minutes, and it has one deadline for
+  // the whole run. The job has more than that deadline: a job that reaches its
+  // own limit writes nothing, so a paid review would leave no cost.
   const timeout = Number(/^ {4}timeout-minutes: ([0-9]+)$/m.exec(rawReview)?.[1]);
   assert.ok(timeout >= 25, `the review job needs 25 minutes or more, it has ${timeout}`);
   assert.equal(timeout, 30);
+  const runnerSource = read('scripts/ci-reviewer/runner.mjs');
+  const deadline = Number(/^const OVERALL_TIMEOUT_MS = ([0-9]+) \* 60 \* 1000;$/m.exec(runnerSource)?.[1]);
+  assert.equal(deadline, 24);
+  assert.ok(deadline + 5 <= timeout, `the deadline of the runner (${deadline} minutes) must leave the job 5 minutes`);
+  // The mark the step looks for is the one the runner writes.
+  assert.match(runnerSource, /^const STARTED_MARK = 'call-started';$/m);
+  assert.equal(namedStepScript(w, 'Review').split('"$OUT/call-started"').length - 1, 2);
 
   // What each step is given. Nothing here can add a tool, a model setting or
   // a credential: main's runner and main's account table decide those.
@@ -8341,7 +8350,7 @@ test('CI reviewer v2: the review job is the fixed step list, and its one runner 
     upload.split('\n').filter((line) => /^ {10}\S/.test(line)).map((line) => line.trim()),
     ['name: ci-reviewer-verdict', 'path: ${{ runner.temp }}/ci-reviewer-out', 'if-no-files-found: ignore'],
   );
-  // One paid review at a time, and a queued one is never cancelled.
+  // One paid review at a time, and a review that has started is never cancelled by a newer one.
   assert.match(rawReview, /^ {4}concurrency:\n {6}group: ci-reviewer-paid\n {6}cancel-in-progress: false\n/m);
   assert.doesNotMatch(w, /cancel-in-progress: true/);
 });
@@ -8368,21 +8377,52 @@ const CI_REVIEWER_STUB_RUNNER = [
   "  write('post.txt', 'redacted\\n');",
   '  process.exit(1);',
   "} else if (mode === 'crash') {",
+  // Half-written files and a red exit, with no decision: post.txt is still the step's own.
   "  write('summary.txt', 'half written\\n');",
   "  write('comment.txt', 'left behind\\n');",
+  '  process.exit(3);',
+  "} else if (mode === 'post-then-crash') {",
+  // The whole decision was written, and then the process failed.
+  "  write('verdict.txt', 'VERDICT: PASS\\n');",
+  "  write('summary.txt', 'account BH1, credit c, model m, cost_usd 1.25, VERDICT: PASS\\n');",
+  "  write('comment.txt', 'the comment\\n');",
   "  write('post.txt', 'post\\n');",
   '  process.exit(3);',
+  "} else if (mode === 'killed-after-the-call') {",
+  // The model call had started, and the process is gone before it wrote a decision.
+  "  write('call-started', 'started\\n');",
+  "  write('summary.txt', 'half written\\n');",
+  "  write('comment.txt', 'left behind\\n');",
+  "  process.kill(process.pid, 'SIGKILL');",
+  "} else if (mode === 'post-with-the-mark') {",
+  "  write('call-started', 'started\\n');",
+  "  write('verdict.txt', 'VERDICT: PASS\\n');",
+  "  write('summary.txt', 'account BH1, credit c, model m, cost_usd 1.25, VERDICT: PASS\\n');",
+  "  write('comment.txt', 'the comment\\n');",
+  "  write('post.txt', 'post\\n');",
+  "} else if (mode === 'redacted-with-the-mark') {",
+  "  write('call-started', 'started\\n');",
+  "  write('post.txt', 'redacted\\n');",
+  "  process.exit(1);",
+  "} else if (mode === 'ended-after-the-call') {",
+  // The same, with a clean exit: the runner's own last line of defence wrote only its line.
+  "  write('call-started', 'started\\n');",
+  "  write('verdict.txt', 'NO VERDICT (error: runner)\\n');",
   '}',
   '',
 ].join('\n');
 
 // Run the Review step's own script against a stand-in runner in the checkout.
-const runCiReviewerReviewStep = (mode, { withRunner = true } = {}) => {
+const runCiReviewerReviewStep = (mode, { withRunner = true, leftOver = null } = {}) => {
   const script = namedStepScript(read(CI_REVIEWER), 'Review');
   const files = withRunner ? { 'scripts/ci-reviewer/runner.mjs': CI_REVIEWER_STUB_RUNNER } : { 'scripts/keep.txt': 'x\n' };
   return withCiReviewerScratch(files, ({ dir, work, runnerTemp, commands, text }) => {
     const log = join(dir, 'runner.log');
     const out = join(runnerTemp, 'ci-reviewer-out');
+    if (leftOver !== null) {
+      mkdirSync(out, { recursive: true });
+      writeFileSync(join(out, leftOver), 'left by an earlier run\n');
+    }
     const run = runCiReviewerScript(script, {
       cwd: work,
       env: {
@@ -8426,15 +8466,16 @@ test('CI reviewer v2: the Review step starts main\'s runner once, with no argume
   assert.equal(skipped.output, 'comment=skip\n');
   assert.equal(skipped.post, 'skip\n');
 
-  // Redacted: the step is red, the post job gets the one word, and nothing of
-  // the run reaches the job summary.
+  // Redacted: the post job gets the one word, and nothing of the run reaches
+  // the job summary. The step is green: the post job needs this job's output,
+  // and it is the post job that ends red.
   const redacted = runCiReviewerReviewStep('redacted');
-  assert.equal(redacted.status, 1);
+  assert.equal(redacted.status, 0);
   assert.equal(redacted.output, 'comment=redacted\n');
   assert.equal(redacted.summary, '');
 
-  // A runner that fails any other way posts nothing: its half-written files
-  // are replaced, and the comment it left is removed.
+  // A runner that fails with no decision and before the model call posts
+  // nothing: its half-written files are replaced, and the comment it left is removed.
   const crashed = runCiReviewerReviewStep('crash');
   assert.equal(crashed.status, 0);
   assert.equal(crashed.output, 'comment=skip\n');
@@ -8442,6 +8483,47 @@ test('CI reviewer v2: the Review step starts main\'s runner once, with no argume
   assert.equal(crashed.post, 'skip\n');
   assert.deepEqual(crashed.files, ['post.txt', 'summary.txt', 'verdict.txt']);
   assert.equal(crashed.summary, '### CI reviewer\nNO VERDICT (error: review)\n');
+
+  // A decision the runner wrote is handed on whatever its exit code. The review
+  // was paid for, so its cost must reach the post job, which checks every file again.
+  const late = runCiReviewerReviewStep('post-then-crash');
+  assert.equal(late.status, 0);
+  assert.equal(late.output, 'comment=post\n');
+  assert.equal(late.post, 'post\n');
+  assert.equal(late.verdict, 'VERDICT: PASS\n');
+  assert.deepEqual(late.files, ['comment.txt', 'post.txt', 'summary.txt', 'verdict.txt']);
+
+  // The model call had started and the runner is gone, with no decision. The
+  // cost is not known, so the post job is told to post the bare line, which
+  // the ledger counts at the most one review can cost. No half-written file is handed on.
+  for (const mode of ['killed-after-the-call', 'ended-after-the-call']) {
+    const lost = runCiReviewerReviewStep(mode);
+    assert.equal(lost.status, 0, mode);
+    assert.equal(lost.output, 'comment=redacted\n', mode);
+    assert.equal(lost.post, 'redacted\n', mode);
+    assert.deepEqual(lost.files, ['call-started', 'post.txt'], mode);
+    assert.equal(lost.summary, '', mode);
+  }
+  // The mark counts only for this run. One left in the folder by an earlier run
+  // is removed before the runner starts: a run that spent nothing is not billed.
+  const stale = runCiReviewerReviewStep('skip', { leftOver: 'call-started' });
+  assert.equal(stale.output, 'comment=skip\n');
+  assert.equal(stale.post, 'skip\n');
+  assert.equal(stale.files.includes('call-started'), false);
+  const staleSilent = runCiReviewerReviewStep('silent', { leftOver: 'call-started' });
+  assert.equal(staleSilent.output, 'comment=skip\n');
+  // With a decision to post, a mark that is still there changes nothing: the
+  // decision carries the cost. The runner removes its mark last, so a run that
+  // stops between the two leaves both.
+  const both = runCiReviewerReviewStep('post-with-the-mark');
+  assert.equal(both.output, 'comment=post\n');
+  assert.equal(both.post, 'post\n');
+  assert.equal(both.verdict, 'VERDICT: PASS\n');
+  assert.deepEqual(both.files, ['call-started', 'comment.txt', 'post.txt', 'summary.txt', 'verdict.txt']);
+  // The runner found a secret shape after the call had started: redacted stays redacted.
+  const redactedLate = runCiReviewerReviewStep('redacted-with-the-mark');
+  assert.equal(redactedLate.output, 'comment=redacted\n');
+  assert.equal(redactedLate.status, 0);
 
   // A runner that wrote nothing, and a checkout with no runner at all.
   const silent = runCiReviewerReviewStep('silent');
@@ -9490,6 +9572,7 @@ const CI_REVIEWER_SCRIPTS = {
     'set -euo pipefail',
     'OUT="$CI_REVIEWER_OUT"',
     'mkdir -p "$OUT"',
+    'rm -f "$OUT/call-started"',
     'printf \'%s\\n\' skip > "$OUT/post.txt"',
     'note() {',
     '  flag=skip',
@@ -9511,9 +9594,28 @@ const CI_REVIEWER_SCRIPTS = {
     'if [ -f "$OUT/post.txt" ]; then',
     '  flag="$(tr -d \'[:space:]\' < "$OUT/post.txt")"',
     'fi',
+    '# The runner writes call-started before it asks the model. With that',
+    '# mark and no decision to post, the runner was stopped or failed',
+    '# after the call began, and the cost is not known. The post job',
+    '# then posts the bare line, which the ledger counts at the most',
+    '# one review can cost.',
+    'if [ "$flag" != post ] && [ "$flag" != redacted ] && [ -f "$OUT/call-started" ]; then',
+    '  rm -f "$OUT/verdict.txt" "$OUT/summary.txt" "$OUT/comment.txt"',
+    '  printf \'%s\\n\' redacted > "$OUT/post.txt"',
+    '  flag=redacted',
+    'fi',
+    '# Green on redacted: the post job needs this job\'s output, and it',
+    '# is the post job that ends red.',
     'if [ "$flag" = redacted ]; then',
     '  echo "comment=redacted" >> "$GITHUB_OUTPUT"',
-    '  exit 1',
+    '  exit 0',
+    'fi',
+    '# A decision the runner wrote is handed on whatever its exit code:',
+    '# the review was paid for, and the post job checks every file again.',
+    'if [ "$flag" = post ]; then',
+    '  echo "comment=post" >> "$GITHUB_OUTPUT"',
+    '  note',
+    '  exit 0',
     'fi',
     'if [ "$code" -ne 0 ]; then',
     '  printf \'%s\\n\' \'NO VERDICT (error: review)\' > "$OUT/verdict.txt"',
@@ -9524,11 +9626,7 @@ const CI_REVIEWER_SCRIPTS = {
     '  note',
     '  exit 0',
     'fi',
-    'if [ "$flag" = post ]; then',
-    '  echo "comment=post" >> "$GITHUB_OUTPUT"',
-    'else',
-    '  echo "comment=skip" >> "$GITHUB_OUTPUT"',
-    'fi',
+    'echo "comment=skip" >> "$GITHUB_OUTPUT"',
     'note',
     'exit 0',
   ],

@@ -122,8 +122,9 @@ jobs:
     needs: [gate]
     if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.gate.result == 'success' && needs.gate.outputs.inputs_ok == 'yes' && needs.gate.outputs.paid == 'on'
     runs-on: depot-ubuntu-24.04
-    # The runner's own limits add up to about 21 minutes: 5 for the read,
-    # 3 for the install and 12 for the model call on Opus.
+    # The runner's own limits add up to 20 minutes: 5 for the read, 3 for
+    # the install and 12 for the model call on Opus. Its deadline for the
+    # whole run is 24. A job that reaches this limit writes nothing.
     timeout-minutes: 30
     concurrency:
       group: ci-reviewer-paid
@@ -232,6 +233,7 @@ jobs:
           set -euo pipefail
           OUT="$CI_REVIEWER_OUT"
           mkdir -p "$OUT"
+          rm -f "$OUT/call-started"
           printf '%s\n' skip > "$OUT/post.txt"
           note() {
             flag=skip
@@ -253,9 +255,28 @@ jobs:
           if [ -f "$OUT/post.txt" ]; then
             flag="$(tr -d '[:space:]' < "$OUT/post.txt")"
           fi
+          # The runner writes call-started before it asks the model. With that
+          # mark and no decision to post, the runner was stopped or failed
+          # after the call began, and the cost is not known. The post job
+          # then posts the bare line, which the ledger counts at the most
+          # one review can cost.
+          if [ "$flag" != post ] && [ "$flag" != redacted ] && [ -f "$OUT/call-started" ]; then
+            rm -f "$OUT/verdict.txt" "$OUT/summary.txt" "$OUT/comment.txt"
+            printf '%s\n' redacted > "$OUT/post.txt"
+            flag=redacted
+          fi
+          # Green on redacted: the post job needs this job's output, and it
+          # is the post job that ends red.
           if [ "$flag" = redacted ]; then
             echo "comment=redacted" >> "$GITHUB_OUTPUT"
-            exit 1
+            exit 0
+          fi
+          # A decision the runner wrote is handed on whatever its exit code:
+          # the review was paid for, and the post job checks every file again.
+          if [ "$flag" = post ]; then
+            echo "comment=post" >> "$GITHUB_OUTPUT"
+            note
+            exit 0
           fi
           if [ "$code" -ne 0 ]; then
             printf '%s\n' 'NO VERDICT (error: review)' > "$OUT/verdict.txt"
@@ -266,11 +287,7 @@ jobs:
             note
             exit 0
           fi
-          if [ "$flag" = post ]; then
-            echo "comment=post" >> "$GITHUB_OUTPUT"
-          else
-            echo "comment=skip" >> "$GITHUB_OUTPUT"
-          fi
+          echo "comment=skip" >> "$GITHUB_OUTPUT"
           note
           exit 0
       - name: Upload the verdict
