@@ -449,6 +449,58 @@ test('a bot CI review comment with no account line stays unparsable', () => {
   assert.equal(counted.globalDaily, 500);
 });
 
+test('a comment whose cost cannot be read counts toward its own day only, and toward the totals whenever it was written', () => {
+  const head = 'a'.repeat(40);
+  // The bare line of the post job: no account line at all.
+  const bare = `CI review NO VERDICT (redacted) at ${head.slice(0, 7)}\n`;
+  const rows = classifyAccounts([account(), account({ label: 'BH2', priority: 2 })]);
+  const tally = (comments) => tallyLedger({ comments, rows, ledgerSince: '2026-11-20T00:00:00Z', now: NOW });
+  const at = (created) => tally([botComment(bare, created)]);
+  const day = (counted) => [counted.globalDaily, counted.accounts.get('BH1').daily, counted.accounts.get('BH2').daily];
+  const totals = (counted) => [counted.accounts.get('BH1').total, counted.accounts.get('BH2').total];
+  // Written today: the most one review can cost, on the day and on the totals, on every account.
+  const today = at('2026-11-23T01:00:00Z');
+  assert.deepEqual(day(today), [500, 500, 500]);
+  assert.deepEqual(totals(today), [500, 500]);
+  // Written three days ago: it is still on the totals, and it is no longer on today.
+  const old = at('2026-11-20T10:00:00Z');
+  assert.deepEqual(day(old), [0, 0, 0]);
+  assert.deepEqual(totals(old), [500, 500]);
+  // The day is the UTC day, to the second.
+  assert.deepEqual(day(at('2026-11-22T23:59:59Z')), [0, 0, 0]);
+  assert.deepEqual(day(at('2026-11-23T00:00:00Z')), [500, 500, 500]);
+  // A line whose cost can be read and one whose cost cannot are both counted on their own day.
+  const priced = postedBody('VERDICT: PASS', 'account BH1, credit API credit (Team), model claude-opus-5-5, cost_usd 4.20, VERDICT: PASS');
+  const mixed = tally([botComment(priced, '2026-11-20T10:00:00Z'), botComment(bare, '2026-11-20T11:00:00Z')]);
+  assert.deepEqual(day(mixed), [0, 0, 0]);
+  assert.deepEqual(totals(mixed), [920, 500]);
+  // Eight bare lines of an earlier day would have stopped every review of
+  // today: 4,000 cents of a 4,500 cent day. They leave today as it is.
+  const eight = tally(Array.from({ length: 8 }, () => botComment(bare, '2026-11-21T10:00:00Z')));
+  assert.deepEqual(day(eight), [0, 0, 0]);
+  assert.deepEqual(totals(eight), [4000, 4000]);
+  assert.equal(selectAccount({ table: table([account()]), tally: eight, now: NOW, capCents: 500, hasCredential: () => true, ledgerFlag: 'ok' }).ok, true);
+  // A comment with no date that can be read: its day is not known, so it counts toward today.
+  for (const created of [undefined, null, 'yesterday', '2026-11-20', 20261120]) {
+    const undated = at(created);
+    assert.deepEqual(day(undated), [500, 500, 500], String(created));
+    assert.deepEqual(totals(undated), [500, 500], String(created));
+  }
+  // The other kinds of line that cannot be read are counted the same way: an
+  // unknown label, a cost with three decimals, and a cost with no account.
+  const unreadable = [
+    'account ZZ9, credit API credit (Team), model claude-opus-5-5, cost_usd 1.00, VERDICT: PASS',
+    'account BH1, credit API credit (Team), model claude-opus-5-5, cost_usd 1.234, VERDICT: PASS',
+    'account none, credit none, model none, cost_usd 1.50, NO VERDICT (dry run)',
+  ];
+  for (const line of unreadable) {
+    const body = postedBody('VERDICT: PASS', line);
+    assert.deepEqual(day(tally([botComment(body, '2026-11-20T10:00:00Z')])), [0, 0, 0], line);
+    assert.deepEqual(totals(tally([botComment(body, '2026-11-20T10:00:00Z')])), [500, 500], line);
+    assert.deepEqual(day(tally([botComment(body, '2026-11-23T10:00:00Z')])), [500, 500, 500], line);
+  }
+});
+
 test('only a boolean true account is selectable', () => {
   for (const enabled of ['false', 0, null]) {
     const rows = classifyAccounts([account({ enabled })]);

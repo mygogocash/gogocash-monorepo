@@ -168,10 +168,16 @@ export function loadTable(source) {
   }
 }
 
-function addUnparsable(global, slots) {
-  global.daily += UNPARSABLE_CENTS;
+/**
+ * A comment of the bot whose cost cannot be read: the most one review can
+ * cost, on every account. It counts toward the totals whenever it was
+ * written, and toward a day only on its own day, like a comment whose cost
+ * can be read. A comment with no readable date counts toward today.
+ */
+function addUnparsable(global, slots, countsToday) {
+  if (countsToday) global.daily += UNPARSABLE_CENTS;
   for (const slot of slots.values()) {
-    slot.daily += UNPARSABLE_CENTS;
+    if (countsToday) slot.daily += UNPARSABLE_CENTS;
     slot.total += UNPARSABLE_CENTS;
   }
 }
@@ -193,38 +199,38 @@ export function tallyLedger({ comments, rows, ledgerSince, now }) {
     if (!body.startsWith('CI review ')) continue;
     const created = parseIso(comment?.created_at);
     if (created != null && since != null && created < since) continue;
+    const countsToday = created == null || new Date(created).toISOString().slice(0, 10) === today;
     const match = LEDGER_LINE.exec(body.split(/\r?\n/)[4] ?? '');
     if (created == null || !match) {
-      addUnparsable(global, slots);
+      addUnparsable(global, slots, countsToday);
       continue;
     }
     const label = match[1];
     const creditName = match[2];
     const costRaw = match[4];
     if (/\.\d{3,}/.test(costRaw)) {
-      addUnparsable(global, slots);
+      addUnparsable(global, slots, countsToday);
       continue;
     }
     const costCents = parseMoneyString(costRaw);
     if (costCents == null) {
-      addUnparsable(global, slots);
+      addUnparsable(global, slots, countsToday);
       continue;
     }
     if (label === 'none') {
       if (costCents === 0) continue;
-      addUnparsable(global, slots);
+      addUnparsable(global, slots, countsToday);
       continue;
     }
     if (!labels.has(label)) {
-      addUnparsable(global, slots);
+      addUnparsable(global, slots, countsToday);
       continue;
     }
     const slot = slots.get(label);
     slot.total += costCents;
     const key = `${label}\0${creditName}`;
     credits.set(key, (credits.get(key) ?? 0) + costCents);
-    const day = new Date(created).toISOString().slice(0, 10);
-    if (day === today) {
+    if (countsToday) {
       slot.daily += costCents;
       global.daily += costCents;
     }

@@ -20,8 +20,9 @@ No job holds both `id-token: write` and a write to the pull request. Model text 
 
 - **The checkouts.** Both take the commit of `main` the run started on. The checkout step has no `ref` input, and the review job starts only when the ref of the run is `refs/heads/main`. The workflow holds no `git` command.
 - **Node** is pinned to 26.5.1 in both jobs that start `main`'s code.
-- **Time.** The review job has 30 minutes. The runner's own limits add up to about 21: 5 for the read, 3 for the install of the SDK and 12 for the model call on Opus. The post job has 10 minutes.
-- **One paid review at a time.** The review job is in the concurrency group `ci-reviewer-paid`, and a queued run is never cancelled. The post job is in no group: a newly queued review must not cancel a post that is waiting, because the comment is the only record of the spend.
+- **Time.** The review job has 30 minutes. The runner's own limits add up to 20: 5 for the read, 3 for the install of the SDK and 12 for the model call on Opus. The runner also has one deadline of 24 minutes for the whole run, so a run that is still alive then writes its own line. The post job has 10 minutes.
+- **One paid review at a time.** The review job is in the concurrency group `ci-reviewer-paid` with `cancel-in-progress: false`. A review that has started is never cancelled by a newer one. A review that is still waiting can be: GitHub keeps one waiting run for a group, and cancels an older waiting run when a newer one is queued. A review that was cancelled while it waited spent nothing, and must be started again. This was not checked on Depot.
+- **The post job is in no group.** A newly queued review must not cancel a post that is waiting, because the comment is the only record of the spend.
 - **The token request.** Depot hands the token request credential to every step of the review job. So that job restores no cache and downloads nothing, and only the Review step acts on text from the pull request. Its last step removes the folder where the runner keeps its tokens.
 
 ## The paid switch
@@ -47,15 +48,18 @@ The rule names the run, not the job. A token minted from any job of a paid dispa
 
 ## How a pull request is read
 
-The reviewer does not check a pull request out, and it runs no code from one. `scripts/ci-reviewer/pr-data.mjs` reads the pull request through the GitHub API, with a read-only token and by SHA:
+The reviewer does not check a pull request out, and it runs no code from one. `scripts/ci-reviewer/pr-data.mjs` reads the pull request through the GitHub API, with a read-only token. Only two things are asked by the number of the pull request: its head, and its own numbers. Everything that reaches the model is asked by commit SHA.
 
-- **The pull request.** Its head must equal the head the run was started for, and it must be open.
-- **The file list,** every page. The list is not asked for by SHA, so the pull request is read again after it. A head, a base or a count that changed in between ends the read.
-- **The merge base,** from a comparison of the base and the head. The `base.sha` of a pull request is not the merge base once the base branch has moved.
-- **The trees** of the merge base and of the head. They are walked together, and a folder is read only when it differs. Every path that differs must be in the file list, and every listed file must be the blob that the tree holds. A changed file that the list leaves out is found here.
+- **The pull request.** Its head must equal the head the run was started for, and it must be open. Its numbers are read here: the changed files, and the added and removed lines.
+- **The comparison of the two commits:** the first page of `compare/{base.sha}...{head}`, with both commits named by SHA. It gives two things.
+  - The commit the diff starts from, which is the merge base. The `base.sha` of a pull request is not that commit once the base branch has moved.
+  - The file list of that diff, with its patches.
+- **No file list is asked by pull request number.** That list is the diff against whatever base branch the pull request has at that moment. A base that is switched while the list is read gives another diff, with the same paths, the same head blobs and numbers that can be made to add up.
+- **The pull request again.** Its head, its state, its base (the commit and the branch) and its numbers must be the ones that were read first. The list must add up to those numbers.
+- **The trees** of the merge base and of the head. They are walked from the commit the comparison itself names, so the list and the trees share one base. A folder is read only when it differs. Every path that differs must be in the file list, and every listed file must be the blob that the tree holds. A changed file that the list leaves out is found here.
 - **Blobs,** only for a file whose patch cannot be used. The bytes are checked against the blob's own SHA.
 
-Every request is a `GET`. A redirect is refused, because it could carry the token to another address.
+Every request is a `GET`, and only an answer with status 200 is read. A redirect is refused, because it could carry the token to another address.
 
 ## The text the model is handed
 
@@ -87,10 +91,13 @@ The added and removed lines of the text must equal the API's numbers, for each f
 | Tree reads for one pull request | 400 |
 | Title | 1 KB |
 | Description | 256 KB |
-| The whole user message | 768 KB |
+| The whole user message, for a review on Opus | 380 KB |
+| The whole user message, for a review on Sonnet | 156 KB |
 | The brief (the system prompt) | 8 KB |
 
-A KB is 1,024 bytes and a MB is 1,024 KB. The diff text is the hunks: the API's patch, or the one rebuilt from blobs. The header lines above them are not counted in the two diff caps. They are counted in the cap of the whole message, which holds the title, the description, the diff with its header lines, and the marker lines. The parts at their own caps add up to 657 KB, so the message cap leaves 111 KB for header lines.
+A KB is 1,024 bytes and a MB is 1,024 KB. The diff text is the hunks: the API's patch, or the one rebuilt from blobs. The header lines above them are not counted in the two diff caps. They are counted in the cap of the whole message, which holds the title, the description, the diff with its header lines, and the marker lines.
+
+The cap on the whole message is smaller than the caps of its parts added up (1 KB, 256 KB and 400 KB). So it decides for a pull request that is large in more than one of them. It is a number of the model, because the cost of a review is computed from it: see "What a review can cost". The largest message of the 18 eligible pull requests of 23 November 2026 is 324 KB.
 
 ## Why a read ends in NO VERDICT
 
@@ -104,8 +111,8 @@ Each line is fixed text. No text from a pull request is ever in one.
 | `NO VERDICT (error: github)` | A request failed, timed out, was redirected or was answered with something that cannot be read. |
 | `NO VERDICT (error: github rate limit)` | The API refused a request because of a rate limit. |
 | `NO VERDICT (incomplete: file cap)` | More than 100 changed files. |
-| `NO VERDICT (incomplete: file list)` | The API lists more or fewer files than `changed_files` says. |
-| `NO VERDICT (inconsistent: totals)` | The counts of the listed files do not add up to the counts of the pull request. |
+| `NO VERDICT (incomplete: file list)` | The comparison lists more or fewer files than `changed_files` of the pull request says. |
+| `NO VERDICT (inconsistent: totals)` | The counts of the listed files do not add up to the counts of the pull request. Or the base or a number of the pull request changed while it was read. |
 | `NO VERDICT (inconsistent: file list)` | The file list and the two trees disagree: a changed path is not listed, a listed file does not differ, or a blob or a status is not what the trees show. |
 | `NO VERDICT (incomplete: link or submodule)` | A changed entry is a symlink (mode 120000) or a submodule (mode 160000), on either side. |
 | `NO VERDICT (incomplete: file mode)` | A changed entry has a mode other than 100644 or 100755. |
@@ -134,13 +141,13 @@ A pull request that ends in an `incomplete` line is left to a seat review.
 4. **An empty diff.** A pull request with no changed file is not reviewed. A rename or a mode change with no line changed is a change, and is reviewed.
 5. **Eligibility, from data.** `main`'s `scripts/risk-tier.mjs` is asked about the paths of the file list, as a list and never as command arguments, so a file named `--repo` is a path like any other. Both names of a renamed file are in the list. A high tier, a founder lock, more than 100 paths (a renamed file is two) and a protected path each end the run. The protected paths are `.depot/`, `.github/`, `.claude/`, `scripts/ci/`, `scripts/ci-reviewer/`, `scripts/agent-hooks/`, `scripts/risk-tier.*` and `scripts/check-hidden-code.mjs`.
 6. **Recorded suites.** A recording or a recorded-suite spec among the paths ends the run. See the next section.
-7. **The title and the description.** Each is scanned by `main`'s hidden-code scanner as prose, for a run of invisible characters and for bidirectional controls. A title over 1 KB or a description over 256 KB is not cut: the run ends. Those caps are GitHub's own limits of 256 and 65,536 characters, at four bytes a character, so a text GitHub accepts is never over them. So does a text with a NUL character or half of a surrogate pair, and a text with a token shape. A whole message over 768 KB ends the run too.
+7. **The title and the description.** Each is scanned by `main`'s hidden-code scanner as prose, for a run of invisible characters and for bidirectional controls. A title over 1 KB or a description over 256 KB is not cut: the run ends. Those caps are GitHub's own limits of 256 and 65,536 characters, at four bytes a character, so a text GitHub accepts is never over them. So does a text with a NUL character or half of a surrogate pair, and a text with a token shape. A whole message over the cap of its model ends the run too: 380 KB on Opus and 156 KB on Sonnet. The model follows from the paths, before the message is built. A message that is over the cap of Sonnet is not moved to the dearer model.
 8. **A token shape in the diff** ends the run, as in version 1.
 9. **The hidden-code scan.** The head content of every changed file is fetched by its blob SHA and handed to `main`'s `scripts/check-hidden-code.mjs` as data. A renamed file is scanned under its new name and under its old one, because the scanner's rules depend on the name. Content with a NUL byte or with bytes that are not UTF-8 ends the run, also when the API gave a patch for the file.
 10. **The account**, from `main`'s `accounts.json` and the ledger. The day must still have room for the most this review can cost.
 11. **The count check**, on the diff as it stands in the user message.
 
-Steps 2 to 9 share one time limit of 5 minutes. When it is reached, every request in flight is stopped. The install of the SDK has 3 minutes. The model call has 12 minutes on Opus and 8 on Sonnet.
+Steps 2 to 9 share one time limit of 5 minutes. When it is reached, every request in flight is stopped. The install of the SDK has 3 minutes. The model call has 12 minutes on Opus and 8 on Sonnet. One deadline of 24 minutes covers the whole run.
 
 Commit messages are not read. Comments are read for the spend ledger only, from a file the job's ledger step writes, and no word of a comment reaches the model.
 
@@ -157,38 +164,85 @@ Still eligible: a pull request that only moves calls behind the data-access laye
 
 The two rules are fixed in `scripts/ci-reviewer/eligibility.mjs`, which is `main`'s code and founder-locked. Nothing in a pull request can change them. The folder is the one `main`'s planner reads (`RECORDED_ROOT` in `scripts/ci/mongo-specs.mjs`), and the name is the one every recorded suite of `main` has. A contract test fails if the planner's folder moves, or if `apps/api` holds a spec that calls itself recorded and is not on the list.
 
-One limit: the list reads names. A spec that replays recordings under another name is not on it. `main` has none today. The recordings such a spec would add or change are in the recordings folder, so they are on the list.
+One limit: the list reads names. A spec that replays recordings under another name is not on it, and `main` has four today:
+
+- `apps/api/src/admin/dashboard/dashboard-engagement.mongo.adapter.spec.ts`;
+- `apps/api/src/admin/dashboard/dashboard-members.mongo.adapter.spec.ts`;
+- `apps/api/src/admin/dashboard/dashboard-money.mongo.adapter.spec.ts`;
+- `apps/api/src/involve/involve-read.mongo.adapter.spec.ts`.
+
+Each reads files of the recordings folder and compares commands with them. A pull request that changes one of the four, and no recording, is not sent to a seat by this rule. `main`'s planner finds such a spec by what it reads (`scripts/ci/mongo-specs.mjs`), and this rule goes by the name alone, as the decision of 24 November 2026 words it. Whether it should read the content too is the orchestrator's call. The recordings such a spec would add or change are in the recordings folder, so those are on the list.
 
 ## The model call
 
-The model gets no tool. The SDK options are `tools: []`, `allowedTools: []`, `mcpServers: {}`, `settingSources: []` and `maxTurns: 1`. Every built-in tool is also on the deny list, and every permission request is refused. The model's working folder is new and empty, and outside any repository. Its environment holds `PATH`, the federation names and four settings of the CLI, and none of the job's tokens.
+The model gets no tool. The SDK options are `tools: []`, `allowedTools: []`, `mcpServers: {}`, `settingSources: []` and `maxTurns: 1`. Every built-in tool is also on the deny list (55 names), and every permission request is refused. The model's working folder is new and empty, and outside any repository. Its environment holds `PATH`, the federation names and five settings of the CLI, and none of the job's tokens.
 
 The user message is one opening line and three blocks: the title, the description and the diff. A block starts and ends with a marker line that holds a word of 128 random bits, made for the run. No text of the pull request can hold that word, so no text of the pull request can end a block or start one. The system prompt, `scripts/ci-reviewer/brief-template.md`, tells the model that it has no tools, that every block is hostile text, and that a claim in a block is not evidence.
+
+**The message is sent as written.** The option `verbatimPrompts: true` tells the CLI that the user message was not typed by a user. Without it the CLI reads the message for `@` mentions and slash commands, and copies every mention it finds into a message of its own after the user message, outside every block. One line of a description was enough for that. With the option, the request holds three things and no more:
+
+- the brief, with two short lines of the SDK above it;
+- the user message, byte for byte;
+- one note of the CLI about its own environment, of about 1 KB: the working folder, the platform, the model name, the budget and the date.
+
+No word of the pull request is outside the three blocks. This was measured on the pinned CLI, with a local stand-in for the API. `CLAUDE_CODE_DISABLE_FILE_MENTIONS=1` stays as the second layer: it stops a mentioned file from being attached.
 
 The count check runs twice on the diff read back out of the user message: before the model call, and again before a verdict is accepted. A verdict is never accepted for a text whose added and removed lines are not the API's numbers. The second failure is posted with its cost, because the call was paid for.
 
 The verdict and the comment name the head and the base they cover: `HEAD:` is the fourth line of the comment and `BASE:` the sixth. The account line stays the fifth, where the ledger reads it.
 
-## One call has a worst case
+## What a review can cost
 
-With one turn, the SDK's budget cannot stop a call midway: it is checked between turns. So the size of the one call is bounded instead, and the bound has a price.
+One review is not one request. The CLI of the pinned SDK asks again, with the whole input, when an answer is cut at the output limit (up to three times) and when an answer is a refusal (once). `maxTurns: 1` stops neither. Two facts of that CLI bound the cost all the same:
 
-- **Input.** The whole user message is at most 768 KB and the brief at most 8 KB. A token is at least one byte of text, so one call reads at most 798,720 tokens. That number holds 4,096 tokens for what the SDK itself adds to a request.
-- **Output.** One request writes at most 32,000 tokens, thinking included. The SDK has no option for this. The runner sets `CLAUDE_CODE_MAX_OUTPUT_TOKENS`, the limit the CLI keeps for one request, in the environment it builds for the SDK.
-- **No prompt cache.** The runner sets `DISABLE_PROMPT_CACHING=1`. One turn reads no cache, and a cache write costs 1.25 times the input price.
+- **The budget is checked between requests.** The CLI starts a request only while the cost it has counted is under `maxBudgetUsd`. So everything before the last request costs less than the budget.
+- **A later request sends the earlier answers again** as input. What is sent again was billed as output before, so it is at most the budget divided by the price of output.
 
-| Model | Tokens in, at most | Tokens out, at most | Price for a million tokens, in and out | Worst case of one call |
-|---|---|---|---|---|
-| `claude-opus-5-5` | 798,720 | 32,000 | 4.00 USD and 20.00 USD | 3.84 USD |
-| `claude-sonnet-5-5` | 798,720 | 32,000 | 2.00 USD and 10.00 USD | 1.92 USD |
+So a review costs less than the budget plus the worst case of one later request. Three choices follow.
+
+- **The budget is the worst case of the first request.** An answer that is whole is then never thrown away for its cost.
+- **The cap on the whole user message is a number of the model,** set so that the sum is inside the per-review cap. No cap was raised: the input was lowered.
+- **The gate holds the per-review cap,** which now covers a whole review.
+
+How one request is bounded:
+
+- **Input of the first request.** The user message at its cap and the brief at 8 KB. A token is at least one byte of text, so that many bytes are at most that many tokens. 4,096 tokens more are for what the CLI itself adds.
+- **Input of a later request.** The same, plus the earlier answers, plus 4,096 tokens for the lines the CLI adds each time it asks again.
+- **Output.** One request writes at most 32,000 tokens, thinking included. The SDK has no option for this. The runner sets `CLAUDE_CODE_MAX_OUTPUT_TOKENS`, the limit the CLI keeps for one request.
+- **No prompt cache.** The runner sets `DISABLE_PROMPT_CACHING=1`. A cache write costs 1.25 times the input price.
+
+| | `claude-opus-5-5` | `claude-sonnet-5-5` |
+|---|---|---|
+| Price for a million tokens, in and out | 4.00 and 20.00 USD | 2.00 and 10.00 USD |
+| The whole user message, at most | 380 KB | 156 KB |
+| The first request: tokens in and out, at most | 401,408 and 32,000 | 172,032 and 32,000 |
+| The first request, worst case. This is the budget | 2.25 USD | 0.67 USD |
+| A later request: tokens in and out, at most | 518,004 and 32,000 | 243,128 and 32,000 |
+| A later request, worst case | 2.72 USD | 0.81 USD |
+| **A whole review, worst case** | **4.97 USD** | **1.48 USD** |
+| The per-review cap, which is what is held | 5.00 USD | 1.50 USD |
 
 The prices are Anthropic's list prices, read on 24 November 2026. Neither model has a higher price for a long prompt. A workspace pinned to US-only inference pays 1.1 times these prices.
 
-**The gate.** Before a review starts, the day must still have room for it. The runner holds the per-review cap or the worst case of one call, whichever is more: 5.00 USD for a review on Opus and 1.92 USD for one on Sonnet. The Sonnet cap of 1.50 USD is less than one call can cost, so it is not what is held. On top of that, 5.00 USD is held back for the review before this one, whose comment may not be posted yet. A day whose remaining cap is under that sum does not start a review: the run ends in `NO VERDICT (budget)`.
+**A request that broke off.** One thing is outside that sum, because the CLI does not count it. When a request ends with no answer of the API (a dropped connection), the CLI sends it again, and the cost it reports leaves the first one out. The API may have billed it.
 
-To change a bound, change the constant in `scripts/ci-reviewer/prompt.mjs` (the caps of the message and of the brief) or in `scripts/ci-reviewer/sdk-options.mjs` (the output limit and the prices), and the numbers in the two tests that pin them.
+- The CLI says so with an `api_retry` message. One with no HTTP status is a request that broke off. The runner bills each at the worst case of one later request: 2.72 USD on Opus and 0.81 USD on Sonnet. When the run itself ended in such a failure, the last request is billed too.
+- A failure with an HTTP status (429, 500, 529) was refused by the API. It is not billed.
+- The CLI may send a failed request again twice: the runner sets `CLAUDE_CODE_MAX_RETRIES=2`, and the CLI's own default is 10. So at most three requests can be lost in one review: 8.16 USD on Opus and 2.43 USD on Sonnet, in the very worst case.
+- This is billed in the ledger after the fact. It is not part of what is held before a review starts.
 
-These numbers are computed, not measured. No call was made to the model while this was built. The first paid run should be checked against the usage page of the Console: one request, and a cost under the worst case.
+**The gate.** Before a review starts, the day must still have room for it. The runner holds the per-review cap: 5.00 USD for a review on Opus and 1.50 USD for one on Sonnet. On top of that, 5.00 USD is held back for the review before this one, whose comment may not be posted yet. A day whose remaining cap is under that sum does not start a review: the run ends in `NO VERDICT (budget)`.
+
+To change a bound, change the constant in `scripts/ci-reviewer/sdk-options.mjs` (the two message caps, the output limit, the retry limit and the prices) or in `scripts/ci-reviewer/prompt.mjs` (the cap of the brief), and the numbers in the tests that pin them. A test fails when the worst case of a review is over the cap of its model.
+
+These numbers are computed. No call was made to the model while this was built. What they rest on was measured on the pinned CLI 2.1.325, against a local stand-in for the API on 127.0.0.1, inside a sandbox that allows loopback only:
+
+- a cut answer is asked for again, with the earlier answer as input, and a budget that is spent stops the next request;
+- a refusal is asked for again once;
+- a request that broke off is sent again and is not in the reported cost, and `CLAUDE_CODE_MAX_RETRIES` bounds how often;
+- the request carries `max_tokens: 32000`, no cache mark and no tool.
+
+The first paid run should be checked against the usage page of the Console: the number of requests, a cost under the worst case, and no system message in the request that names an `@` token.
 
 ## The post job's re-check
 
@@ -210,7 +264,7 @@ What the job posts, in each case:
 | The head could not be read | One `NO VERDICT (head not confirmed)` line, with the cost | green |
 | A check failed | One `NO VERDICT (post check)` line, with the cost. No verdict, no finding and no other text of the artifact | red |
 | A check failed, and the cost cannot be read | The bare `NO VERDICT (post check)` line, with no account line | red |
-| The review job found a secret shape in its own verdict | The fixed `NO VERDICT (redacted)` line, with no account line | red |
+| The review job found a secret shape in its own verdict, or its runner left no decision after the model call had started | The fixed `NO VERDICT (redacted)` line, with no account line | red |
 | The run does not stand for a paid review, or has no pull request or head to post for | Nothing | red |
 
 The module only reads. It writes the text to post to `comment.txt` in `CI_REVIEWER_POST_OUT`, a folder of the post job's own, and the job's step posts that file and no other. The step removes any file of that name first, so a file that was left there, or the artifact's own comment, is never what is posted.
@@ -219,24 +273,36 @@ The module only reads. It writes the text to post to `comment.txt` in `CI_REVIEW
 
 The ledger is the verdict comments themselves. A review's cost is on the fifth line of its comment, and the next review adds those lines up. There is no other record.
 
-- **Every paid review gets an entry.** The review job writes the cost of a review into its artifact, alone in `summary.txt`: one line with the account, the credit, the model, the cost and the verdict line. The post job writes an entry whether or not it posts a verdict: for a head that moved, for a head it could not read, and for a failed check.
-- **A cost that cannot be read is the maximum.** When `summary.txt` is missing, or its line is not one `main` could have written for an account of `main`'s table, the cost is not read as a number. The entry is then a line with no account line, and the ledger counts it at 5.00 USD, the most one review can cost, on every account. The redacted line is counted the same way. That over-counts and never hides spend.
+- **A paid review gets an entry on every way out that its job lives through.** The runner writes a mark, `call-started`, before it asks the model, and it does not ask without the mark. From then on:
+  - the runner's own decision carries the cost, and removes the mark;
+  - an error nothing else caught, and the deadline of the whole run, write a paid line at the most one review can cost;
+  - a cleanup that fails does not take the decision with it;
+  - when the process is gone and left no decision, the Review step finds the mark and hands on `redacted`: the post job posts the bare line.
+- **The post job writes an entry whether or not it posts a verdict:** for a head that moved, for a head it could not read, and for a failed check. The review job writes the cost into its artifact, alone in `summary.txt`: one line with the account, the credit, the model, the cost and the verdict line.
+- **A cost that cannot be read is the maximum.** When `summary.txt` is missing, or its line is not one `main` could have written for an account of `main`'s table, the cost is not read as a number. The entry is then a line with no account line, and the ledger counts it at 5.00 USD, the most one review can cost, on every account. The redacted line is counted the same way. Such a line counts toward the totals whenever it was written, and toward a day only on its own day, like any other line. That over-counts and never hides spend.
 - **Only the bot's comments count.** Only comments by `depot-code-access[bot]` through the Depot app count. A comment by anyone else adds nothing.
 - **Who can lower it.** Anyone who can delete or edit that bot's comments can lower the recorded spend. Whether a job of another workflow can do that with its own token is not measured. The workspace limit in the Console is the bound that does not depend on the ledger.
 - **The read.** The review job reads every issue comment since `ledger_since`, at most 32 MiB of them. That is about 140 days at the rate of November 2026. A longer list does not parse, and every review then ends `NO VERDICT (error: ledger)`. Nothing is read as zero spend. To shorten the list, move `ledger_since` forward. Older spend is then forgotten, so first lower `total_cap_usd` and each credit's `allowed_usd` by what was spent.
-- **One gap is left.** When GitHub refuses the comment itself, nothing can be recorded. The post job is red, and the next review still holds 5.00 USD back for the one before it.
+
+Two gaps are left. Each hides one review at most, and the next review still holds 5.00 USD back for the one before it.
+
+- **GitHub refuses the comment itself.** Nothing can be recorded. The post job is red.
+- **The review job is cancelled, or its machine is lost, after the model call has started.** Its step never ends, so the post job is told nothing. Cancel a run of this workflow before its Review step starts, or not at all. The run list shows every cancel, and the usage page of the Console shows what it cost.
 
 ### What a review is billed
 
-The posted cost is the cost the SDK reports. The pinned SDK yields an error result and then throws. The runner keeps the result it read before the throw, because that result holds the cost and the reason.
+The posted cost is the cost the CLI reports, in whole cents. A part of a cent is billed as a cent. The pinned SDK yields an error result and then throws. The runner keeps the result it read before the throw, because that result holds the cost and the reason.
 
 - A budget stop prints `NO VERDICT (budget)`. The true cost is recorded.
 - A turn stop prints `NO VERDICT (cap)`.
 - An API error prints `NO VERDICT (error: api)`.
 - Any other error result prints `NO VERDICT (error: <subtype>)`.
 - A stream that throws after a success result prints `NO VERDICT (error: <kind>)`. No verdict is read from a run that did not end cleanly.
+- An error nothing else caught prints `NO VERDICT (error: runner)`, and a run that reached its deadline prints `NO VERDICT (error: deadline)`. After the model call has started, both are billed the most one review can cost.
 
-When no cost is readable, the review is billed what is held for it: 5.00 USD on Opus and 1.92 USD on Sonnet. That is the case when the review threw before any result, or the result held no number.
+Each request that broke off with no answer adds the worst case of one request: see "What a review can cost".
+
+When no cost is readable, the review is billed what is held for it: 5.00 USD on Opus and 1.50 USD on Sonnet. That is the case when the review threw before any result, or the result held no number.
 
 ## Why a run ends in NO VERDICT before the model call
 
@@ -260,20 +326,22 @@ These lines come from the runner. The lines of the read are in the table above.
 | `NO VERDICT (hidden text in description)` | The title or the description holds a run of invisible characters or a bidirectional control. |
 | `NO VERDICT (incomplete: description)` | The title or the description holds a NUL character or half of a surrogate pair. |
 | `NO VERDICT (incomplete: description size)` | The title is over 1 KB or the description is over 256 KB. |
-| `NO VERDICT (incomplete: message size)` | The whole user message is over 768 KB. |
+| `NO VERDICT (incomplete: message size)` | The whole user message is over the cap of its model: 380 KB on Opus, 156 KB on Sonnet. |
 | `NO VERDICT (secret shape in diff)` or `NO VERDICT (secret shape in description)` | The text holds a token shape. |
 | `NO VERDICT (hidden code)` | `main`'s scanner reports a finding in the head content of a changed file. |
 | `NO VERDICT (incomplete: binary)` | The head content of a changed file holds a NUL byte, or bytes that are not UTF-8. |
 | `NO VERDICT (no account)`, `NO VERDICT (budget)` or `NO VERDICT (credit expired)` | No account can pay for the review. `budget` also means that the day has less room left than one review can cost. |
 | `NO VERDICT (error: brief)` | The brief could not be read or filled, or is over 8 KB. |
 | `NO VERDICT (no access)` or `NO VERDICT (error: oidc)` | The identity token could not be minted. |
-| `NO VERDICT (error: sdk)` | The SDK could not be installed, or the install folder holds more than the pinned packages. |
+| `NO VERDICT (error: sdk)` | The SDK could not be installed, the install folder holds more than the pinned packages, or a package is not the pinned content. |
 | `NO VERDICT (error: sandbox)` | The temp folder is inside a repository. |
-| `NO VERDICT (error: review)` | Written by the Review step itself: the runner ended with an error and no line of its own. Nothing is posted. |
+| `NO VERDICT (error: runner)` | An error nothing else caught, or the mark of the call could not be written. Before the model call nothing was spent. |
+| `NO VERDICT (error: deadline)` | The whole run did not end within 24 minutes. Before the model call nothing was spent. |
+| `NO VERDICT (error: review)` | Written by the Review step itself: the runner ended with an error, before the model call, and with no line of its own. Nothing is posted. |
 
 ## Lines posted after a model call
 
-A model call is paid for, so its line is always posted with its cost: `VERDICT: PASS`, `VERDICT: FAIL`, `NO VERDICT (format)`, `NO VERDICT (model)`, `NO VERDICT (budget)`, `NO VERDICT (cap)`, `NO VERDICT (incomplete: counts)` and `NO VERDICT (error: <word>)`. The post job can replace it with `NO VERDICT (stale head)`, `NO VERDICT (head not confirmed)` or `NO VERDICT (post check)`. A verdict that holds a secret shape, or one of the run's own credentials, is posted as the fixed line `CI review NO VERDICT (redacted)`.
+A model call is paid for, so its line is always posted with its cost: `VERDICT: PASS`, `VERDICT: FAIL`, `NO VERDICT (format)`, `NO VERDICT (model)`, `NO VERDICT (budget)`, `NO VERDICT (cap)`, `NO VERDICT (incomplete: counts)` and `NO VERDICT (error: <word>)`. The post job can replace it with `NO VERDICT (stale head)`, `NO VERDICT (head not confirmed)` or `NO VERDICT (post check)`. A verdict that holds a secret shape, or one of the run's own credentials, is posted as the fixed line `CI review NO VERDICT (redacted)`. The same line stands for a review whose runner left no decision after its model call had started: the cost is not known, so the line has no account line and counts at the maximum.
 
 ## The posted comment
 
@@ -320,7 +388,9 @@ The review job installs `@anthropic-ai/claude-agent-sdk@0.3.325` in a temp folde
 
 The runner then reads what is on disk. Any package besides the SDK and its platform packages, or any other version, ends the run with `NO VERDICT (error: sdk)` before the SDK is loaded. That includes a package nested inside one of them: anything named `node_modules` in a package folder, at any depth, is refused, and so is a link. The runner removes the install folder and the npm home when the review ends.
 
-To move the pin, change `SDK_VERSION` in `scripts/ci-reviewer/sdk-options.mjs` to a version at least 7 days old.
+**The content is pinned too.** `sdk-options.mjs` holds the sha512 that the registry names for the tarball of the SDK and of each of its eight platform packages at this version, read on 24 November 2026. npm checks every tarball it unpacks against the value the registry names, and writes that value into `node_modules/.package-lock.json`. The runner reads it there. A package whose value is not the pinned one, or that has none, ends the run with `NO VERDICT (error: sdk)`.
+
+To move the pin, change `SDK_VERSION` in `scripts/ci-reviewer/sdk-options.mjs` to a version at least 7 days old, and the nine values beside it. `npm view <package>@<version> dist.integrity` prints each one.
 
 ## Tests
 
@@ -331,6 +401,12 @@ To move the pin, change `SDK_VERSION` in `scripts/ci-reviewer/sdk-options.mjs` t
 
 ## What is not proven
 
-- **No paid run was made.** Nothing here was run against the real SDK or the model. The cost bounds are computed from the documented limits.
-- **Depot.** The dispatch path of the workflow has not run on Depot: the file is not on `main` yet. Two things rest on Depot behaving as GitHub does: a job without `id-token: write` gets no token request credential, and a job that ends red still hands its outputs to the next job (the redacted line depends on that).
+- **No paid run was made,** and no call was made to the model. What the model does with any text is not measured.
+- **The pinned SDK and its CLI were run on macOS only** (darwin-arm64), against a local stand-in for the API. The Linux binary of the same version was not run.
+- **Depot.** The dispatch path of the workflow has not run on Depot: the file is not on `main` yet. These rest on Depot behaving as GitHub does, or are not known:
+  - a job without `id-token: write` gets no token request credential;
+  - a review job that ends red after its Review step (a failed upload) still hands its outputs to the post job. The redacted line no longer depends on this: the Review step ends green on it;
+  - what happens to a waiting run of the concurrency group when a newer one is queued;
+  - whether a step with `always()` runs after a cancel or after the job's time limit.
+- **GitHub at the moment a base branch is switched.** The reviewer no longer asks for anything that follows the base branch of the pull request, except its numbers, which the list must add up to.
 - **The severity net** is a net, as described above.
