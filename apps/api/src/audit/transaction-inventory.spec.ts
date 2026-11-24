@@ -44,13 +44,12 @@ import {
  * that the committed page names `--totals` and that the committed JSON parses.
  * Other tests pin, from the scan in memory, the two files a `--totals` run
  * writes: the whole JSON as a parsed value, with its final newline, and from
- * the page only its title line, that it names `--totals`, the words 'may be
- * behind the shard files' in its first six lines, the label and number of
- * each of its four count rows, its Wrappers heading with its count, and the
- * number of its rows: one Wrappers row per wrapper and one Sites row per
- * site. The cells of those rows are not pinned on the page, apart from the
- * kind that a Sites row starts with: the shards hold the same wrappers and
- * sites, and are compared byte for byte.
+ * the page its title line, that it names `--totals`, the words 'may be
+ * behind the shard files' in its first six lines, its four count rows, its
+ * Wrappers heading with its count, and every Wrappers row and every Sites
+ * row, cell by cell and in order. The rest of the page is fixed text that
+ * does not come from the scan (the rest of its banner, the note under it,
+ * its other headings and its table header rows), and it is not pinned.
  *
  * When it fails: run `npm run audit:transaction-inventory -w gogocash-api`
  * and commit the shard files that changed.
@@ -178,25 +177,34 @@ describe('transaction inventory', () => {
     expect(page.split('\n').slice(0, 6).join('\n')).toMatch(
       /may be behind the shard files/i,
     );
-    const { counts } = inventory;
+    const { counts, definitions } = inventory;
     for (const row of [
-      `| Opening sites | ${counts.opening} |`,
-      `| Wrapper sites | ${counts.wrapper} |`,
-      `| Wrapper callers | ${counts['wrapper-caller']} |`,
-      `| Unresolved | ${counts.unresolved} |`,
+      `| Opening sites | ${counts.opening} | ${definitions.opening} |`,
+      `| Wrapper sites | ${counts.wrapper} | ${definitions.wrapper} |`,
+      `| Wrapper callers | ${counts['wrapper-caller']} | ${definitions['wrapper-caller']} |`,
+      `| Unresolved | ${counts.unresolved} | ${definitions.unresolved} |`,
     ]) {
-      expect(page).toContain(`\n${row} `);
+      expect(page).toContain(`\n${row}\n`);
     }
     const lines = page.split('\n');
     expect(lines).toContain(`## Wrappers (${inventory.wrappers.length})`);
-    expect(lines.filter((line) => line.startsWith('| `'))).toHaveLength(
-      inventory.wrappers.length,
+    expect(lines.filter((line) => line.startsWith('| `'))).toEqual(
+      inventory.wrappers.map(
+        (w) => `| \`${w.name}\` | \`${w.file}\` | ${w.reach} |`,
+      ),
     );
+    const cell = (values: string[]) =>
+      values.map((value) => `\`${value}\``).join(', ');
     expect(
       lines.filter((line) =>
         /^\| (opening|wrapper|wrapper-caller)( \(unresolved\))? \|/.test(line),
       ),
-    ).toHaveLength(inventory.sites.length);
+    ).toEqual(
+      inventory.sites.map(
+        (s) =>
+          `| ${s.kind}${s.unresolved ? ' (unresolved)' : ''} | \`${s.file}\` | \`${s.enclosing}\` | \`${s.via}\` | ${s.ordinal} | ${cell(s.models)} | ${cell(s.collections)} | ${cell(s.sessionPassedTo)} |`,
+      ),
+    );
   });
 
   it('the --totals files are the two whole-API entries the write list ends with', () => {
