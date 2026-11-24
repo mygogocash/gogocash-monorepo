@@ -359,3 +359,56 @@ test('CI reviewer lock globs do not lock a sibling note or the workflows script'
     assert.match(run.stdout, /founder-lock: ok/);
   }
 });
+
+const HIDDEN_CODE_CHECK = 'scripts/check-hidden-code.mjs';
+
+const HIDDEN_CODE_CHECK_UNLOCKED = [
+  'scripts/check-hidden-code.test.mjs',
+  'scripts/check-hidden-code-notes.md',
+  'scripts/check-hidden.mjs',
+  'scripts/check-hidden-codeX/a.mjs',
+];
+
+/** Scratch-copy mutant: RISK_TIER_CONFIG points these tests at a copy. Unset, they use the repo config. */
+function hiddenCodeConfigPath() {
+  return process.env.RISK_TIER_CONFIG ? resolve(process.env.RISK_TIER_CONFIG) : configPath;
+}
+
+function runHiddenCodeGate(file) {
+  const args = [script, '--founder-locked'];
+  if (process.env.RISK_TIER_CONFIG) args.push('--config', hiddenCodeConfigPath());
+  args.push('--files', file);
+  return spawnSync(process.execPath, args, { encoding: 'utf8', cwd: repoRoot });
+}
+
+test('automerge gate locks the hidden-code check the CI reviewer runs', () => {
+  const run = runHiddenCodeGate(HIDDEN_CODE_CHECK);
+  const output = `${run.stdout}\n${run.stderr}`;
+  assert.equal(run.status, 1, output);
+  assert.match(run.stdout, /^scripts\/check-hidden-code\.mjs$/m);
+  assert.match(output, /founder-locked path; founder merges/);
+});
+
+test('the hidden-code check is tier high and founder-locked', () => {
+  const config = loadConfig(hiddenCodeConfigPath());
+  const result = classifyPaths([HIDDEN_CODE_CHECK], config);
+  assert.equal(result.tier, 'high', HIDDEN_CODE_CHECK);
+  assert.equal(result.founderLocked, true, HIDDEN_CODE_CHECK);
+  const hit = result.hits.find((entry) => entry.path === HIDDEN_CODE_CHECK);
+  assert.ok(hit, HIDDEN_CODE_CHECK);
+  assert.equal(hit.tier, 'high', HIDDEN_CODE_CHECK);
+  assert.equal(hit.founderLocked, true, HIDDEN_CODE_CHECK);
+  assert.equal(hit.glob, HIDDEN_CODE_CHECK);
+});
+
+test('the hidden-code check glob does not lock a sibling test, note, or near name', () => {
+  const config = loadConfig(hiddenCodeConfigPath());
+  for (const path of HIDDEN_CODE_CHECK_UNLOCKED) {
+    const result = classifyPaths([path], config);
+    assert.equal(result.founderLocked, false, path);
+    assert.equal(evaluateFounderLock([path], config).blocked, false, path);
+    const run = runHiddenCodeGate(path);
+    assert.equal(run.status, 0, `${path}\n${run.stdout}\n${run.stderr}`);
+    assert.match(run.stdout, /founder-lock: ok/);
+  }
+});

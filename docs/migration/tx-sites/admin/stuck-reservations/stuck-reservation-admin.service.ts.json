@@ -1,0 +1,62 @@
+{
+  "file": "admin/stuck-reservations/stuck-reservation-admin.service.ts",
+  "wrappers": [
+    {
+      "name": "clearRows",
+      "file": "admin/stuck-reservations/stuck-reservation-admin.service.ts",
+      "reach": "private"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "admin/stuck-reservations/stuck-reservation-admin.service.ts",
+      "enclosing": "StuckReservationAdminService.adoptExistingDeeplink",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "deeplinkModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "currentWriteFence()?.assertInSession",
+        "this.adminActivity.appendRequired",
+        "this.cachedDeeplinkEvidence",
+        "this.reservations().findOne",
+        "this.reservations().updateOne"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/stuck-reservations/stuck-reservation-admin.service.ts",
+      "enclosing": "StuckReservationAdminService.clear",
+      "via": "clearRows",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "(the wrapper's own work)"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "admin/stuck-reservations/stuck-reservation-admin.service.ts",
+      "enclosing": "StuckReservationAdminService.clearRows",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "deeplinkModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.cachedDeeplinkEvidence",
+        "this.reservations().findOne",
+        "this.reservations().updateOne"
+      ],
+      "unresolved": false
+    }
+  ]
+}

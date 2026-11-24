@@ -1,0 +1,135 @@
+{
+  "call": {
+    "service": "QuestProvisionalScoreCoordinator",
+    "method": "enqueueConversionDocument",
+    "boundaries": "start_and_end_minus_1ms"
+  },
+  "output": {
+    "ok": true,
+    "value": 1
+  },
+  "effects": {
+    "logs": [],
+    "jobs": [
+      {
+        "op": "inserted",
+        "row": {
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "conversion_id": {
+            "$oid": "640300000000000000000201"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "job_key": "job-key-0001",
+          "observed_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "quest_id": {
+            "$oid": "640300000000000000000001"
+          },
+          "source_authoritative": false,
+          "source_payload_hash": "d375e31f3617966e1319a8a35d85b5128202bf530c89791dfca720652ed9228b",
+          "status": "pending",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "leases": [],
+    "states": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$or": [
+            {
+              "provisional_scoring.window_start_at": {
+                "$lte": {
+                  "$date": "2026-11-10T05:00:00.000Z"
+                }
+              },
+              "provisional_scoring.window_end_exclusive_at": {
+                "$gt": {
+                  "$date": "2026-11-10T05:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "_id": {
+            "$in": [
+              {
+                "$oid": "640300000000000000000001"
+              },
+              {
+                "$oid": "640300000000000000000002"
+              }
+            ]
+          },
+          "provisional_scoring.policy": "tracked_pending_v1",
+          "provisional_scoring.state": {
+            "$in": [
+              "shadow",
+              "live"
+            ]
+          },
+          "provisional_scoring.arrival_grace_end_at": {
+            "$gt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "provisional_scoring": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "quest_provisional_score_jobs",
+        "filter": {
+          "job_key": "job-key-0001"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "job_key": "job-key-0001",
+            "quest_id": {
+              "$oid": "640300000000000000000001"
+            },
+            "conversion_id": {
+              "$oid": "640300000000000000000201"
+            },
+            "source_payload_hash": "d375e31f3617966e1319a8a35d85b5128202bf530c89791dfca720652ed9228b",
+            "observed_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "source_authoritative": false,
+            "status": "pending",
+            "attempts": 0,
+            "available_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "multi": false
+      }
+    ]
+  }
+}
