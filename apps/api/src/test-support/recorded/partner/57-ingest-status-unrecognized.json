@@ -108,6 +108,7 @@
         }
       }
     ],
-    "breakerEvents": []
+    "breakerEvents": [],
+    "questOutbox": []
   }
 }

@@ -76,6 +76,74 @@
         "projection": null
       },
       {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "partner_action",
+          "source_event_id": "partner:minipay:evt-amount-zero"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "partner_action",
+          "source_event_id": {
+            "$regex": "^partner:minipay:evt-amount-zero:v\\d+$"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "quest_outbox",
+        "document": {
+          "source_type": "partner_action",
+          "source_event_id": "partner:minipay:evt-amount-zero",
+          "aggregate_id": "66f000000000000000000001",
+          "event_type": "partner_action_recorded",
+          "transition_version": 1,
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "payload": {
+            "user_id": "66f000000000000000000001",
+            "partner_key": "minipay",
+            "action_key": "ecosystem_interaction",
+            "rank_bearing": false,
+            "verification_mode": "partner_attested",
+            "value_kind": "amount_minor",
+            "amount_minor": 0,
+            "tx_hash": null,
+            "log_index": null,
+            "chain_id": null,
+            "settlement_hold_hours": 24,
+            "config_revision": 3
+          },
+          "status": "pending",
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-11-23T05:30:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-22T05:56:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T05:56:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
         "op": "insert",
         "collection": "partner_event_receipts",
         "document": {
@@ -149,6 +217,49 @@
         }
       }
     ],
-    "breakerEvents": []
+    "breakerEvents": [],
+    "questOutbox": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6b0283f009080706050015e5"
+          },
+          "source_type": "partner_action",
+          "source_event_id": "partner:minipay:evt-amount-zero",
+          "aggregate_id": "66f000000000000000000001",
+          "event_type": "partner_action_recorded",
+          "transition_version": 1,
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "payload": {
+            "user_id": "66f000000000000000000001",
+            "partner_key": "minipay",
+            "action_key": "ecosystem_interaction",
+            "rank_bearing": false,
+            "verification_mode": "partner_attested",
+            "value_kind": "amount_minor",
+            "amount_minor": 0,
+            "tx_hash": null,
+            "log_index": null,
+            "chain_id": null,
+            "settlement_hold_hours": 24,
+            "config_revision": 3
+          },
+          "status": "pending",
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-11-23T05:30:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-22T05:56:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T05:56:00.000Z"
+          }
+        }
+      }
+    ]
   }
 }

@@ -328,6 +328,7 @@
     ],
     "partnerCredentials": [],
     "partnerReceipts": [],
-    "breakerEvents": []
+    "breakerEvents": [],
+    "questOutbox": []
   }
 }

@@ -15,13 +15,16 @@
         "collection": "partner_apps",
         "filter": {},
         "limit": null,
-        "sort": {},
+        "sort": {
+          "partner_key": 1
+        },
         "projection": null
       }
     ],
     "partnerApps": [],
     "partnerCredentials": [],
     "partnerReceipts": [],
-    "breakerEvents": []
+    "breakerEvents": [],
+    "questOutbox": []
   }
 }
