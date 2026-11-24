@@ -12,14 +12,14 @@ the founder confirms the retire list first.
 
 | What | Count |
 | --- | --- |
-| Files that name MongoDB | 182 (147 in `apps/api/scripts`, 35 in `scripts`) |
-| Keep and port | 182 (55 read only, 127 that write) |
+| Files that name MongoDB | 186 (147 in `apps/api/scripts`, 39 in `scripts`) |
+| Keep and port | 186 (59 read only, 127 that write) |
 | Retire (proposed) | 0 |
 | Ask | 0 |
 
 ## Size of the port
 
-**39 to 75 Parts** for the kept scripts. The assumption: one
+**40 to 76 Parts** for the kept scripts. The assumption: one
 Part ports 5 to 8 read-only scripts, or 2 to 4 scripts that write. A
 writing script also needs its dry run and its safety checks ported. The
 ask rows are not in this estimate.
@@ -207,7 +207,11 @@ ask rows are not in this estimate.
 | `scripts/backup/local-restore-proof.sh` | keep-and-port | yes (write method) | Named by: another script, package script. |
 | `scripts/backup/mongo-r2-backup.sh` | keep-and-port | no | Named by: Dockerfile, another script, document. |
 | `scripts/backup/mongo-r2-backup.test.mjs` | keep-and-port | no | A test: it follows mongo-r2-backup.sh. |
-| `scripts/ci/mongo-specs.mjs` | keep-and-port | no | Named by: another script, workflow. |
+| `scripts/ci-reviewer/eligibility.mjs` | keep-and-port | no | Named by: another script. |
+| `scripts/ci-reviewer/eligibility.test.mjs` | keep-and-port | no | A test: it follows eligibility.mjs. |
+| `scripts/ci-reviewer/runner.mjs` | keep-and-port | no | Named by: another script, workflow. |
+| `scripts/ci-reviewer/runner.test.mjs` | keep-and-port | no | A test: it follows runner.mjs. |
+| `scripts/ci/mongo-specs.mjs` | keep-and-port | no | Named by: another script, document, workflow. |
 | `scripts/e2e-init-mongo-rs.sh` | keep-and-port | no | Named by: document, knowledge page, package script. |
 | `scripts/e2e-run-tests.sh` | keep-and-port | no | Named by: another script, document, list, package script, workflow. |
 | `scripts/e2e-stack.sh` | keep-and-port | no | Named by: another script, document, knowledge page, package script. |
@@ -234,7 +238,7 @@ ask rows are not in this estimate.
 | `scripts/policy-category-integrity-qa.sh` | keep-and-port | yes (write method, writes through an API) | Named by: API source or test, document, knowledge page. |
 | `scripts/reconcile-affiliate-mint-reservations.cjs` | keep-and-port | yes (write method) | Named by: API source or test, another script, document. |
 | `scripts/selective-sync-beta-db.sh` | keep-and-port | yes (write method) | Named by: another script, document. |
-| `scripts/staging-coupon-qa-mongo.cjs` | keep-and-port | yes (write method) | Named by: API source or test, another script. |
+| `scripts/staging-coupon-qa-mongo.cjs` | keep-and-port | yes (write method) | Named by: API source or test, another script, document. |
 | `scripts/staging-coupon-qa.sh` | keep-and-port | yes (runs a script that writes) | Named by: API source or test, document, knowledge page. |
 | `scripts/staging-money-contract-qa.sh` | keep-and-port | yes (writes through an API) | Named by: API source or test, knowledge page. |
 | `scripts/staging-policy-lifecycle-qa.sh` | keep-and-port | yes (writes through an API) | Named by: API source or test, another script, document, knowledge page. |
