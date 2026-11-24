@@ -1610,12 +1610,21 @@ test('a request that broke off with no answer is billed at the worst case of one
   for (const status of [529, 429, 500]) {
     assert.equal(await billed(guide, (fx) => [retry(status), retry(status), answer(fx)]), `${BH1}, cost_usd 0.60, VERDICT: PASS`, String(status));
   }
-  // The run itself ended in a request that broke off: that last one is billed as well.
+  // The run itself ended in a failure, after requests that broke off. The CLI
+  // says nothing about the last request, so it is billed as one more.
   assert.equal(await billed(guide, () => [retry(null), retry(null), apiError]), `${BH1}, cost_usd 8.16, NO VERDICT (error: api)`);
-  // It ended in a refusal by the API after one that broke off: one lost request, not two.
-  assert.equal(await billed(guide, () => [retry(null), retry(529), apiError]), `${BH1}, cost_usd 2.72, NO VERDICT (error: api)`);
-  // Refused twice and then given up: nothing was billed, and nothing is added.
+  // The same when a refusal by the API came in between: one request was lost
+  // for sure, and the last one may have been.
+  assert.equal(await billed(guide, () => [retry(null), retry(529), apiError]), `${BH1}, cost_usd 5.44, NO VERDICT (error: api)`);
+  assert.equal(await billed(guide, () => [retry(529), retry(null), apiError]), `${BH1}, cost_usd 5.44, NO VERDICT (error: api)`);
+  // And when the failure is of another kind: the budget was reached after a request was lost.
+  const budgetStop = { type: 'result', subtype: 'error_max_budget_usd', is_error: true, total_cost_usd: 2.4 };
+  assert.equal(await billed(guide, () => [retry(null), budgetStop]), `${BH1}, cost_usd 7.84, NO VERDICT (budget)`);
+  // Refused twice and then given up: nothing was lost, nothing was billed, and nothing is added.
   assert.equal(await billed(guide, () => [retry(529), retry(529), apiError]), `${BH1}, cost_usd 0, NO VERDICT (error: api)`);
+  // A failure with no retry before it: nothing was lost that anyone saw.
+  assert.equal(await billed(guide, () => [apiError]), `${BH1}, cost_usd 0, NO VERDICT (error: api)`);
+  assert.equal(await billed(guide, () => [budgetStop]), `${BH1}, cost_usd 2.40, NO VERDICT (budget)`);
   // No result at all after one that broke off: the most one review can cost, and the two lost requests.
   assert.equal(await billed(guide, () => [retry(null)]), `${BH1}, cost_usd 10.44, NO VERDICT (error: result)`);
   // On Sonnet the worst case of one request is 0.81 USD.

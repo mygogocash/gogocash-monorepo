@@ -306,18 +306,16 @@ function lost(ctx, line) {
  * sends a failed request again. A failure with an HTTP status was refused by
  * the API and is not billed. One with no status broke off with no answer: the
  * API may have billed it, and the cost the CLI reports leaves it out.
- * `lastLost` is true when the last failure seen was of that kind.
  */
 async function readResult(pending) {
-  const seen = { result: null, thrown: null, lostRequests: 0, lastLost: false };
+  const seen = { result: null, thrown: null, lostRequests: 0 };
   try {
     const iterable = pending && typeof pending.then === 'function' ? await pending : pending;
     if (!iterable || typeof iterable[Symbol.asyncIterator] !== 'function') return seen;
     for await (const message of iterable) {
       if (message && message.type === 'result') seen.result = message;
       if (message && message.type === 'system' && message.subtype === 'api_retry') {
-        seen.lastLost = !Number.isInteger(message.error_status);
-        if (seen.lastLost) seen.lostRequests += 1;
+        if (!Number.isInteger(message.error_status)) seen.lostRequests += 1;
       }
     }
   } catch (error) {
@@ -561,10 +559,11 @@ async function runAttempt(state, ctx) {
     }
     const { result, thrown } = outcome;
     // Every request that broke off with no answer is billed at the worst case
-    // of one request: the cost the CLI reports does not hold it. When the run
-    // itself ended in a failure of that kind, the last request is one more.
+    // of one request: the cost the CLI reports does not hold it. The CLI says
+    // nothing about the last request of a run that failed. After a request
+    // was lost, that last one may have been lost too, so it is one more.
     const failed = !result || result.subtype !== 'success' || result.is_error === true || Boolean(thrown);
-    const lostCents = (outcome.lostRequests + (failed && outcome.lastLost ? 1 : 0)) * caps.laterRequestCents;
+    const lostCents = (outcome.lostRequests + (failed && outcome.lostRequests > 0 ? 1 : 0)) * caps.laterRequestCents;
     if (!result) {
       // No result was read, so no cost is known: the most one review can cost is billed.
       const line = thrown ? `NO VERDICT (error: ${throwKind(thrown)})` : 'NO VERDICT (error: result)';

@@ -226,7 +226,8 @@ The prices are Anthropic's list prices, read on 24 November 2026. Neither model 
 
 **A request that broke off.** One thing is outside that sum, because the CLI does not count it. When a request ends with no answer of the API (a dropped connection), the CLI sends it again, and the cost it reports leaves the first one out. The API may have billed it.
 
-- The CLI says so with an `api_retry` message. One with no HTTP status is a request that broke off. The runner bills each at the worst case of one later request: 2.72 USD on Opus and 0.81 USD on Sonnet. When the run itself ended in such a failure, the last request is billed too.
+- The CLI says so with an `api_retry` message. One with no HTTP status is a request that broke off. The runner bills each at the worst case of one later request: 2.72 USD on Opus and 0.81 USD on Sonnet.
+- The CLI says nothing about the last request of a run that failed. When such a run lost a request before, the last one may have been lost too, so one more request is billed. That can count one request too many, and never one too few.
 - A failure with an HTTP status (429, 500, 529) was refused by the API. It is not billed.
 - The CLI may send a failed request again twice: the runner sets `CLAUDE_CODE_MAX_RETRIES=2`, and the CLI's own default is 10. So at most three requests can be lost in one review: 8.16 USD on Opus and 2.43 USD on Sonnet, in the very worst case.
 - This is billed in the ledger after the fact. It is not part of what is held before a review starts.
