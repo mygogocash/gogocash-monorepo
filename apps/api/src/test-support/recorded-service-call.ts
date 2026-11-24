@@ -32,6 +32,158 @@ function encode(value: unknown): unknown {
   return JSON.parse(JSON.stringify(value));
 }
 
+/** Copy of the string env at a step boundary. Never a replacement object. */
+function snapshotEnv(): Map<string, string> {
+  const snapshot = new Map<string, string>();
+  for (const [key, value] of Object.entries(process.env)) {
+    if (typeof value === 'string') snapshot.set(key, value);
+  }
+  return snapshot;
+}
+
+/**
+ * Put `process.env` back to `snapshot` by deleting keys the step added and
+ * writing back keys the step changed. The same object stays in place: a
+ * step must not assign `process.env` and neither does the restore.
+ */
+function restoreEnv(snapshot: Map<string, string>): void {
+  for (const key of Object.keys(process.env)) {
+    if (!snapshot.has(key)) delete process.env[key];
+  }
+  for (const [key, value] of snapshot) {
+    if (process.env[key] !== value) process.env[key] = value;
+  }
+}
+
+type CircusMode = 'skip' | 'only' | 'todo' | undefined;
+
+type CircusNode = {
+  type?: string;
+  name?: string;
+  mode?: CircusMode;
+  parent?: CircusNode;
+  children?: CircusNode[];
+};
+
+type CircusState = {
+  rootDescribeBlock?: CircusNode;
+  hasFocusedTests?: boolean;
+  testNamePattern?: RegExp | null;
+};
+
+/**
+ * Jest 30 keeps the circus run on `globalThis` under the unexported symbol
+ * `JEST_STATE_SYMBOL` (the same slot `jestRunState` reads for `-t`). The
+ * fields that decide a test did not run are `test.mode`, an ancestor
+ * describe's `mode === 'skip'`, `testNamePattern`, and `hasFocusedTests`.
+ * Test status is the wrong signal: `unreplayed()` also runs mid-file, before
+ * later tests have started. Undefined when the symbol is absent, and the
+ * check then stays strict.
+ */
+function jestCircusState(): CircusState | undefined {
+  const symbol = Object.getOwnPropertySymbols(globalThis).find(
+    (candidate) => candidate.description === 'JEST_STATE_SYMBOL',
+  );
+  if (!symbol) return undefined;
+  const state = (globalThis as unknown as Record<symbol, unknown>)[symbol];
+  if (!state || typeof state !== 'object') return undefined;
+  return state as CircusState;
+}
+
+function normalizeStepName(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+/** Jest's `getTestID`: drop `ROOT_DESCRIBE_BLOCK`, join the rest with a space. */
+function circusTestId(test: CircusNode): string {
+  const names: string[] = [];
+  let current: CircusNode | undefined = test;
+  while (current) {
+    names.unshift(current.name ?? '');
+    current = current.parent;
+  }
+  names.shift();
+  return names.join(' ');
+}
+
+function collectCircusTests(node: CircusNode | undefined, out: CircusNode[]) {
+  if (!node) return;
+  if (node.type === 'test') {
+    out.push(node);
+    return;
+  }
+  for (const child of node.children ?? []) collectCircusTests(child, out);
+}
+
+function ancestorDescribeSkipped(test: CircusNode): boolean {
+  let current = test.parent;
+  while (current) {
+    if (current.mode === 'skip') return true;
+    current = current.parent;
+  }
+  return false;
+}
+
+/**
+ * Jest's skip predicate, plus `todo` (the body never runs) and any ancestor
+ * `describe.skip`. `CI` ignores `.only`, matching `jestRunFilter` (#6785):
+ * a focused test on a desk is one test, and in CI it is a commit that must
+ * not hide the rest of the file.
+ */
+function circusTestWouldNotRun(test: CircusNode, state: CircusState): boolean {
+  if (ancestorDescribeSkipped(test)) return true;
+  if (test.mode === 'skip' || test.mode === 'todo') return true;
+  if (
+    state.hasFocusedTests === true &&
+    !process.env.CI &&
+    test.mode === undefined
+  ) {
+    return true;
+  }
+  const pattern = state.testNamePattern;
+  if (pattern instanceof RegExp && !pattern.test(circusTestId(test)))
+    return true;
+  return false;
+}
+
+/**
+ * True when this Jest run is narrower than the file: `-t` excludes at least
+ * one collected test (an empty tree with a pattern counts), or a focused
+ * test is running and `CI` is unset. A pattern that matches every collected
+ * test is a full run, so an unowned orphan still fails.
+ */
+function circusRunIsNarrowed(state: CircusState, tests: CircusNode[]): boolean {
+  const pattern = state.testNamePattern;
+  const patternNarrows =
+    pattern instanceof RegExp &&
+    (tests.length === 0 ||
+      tests.some((test) => !pattern.test(circusTestId(test))));
+  const focusNarrows = state.hasFocusedTests === true && !process.env.CI;
+  return patternNarrows || focusNarrows;
+}
+
+/**
+ * A recording may be missing from this run only with positive evidence its
+ * tests did not run. A test owns a file when its title, with spaces, hyphens
+ * and case removed, equals the file stem. Every owner must be a test that
+ * would not run. A file no test owns is excused only on a narrowed run, so
+ * a full run that leaves an orphan still fails.
+ */
+function recordingNotRun(file: string): boolean {
+  const state = jestCircusState();
+  if (!state?.rootDescribeBlock) return false;
+  const tests: CircusNode[] = [];
+  collectCircusTests(state.rootDescribeBlock, tests);
+  const stem = normalizeStepName(file.replace(/\.json$/, ''));
+  const owners = tests.filter(
+    (test) => normalizeStepName(test.name ?? '') === stem,
+  );
+  if (owners.length > 0) {
+    return owners.every((owner) => circusTestWouldNotRun(owner, state));
+  }
+  return circusRunIsNarrowed(state, tests);
+}
+
 export function recordedServiceCalls(dir: string, options: ReplayOptions = {}) {
   const record = options.record ?? process.env.RECORD_RESPONSES === '1';
   const sources = Object.entries(options.effects ?? {});
@@ -44,35 +196,47 @@ export function recordedServiceCalls(dir: string, options: ReplayOptions = {}) {
     prepare?: () => Promise<void>,
   ): Promise<void> => {
     replayed.add(`${name}.json`);
-    if (prepare) await prepare();
-    for (const [, source] of sources) await source.begin();
-    const output = await run();
-    const effects: Record<string, unknown> = {};
-    for (const [key, source] of sources) effects[key] = await source.end();
-    const live = {
-      call: encode(call),
-      output: encode(output),
-      effects: encode(effects),
-    };
-    const file = path.join(dir, `${name}.json`);
-    if (!existsSync(file)) {
-      if (!record) {
-        throw new Error(
-          `No recording at ${file}. Make it on the unchanged code: RECORD_RESPONSES=1 npm run test:mongo -w gogocash-api -- <this spec>`,
-        );
+    const envBeforeStep = snapshotEnv();
+    try {
+      if (prepare) await prepare();
+      for (const [, source] of sources) await source.begin();
+      const output = await run();
+      const effects: Record<string, unknown> = {};
+      for (const [key, source] of sources) effects[key] = await source.end();
+      const live = {
+        call: encode(call),
+        output: encode(output),
+        effects: encode(effects),
+      };
+      const file = path.join(dir, `${name}.json`);
+      if (!existsSync(file)) {
+        if (!record) {
+          throw new Error(
+            `No recording at ${file}. Make it on the unchanged code: RECORD_RESPONSES=1 npm run test:mongo -w gogocash-api -- <this spec>`,
+          );
+        }
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(file, `${JSON.stringify(live, null, 2)}\n`, {
+          flag: 'wx',
+        });
+        return;
       }
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(file, `${JSON.stringify(live, null, 2)}\n`, { flag: 'wx' });
-      return;
+      const recorded = JSON.parse(readFileSync(file, 'utf8'));
+      expect(live).toStrictEqual(recorded);
+    } finally {
+      restoreEnv(envBeforeStep);
     }
-    const recorded = JSON.parse(readFileSync(file, 'utf8'));
-    expect(live).toStrictEqual(recorded);
   };
 
   const unreplayed = (): string[] =>
     existsSync(dir)
       ? readdirSync(dir)
-          .filter((file) => file.endsWith('.json') && !replayed.has(file))
+          .filter(
+            (file) =>
+              file.endsWith('.json') &&
+              !replayed.has(file) &&
+              !recordingNotRun(file),
+          )
           .sort()
       : [];
 

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -120,6 +120,149 @@ describe('recordedServiceCalls (#6396)', () => {
     const replay = replayer();
     await replay('load', { method: 'loadLastGood' }, async () => null);
     expect(replay.unreplayed()).toEqual(['save.json']);
+  });
+
+  it('restores the environment after a step that sets, changes or deletes a key, and after a step that throws', async () => {
+    const env = process.env;
+    const prior = {
+      added: env.GGC_RECORDED_STEP_ADDED,
+      changed: env.GGC_RECORDED_STEP_CHANGED,
+      deleted: env.GGC_RECORDED_STEP_DELETED,
+      leak: env.GGC_RECORDED_STEP_LEAK,
+    };
+    env.GGC_RECORDED_STEP_CHANGED = 'before';
+    env.GGC_RECORDED_STEP_DELETED = 'gone';
+    delete env.GGC_RECORDED_STEP_ADDED;
+    delete env.GGC_RECORDED_STEP_LEAK;
+    const putBack = (key: string, value: string | undefined) => {
+      if (value === undefined) delete env[key];
+      else env[key] = value;
+    };
+    try {
+      const replay = replayer(true);
+      await replay('load', { method: 'loadLastGood' }, async () => {
+        env.GGC_RECORDED_STEP_ADDED = 'added';
+        env.GGC_RECORDED_STEP_CHANGED = 'during';
+        delete env.GGC_RECORDED_STEP_DELETED;
+        return null;
+      });
+      expect(env.GGC_RECORDED_STEP_ADDED).toBeUndefined();
+      expect(env.GGC_RECORDED_STEP_CHANGED).toBe('before');
+      expect(env.GGC_RECORDED_STEP_DELETED).toBe('gone');
+      expect(process.env).toBe(env);
+
+      let seen: string | undefined = 'sentinel';
+      await replay('next', { method: 'next' }, async () => {
+        env.GGC_RECORDED_STEP_LEAK = 'leak';
+        return null;
+      });
+      await replay('after', { method: 'after' }, async () => {
+        seen = env.GGC_RECORDED_STEP_LEAK;
+        return null;
+      });
+      expect(seen).toBeUndefined();
+      expect(env.GGC_RECORDED_STEP_LEAK).toBeUndefined();
+
+      await expect(
+        replay('boom-run', { method: 'boomRun' }, async () => {
+          env.GGC_RECORDED_STEP_ADDED = 'thrown-run';
+          throw new Error('run failed');
+        }),
+      ).rejects.toThrow('run failed');
+      expect(env.GGC_RECORDED_STEP_ADDED).toBeUndefined();
+
+      await expect(
+        replay(
+          'boom-prepare',
+          { method: 'boomPrepare' },
+          async () => null,
+          async () => {
+            env.GGC_RECORDED_STEP_ADDED = 'thrown-prepare';
+            throw new Error('prepare failed');
+          },
+        ),
+      ).rejects.toThrow('prepare failed');
+      expect(env.GGC_RECORDED_STEP_ADDED).toBeUndefined();
+
+      await expect(
+        replayer()('load', { method: 'loadLastGood' }, async () => {
+          env.GGC_RECORDED_STEP_ADDED = 'mismatch';
+          return { changed: true };
+        }),
+      ).rejects.toThrow();
+      expect(env.GGC_RECORDED_STEP_ADDED).toBeUndefined();
+      expect(env.GGC_RECORDED_STEP_CHANGED).toBe('before');
+      expect(env.GGC_RECORDED_STEP_DELETED).toBe('gone');
+      expect(process.env).toBe(env);
+    } finally {
+      putBack('GGC_RECORDED_STEP_ADDED', prior.added);
+      putBack('GGC_RECORDED_STEP_CHANGED', prior.changed);
+      putBack('GGC_RECORDED_STEP_DELETED', prior.deleted);
+      putBack('GGC_RECORDED_STEP_LEAK', prior.leak);
+    }
+  });
+
+  it('fails a full run that leaves a recording unreplayed', async () => {
+    await replayer(true)('kept', { method: 'kept' }, async () => null);
+    await replayer(true)(
+      'orphan-recording',
+      { method: 'orphan' },
+      async () => null,
+    );
+
+    const replay = replayer();
+    await replay('kept', { method: 'kept' }, async () => null);
+    expect(replay.unreplayed()).toEqual(['orphan-recording.json']);
+  });
+
+  it('passes a filtered run of one step', async () => {
+    // Jest's own `-t` is a case-insensitive RegExp on the circus test id
+    // (`describe` titles, then the test title, joined with spaces).
+    const livePattern = jestCircusPattern();
+    const fullRunId =
+      'recordedServiceCalls (#6396) fails a full run that leaves a recording unreplayed';
+    if (livePattern && !livePattern.test(fullRunId)) {
+      const unrelated = path.join(dir, 'zzz-unrelated-recording-file.json');
+      writeFileSync(unrelated, '{}\n');
+      expect(replayer().unreplayed()).toEqual([]);
+      rmSync(unrelated);
+    }
+
+    await replayer(true)('step-alpha', { method: 'alpha' }, async () => null);
+    await replayer(true)('step-beta', { method: 'beta' }, async () => null);
+
+    const filtered = circusState(/step alpha/, [['step alpha'], ['step beta']]);
+    const forgot = replayer();
+    expect(withCircus(filtered, () => forgot.unreplayed())).toEqual([
+      'step-alpha.json',
+    ]);
+    await forgot('step-alpha', { method: 'alpha' }, async () => null);
+    expect(withCircus(filtered, () => forgot.unreplayed())).toEqual([]);
+
+    const skipped = circusState(null, [['step alpha', 'skip'], ['step beta']]);
+    expect(withCircus(skipped, () => replayer().unreplayed())).toEqual([
+      'step-beta.json',
+    ]);
+
+    const focused = circusState(
+      null,
+      [['step alpha', 'only'], ['step beta']],
+      true,
+    );
+    const priorCi = process.env.CI;
+    delete process.env.CI;
+    try {
+      const desk = replayer();
+      await desk('step-alpha', { method: 'alpha' }, async () => null);
+      expect(withCircus(focused, () => desk.unreplayed())).toEqual([]);
+      process.env.CI = '1';
+      expect(withCircus(focused, () => desk.unreplayed())).toEqual([
+        'step-beta.json',
+      ]);
+    } finally {
+      if (priorCi === undefined) delete process.env.CI;
+      else process.env.CI = priorCi;
+    }
   });
 });
 
@@ -312,3 +455,77 @@ describe('summarizeMongoCommand (#6396)', () => {
     ]);
   });
 });
+
+type CircusMode = 'skip' | 'only' | 'todo';
+
+type CircusNode = {
+  type: 'describeBlock' | 'test';
+  name: string;
+  parent?: CircusNode;
+  children?: CircusNode[];
+  mode?: CircusMode;
+};
+
+type CircusState = {
+  rootDescribeBlock: CircusNode;
+  hasFocusedTests: boolean;
+  testNamePattern: RegExp | null;
+};
+
+function jestStateSymbol(): symbol {
+  const symbol = Object.getOwnPropertySymbols(globalThis).find(
+    (candidate) => candidate.description === 'JEST_STATE_SYMBOL',
+  );
+  if (!symbol) throw new Error('JEST_STATE_SYMBOL is missing');
+  return symbol;
+}
+
+function jestCircusPattern(): RegExp | undefined {
+  const symbol = Object.getOwnPropertySymbols(globalThis).find(
+    (candidate) => candidate.description === 'JEST_STATE_SYMBOL',
+  );
+  if (!symbol) return undefined;
+  const state = (globalThis as unknown as Record<symbol, unknown>)[symbol];
+  if (!state || typeof state !== 'object') return undefined;
+  const pattern = (state as { testNamePattern?: unknown }).testNamePattern;
+  return pattern instanceof RegExp ? pattern : undefined;
+}
+
+function withCircus<T>(state: CircusState, read: () => T): T {
+  const symbol = jestStateSymbol();
+  const bag = globalThis as unknown as Record<symbol, unknown>;
+  const previous = bag[symbol];
+  bag[symbol] = state;
+  try {
+    return read();
+  } finally {
+    bag[symbol] = previous;
+  }
+}
+
+function circusState(
+  pattern: RegExp | null,
+  tests: Array<[string, CircusMode?]>,
+  hasFocusedTests = false,
+): CircusState {
+  const root: CircusNode = {
+    type: 'describeBlock',
+    name: 'ROOT_DESCRIBE_BLOCK',
+    children: [],
+  };
+  const suite: CircusNode = {
+    type: 'describeBlock',
+    name: 'filtered replay',
+    parent: root,
+    children: [],
+  };
+  root.children?.push(suite);
+  for (const [name, mode] of tests) {
+    suite.children?.push({ type: 'test', name, parent: suite, mode });
+  }
+  return {
+    rootDescribeBlock: root,
+    hasFocusedTests,
+    testNamePattern: pattern,
+  };
+}
