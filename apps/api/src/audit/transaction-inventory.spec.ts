@@ -1,21 +1,33 @@
 import { spawnSync } from 'node:child_process';
 import {
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
+  readlinkSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { gitSafeEnv } from 'src/test-support/git-safe-env';
+
 import { listShardSourceFiles } from './inventory-rows';
 import {
+  TRANSACTION_INVENTORY_JSON_PATH,
+  TRANSACTION_INVENTORY_MARKDOWN_PATH,
   TRANSACTION_INVENTORY_SHARDS_DIR,
   scanTransactionSites,
   serializeTransactionInventoryShard,
+  transactionInventoryFilesToWrite,
   transactionInventoryShardPath,
   transactionInventoryShards,
+  transactionInventoryShardsToDelete,
+  transactionInventoryTotalsFiles,
+  writeTransactionInventoryShards,
 } from './transaction-inventory';
 
 /**
@@ -27,8 +39,17 @@ import {
  * lists the wrappers and sites of one source file. A transaction added without
  * its shard would be missed when its module moves behind the layer, so this
  * spec re-runs the scan and compares. Counts are computed from that scan.
- * `tx-sites.json` and `tx-sites.md` are written only with `--totals` and this
- * spec does not read them.
+ * `tx-sites.json` and `tx-sites.md` are written only with `--totals`. This
+ * spec does not compare the committed copies with the scan: one test checks
+ * that the committed page names `--totals` and that the committed JSON parses.
+ * Other tests pin, from the scan in memory, the two files a `--totals` run
+ * writes: the whole JSON as a parsed value, with its final newline, and from
+ * the page its title line, that it names `--totals`, the words 'may be
+ * behind the shard files' in its first six lines, its four count rows, its
+ * Wrappers heading with its count, and every Wrappers row and every Sites
+ * row, cell by cell and in order. The rest of the page is fixed text that
+ * does not come from the scan (the rest of its banner, the note under it,
+ * its other headings and its table header rows), and it is not pinned.
  *
  * When it fails: run `npm run audit:transaction-inventory -w gogocash-api`
  * and commit the shard files that changed.
@@ -63,6 +84,299 @@ describe('transaction inventory', () => {
     }
   });
 
+  it('the committed shards add up to the counts of the scan', () => {
+    const sum = { opening: 0, wrapper: 0, 'wrapper-caller': 0, unresolved: 0 };
+    for (const file of listShardSourceFiles(TRANSACTION_INVENTORY_SHARDS_DIR)) {
+      const { sites } = JSON.parse(
+        readFileSync(transactionInventoryShardPath(file), 'utf8'),
+      ) as { sites: { kind: keyof typeof sum; unresolved: boolean }[] };
+      for (const site of sites) {
+        sum[site.kind] += 1;
+        if (site.unresolved) sum.unresolved += 1;
+      }
+    }
+    expect(sum).toEqual(inventory.counts);
+  });
+
+  it('refuses a symbolic link inside a shard folder and leaves the target in place', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'tx-shard-link-'));
+    const scratch = mkdtempSync(path.join(os.tmpdir(), 'tx-shard-target-'));
+    const victim = path.join(scratch, 'victim.json');
+    const victim2 = path.join(scratch, 'sub', 'victim2.json');
+    try {
+      writeFileSync(victim, '{}\n');
+      mkdirSync(path.dirname(victim2), { recursive: true });
+      writeFileSync(victim2, '{}\n');
+      symlinkSync(scratch, path.join(dir, 'zz-link'));
+      expect(() => listShardSourceFiles(dir)).toThrow(/symbolic link/);
+      expect(readFileSync(victim, 'utf8')).toBe('{}\n');
+      expect(readFileSync(victim2, 'utf8')).toBe('{}\n');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a shard file that does not end in .json', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'tx-shard-stray-'));
+    try {
+      writeFileSync(path.join(dir, 'notes.json.orig'), '{}\n');
+      expect(() => listShardSourceFiles(dir)).toThrow(/must end in \.json/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a plain run writes only shards and --totals adds the two whole-API files', () => {
+    const plain = transactionInventoryFilesToWrite(inventory, false);
+    const withTotals = transactionInventoryFilesToWrite(inventory, true);
+    expect(plain.map((file) => file.path).sort()).toEqual(
+      shards.map((shard) => transactionInventoryShardPath(shard.file)).sort(),
+    );
+    expect(
+      plain.some((file) => file.path === TRANSACTION_INVENTORY_JSON_PATH),
+    ).toBe(false);
+    expect(
+      plain.some((file) => file.path === TRANSACTION_INVENTORY_MARKDOWN_PATH),
+    ).toBe(false);
+    expect(withTotals.slice(0, plain.length)).toEqual(plain);
+    expect(withTotals.slice(plain.length).map((file) => file.path)).toEqual([
+      TRANSACTION_INVENTORY_JSON_PATH,
+      TRANSACTION_INVENTORY_MARKDOWN_PATH,
+    ]);
+  });
+
+  it('each shard entry of the write list holds the committed text at its path', () => {
+    const plain = transactionInventoryFilesToWrite(inventory, false);
+    expect(plain).toHaveLength(shards.length);
+    expect(
+      plain
+        .filter((file) => file.text !== readFileSync(file.path, 'utf8'))
+        .map((file) => file.path),
+    ).toEqual([]);
+  });
+
+  it('the --totals JSON entry parses to the whole scan, counts included', () => {
+    const text =
+      transactionInventoryFilesToWrite(inventory, true).find(
+        (file) => file.path === TRANSACTION_INVENTORY_JSON_PATH,
+      )?.text ?? '';
+    expect(text.endsWith('\n')).toBe(true);
+    const parsed = JSON.parse(text) as { counts: unknown };
+    expect(parsed).toEqual(JSON.parse(JSON.stringify(inventory)));
+    expect(parsed.counts).toEqual(inventory.counts);
+  });
+
+  it('the --totals page entry has the banner and the counts of the scan', () => {
+    const page =
+      transactionInventoryFilesToWrite(inventory, true).find(
+        (file) => file.path === TRANSACTION_INVENTORY_MARKDOWN_PATH,
+      )?.text ?? '';
+    expect(page.startsWith('# Transaction sites in the API\n')).toBe(true);
+    expect(page).toMatch(/--totals/);
+    expect(page.split('\n').slice(0, 6).join('\n')).toMatch(
+      /may be behind the shard files/i,
+    );
+    const { counts, definitions } = inventory;
+    for (const row of [
+      `| Opening sites | ${counts.opening} | ${definitions.opening} |`,
+      `| Wrapper sites | ${counts.wrapper} | ${definitions.wrapper} |`,
+      `| Wrapper callers | ${counts['wrapper-caller']} | ${definitions['wrapper-caller']} |`,
+      `| Unresolved | ${counts.unresolved} | ${definitions.unresolved} |`,
+    ]) {
+      expect(page).toContain(`\n${row}\n`);
+    }
+    const lines = page.split('\n');
+    expect(lines).toContain(`## Wrappers (${inventory.wrappers.length})`);
+    expect(lines.filter((line) => line.startsWith('| `'))).toEqual(
+      inventory.wrappers.map(
+        (w) => `| \`${w.name}\` | \`${w.file}\` | ${w.reach} |`,
+      ),
+    );
+    const cell = (values: string[]) =>
+      values.map((value) => `\`${value}\``).join(', ');
+    expect(
+      lines.filter((line) =>
+        /^\| (opening|wrapper|wrapper-caller)( \(unresolved\))? \|/.test(line),
+      ),
+    ).toEqual(
+      inventory.sites.map(
+        (s) =>
+          `| ${s.kind}${s.unresolved ? ' (unresolved)' : ''} | \`${s.file}\` | \`${s.enclosing}\` | \`${s.via}\` | ${s.ordinal} | ${cell(s.models)} | ${cell(s.collections)} | ${cell(s.sessionPassedTo)} |`,
+      ),
+    );
+  });
+
+  it('the --totals files are the two whole-API entries the write list ends with', () => {
+    const totalsFiles = transactionInventoryTotalsFiles(inventory);
+    expect(totalsFiles.map((file) => file.path)).toEqual([
+      TRANSACTION_INVENTORY_JSON_PATH,
+      TRANSACTION_INVENTORY_MARKDOWN_PATH,
+    ]);
+    expect(transactionInventoryFilesToWrite(inventory, true).slice(-2)).toEqual(
+      totalsFiles,
+    );
+  });
+
+  it('deletes the shard when its source file loses its last site', () => {
+    const file = shards[0].file;
+    const without = {
+      ...inventory,
+      wrappers: inventory.wrappers.filter((wrapper) => wrapper.file !== file),
+      sites: inventory.sites.filter((site) => site.file !== file),
+    };
+    expect(
+      transactionInventoryShardsToDelete(
+        shards.map((shard) => shard.file),
+        without,
+      ),
+    ).toEqual([file]);
+    expect(
+      transactionInventoryFilesToWrite(without, false).some((written) =>
+        written.path.endsWith(`/${file}.json`),
+      ),
+    ).toBe(false);
+  });
+
+  it("refuses a shard path of '../x'", () => {
+    expect(() => transactionInventoryShardPath('../x')).toThrow(
+      /not a source file/,
+    );
+  });
+
+  it.each([
+    ['an empty path', ''],
+    ['an absolute path', '/etc/passwd'],
+    ['a path with a backslash', 'a\\..\\..\\x'],
+  ])('refuses %s as a shard path', (_label, file) => {
+    expect(() => transactionInventoryShardPath(file)).toThrow(
+      /not a source file/,
+    );
+  });
+
+  describe('writeTransactionInventoryShards', () => {
+    /** Each entry under `root`, sorted: a folder, a link and its target, or a file and its text. */
+    const snapshot = (root: string): string[] =>
+      readdirSync(root, { encoding: 'utf8', recursive: true })
+        .sort()
+        .map((entry) => {
+          const full = path.join(root, entry);
+          const stat = lstatSync(full);
+          if (stat.isSymbolicLink()) return `${entry} -> ${readlinkSync(full)}`;
+          if (stat.isDirectory()) return `${entry}/`;
+          return `${entry}: ${readFileSync(full, 'utf8')}`;
+        });
+    const inTempFolders = (run: (dir: string, outside: string) => void) => {
+      const dir = mkdtempSync(path.join(os.tmpdir(), 'tx-shard-write-'));
+      const outside = mkdtempSync(path.join(os.tmpdir(), 'tx-shard-outside-'));
+      try {
+        run(dir, outside);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+        rmSync(outside, { recursive: true, force: true });
+      }
+    };
+    const shardFiles = () => shards.map((shard) => shard.file);
+
+    it('writes one file per shard into an empty folder, and a second run changes no byte', () => {
+      inTempFolders((dir) => {
+        expect(writeTransactionInventoryShards(inventory, dir)).toBe(
+          shards.length,
+        );
+        expect(listShardSourceFiles(dir)).toEqual(shardFiles());
+        for (const shard of shards) {
+          expect(
+            readFileSync(
+              transactionInventoryShardPath(shard.file, dir),
+              'utf8',
+            ),
+          ).toBe(serializeTransactionInventoryShard(shard));
+        }
+        const first = snapshot(dir);
+        expect(writeTransactionInventoryShards(inventory, dir)).toBe(
+          shards.length,
+        );
+        expect(snapshot(dir)).toEqual(first);
+      });
+    });
+
+    it('creates the shard folder when it is missing', () => {
+      inTempFolders((dir) => {
+        const missing = path.join(dir, 'tx-sites');
+        expect(writeTransactionInventoryShards(inventory, missing)).toBe(
+          shards.length,
+        );
+        expect(listShardSourceFiles(missing)).toEqual(shardFiles());
+      });
+    });
+
+    it('deletes a stale shard and keeps the others', () => {
+      inTempFolders((dir) => {
+        const stale = 'main.ts';
+        expect(shardFiles()).not.toContain(stale);
+        writeTransactionInventoryShards(inventory, dir);
+        writeFileSync(path.join(dir, `${stale}.json`), '{}\n');
+        expect(writeTransactionInventoryShards(inventory, dir)).toBe(
+          shards.length,
+        );
+        expect(listShardSourceFiles(dir)).toEqual(shardFiles());
+      });
+    });
+
+    it('refuses a shard folder that is a symbolic link before its first write', () => {
+      inTempFolders((dir, outside) => {
+        const folder = shardFiles()
+          .find((file) => file.includes('/'))
+          ?.split('/')[0];
+        expect(folder).toBeDefined();
+        writeFileSync(path.join(outside, 'keep.txt'), 'OUTSIDE\n');
+        const before = snapshot(outside);
+        symlinkSync(outside, path.join(dir, folder ?? ''));
+        expect(() => writeTransactionInventoryShards(inventory, dir)).toThrow(
+          /symbolic link/,
+        );
+        expect(snapshot(outside)).toEqual(before);
+        expect(readdirSync(dir)).toEqual([folder]);
+      });
+    });
+
+    it('refuses a shard file that is a symbolic link and leaves its target as it was', () => {
+      inTempFolders((dir, outside) => {
+        const victim = path.join(outside, 'victim.json');
+        writeFileSync(victim, 'OUTSIDE\n');
+        const linked = transactionInventoryShardPath(shards[0].file, dir);
+        mkdirSync(path.dirname(linked), { recursive: true });
+        symlinkSync(victim, linked);
+        expect(() => writeTransactionInventoryShards(inventory, dir)).toThrow(
+          /symbolic link/,
+        );
+        expect(readFileSync(victim, 'utf8')).toBe('OUTSIDE\n');
+      });
+    });
+
+    it('refuses a shard folder whose own path is a symbolic link', () => {
+      inTempFolders((dir, outside) => {
+        const linkedDir = path.join(dir, 'tx-sites');
+        symlinkSync(outside, linkedDir);
+        expect(() =>
+          writeTransactionInventoryShards(inventory, linkedDir),
+        ).toThrow(/symbolic link/);
+        expect(readdirSync(outside)).toEqual([]);
+      });
+    });
+  });
+
+  it('the totals page names --totals and the totals JSON parses', () => {
+    const page = readFileSync(TRANSACTION_INVENTORY_MARKDOWN_PATH, 'utf8');
+    expect(page).toMatch(/--totals/);
+    expect(page.split('\n').slice(0, 6).join('\n')).toMatch(
+      /may be behind the shard files/i,
+    );
+    expect(() =>
+      JSON.parse(readFileSync(TRANSACTION_INVENTORY_JSON_PATH, 'utf8')),
+    ).not.toThrow();
+  });
+
   it('two pulls that add sites in different source files merge with no conflict and the sum of the sites', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'tx-shard-merge-'));
     const git = (args: string[]) => {
@@ -70,11 +384,13 @@ describe('transaction inventory', () => {
         cwd: dir,
         encoding: 'utf8',
         env: {
-          ...process.env,
+          ...gitSafeEnv(),
           GIT_AUTHOR_NAME: 'proof',
           GIT_AUTHOR_EMAIL: 'proof@example.invalid',
           GIT_COMMITTER_NAME: 'proof',
           GIT_COMMITTER_EMAIL: 'proof@example.invalid',
+          GIT_CONFIG_NOSYSTEM: '1',
+          GIT_CONFIG_GLOBAL: '/dev/null',
         },
       });
       return result;

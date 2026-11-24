@@ -66,17 +66,26 @@ const SPECS = [
   'src/audit/stage-1-modules.spec.ts',
 ];
 
+/** process.env with every GIT_* variable removed. A hook exports GIT_DIR, and cwd does not override it. */
+function gitSafeEnv() {
+  return Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')),
+  );
+}
 function run(cmd, cmdArgs, cwd, extraEnv = {}) {
   const r = spawnSync(cmd, cmdArgs, {
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, ...extraEnv },
+    env: { ...gitSafeEnv(), ...extraEnv },
     maxBuffer: 64 * 1024 * 1024,
   });
   return { code: r.status ?? 1, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
 }
 function git(cwd, ...a) {
-  const r = run('git', a, cwd);
+  const r = run('git', a, cwd, {
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: '/dev/null',
+  });
   if (r.code !== 0) throw new Error(`git ${a.join(' ')}: ${r.out}`);
   return r.out.trim();
 }

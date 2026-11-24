@@ -1,4 +1,4 @@
-import { readdirSync, statSync } from 'node:fs';
+import { lstatSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 
 /**
@@ -18,6 +18,8 @@ export function serializeRows(rows: readonly object[]): string {
  * its source file under `apps/api/src`, plus `.json`. The names come back
  * with `/` separators, sorted by code unit, so two runs list the same set.
  * A missing directory is an empty set: the generator creates it by writing.
+ * A symbolic link throws, and so does a file whose name does not end in
+ * `.json`, so a walk cannot follow a link out of the shard folder.
  */
 export function listShardSourceFiles(dir: string): string[] {
   const out: string[] = [];
@@ -31,11 +33,17 @@ export function listShardSourceFiles(dir: string): string[] {
     }
     for (const entry of entries) {
       const full = path.join(current, entry);
-      if (statSync(full).isDirectory()) {
+      const stat = lstatSync(full);
+      if (stat.isSymbolicLink()) {
+        throw new Error(`refusing a symbolic link: ${full}`);
+      }
+      if (stat.isDirectory()) {
         walk(full);
         continue;
       }
-      if (!entry.endsWith('.json')) continue;
+      if (!entry.endsWith('.json')) {
+        throw new Error(`shard file must end in .json: ${full}`);
+      }
       out.push(
         path
           .relative(dir, full)

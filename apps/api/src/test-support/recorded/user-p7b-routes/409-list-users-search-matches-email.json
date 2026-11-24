@@ -1,0 +1,177 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/user?search=unique.mail%40example.invalid"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "199",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c7-5uUm34lqzmVO6Ln2G/ni2Xdpq9A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "639901000000000000000013",
+          "username": "nine_user",
+          "email": "unique.mail@example.invalid",
+          "address": "0x9999",
+          "market": "TH"
+        }
+      ],
+      "pagination": {
+        "page": 1,
+        "limit": 10,
+        "total": 1,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "username": {
+                    "$regex": "unique\\.mail@example\\.invalid",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "email": {
+                    "$regex": "unique\\.mail@example\\.invalid",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "address": {
+                    "$regex": "unique\\.mail@example\\.invalid",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "mobile": {
+                    "$regex": "unique\\.mail@example\\.invalid",
+                    "$options": "i"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "$or": [
+            {
+              "username": {
+                "$regex": "unique\\.mail@example\\.invalid",
+                "$options": "i"
+              }
+            },
+            {
+              "email": {
+                "$regex": "unique\\.mail@example\\.invalid",
+                "$options": "i"
+              }
+            },
+            {
+              "address": {
+                "$regex": "unique\\.mail@example\\.invalid",
+                "$options": "i"
+              }
+            },
+            {
+              "mobile": {
+                "$regex": "unique\\.mail@example\\.invalid",
+                "$options": "i"
+              }
+            }
+          ]
+        },
+        "limit": 10,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "username": 1,
+          "email": 1,
+          "address": 1,
+          "market": 1
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T11:49:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "user.list_viewed",
+          "entity_type": "user",
+          "summary": "Viewed customer list",
+          "metadata": {
+            "result_count": 1,
+            "page": 1,
+            "limit": 10,
+            "query_kind": "email",
+            "query_len": 27,
+            "subject_ids": [
+              "639901000000000000000013"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T11:49:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "rows": {},
+    "activity": [
+      {
+        "access_kind": "read",
+        "action": "user.list_viewed",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "actor_type": "admin",
+        "entity_type": "user",
+        "expire_at": "occurred_at + 365 days",
+        "metadata": {
+          "limit": 10,
+          "page": 1,
+          "query_kind": "email",
+          "query_len": 27,
+          "result_count": 1,
+          "subject_ids": [
+            "639901000000000000000013"
+          ]
+        },
+        "occurred_at": {},
+        "summary": "Viewed customer list"
+      }
+    ],
+    "standInCalls": [],
+    "logs": []
+  }
+}

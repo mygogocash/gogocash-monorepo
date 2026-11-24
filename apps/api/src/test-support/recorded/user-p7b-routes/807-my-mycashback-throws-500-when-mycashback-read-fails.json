@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/user/balance/me/mycashback"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "128",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"80-zkmXLg7w78WjdM9XbL4Yif6qZ3M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T18:27:00.000Z",
+      "path": "/user/balance/me/mycashback"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "63990100000000000000001d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /user/balance/me/mycashback -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

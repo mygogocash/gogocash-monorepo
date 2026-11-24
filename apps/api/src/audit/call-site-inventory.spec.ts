@@ -9,6 +9,8 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 
+import { gitSafeEnv } from 'src/test-support/git-safe-env';
+
 import {
   CALL_SITE_INVENTORY_MARKDOWN_PATH,
   CALL_SITE_ROWS_PATH,
@@ -864,11 +866,13 @@ describe('call site inventory (#6344)', () => {
         cwd: dir,
         encoding: 'utf8',
         env: {
-          ...process.env,
+          ...gitSafeEnv(),
           GIT_AUTHOR_NAME: 'proof',
           GIT_AUTHOR_EMAIL: 'proof@example.invalid',
           GIT_COMMITTER_NAME: 'proof',
           GIT_COMMITTER_EMAIL: 'proof@example.invalid',
+          GIT_CONFIG_NOSYSTEM: '1',
+          GIT_CONFIG_GLOBAL: '/dev/null',
         },
       });
     const shardOf = (file: string, calls: number): CallSiteShard => ({

@@ -1,6 +1,16 @@
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import {
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+
+import { listShardSourceFiles } from './inventory-rows';
 
 /**
  * Inventory of every place the API opens a database transaction (#6347, Stage
@@ -1733,7 +1743,7 @@ const cell = (values: string[]) =>
   values.length === 0 ? '' : values.map((v) => `\`${v}\``).join(', ');
 
 /** The readable table built from the scan. Written only with `--totals`. */
-export function renderTransactionInventoryMarkdown(
+function renderTransactionInventoryMarkdown(
   inventory: TransactionInventory,
 ): string {
   const { counts, definitions, wrappers, sites } = inventory;
@@ -1824,7 +1834,10 @@ export function serializeTransactionInventoryShard(
 }
 
 /** The shard path for one source file. Refuses a path that leaves the shard directory. */
-export function transactionInventoryShardPath(file: string): string {
+export function transactionInventoryShardPath(
+  file: string,
+  dir: string = TRANSACTION_INVENTORY_SHARDS_DIR,
+): string {
   if (
     file.length === 0 ||
     file.startsWith('/') ||
@@ -1835,12 +1848,98 @@ export function transactionInventoryShardPath(file: string): string {
       `transaction inventory shard path is not a source file: ${file}`,
     );
   }
-  return path.join(TRANSACTION_INVENTORY_SHARDS_DIR, `${file}.json`);
+  return path.join(dir, `${file}.json`);
 }
 
 /** The whole-API snapshot (`definitions`, `counts`, wrappers and sites). Written only with `--totals`. */
-export function serializeTransactionInventory(
+function serializeTransactionInventory(
   inventory: TransactionInventory,
 ): string {
   return `${JSON.stringify(inventory, null, 2)}\n`;
+}
+
+/**
+ * The two whole-API files a `--totals` run writes besides the shards (#6979):
+ * `tx-sites.json`, then `tx-sites.md`. The generator script writes exactly
+ * this list, so which files a `--totals` run writes, and with which text, is
+ * decided here, in code the spec runs, and not in the script.
+ */
+export function transactionInventoryTotalsFiles(
+  inventory: TransactionInventory,
+): { path: string; text: string }[] {
+  return [
+    {
+      path: TRANSACTION_INVENTORY_JSON_PATH,
+      text: serializeTransactionInventory(inventory),
+    },
+    {
+      path: TRANSACTION_INVENTORY_MARKDOWN_PATH,
+      text: renderTransactionInventoryMarkdown(inventory),
+    },
+  ];
+}
+
+/**
+ * The files a run of `npm run audit:transaction-inventory -w gogocash-api`
+ * writes (#6979). The plain command writes one shard per source file. `totals`
+ * adds `tx-sites.json` and `tx-sites.md`, which hold whole-API numbers.
+ * The shards go under `dir`; the two whole-API files keep their paths.
+ */
+export function transactionInventoryFilesToWrite(
+  inventory: TransactionInventory,
+  totals: boolean,
+  dir: string = TRANSACTION_INVENTORY_SHARDS_DIR,
+): { path: string; text: string }[] {
+  const files = transactionInventoryShards(inventory).map((shard) => ({
+    path: transactionInventoryShardPath(shard.file, dir),
+    text: serializeTransactionInventoryShard(shard),
+  }));
+  if (!totals) return files;
+  return [...files, ...transactionInventoryTotalsFiles(inventory)];
+}
+
+/** Shard files on disk whose source file no longer has a wrapper or a site. */
+export function transactionInventoryShardsToDelete(
+  onDisk: readonly string[],
+  inventory: TransactionInventory,
+): string[] {
+  const keep = new Set(
+    transactionInventoryShards(inventory).map((shard) => shard.file),
+  );
+  return onDisk.filter((file) => !keep.has(file));
+}
+
+/**
+ * The shard half of a plain run (#6979): writes one shard per source file
+ * under `dir`, then deletes the shard of a source file that has no wrapper
+ * and no site any more. Returns the number of shard files written.
+ *
+ * Nothing is written before the whole folder is listed. `mkdirSync` and
+ * `writeFileSync` follow a symbolic link, so a symbolic link at `dir` or
+ * anywhere under it throws first, and no write follows a link out of the
+ * folder. A missing `dir` is an empty folder: the writes create it. The link
+ * check before each delete runs after the listing has refused every link it
+ * met, so it only stops a link made while the run writes.
+ */
+export function writeTransactionInventoryShards(
+  inventory: TransactionInventory,
+  dir: string = TRANSACTION_INVENTORY_SHARDS_DIR,
+): number {
+  if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error(`refusing a symbolic link: ${dir}`);
+  }
+  const onDisk = listShardSourceFiles(dir);
+  const files = transactionInventoryFilesToWrite(inventory, false, dir);
+  for (const file of files) {
+    mkdirSync(path.dirname(file.path), { recursive: true });
+    writeFileSync(file.path, file.text);
+  }
+  for (const file of transactionInventoryShardsToDelete(onDisk, inventory)) {
+    const full = transactionInventoryShardPath(file, dir);
+    if (lstatSync(full).isSymbolicLink()) {
+      throw new Error(`refusing a symbolic link: ${full}`);
+    }
+    unlinkSync(full);
+  }
+  return files.length;
 }

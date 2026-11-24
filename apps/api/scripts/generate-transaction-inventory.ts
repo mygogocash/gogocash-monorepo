@@ -1,17 +1,10 @@
-import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { listShardSourceFiles } from '../src/audit/inventory-rows';
 import {
-  TRANSACTION_INVENTORY_JSON_PATH,
-  TRANSACTION_INVENTORY_MARKDOWN_PATH,
-  TRANSACTION_INVENTORY_SHARDS_DIR,
-  renderTransactionInventoryMarkdown,
   scanTransactionSites,
-  serializeTransactionInventory,
-  serializeTransactionInventoryShard,
-  transactionInventoryShardPath,
-  transactionInventoryShards,
+  transactionInventoryTotalsFiles,
+  writeTransactionInventoryShards,
 } from '../src/audit/transaction-inventory';
 
 /**
@@ -24,37 +17,26 @@ import {
  * With `--totals` it also rewrites `docs/migration/tx-sites.json` and
  * `docs/migration/tx-sites.md`. Those hold whole-API numbers that every Part
  * would change, so whoever ends a merge batch runs `--totals`, in the last
- * pull request of the batch only. No spec compares them.
- * It reads source files only: no database, no network.
+ * pull request of the batch only. No spec compares the committed copies with
+ * the scan. Which two files it writes, and with which text, comes from
+ * `transactionInventoryTotalsFiles`. The spec pins that list: its two paths
+ * in order, the JSON as a parsed value, and of the page the parts that the
+ * spec's header names. This script only reads the flag and writes that list.
+ * It reads source files only: no database, no network. It lists the shard
+ * folder and refuses a symbolic link before its first write.
  */
 function main(): void {
   const inventory = scanTransactionSites();
-  const shards = transactionInventoryShards(inventory);
-  const keep = new Set(shards.map((shard) => shard.file));
-  for (const shard of shards) {
-    const full = transactionInventoryShardPath(shard.file);
-    mkdirSync(path.dirname(full), { recursive: true });
-    writeFileSync(full, serializeTransactionInventoryShard(shard));
-  }
-  for (const file of listShardSourceFiles(TRANSACTION_INVENTORY_SHARDS_DIR)) {
-    if (!keep.has(file)) unlinkSync(transactionInventoryShardPath(file));
-  }
+  const shardFiles = writeTransactionInventoryShards(inventory);
   if (process.argv.includes('--totals')) {
-    mkdirSync(path.dirname(TRANSACTION_INVENTORY_JSON_PATH), {
-      recursive: true,
-    });
-    writeFileSync(
-      TRANSACTION_INVENTORY_JSON_PATH,
-      serializeTransactionInventory(inventory),
-    );
-    writeFileSync(
-      TRANSACTION_INVENTORY_MARKDOWN_PATH,
-      renderTransactionInventoryMarkdown(inventory),
-    );
+    for (const file of transactionInventoryTotalsFiles(inventory)) {
+      mkdirSync(path.dirname(file.path), { recursive: true });
+      writeFileSync(file.path, file.text);
+    }
   }
   const { counts } = inventory;
   process.stdout.write(
-    `transaction inventory: ${counts.opening} opening, ${counts.wrapper} wrapper sites in ${inventory.wrappers.length} wrappers, ${counts['wrapper-caller']} wrapper callers, ${counts.unresolved} unresolved, ${shards.length} shard files\n`,
+    `transaction inventory: ${counts.opening} opening, ${counts.wrapper} wrapper sites in ${inventory.wrappers.length} wrappers, ${counts['wrapper-caller']} wrapper callers, ${counts.unresolved} unresolved, ${shardFiles} shard files\n`,
   );
 }
 
