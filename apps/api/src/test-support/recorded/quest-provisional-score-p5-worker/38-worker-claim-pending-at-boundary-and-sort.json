@@ -1,0 +1,668 @@
+{
+  "call": {
+    "service": "QuestProvisionalScoreWorker",
+    "method": "drainOne",
+    "branch": "pending_available_at_lte_now"
+  },
+  "output": {
+    "ok": true,
+    "value": true
+  },
+  "effects": {
+    "logs": [],
+    "jobs": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "640300000000000000000304"
+          },
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "completed_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "conversion_id": {
+            "$oid": "640300000000000000000201"
+          },
+          "createdAt": {
+            "$date": "2026-11-10T01:00:00.000Z"
+          },
+          "job_key": "job-640300000000000000000304",
+          "observed_at": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "quest_id": {
+            "$oid": "640300000000000000000001"
+          },
+          "source_authoritative": false,
+          "source_payload_hash": "d375e31f3617966e1319a8a35d85b5128202bf530c89791dfca720652ed9228b",
+          "status": "completed",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "leases": [],
+    "states": [
+      {
+        "op": "inserted",
+        "row": {
+          "canonical_provider_identity": "involve:default:prov-640300000000000000000201",
+          "classification": "eligible",
+          "conversion_id": {
+            "$oid": "640300000000000000000201"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "epoch": 1,
+          "frozen_score": 120,
+          "fx_as_of": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "fx_currency": "THB",
+          "fx_rate_to_thb": 1,
+          "fx_source": "identity:THB",
+          "last_observed_at": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "merchant_id": 10,
+          "projection_version": 1,
+          "quest_id": {
+            "$oid": "640300000000000000000001"
+          },
+          "reason": "eligible_status",
+          "score_active": true,
+          "score_conversion_at": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "score_input_hash": "543bb39a69993415815aa6d10000c11f3df2645b2c4ce20195bca3c9ec5c9ab7",
+          "source_payload_hash": "d375e31f3617966e1319a8a35d85b5128202bf530c89791dfca720652ed9228b",
+          "status": "pending",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "user_id": {
+            "$oid": "640300000000000000000101"
+          }
+        }
+      }
+    ],
+    "events": [
+      {
+        "op": "inserted",
+        "row": {
+          "canonical_provider_identity": "involve:default:prov-640300000000000000000201",
+          "classification": "eligible",
+          "conversion_id": {
+            "$oid": "640300000000000000000201"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "delta": 120,
+          "epoch": 1,
+          "event_key": "event-key-0001",
+          "frozen_score": 120,
+          "fx_as_of": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "fx_currency": "THB",
+          "fx_rate_to_thb": 1,
+          "fx_source": "identity:THB",
+          "observed_at": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "projection_version": 1,
+          "quest_id": {
+            "$oid": "640300000000000000000001"
+          },
+          "reason": "eligible_status",
+          "score_conversion_at": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "score_input_hash": "543bb39a69993415815aa6d10000c11f3df2645b2c4ce20195bca3c9ec5c9ab7",
+          "source_payload_hash": "d375e31f3617966e1319a8a35d85b5128202bf530c89791dfca720652ed9228b",
+          "status": "pending",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "user_id": {
+            "$oid": "640300000000000000000101"
+          }
+        }
+      }
+    ],
+    "projections": [
+      {
+        "op": "inserted",
+        "row": {
+          "active_merchant_ids": [
+            10
+          ],
+          "conversion_points": 120,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "merchant_bonus_points": 0,
+          "point_source_high_water": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+          "projected_at": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "projection_version": 1,
+          "quest_id": {
+            "$oid": "640300000000000000000001"
+          },
+          "referral_points": 0,
+          "score": 120,
+          "social_points": 0,
+          "source_high_water": "40f681b843fd993642881a8348b1d34cfca115e0352aac079f6fbc8dedd95e78",
+          "threshold_bonus_points": 0,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "user_id": {
+            "$oid": "640300000000000000000101"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "quest_provisional_score_jobs",
+        "filter": {
+          "$or": [
+            {
+              "status": "pending",
+              "$or": [
+                {
+                  "available_at": {
+                    "$lte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "available_at": {
+                    "$exists": false
+                  }
+                }
+              ]
+            },
+            {
+              "status": "retryable",
+              "$or": [
+                {
+                  "available_at": {
+                    "$lte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "available_at": {
+                    "$exists": false
+                  }
+                }
+              ]
+            },
+            {
+              "status": "leased",
+              "lease_expires_at": {
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          ]
+        },
+        "update": {
+          "$unset": {
+            "last_error_code": 1
+          },
+          "$inc": {
+            "attempts": 1
+          },
+          "$set": {
+            "status": "leased",
+            "lease_token": "00000000-0000-4000-8000-000000000001",
+            "lease_expires_at": {
+              "$date": "2026-11-15T05:00:30.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "640300000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "640300000000000000000201"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_score_states",
+        "filter": {
+          "quest_id": {
+            "$oid": "640300000000000000000001"
+          },
+          "conversion_id": {
+            "$oid": "640300000000000000000201"
+          },
+          "projection_version": 1
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "640300000000000000000101"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "conversion_id": 9001,
+          "action": "purchase",
+          "type": "add"
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": {
+          "point": 1,
+          "user_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "quest_provisional_score_jobs",
+        "filter": {
+          "_id": {
+            "$oid": "640300000000000000000304"
+          },
+          "status": "leased",
+          "lease_token": "00000000-0000-4000-8000-000000000001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "640300000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "640300000000000000000201"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_score_states",
+        "filter": {
+          "quest_id": {
+            "$oid": "640300000000000000000001"
+          },
+          "conversion_id": {
+            "$oid": "640300000000000000000201"
+          },
+          "projection_version": 1
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_score_events",
+        "filter": {
+          "event_key": "event-key-0001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "quest_conversion_score_events",
+        "document": {
+          "event_key": "event-key-0001",
+          "quest_id": {
+            "$oid": "640300000000000000000001"
+          },
+          "conversion_id": {
+            "$oid": "640300000000000000000201"
+          },
+          "canonical_provider_identity": "involve:default:prov-640300000000000000000201",
+          "user_id": {
+            "$oid": "640300000000000000000101"
+          },
+          "status": "pending",
+          "classification": "eligible",
+          "reason": "eligible_status",
+          "frozen_score": 120,
+          "delta": 120,
+          "epoch": 1,
+          "fx_currency": "THB",
+          "fx_rate_to_thb": 1,
+          "fx_source": "identity:THB",
+          "fx_as_of": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "source_payload_hash": "d375e31f3617966e1319a8a35d85b5128202bf530c89791dfca720652ed9228b",
+          "score_input_hash": "543bb39a69993415815aa6d10000c11f3df2645b2c4ce20195bca3c9ec5c9ab7",
+          "score_conversion_at": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "observed_at": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "projection_version": 1,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "quest_conversion_score_states",
+        "document": {
+          "quest_id": {
+            "$oid": "640300000000000000000001"
+          },
+          "conversion_id": {
+            "$oid": "640300000000000000000201"
+          },
+          "canonical_provider_identity": "involve:default:prov-640300000000000000000201",
+          "user_id": {
+            "$oid": "640300000000000000000101"
+          },
+          "projection_version": 1,
+          "status": "pending",
+          "classification": "eligible",
+          "reason": "eligible_status",
+          "score_active": true,
+          "frozen_score": 120,
+          "fx_currency": "THB",
+          "fx_rate_to_thb": 1,
+          "fx_source": "identity:THB",
+          "fx_as_of": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "epoch": 1,
+          "merchant_id": 10,
+          "source_payload_hash": "d375e31f3617966e1319a8a35d85b5128202bf530c89791dfca720652ed9228b",
+          "score_input_hash": "543bb39a69993415815aa6d10000c11f3df2645b2c4ce20195bca3c9ec5c9ab7",
+          "score_conversion_at": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "last_observed_at": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_score_states",
+        "filter": {
+          "quest_id": {
+            "$oid": "640300000000000000000001"
+          },
+          "user_id": {
+            "$oid": "640300000000000000000101"
+          },
+          "projection_version": 1,
+          "score_active": true
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "merchant_id": {
+            "$in": [
+              10
+            ]
+          },
+          "extra_point": {
+            "$gt": 1
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "merchant_id": 1,
+          "extra_point": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "$or": [
+            {
+              "action": "referral",
+              "type": "add",
+              "createdAt": {
+                "$gte": {
+                  "$date": "2026-11-01T00:00:00.000Z"
+                },
+                "$lt": {
+                  "$date": "2026-11-20T00:00:00.000Z"
+                }
+              }
+            },
+            {
+              "action": "quest_task_v2",
+              "idempotency_key": {
+                "$regex": "^quest:640300000000000000000001:task:.+?:referrer:"
+              }
+            }
+          ],
+          "user_id": {
+            "$oid": "640300000000000000000101"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "user_id": 1,
+          "point": 1,
+          "type": 1,
+          "action": 1,
+          "createdAt": 1,
+          "updatedAt": 1,
+          "idempotency_key": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "user_id": {
+            "$oid": "640300000000000000000101"
+          },
+          "action": {
+            "$regex": "^reward_quest_social"
+          },
+          "type": "add",
+          "updatedAt": {
+            "$gte": {
+              "$date": "2026-11-01T00:00:00.000Z"
+            },
+            "$lt": {
+              "$date": "2026-11-20T00:00:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "user_id": 1,
+          "point": 1,
+          "type": 1,
+          "action": 1,
+          "createdAt": 1,
+          "updatedAt": 1,
+          "idempotency_key": 1
+        }
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_user_score_projections",
+        "filter": {
+          "quest_id": {
+            "$oid": "640300000000000000000001"
+          },
+          "user_id": {
+            "$oid": "640300000000000000000101"
+          },
+          "projection_version": 1
+        },
+        "update": {
+          "$setOnInsert": {
+            "quest_id": {
+              "$oid": "640300000000000000000001"
+            },
+            "user_id": {
+              "$oid": "640300000000000000000101"
+            },
+            "projection_version": 1,
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          },
+          "$set": {
+            "conversion_points": 120,
+            "merchant_bonus_points": 0,
+            "threshold_bonus_points": 0,
+            "referral_points": 0,
+            "social_points": 0,
+            "score": 120,
+            "active_merchant_ids": [
+              10
+            ],
+            "source_high_water": "40f681b843fd993642881a8348b1d34cfca115e0352aac079f6fbc8dedd95e78",
+            "point_source_high_water": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+            "projected_at": {
+              "$date": "2026-11-10T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true
+      },
+      {
+        "op": "update",
+        "collection": "quest_provisional_score_jobs",
+        "filter": {
+          "_id": {
+            "$oid": "640300000000000000000304"
+          },
+          "status": "leased",
+          "lease_token": "00000000-0000-4000-8000-000000000001"
+        },
+        "update": {
+          "$unset": {
+            "lease_token": 1,
+            "lease_expires_at": 1,
+            "last_error_code": 1
+          },
+          "$set": {
+            "status": "completed",
+            "completed_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ]
+  }
+}

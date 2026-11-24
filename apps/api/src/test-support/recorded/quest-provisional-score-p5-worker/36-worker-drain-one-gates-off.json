@@ -1,0 +1,23 @@
+{
+  "call": {
+    "service": "QuestProvisionalScoreWorker",
+    "method": "drainOne",
+    "gatesOff": true
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "byMode": false,
+      "byConsumer": false
+    }
+  },
+  "effects": {
+    "logs": [],
+    "jobs": [],
+    "leases": [],
+    "states": [],
+    "events": [],
+    "projections": [],
+    "commands": []
+  }
+}

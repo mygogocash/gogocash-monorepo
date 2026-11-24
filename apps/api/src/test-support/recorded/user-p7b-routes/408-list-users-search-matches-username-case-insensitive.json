@@ -1,0 +1,177 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/user?search=uniqueusertoken"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "199",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c7-5slTuofGFVGaFUkvoEfuIN02Ymw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "639901000000000000000007",
+          "username": "UniqueUserToken",
+          "email": "eight@example.invalid",
+          "address": "0x8888",
+          "market": "TH"
+        }
+      ],
+      "pagination": {
+        "page": 1,
+        "limit": 10,
+        "total": 1,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "username": {
+                    "$regex": "uniqueusertoken",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "email": {
+                    "$regex": "uniqueusertoken",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "address": {
+                    "$regex": "uniqueusertoken",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "mobile": {
+                    "$regex": "uniqueusertoken",
+                    "$options": "i"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "$or": [
+            {
+              "username": {
+                "$regex": "uniqueusertoken",
+                "$options": "i"
+              }
+            },
+            {
+              "email": {
+                "$regex": "uniqueusertoken",
+                "$options": "i"
+              }
+            },
+            {
+              "address": {
+                "$regex": "uniqueusertoken",
+                "$options": "i"
+              }
+            },
+            {
+              "mobile": {
+                "$regex": "uniqueusertoken",
+                "$options": "i"
+              }
+            }
+          ]
+        },
+        "limit": 10,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "username": 1,
+          "email": 1,
+          "address": 1,
+          "market": 1
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T11:48:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "user.list_viewed",
+          "entity_type": "user",
+          "summary": "Viewed customer list",
+          "metadata": {
+            "result_count": 1,
+            "page": 1,
+            "limit": 10,
+            "query_kind": "text",
+            "query_len": 15,
+            "subject_ids": [
+              "639901000000000000000007"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T11:48:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "rows": {},
+    "activity": [
+      {
+        "access_kind": "read",
+        "action": "user.list_viewed",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "actor_type": "admin",
+        "entity_type": "user",
+        "expire_at": "occurred_at + 365 days",
+        "metadata": {
+          "limit": 10,
+          "page": 1,
+          "query_kind": "text",
+          "query_len": 15,
+          "result_count": 1,
+          "subject_ids": [
+            "639901000000000000000007"
+          ]
+        },
+        "occurred_at": {},
+        "summary": "Viewed customer list"
+      }
+    ],
+    "standInCalls": [],
+    "logs": []
+  }
+}

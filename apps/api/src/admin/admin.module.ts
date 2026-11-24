@@ -35,11 +35,13 @@ import { AdminService } from './admin.service';
 import { ADMIN_BANNERS_PORT_PROVIDER } from './admin-banners.mongo.adapter';
 import { ADMIN_CATEGORY_PORT_PROVIDER } from './admin-category.mongo.adapter';
 import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.adapter';
+import { ADMIN_DEEP_LINK_LIST_PORT_PROVIDER } from './admin-deep-link-list.mongo.adapter';
 import { ADMIN_OFFER_REVIEW_PORT_PROVIDER } from './admin-offer-review.mongo.adapter';
 import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from './admin-offer-save.mongo.adapter';
 import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
 import { UserAdminService } from './user-admin/user-admin-service';
 import { AdminLoginLockout } from './user-admin/admin-login-lockout';
+import { ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER } from './user-admin/admin-login-lockout.mongo.adapter';
 import { AdminInviteService } from './admin-invite.service';
 import { CLOSED_BETA_INVITE_PORT_PROVIDER } from './closed-beta-invite.mongo.adapter';
 import { ClosedBetaInviteService } from './closed-beta-invite.service';
@@ -113,6 +115,7 @@ import { MembershipSummaryService } from './membership/membership-summary.servic
 import { MEMBERSHIP_PORT_PROVIDER } from './membership/membership.mongo.adapter';
 import { TrackingLinksController } from './tracking-links/tracking-links.controller';
 import { TrackingLinksService } from './tracking-links/tracking-links.service';
+import { TRACKING_LINKS_PORT_PROVIDER } from './tracking-links/tracking-links.mongo.adapter';
 import { FeatureStatusController } from './feature-status/feature-status.controller';
 import { FeatureStatusService } from './feature-status/feature-status.service';
 
@@ -213,6 +216,7 @@ import { AffiliateCatalogAdminService } from './affiliate-catalog/affiliate-cata
 import { AFFILIATE_CATALOG_PORT_PROVIDER } from './affiliate-catalog/affiliate-catalog.mongo.adapter';
 import { AdminSessionController } from './session/admin-session.controller';
 import { AdminSessionService } from './session/admin-session.service';
+import { ADMIN_SESSION_PORT_PROVIDER } from './session/admin-session.mongo.adapter';
 import { StuckReservationAdminService } from './stuck-reservations/stuck-reservation-admin.service';
 import { StuckReservationAutoClearCron } from './stuck-reservations/stuck-reservation-autoclear.cron';
 import {
@@ -668,6 +672,8 @@ import {
     ADMIN_OFFER_SAVE_PORT_PROVIDER,
     // #6402 Part 28: the category update methods' port (the Category model).
     ADMIN_CATEGORY_PORT_PROVIDER,
+    // #6402 Part 31: the deep-link list's port (the Deeplink model).
+    ADMIN_DEEP_LINK_LIST_PORT_PROVIDER,
     BrandPagesService,
     // #6402 Part 40a: the brand pages' port (the Offer, Brand, Coupon and
     // FeeRate models).
@@ -696,8 +702,12 @@ import {
     AFFILIATE_CATALOG_PORT_PROVIDER,
     UserAdminService,
     AdminLoginLockout,
+    // #6402 Part 16: the sign-in lockout's streaks (its raw collection).
+    ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER,
     AdminMyCashbackClaimService,
     AdminSessionService,
+    // #6402 Part 16: the session store (UserAdmin and AdminRefreshChain models).
+    ADMIN_SESSION_PORT_PROVIDER,
     AdminInviteService,
     ClosedBetaInviteService,
     // #6402 Part 8: the closed-beta invite's member read (User model).
@@ -755,6 +765,9 @@ import {
     // change runs in TRANSACTION_PORT_PROVIDER, listed below.
     MEMBERSHIP_PORT_PROVIDER,
     TrackingLinksService,
+    // #6402 Part 31: the tracking links' port (the Deeplink and Offer models;
+    // its populate reads members through the User model registered here).
+    TRACKING_LINKS_PORT_PROVIDER,
     FeatureStatusService,
     SubscriptionsService,
     // #6402 Part 22: the subscription plans' port (SubscriptionPlan model), and

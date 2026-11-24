@@ -1,11 +1,16 @@
 import { Types } from 'mongoose';
 
 import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
+import {
+  TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
+  TRACKING_TAP_RESULT_TIME_INDEX,
+} from 'src/tracking-tap/schemas/tracking-tap.schema';
 
 /**
  * In-memory stand-ins for what `MongoMissingOrdersAdapter` and
- * `MongoTransactionAdapter` hold (#6402 Part 33): the `MissionOrder`,
- * `Offer`, `User`, `Conversion` and `FeeRate` models over five stores, and a
+ * `MongoTransactionAdapter` hold (#6402 Parts 33 and 34): the `MissionOrder`,
+ * `Offer`, `User`, `Conversion`, `FeeRate`, `Deeplink`,
+ * `GototrackActivationEvent` and `TrackingTap` models over eight stores, and a
  * connection whose sessions run transactions across them. The missing-orders
  * port's contract runs on them in CI; the real MongoDB specs skip there.
  *
@@ -14,17 +19,29 @@ import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
  * list throws, so an adapter that adds one fails instead of being ignored:
  *
  * - claims: `findById(id)`, then `lean`, `exec`; `countDocuments(filter)`,
- *   then `exec`; `find(filter)`, then `sort`, `skip`, `limit`, `lean`,
- *   `exec`; `aggregate(pipeline)` of `$match`, `$project` and `$group`
- *   stages (awaited as it is); `findOneAndUpdate(filter, { $set },
+ *   then `exec`; `find(filter)`, then `select`, `sort`, `skip`, `limit`,
+ *   `lean`, `exec`; `aggregate(pipeline)` of `$match`, `$project` and
+ *   `$group` stages (awaited as it is); `findOneAndUpdate(filter, { $set },
  *   { returnDocument, session })` and `findByIdAndUpdate(id, { $push },
- *   { returnDocument, session })`, then `lean`, `exec`;
+ *   { returnDocument, session })`, then `lean`, `exec`; `updateOne(filter,
+ *   { $set })`, then `exec`;
  * - members: `findById(id)`, `findOne(filter)` and `find(filter)`, then
  *   `select`, `lean`, `exec`;
- * - programmes: `find(filter)`, then `select`, `lean`, `exec`;
+ * - programmes: `findById(id)` and `find(filter)`, then `select`, `lean`,
+ *   `exec`;
  * - conversions: `find(filter)`, then `select`, `sort`, `limit`, `lean`,
  *   `exec`;
- * - fee rates: `findOne()`, then `select`, `lean`, `exec`.
+ * - fee rates: `findOne()`, then `select`, `lean`, `exec`;
+ * - tracking links: `find(filter)`, then `select`, `lean`, `exec`; the filter
+ *   may hold an `$elemMatch` over an array of dates, which this file reads
+ *   itself (the shared filter reader does not know it);
+ * - activation receipts: `find(filter)`, then `select`, `lean`, `exec`;
+ * - taps: `find(filter)` and `findOne(filter)`, then `select`, `sort`,
+ *   `limit`, `maxTimeMS`, `hint`, `lean`, `exec`. A `hint` is checked by name
+ *   only: it must be one of the two tap indexes this store still has
+ *   (`dropTapIndex` removes one), or the read rejects as MongoDB's does for a
+ *   hint that names no index. `maxTimeMS` is recorded in `calls` and not
+ *   enforced.
  *
  * Within those calls it answers what MongoDB would, so a changed argument is
  * a wrong answer, not a refusal: any filter `mongoFilterMatches` reads, any
@@ -45,14 +62,29 @@ import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
  */
 
 type Row = Record<string, unknown>;
-type StoreName = 'claims' | 'members' | 'offers' | 'conversions' | 'feeRates';
+type StoreName =
+  | 'claims'
+  | 'members'
+  | 'offers'
+  | 'conversions'
+  | 'feeRates'
+  | 'deeplinks'
+  | 'activations'
+  | 'taps';
 type Stores = Record<StoreName, Row[]>;
 
 export const BROKEN_MISSING_ORDERS_STORE_MESSAGE =
   'the missing-orders store is down';
 
 export type FakeMissingOrdersModelName =
-  'MissionOrder' | 'Offer' | 'User' | 'Conversion' | 'FeeRate';
+  | 'MissionOrder'
+  | 'Offer'
+  | 'User'
+  | 'Conversion'
+  | 'FeeRate'
+  | 'Deeplink'
+  | 'GototrackActivationEvent'
+  | 'TrackingTap';
 
 export type FakeMissingOrdersCall = {
   model: FakeMissingOrdersModelName;
@@ -70,6 +102,9 @@ export type FakeMissingOrdersStores = {
   userModel: unknown;
   conversionModel: unknown;
   feeRateModel: unknown;
+  deeplinkModel: unknown;
+  activationModel: unknown;
+  trackingTapModel: unknown;
   /** What `MongoTransactionAdapter` holds in place of a connection. */
   connection: unknown;
   calls: FakeMissingOrdersCall[];
@@ -78,6 +113,8 @@ export type FakeMissingOrdersStores = {
   insert(rows: FakeMissingOrdersRows): void;
   /** The committed claims as stored, every field, in the order stored. */
   storedClaims(): Row[];
+  /** Removes one tap index, so a read hinted to it rejects. `clear` puts both back. */
+  dropTapIndex(name: string): void;
 };
 
 function refuse(what: string): never {
@@ -97,14 +134,12 @@ function clonePlain(value: unknown): unknown {
 }
 
 function copyStores(from: Stores): Stores {
-  const copy = (rows: Row[]) => rows.map((row) => clonePlain(row) as Row);
-  return {
-    claims: copy(from.claims),
-    members: copy(from.members),
-    offers: copy(from.offers),
-    conversions: copy(from.conversions),
-    feeRates: copy(from.feeRates),
-  };
+  return Object.fromEntries(
+    (Object.keys(from) as StoreName[]).map((name) => [
+      name,
+      from[name].map((row) => clonePlain(row) as Row),
+    ]),
+  ) as Stores;
 }
 
 /** A session; `pending` holds a transaction's writes until it commits. */
@@ -360,6 +395,37 @@ function runPipeline(rows: Row[], pipeline: Row[]): Row[] {
   return current;
 }
 
+/**
+ * `mongoFilterMatches` plus the one `$elemMatch` the adapter sends: over an
+ * array of scalars, where ONE element must meet every bound together (an
+ * array with one element below the range and another above it is no match).
+ * The shared reader does not know `$elemMatch`, so this file reads it, and
+ * hands every other clause to the shared reader.
+ */
+function matchesWithElemMatch(doc: Row, filter: Row): boolean {
+  return Object.entries(filter).every(([key, condition]) => {
+    if (key === '$or') {
+      return (condition as Row[]).some((branch) =>
+        matchesWithElemMatch(doc, branch),
+      );
+    }
+    if (
+      condition !== null &&
+      typeof condition === 'object' &&
+      Object.keys(condition).length === 1 &&
+      '$elemMatch' in condition
+    ) {
+      const list = valueAtPath(doc, key);
+      if (!Array.isArray(list)) return false;
+      const bounds = (condition as { $elemMatch: Row }).$elemMatch;
+      return list.some((element) =>
+        mongoFilterMatches({ element }, { element: bounds }),
+      );
+    }
+    return mongoFilterMatches(doc, { [key]: condition });
+  });
+}
+
 function only(options: Row | undefined, allowed: readonly string[]): void {
   for (const key of Object.keys(options ?? {})) {
     if (!allowed.includes(key)) refuse(`option "${key}"`);
@@ -424,7 +490,14 @@ export function fakeMissingOrdersStores(): FakeMissingOrdersStores {
     offers: [],
     conversions: [],
     feeRates: [],
+    deeplinks: [],
+    activations: [],
+    taps: [],
   };
+  const tapIndexes = new Set<string>([
+    TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
+    TRACKING_TAP_RESULT_TIME_INDEX,
+  ]);
   const view = (session: unknown): Stores => {
     if (session === undefined) return committed;
     if (!(session instanceof FakeMissingOrdersSession)) {
@@ -467,10 +540,14 @@ export function fakeMissingOrdersStores(): FakeMissingOrdersStores {
     },
     find(filter: unknown) {
       const call = record('MissionOrder', 'find', [filter]);
-      return chained(call, ['sort', 'skip', 'limit', 'lean'], async (chain) => {
-        requireLean(chain);
-        return shaped(matching(committed.claims, filter), chain);
-      });
+      return chained(
+        call,
+        ['select', 'sort', 'skip', 'limit', 'lean'],
+        async (chain) => {
+          requireLean(chain);
+          return shaped(matching(committed.claims, filter), chain);
+        },
+      );
     },
     aggregate(pipeline: Row[]) {
       const call = record('MissionOrder', 'aggregate', [pipeline]);
@@ -503,6 +580,43 @@ export function fakeMissingOrdersStores(): FakeMissingOrdersStores {
           update,
           options,
         );
+      });
+    },
+    /**
+     * The sync's compare-and-set: `$set` on the first claim the filter
+     * matches, outside any run, then `updatedAt`, as the schema's timestamps
+     * stamp it. Answers what the driver does: how many rows matched.
+     */
+    updateOne(filter: unknown, update: Row, options?: Row) {
+      const call = record('MissionOrder', 'updateOne', [
+        filter,
+        update,
+        options,
+      ]);
+      return chained(call, [], async () => {
+        only(options, []);
+        for (const operator of Object.keys(update)) {
+          if (operator !== '$set') refuse(`update operator ${operator}`);
+        }
+        const row = committed.claims.find((each) =>
+          mongoFilterMatches(each, filter as Row),
+        );
+        const answer = (matched: number) => ({
+          acknowledged: true,
+          matchedCount: matched,
+          modifiedCount: matched,
+          upsertedCount: 0,
+          upsertedId: null,
+        });
+        if (!row) return answer(0);
+        for (const [field, value] of Object.entries(
+          (update.$set ?? {}) as Row,
+        )) {
+          if (field.includes('.')) refuse(`$set of a dotted path ${field}`);
+          row[field] = clonePlain(value);
+        }
+        row.updatedAt = new Date();
+        return answer(1);
       });
     },
   };
@@ -569,6 +683,16 @@ export function fakeMissingOrdersStores(): FakeMissingOrdersStores {
   };
 
   const offerModel = {
+    findById(id: unknown) {
+      const call = record('Offer', 'findById', [id]);
+      return chained(call, ['select', 'lean'], async (chain) => {
+        requireLean(chain);
+        const wanted = castId(id);
+        return (
+          shaped(matching(committed.offers, { _id: wanted }), chain)[0] ?? null
+        );
+      });
+    },
     find(filter: unknown) {
       const call = record('Offer', 'find', [filter]);
       return chained(call, ['select', 'lean'], async (chain) => {
@@ -603,6 +727,65 @@ export function fakeMissingOrdersStores(): FakeMissingOrdersStores {
     },
   };
 
+  const deeplinkModel = {
+    find(filter: unknown) {
+      const call = record('Deeplink', 'find', [filter]);
+      return chained(call, ['select', 'lean'], async (chain) => {
+        requireLean(chain);
+        return shaped(
+          committed.deeplinks.filter((row) =>
+            matchesWithElemMatch(row, (filter ?? {}) as Row),
+          ),
+          chain,
+        );
+      });
+    },
+  };
+
+  const activationModel = {
+    find(filter: unknown) {
+      const call = record('GototrackActivationEvent', 'find', [filter]);
+      return chained(call, ['select', 'lean'], async (chain) => {
+        requireLean(chain);
+        return shaped(matching(committed.activations, filter), chain);
+      });
+    },
+  };
+
+  /** A hint names an index this store has, or the read rejects as MongoDB does. */
+  const requireHintedIndex = (chain: Map<string, unknown[]>): void => {
+    const hint = chain.get('hint');
+    if (hint && !tapIndexes.has(hint[0] as string)) {
+      throw new Error('hint provided does not correspond to an existing index');
+    }
+  };
+  const tapSteps = [
+    'select',
+    'sort',
+    'limit',
+    'maxTimeMS',
+    'hint',
+    'lean',
+  ] as const;
+  const trackingTapModel = {
+    find(filter: unknown) {
+      const call = record('TrackingTap', 'find', [filter]);
+      return chained(call, tapSteps, async (chain) => {
+        requireLean(chain);
+        requireHintedIndex(chain);
+        return shaped(matching(committed.taps, filter), chain);
+      });
+    },
+    findOne(filter: unknown) {
+      const call = record('TrackingTap', 'findOne', [filter]);
+      return chained(call, tapSteps, async (chain) => {
+        requireLean(chain);
+        requireHintedIndex(chain);
+        return shaped(matching(committed.taps, filter), chain)[0] ?? null;
+      });
+    },
+  };
+
   const connection = {
     startSession: async () => new FakeMissingOrdersSession(committed),
   };
@@ -613,6 +796,9 @@ export function fakeMissingOrdersStores(): FakeMissingOrdersStores {
     userModel,
     conversionModel,
     feeRateModel,
+    deeplinkModel,
+    activationModel,
+    trackingTapModel,
     connection,
     calls,
     clear() {
@@ -620,6 +806,11 @@ export function fakeMissingOrdersStores(): FakeMissingOrdersStores {
         committed[name].length = 0;
       }
       calls.length = 0;
+      tapIndexes.add(TRACKING_TAP_MEMBER_OFFER_TIME_INDEX);
+      tapIndexes.add(TRACKING_TAP_RESULT_TIME_INDEX);
+    },
+    dropTapIndex(name) {
+      tapIndexes.delete(name);
     },
     insert(rows) {
       for (const name of Object.keys(rows) as StoreName[]) {
@@ -643,7 +834,15 @@ export function brokenMissingOrdersModel(): unknown {
       onRejected?: (reason: unknown) => unknown,
     ) => fail().then(onFulfilled, onRejected),
   };
-  for (const step of ['select', 'sort', 'skip', 'limit', 'lean']) {
+  for (const step of [
+    'select',
+    'sort',
+    'skip',
+    'limit',
+    'maxTimeMS',
+    'hint',
+    'lean',
+  ]) {
     query[step] = () => query;
   }
   const method = () => query;
@@ -655,5 +854,6 @@ export function brokenMissingOrdersModel(): unknown {
     aggregate: method,
     findOneAndUpdate: method,
     findByIdAndUpdate: method,
+    updateOne: method,
   };
 }

@@ -5,6 +5,7 @@ import {
   AdminLoginLockedException,
   AdminLoginLockout,
 } from './admin-login-lockout';
+import { MongoAdminLoginLockoutAdapter } from './admin-login-lockout.mongo.adapter';
 
 /**
  * FE-1: backoff for POST /admin/login, in two tiers.
@@ -90,7 +91,9 @@ describe('AdminLoginLockout', () => {
     const fake = fakeConnection();
     return {
       ...fake,
-      lockout: new AdminLoginLockout(fake.connection as never),
+      lockout: new AdminLoginLockout(
+        new MongoAdminLoginLockoutAdapter(fake.connection as never),
+      ),
     };
   };
 

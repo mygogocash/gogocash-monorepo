@@ -1,0 +1,120 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/user/referral-inviter",
+    "body": {
+      "code": "W4R8PT"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "43",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2b-0TZ2qtWKVcyC6uNr4J39cg6CQXw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "named": false,
+      "reason": "already_referred"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "639901000000000000000007"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referred_by": 1,
+          "createdAt": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "referral_code": "W4R8PT"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "merged_into_user_id": 1
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "referralcodeentries",
+        "document": {
+          "user_id": {
+            "$oid": "639901000000000000000007"
+          },
+          "typed": "W4R8PT",
+          "resolved_inviter_id": {
+            "$oid": "639901000000000000000002"
+          },
+          "source": "named_after",
+          "createdAt": {
+            "$date": "2026-11-15T08:47:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T08:47:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "639901000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "referred_by": 1,
+          "merged_into_user_id": 1
+        }
+      }
+    ],
+    "rows": {
+      "referralcodeentries": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af971840603090901000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T08:47:00.000Z"
+            },
+            "resolved_inviter_id": {
+              "$oid": "639901000000000000000002"
+            },
+            "source": "named_after",
+            "typed": "W4R8PT",
+            "updatedAt": {
+              "$date": "2026-11-15T08:47:00.000Z"
+            },
+            "user_id": {
+              "$oid": "639901000000000000000007"
+            }
+          }
+        }
+      ]
+    },
+    "activity": [],
+    "standInCalls": [],
+    "logs": []
+  }
+}
