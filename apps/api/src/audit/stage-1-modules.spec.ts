@@ -149,8 +149,9 @@ function moduleRowsFromSites(
 function scanCounts(sites: readonly CallSite[]): Record<string, number> {
   return {
     'model calls': sites.length,
-    'model calls that pass a session': sites.filter((site) => site.inTransaction)
-      .length,
+    'model calls that pass a session': sites.filter(
+      (site) => site.inTransaction,
+    ).length,
     'module folders': new Set(sites.map((site) => site.module)).size,
     'distinct models': new Set(sites.map((site) => site.model)).size,
     'files with a model call': new Set(sites.map((site) => site.file)).size,
