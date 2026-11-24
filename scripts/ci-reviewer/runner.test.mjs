@@ -1945,3 +1945,48 @@ test('a token one or two levels down in the cache file, or in a list, is redacte
     assert.equal(readOut(root, 'post.txt'), 'post\n');
   });
 });
+
+test('the patch the runner collects holds an added markdown line when the pull request marks markdown -diff', async () => {
+  await withRoot(async (root) => {
+    const repo = path.join(root, 'checkout');
+    mkdirSync(path.join(repo, 'docs'), { recursive: true });
+    const git = (args) => {
+      // Every GIT_* name is left out, so a parent GIT_DIR cannot point this at the real repository.
+      const env = { PATH: process.env.PATH, HOME: repo };
+      if (typeof process.env.TMPDIR === 'string') env.TMPDIR = process.env.TMPDIR;
+      for (const name of Object.keys(env)) assert.equal(name.startsWith('GIT_'), false, name);
+      const result = spawnSync(
+        'git',
+        ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', ...args],
+        { cwd: repo, encoding: 'utf8', env },
+      );
+      assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`);
+      return String(result.stdout ?? '').trim();
+    };
+    git(['init', '-q', '-b', 'main', '--template=']);
+    writeFileSync(path.join(repo, 'docs', 'note.md'), 'note\n');
+    git(['add', '-A']);
+    git(['commit', '-q', '--no-gpg-sign', '-m', 'base']);
+    const base = git(['rev-parse', 'HEAD']);
+    git(['update-ref', 'refs/remotes/origin/main', base]);
+    const added = 'round 5b added line';
+    writeFileSync(path.join(repo, 'docs', 'note.md'), `note\n${added}\n`);
+    writeFileSync(path.join(repo, '.gitattributes'), '*.md -diff\n');
+    git(['add', '-A']);
+    git(['commit', '-q', '--no-gpg-sign', '-m', 'head']);
+    const head = git(['rev-parse', 'HEAD']);
+    mkdirSync(path.join(root, 'temp'), { recursive: true });
+    const result = collectFromTools({
+      env: {
+        PATH: process.env.PATH,
+        CI_REVIEWER_CHECKOUT: repo,
+        CI_REVIEWER_MAIN_DIR: path.join(root, 'main'),
+        CI_REVIEWER_BASE: 'refs/remotes/origin/main',
+        CI_REVIEWER_HEAD: head,
+        RUNNER_TEMP: path.join(root, 'temp'),
+      },
+    });
+    assert.equal(result.diffNote, '');
+    assert.match(result.patch, new RegExp(`\\+${added}`));
+  });
+});

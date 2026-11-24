@@ -275,7 +275,7 @@ export function collectFromTools(options) {
   });
   const patchRun = call({
     command: 'git',
-    args: ['-C', checkout, 'diff', mergeBase, head],
+    args: ['-C', checkout, 'diff', '--text', mergeBase, head],
     cwd: toolCwd,
   });
   let diffNote = statRun.status === 0 && patchRun.status === 0 ? '' : 'diff unavailable';

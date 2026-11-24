@@ -491,7 +491,12 @@ test('a mint on demand that fails is tried again, and the spent token is replace
       if (calls === 3) return Promise.resolve({ ok: false, status: 500, body: { cancel: async () => {} } });
       if (calls === 4) {
         return new Promise((resolve, reject) => {
-          options.signal.addEventListener('abort', () => reject(options.signal.reason));
+          // A timer of the test's own keeps the event loop alive: the signal's timer does not.
+          const alive = setTimeout(() => reject(new Error('the mint request has no timeout')), 2000);
+          options.signal.addEventListener('abort', () => {
+            clearTimeout(alive);
+            reject(options.signal.reason);
+          });
         });
       }
       return Promise.resolve({ ok: true, status: 200, json: async () => ({ value: `token-${calls}` }) });
