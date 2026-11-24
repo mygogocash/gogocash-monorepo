@@ -1,0 +1,91 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/session/logout",
+    "headers": {
+      "origin": "https://admin.gogocash.co",
+      "cookie": "admin_refresh_token=<token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a001000000000000000002\",\"typ\":\"admin_refresh\",\"session_channel\":\"web\",\"session_version\":3,\"remember\":false,\"jti\":\"13a0aaaa-0000-4000-8000-000000000004\",\"chain\":\"13a0cccc-0000-4000-8000-000000000004\",\"chain_persisted\":true,\"iat\":4098414780,\"exp\":4099019580}>"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "162",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a2-f3w93yDrxRMABnlPmRxVo3/vH8g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Admin sessions are temporarily unavailable. Please try again.",
+      "timestamp": "2099-11-15T08:33:00.000Z",
+      "path": "/admin/session/logout"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "update",
+        "collection": "admin_refresh_chains",
+        "filter": {
+          "chain_id": "13a0cccc-0000-4000-8000-000000000004",
+          "admin_id": {
+            "$oid": "13a001000000000000000002"
+          },
+          "session_channel": "web"
+        },
+        "update": {
+          "$set": {
+            "revoked_at": {
+              "$date": "2099-11-15T08:33:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-11-15T08:33:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "admin_id": {
+              "$oid": "13a001000000000000000002"
+            },
+            "chain_id": "13a0cccc-0000-4000-8000-000000000004",
+            "session_channel": "web",
+            "current_jti": "13a0aaaa-0000-4000-8000-000000000004",
+            "expires_at": {
+              "$date": "2099-11-22T08:33:00.000Z"
+            },
+            "__v": 0,
+            "createdAt": {
+              "$date": "2099-11-15T08:33:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "update admin_refresh_chains {\"update\":\"admin_refresh_chains\",\"updates\":[{\"q\":{\"chain_id\":\"13a0cccc-0000-4000-8000-000000000004\",\"admin_id\":{\"$oid\":\"13a001000000000000000002\"},\"session_channel\":\"web\"},\"u\":{\"$set\":{\"revoked_at\":{\"$date\":\"2099-11-15T08:33:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T08:33:00.000Z\"}},\"$setOnInsert\":{\"admin_id\":{\"$oid\":\"13a001000000000000000002\"},\"chain_id\":\"13a0cccc-0000-4000-8000-000000000004\",\"session_channel\":\"web\",\"current_jti\":\"13a0aaaa-0000-4000-8000-000000000004\",\"expires_at\":{\"$date\":\"2099-11-22T08:33:00.000Z\"},\"__v\":0,\"createdAt\":{\"$date\":\"2099-11-15T08:33:00.000Z\"}}},\"upsert\":true}],\"ordered\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "Admin session store unavailable: MongoServerError: Plan executor error during update :: caused by :: E11000 duplicate key error collection: recorded_<database>.admin_refresh_chains index: chain_id_1 dup key: { chain_id: \"13a0cccc-0000-4000-8000-000000000004\" }"
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/session/logout -> 503: Admin sessions are temporarily unavailable. Please try again.",
+          "ServiceUnavailableException: Admin sessions are temporarily unavailable. Please try again."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "accessCheck": []
+  }
+}

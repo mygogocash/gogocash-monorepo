@@ -1,0 +1,59 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rejection-reasons/map",
+    "body": {
+      "note": "Partner says fraud",
+      "type": "shop_decided"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "165",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a5-F2nsUzovaMvXPnSKUDthymduKMg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Unsorted rejection notes are for head-office admins only.",
+      "timestamp": "2099-11-15T10:32:00.000Z",
+      "path": "/admin/rejection-reasons/map"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rejection-reasons/map -> 403: Unsorted rejection notes are for head-office admins only.",
+          "ForbiddenException: Unsorted rejection notes are for head-office admins only."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

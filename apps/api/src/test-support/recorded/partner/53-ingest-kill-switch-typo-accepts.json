@@ -1,0 +1,265 @@
+{
+  "call": {
+    "method": "ingestBatch",
+    "env": "FALSE"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "outcomes": [
+        {
+          "event_id": "evt-kill-typo",
+          "outcome": "accepted"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "flushAsync": null,
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_apps",
+        "filter": {
+          "partner_key": "minipay"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "partner_key": "minipay",
+          "event_id": "evt-kill-typo"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "partner_event_receipts",
+        "pipeline": [
+          {
+            "$match": {
+              "partner_key": "minipay",
+              "credential_env": "live",
+              "outcome": "accepted",
+              "createdAt": {
+                "$gte": {
+                  "$date": "2026-11-22T00:00:00.000Z"
+                }
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "partner_apps",
+        "filter": {
+          "partner_key": "minipay"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "partner_action",
+          "source_event_id": "partner:minipay:evt-kill-typo"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "partner_action",
+          "source_event_id": {
+            "$regex": "^partner:minipay:evt-kill-typo:v\\d+$"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "quest_outbox",
+        "document": {
+          "source_type": "partner_action",
+          "source_event_id": "partner:minipay:evt-kill-typo",
+          "aggregate_id": "66f000000000000000000001",
+          "event_type": "partner_action_recorded",
+          "transition_version": 1,
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "payload": {
+            "user_id": "66f000000000000000000001",
+            "partner_key": "minipay",
+            "action_key": "signup",
+            "rank_bearing": false,
+            "verification_mode": "first_party",
+            "value_kind": "count",
+            "amount_minor": null,
+            "tx_hash": null,
+            "log_index": null,
+            "chain_id": null,
+            "settlement_hold_hours": 0,
+            "config_revision": 3
+          },
+          "status": "pending",
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-22T05:53:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T05:53:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "partner_event_receipts",
+        "document": {
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-kill-typo",
+          "action_key": "signup",
+          "outcome": "accepted",
+          "quarantine_reason": null,
+          "rejection_code": null,
+          "rejection_message": null,
+          "user_id": {
+            "$oid": "66f000000000000000000001"
+          },
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000001",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": null,
+          "log_index": null,
+          "chain_id": null,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T05:53:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T05:53:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "partnerApps": [],
+    "partnerCredentials": [],
+    "partnerReceipts": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6b02833c09080706050014bb"
+          },
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-kill-typo",
+          "action_key": "signup",
+          "outcome": "accepted",
+          "quarantine_reason": null,
+          "rejection_code": null,
+          "rejection_message": null,
+          "user_id": {
+            "$oid": "66f000000000000000000001"
+          },
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000001",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": null,
+          "log_index": null,
+          "chain_id": null,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T05:53:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T05:53:00.000Z"
+          }
+        }
+      }
+    ],
+    "breakerEvents": [],
+    "questOutbox": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6b02833c09080706050014ba"
+          },
+          "source_type": "partner_action",
+          "source_event_id": "partner:minipay:evt-kill-typo",
+          "aggregate_id": "66f000000000000000000001",
+          "event_type": "partner_action_recorded",
+          "transition_version": 1,
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "payload": {
+            "user_id": "66f000000000000000000001",
+            "partner_key": "minipay",
+            "action_key": "signup",
+            "rank_bearing": false,
+            "verification_mode": "first_party",
+            "value_kind": "count",
+            "amount_minor": null,
+            "tx_hash": null,
+            "log_index": null,
+            "chain_id": null,
+            "settlement_hold_hours": 0,
+            "config_revision": 3
+          },
+          "status": "pending",
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-22T05:53:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T05:53:00.000Z"
+          }
+        }
+      }
+    ]
+  }
+}

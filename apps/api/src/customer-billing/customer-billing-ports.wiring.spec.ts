@@ -125,12 +125,12 @@ describe('customer-billing port wiring (#6404 Part 1b)', () => {
   }
 
   /**
-   * The four service files are on the data-access layer's lint list, so a
-   * model injected into one of them again fails `lint:ci`; the folder is not,
-   * because the webhook, the refresh and the entitlement service have not
-   * moved. Read as the stage-1 audit reads the list.
+   * The four service files, and the entitlement service since #6404 Part 6,
+   * are on the data-access layer's lint list, so a model injected into one of
+   * them again fails `lint:ci`; the folder is not, because the webhook and
+   * the refresh have not moved. Read as the stage-1 audit reads the list.
    */
-  it("lists the four service files, and not the folder, on the data-access layer's lint list", () => {
+  it("lists the five service files, and not the folder, on the data-access layer's lint list", () => {
     const lint = readFileSync(
       path.join(__dirname, '../../../../scripts/lint-model-injection.mjs'),
       'utf8',
@@ -149,6 +149,7 @@ describe('customer-billing port wiring (#6404 Part 1b)', () => {
       'customer-billing/gogopass-index-readiness.service.ts',
       'customer-billing/gogopass-billing-ledger.service.ts',
       'customer-billing/gogopass-billing-member-data.service.ts',
+      'customer-billing/customer-entitlement.service.ts',
     ]);
   });
 

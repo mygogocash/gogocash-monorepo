@@ -15,6 +15,7 @@ directory's README). Project: `8jr212srbj` (`depot.json`).
 | `pre-deploy-verify.yml` | push → `preview` / `production` | Prove exact Railway deployment identity for API/admin/app and production backup, assert `/legal-documents/readiness` on the target API, then run acceptance smoke. A fresh database has no legal revisions and nothing in CI seeds them, so a first promotion fails readiness with no code fault — run `npm run seed:legal-documents` (dry run) then `seed:legal-documents:apply` from `apps/api` against that database. | environment-scoped Railway read token |
 | `mongo-restore-drill.yml` | weekly + exact-key manual | Verify Railway archive digest, restore with oplog replay, and assert collection/schema floors in throwaway Mongo. | read-only `MONGO_BACKUP_R2_*` + `RESTORE_DRILL_DEADMAN_URL` |
 | `mongo-recorded-nightly.yml` | cron `0 19 * * *` (02:00 Asia/Bangkok) + manual | Every real-MongoDB recorded spec (`npm run test:mongo -w gogocash-api`, no paths) on a loopback replica set. A failure lists suite names in the job summary. Not on pull requests or pushes, and not part of `CI gate`. | none |
+| `mongo-specs.yml` | manual only (`workflow_dispatch`) | The real-MongoDB specs in shard jobs (#6768 step a), each `npm run test:mongo -w gogocash-api -- <its files>` with the MongoDB build heavy1 uses. `mode`: `affected` (default; the specs the branch can change against `origin/main`, or the full list, with the reason, when a change can reach every spec; rule in the header) or `full`; `shards`: default 4. Each shard uploads a per-suite JSON report, and a summary job gives the wall time, the shard minutes, the plan minutes (an estimate; `depot ci metrics` is the billing source), the slowest shard and any failed suite. Restores caches only and saves none. Not on pull requests or pushes, and not part of `CI gate`. | none |
 | `posthog-control-plane.yml` | manual | Read-only plan, or protected main-only plan/apply/re-plan. | environment-scoped PostHog personal keys |
 | `railway-config-drift.yml` | manual (main only) | Compare Railway service config drift. | environment-scoped Railway token |
 | `native-android.yml` | manual | `eas build --local` Android on `depot-ubuntu-24.04-8` (#1131 Phase 3). EAS still owns credentials/versioning. | `EXPO_TOKEN`; optional `DEPOT_TOKEN` |
@@ -34,9 +35,9 @@ release-age window.
 
 | Job class                                                    | Label                  |
 | ------------------------------------------------------------ | ---------------------- |
-| Heavy (api-test / app typecheck + test shards / admin-test / mutation, advisory / real-Mongo recorded nightly) | `depot-ubuntu-24.04-8` |
-| Medium (api and admin typecheck + lint / mcp / delivery / repo-wide / gototrack / bake / scans) | `depot-ubuntu-24.04-4` |
-| Light (changes / workflows / ci-gate / knowledge / secrets; pre-deploy verify, smokes, Railway drift) | `depot-ubuntu-24.04`   |
+| Heavy (api test shards / app typecheck + test shards / admin-test / mutation, advisory / real-Mongo recorded nightly / real-Mongo spec shards) | `depot-ubuntu-24.04-8` |
+| Medium (api and admin typecheck + lint / api tests join / mcp / delivery + delivery-api-shards / repo-wide / gototrack / bake / scans) | `depot-ubuntu-24.04-4` |
+| Light (changes / workflows / ci-gate / knowledge / secrets; pre-deploy verify, smokes, Railway drift; real-Mongo spec plan and summary) | `depot-ubuntu-24.04`   |
 
 ## CI gate speedups
 
@@ -44,7 +45,14 @@ release-age window.
   `VITEST_COVERAGE_SHARD=1` and `--shard`, which skips the coverage thresholds. The merge step
   (`--merge-reports`, no shard env) enforces the same floors as pre-push. The
   `tsc` runs in the same job, before the shards.
-- **API tests** run `npm run test:ci` (4 workers). Local `npm run test` keeps 2.
+- **API tests** run as three shard jobs on `-8` runners, each `npm run test:ci` (4 workers)
+  with jest's `--shard=<i>/3`, which skips only the coverage thresholds. The join job keeps the
+  `api · tests` name: it fails unless every shard passed, checks that every spec file jest lists
+  ran exactly once, and enforces the thresholds on the merged coverage
+  (`scripts/ci/api-test-shards.mjs`). Local `npm run test` keeps 2 workers. The tests that pin
+  the split and the join to jest (`npm run test:api-test-shards`) run jest for real, so they
+  run alone in the `delivery-api-shards` job, not in the delivery suite's parallel run, where
+  their load timed out a signal test (#6994).
 - **Admin** runs as three parallel jobs: typecheck, `lint:ci`, tests.
 - **Knowledge** runs with plain `node` and no install. Its imports are Node
   built-ins and repo-local modules only; keep it that way or restore the install.

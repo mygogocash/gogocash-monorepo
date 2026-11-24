@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+for v in $(git rev-parse --local-env-vars); do unset "$v"; done
 # Throwaway-repo tests for ship.sh: refusals, clean-tree rule, bounded tries, no token in hooks.
 # usage: test-ship.sh [ship.sh]
 set -uo pipefail

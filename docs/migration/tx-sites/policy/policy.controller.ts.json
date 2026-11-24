@@ -1,0 +1,19 @@
+{
+  "file": "policy/policy.controller.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy.controller.ts",
+      "enclosing": "PolicyController.upsert > enforced",
+      "via": "withPolicyContentMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.policy.upsert"
+      ],
+      "unresolved": true
+    }
+  ]
+}

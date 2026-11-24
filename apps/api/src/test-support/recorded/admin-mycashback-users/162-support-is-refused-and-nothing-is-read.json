@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/update-user/686501000000000000000001",
+    "body": {
+      "mobile": "0800000001"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "206",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ce-I41SP02LrZMPmQA+DFW41Ki4/EQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T07:42:00.000Z",
+      "path": "/admin/update-user/686501000000000000000001"
+    }
+  },
+  "effects": {
+    "wire": [],
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "userService": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/update-user/686501000000000000000001 -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

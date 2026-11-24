@@ -19,7 +19,7 @@ describe("ProductAccessPanel", () => {
     expect(src).toContain("COMPARE_ENABLED");
   });
 
-  it("Spend and Compare share ProductAccessGrantPicker (no raw Mongo-id input)", () => {
+  it("Compare's card uses ProductAccessGrantPicker (no raw Mongo-id input), and no Spend card is left", () => {
     const panel = fs.readFileSync(
       path.join(dir, "ProductAccessPanel.tsx"),
       "utf8",
@@ -29,7 +29,7 @@ describe("ProductAccessPanel", () => {
       "utf8",
     );
     expect(panel).toContain("ProductAccessGrantPicker");
-    expect(panel).toContain('product="spend"');
+    expect(panel).not.toContain('product="spend"');
     expect(panel).toContain('product="compare"');
     expect(panel).not.toContain("Mongo user id");
     expect(panel.match(/<ProductAccessGrantPicker/g)?.length).toBe(1);

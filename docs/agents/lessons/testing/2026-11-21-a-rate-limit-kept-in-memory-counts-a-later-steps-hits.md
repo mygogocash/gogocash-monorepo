@@ -1,0 +1,5 @@
+# A rate limit kept in memory counts the hits of a step written after a later one
+
+- Lesson: In a recorded spec, `RateLimitGuard` and `WebMcpBudgetGuard` keep their hits in one in-memory store for the whole file (`MemoryRateLimitHitStore`), and `peek` counts every hit after the start of the minute, including hits stamped later than now. With a per-step frozen clock (base plus the step number in minutes), a step written after a higher-numbered step runs with the earlier clock and counts that step's hits. Write the steps in rising number order and make the step runner refuse a number that does not rise, as `2026-11-21-a-cached-fence-needs-rising-step-clocks.md` does for a cached answer.
+- Why: In #6402 Part 2, step 225 (one export) was written between steps 205 and 206. Step 219 sends 10 exports before its own 11th to record the refusal, and its 10th was refused at record time: the minute already held the export of step 225, six minutes later. Moving 225 to the end fixed it, and `useActivityRoutes` now throws on a number that is not above the one before.
+- Source: #6402 Part 2 (`apps/api/src/admin/activity/testing/activity-recording-kit.ts`)

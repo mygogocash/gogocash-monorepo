@@ -1,0 +1,196 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/activity?actor_id=6402020a0000000000000002&action=offer.updated&entity_type=offer&search=SYNTHETIC.needle&from=2026-11-01T20%3A40%3A00.000Z&to=2026-11-01T22%3A40%3A00.000Z"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "814",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"32e-fRlu+zS1Tfi+ezxIZQbUkGpFhVY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640202010000000000000069",
+          "occurred_at": "2026-11-01T21:44:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000002",
+          "actor_label": "Synthetic Admin 2",
+          "action": "offer.updated",
+          "entity_type": "offer",
+          "entity_id": "6402020e0000000000000033",
+          "summary": "Moved the synthetic.needle programme",
+          "metadata": {
+            "market": "TH",
+            "subject_ids": [
+              "6402020e0000000000000003"
+            ]
+          },
+          "changes": []
+        },
+        {
+          "_id": "64020201000000000000006d",
+          "occurred_at": "2026-11-01T21:40:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000002",
+          "actor_label": "Synthetic Admin 2",
+          "action": "offer.updated",
+          "entity_type": "offer",
+          "entity_id": "6402020e0000000000000032",
+          "summary": "Moved the synthetic.needle programme",
+          "metadata": {
+            "market": "TH",
+            "subject_ids": [
+              "6402020e0000000000000002"
+            ]
+          },
+          "changes": []
+        }
+      ],
+      "total": 2,
+      "page": 1,
+      "limit": 20
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "admin_activity_events",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "summary": {
+                    "$regex": "SYNTHETIC\\.needle",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "actor_label": {
+                    "$regex": "SYNTHETIC\\.needle",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "action": {
+                    "$regex": "SYNTHETIC\\.needle",
+                    "$options": "i"
+                  }
+                }
+              ],
+              "actor_id": "6402020a0000000000000002",
+              "action": "offer.updated",
+              "entity_type": "offer",
+              "access_kind": {
+                "$ne": "read"
+              },
+              "occurred_at": {
+                "$gte": {
+                  "$date": "2026-11-01T20:40:00.000Z"
+                },
+                "$lte": {
+                  "$date": "2026-11-01T22:40:00.000Z"
+                }
+              },
+              "metadata.market": {
+                "$in": [
+                  "TH"
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {
+          "$or": [
+            {
+              "summary": {
+                "$regex": "SYNTHETIC\\.needle",
+                "$options": "i"
+              }
+            },
+            {
+              "actor_label": {
+                "$regex": "SYNTHETIC\\.needle",
+                "$options": "i"
+              }
+            },
+            {
+              "action": {
+                "$regex": "SYNTHETIC\\.needle",
+                "$options": "i"
+              }
+            }
+          ],
+          "actor_id": "6402020a0000000000000002",
+          "action": "offer.updated",
+          "entity_type": "offer",
+          "access_kind": {
+            "$ne": "read"
+          },
+          "occurred_at": {
+            "$gte": {
+              "$date": "2026-11-01T20:40:00.000Z"
+            },
+            "$lte": {
+              "$date": "2026-11-01T22:40:00.000Z"
+            }
+          },
+          "metadata.market": {
+            "$in": [
+              "TH"
+            ]
+          }
+        },
+        "limit": 20,
+        "sort": [
+          [
+            "occurred_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate admin_activity_events {\"aggregate\":\"admin_activity_events\",\"pipeline\":[{\"$match\":{\"$or\":[{\"summary\":{\"$regex\":\"SYNTHETIC\\\\.needle\",\"$options\":\"i\"}},{\"actor_label\":{\"$regex\":\"SYNTHETIC\\\\.needle\",\"$options\":\"i\"}},{\"action\":{\"$regex\":\"SYNTHETIC\\\\.needle\",\"$options\":\"i\"}}],\"actor_id\":\"6402020a0000000000000002\",\"action\":\"offer.updated\",\"entity_type\":\"offer\",\"access_kind\":{\"$ne\":\"read\"},\"occurred_at\":{\"$gte\":{\"$date\":\"2026-11-01T20:40:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-01T22:40:00.000Z\"}},\"metadata.market\":{\"$in\":[\"TH\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find admin_activity_events {\"find\":\"admin_activity_events\",\"filter\":{\"$or\":[{\"summary\":{\"$regex\":\"SYNTHETIC\\\\.needle\",\"$options\":\"i\"}},{\"actor_label\":{\"$regex\":\"SYNTHETIC\\\\.needle\",\"$options\":\"i\"}},{\"action\":{\"$regex\":\"SYNTHETIC\\\\.needle\",\"$options\":\"i\"}}],\"actor_id\":\"6402020a0000000000000002\",\"action\":\"offer.updated\",\"entity_type\":\"offer\",\"access_kind\":{\"$ne\":\"read\"},\"occurred_at\":{\"$gte\":{\"$date\":\"2026-11-01T20:40:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-01T22:40:00.000Z\"}},\"metadata.market\":{\"$in\":[\"TH\"]}},\"sort\":{\"occurred_at\":-1},\"skip\":0,\"limit\":20}",
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": []
+  }
+}

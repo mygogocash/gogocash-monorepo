@@ -16,7 +16,7 @@ import { UserIdentityService } from './user-identity.service';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
-import { SpendImportService } from 'src/spend/spend-import.service';
+import { SpendDataErasureService } from './spend-data-erasure.service';
 import { PdpaExportRetentionService } from 'src/pdpa/pdpa-export-retention.service';
 import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
@@ -39,13 +39,15 @@ import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 
 jest.mock('src/auth/firebase-admin.provider', () => ({
   getAdminAuth: jest.fn(),
-  getSecondaryAdminAuth: jest.fn(),
+  resolvePrivilegedSecondaryAdminAuth: jest.fn(() => ({ status: 'none' })),
+  hasFirebasePrivilegedCredential: jest.fn(() => true),
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const {
   getAdminAuth,
-  getSecondaryAdminAuth,
+  resolvePrivilegedSecondaryAdminAuth,
+  hasFirebasePrivilegedCredential,
 } = require('src/auth/firebase-admin.provider');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -80,7 +82,7 @@ describe('UserService account deletion', () => {
   let analytics: { capture: jest.Mock };
   let posthogPersonDeletion: { enqueueDeletion: jest.Mock };
   let goGoPassLifecycle: { prepareAnonymization: jest.Mock };
-  let spendImport: { purgeForUser: jest.Mock };
+  let spendDataErasure: { purgeForUser: jest.Mock };
   let pdpaExportRetention: { purgeExportsForUser: jest.Mock };
   let pdpaConsent: { detachUserOnAccountDeletion: jest.Mock };
   let deleteManyWithdrawMethods: jest.Mock;
@@ -128,7 +130,7 @@ describe('UserService account deletion', () => {
     goGoPassLifecycle = {
       prepareAnonymization: jest.fn().mockResolvedValue(undefined),
     };
-    spendImport = {
+    spendDataErasure = {
       purgeForUser: jest.fn().mockResolvedValue(undefined),
     };
     pdpaExportRetention = {
@@ -171,14 +173,18 @@ describe('UserService account deletion', () => {
     };
     // Module-level mocks: without this their call history spans tests.
     (getAdminAuth as jest.Mock).mockClear();
-    (getSecondaryAdminAuth as jest.Mock).mockClear();
+    (resolvePrivilegedSecondaryAdminAuth as jest.Mock).mockClear();
+    (hasFirebasePrivilegedCredential as jest.Mock).mockClear();
+    (hasFirebasePrivilegedCredential as jest.Mock).mockReturnValue(true);
     (getAdminAuth as jest.Mock).mockReturnValue({
       deleteUser: deleteFirebaseUser,
       getUserByPhoneNumber: findFirebaseUserByPhone,
       getUser: findFirebaseUser,
     });
-    // No old (cutover) project unless a test sets one up (#2798).
-    (getSecondaryAdminAuth as jest.Mock).mockReturnValue(null);
+    // No old (cutover) project unless a test sets one up (#2798 / GGC-774).
+    (resolvePrivilegedSecondaryAdminAuth as jest.Mock).mockReturnValue({
+      status: 'none',
+    });
 
     service = await compileService();
   });
@@ -186,9 +192,13 @@ describe('UserService account deletion', () => {
   /**
    * The service over this file's mocks. Optional models the module graph
    * supplies but most tests do not need are left out unless `extra` adds them,
-   * so the default construction is also the "model absent" one.
+   * so the default construction is also the "model absent" one. `leaveOut`
+   * drops a provider the default list supplies (#6834: the GoGoSpend erasure).
    */
-  async function compileService(extra: Provider[] = []): Promise<UserService> {
+  async function compileService(
+    extra: Provider[] = [],
+    leaveOut: unknown[] = [],
+  ): Promise<UserService> {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UserService,
@@ -224,8 +234,8 @@ describe('UserService account deletion', () => {
           useValue: goGoPassLifecycle,
         },
         {
-          provide: SpendImportService,
-          useValue: spendImport,
+          provide: SpendDataErasureService,
+          useValue: spendDataErasure,
         },
         {
           provide: PdpaExportRetentionService,
@@ -258,7 +268,14 @@ describe('UserService account deletion', () => {
         },
         { provide: MemberSignInService, useValue: memberSignIns },
         ...extra,
-      ],
+      ].filter(
+        (provider: Provider) =>
+          !leaveOut.includes(
+            typeof provider === 'object' && 'provide' in provider
+              ? provider.provide
+              : provider,
+          ),
+      ),
     }).compile();
 
     return module.get(UserService);
@@ -566,7 +583,7 @@ describe('UserService account deletion', () => {
       new Date('2026-08-11T00:00:00Z'),
       'rc-member-1',
     );
-    expect(spendImport.purgeForUser).toHaveBeenCalledWith(dueUser._id);
+    expect(spendDataErasure.purgeForUser).toHaveBeenCalledWith(dueUser._id);
     // #2227 — erasure must delete the member's PDPA export dossiers from R2
     // immediately, not leave them waiting out the signed-link TTL sweep.
     expect(pdpaExportRetention.purgeExportsForUser).toHaveBeenCalledWith(
@@ -679,6 +696,83 @@ describe('UserService account deletion', () => {
 
     expect(updateOne).not.toHaveBeenCalled();
     expect(purged).toBe(0);
+  });
+
+  // #6834 step 2: the GoGoSpend routes are gone but its rows stay, so a
+  // deleted member's Spend rows and Salt Edge customer are still erased. Which
+  // rows go, and the Salt Edge revoke, are pinned by
+  // spend-data-erasure.service.spec.ts; these pin that erasure calls it, and
+  // that it is never skipped.
+  it('purgeDueAccountDeletions > given due accounts > then erases their GoGoSpend rows before anonymizing', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-spend',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(spendDataErasure.purgeForUser).toHaveBeenCalledTimes(1);
+    expect(spendDataErasure.purgeForUser).toHaveBeenCalledWith(dueUser._id);
+    expect(
+      spendDataErasure.purgeForUser.mock.invocationCallOrder[0],
+    ).toBeLessThan(updateOne.mock.invocationCallOrder[0]);
+    expect(purged).toBe(1);
+  });
+
+  it('purgeDueAccountDeletions > given the GoGoSpend purge fails > then the account is retried next run, not half-anonymized', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-spend-fail',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    spendDataErasure.purgeForUser.mockRejectedValue(
+      new Error('mongo unreachable'),
+    );
+    const errors = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(purged).toBe(0);
+    expect(errors.mock.calls.map((call) => String(call[0]))).toContain(
+      `Spend diary purge failed for user ${dueUser._id.toHexString()} \u2014 retrying next run`,
+    );
+    errors.mockRestore();
+  });
+
+  it('purgeDueAccountDeletions > given no GoGoSpend erasure is provided > then the account is retried next run, never erased without it', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-spend-missing',
+    };
+    service = await compileService([], [SpendDataErasureService]);
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    const errors = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(purged).toBe(0);
+    expect(errors.mock.calls.map((call) => String(call[0]))).toContain(
+      `Spend diary purge failed for user ${dueUser._id.toHexString()} \u2014 retrying next run`,
+    );
+    expect(JSON.stringify(errors.mock.calls)).toContain(
+      'SpendDataErasureService is not provided',
+    );
+    // The steps after it never ran for this account.
+    expect(playIntegrityData.purgeForUser).not.toHaveBeenCalled();
+    errors.mockRestore();
   });
 
   // Saved shops and saved products are keyed to the member and must not
@@ -2557,9 +2651,13 @@ describe('UserService account deletion', () => {
      */
     it('given a login the current project does not have and the old project is set up > then it is removed from the old project', async () => {
       const oldProjectDelete = jest.fn().mockResolvedValue(undefined);
-      (getSecondaryAdminAuth as jest.Mock).mockReturnValue({
+      const oldAuth = {
         deleteUser: oldProjectDelete,
         getUser: jest.fn(async (uid: string) => ({ uid })),
+      };
+      (resolvePrivilegedSecondaryAdminAuth as jest.Mock).mockReturnValue({
+        status: 'ready',
+        auth: oldAuth,
       });
       const notInCurrentProject = Object.assign(new Error('no user'), {
         code: 'auth/user-not-found',
@@ -2578,9 +2676,13 @@ describe('UserService account deletion', () => {
     });
 
     it('given the old project cannot remove it either > then the login is queued, not counted as gone', async () => {
-      (getSecondaryAdminAuth as jest.Mock).mockReturnValue({
+      const oldAuth = {
         deleteUser: jest.fn().mockRejectedValue(new Error('no credential')),
         getUser: jest.fn(async (uid: string) => ({ uid })),
+      };
+      (resolvePrivilegedSecondaryAdminAuth as jest.Mock).mockReturnValue({
+        status: 'ready',
+        auth: oldAuth,
       });
       const notInCurrentProject = Object.assign(new Error('no user'), {
         code: 'auth/user-not-found',
@@ -2595,6 +2697,432 @@ describe('UserService account deletion', () => {
       expect(
         updateOne.mock.calls[0][1].$set.firebase_uids_pending_delete,
       ).toEqual(['uid-old']);
+    });
+
+    /**
+     * GGC-774: secondary project id is often on the API for token verify, but
+     * FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON may be unset on the worker.
+     * Primary auth/user-not-found must NOT clear the queue — the login may
+     * still live on cutover.
+     */
+    it('given secondary project configured without key and primary says not-found > then pending stays with secondary_credential_missing', async () => {
+      (resolvePrivilegedSecondaryAdminAuth as jest.Mock).mockReturnValue({
+        status: 'missing_credential',
+      });
+      const notFound = Object.assign(new Error('no user'), {
+        code: 'auth/user-not-found',
+      });
+      deleteFirebaseUser.mockRejectedValue(notFound);
+      findFirebaseUser.mockRejectedValue(notFound);
+      const erased = {
+        _id: new Types.ObjectId(),
+        firebase_uids_pending_delete: ['uid-may-be-on-cutover'],
+      };
+      users({ pending: [erased] });
+      const errorSpy = jest.spyOn(Logger.prototype, 'error');
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      const logged = JSON.stringify(errorSpy.mock.calls);
+      errorSpy.mockRestore();
+      expect(logged).toContain(String(erased._id));
+      expect(logged).toContain('reason=secondary_credential_missing');
+      expect(updateOne).not.toHaveBeenCalled();
+    });
+
+    /**
+     * #6912 fix round 1 (M2): the deferral in removeFirebaseLogin on its own.
+     * Both callers ask numberOnLogin first, and it throws when the primary
+     * project does not have the login, so the step above is held by that
+     * throw before removeFirebaseLogin runs. Here the primary project still
+     * has the login when it is checked (it holds no number) and has lost it
+     * by the time deleteUser runs, so only the deferral can keep it queued.
+     */
+    it('given secondary project configured without key, the primary finds the login but deleteUser says not-found > then the deferral keeps the marker', async () => {
+      (resolvePrivilegedSecondaryAdminAuth as jest.Mock).mockReturnValue({
+        status: 'missing_credential',
+      });
+      findFirebaseUser.mockResolvedValue({ uid: 'uid-gone-from-primary' });
+      deleteFirebaseUser.mockRejectedValue(
+        Object.assign(new Error('no user'), { code: 'auth/user-not-found' }),
+      );
+      const erased = {
+        _id: new Types.ObjectId(),
+        firebase_uids_pending_delete: ['uid-gone-from-primary'],
+      };
+      users({ pending: [erased] });
+      const errorSpy = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      let logged = '';
+      try {
+        await service.purgeDueAccountDeletions(new Date());
+      } finally {
+        logged = JSON.stringify(errorSpy.mock.calls);
+        errorSpy.mockRestore();
+      }
+
+      // The order the step promises: found by getUser, then not found by
+      // deleteUser, and the cutover project asked once, by the deferral.
+      expect(findFirebaseUser).toHaveBeenCalledWith('uid-gone-from-primary');
+      expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-gone-from-primary');
+      expect(resolvePrivilegedSecondaryAdminAuth).toHaveBeenCalledTimes(1);
+      expect(logged).toMatch(
+        /Firebase login removal deferred for user \S+ reason=secondary_credential_missing/,
+      );
+      expect(logged).not.toContain('Could not check who else uses');
+      // The marker stays: the row is never written, so nothing is $unset.
+      expect(updateOne).not.toHaveBeenCalled();
+      // The login still counts as waiting tonight. No Cause row: only a
+      // missing primary key sets one.
+      expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+      expect(opsAlerts.dispatch.mock.calls[0][0].vars).toEqual({
+        count: '0',
+        loginsPending: '1',
+        occurredAt: expect.any(String),
+      });
+    });
+
+    it('given no secondary project at all and primary says not-found > then the pending login is cleared as already gone', async () => {
+      (resolvePrivilegedSecondaryAdminAuth as jest.Mock).mockReturnValue({
+        status: 'none',
+      });
+      const notFound = Object.assign(new Error('no user'), {
+        code: 'auth/user-not-found',
+      });
+      deleteFirebaseUser.mockRejectedValue(notFound);
+      findFirebaseUser.mockRejectedValue(notFound);
+      const erased = {
+        _id: new Types.ObjectId(),
+        firebase_uids_pending_delete: ['uid-already-gone'],
+      };
+      users({ pending: [erased] });
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: erased._id },
+        {
+          $unset: {
+            firebase_uids_pending_delete: '',
+            firebase_uid_pending_delete: '',
+          },
+        },
+      );
+    });
+
+    it('given a pending phone lookup and primary says not-found with no secondary project > then the phone marker is cleared', async () => {
+      (resolvePrivilegedSecondaryAdminAuth as jest.Mock).mockReturnValue({
+        status: 'none',
+      });
+      findFirebaseUserByPhone.mockRejectedValue(
+        Object.assign(new Error('no user'), { code: 'auth/user-not-found' }),
+      );
+      const erased = {
+        _id: new Types.ObjectId(),
+        firebase_phones_pending_lookup: ['+66812345678'],
+      };
+      users({ pending: [erased] });
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: erased._id },
+        {
+          $unset: {
+            firebase_uids_pending_delete: '',
+            firebase_uid_pending_delete: '',
+            firebase_phones_pending_lookup: '',
+          },
+        },
+      );
+    });
+
+    it('given the live-account check fails with app/invalid-credential > then the log carries the member id and that reason code', async () => {
+      const erased = {
+        _id: new Types.ObjectId(),
+        firebase_uids_pending_delete: ['uid-cred'],
+      };
+      users({ pending: [erased] });
+      findFirebaseUser.mockRejectedValue(
+        Object.assign(new Error('no key'), {
+          code: 'app/invalid-credential',
+        }),
+      );
+      const errorSpy = jest.spyOn(Logger.prototype, 'error');
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      const logged = JSON.stringify(errorSpy.mock.calls);
+      errorSpy.mockRestore();
+      expect(logged).toContain(String(erased._id));
+      expect(logged).toContain('reason=app/invalid-credential');
+      expect(updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given pending removals and the privileged credential is unset > then items stay pending, Firebase is not called, and the alert carries missing_credential', async () => {
+      (hasFirebasePrivilegedCredential as jest.Mock).mockReturnValue(false);
+      const erased = {
+        _id: new Types.ObjectId(),
+        firebase_uids_pending_delete: ['uid-x'],
+      };
+      users({ pending: [erased] });
+      const errorSpy = jest.spyOn(Logger.prototype, 'error');
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      const logged = JSON.stringify(errorSpy.mock.calls);
+      errorSpy.mockRestore();
+      expect(logged).toContain('reason=missing_credential');
+      expect(deleteFirebaseUser).not.toHaveBeenCalled();
+      expect(findFirebaseUser).not.toHaveBeenCalled();
+      expect(updateOne).not.toHaveBeenCalled();
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.account.erasure_incomplete',
+          vars: expect.objectContaining({ reason: 'missing_credential' }),
+        }),
+      );
+    });
+
+    // #6912 fix round 1 (L1): the soft-skip counts every kind of marker into
+    // tonight's alert. A row holding only phone lookups, or only the legacy
+    // single marker, is still a login waiting to be removed.
+    it.each<[string, Record<string, unknown>, string]>([
+      [
+        'only phone lookups',
+        { firebase_phones_pending_lookup: ['+66812345678', '+66898765432'] },
+        '2',
+      ],
+      [
+        'only the legacy single marker',
+        { firebase_uid_pending_delete: 'uid-legacy-only' },
+        '1',
+      ],
+    ])(
+      'given an erased account with %s pending and the privileged credential is unset > then the alert counts them in loginsPending',
+      async (_kind, markers, loginsPending) => {
+        (hasFirebasePrivilegedCredential as jest.Mock).mockReturnValue(false);
+        users({ pending: [{ _id: new Types.ObjectId(), ...markers }] });
+        const errorSpy = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+
+        try {
+          await service.purgeDueAccountDeletions(new Date());
+        } finally {
+          errorSpy.mockRestore();
+        }
+
+        expect(findFirebaseUserByPhone).not.toHaveBeenCalled();
+        expect(deleteFirebaseUser).not.toHaveBeenCalled();
+        expect(updateOne).not.toHaveBeenCalled();
+        expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+        expect(opsAlerts.dispatch.mock.calls[0][0].vars).toEqual({
+          count: '0',
+          loginsPending,
+          occurredAt: expect.any(String),
+          reason: 'missing_credential',
+        });
+      },
+    );
+
+    // #6912 fix round 1 (L1): each soft-skip ERROR line needs something to
+    // skip. Without a key, a night with nothing pending and nothing due
+    // writes no ERROR line and sends no alert.
+    it('given nothing pending and nothing due while the privileged credential is unset > then no ERROR line and no alert', async () => {
+      (hasFirebasePrivilegedCredential as jest.Mock).mockReturnValue(false);
+      users({});
+      const errorSpy = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      let logged = '';
+      try {
+        await service.purgeDueAccountDeletions(new Date());
+      } finally {
+        logged = JSON.stringify(errorSpy.mock.calls);
+        errorSpy.mockRestore();
+      }
+
+      expect(logged).not.toContain('Firebase login removal skipped');
+      expect(logged).toBe('[]');
+      expect(opsAlerts.dispatch).not.toHaveBeenCalled();
+    });
+
+    // The other side of the due-path guard: with the key set, a night whose
+    // login removal fails reports the failure, never a skip and its Cause.
+    it('given a due erasure with the privileged credential set whose login removal fails > then no skip line and no Cause in the alert', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'uid-due-keyed',
+      };
+      users({ due: [dueUser] });
+      deleteFirebaseUser.mockRejectedValue(new Error('firebase down'));
+      const errorSpy = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      let logged = '';
+      try {
+        await service.purgeDueAccountDeletions(new Date());
+      } finally {
+        logged = JSON.stringify(errorSpy.mock.calls);
+        errorSpy.mockRestore();
+      }
+
+      expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-due-keyed');
+      // The answer first: the alert counts the queued login, with no Cause.
+      expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+      expect(opsAlerts.dispatch.mock.calls[0][0].vars).toEqual({
+        count: '0',
+        loginsPending: '1',
+        occurredAt: expect.any(String),
+      });
+      expect(logged).toContain('Firebase login removal failed for user');
+      expect(logged).not.toContain('Firebase login removal skipped');
+    });
+
+    it('given a due erasure soft-skips without a key > then Firebase is not called and the alert Cause is missing_credential', async () => {
+      (hasFirebasePrivilegedCredential as jest.Mock).mockReturnValue(false);
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'uid-due-main',
+      };
+      users({ due: [dueUser] });
+      const errorSpy = jest.spyOn(Logger.prototype, 'error');
+
+      const purged = await service.purgeDueAccountDeletions(new Date());
+
+      const logged = JSON.stringify(errorSpy.mock.calls);
+      errorSpy.mockRestore();
+      expect(purged).toBe(1);
+      expect(deleteFirebaseUser).not.toHaveBeenCalled();
+      expect(findFirebaseUser).not.toHaveBeenCalled();
+      expect(findFirebaseUserByPhone).not.toHaveBeenCalled();
+      expect(logged).toContain('reason=missing_credential');
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: dueUser._id },
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            anonymized_at: expect.any(Date),
+            firebase_uids_pending_delete: ['uid-due-main'],
+          }),
+        }),
+        { strict: false },
+      );
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.account.erasure_incomplete',
+          vars: expect.objectContaining({ reason: 'missing_credential' }),
+        }),
+      );
+    });
+
+    // #6834 step 2 with this soft-skip: only the Firebase login removal is
+    // skipped without the key. The member's GoGoSpend rows and Salt Edge
+    // customer are still erased, before the anonymizing write, and the
+    // erasure still refuses to run without that step.
+    it('given a due erasure soft-skips without a key > then its GoGoSpend rows are still erased before anonymizing', async () => {
+      (hasFirebasePrivilegedCredential as jest.Mock).mockReturnValue(false);
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'uid-due-spend',
+      };
+      users({ due: [dueUser] });
+      const errors = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      const purged = await service.purgeDueAccountDeletions(new Date());
+
+      errors.mockRestore();
+      expect(purged).toBe(1);
+      expect(deleteFirebaseUser).not.toHaveBeenCalled();
+      expect(spendDataErasure.purgeForUser).toHaveBeenCalledTimes(1);
+      expect(spendDataErasure.purgeForUser).toHaveBeenCalledWith(dueUser._id);
+      expect(
+        spendDataErasure.purgeForUser.mock.invocationCallOrder[0],
+      ).toBeLessThan(updateOne.mock.invocationCallOrder[0]);
+    });
+
+    it('given a due erasure soft-skips without a key and no GoGoSpend erasure is provided > then the account is retried next run, never erased without it', async () => {
+      (hasFirebasePrivilegedCredential as jest.Mock).mockReturnValue(false);
+      service = await compileService([], [SpendDataErasureService]);
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'uid-due-spend-missing',
+      };
+      users({ due: [dueUser] });
+      const errors = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      const purged = await service.purgeDueAccountDeletions(new Date());
+
+      const logged = JSON.stringify(errors.mock.calls);
+      errors.mockRestore();
+      expect(purged).toBe(0);
+      expect(updateOne).not.toHaveBeenCalled();
+      expect(logged).toContain(
+        `Spend diary purge failed for user ${dueUser._id.toHexString()}`,
+      );
+      expect(logged).toContain('SpendDataErasureService is not provided');
+      expect(logged).toContain('reason=missing_credential');
+      expect(deleteFirebaseUser).not.toHaveBeenCalled();
+    });
+
+    it('given a due erasure soft-skips with pre-queued uids and a legacy marker > then all stay queued (#3664)', async () => {
+      (hasFirebasePrivilegedCredential as jest.Mock).mockReturnValue(false);
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'line_Usoft',
+        id_password: 'pw-new',
+        firebase_uids_pending_delete: ['pw-old-email-change'],
+        firebase_uid_pending_delete: 'uid-legacy-marker',
+        firebase_phones_pending_lookup: ['+66811112222'],
+        verified_phone_e164: '+66899998888',
+      };
+      users({ due: [dueUser] });
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(deleteFirebaseUser).not.toHaveBeenCalled();
+      const queued = updateOne.mock.calls[0][1].$set
+        .firebase_uids_pending_delete as string[];
+      expect(queued.sort()).toEqual(
+        ['pw-new', 'pw-old-email-change', 'uid-legacy-marker'].sort(),
+      );
+      expect(
+        updateOne.mock.calls[0][1].$set.firebase_phones_pending_lookup.sort(),
+      ).toEqual(['+66811112222', '+66899998888'].sort());
+    });
+
+    it('given a due erasure phone lookup hits secondary_credential_missing > then the number stays pending', async () => {
+      (resolvePrivilegedSecondaryAdminAuth as jest.Mock).mockReturnValue({
+        status: 'missing_credential',
+      });
+      findFirebaseUserByPhone.mockRejectedValue(
+        Object.assign(new Error('no user'), { code: 'auth/user-not-found' }),
+      );
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'line_Uphone',
+        verified_phone_e164: '+66812345678',
+        firebase_phones_pending_lookup: ['+66800001111'],
+      };
+      users({ due: [dueUser] });
+      const errorSpy = jest.spyOn(Logger.prototype, 'error');
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      const logged = JSON.stringify(errorSpy.mock.calls);
+      errorSpy.mockRestore();
+      expect(logged).toContain('reason=secondary_credential_missing');
+      expect(
+        updateOne.mock.calls[0][1].$set.firebase_phones_pending_lookup.sort(),
+      ).toEqual(['+66800001111', '+66812345678'].sort());
     });
 
     it('given a login queued by the earlier single marker > then it is still retried and that marker is cleared', async () => {
@@ -2738,10 +3266,14 @@ describe('UserService account deletion', () => {
         const oldProjectFind = jest
           .fn()
           .mockResolvedValue({ uid: 'uid-phone-old' });
-        (getSecondaryAdminAuth as jest.Mock).mockReturnValue({
+        const oldAuth = {
           deleteUser: oldProjectDelete,
           getUserByPhoneNumber: oldProjectFind,
           getUser: jest.fn(async (uid: string) => ({ uid })),
+        };
+        (resolvePrivilegedSecondaryAdminAuth as jest.Mock).mockReturnValue({
+          status: 'ready',
+          auth: oldAuth,
         });
         findFirebaseUserByPhone.mockResolvedValue({ uid: 'uid-phone-new' });
         deleteFirebaseUser.mockImplementation(async (uid: string) => {
@@ -2766,7 +3298,8 @@ describe('UserService account deletion', () => {
         expect(
           (getAdminAuth as jest.Mock).mock.invocationCallOrder[0],
         ).toBeLessThan(
-          (getSecondaryAdminAuth as jest.Mock).mock.invocationCallOrder[0],
+          (resolvePrivilegedSecondaryAdminAuth as jest.Mock).mock
+            .invocationCallOrder[0],
         );
         expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-phone-new');
         expect(oldProjectDelete).toHaveBeenCalledWith('uid-phone-old');
@@ -2818,11 +3351,14 @@ describe('UserService account deletion', () => {
       });
 
       it('given the old project cannot be asked but the current one found a login > then that login is removed and the number is still held', async () => {
-        (getSecondaryAdminAuth as jest.Mock).mockReturnValue({
-          deleteUser: jest.fn(),
-          getUserByPhoneNumber: jest
-            .fn()
-            .mockRejectedValue(new Error('no credential')),
+        (resolvePrivilegedSecondaryAdminAuth as jest.Mock).mockReturnValue({
+          status: 'ready',
+          auth: {
+            deleteUser: jest.fn(),
+            getUserByPhoneNumber: jest
+              .fn()
+              .mockRejectedValue(new Error('no credential')),
+          },
         });
         findFirebaseUserByPhone.mockResolvedValue({ uid: 'uid-phone-new' });
         const dueUser = {
@@ -2979,13 +3515,17 @@ describe('UserService account deletion', () => {
       it('given the login is in the old project and a live account holds its number > then it is left alone', async () => {
         const oldNumber = '+66899999999';
         const oldProjectDelete = jest.fn().mockResolvedValue(undefined);
-        (getSecondaryAdminAuth as jest.Mock).mockReturnValue({
+        const oldAuth = {
           deleteUser: oldProjectDelete,
           getUserByPhoneNumber: jest.fn().mockRejectedValue(notFound()),
           getUser: jest.fn(async (uid: string) => ({
             uid,
             phoneNumber: oldNumber,
           })),
+        };
+        (resolvePrivilegedSecondaryAdminAuth as jest.Mock).mockReturnValue({
+          status: 'ready',
+          auth: oldAuth,
         });
         findFirebaseUser.mockImplementation(async (uid: string) => {
           if (uid === 'uid-old-project') throw notFound();
@@ -3139,10 +3679,14 @@ describe('UserService account deletion', () => {
 
       it('given the old project cannot say which number its login holds > then the login is queued, not removed', async () => {
         const oldProjectDelete = jest.fn().mockResolvedValue(undefined);
-        (getSecondaryAdminAuth as jest.Mock).mockReturnValue({
+        const oldAuth = {
           deleteUser: oldProjectDelete,
           getUserByPhoneNumber: jest.fn().mockRejectedValue(notFound()),
           getUser: jest.fn().mockRejectedValue(new Error('no credential')),
+        };
+        (resolvePrivilegedSecondaryAdminAuth as jest.Mock).mockReturnValue({
+          status: 'ready',
+          auth: oldAuth,
         });
         findFirebaseUser.mockRejectedValue(notFound());
         deleteFirebaseUser.mockRejectedValue(notFound());
@@ -3354,11 +3898,14 @@ describe('UserService account deletion', () => {
       });
 
       it('given the retry finds a login in the current project but cannot ask the old one > then that login goes and the number stays', async () => {
-        (getSecondaryAdminAuth as jest.Mock).mockReturnValue({
-          deleteUser: jest.fn(),
-          getUserByPhoneNumber: jest
-            .fn()
-            .mockRejectedValue(new Error('no credential')),
+        (resolvePrivilegedSecondaryAdminAuth as jest.Mock).mockReturnValue({
+          status: 'ready',
+          auth: {
+            deleteUser: jest.fn(),
+            getUserByPhoneNumber: jest
+              .fn()
+              .mockRejectedValue(new Error('no credential')),
+          },
         });
         const erased = {
           _id: new Types.ObjectId(),

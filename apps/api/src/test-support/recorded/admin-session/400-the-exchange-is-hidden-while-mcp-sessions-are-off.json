@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/session/mcp/exchange",
+    "headers": {},
+    "body": {
+      "accessToken": "synthetic-access-token-admin-2"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "116",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"74-7sajodKnWJEo50ZRGbzX72yWA14\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Not Found",
+      "timestamp": "2099-11-15T11:40:00.000Z",
+      "path": "/admin/session/mcp/exchange"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/session/mcp/exchange -> 404: Not Found",
+          "NotFoundException: Not Found"
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "accessCheck": []
+  }
+}

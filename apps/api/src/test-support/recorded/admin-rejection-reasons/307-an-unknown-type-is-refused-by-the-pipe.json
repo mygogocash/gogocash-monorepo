@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rejection-reasons/map",
+    "body": {
+      "note": "Partner says fraud",
+      "type": "made_up_type"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "244",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f4-wvOnblkfxJ9IokHbfhei8lwwZ98\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "type must be one of the following values: cancelled_or_returned, another_link, item_no_earn, shop_cant_find, repeat, shop_decided, other",
+      "timestamp": "2099-11-15T10:07:00.000Z",
+      "path": "/admin/rejection-reasons/map"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rejection-reasons/map -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

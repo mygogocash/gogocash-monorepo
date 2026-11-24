@@ -1,0 +1,143 @@
+{
+  "call": {
+    "method": "create",
+    "partner_key": "demoapp"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "partner_key": "demoapp",
+      "display_name": "Demo App",
+      "status": "draft",
+      "identity": {
+        "primary": "wallet_address"
+      },
+      "auth_mode": "hmac",
+      "actions": [
+        {
+          "action_key": "ping",
+          "verification_mode": "first_party",
+          "rank_bearing": false,
+          "value_kind": "count",
+          "settlement_hold_hours": 0,
+          "per_user_cap": null,
+          "enabled": true
+        }
+      ],
+      "deeplink_key": "demoapp",
+      "daily_point_cap": null,
+      "config_revision": 0,
+      "chain_config": null,
+      "ingest_limits": {
+        "max_batch": 100,
+        "max_body_bytes": 262144,
+        "replay_window_hours": 24
+      },
+      "created_at": "2026-11-22T05:03:00.000Z",
+      "updated_at": "2026-11-22T05:03:00.000Z"
+    }
+  },
+  "effects": {
+    "flushAsync": null,
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_apps",
+        "filter": {
+          "partner_key": "demoapp"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "partner_apps",
+        "document": {
+          "partner_key": "demoapp",
+          "status": "draft",
+          "display_name": "Demo App",
+          "identity": {
+            "primary": "wallet_address"
+          },
+          "auth_mode": "hmac",
+          "actions": [
+            {
+              "action_key": "ping",
+              "verification_mode": "first_party",
+              "rank_bearing": false,
+              "value_kind": "count",
+              "settlement_hold_hours": 0,
+              "per_user_cap": null,
+              "enabled": true
+            }
+          ],
+          "chain_config": null,
+          "ingest_limits": {
+            "max_batch": 100,
+            "max_body_bytes": 262144,
+            "replay_window_hours": 24
+          },
+          "deeplink_key": "demoapp",
+          "daily_point_cap": null,
+          "config_revision": 0,
+          "createdAt": {
+            "$date": "2026-11-22T05:03:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T05:03:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "partnerApps": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6b027784090807060500012f"
+          },
+          "partner_key": "demoapp",
+          "status": "draft",
+          "display_name": "Demo App",
+          "identity": {
+            "primary": "wallet_address"
+          },
+          "auth_mode": "hmac",
+          "actions": [
+            {
+              "action_key": "ping",
+              "verification_mode": "first_party",
+              "rank_bearing": false,
+              "value_kind": "count",
+              "settlement_hold_hours": 0,
+              "per_user_cap": null,
+              "enabled": true
+            }
+          ],
+          "chain_config": null,
+          "ingest_limits": {
+            "max_batch": 100,
+            "max_body_bytes": 262144,
+            "replay_window_hours": 24
+          },
+          "deeplink_key": "demoapp",
+          "daily_point_cap": null,
+          "config_revision": 0,
+          "createdAt": {
+            "$date": "2026-11-22T05:03:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T05:03:00.000Z"
+          }
+        }
+      }
+    ],
+    "partnerCredentials": [],
+    "partnerReceipts": [],
+    "breakerEvents": [],
+    "questOutbox": []
+  }
+}

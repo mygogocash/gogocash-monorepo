@@ -1,0 +1,5 @@
+# A dev tool with a native binary goes in its own npm folder, outside the workspaces
+
+- Lesson: Install a dev-only tool that ships a native binary (Squawk) from its own folder, `tools/<tool>/`, with its own `package.json`, `package-lock.json` and `.npmrc`, outside the npm workspaces, not as a root devDependency; copy the root rules into that `.npmrc` (`min-release-age=7`, and `ignore-scripts=true` when nothing needs a script), because npm reads the project `.npmrc` only from the folder it runs in (from `tools/squawk`, `legacy-peer-deps` reads `false`, while the root sets `true`).
+- Why: `apps/api/Dockerfile` runs a root `npm ci --include=dev` and copies the whole `node_modules` into the runtime image, so a root devDependency ships its binary to production and into the image scan; a separate folder needs no prune list, and `scripts/dependency-hygiene.test.mjs` checks that no Dockerfile built from the repository root copies `tools/` and that the root lockfile has no Squawk entry.
+- Source: #6408 (Part 4)

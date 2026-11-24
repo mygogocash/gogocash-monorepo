@@ -7,6 +7,7 @@
 // sole active scheduler. Wired into .githooks/pre-push. Zero npm deps.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { scrubGitEnv } from './lib/scrub-git-env.mjs';
 import {
   chmodSync,
   existsSync,
@@ -28,6 +29,40 @@ import {
   resolveTouchedAreas,
   toShellFlags,
 } from './ci/touched-areas.mjs';
+import {
+  apiGraph,
+  buildPlan,
+  changedFiles,
+  fullListTriggers,
+  fullSpecs,
+  importSpecifiers,
+  jestLoadedFiles,
+  JOB_RUNNERS,
+  joinShards,
+  main as mongoSpecsMain,
+  maskNonCode,
+  moduleFileLookup,
+  moduleFolderOf,
+  parsePlanInputs,
+  PLAN_MINUTE_MULTIPLIERS,
+  recordingNames,
+  resolveImport,
+  selectAffected,
+  shardReport,
+  shardSpecs,
+  suitesFromJestReport,
+} from './ci/mongo-specs.mjs';
+import { findMongoSpecs } from './mongo-test-replset.mjs';
+import ApiTestShardReporter, { SHARD_REPORT } from './ci/api-test-shard-reporter.mjs';
+import {
+  apiSpecFiles,
+  jestShard,
+  main as apiTestShardsMain,
+  mergeCoverage,
+  partitionErrors,
+  reportErrors,
+  SHARD_ARTIFACT,
+} from './ci/api-test-shards.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => readFileSync(resolve(repoRoot, rel), 'utf8');
@@ -136,6 +171,25 @@ const gateDependencies = (block) => {
 const gateResultReferences = (block) =>
   [...block.matchAll(/needs\.([a-zA-Z0-9_-]+)\.result/g)].map((match) => match[1]);
 
+// The api tests run as API_SHARDS shard jobs and a join, `api-test`, which
+// keeps the id and name of the one job they replaced (CI/CD speed-up, 24 Nov
+// 2026). Every shard keeps that job's paths condition.
+const API_SHARDS = 3;
+const apiShardJobs = () => Array.from({ length: API_SHARDS }, (_, i) => `${SHARD_ARTIFACT}${i + 1}`);
+const API_TESTS_IF =
+  "needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'";
+/** The flags a shard adds to `npm run test:ci -w gogocash-api --`, and no others. */
+const apiShardFlags = (index) => [
+  `--shard=${index}/${API_SHARDS}`,
+  "--coverageThreshold='{}'",
+  '--coverageReporters=json',
+  '--coverageDirectory="$RUNNER_TEMP/api-test-shard"',
+  '--reporters=default',
+  '--reporters="$PWD/scripts/ci/api-test-shard-reporter.mjs"',
+];
+/** The words of a shell script, with its line continuations joined. */
+const shellWords = (script) => script.replace(/\\\n/g, ' ').trim().split(/\s+/);
+
 const CI = '.depot/workflows/ci.yml';
 const SETUP = '.depot/actions/setup-node-monorepo/action.yml';
 const RETIRED_GITHUB_SETUP = '.github/actions/setup-node-monorepo/action.yml';
@@ -167,6 +221,7 @@ const STAGING_SMOKE = '.depot/workflows/staging-smoke.yml';
 const BRANCH_SCAN = '.depot/workflows/branch-hidden-code-scan.yml';
 const E2E_PREVIEW = '.depot/workflows/e2e-preview.yml';
 const PERF_BUDGETS = '.depot/workflows/perf-budgets.yml';
+const MONGO_SPECS = '.depot/workflows/mongo-specs.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
 const GH_WORKFLOWS_DIR = '.github/workflows';
@@ -196,6 +251,7 @@ const ACTIVE_DEPOT = [
   BRANCH_SCAN,
   E2E_PREVIEW,
   PERF_BUDGETS,
+  MONGO_SPECS,
 ];
 
 test('all native Depot workflow files exist', () => {
@@ -1406,14 +1462,571 @@ test('coverage thresholds keep their floors and apply unless a shard runs', () =
   }
 });
 
-test('api-test runs test:ci with 4 workers, and the local test script keeps 2', () => {
-  const api = jobBlock(read(CI), 'api-test');
-  assert.match(api, /npm run test:ci -w gogocash-api/, 'api-test must run the CI script');
+test('the api test shards run test:ci with 4 workers, and the local test script keeps 2', () => {
+  for (let index = 1; index <= API_SHARDS; index += 1) {
+    const words = shellWords(workflowStepScript(read(CI), `Run shard ${index} of ${API_SHARDS}`));
+    assert.deepEqual(words.slice(0, 6), ['npm', 'run', 'test:ci', '-w', 'gogocash-api', '--'], `shard ${index} must run the CI script`);
+  }
   const scripts = JSON.parse(read('apps/api/package.json')).scripts;
   assert.match(scripts['test:ci'], /--maxWorkers=4\b/, 'test:ci must use 4 workers');
   assert.match(scripts['test:ci'], /--coverage\b/, 'test:ci must keep the coverage flag');
   assert.match(scripts['test:ci'], /--workerIdleMemoryLimit=1GB/, 'test:ci must keep the memory guard');
   assert.match(scripts.test, /--maxWorkers=2\b/, 'the local test script must keep 2 workers');
+});
+
+test('api · tests shard count: three shard jobs run jest --shard=1/3, 2/3 and 3/3, and the join expects three', () => {
+  const ci = read(CI);
+  const jobs = [...stripComments(ci).matchAll(/^ {2}(api-test-shard[^:\s]*):\s*$/gm)].map((match) => match[1]);
+  assert.deepEqual(jobs, apiShardJobs(), `ci.yml must define exactly ${API_SHARDS} api test shard jobs, numbered from 1`);
+  for (const [i, job] of jobs.entries()) {
+    const index = i + 1;
+    const block = jobBlock(ci, job);
+    assert.match(block, new RegExp(`^ {4}name: api · tests \\(shard ${index}/${API_SHARDS}\\)$`, 'm'));
+    const words = shellWords(workflowStepScript(ci, `Run shard ${index} of ${API_SHARDS}`));
+    assert.deepEqual(
+      words.filter((word) => word.startsWith('--shard')),
+      [`--shard=${index}/${API_SHARDS}`],
+      `${job} must run its own slice and no other`,
+    );
+  }
+  const join = stepBlock(jobBlock(ci, 'api-test'), 'Join the shards and enforce the coverage thresholds');
+  assert.match(join, new RegExp(`join --shards ${API_SHARDS} `), `the join must expect ${API_SHARDS} shards`);
+});
+
+test('api · tests: every api spec file is assigned to exactly one shard (jest\'s split of the real list, and the join\'s exactly-once check)', () => {
+  // The spec files jest finds; scripts/ci/api-test-shards.test.mjs pins this
+  // list, and jestShard, to jest's own --listTests with and without --shard.
+  const files = apiSpecFiles();
+  assert.ok(files.includes('auth/auth.service.spec.ts'), 'the list must hold the api spec files');
+  assert.ok(files.every((file) => file.endsWith('.spec.ts')), 'only spec files');
+  assert.equal(new Set(files).size, files.length, 'no file twice');
+  const shards = Array.from({ length: API_SHARDS }, (_, i) => ({ index: i + 1, testFiles: jestShard(files, i + 1, API_SHARDS) }));
+  assert.deepEqual(partitionErrors(files, shards), [], 'every spec file must land in exactly one shard');
+  assert.deepEqual(shards.flatMap((shard) => shard.testFiles).sort(), files);
+  const sizes = shards.map((shard) => shard.testFiles.length);
+  assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1, `the slices must differ by at most one file: ${sizes}`);
+
+  // The join's check, on the same list: a dropped file, a file run twice and a
+  // file jest does not list are each an error that names the file.
+  const [first] = shards[1].testFiles;
+  const dropped = shards.map((shard) => (shard.index === 2 ? { ...shard, testFiles: shard.testFiles.slice(1) } : shard));
+  assert.deepEqual(partitionErrors(files, dropped), [`${first} ran in no shard`]);
+  const twice = shards.map((shard) => (shard.index === 3 ? { ...shard, testFiles: [...shard.testFiles, first] } : shard));
+  assert.deepEqual(partitionErrors(files, twice), [`${first} ran 2 times, in shards 2, 3`]);
+  const unknown = shards.map((shard) => (shard.index === 1 ? { ...shard, testFiles: [...shard.testFiles, 'gone.spec.ts'] } : shard));
+  assert.deepEqual(partitionErrors(files, unknown), ['gone.spec.ts ran in shard 1, but jest does not list it']);
+});
+
+test('api · tests: the join needs every shard and fails unless each one succeeded', () => {
+  const ci = read(CI);
+  const join = jobBlock(ci, 'api-test');
+  assert.match(join, /^ {4}name: api · tests$/m, 'the join keeps the name of the job it replaced');
+  assert.deepEqual(gateDependencies(join), ['changes', ...apiShardJobs()], 'the join must need every shard');
+  // always(): a failed shard fails the join instead of skipping it. The rest
+  // is the shards' condition, so the join is skipped exactly when they are.
+  assert.equal(/^ {4}if:\s*(.+?)\s*$/m.exec(join)?.[1], `always() && (${API_TESTS_IF})`);
+  assert.doesNotMatch(join, /continue-on-error/);
+  assert.doesNotMatch(join, /^ {8}if:/m, 'no step of the join may be skipped');
+
+  const steps = jobSteps(join);
+  assert.match(steps[0], /^ {6}- name: Require every shard to have passed$/m, 'the shard results come first');
+  assert.deepEqual(gateResultReferences(steps[0]), apiShardJobs(), 'it must read every shard result, once each');
+  assert.match(steps[0], /set -euo pipefail/);
+  assert.match(
+    steps[0],
+    /for r in "\$\{results\[@\]\}"; do\s+if \[ "\$r" != success \]; then\s+echo "::error::[^"\n]+"\s+exit 1/,
+    'anything but success (failure, cancelled, skipped) must fail the join',
+  );
+  const download = stepBlock(join, "Download every shard's coverage and file lists");
+  assert.match(download, /^ {8}uses: actions\/download-artifact@[0-9a-f]{40}\s*$/m);
+  assert.match(download, new RegExp(`^ {10}pattern: ${SHARD_ARTIFACT}\\*$`, 'm'));
+  assert.match(download, /^ {10}path: \$\{\{ runner\.temp \}\}\/api-test-shards$/m);
+  assert.doesNotMatch(download, /merge-multiple/, 'each shard keeps its own folder, the one the join reads');
+  assert.equal(
+    runLines(stepBlock(join, 'List every api spec file'))[0],
+    'npm run test:ci -w gogocash-api -- --listTests --json --outputFile="$RUNNER_TEMP/api-spec-files.json"',
+    "the join takes jest's own list, from the shards' command without --shard",
+  );
+  assert.equal(
+    runLines(stepBlock(join, 'Join the shards and enforce the coverage thresholds'))[0],
+    `node scripts/ci/api-test-shards.mjs join --shards ${API_SHARDS} --dir "$RUNNER_TEMP/api-test-shards" --list "$RUNNER_TEMP/api-spec-files.json"`,
+  );
+  const order = [
+    'Require every shard to have passed',
+    "Download every shard's coverage and file lists",
+    'List every api spec file',
+    'Join the shards and enforce the coverage thresholds',
+  ].map((name) => steps.findIndex((step) => step.includes(`- name: ${name}`)));
+  assert.deepEqual([...order].sort((a, b) => a - b), order, 'results, download, list, then join');
+  assert.equal(order.at(-1), steps.length - 1, 'the join is the last step');
+});
+
+test('api · tests: CI gate needs the join and every shard', () => {
+  const gate = jobBlock(read(CI), 'ci-gate');
+  for (const job of ['api-test', ...apiShardJobs()]) {
+    assert.ok(gateDependencies(gate).includes(job), `ci-gate must need ${job}`);
+    assert.ok(gateResultReferences(gate).includes(job), `ci-gate must inspect the ${job} result`);
+  }
+});
+
+test('api · tests: the coverage threshold is still enforced: a shard skips it only with --shard, and the join enforces apps/api\'s thresholds on the merged coverage', () => {
+  // Only the shard steps turn the thresholds off, each with its --shard flag
+  // (the flag list is pinned below), and nothing else passes thresholds.
+  const ci = stripComments(read(CI));
+  assert.equal((ci.match(/--coverageThreshold/g) ?? []).length, API_SHARDS, 'only the shard steps may pass --coverageThreshold');
+  for (let index = 1; index <= API_SHARDS; index += 1) {
+    const words = shellWords(workflowStepScript(read(CI), `Run shard ${index} of ${API_SHARDS}`));
+    assert.ok(words.includes("--coverageThreshold='{}'") && words.includes(`--shard=${index}/${API_SHARDS}`));
+  }
+  const { jest, scripts } = JSON.parse(read('apps/api/package.json'));
+  assert.match(scripts['test:ci'], /--coverage\b/, 'test:ci must keep collecting coverage');
+  for (const [metric, floor] of [
+    ['statements', 70],
+    ['branches', 53],
+    ['functions', 74],
+    ['lines', 71],
+  ]) {
+    assert.ok(jest.coverageThreshold.global[metric] >= floor, `the api ${metric} threshold must stay at ${floor} or more`);
+  }
+  // The join reads the thresholds from apps/api's jest block and enforces them
+  // with jest's own CoverageReporter; scripts/ci/api-test-shards.test.mjs runs
+  // that check for real, at and below the thresholds.
+  const join = read('scripts/ci/api-test-shards.mjs');
+  assert.match(join, /new CoverageReporter\(\{ coverageThreshold: config\.coverageThreshold \}, \{\}\)/);
+  assert.match(join, /reporter\._checkThreshold\(map\);/);
+  assert.match(join, /return reporter\.getLastError\(\);/);
+  assert.match(
+    join,
+    /const thresholdError = enforceThresholds\(merged\.coverage, repoRoot\);\n\s+if \(thresholdError\) errors\.push\(/,
+    'a threshold miss must fail the join',
+  );
+});
+
+test('api · tests: each shard job is the old api-test job plus the shard flags, with nothing that could skip or soften it', () => {
+  const ci = read(CI);
+  const normalized = apiShardJobs().map((job, i) => {
+    const index = i + 1;
+    return jobBlock(ci, job)
+      .replaceAll(`${SHARD_ARTIFACT}${index}`, `${SHARD_ARTIFACT}<i>`)
+      .replaceAll(`shard ${index}/${API_SHARDS}`, `shard <i>/${API_SHARDS}`)
+      .replaceAll(`--shard=${index}/${API_SHARDS}`, `--shard=<i>/${API_SHARDS}`)
+      .replaceAll(`Run shard ${index} of`, 'Run shard <i> of')
+      .trimEnd();
+  });
+  for (const block of normalized.slice(1)) assert.equal(block, normalized[0], 'the shard jobs must differ only in their index');
+
+  for (const [i, job] of apiShardJobs().entries()) {
+    const index = i + 1;
+    const block = jobBlock(ci, job);
+    assert.match(block, /^ {4}needs: changes$/m);
+    assert.equal(/^ {4}if:\s*(.+?)\s*$/m.exec(block)?.[1], API_TESTS_IF, `${job} keeps the old api-test paths condition`);
+    assert.match(block, /^ {4}timeout-minutes: 20$/m);
+    assert.doesNotMatch(block, /continue-on-error|\|\| true|set \+e/, `${job} must fail when its tests fail`);
+    assert.doesNotMatch(block, /^ {8}if:/m, `no step of ${job} may be skipped`);
+    const steps = jobSteps(block);
+    assert.equal(steps.length, 4, `${job}: checkout, setup, the tests, the upload`);
+    assert.match(steps[0], /^ {6}- uses: actions\/checkout@[0-9a-f]{40} /);
+    assert.match(steps[1], /^ {6}- uses: \.\/\.depot\/actions\/setup-node-monorepo\s*$/);
+    assert.deepEqual(
+      shellWords(workflowStepScript(ci, `Run shard ${index} of ${API_SHARDS}`)),
+      ['npm', 'run', 'test:ci', '-w', 'gogocash-api', '--', ...apiShardFlags(index)],
+      `${job} must run test:ci with the shard flags and nothing else`,
+    );
+    const upload = steps[3];
+    assert.match(upload, /^ {8}uses: actions\/upload-artifact@[0-9a-f]{40} /m);
+    assert.match(upload, new RegExp(`^ {10}name: ${SHARD_ARTIFACT}${index}$`, 'm'), 'the name the join downloads and reads');
+    for (const file of ['coverage-final.json', SHARD_REPORT]) {
+      assert.match(upload, new RegExp(`^ {12}\\$\\{\\{ runner\\.temp \\}\\}/api-test-shard/${escapeRegExp(file)}$`, 'm'));
+    }
+    assert.match(upload, /^ {10}if-no-files-found: error$/m);
+  }
+});
+
+test('api · tests: the shard reporter lists the spec files run and the source files loaded, and refuses to run outside a shard', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'api-shard-reporter-'));
+  try {
+    const rootDir = '/runner/apps/api/src';
+    const config = {
+      shard: { shardIndex: 2, shardCount: 3 },
+      collectCoverage: true,
+      coverageProvider: 'babel',
+      coverageDirectory: dir,
+      rootDir,
+    };
+    assert.throws(() => new ApiTestShardReporter({ ...config, shard: undefined }), /--shard/);
+    assert.throws(() => new ApiTestShardReporter({ ...config, collectCoverage: false }), /--coverage/);
+    assert.throws(() => new ApiTestShardReporter({ ...config, coverageProvider: 'v8' }), /babel/);
+
+    const reporter = new ApiTestShardReporter(config);
+    reporter.onTestResult({}, { testFilePath: `${rootDir}/b/b.spec.ts`, coverage: { [`${rootDir}/b/b.ts`]: {}, [`${rootDir}/shared.ts`]: {} } });
+    reporter.onTestResult({}, { testFilePath: `${rootDir}/a/a.spec.ts`, coverage: { [`${rootDir}/shared.ts`]: {} } });
+    reporter.onTestResult({}, { testFilePath: `${rootDir}/c.spec.ts` });
+    const results = {
+      numTotalTestSuites: 3,
+      numPassedTestSuites: 2,
+      numFailedTestSuites: 0,
+      numPendingTestSuites: 1,
+      numRuntimeErrorTestSuites: 0,
+      numTotalTests: 9,
+      numPassedTests: 7,
+      numFailedTests: 0,
+      numPendingTests: 2,
+      numTodoTests: 0,
+      snapshot: { failure: false },
+      wasInterrupted: false,
+    };
+    reporter.onRunComplete(new Set(), results);
+    assert.equal(reporter.getLastError(), undefined);
+    const report = JSON.parse(readFileSync(join(dir, SHARD_REPORT), 'utf8'));
+    assert.deepEqual(report.shard, { index: 2, count: 3 });
+    assert.equal(report.rootDir, rootDir);
+    assert.deepEqual(report.testFiles, ['a/a.spec.ts', 'b/b.spec.ts', 'c.spec.ts']);
+    assert.deepEqual(report.loadedFiles, ['b/b.ts', 'shared.ts']);
+    assert.deepEqual(reportErrors(report, 2, 3), [], 'a passing shard has no report errors');
+
+    // A report it cannot write is a reporter error, which fails the jest run.
+    const unwritable = new ApiTestShardReporter({ ...config, coverageDirectory: join(dir, SHARD_REPORT) });
+    unwritable.onRunComplete(new Set(), results);
+    assert.ok(unwritable.getLastError(), 'a report that was not written must fail the shard');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('api · tests: a shard report passes only for its own shard, with no failure and a file per suite', () => {
+  const zero = Object.fromEntries(
+    ['numFailedTestSuites', 'numRuntimeErrorTestSuites', 'numFailedTests', 'numTodoTests'].map((key) => [key, 0]),
+  );
+  const report = {
+    shard: { index: 1, count: 3 },
+    results: {
+      ...zero,
+      numTotalTestSuites: 2,
+      numPassedTestSuites: 1,
+      numPendingTestSuites: 1,
+      numTotalTests: 5,
+      numPassedTests: 4,
+      numPendingTests: 1,
+      snapshotFailure: false,
+      wasInterrupted: false,
+      runExecError: null,
+    },
+    testFiles: ['a.spec.ts', 'b.spec.ts'],
+    loadedFiles: ['a.ts'],
+  };
+  assert.deepEqual(reportErrors(report, 1, 3), []);
+  const with_ = (results) => ({ ...report, results: { ...report.results, ...results } });
+  assert.deepEqual(reportErrors(report, 2, 3), ['shard 2/3: its report is for shard 1/3']);
+  assert.deepEqual(reportErrors(with_({ numFailedTests: 1, numFailedTestSuites: 1 }), 1, 3), [
+    'shard 1/3: numFailedTests is 1',
+    'shard 1/3: numFailedTestSuites is 1',
+  ]);
+  assert.deepEqual(reportErrors(with_({ numRuntimeErrorTestSuites: 1 }), 1, 3), ['shard 1/3: numRuntimeErrorTestSuites is 1']);
+  assert.deepEqual(reportErrors(with_({ wasInterrupted: true }), 1, 3), ['shard 1/3: the run was interrupted']);
+  assert.deepEqual(reportErrors(with_({ snapshotFailure: true }), 1, 3), ['shard 1/3: a snapshot failed']);
+  assert.deepEqual(reportErrors(with_({ runExecError: 'boom' }), 1, 3), ['shard 1/3: the run failed: boom']);
+  assert.deepEqual(reportErrors({ ...report, testFiles: ['a.spec.ts'] }, 1, 3), [
+    'shard 1/3: it lists 1 spec files, but jest counted 2 suites',
+  ]);
+  assert.deepEqual(reportErrors(with_({ numPassedTests: undefined }), 1, 3), ['shard 1/3: the report has no numPassedTests']);
+});
+
+test('api · tests: the join merges shard coverage as one run builds it, and refuses maps that do not line up', () => {
+  const at = (line) => ({ start: { line, column: 0 }, end: { line, column: 9 } });
+  // A file's map: statements on `lines`, one function, one two-way branch.
+  const coverage = (lines, s, f, b) => ({
+    path: '/runner/apps/api/src/x.ts',
+    statementMap: Object.fromEntries(lines.map((line, i) => [String(i), at(line)])),
+    fnMap: { 0: { name: 'f', decl: at(1), loc: at(1), line: 1 } },
+    branchMap: { 0: { type: 'if', loc: at(2), locations: [at(2), at(3)], line: 2 } },
+    s: Object.fromEntries(s.map((hits, i) => [String(i), hits])),
+    f: { 0: f },
+    b: { 0: b },
+  });
+  // A loaded file's map has three statements; the zero-hit map jest builds
+  // for a file no test loaded has two that do not line up with them.
+  const loaded = (s, f, b) => coverage([1, 2, 3], s, f, b);
+  const notLoaded = () => coverage([1, 3], [0, 0], 0, [0, 0]);
+  const shard = (index, files, loadedFiles) => ({ index, coverage: files, loaded: new Set(loadedFiles) });
+  const shards = [
+    shard(1, { 'x.ts': loaded([1, 0, 2], 1, [1, 0]), 'y.ts': notLoaded() }, ['x.ts']),
+    shard(2, { 'x.ts': notLoaded(), 'y.ts': notLoaded() }, []),
+    shard(3, { 'x.ts': loaded([0, 4, 0], 2, [0, 3]), 'y.ts': notLoaded() }, ['x.ts', 'types.ts']),
+  ];
+  const { coverage: merged, errors } = mergeCoverage(shards);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(Object.keys(merged), ['x.ts', 'y.ts'], 'a loaded file with no map in any shard stays out, as in one run');
+  assert.deepEqual(merged['x.ts'].statementMap, loaded([0, 0, 0], 0, [0, 0]).statementMap, "the loaded map, not shard 2's zero-hit map");
+  assert.deepEqual(merged['x.ts'].s, { 0: 1, 1: 4, 2: 2 }, 'hits add up index by index');
+  assert.deepEqual(merged['x.ts'].f, { 0: 3 });
+  assert.deepEqual(merged['x.ts'].b, { 0: [1, 3] });
+  assert.deepEqual(merged['y.ts'], notLoaded(), 'a file no shard loaded keeps the zero-hit map');
+  assert.deepEqual(shards[0].coverage['x.ts'].s, { 0: 1, 1: 0, 2: 2 }, 'the merge leaves the shard maps alone');
+
+  const differs = [shards[0], shards[1], shard(3, { 'x.ts': coverage([1, 2, 4], [0, 1, 0], 0, [0, 0]) }, ['x.ts'])];
+  assert.deepEqual(mergeCoverage(differs).errors, ['x.ts: the shards that loaded it built different coverage maps']);
+  const missing = [shards[0], shards[1], shard(3, {}, ['x.ts'])];
+  assert.deepEqual(mergeCoverage(missing).errors, ['x.ts: shards 1, 3 loaded it, but only some of them have its coverage']);
+  const zeroDiffers = [shard(1, { 'y.ts': notLoaded() }, []), shard(2, { 'y.ts': coverage([1, 4], [0, 0], 0, [0, 0]) }, [])];
+  assert.deepEqual(mergeCoverage(zeroDiffers).errors, ["y.ts: no shard loaded it, but the shards' zero-hit maps differ"]);
+});
+
+test('api · tests: the join fails on a missing shard, a failed shard, a stray shard, or a spec file run twice', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'api-shards-join-'));
+  try {
+    // Jest's list holds this checkout's paths; the reports hold the runner's.
+    const apiRoot = resolve(repoRoot, 'apps/api', JSON.parse(read('apps/api/package.json')).jest.rootDir);
+    const runnerRoot = '/runner/apps/api/src';
+    const files = [['a.spec.ts'], ['b.spec.ts'], ['c.spec.ts']];
+    const counts = (n) => ({
+      numTotalTestSuites: n,
+      numPassedTestSuites: n,
+      numFailedTestSuites: 0,
+      numPendingTestSuites: 0,
+      numRuntimeErrorTestSuites: 0,
+      numTotalTests: n,
+      numPassedTests: n,
+      numFailedTests: 0,
+      numPendingTests: 0,
+      numTodoTests: 0,
+      snapshotFailure: false,
+      wasInterrupted: false,
+      runExecError: null,
+    });
+    const writeShard = (index, testFiles, results = counts(testFiles.length)) => {
+      const folder = join(dir, `${SHARD_ARTIFACT}${index}`);
+      mkdirSync(folder, { recursive: true });
+      const report = { shard: { index, count: 3 }, rootDir: runnerRoot, results, testFiles, loadedFiles: [] };
+      writeFileSync(join(folder, SHARD_REPORT), JSON.stringify(report));
+      writeFileSync(join(folder, 'coverage-final.json'), '{}');
+    };
+    const list = join(dir, 'list.json');
+    writeFileSync(list, JSON.stringify(files.flat().map((file) => join(apiRoot, file))));
+    const run = () => {
+      const lines = [];
+      const code = apiTestShardsMain(['join', '--shards', '3', '--dir', dir, '--list', list], {
+        log: (line) => lines.push(line),
+        error: (line) => lines.push(line),
+      });
+      return { code, out: lines.join('\n') };
+    };
+
+    files.forEach((testFiles, i) => writeShard(i + 1, testFiles));
+    rmSync(join(dir, `${SHARD_ARTIFACT}2`), { recursive: true });
+    let result = run();
+    assert.equal(result.code, 1);
+    assert.match(result.out, /::error::the report of shard 2\/3 is missing/);
+    assert.match(result.out, /::error::b\.spec\.ts ran in no shard/);
+
+    writeShard(2, ['b.spec.ts'], { ...counts(1), numFailedTests: 1, numFailedTestSuites: 1 });
+    result = run();
+    assert.equal(result.code, 1);
+    assert.match(result.out, /::error::shard 2\/3: numFailedTests is 1/);
+
+    writeShard(2, ['b.spec.ts', 'a.spec.ts']);
+    result = run();
+    assert.equal(result.code, 1);
+    assert.match(result.out, /::error::a\.spec\.ts ran 2 times, in shards 1, 2/);
+
+    writeShard(2, ['b.spec.ts']);
+    writeShard(4, []);
+    result = run();
+    assert.equal(result.code, 1);
+    assert.match(result.out, /::error::api-test-shard-4 is not one of the 3 shards/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('api · tests: the join fails when no shard loaded a source file or the merged coverage has no files', () => {
+  // Jest's threshold check passes both: its global group checks nothing on a
+  // map with no files, and a file with no statements counts as 100%.
+  const dir = mkdtempSync(join(tmpdir(), 'api-shards-empty-'));
+  try {
+    const apiRoot = resolve(repoRoot, 'apps/api', JSON.parse(read('apps/api/package.json')).jest.rootDir);
+    const runnerRoot = '/runner/apps/api/src';
+    const specs = ['a.spec.ts', 'b.spec.ts', 'c.spec.ts'];
+    const list = join(dir, 'list.json');
+    writeFileSync(list, JSON.stringify(specs.map((file) => join(apiRoot, file))));
+    const results = {
+      numTotalTestSuites: 1,
+      numPassedTestSuites: 1,
+      numFailedTestSuites: 0,
+      numPendingTestSuites: 0,
+      numRuntimeErrorTestSuites: 0,
+      numTotalTests: 1,
+      numPassedTests: 1,
+      numFailedTests: 0,
+      numPendingTests: 0,
+      numTodoTests: 0,
+      snapshotFailure: false,
+      wasInterrupted: false,
+      runExecError: null,
+    };
+    const writeShards = (loadedFiles, coverage) =>
+      specs.forEach((spec, i) => {
+        const folder = join(dir, `${SHARD_ARTIFACT}${i + 1}`);
+        mkdirSync(folder, { recursive: true });
+        const report = { shard: { index: i + 1, count: 3 }, rootDir: runnerRoot, results, testFiles: [spec], loadedFiles };
+        writeFileSync(join(folder, SHARD_REPORT), JSON.stringify(report));
+        writeFileSync(join(folder, 'coverage-final.json'), JSON.stringify(coverage));
+      });
+    const run = () => {
+      const lines = [];
+      const code = apiTestShardsMain(['join', '--shards', '3', '--dir', dir, '--list', list], {
+        log: (line) => lines.push(line),
+        error: (line) => lines.push(line),
+      });
+      return { code, out: lines.join('\n') };
+    };
+
+    // The first pass's reproduction: three passing shards, each spec file run
+    // once, every coverage-final.json `{}` and no source file loaded.
+    writeShards([], {});
+    let result = run();
+    assert.equal(result.code, 1, result.out);
+    assert.match(result.out, /::error::no shard loaded a source file/);
+    assert.match(result.out, /::error::the merged coverage has no files/);
+    assert.doesNotMatch(result.out, /meets the thresholds/);
+
+    // A loaded file no shard has a map for stays out, as in one run: empty.
+    writeShards(['x.ts'], {});
+    result = run();
+    assert.equal(result.code, 1, result.out);
+    assert.doesNotMatch(result.out, /no shard loaded a source file/);
+    assert.match(result.out, /::error::the merged coverage has no files/);
+
+    // Only a zero-hit map with nothing in it: 100% to jest, loaded by no test.
+    const nothing = { path: `${runnerRoot}/y.ts`, statementMap: {}, fnMap: {}, branchMap: {}, s: {}, f: {}, b: {} };
+    writeShards([], { [`${runnerRoot}/y.ts`]: nothing });
+    result = run();
+    assert.equal(result.code, 1, result.out);
+    assert.match(result.out, /::error::no shard loaded a source file/);
+    assert.doesNotMatch(result.out, /the merged coverage has no files/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('api · tests: the merge refuses hit counts that are missing or not whole numbers, so no NaN or string reaches the thresholds', () => {
+  const at = (line) => ({ start: { line, column: 0 }, end: { line, column: 9 } });
+  const map = (s, f = { 0: 1 }, b = { 0: [1, 0] }) => ({
+    statementMap: { 0: at(1), 1: at(2), 2: at(3) },
+    fnMap: { 0: { name: 'f', decl: at(1), loc: at(1), line: 1 } },
+    branchMap: { 0: { type: 'if', loc: at(2), locations: [at(2), at(3)], line: 2 } },
+    s,
+    f,
+    b,
+  });
+  const merge = (second, loaded = ['x.ts']) =>
+    mergeCoverage([
+      { index: 1, coverage: { 'x.ts': map({ 0: 1, 1: 0, 2: 2 }) }, loaded: new Set(loaded) },
+      { index: 2, coverage: { 'x.ts': second }, loaded: new Set(loaded) },
+    ]);
+  const fine = merge(map({ 0: 0, 1: 4, 2: 0 }, { 0: 2 }, { 0: [0, 3] }));
+  assert.deepEqual(fine.errors, []);
+  assert.deepEqual(fine.coverage['x.ts'].s, { 0: 1, 1: 4, 2: 2 });
+
+  const noS = map({});
+  delete noS.s;
+  const noF = map({ 0: 0, 1: 0, 2: 0 });
+  delete noF.f;
+  for (const [second, problem] of [
+    // The first pass's NaN: `+=` added the count shard 2 does not have.
+    [map({ 0: 0, 1: 4 }), 's does not count exactly the ids of statementMap'],
+    [noS, 'has no s'],
+    [noF, 'has no f'],
+    [map({ 0: 0, 1: 4, 2: Number.NaN }), 's has 1 bad count: s.2 is NaN, not a whole number of at least 0'],
+    [map({ 0: 0, 1: 4, 2: null }), 's has 1 bad count: s.2 is null, not a whole number of at least 0'],
+    // "0" is truthy, so istanbul would count the statement as covered.
+    [map({ 0: '0', 1: '0', 2: 0 }), 's has 2 bad counts: s.0 is "0", not a whole number of at least 0'],
+    [map({ 0: 0, 1: Number.POSITIVE_INFINITY, 2: 0 }), 's has 1 bad count: s.1 is Infinity, not a whole number of at least 0'],
+    [map({ 0: 0, 1: -1, 2: 0 }), 's has 1 bad count: s.1 is -1, not a whole number of at least 0'],
+    [map({ 0: 0, 1: 0, 2: 0 }, { 0: 0.5 }), 'f has 1 bad count: f.0 is 0.5, not a whole number of at least 0'],
+    [map({ 0: 0, 1: 0, 2: 0 }, { 0: 0 }, { 0: [1] }), 'b has 1 bad count: b.0 is [1], not one such count per branch location'],
+    [{ ...map({ 0: 0, 1: 0, 2: 0 }), bT: { 1: [0, 0] } }, 'bT does not count only the ids of branchMap'],
+  ]) {
+    const { coverage, errors } = merge(second);
+    assert.deepEqual(errors, [`x.ts: the coverage of shard 2 ${problem}`], problem);
+    assert.equal(coverage['x.ts'], undefined, `a malformed map is never merged (${problem})`);
+  }
+  // A zero-hit map is checked too: no shard loaded the file, so it is taken as is.
+  const zeroHit = merge(map({ 0: '0', 1: 0, 2: 0 }), []);
+  assert.deepEqual(zeroHit.errors, ['x.ts: the coverage of shard 2 s has 1 bad count: s.0 is "0", not a whole number of at least 0']);
+  // reportLogic counts on one shard's map only: the maps differ, never summed.
+  assert.deepEqual(merge({ ...map({ 0: 0, 1: 0, 2: 0 }), bT: { 0: [0, 0] } }).errors, [
+    'x.ts: the shards that loaded it built different coverage maps',
+  ]);
+});
+
+test('CI gate accepts exactly success or skipped from each job it needs; failure, cancelled or anything else fails it', () => {
+  const ci = read(CI);
+  const gate = jobBlock(ci, 'ci-gate');
+  const script = workflowStepScript(ci, 'Require every gate job to have passed (or been skipped)');
+  assert.match(script, /^set -euo pipefail$/m);
+  assert.equal(
+    /^for r in "\$\{results\[@\]\}"; do\n([\s\S]*?)\ndone$/m.exec(script)?.[1],
+    [
+      '  case "$r" in',
+      '    success|skipped) : ;;',
+      '    *) echo "::error::A required gate job did not pass (saw: $r)"; exit 1 ;;',
+      '  esac',
+    ].join('\n'),
+    'only success and skipped may pass; every other result must exit 1',
+  );
+  assert.deepEqual(gateResultReferences(gate), gateDependencies(gate), 'the gate reads the result of every job it needs, once each');
+});
+
+test("api · tests: the shard contract tests run jest, so they run alone in their own job and pre-push step, outside the delivery suite's parallel run, and still gate CI", () => {
+  // In test:delivery-scripts' parallel `node --test` run their jest runs held
+  // the 4-vCPU runner at 82-95% CPU, and a mongo-r2-backup signal test timed
+  // out at its 15 s limit (#6994 fix round 1).
+  const SHARD_TESTS = 'scripts/ci/api-test-shards.test.mjs';
+  assert.ok(exists(SHARD_TESTS));
+  const { scripts } = JSON.parse(read('package.json'));
+  assert.equal(scripts['test:api-test-shards'], `node --test ${SHARD_TESTS}`);
+  assert.ok(
+    !scripts['test:delivery-scripts'].split(/\s+/).includes(SHARD_TESTS),
+    "the shard contract tests must not share the delivery suite's parallel run",
+  );
+
+  const ci = read(CI);
+  const job = jobBlock(ci, 'delivery-api-shards');
+  const delivery = jobBlock(ci, 'delivery');
+  const condition = (block) => /^ {4}if:\s*(.+?)\s*$/m.exec(block)?.[1];
+  assert.match(job, /^ {4}name: delivery scripts · api test shards$/m);
+  assert.match(job, /^ {4}needs: changes$/m);
+  assert.equal(condition(job), "needs.changes.outputs.delivery == 'true'");
+  assert.equal(condition(job), condition(delivery), 'it runs exactly when the delivery job runs');
+  assert.match(job, /^ {4}runs-on: depot-ubuntu-24\.04-4$/m);
+  assert.match(job, /^ {4}timeout-minutes: 10$/m);
+  assert.doesNotMatch(job, /continue-on-error|\|\| true|set \+e/, 'a failing test must fail the job');
+  assert.doesNotMatch(job, /^ {8}if:/m, 'no step of it may be skipped');
+  const steps = jobSteps(job);
+  assert.equal(steps.length, 3, 'checkout, setup, the tests');
+  assert.match(steps[0], /^ {6}- uses: actions\/checkout@[0-9a-f]{40} /);
+  assert.match(steps[1], /^ {6}- uses: \.\/\.depot\/actions\/setup-node-monorepo\s*$/);
+  assert.deepEqual(runLines(steps[2]), ['npm run test:api-test-shards']);
+  assert.doesNotMatch(delivery, /api-test-shards/, 'the delivery job must not run them next to its timing tests');
+
+  const gate = jobBlock(ci, 'ci-gate');
+  assert.ok(gateDependencies(gate).includes('delivery-api-shards'), 'ci-gate must need delivery-api-shards');
+  assert.ok(gateResultReferences(gate).includes('delivery-api-shards'), 'ci-gate must inspect the delivery-api-shards result');
+
+  const area = loadAreasManifest().areas.find(({ id }) => id === 'delivery');
+  assert.ok(areaMatches(SHARD_TESTS, area), 'a change to the tests must run them');
+  assert.ok(area.ciJobs.includes('delivery-api-shards'));
+  assert.equal(
+    area.localCommands.find(({ command }) => command === 'npm run test:api-test-shards')?.label,
+    'repo · api test shards',
+  );
+  const prePush = stripComments(read(PRE_PUSH));
+  const block = prePush.slice(prePush.indexOf('if [ "$DELIVERY_SCRIPTS" = 1 ]; then'));
+  assert.match(
+    block.slice(0, block.indexOf('\nfi\n')),
+    /^ {2}run 'repo · api test shards' npm run test:api-test-shards$/m,
+    'pre-push must run them when the delivery area changes',
+  );
 });
 
 test('the knowledge suite runs with plain node and no install, importing only built-ins and repo files', () => {
@@ -1697,13 +2310,13 @@ test('native-android.yml runs eas build --local on 8-CPU Depot without leaking t
 
 test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () => {
   const ci = stripComments(read(CI));
-  // api-test is the split-out heavy leg; api-typecheck/api-lint ride -4.
-  // repo-wide and gototrack moved to -4 in the 2026-11-11 Depot cost cut
-  // (both measured ~25s on -8, mostly cached install).
-  for (const job of ['api-test', 'app', 'admin-test']) {
+  // The api test shards are the split-out heavy leg; api-typecheck/api-lint
+  // ride -4. repo-wide and gototrack moved to -4 in the 2026-11-11 Depot cost
+  // cut (both measured ~25s on -8, mostly cached install).
+  for (const job of [...apiShardJobs(), 'app', 'admin-test']) {
     assert.match(
-      ci,
-      new RegExp(`^\\s{2}${job}:[\\s\\S]*?runs-on:\\s*depot-ubuntu-24\\.04-8`, 'm'),
+      jobBlock(ci, job),
+      /^\s{4}runs-on:\s*depot-ubuntu-24\.04-8\s*$/m,
       `${job} must run on depot-ubuntu-24.04-8`,
     );
   }
@@ -1734,7 +2347,8 @@ test('install-free, poll-bound jobs ride the 2-vCPU Depot runner (cost cut 2026-
 
 test('short installed CI jobs ride the 4-vCPU runner (cost cut 2026-11-11)', () => {
   const ci = read(CI);
-  for (const job of ['repo-wide', 'gototrack']) {
+  // api-test is the join of the api test shards: an install, a download and a merge.
+  for (const job of ['repo-wide', 'gototrack', 'api-test']) {
     assert.match(jobBlock(ci, job), /^\s{4}runs-on:\s*depot-ubuntu-24\.04-4\s*$/m, `${job} must run on depot-ubuntu-24.04-4`);
   }
 });
@@ -2424,7 +3038,7 @@ test('E2E preview compares screenshots against committed Linux baselines and nev
   // The lane runs on Linux, so only -linux baselines are ever read there. A
   // darwin or win32 file is a local run that was committed by mistake. Read
   // from git, so an uncommitted local render does not fail this check.
-  const listed = spawnSync('git', ['ls-files', '-z', '--', VISUAL_BASELINE_DIR], { cwd: repoRoot, encoding: 'utf8' });
+  const listed = spawnSync('git', ['ls-files', '-z', '--', VISUAL_BASELINE_DIR], { cwd: repoRoot, encoding: 'utf8', env: scrubGitEnv() });
   assert.equal(listed.status, 0, `git ls-files failed: ${listed.stderr}`);
   const committed = listed.stdout
     .split('\0')
@@ -3647,22 +4261,8 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * and the "no copy below 1.13.6" floor in dependency-hygiene.test.mjs keeps it
  * out. GitHub withdrew the braces advisory on 2026-10-23 and the Trivy DB of
  * 2026-11-14 holds no record for braces 3.0.3. Empty is the goal state.
- *
- * 2026-11-18: CVE-2026-112366 (picomatch 2.3.2 and 4.0.7, GHSA-fc5q-39xc-vjpf)
- * was added, expiring 2026-11-25. GitHub reviewed the advisory on 2026-11-17 and
- * the Trivy DB built at 2026-11-17T19:04Z reports it HIGH on every release
- * through 4.0.7 with no fixed version, which failed trivy-fs on every head from
- * about 02:55 ICT. The attack needs an attacker-chosen glob pattern and no served
- * process is given one (the reachability evidence is in the .trivyignore.yaml
- * comment block), so the waiver stands until picomatch publishes a fix that
- * clears min-release-age=7 and a root overrides pin replaces it.
  */
-const ACCEPTED_TRIVY_EXCEPTIONS = [
-  {
-    id: 'CVE-2026-112366',
-    purls: ['pkg:npm/picomatch@2.3.2', 'pkg:npm/picomatch@4.0.7'],
-  },
-];
+const ACCEPTED_TRIVY_EXCEPTIONS = [];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
   assert.ok(exists(TRIVY_EXCEPTIONS), 'Trivy exception policy must be reviewable');
@@ -4632,12 +5232,8 @@ test('no env template declares the retired ADMIN_NATIVE_* flags', () => {
 // Clean git environment for temp repositories: no GIT_DIR or GIT_WORK_TREE
 // inherited from an outer hook, and a fixed identity for commits.
 const gitTestEnv = (extra = {}) => {
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) {
-    if (key.startsWith('GIT_')) delete env[key];
-  }
   return {
-    ...env,
+    ...scrubGitEnv(),
     GIT_AUTHOR_NAME: 'pre-push test',
     GIT_AUTHOR_EMAIL: 'pre-push-test@example.invalid',
     GIT_COMMITTER_NAME: 'pre-push test',
@@ -5126,6 +5722,41 @@ test('pull request runs only read the Trivy DB; a push to main saves it after a 
   assert.match(steps[restoreAt], new RegExp(`uses:\\s*actions/cache/restore@${CACHE_PIN}\\b`));
 });
 
+// #6969: trivy-fs ran its node --test contracts on the runner image's own
+// Node. A test that passed on Node 26.5.1 in every other job failed only
+// there. Pin the step the lane jobs use, under the node --test step's own
+// condition, so the contracts never run without Node 26.5.1 set up first.
+test('trivy-fs pins Node 26.5.1 before its node --test step', () => {
+  const w = read(DEVSECOPS);
+  const isSetupNode = (step) => /^ {6}- uses: actions\/setup-node@/.test(step);
+  // A step's lines, without comments, trailing blanks or empty lines.
+  const lines = (step) => step.split('\n').map((line) => line.trimEnd()).filter(Boolean);
+  const steps = jobSteps(jobBlock(w, 'trivy-fs'));
+  const setupAt = steps.findIndex(isSetupNode);
+  const testAt = steps.findIndex((step) => /^ {8}run: node --test /m.test(step));
+  assert.equal(steps.filter(isSetupNode).length, 1, 'trivy-fs must run setup-node exactly once');
+  assert.notEqual(testAt, -1, 'trivy-fs must run its contracts with node --test');
+  assert.ok(setupAt < testAt, 'setup-node must run before the node --test step');
+  const condition = stepCondition(steps[testAt]);
+  assert.ok(condition, 'the node --test step keeps its reuse condition');
+  const [uses, ...rest] = lines(steps[setupAt]);
+  assert.deepEqual(
+    rest,
+    [
+      `        if: ${condition}`,
+      '        with:',
+      '          node-version: "26.5.1"',
+      '          package-manager-cache: false',
+    ],
+    'trivy-fs must pin Node 26.5.1 without the npm cache, under the node --test condition',
+  );
+  for (const job of ['hidden-code', 'provenance']) {
+    const lane = jobSteps(jobBlock(w, job)).find(isSetupNode);
+    assert.ok(lane, `${job} must run setup-node`);
+    assert.deepEqual([uses, ...rest.slice(1)], lines(lane), `trivy-fs must use the setup-node step ${job} uses`);
+  }
+});
+
 test('actions/cache with its post-step save stays where no main run reads what it saves (#6768)', () => {
   // ci.yml mutation runs on pull requests only and keys on the PR number; the
   // e2e-preview job runs on main and preview only; the macOS lane is a manual
@@ -5141,4 +5772,1685 @@ test('actions/cache with its post-step save stays where no main run reads what i
   const e2e = jobBlock(read(E2E_PREVIEW), 'e2e');
   assert.match(e2e, /uses:\s*actions\/cache@/);
   assert.match(e2e, /^ {4}if: .*\(github\.ref == 'refs\/heads\/preview' \|\| github\.ref == 'refs\/heads\/main'\)\s*$/m);
+});
+
+// #6768 item 1, step (a): the real-MongoDB specs in shard jobs, on demand only.
+// The planner (scripts/ci/mongo-specs.mjs) has no dependency, so its tests live
+// here, in the one file the install-free workflows job runs. MONGO_SPECS is
+// declared with the other workflow files, so ACTIVE_DEPOT's pin check covers it.
+const UPLOAD_ARTIFACT_PIN = '043fb46d1a93c77aae656e7c1c64a875d1fc6a0a';
+
+// The block of one workflow_dispatch input: its lines eight spaces deep.
+const dispatchInput = (body, name) => {
+  const lines = body.split('\n');
+  const at = lines.indexOf(`      ${name}:`);
+  assert.notEqual(at, -1, `missing workflow_dispatch input: ${name}`);
+  const block = [];
+  for (const line of lines.slice(at + 1)) {
+    if (!line.startsWith('        ')) break;
+    block.push(line.trim());
+  }
+  return block;
+};
+
+// The run script of a named step, wherever its `if:` and `env:` lines sit.
+const namedStepScript = (body, stepName) => {
+  const lines = body.split('\n');
+  const start = lines.indexOf(`      - name: ${stepName}`);
+  assert.notEqual(start, -1, `missing workflow step: ${stepName}`);
+  let at = start + 1;
+  while (at < lines.length && lines[at] !== '        run: |') {
+    assert.ok(!lines[at].startsWith('      - '), `${stepName} must be a shell run step`);
+    at += 1;
+  }
+  const script = [];
+  for (const line of lines.slice(at + 1)) {
+    if (line.startsWith('      - ') || /^  [a-zA-Z0-9_-]+:$/.test(line)) break;
+    script.push(line.startsWith('          ') ? line.slice(10) : line.trim());
+  }
+  return script.join('\n').trimEnd();
+};
+
+test('the sharded real-MongoDB specs run on dispatch only, with a read-only token, no secret and no variable (#6768)', () => {
+  const w = read(MONGO_SPECS);
+  const onBlock = /^on:[ \t]*\n((?:[ \t]+.*\n|\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    [...onBlock.matchAll(/^ {2}([A-Za-z_]+):/gm)].map((m) => m[1]),
+    ['workflow_dispatch'],
+    'the only trigger is workflow_dispatch: step (b), the pull request job, is a separate change',
+  );
+  assert.deepEqual(dispatchInput(w, 'mode').filter((line) => !line.startsWith('description:')), [
+    'type: choice',
+    'options:',
+    '- affected',
+    '- full',
+    'default: affected',
+  ]);
+  assert.deepEqual(dispatchInput(w, 'shards').filter((line) => !line.startsWith('description:')), [
+    'type: number',
+    'default: 4',
+  ]);
+  assert.equal((w.match(/^[ \t]*permissions:/gm) ?? []).length, 1, 'one permissions: line: none at job level');
+  const permissions = /^permissions:[ \t]*\n((?:[ \t]+.*\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    permissions.split('\n').map((line) => line.replace(/\s*#.*$/, '').trim()).filter(Boolean),
+    ['contents: read'],
+  );
+  assert.doesNotMatch(w, /\bsecrets\b/, 'no secrets context, in any syntax');
+  assert.doesNotMatch(w, /\bvars\b/, 'no vars context, in any syntax');
+  assert.match(
+    w,
+    /^concurrency:\n {2}group: mongo-specs-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: true$/m,
+    'one group per ref; a new dispatch on the ref replaces the run in progress',
+  );
+  for (const job of ['plan', 'shard', 'summary']) {
+    assert.match(jobBlock(w, job), /^ {4}timeout-minutes: \d+$/m, `${job} has a timeout`);
+  }
+  const ci = read(CI);
+  assert.doesNotMatch(ci, /mongo-specs/, 'ci.yml does not call this workflow or its planner (step b is separate)');
+});
+
+test('each shard runs test:mongo on its files with the runner heavy1 uses, on depot-ubuntu-24.04-8, and saves no cache (#6768)', () => {
+  const w = read(MONGO_SPECS);
+  const shard = jobBlock(w, 'shard');
+  assert.match(shard, /^ {4}runs-on: depot-ubuntu-24\.04-8$/m);
+  assert.match(shard, /^ {4}needs: plan$/m);
+  assert.match(shard, /^ {4}if: needs\.plan\.outputs\.count != '0'$/m, 'no shard runs when nothing is selected');
+  assert.match(shard, /^ {6}fail-fast: false$/m, 'one red shard does not cancel the others');
+  assert.match(shard, /^ {6}matrix: \$\{\{ fromJSON\(needs\.plan\.outputs\.matrix\) \}\}$/m);
+  assert.equal(
+    namedStepScript(w, "Run the shard's real-MongoDB specs"),
+    [
+      'set -euo pipefail',
+      'mkdir -p "$MONGO_TEST_REPORT_DIR"',
+      'read -r -a files <<< "$SPEC_FILES"',
+      'npm run test:mongo -w gogocash-api -- "${files[@]}" 2>&1 | tee "$RUNNER_TEMP/mongo-specs.log"',
+    ].join('\n'),
+    'the exact command, under pipefail so a red run is a red step through tee',
+  );
+  assert.equal((w.match(/test:mongo/g) ?? []).length, 3, 'one invocation, and the two header lines that name it');
+  assert.match(shard, /^ {10}MONGO_TEST_REPORT_DIR: \$\{\{ runner\.temp \}\}\/mongo-specs-reports$/m);
+  assert.match(shard, /^ {10}SPEC_FILES: \$\{\{ matrix\.files \}\}$/m);
+  // No expression inside a run script: the spec list reaches the shell through env only.
+  for (const script of w.split(/^ {8}run: \|$/m).slice(1)) {
+    const body = script.split(/^ {6}- |^ {2}[a-z]/m)[0];
+    assert.doesNotMatch(body, /\$\{\{/, 'a run script reads expressions through env, never inline');
+  }
+  // Restore only: the composite's cache-write keeps its "false" default, and
+  // nothing in this workflow saves a cache.
+  assert.match(shard, /^ {6}- uses: \.\/\.depot\/actions\/setup-node-monorepo$/m);
+  assert.doesNotMatch(w, /setup-node-monorepo\n {8}with:/, 'the composite is called with no inputs');
+  assert.doesNotMatch(stripComments(w), /cache-write/);
+  assert.doesNotMatch(stripComments(w), /actions\/cache/);
+  for (const step of ['Write the shard report', 'Upload the shard report']) {
+    assert.ok(w.includes(`      - name: ${step}\n        if: always()\n`), `${step} runs after a red test step too`);
+  }
+  assert.ok(w.includes(`uses: actions/upload-artifact@${UPLOAD_ARTIFACT_PIN} # v7.0.1`));
+  assert.match(w, /uses: actions\/download-artifact@[0-9a-f]{40} # v\d+\.\d+\.\d+$/m, 'download-artifact is pinned to a commit');
+});
+
+test('the plan falls back to affected and 4 shards under depot ci run, and the summary joins every shard (#6768)', () => {
+  const w = read(MONGO_SPECS);
+  const plan = jobBlock(w, 'plan');
+  assert.match(plan, /^ {10}MODE: \$\{\{ inputs\.mode \|\| 'affected' \}\}$/m);
+  assert.match(plan, /^ {10}SHARDS: \$\{\{ inputs\.shards \|\| 4 \}\}$/m);
+  assert.match(plan, /^ {10}fetch-depth: 0$/m, 'affected needs the merge base with origin/main');
+  assert.match(plan, /^ {4}runs-on: depot-ubuntu-24\.04$/m);
+  assert.equal(
+    namedStepScript(w, 'Plan the spec files'),
+    [
+      'set -euo pipefail',
+      'git fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main',
+      'node scripts/ci/mongo-specs.mjs plan --mode "$MODE" --shards "$SHARDS" --base origin/main',
+    ].join('\n'),
+  );
+  assert.match(plan, /^ {6}finished_at: \$\{\{ steps\.plan\.outputs\.finished_at \}\}$/m, 'the planner writes when the plan job ends');
+  const summary = jobBlock(w, 'summary');
+  assert.match(summary, /^ {4}needs: \[plan, shard\]$/m);
+  assert.match(summary, /^ {4}if: always\(\)$/m, 'the summary reports a red or skipped shard too');
+  assert.match(summary, /^ {4}runs-on: depot-ubuntu-24\.04$/m);
+  assert.match(summary, /^ {10}PLAN_RESULT: \$\{\{ needs\.plan\.result \}\}$/m);
+  assert.match(summary, /^ {10}PLAN_FINISHED_AT: \$\{\{ needs\.plan\.outputs\.finished_at \}\}$/m);
+  assert.match(
+    summary,
+    /^ {4}steps:\n {6}- name: Note the start time\n {8}run: echo "SUMMARY_STARTED_AT=\$\(date \+%s\)" >> "\$GITHUB_ENV"$/m,
+    'the summary job notes its start first, so its time counts from its first step',
+  );
+  assert.equal(
+    namedStepScript(w, 'Join the shard reports'),
+    [
+      'set -euo pipefail',
+      'node scripts/ci/mongo-specs.mjs summary --dir "$RUNNER_TEMP/mongo-specs-shards" \\',
+      '  --shards "$SHARDS" --started-at "$STARTED_AT" --plan-result "$PLAN_RESULT" \\',
+      '  --plan-finished-at "$PLAN_FINISHED_AT" --summary-started-at "$SUMMARY_STARTED_AT" \\',
+      '  --out "$RUNNER_TEMP/mongo-specs-summary.json"',
+    ].join('\n'),
+  );
+});
+
+test('mongo-specs plan minutes: one multiplier table, a runner for each job as the workflow runs it, and Depot as the source (#6768)', () => {
+  const w = read(MONGO_SPECS);
+  for (const [job, runner] of Object.entries(JOB_RUNNERS)) {
+    assert.match(jobBlock(w, job), new RegExp(`^ {4}runs-on: ${escapeRegExp(runner)}$`, 'm'), `${job} runs on ${runner}`);
+    assert.ok(runner in PLAN_MINUTE_MULTIPLIERS, `${runner} has a plan-minute multiplier`);
+  }
+  assert.deepEqual(
+    [...stripComments(w).matchAll(/^ {4}runs-on: (\S+)$/gm)].map((match) => match[1]).sort(),
+    ['depot-ubuntu-24.04', 'depot-ubuntu-24.04', 'depot-ubuntu-24.04-8'],
+    'every job of the workflow is in JOB_RUNNERS',
+  );
+  assert.deepEqual(PLAN_MINUTE_MULTIPLIERS, { 'depot-ubuntu-24.04': 1, 'depot-ubuntu-24.04-8': 4 });
+  const planner = read('scripts/ci/mongo-specs.mjs');
+  assert.match(planner, /https:\/\/depot\.dev\/docs\/ci\/overview[^/]*\*\/\nexport const PLAN_MINUTE_MULTIPLIERS = /, 'the table names its source');
+  assert.equal((planner.match(/"depot-ubuntu-24\.04-8": 4/g) ?? []).length, 1, 'the multipliers live in one table');
+});
+
+test('mongo-specs plan minutes on the four Depot trials: within 10% of Depot, always below it (#6768)', () => {
+  // Built from the trials' saved reports (~/.cache/gogocash-6768-db/run-*/ shard
+  // reports, `seconds` measured in each shard job) and job logs (`depot ci logs
+  // <run> --job plan|summary --timestamps`: the plan from its first step to its
+  // last output line, the summary from its first step to its join step), next to
+  // Depot's own plan minutes (`depot ci metrics --run <id>`, each job attempt's
+  // start to finish at 1x or 4x).
+  const trials = [
+    { run: 'rrb1vlb8hq', plan: 10, summary: 9, shards: [107, 122, 121, 161], depot: 35.41, minutes: 34.38 },
+    { run: 's29l9971c7', plan: 11, summary: 9, shards: [60, 57, 58, 44], depot: 15.89, minutes: 14.93 },
+    { run: '91lf4rkgxc', plan: 11, summary: 9, shards: [112, 82, 54, 58], depot: 21.68, minutes: 20.73 },
+    { run: '9t8vflztmz', plan: 11, summary: 9, shards: [111, 54, 54, 57], depot: 19.77, minutes: 18.73 },
+  ];
+  for (const trial of trials) {
+    const startedAt = 1_000_000;
+    const finishedAt = 1_000_600;
+    const joined = joinShards({
+      reports: trial.shards.map((seconds, index) => ({ shard: index + 1, seconds, suites: [], missing: [], problems: [], outcome: 'success' })),
+      expectedShards: trial.shards.length,
+      planResult: 'success',
+      startedAt,
+      finishedAt,
+      planFinishedAt: startedAt + trial.plan,
+      summaryStartedAt: finishedAt - trial.summary,
+    });
+    assert.equal(joined.planMinutes, trial.minutes, trial.run);
+    assert.equal(joined.weightedSeconds, trial.plan + trial.summary + 4 * trial.shards.reduce((a, b) => a + b, 0), trial.run);
+    const gap = (trial.depot - joined.planMinutes) / trial.depot;
+    assert.ok(gap > 0 && gap < 0.1, `${trial.run}: ${joined.planMinutes} against Depot's ${trial.depot} (${(gap * 100).toFixed(1)}% below)`);
+  }
+});
+
+// Runs a workflow step's own script under bash -e, as Depot does, from the repo root.
+const runMongoSpecsStep = (stepName, env) =>
+  spawnSync('bash', ['-e', '-c', namedStepScript(read(MONGO_SPECS), stepName)], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, ...env },
+  });
+
+test('the shard report and summary steps turn jest reports into the joined result (#6768)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mongo-specs-steps-'));
+  try {
+    const reports = join(dir, 'reports');
+    mkdirSync(reports);
+    const api = resolve(repoRoot, 'apps/api');
+    writeFileSync(
+      join(reports, 'jest-report.json'),
+      JSON.stringify({
+        testResults: [
+          {
+            name: join(api, 'src/one/one.mongo.spec.ts'),
+            // jest 30's --json shape: startTime and endTime, no perfStats.
+            status: 'focused',
+            startTime: 1000,
+            endTime: 3500,
+            assertionResults: [{ status: 'passed' }, { status: 'passed' }, { status: 'pending' }],
+          },
+          {
+            name: join(api, 'src/two/two.mongo.spec.ts'),
+            status: 'failed',
+            startTime: 1000,
+            endTime: 2000,
+            assertionResults: [{ status: 'passed' }, { status: 'failed' }],
+          },
+        ],
+      }),
+    );
+    const summaryFile = join(dir, 'summary.md');
+    const shardRun = runMongoSpecsStep('Write the shard report', {
+      SPEC_FILES: 'src/one/one.mongo.spec.ts src/two/two.mongo.spec.ts test/three.e2e-spec.ts',
+      SHARD: '2',
+      TOTAL: '3',
+      OUTCOME: 'failure',
+      MONGO_TEST_REPORT_DIR: reports,
+      SHARD_STARTED_AT: String(Math.floor(Date.now() / 1000) - 90),
+      RUNNER_TEMP: dir,
+      GITHUB_STEP_SUMMARY: summaryFile,
+    });
+    assert.equal(shardRun.status, 0, shardRun.stderr);
+    const report = JSON.parse(readFileSync(join(dir, 'mongo-specs-shard-2.json'), 'utf8'));
+    assert.deepEqual(report.suites, [
+      { suite: 'src/one/one.mongo.spec.ts', passed: 2, failed: 0, skipped: 1, durationMs: 2500, status: 'passed' },
+      { suite: 'src/two/two.mongo.spec.ts', passed: 1, failed: 1, skipped: 0, durationMs: 1000, status: 'failed' },
+    ]);
+    assert.deepEqual(report.missing, ['test/three.e2e-spec.ts'], 'a spec no report lists is named');
+    assert.equal(report.outcome, 'failure');
+    assert.ok(report.seconds >= 89 && report.seconds <= 120, String(report.seconds));
+    assert.match(readFileSync(summaryFile, 'utf8'), /FAILED src\/two\/two\.mongo\.spec\.ts/);
+
+    const shards = join(dir, 'mongo-specs-shards');
+    mkdirSync(shards);
+    writeFileSync(join(shards, 'mongo-specs-shard-2.json'), JSON.stringify(report));
+    const now = Math.floor(Date.now() / 1000);
+    const joinRun = runMongoSpecsStep('Join the shard reports', {
+      PLAN_RESULT: 'success',
+      SHARDS: '2',
+      STARTED_AT: String(now - 300),
+      PLAN_FINISHED_AT: String(now - 288),
+      SUMMARY_STARTED_AT: String(now - 6),
+      RUNNER_TEMP: dir,
+      GITHUB_STEP_SUMMARY: summaryFile,
+    });
+    assert.equal(joinRun.status, 1, 'a failed suite, a missing spec and a missing shard fail the summary');
+    const joined = JSON.parse(readFileSync(join(dir, 'mongo-specs-summary.json'), 'utf8'));
+    assert.deepEqual(joined.failedSuites, ['src/two/two.mongo.spec.ts']);
+    assert.deepEqual(joined.missing, ['test/three.e2e-spec.ts']);
+    assert.ok(joined.problems.includes('shard 1 wrote no report'), joined.problems.join('\n'));
+    assert.match(joinRun.stdout, /Total wall time: /);
+    assert.match(joinRun.stdout, /Shard minutes \(runner minutes, measured inside each shard job\): /);
+    assert.match(joinRun.stdout, /Slowest shard: 2, /);
+    // The plan job took 12 s and the summary job about 6 s so far, both at 1x;
+    // the one shard's 90 s or so is at 4x.
+    assert.deepEqual(joined.jobs.map(({ job, runner, multiplier }) => [job, runner, multiplier]), [
+      ['plan', 'depot-ubuntu-24.04', 1],
+      ['shard 2', 'depot-ubuntu-24.04-8', 4],
+      ['summary', 'depot-ubuntu-24.04', 1],
+    ]);
+    assert.equal(joined.jobs[0].seconds, 12);
+    assert.ok(joined.jobs[2].seconds >= 6 && joined.jobs[2].seconds <= 30, String(joined.jobs[2].seconds));
+    assert.equal(joined.weightedSeconds, 12 + 4 * report.seconds + joined.jobs[2].seconds);
+    assert.match(
+      joinRun.stdout,
+      new RegExp(
+        `Plan minutes, estimated: ${escapeRegExp(joined.planMinutes.toFixed(2))} \\(${12 + joined.jobs[2].seconds} s x 1 on depot-ubuntu-24\\.04 \\+ ${report.seconds} s x 4 on depot-ubuntu-24\\.04-8, over 60, to two decimals; .*\\)\\. Each job is timed from its first step to its report, .*\`depot ci metrics --run <id>\` is the billing source\\.`,
+      ),
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('mongo-specs plan inputs: mode is affected or full, shards a whole number from 1 to 8 (#6768)', () => {
+  assert.deepEqual(parsePlanInputs({ mode: 'affected', shards: '4' }), { mode: 'affected', shards: 4 });
+  assert.deepEqual(parsePlanInputs({ mode: ' full ', shards: '8' }), { mode: 'full', shards: 8 });
+  for (const [mode, shards] of [['', '4'], ['Full', '4'], ['all', '4'], ['full', '0'], ['full', '9'], ['full', '1.5'], ['full', ''], ['full', '-1']]) {
+    assert.throws(() => parsePlanInputs({ mode, shards }), /^Error: refused: /);
+  }
+});
+
+test('mongo-specs moduleFolderOf: the nearest folder with a module file, below src (#6768)', () => {
+  const modules = new Set(['src/admin', 'src/admin/roles', 'src/offer']);
+  const has = (folder) => modules.has(folder);
+  assert.equal(moduleFolderOf('src/admin/admin.service.ts', has), 'src/admin');
+  assert.equal(moduleFolderOf('src/admin/banners/x.port.ts', has), 'src/admin', 'a folder with no module file belongs to the module above it');
+  assert.equal(moduleFolderOf('src/admin/roles/role.ts', has), 'src/admin/roles', 'a nested module is its own');
+  assert.equal(moduleFolderOf('src/test-support/recorded/x/01.json', has), 'src/test-support', 'no module below src: the first folder');
+  assert.equal(moduleFolderOf('src/main.ts', has), 'src');
+  assert.equal(moduleFolderOf('test/helpers/boot.ts', has), 'test');
+  assert.equal(moduleFolderOf('package.json', has), null);
+  assert.equal(moduleFolderOf('scripts/x.ts', has), null);
+});
+
+test('mongo-specs importSpecifiers: runtime imports only; import type and export type are erased (#6768)', () => {
+  const source = [
+    "import { A } from './a';",
+    "import type { B } from './b';",
+    'import {',
+    '  C,',
+    '  D,',
+    "} from 'src/c';",
+    "import { type E, F } from './ef';",
+    "export * from './g';",
+    "export type { H } from './h';",
+    "export { I } from './i';",
+    "import './side-effect';",
+    "const j = require('./j');",
+    "jest.mock('./k');",
+    "const l = await import('./l');",
+    "import mongoose from 'mongoose';",
+  ].join('\n');
+  assert.deepEqual(importSpecifiers(source), ['./a', 'src/c', './ef', './g', './i', 'mongoose', './side-effect', './j', './k', './l']);
+  assert.deepEqual(recordingNames("dir(`${__dirname}/../test-support/recorded/offer-x`); x('test-support/recorded/offer-x/01.json');"), ['offer-x']);
+  assert.deepEqual(
+    recordingNames("path.join(__dirname, '..', 'test-support', 'recorded', 'daily-points', `${name}.json`); path.join(\"recorded\", \"b\");"),
+    ['daily-points', 'b'],
+    'the path.join segments name a folder too',
+  );
+});
+
+test('mongo-specs maskNonCode: comments, strings, template text and regular expressions are blanked, and every index stays (#6768)', () => {
+  const source = [
+    "// useRecordedApp('in-a-comment')",
+    "const a = 'it\\'s (not code)'; /* { block } */",
+    'const b = `text ${call("x", `inner ${y}`)} more { text }`;',
+    "const c = /[\"'`{]+\\//g.test(z) ? 1 : 2 / 3;",
+    'run(a); // {',
+  ].join('\n');
+  const masked = maskNonCode(source);
+  assert.equal(masked.length, source.length, 'every character keeps its index');
+  assert.deepEqual(masked.split('\n').map((line) => line.length), source.split('\n').map((line) => line.length), 'line breaks stay');
+  assert.equal(masked.split('\n')[0].trim(), '', 'a line comment is blank');
+  assert.equal(masked.split('\n')[1], `const a = '${' '.repeat(16)}';${' '.repeat(16)}`, 'the string and the block comment are blank, the quotes stay');
+  assert.equal(masked.split('\n')[2], `const b = \`${' '.repeat(5)}\${call(" ", \`${' '.repeat(6)}\${y}\`)}${' '.repeat(14)}\`;`, 'a ${...} inside a template stays code');
+  assert.equal(masked.split('\n')[3], `const c = /${' '.repeat(9)}/g.test(z) ? 1 : 2 / 3;`, 'a regular expression is blank; a division is code');
+  assert.equal(masked.split('\n')[4], 'run(a);     ');
+  const braces = (text) => [...text].filter((ch) => ch === '{' || ch === '}').join('');
+  assert.equal(braces(masked), '{{}}', 'only the braces of code are left: the two nested ${...}');
+});
+
+test('mongo-specs resolveImport: relative and src/ paths with the jest extensions; packages are not files (#6768)', () => {
+  const files = new Set(['src/a/b.ts', 'src/a/index.ts', 'src/c/data.json', 'test/util.js']);
+  const exists = (relative) => files.has(relative);
+  assert.equal(resolveImport('./b', 'src/a/x.ts', exists), 'src/a/b.ts');
+  assert.equal(resolveImport('../a', 'src/c/y.ts', exists), 'src/a/index.ts');
+  assert.equal(resolveImport('src/c/data.json', 'test/z.e2e-spec.ts', exists), 'src/c/data.json');
+  assert.equal(resolveImport('./util', 'test/z.e2e-spec.ts', exists), 'test/util.js');
+  assert.equal(resolveImport('mongoose', 'src/a/x.ts', exists), null);
+  assert.equal(resolveImport('./missing', 'src/a/x.ts', exists), null);
+  assert.equal(resolveImport('../../../scripts/x', 'src/a/x.ts', exists), null, 'never outside apps/api');
+});
+
+// A small apps/api: two modules (a, b) with a nested module in a, a recorded
+// spec that replays a recordings folder through a helper, and an e2e spec.
+const writeFixtureApi = (root) => {
+  const files = {
+    'apps/api/src/a/a.module.ts': 'export class AModule {}\n',
+    'apps/api/src/a/a.service.ts': 'export const a = 1;\n',
+    'apps/api/src/a/a.mongo.spec.ts': "const uri = process.env.QA_LOCAL_MONGO_URI; it('a', () => {});\n",
+    'apps/api/src/a/nested/nested.module.ts': 'export class NestedModule {}\n',
+    'apps/api/src/a/nested/nested.mongo.spec.ts': "const uri = process.env.QA_LOCAL_MONGO_URI; it('n', () => {});\n",
+    'apps/api/src/b/b.module.ts': 'export class BModule {}\n',
+    'apps/api/src/b/b.ts': "import { a } from '../a/a.service';\nexport const b = a;\n",
+    'apps/api/src/b/b.mongo.integration.spec.ts': "import { b } from './b';\nconst uri = process.env.MONGO_TEST_URI;\n",
+    'apps/api/src/b/types-only.mongo.spec.ts': "import type { a } from '../a/a.service';\nconst uri = process.env.QA_LOCAL_MONGO_URI;\n",
+    'apps/api/src/c/c.module.ts': 'export class CModule {}\n',
+    'apps/api/src/c/c-recording.ts': 'export const dir = `${__dirname}/../test-support/recorded/c-steps`;\n',
+    'apps/api/src/c/c.recorded.mongo.spec.ts': "import { dir } from './c-recording';\nconst uri = process.env.QA_LOCAL_MONGO_URI;\n",
+    'apps/api/src/test-support/recorded/c-steps/01-first.json': '{}\n',
+    'apps/api/src/d/d.module.ts': 'export class DModule {}\n',
+    'apps/api/src/d/d.mongo.spec.ts': "it('reads no URI variable', () => {});\n",
+    'apps/api/test/x.e2e-spec.ts': "import { b } from '../src/b/b';\nconst uri = process.env.MONGO_URI;\n",
+  };
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), text);
+  }
+  return join(root, 'apps/api');
+};
+
+test('mongo-specs full is exactly what test:mongo runs with no paths (#6768)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mongo-specs-full-'));
+  try {
+    const api = writeFixtureApi(root);
+    const { unit, e2e } = findMongoSpecs(api);
+    assert.deepEqual(fullSpecs(api), [...unit, ...e2e]);
+    assert.ok(!fullSpecs(api).includes('src/d/d.mongo.spec.ts'), 'a spec that reads no URI variable is not run');
+    const plan = buildPlan({ apiDir: api, mode: 'full', shards: 4, changed: { files: [] } });
+    assert.equal(plan.selected.length, 6);
+    assert.equal(plan.shards.length, 4);
+    assert.deepEqual(plan.shards.flatMap((shard) => shard.files).sort(), [...unit, ...e2e].sort(), 'every spec in exactly one shard');
+    assert.deepEqual(plan.matrix.include.map((leg) => leg.total), [4, 4, 4, 4]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('mongo-specs affected: the module folder, the files that depend on a change, and the recordings it replays (#6768)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mongo-specs-affected-'));
+  try {
+    const api = writeFixtureApi(root);
+    const specs = fullSpecs(api);
+    const graph = apiGraph(api);
+    const hasModuleFile = moduleFileLookup(api);
+    const pick = (changed) => selectAffected({ specs, changed, graph, hasModuleFile }).selected.map(({ spec }) => spec);
+    assert.deepEqual(pick(['src/a/a.service.ts']), [
+      'src/a/a.mongo.spec.ts',
+      'src/b/b.mongo.integration.spec.ts',
+      'test/x.e2e-spec.ts',
+    ], 'the module folder, then every spec that reaches the file through imports; not the nested module, not an import type');
+    assert.deepEqual(pick(['src/a/nested/nested.module.ts']), ['src/a/nested/nested.mongo.spec.ts']);
+    assert.deepEqual(
+      pick(['src/test-support/recorded/c-steps/01-first.json']),
+      ['src/c/c.recorded.mongo.spec.ts'],
+      'a changed recording selects the spec that replays it through a helper',
+    );
+    assert.deepEqual(pick(['src/b/b.mongo.integration.spec.ts']), [
+      'src/b/b.mongo.integration.spec.ts',
+      'src/b/types-only.mongo.spec.ts',
+    ]);
+    assert.deepEqual(pick([]), []);
+    // Another app and docs select nothing, and the matrix keeps one skipped leg.
+    const plan = buildPlan({ apiDir: api, mode: 'affected', shards: 4, changed: { files: ['apps/app/package.json', 'apps/app/src/x.ts', 'docs/notes.md'] } });
+    assert.equal(plan.selected.length, 0);
+    assert.deepEqual(plan.fullList, []);
+    assert.deepEqual(plan.matrix, { include: [{ shard: 0, total: 0, count: 0, files: '' }] });
+    // The runner and the lockfile take the full list, with the reason.
+    const full = buildPlan({ apiDir: api, mode: 'affected', shards: 4, changed: { files: ['package-lock.json', 'scripts/mongo-test-replset.mjs'] } });
+    assert.deepEqual(full.selected.map(({ spec }) => spec), specs);
+    assert.deepEqual(full.fullList, [
+      { file: 'package-lock.json', reason: 'the root package-lock.json, which decides what npm ci installs' },
+      { file: 'scripts/mongo-test-replset.mjs', reason: 'the runner, the planner or the workflow' },
+    ]);
+    assert.deepEqual(full.selected[0].reasons, ['full list: package-lock.json changed (and 1 more)']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// A small apps/api whose recordings are reached the ways the real ones are:
+// useRecordedApp joins a bare name to RECORDINGS_ROOT (recorded-response.ts),
+// useAdminSlice passes its first parameter on to it (admin-slice.ts), a spec
+// declares a wrapper of its own (customer-billing's recordedBillingApp), a
+// spec passes a constant, a spec builds the path from path.join segments, and
+// a service names a folder in a comment only. `orphan` is a folder no file
+// names. Each recording's size is distinct, for the shard weights.
+const writeRecordingsFixtureApi = (root) => {
+  // `{"pad":""}` and its line break are 11 bytes: each file is exactly `size`.
+  const pad = (letter, size) => `${JSON.stringify({ pad: letter.repeat(size - 11) })}\n`;
+  const uriLine = 'const uri = process.env.QA_LOCAL_MONGO_URI;\n';
+  const files = {
+    'apps/api/src/test-support/recorded-response.ts': [
+      "import path from 'node:path';",
+      '',
+      "const RECORDINGS_ROOT = path.join(__dirname, 'recorded');",
+      '',
+      '/** Replays into `src/test-support/recorded/<name>/`. */',
+      'export function useRecordedApp(name: string, mongoUri: string, options: object) {',
+      '  const dir = path.join(RECORDINGS_ROOT, name);',
+      '  return { dir, mongoUri, options };',
+      '}',
+      '',
+      'export function recordedResponses(server: unknown, dir: string) {',
+      '  return { server, dir };',
+      '}',
+      '',
+    ].join('\n'),
+    'apps/api/src/test-support/admin-slice.ts': [
+      "import { useRecordedApp } from './recorded-response';",
+      '',
+      'export function useAdminSlice(',
+      '  name: string,',
+      '  mongoUri: string,',
+      '  options: { module: unknown },',
+      ') {',
+      '  // useRecordedApp(notTheName, ...) in a comment is not a call.',
+      '  const label = `slice ${name}`;',
+      '  return useRecordedApp(name, mongoUri, { modules: [options.module], label });',
+      '}',
+      '',
+    ].join('\n'),
+    'apps/api/src/e/e.module.ts': 'export class EModule {}\n',
+    'apps/api/src/e/e.recorded.mongo.spec.ts': [
+      "import { useRecordedApp } from '../test-support/recorded-response';",
+      uriLine,
+      'const { dir } = useRecordedApp(',
+      "  'e-steps',",
+      '  uri!,',
+      '  {},',
+      ');',
+      '',
+    ].join('\n'),
+    'apps/api/src/f/f.module.ts': 'export class FModule {}\n',
+    'apps/api/src/f/f.recorded.mongo.spec.ts': [
+      "import { useAdminSlice } from 'src/test-support/admin-slice';",
+      uriLine,
+      "useAdminSlice('f-steps', uri!, { module: class FSlice {} });",
+      '',
+    ].join('\n'),
+    'apps/api/src/g/g.module.ts': 'export class GModule {}\n',
+    'apps/api/src/g/g.recorded.mongo.spec.ts': [
+      "import { useRecordedApp } from '../test-support/recorded-response';",
+      uriLine,
+      'function recordedGApp(name: string, env: Record<string, string>) {',
+      '  const app = useRecordedApp(name, uri!, { env });',
+      '  return app;',
+      '}',
+      '',
+      "describe('g', () => {",
+      "  recordedGApp('g-on', {});",
+      "  recordedGApp('g-off', {});",
+      '});',
+      '',
+    ].join('\n'),
+    'apps/api/src/h/h.module.ts': 'export class HModule {}\n',
+    'apps/api/src/h/h.recorded.mongo.spec.ts': [
+      "import { useRecordedApp } from '../test-support/recorded-response';",
+      uriLine,
+      "const NAME = 'h-steps';",
+      'useRecordedApp(NAME, uri!, {});',
+      '',
+    ].join('\n'),
+    'apps/api/src/k/k.module.ts': 'export class KModule {}\n',
+    'apps/api/src/k/k.recorded.mongo.spec.ts': [
+      "import path from 'node:path';",
+      "import { recordedResponses } from '../test-support/recorded-response';",
+      uriLine,
+      "recordedResponses(null, path.join(__dirname, '..', 'test-support', 'recorded', 'k-steps'));",
+      '',
+    ].join('\n'),
+    'apps/api/src/m/m.module.ts': 'export class MModule {}\n',
+    'apps/api/src/m/m.service.ts': '/** The recordings in `test-support/recorded/e-steps` pin this service. */\nexport const m = 1;\n',
+    'apps/api/src/m/m.mongo.spec.ts': `import { m } from './m.service';\n${uriLine}`,
+    // n names its folder two imports away: spec -> n-recording -> n-steps-dir.
+    'apps/api/src/n/n.module.ts': 'export class NModule {}\n',
+    'apps/api/src/n/n-steps-dir.ts': "import path from 'node:path';\nexport const DIR = path.join(__dirname, '../test-support/recorded/n-steps');\n",
+    'apps/api/src/n/n-recording.ts': "export { DIR } from './n-steps-dir';\n",
+    'apps/api/src/n/n.recorded.mongo.spec.ts': `import { DIR } from './n-recording';\n${uriLine}`,
+    'apps/api/src/test-support/recorded/e-steps/01-first.json': pad('e', 1000),
+    'apps/api/src/test-support/recorded/f-steps/01-first.json': pad('f', 2000),
+    'apps/api/src/test-support/recorded/g-on/01-first.json': pad('o', 3000),
+    'apps/api/src/test-support/recorded/g-off/01-first.json': pad('x', 4000),
+    'apps/api/src/test-support/recorded/h-steps/01-first.json': pad('h', 5000),
+    'apps/api/src/test-support/recorded/k-steps/nested/01-first.json': pad('k', 6000),
+    'apps/api/src/test-support/recorded/n-steps/01-first.json': pad('n', 8000),
+    'apps/api/src/test-support/recorded/orphan/01-first.json': pad('z', 7000),
+  };
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), text);
+  }
+  return join(root, 'apps/api');
+};
+
+test('mongo-specs recordings: a folder named by a bare name to useRecordedApp, or to a helper that passes it on, selects its spec (#6768)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mongo-specs-recordings-'));
+  try {
+    const api = writeRecordingsFixtureApi(root);
+    const specs = fullSpecs(api);
+    const graph = apiGraph(api);
+    const hasModuleFile = moduleFileLookup(api);
+    const select = (file) => selectAffected({ specs, changed: [file], graph, hasModuleFile });
+    const reasonsOf = (file) => Object.fromEntries(select(file).selected.map(({ spec, reasons }) => [spec, reasons]));
+    assert.deepEqual([...graph.helpers.keys()].sort(), ['recordedGApp', 'useAdminSlice', 'useRecordedApp'], 'each function that passes its first parameter on is a helper');
+    assert.deepEqual([...(graph.dependents.get('src/test-support/recorded/') ?? [])], ['src/h/h.recorded.mongo.spec.ts'], 'only the constant names every folder: a forwarding does not');
+    const every = (file) => [`names every recordings folder (${file})`];
+    const e = 'src/test-support/recorded/e-steps/01-first.json';
+    assert.deepEqual(reasonsOf(e), {
+      'src/e/e.recorded.mongo.spec.ts': [`recordings folder e-steps (${e})`],
+      'src/h/h.recorded.mongo.spec.ts': every(e),
+    }, "useRecordedApp('e-steps') over three lines; a comment that names the folder (m.service.ts) does not count");
+    const f = 'src/test-support/recorded/f-steps/01-first.json';
+    assert.deepEqual(reasonsOf(f), { 'src/f/f.recorded.mongo.spec.ts': [`recordings folder f-steps (${f})`], 'src/h/h.recorded.mongo.spec.ts': every(f) });
+    for (const name of ['g-on', 'g-off']) {
+      const g = `src/test-support/recorded/${name}/01-first.json`;
+      assert.deepEqual(reasonsOf(g), { 'src/g/g.recorded.mongo.spec.ts': [`recordings folder ${name} (${g})`], 'src/h/h.recorded.mongo.spec.ts': every(g) }, name);
+    }
+    const k = 'src/test-support/recorded/k-steps/nested/01-first.json';
+    assert.deepEqual(reasonsOf(k), { 'src/k/k.recorded.mongo.spec.ts': [`recordings folder k-steps (${k})`], 'src/h/h.recorded.mongo.spec.ts': every(k) }, "the path.join segments 'recorded', 'k-steps'");
+    const n = 'src/test-support/recorded/n-steps/01-first.json';
+    assert.deepEqual(reasonsOf(n), { 'src/h/h.recorded.mongo.spec.ts': every(n), 'src/n/n.recorded.mongo.spec.ts': [`recordings folder n-steps (${n})`] }, 'a folder named two imports away');
+    // A file directly in the recordings root is in no folder: its own dependents only.
+    assert.deepEqual(select('src/test-support/recorded/loose.ts').selected, []);
+    assert.deepEqual(select(e).notes, []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('mongo-specs recordings: a folder no spec names selects every spec that calls a recording helper, and the plan says so (#6768)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mongo-specs-orphan-'));
+  try {
+    const api = writeRecordingsFixtureApi(root);
+    const orphan = 'apps/api/src/test-support/recorded/orphan/01-first.json';
+    const plan = buildPlan({ apiDir: api, mode: 'affected', shards: 2, changed: { files: [orphan, 'apps/api/src/test-support/recorded/orphan/02-gone.json'] } });
+    assert.deepEqual(plan.selected.map(({ spec }) => spec), [
+      'src/e/e.recorded.mongo.spec.ts',
+      'src/f/f.recorded.mongo.spec.ts',
+      'src/g/g.recorded.mongo.spec.ts',
+      'src/h/h.recorded.mongo.spec.ts',
+      'src/k/k.recorded.mongo.spec.ts',
+      'src/n/n.recorded.mongo.spec.ts',
+    ], 'every spec that reaches a recording reader or names a folder; not m, which calls no helper');
+    assert.ok(plan.selected[0].reasons.includes(`calls a recording helper; no spec names recordings folder orphan (${orphan.slice('apps/api/'.length)})`), plan.selected[0].reasons.join('; '));
+    assert.deepEqual(plan.notes, ['No spec names recordings folder orphan, so every spec that calls a recording helper is selected (6).'], 'one note for the folder, however many of its files changed');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// The forms the fix round 1 review built against the first fix: a typed arrow
+// helper, an alias, a path that ends in recorded, a helper whose name is
+// bound again inside it, a helper that changes its name, and a folder named
+// only through a constant and a root from another file. Each binds `shared`
+// (or `th`), which another spec also names, so no fallback can hide a miss.
+const writeTrickyRecordingsFixtureApi = (root) => {
+  const uriLine = 'const uri = process.env.QA_LOCAL_MONGO_URI!;\n';
+  const files = {
+    'apps/api/src/test-support/recorded-response.ts': [
+      "import path from 'node:path';",
+      "const RECORDINGS_ROOT = path.join(__dirname, 'recorded');",
+      'export function useRecordedApp(name: string, mongoUri: string, options: object) {',
+      '  return { dir: path.join(RECORDINGS_ROOT, name), mongoUri, options };',
+      '}',
+      'export function recordedResponses(server: unknown, dir: string) {',
+      '  return { server, dir };',
+      '}',
+      '',
+    ].join('\n'),
+    'apps/api/src/a/a.module.ts': 'export class AModule {}\n',
+    'apps/api/src/a/a.recorded.mongo.spec.ts': `import { useRecordedApp } from '../test-support/recorded-response';\n${uriLine}useRecordedApp('shared', uri, {});\nuseRecordedApp('th', uri, {});\nuseRecordedApp('shared-v2', uri, {});\nuseRecordedApp('market-th', uri, {});\n`,
+    // The root joined with a name that is not a string: a loop's template, and
+    // a constant from a file that uses no recordings.
+    'apps/api/src/loop/loop.module.ts': 'export class LoopModule {}\n',
+    'apps/api/src/loop/loop.recorded.mongo.spec.ts': [
+      "import path from 'node:path';",
+      "import { recordedResponses } from '../test-support/recorded-response';",
+      uriLine,
+      "for (const m of ['th']) recordedResponses(null, path.join(__dirname, '../test-support/recorded', `market-${m}`));",
+      '',
+    ].join('\n'),
+    'apps/api/src/imported/imported.module.ts': 'export class ImportedModule {}\n',
+    'apps/api/src/imported/names.ts': "export const FOLDER = 'market-th';\n",
+    'apps/api/src/imported/imported.recorded.mongo.spec.ts': [
+      "import path from 'node:path';",
+      "import { recordedResponses } from '../test-support/recorded-response';",
+      "import { FOLDER } from './names';",
+      uriLine,
+      "recordedResponses(null, path.join(__dirname, '../test-support/recorded', FOLDER));",
+      '',
+    ].join('\n'),
+    // The root concatenated with a name from a file that uses no recordings.
+    'apps/api/src/concat/concat.module.ts': 'export class ConcatModule {}\n',
+    'apps/api/src/concat/names2.ts': "export const LATER = 'market-th';\n",
+    'apps/api/src/concat/concat.recorded.mongo.spec.ts': [
+      "import path from 'node:path';",
+      "import { recordedResponses } from '../test-support/recorded-response';",
+      "import { LATER } from './names2';",
+      uriLine,
+      "recordedResponses(null, path.join(__dirname, '../test-support/recorded/' + LATER));",
+      '',
+    ].join('\n'),
+    // A parameter list whose type holds `=>` before the parameter that binds
+    // `name` again: the forwarding passes the inner `name`.
+    'apps/api/src/callback/callback.module.ts': 'export class CallbackModule {}\n',
+    'apps/api/src/callback/callback.ts': [
+      "import { useRecordedApp } from '../test-support/recorded-response';",
+      "const withCallback = <T,>(fn: (cb: (x: number) => void, name: string) => T) => fn(() => undefined, 'inner');",
+      'export function useCallbackApp(name: string, uri: string) {',
+      '  return withCallback((cb: (x: number) => void, name: string) => useRecordedApp(name, uri, {}));',
+      '}',
+      '',
+    ].join('\n'),
+    'apps/api/src/callback/callback.recorded.mongo.spec.ts': `import { useCallbackApp } from './callback';\n${uriLine}useCallbackApp('shared', uri);\n`,
+    'apps/api/src/kit/kit.module.ts': 'export class KitModule {}\n',
+    'apps/api/src/kit/kit.ts': [
+      "import { useRecordedApp } from '../test-support/recorded-response';",
+      'export const useKitApp: (name: string, uri: string) => object = (name, uri) => useRecordedApp(name, uri, {});',
+      '',
+    ].join('\n'),
+    'apps/api/src/kit/kit.recorded.mongo.spec.ts': `import { useKitApp } from './kit';\n${uriLine}useKitApp('shared', uri);\n`,
+    'apps/api/src/alias/alias.module.ts': 'export class AliasModule {}\n',
+    'apps/api/src/alias/alias.recorded.mongo.spec.ts': `import { useRecordedApp as boot } from '../test-support/recorded-response';\n${uriLine}boot('shared', uri, {});\n`,
+    'apps/api/src/joined/joined.module.ts': 'export class JoinedModule {}\n',
+    'apps/api/src/joined/joined.recorded.mongo.spec.ts': [
+      "import path from 'node:path';",
+      "import { recordedResponses } from '../test-support/recorded-response';",
+      uriLine,
+      "recordedResponses(null, path.join(__dirname, '../test-support/recorded', 'shared'));",
+      '',
+    ].join('\n'),
+    'apps/api/src/markets/markets.module.ts': 'export class MarketsModule {}\n',
+    'apps/api/src/markets/market-list.ts': "export const MARKETS = ['th', 'vn'];\n",
+    'apps/api/src/markets/markets.ts': [
+      "import { useRecordedApp } from '../test-support/recorded-response';",
+      "import { MARKETS } from './market-list';",
+      'export function useMarketApps(name: string, uri: string) {',
+      '  return MARKETS.map((name) => useRecordedApp(name, uri, {}));',
+      '}',
+      '',
+    ].join('\n'),
+    'apps/api/src/markets/markets.recorded.mongo.spec.ts': `import { useMarketApps } from './markets';\n${uriLine}useMarketApps('ignored', uri);\n`,
+    'apps/api/src/renamed/renamed.module.ts': 'export class RenamedModule {}\n',
+    'apps/api/src/renamed/renamed.ts': [
+      "import { useRecordedApp } from '../test-support/recorded-response';",
+      'export function useRenamedApp(name: string, uri: string) {',
+      '  name = `${name}-v2`;',
+      '  return useRecordedApp(name, uri, {});',
+      '}',
+      '',
+    ].join('\n'),
+    'apps/api/src/renamed/renamed.recorded.mongo.spec.ts': `import { useRenamedApp } from './renamed';\n${uriLine}useRenamedApp('shared', uri);\n`,
+    // The forwarding sits in an arrow whose parameter's type holds `name`:
+    // a type binds nothing, so this is still a helper.
+    'apps/api/src/typed/typed.module.ts': 'export class TypedModule {}\n',
+    'apps/api/src/typed/typed.ts': [
+      "import { useRecordedApp } from '../test-support/recorded-response';",
+      'const run = <T,>(fn: (opts: { name: string }) => T) => fn({ name: "unused" });',
+      'export function useTypedApp(name: string, uri: string) {',
+      '  return run((opts: { name: string }) => useRecordedApp(name, uri, opts));',
+      '}',
+      '',
+    ].join('\n'),
+    'apps/api/src/typed/typed.recorded.mongo.spec.ts': `import { useTypedApp } from './typed';\n${uriLine}useTypedApp('shared', uri);\n`,
+    'apps/api/src/computed/computed.module.ts': 'export class ComputedModule {}\n',
+    'apps/api/src/computed/root.ts': "import path from 'node:path';\nexport const ROOT = path.join(__dirname, '../test-support/recorded');\n",
+    'apps/api/src/computed/computed.recorded.mongo.spec.ts': [
+      "import path from 'node:path';",
+      "import { recordedResponses } from '../test-support/recorded-response';",
+      "import { ROOT } from './root';",
+      uriLine,
+      "const FOLDER = 'shared';",
+      'recordedResponses(null, path.join(ROOT, FOLDER));',
+      '',
+    ].join('\n'),
+    'apps/api/src/test-support/recorded/shared/01-first.json': '{}\n',
+    'apps/api/src/test-support/recorded/shared-v2/01-first.json': '{}\n',
+    'apps/api/src/test-support/recorded/th/01-first.json': '{}\n',
+    'apps/api/src/test-support/recorded/market-th/01-first.json': '{}\n',
+  };
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), text);
+  }
+  return join(root, 'apps/api');
+};
+
+test('mongo-specs recordings: the review forms are named precisely, or name every folder, or are mentioned; none is dropped (#6768)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mongo-specs-tricky-'));
+  try {
+    const api = writeTrickyRecordingsFixtureApi(root);
+    const specs = fullSpecs(api);
+    const graph = apiGraph(api);
+    const hasModuleFile = moduleFileLookup(api);
+    const reasonsOf = (file) => {
+      const plan = selectAffected({ specs, changed: [file], graph, hasModuleFile });
+      assert.deepEqual(plan.notes, [], file);
+      return Object.fromEntries(plan.selected.map(({ spec, reasons }) => [spec, reasons]));
+    };
+    assert.deepEqual(
+      [...graph.helpers.keys()].sort(),
+      ['useKitApp', 'useRecordedApp', 'useTypedApp'],
+      'the typed arrow is useKitApp, not its return type; a type that holds `name` binds nothing; a name bound again or changed makes no helper',
+    );
+    assert.deepEqual(
+      [...(graph.dependents.get('src/test-support/recorded/') ?? [])].sort(),
+      [
+        'src/callback/callback.ts',
+        'src/computed/root.ts',
+        'src/concat/concat.recorded.mongo.spec.ts',
+        'src/imported/imported.recorded.mongo.spec.ts',
+        'src/loop/loop.recorded.mongo.spec.ts',
+        'src/markets/markets.ts',
+        'src/renamed/renamed.ts',
+      ],
+      'a name bound again inside the helper (after a parameter whose type holds =>), or changed, or the root without a literal folder after it (kept in a constant, joined with a variable or a template, concatenated), names every folder',
+    );
+    const shared = 'src/test-support/recorded/shared/01-first.json';
+    const precise = [`recordings folder shared (${shared})`];
+    const every = [`names every recordings folder (${shared})`];
+    const mentioned = [`mentions recordings folder shared (${shared})`];
+    assert.deepEqual(reasonsOf(shared), {
+      'src/a/a.recorded.mongo.spec.ts': precise,
+      'src/alias/alias.recorded.mongo.spec.ts': precise,
+      'src/callback/callback.recorded.mongo.spec.ts': [...every, ...mentioned],
+      'src/computed/computed.recorded.mongo.spec.ts': [...every, ...mentioned],
+      'src/concat/concat.recorded.mongo.spec.ts': every,
+      'src/imported/imported.recorded.mongo.spec.ts': every,
+      'src/joined/joined.recorded.mongo.spec.ts': precise,
+      'src/kit/kit.recorded.mongo.spec.ts': precise,
+      'src/loop/loop.recorded.mongo.spec.ts': every,
+      'src/markets/markets.recorded.mongo.spec.ts': every,
+      'src/renamed/renamed.recorded.mongo.spec.ts': [...every, ...mentioned],
+      'src/typed/typed.recorded.mongo.spec.ts': precise,
+    });
+    const th = 'src/test-support/recorded/th/01-first.json';
+    assert.deepEqual(Object.keys(reasonsOf(th)), [
+      'src/a/a.recorded.mongo.spec.ts',
+      'src/callback/callback.recorded.mongo.spec.ts',
+      'src/computed/computed.recorded.mongo.spec.ts',
+      'src/concat/concat.recorded.mongo.spec.ts',
+      'src/imported/imported.recorded.mongo.spec.ts',
+      'src/loop/loop.recorded.mongo.spec.ts',
+      'src/markets/markets.recorded.mongo.spec.ts',
+      'src/renamed/renamed.recorded.mongo.spec.ts',
+    ], "the markets helper's own `name` is bound again by its arrow, so it names every folder, `th` included");
+    const marketTh = 'src/test-support/recorded/market-th/01-first.json';
+    const forMarketTh = reasonsOf(marketTh);
+    assert.deepEqual(forMarketTh['src/a/a.recorded.mongo.spec.ts'], [`recordings folder market-th (${marketTh})`]);
+    for (const spec of ['src/loop/loop.recorded.mongo.spec.ts', 'src/imported/imported.recorded.mongo.spec.ts']) {
+      assert.deepEqual(forMarketTh[spec], [`names every recordings folder (${marketTh})`], `${spec}: the root joined with a computed name`);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// A small apps/api whose recordings are reached through a helper that boots
+// its own app and joins its first parameter onto the recordings root itself,
+// as useIdentityApp does (src/admin/testing/admin-identity-recording.ts),
+// instead of calling useRecordedApp. useWrappedIdentity passes its name on to
+// it. The others look like it and are not: a parameter assigned before the
+// join, the join of a second parameter, of a name after another segment, onto
+// a root whose last segment is not `recorded`, onto a constant, and a join
+// that a comment only describes. Each spec calls its helper with the literal
+// name of a folder that holds one recording, so the folder's own binding is
+// the only way a changed recording can select the spec by that folder.
+const writeRootJoinFixtureApi = (root) => {
+  // `{"pad":""}` and its line break are 11 bytes: each file is exactly `size`.
+  const pad = (letter, size) => `${JSON.stringify({ pad: letter.repeat(size - 11) })}\n`;
+  const uriLine = 'const uri = process.env.QA_LOCAL_MONGO_URI!;\n';
+  const joinRoot = (...tail) => `path.join(__dirname, '../../test-support/recorded'${tail.map((part) => `, ${part}`).join('')})`;
+  const helper = (file, name, params, body) => [
+    `apps/api/src/admin/testing/${file}.ts`,
+    ["import path from 'node:path';", '', `export function ${name}(${params}) {`, ...body.map((line) => `  ${line}`), '}', ''].join('\n'),
+  ];
+  const spec = (folder, file, call, imports) => [
+    `apps/api/src/admin/${folder}/${folder}.recorded.mongo.spec.ts`,
+    `import { ${imports} } from '../testing/${file}';\n${uriLine}${call}\n`,
+  ];
+  const recording = (folder, size) => [`apps/api/src/test-support/recorded/${folder}/01-first.json`, pad(folder[0], size)];
+  const files = Object.fromEntries([
+    [
+      'apps/api/src/admin/testing/identity-app.ts',
+      [
+        "import path from 'node:path';",
+        '',
+        'const ANSWERS_ONLY_ROOT = process.env.RECORDED_ANSWERS_ONLY_ROOT;',
+        '',
+        'export function useIdentityApp(name: string, mongoUri: string, options: object) {',
+        '  const dir = ANSWERS_ONLY_ROOT',
+        '    ? path.join(ANSWERS_ONLY_ROOT, name)',
+        `    : ${joinRoot('name')};`,
+        '  return { dir, mongoUri, options };',
+        '}',
+        '',
+      ].join('\n'),
+    ],
+    [
+      'apps/api/src/admin/testing/identity-kit.ts',
+      [
+        "import { useIdentityApp } from './identity-app';",
+        '',
+        'export function useWrappedIdentity(name: string, uri: string) {',
+        '  return useIdentityApp(name, uri, { wrapped: true });',
+        '}',
+        '',
+      ].join('\n'),
+    ],
+    helper('rebound-app', 'useReboundApp', 'name: string', ['name = `${name}-v2`;', `return ${joinRoot('name')};`]),
+    helper('second-app', 'useSecondApp', 'label: string, name: string', [`return { label, dir: ${joinRoot('name')} };`]),
+    helper('nested-app', 'useNestedApp', 'name: string', [`return ${joinRoot("'nested'", 'name')};`]),
+    helper('lookalike-app', 'useLookalikeApp', 'name: string', ["return path.join(__dirname, '../../test-support/not-recorded', name);"]),
+    [
+      'apps/api/src/admin/testing/constant-app.ts',
+      ["import path from 'node:path';", '', `const ROOT = ${joinRoot()};`, '', 'export function useConstantApp(name: string) {', '  return path.join(ROOT, name);', '}', ''].join('\n'),
+    ],
+    helper('commented-app', 'useCommentedApp', 'name: string', [`// The folder is ${joinRoot('name')} elsewhere.`, 'return { name };']),
+    // The root and the name are arguments of a nested call, not of the join.
+    helper('call-app', 'useCallApp', 'name: string', ["return path.join(wrap(base, '../../test-support/recorded', name, 'tail'));"]),
+    // Double quotes with a slash after the root, and a template with `resolve`.
+    helper('quoted-app', 'useQuotedApp', 'name: string', ['return path.join(__dirname, "../../test-support/recorded/", name);']),
+    helper('ticked-app', 'useTickedApp', 'name: string', ['return path.resolve(__dirname, `../../test-support/recorded`, name);']),
+    spec('session', 'identity-app', "useIdentityApp('id-session', uri, {});", 'useIdentityApp'),
+    spec('lockout', 'identity-app', "const app = useIdentityApp(\n  'id-lockout',\n  uri,\n  {},\n);", 'useIdentityApp'),
+    spec('alias', 'identity-app', "boot('id-alias', uri, {});", 'useIdentityApp as boot'),
+    spec('wrapped', 'identity-kit', "useWrappedIdentity('id-wrapped', uri);", 'useWrappedIdentity'),
+    spec('quoted', 'quoted-app', "useQuotedApp('id-quoted');", 'useQuotedApp'),
+    spec('ticked', 'ticked-app', "useTickedApp('id-ticked');", 'useTickedApp'),
+    spec('rebound', 'rebound-app', "useReboundApp('id-rebound');", 'useReboundApp'),
+    spec('second', 'second-app', "useSecondApp('id-second', 'elsewhere');", 'useSecondApp'),
+    spec('nested', 'nested-app', "useNestedApp('id-nested');", 'useNestedApp'),
+    spec('lookalike', 'lookalike-app', "useLookalikeApp('id-lookalike');", 'useLookalikeApp'),
+    spec('constant', 'constant-app', "useConstantApp('id-constant');", 'useConstantApp'),
+    spec('commented', 'commented-app', "useCommentedApp('id-commented');", 'useCommentedApp'),
+    spec('call', 'call-app', "useCallApp('id-call');", 'useCallApp'),
+    recording('id-session', 1000),
+    recording('id-lockout', 2000),
+    recording('id-alias', 3000),
+    recording('id-wrapped', 4000),
+    recording('id-quoted', 5000),
+    recording('id-ticked', 6000),
+    ...['id-rebound', 'id-second', 'id-nested', 'id-lookalike', 'id-constant', 'id-commented', 'id-call'].map((folder) => recording(folder, 500)),
+  ]);
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), text);
+  }
+  return join(root, 'apps/api');
+};
+
+test('mongo-specs recordings: a helper that joins its own first parameter onto the recordings root binds the folders its call sites name, as a wrapper and an alias do (#6768)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mongo-specs-rootjoin-'));
+  try {
+    const api = writeRootJoinFixtureApi(root);
+    const specs = fullSpecs(api);
+    const graph = apiGraph(api);
+    const hasModuleFile = moduleFileLookup(api);
+    const recorded = (folder) => `src/test-support/recorded/${folder}/01-first.json`;
+    const select = (folder) => selectAffected({ specs, changed: [recorded(folder)], graph, hasModuleFile });
+    // The specs the folder's own binding selects: selectAffected gives a named folder this reason.
+    const boundTo = (folder) => select(folder).selected.filter(({ reasons }) => reasons.includes(`recordings folder ${folder} (${recorded(folder)})`)).map(({ spec }) => spec);
+    assert.deepEqual(
+      [...graph.helpers.keys()].sort(),
+      ['useIdentityApp', 'useQuotedApp', 'useRecordedApp', 'useTickedApp', 'useWrappedIdentity'],
+      'the join of its own first parameter is a helper (with either quote, a template, a slash after the root, join or resolve), and so is a wrapper that passes its name on to it; a parameter assigned first, a second parameter, a name after another segment, a root that does not end in recorded, a constant, a comment and a nested call make none',
+    );
+    const bound = {
+      'id-session': 'src/admin/session/session.recorded.mongo.spec.ts',
+      'id-lockout': 'src/admin/lockout/lockout.recorded.mongo.spec.ts',
+      'id-alias': 'src/admin/alias/alias.recorded.mongo.spec.ts',
+      'id-wrapped': 'src/admin/wrapped/wrapped.recorded.mongo.spec.ts',
+      'id-quoted': 'src/admin/quoted/quoted.recorded.mongo.spec.ts',
+      'id-ticked': 'src/admin/ticked/ticked.recorded.mongo.spec.ts',
+    };
+    for (const [folder, spec] of Object.entries(bound)) {
+      assert.deepEqual(boundTo(folder), [spec], `${folder}: the one spec that calls the helper with its name`);
+      assert.equal(select(folder).selected.find((item) => item.spec === spec).reasons[0], `recordings folder ${folder} (${recorded(folder)})`, `${folder}: the folder's own binding is the first reason`);
+      assert.deepEqual(select(folder).notes, [], `${folder}: bound, so no fallback to every spec that calls a recording helper`);
+    }
+    for (const folder of ['id-rebound', 'id-second', 'id-nested', 'id-lookalike', 'id-constant', 'id-commented', 'id-call']) {
+      assert.deepEqual(boundTo(folder), [], `${folder}: no helper joins it onto the root, so no spec is bound to it`);
+      const { notes } = select(folder);
+      assert.equal(notes.length, 1, folder);
+      assert.match(notes[0], new RegExp(`^No spec names recordings folder ${folder}, so every spec that calls a recording helper is selected \\(\\d+\\)\\.$`), `${folder}: it falls back, as a folder no spec names does`);
+    }
+    // A spec weighs its own bytes plus the folders it names by literal, so a
+    // bound spec carries its recordings and a look-alike's spec does not.
+    const plan = buildPlan({ apiDir: api, mode: 'full', shards: specs.length, changed: { files: [] } });
+    const weightOf = Object.fromEntries(plan.shards.map((shard) => [shard.files[0], shard.weight]));
+    const size = (file) => readFileSync(join(api, file)).length;
+    for (const [folder, bytes] of [['id-session', 1000], ['id-lockout', 2000], ['id-alias', 3000], ['id-wrapped', 4000], ['id-quoted', 5000], ['id-ticked', 6000]]) {
+      assert.equal(weightOf[bound[folder]], size(bound[folder]) + bytes, `${folder}: a bound spec weighs its folder`);
+    }
+    assert.equal(weightOf['src/admin/rebound/rebound.recorded.mongo.spec.ts'], size('src/admin/rebound/rebound.recorded.mongo.spec.ts'), 'a look-alike adds no weight');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// apps/api specs that load files outside it, each loaded script in a folder
+// of its own: a climbing string, path segments from __dirname, a path from
+// the working folder, a template's folder and a type-only import. The
+// loaded script requires another and reads data beside it and elsewhere. A
+// spec also reads a data file of another module by path.
+const writeOutsideFixture = (root) => {
+  const uriLine = 'const uri = process.env.QA_LOCAL_MONGO_URI;\n';
+  const files = {
+    'scripts/qa/fixture-loader.cjs': [
+      "const path = require('node:path');",
+      "const { readFileSync } = require('node:fs');",
+      "const helper = require('./fixture-helper.cjs');",
+      "const common = require('../shared/common.cjs');",
+      "const plans = readFileSync(path.join(__dirname, 'qa-fixtures', 'plans.json'));",
+      "const rows = readFileSync(path.join(__dirname, '..', '..', 'docs', 'seed', 'rows.json'));",
+      'module.exports = { helper, common, plans, rows };',
+      '',
+    ].join('\n'),
+    'scripts/qa/fixture-helper.cjs': 'module.exports = {};\n',
+    'scripts/shared/common.cjs': 'module.exports = {};\n',
+    'scripts/qa/qa-fixtures/plans.json': '{}\n',
+    'scripts/qa/notes.txt': 'read by a path no rule reads\n',
+    'scripts/seg/seg-helper.cjs': 'module.exports = {};\n',
+    'scripts/cwd/cwd-helper.cjs': 'module.exports = {};\n',
+    'scripts/fixture-types.ts': 'export type X = string;\n',
+    'scripts/unrelated.mjs': 'export {};\n',
+    'docs/data/plans.json': '{}\n',
+    'docs/seed/rows.json': '[]\n',
+    'docs/other.md': '# other\n',
+    'apps/api/src/o/o.module.ts': 'export class OModule {}\n',
+    'apps/api/src/o/loader.mongo.spec.ts': `import { resolve } from 'node:path';\nconst loader = require(resolve(__dirname, '../../../../scripts/qa/fixture-loader.cjs'));\n${uriLine}`,
+    'apps/api/src/p/p.module.ts': 'export class PModule {}\n',
+    'apps/api/src/p/data.mongo.spec.ts': `import { readFileSync } from 'node:fs';\nconst read = (name: string) => readFileSync(\`\${__dirname}/../../../../docs/data/\${name}.json\`);\n${uriLine}`,
+    'apps/api/src/q/q.module.ts': 'export class QModule {}\n',
+    'apps/api/src/q/types.mongo.spec.ts': `import type { X } from '../../../../scripts/fixture-types';\n${uriLine}`,
+    'apps/api/src/seg/seg.module.ts': 'export class SegModule {}\n',
+    'apps/api/src/seg/seg.mongo.spec.ts': `import path from 'node:path';\nconst helper = require(path.resolve(__dirname, '..', '..', '..', '..', 'scripts', 'seg', 'seg-helper.cjs'));\n${uriLine}`,
+    'apps/api/src/cwd/cwd.module.ts': 'export class CwdModule {}\n',
+    'apps/api/src/cwd/cwd.mongo.spec.ts': `import { resolve } from 'node:path';\nconst helper = require(resolve('../../scripts/cwd/cwd-helper.cjs'));\n${uriLine}`,
+    'apps/api/src/r/r.module.ts': 'export class RModule {}\n',
+    'apps/api/src/r/fixtures/rows.json': '[]\n',
+    'apps/api/src/s/s.module.ts': 'export class SModule {}\n',
+    'apps/api/src/s/reader.mongo.spec.ts': `import { readFileSync } from 'node:fs';\nimport path from 'node:path';\nconst rows = readFileSync(path.join(__dirname, '..', 'r', 'fixtures', 'rows.json'));\n${uriLine}`,
+    // Another module's fixtures by a computed name, a template, or as a folder.
+    'apps/api/src/s/reader-computed.mongo.spec.ts': `import { readFileSync } from 'node:fs';\nimport path from 'node:path';\nconst row = (name: string) => readFileSync(path.join(__dirname, '..', 'r', 'fixtures', \`\${name}.json\`));\n${uriLine}`,
+    'apps/api/src/s/reader-template.mongo.spec.ts': `import { readFileSync } from 'node:fs';\nconst row = (name: string) => readFileSync(\`\${__dirname}/../r/fixtures/\${name}.json\`);\n${uriLine}`,
+    'apps/api/src/s/reader-folder.mongo.spec.ts': `import { readdirSync } from 'node:fs';\nimport path from 'node:path';\nconst rows = readdirSync(path.join(__dirname, '..', 'r', 'fixtures'));\n${uriLine}`,
+    'apps/api/src/r/fixtures/other.json': '{}\n',
+    // Anchors, not reads: apps/api and the repository root as a whole, a
+    // runtime folder under the working folder, and a string a path call
+    // holds (`'../../docs'` is apps/api/docs from __dirname, not docs/).
+    'apps/api/src/anchor/anchor.module.ts': 'export class AnchorModule {}\n',
+    'apps/api/src/anchor/anchor.mongo.spec.ts': `import path from 'node:path';\nconst API_DIR = path.resolve(__dirname, '../..');\nconst REPO_ROOT = path.resolve(__dirname, '../../../..');\nconst docs = path.join(__dirname, '../../docs');\nconst uploads = (configured: string) => path.join(process.cwd(), configured);\n${uriLine}`,
+    // Path constants: a name bound to an anchor (or to __dirname), read from
+    // later by a path call, a template or a concatenation; a constant built
+    // from others; a use before the declaration; a name bound in two scopes.
+    'docs/consts/join.json': '[]\n',
+    'scripts/consts/helper.cjs': 'module.exports = {};\n',
+    'docs/consts/tmpl/row-a.json': '{}\n',
+    'docs/parts/part-a.json': '{}\n',
+    'apps/api/test/fixtures/cwd-const.json': '[]\n',
+    'docs/consts/concat.json': '[]\n',
+    'docs/consts/chain.json': '[]\n',
+    'docs/consts/outer.json': '[]\n',
+    'docs/consts/later.json': '[]\n',
+    'apps/api/src/consts/consts.module.ts': 'export class ConstsModule {}\n',
+    'apps/api/src/consts/join.mongo.spec.ts': `import { readFileSync } from 'node:fs';\nimport { join } from 'node:path';\nconst REPO_ROOT = join(__dirname, '..', '..', '..', '..');\nconst rows = readFileSync(join(REPO_ROOT, 'docs', 'consts', 'join.json'));\n${uriLine}`,
+    'apps/api/src/consts/resolve.mongo.spec.ts': `import { resolve } from 'node:path';\nconst REPO_ROOT = resolve(__dirname, '../../../..');\nconst helper = require(resolve(REPO_ROOT, 'scripts/consts/helper.cjs'));\n${uriLine}`,
+    'apps/api/src/consts/api-dir.mongo.spec.ts': `import { readFileSync } from 'node:fs';\nimport { join, resolve } from 'node:path';\nconst API_DIR = resolve(__dirname, '../..');\nconst rows = readFileSync(join(API_DIR, 'src', 'r', 'fixtures', 'rows.json'));\n${uriLine}`,
+    'apps/api/src/consts/template.mongo.spec.ts': `import { readFileSync } from 'node:fs';\nimport { resolve } from 'node:path';\nconst REPO_ROOT = resolve(__dirname, '../../../..');\nconst read = (name: string) => readFileSync(\`\${REPO_ROOT}/docs/consts/tmpl/row-\${name}.json\`);\n${uriLine}`,
+    'apps/api/src/consts/concat.mongo.spec.ts': `import { readFileSync } from 'node:fs';\nimport { resolve } from 'node:path';\nconst REPO_ROOT = resolve(__dirname, '../../../..');\nconst rows = readFileSync(REPO_ROOT + '/docs/consts/concat.json');\nconst part = (n: string) => readFileSync(REPO_ROOT + '/docs/parts/part-' + n + '.json');\n${uriLine}`,
+    'apps/api/src/consts/cwd.mongo.spec.ts': `import { readFileSync } from 'node:fs';\nimport { join } from 'node:path';\nconst CWD = process.cwd();\nconst rows = readFileSync(join(CWD, 'test', 'fixtures', 'cwd-const.json'));\n${uriLine}`,
+    'apps/api/src/consts/chain.mongo.spec.ts': [
+      "import { readFileSync } from 'node:fs';",
+      "import path from 'node:path';",
+      'const HERE = __dirname;',
+      "const API = path.join(HERE, '..', '..');",
+      'const ROOT = path.join(',
+      '  API,',
+      "  '..',",
+      "  '..',",
+      ');',
+      "const rows = readFileSync(path.join(ROOT, 'docs', 'consts', 'chain.json'));",
+      uriLine,
+    ].join('\n'),
+    'apps/api/src/consts/scopes.mongo.spec.ts': [
+      "import { readFileSync } from 'node:fs';",
+      "import { join, resolve } from 'node:path';",
+      "const later = () => readFileSync(join(ROOT, 'docs', 'consts', 'later.json'));",
+      "const ROOT = resolve(__dirname, '../../../..');",
+      'function apiRows() {',
+      "  const ROOT = resolve(__dirname, '../..');",
+      "  return readFileSync(join(ROOT, 'src', 'r', 'fixtures', 'other.json'));",
+      '}',
+      "const outer = readFileSync(join(ROOT, 'docs', 'consts', 'outer.json'));",
+      uriLine,
+    ].join('\n'),
+    // From the working folder with join and no __dirname, and a bare string fs
+    // reads from the working folder.
+    'scripts/cwdjoin/helper.cjs': 'module.exports = {};\n',
+    'apps/api/src/cwdjoin/cwdjoin.module.ts': 'export class CwdJoinModule {}\n',
+    'apps/api/src/cwdjoin/cwdjoin.mongo.spec.ts': `import { join } from 'node:path';\nconst helper = require(join('..', '..', 'scripts', 'cwdjoin', 'helper.cjs'));\n${uriLine}`,
+    'docs/qa/rows.json': '[]\n',
+    'apps/api/src/bare/bare.module.ts': 'export class BareModule {}\n',
+    'apps/api/src/bare/bare.mongo.spec.ts': `import { readFileSync } from 'node:fs';\nconst rows = readFileSync('../../docs/qa/rows.json');\n${uriLine}`,
+    // Aliased path functions.
+    'scripts/alias/x.cjs': 'module.exports = {};\n',
+    'apps/api/src/alias/alias.module.ts': 'export class AliasModule {}\n',
+    'apps/api/src/alias/posix.mongo.spec.ts': `import { posix } from 'node:path';\nconst x = require(posix.join(__dirname, '..', '..', '..', '..', 'scripts', 'alias', 'x.cjs'));\n${uriLine}`,
+    'scripts/alias2/y.cjs': 'module.exports = {};\n',
+    'apps/api/src/alias/renamed.mongo.spec.ts': `import { join as joinPath } from 'node:path';\nconst y = require(joinPath(__dirname, '..', '..', '..', '..', 'scripts', 'alias2', 'y.cjs'));\n${uriLine}`,
+    // A computed last segment: the path so far is a folder.
+    'docs/more/x.json': '{}\n',
+    'apps/api/src/more/more.module.ts': 'export class MoreModule {}\n',
+    // docs/gone holds nothing in the tree (a change deletes it): still a folder.
+    'apps/api/src/more/more.mongo.spec.ts': `import { readFileSync } from 'node:fs';\nimport path from 'node:path';\nconst read = (name: string) => readFileSync(path.join(__dirname, '..', '..', '..', '..', 'docs', 'more', name));\nconst gone = (name: string) => readFileSync(path.join(__dirname, '..', '..', '..', '..', 'docs', 'gone', name));\n${uriLine}`,
+    // From the working folder (apps/api), with no climb.
+    'apps/api/test/fixtures/cwd-rows.json': '[]\n',
+    'apps/api/src/cwdrows/cwdrows.module.ts': 'export class CwdRowsModule {}\n',
+    'apps/api/src/cwdrows/cwdrows.mongo.spec.ts': `import { readFileSync } from 'node:fs';\nimport path from 'node:path';\nconst rows = readFileSync(path.join(process.cwd(), 'test', 'fixtures', 'cwd-rows.json'));\n${uriLine}`,
+    // A shell script the spec runs: it may read any file beside it.
+    'scripts/sh/run.sh': '#!/bin/sh\ncat "$(dirname "$0")/data.txt"\n',
+    'scripts/sh/data.txt': 'rows\n',
+    'apps/api/src/sh/sh.module.ts': 'export class ShModule {}\n',
+    'apps/api/src/sh/sh.mongo.spec.ts': `import { execFileSync } from 'node:child_process';\nimport { resolve } from 'node:path';\nconst out = execFileSync(resolve(__dirname, '../../../../scripts/sh/run.sh'));\n${uriLine}`,
+  };
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), text);
+  }
+  return join(root, 'apps/api');
+};
+
+test('mongo-specs affected: a changed file outside apps/api selects every spec that loads it by path, directly or through another file (#6768)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mongo-specs-outside-'));
+  try {
+    const api = writeOutsideFixture(root);
+    const specs = fullSpecs(api);
+    const graph = apiGraph(api);
+    const hasModuleFile = moduleFileLookup(api);
+    const pick = (file) => selectAffected({ specs, changed: [], outside: [file], graph, hasModuleFile }).selected.map(({ spec }) => spec);
+    const loader = ['src/o/loader.mongo.spec.ts'];
+    assert.deepEqual(pick('scripts/qa/fixture-loader.cjs'), loader);
+    assert.deepEqual(
+      selectAffected({ specs, changed: [], outside: ['scripts/qa/fixture-loader.cjs'], graph, hasModuleFile }).selected[0].reasons,
+      ['depends on scripts/qa/fixture-loader.cjs'],
+    );
+    assert.deepEqual(pick('scripts/qa/fixture-helper.cjs'), loader, 'the script it requires');
+    assert.deepEqual(pick('scripts/shared/common.cjs'), loader, 'a script it requires from another folder');
+    assert.deepEqual(pick('scripts/qa/qa-fixtures/plans.json'), loader, 'data the script reads beside it');
+    assert.deepEqual(pick('scripts/qa/notes.txt'), loader, 'any file beside a script that runs');
+    assert.deepEqual(pick('docs/seed/rows.json'), loader, "data the script reads by path segments from its folder");
+    assert.deepEqual(pick('docs/data/plans.json'), ['src/p/data.mongo.spec.ts'], 'a template names the folder before its first ${...}');
+    assert.deepEqual(pick('scripts/seg/seg-helper.cjs'), ['src/seg/seg.mongo.spec.ts'], 'path segments from __dirname');
+    assert.deepEqual(pick('scripts/cwd/cwd-helper.cjs'), ['src/cwd/cwd.mongo.spec.ts'], 'a path from the working folder, apps/api');
+    assert.deepEqual(pick('docs/more/x.json'), ['src/more/more.mongo.spec.ts'], 'a computed segment: the path before it is a folder');
+    assert.deepEqual(pick('docs/gone/x.json'), ['src/more/more.mongo.spec.ts'], 'a folder the tree no longer holds');
+    assert.deepEqual(pick('scripts/sh/data.txt'), ['src/sh/sh.mongo.spec.ts'], 'a file beside a shell script the spec runs');
+    for (const file of ['docs/other.md', 'scripts/unrelated.mjs', 'scripts/fixture-types.ts']) {
+      assert.deepEqual(pick(file), [], `${file}: not loaded (an import type is erased)`);
+    }
+    // Inside apps/api: a data file of another module, read by path from the
+    // spec's folder or from the working folder.
+    const changedApi = (file) => selectAffected({ specs, changed: [file], graph, hasModuleFile }).selected.map(({ spec }) => spec);
+    assert.deepEqual(changedApi('src/r/fixtures/rows.json'), [
+      'src/consts/api-dir.mongo.spec.ts',
+      'src/s/reader-computed.mongo.spec.ts',
+      'src/s/reader-folder.mongo.spec.ts',
+      'src/s/reader-template.mongo.spec.ts',
+      'src/s/reader.mongo.spec.ts',
+    ], 'by its literal path (from __dirname or from a constant), a computed name, the folder, or a template');
+    assert.deepEqual(changedApi('src/r/fixtures/other.json'), [
+      'src/consts/scopes.mongo.spec.ts',
+      'src/s/reader-computed.mongo.spec.ts',
+      'src/s/reader-folder.mongo.spec.ts',
+      'src/s/reader-template.mongo.spec.ts',
+    ], 'a literal path names only its own file; a constant of an inner scope counts');
+    // Path constants: read from the paths the name may hold.
+    assert.deepEqual(pick('docs/consts/join.json'), ['src/consts/join.mongo.spec.ts'], 'join from a constant set by join(__dirname, ...)');
+    assert.deepEqual(pick('scripts/consts/helper.cjs'), ['src/consts/resolve.mongo.spec.ts'], 'resolve from a constant set by resolve(__dirname, ...)');
+    assert.deepEqual(pick('docs/consts/tmpl/row-a.json'), ['src/consts/template.mongo.spec.ts'], 'a template that starts with the constant; at the next ${...} the path is a folder');
+    assert.deepEqual(pick('docs/consts/concat.json'), ['src/consts/concat.mongo.spec.ts'], 'the constant and a string, by +');
+    assert.deepEqual(pick('docs/parts/part-a.json'), ['src/consts/concat.mongo.spec.ts'], 'at a further + the path so far is a folder');
+    assert.deepEqual(
+      selectAffected({ specs, changed: ['test/fixtures/cwd-const.json'], graph, hasModuleFile }).selected,
+      [{ spec: 'src/consts/cwd.mongo.spec.ts', reasons: ['depends on test/fixtures/cwd-const.json'] }],
+      'a constant bound to process.cwd()',
+    );
+    assert.deepEqual(pick('docs/consts/chain.json'), ['src/consts/chain.mongo.spec.ts'], 'a constant built from __dirname through two others');
+    assert.deepEqual(pick('docs/consts/outer.json'), ['src/consts/scopes.mongo.spec.ts'], 'a name bound in two scopes keeps both paths');
+    assert.deepEqual(pick('docs/consts/later.json'), ['src/consts/scopes.mongo.spec.ts'], 'a use written before the declaration');
+    assert.deepEqual(
+      selectAffected({ specs, changed: ['src/r/fixtures/rows.json'], graph, hasModuleFile }).selected.at(-1),
+      { spec: 'src/s/reader.mongo.spec.ts', reasons: ['depends on src/r/fixtures/rows.json'] },
+    );
+    assert.deepEqual(pick('scripts/cwdjoin/helper.cjs'), ['src/cwdjoin/cwdjoin.mongo.spec.ts'], 'join from the working folder, no __dirname in the file');
+    assert.deepEqual(pick('docs/qa/rows.json'), ['src/bare/bare.mongo.spec.ts'], 'a bare string fs reads from the working folder');
+    assert.deepEqual(pick('scripts/alias/x.cjs'), ['src/alias/posix.mongo.spec.ts'], 'posix.join');
+    assert.deepEqual(pick('scripts/alias2/y.cjs'), ['src/alias/renamed.mongo.spec.ts'], 'join imported as joinPath');
+    assert.deepEqual(
+      selectAffected({ specs, changed: ['test/fixtures/cwd-rows.json'], graph, hasModuleFile }).selected,
+      [{ spec: 'src/cwdrows/cwdrows.mongo.spec.ts', reasons: ['depends on test/fixtures/cwd-rows.json'] }],
+    );
+    const plan = buildPlan({ apiDir: api, mode: 'affected', shards: 2, changed: { files: ['scripts/qa/fixture-helper.cjs'] } });
+    assert.deepEqual(plan.selected.map(({ spec }) => spec), loader);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('mongo-specs shard weights: a spec weighs its own bytes plus every recordings folder it names by literal (#6768)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mongo-specs-weights-'));
+  try {
+    const api = writeRecordingsFixtureApi(root);
+    const specs = fullSpecs(api);
+    // One shard a spec: each shard's weight is its spec's weight.
+    const plan = buildPlan({ apiDir: api, mode: 'full', shards: specs.length, changed: { files: [] } });
+    const weightOf = Object.fromEntries(plan.shards.map((shard) => [shard.files[0], shard.weight]));
+    const size = (file) => readFileSync(join(api, file)).length;
+    const folder = (name) => readdirSync(join(api, 'src/test-support/recorded', name), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .reduce((total, entry) => total + readFileSync(join(entry.parentPath, entry.name)).length, 0);
+    assert.deepEqual(weightOf, {
+      'src/e/e.recorded.mongo.spec.ts': size('src/e/e.recorded.mongo.spec.ts') + folder('e-steps'),
+      'src/f/f.recorded.mongo.spec.ts': size('src/f/f.recorded.mongo.spec.ts') + folder('f-steps'),
+      'src/g/g.recorded.mongo.spec.ts': size('src/g/g.recorded.mongo.spec.ts') + folder('g-on') + folder('g-off'),
+      'src/h/h.recorded.mongo.spec.ts': size('src/h/h.recorded.mongo.spec.ts'),
+      'src/k/k.recorded.mongo.spec.ts': size('src/k/k.recorded.mongo.spec.ts') + folder('k-steps'),
+      'src/m/m.mongo.spec.ts': size('src/m/m.mongo.spec.ts'),
+      'src/n/n.recorded.mongo.spec.ts': size('src/n/n.recorded.mongo.spec.ts') + folder('n-steps'),
+    }, 'a constant name and a comment add nothing; a folder named two imports away counts');
+    assert.equal(folder('k-steps'), 6000, 'a nested recording counts for its folder');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// The full-list fixture: a root with workspaces, apps/api with both jest
+// configs naming files each way a config can, a workspace package apps/api
+// depends on (and one it depends on through it), one it does not, another
+// app, and the workflow with its local action.
+const writeFullListFixture = (root) => {
+  const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
+  const files = {
+    'package.json': json({ name: 'root', workspaces: ['apps/*', 'packages/*'] }),
+    'package-lock.json': json({ lockfileVersion: 3 }),
+    '.npmrc': 'legacy-peer-deps=true\n',
+    'docs/notes.md': '# notes\n',
+    'scripts/mongo-test-replset.mjs': '// the runner\n',
+    'scripts/ci/mongo-specs.mjs': '// the planner\n',
+    'scripts/other.mjs': '// another script\n',
+    '.depot/workflows/mongo-specs.yml': 'jobs:\n  shard:\n    steps:\n      - uses: actions/checkout@0000000000000000000000000000000000000000 # v7\n      - uses: ./.depot/actions/setup-node-monorepo\n      - uses: "./.depot/actions/quoted/"\n',
+    '.depot/actions/setup-node-monorepo/action.yml': 'name: setup\n',
+    '.depot/actions/quoted/action.yml': 'name: quoted\n',
+    '.depot/actions/other/action.yml': 'name: other\n',
+    '.depot/workflows/ci.yml': 'name: ci\n',
+    'apps/api/package.json': json({
+      name: 'gogocash-api',
+      dependencies: { '@x/contracts': '0.1.0', mongoose: '9.0.0' },
+      jest: {
+        moduleFileExtensions: ['js', 'json', 'ts', 'tsx'],
+        rootDir: 'src',
+        setupFiles: ['<rootDir>/test-support/setup-env.ts'],
+        // No extension: jest resolves it through moduleFileExtensions.
+        setupFilesAfterEnv: ['<rootDir>/test-support/after-env'],
+        globalSetup: '<rootDir>/test-support/global-setup.ts',
+        globalTeardown: './test-support/global-teardown.ts',
+        testEnvironment: '<rootDir>/test-support/environment.ts',
+        testRegex: '.*\\.spec\\.ts$',
+        moduleNameMapper: { '^src/(.*)$': '<rootDir>/$1', '^uuid$': '<rootDir>/test-support/uuid-stub.ts' },
+        transform: { '^.+\\.ts$': ['<rootDir>/../jest-transform.cjs', {}], '^.+\\.js$': '@swc/jest' },
+        coverageDirectory: '../coverage',
+      },
+    }),
+    'apps/api/test/jest-e2e.json': json({ rootDir: '.', testEnvironment: 'node', setupFiles: ['<rootDir>/e2e-setup.ts'], moduleNameMapper: { '^src/(.*)$': '<rootDir>/../src/$1' } }),
+    'apps/api/test/e2e-setup.ts': 'process.env.E2E = "1";\n',
+    'apps/api/jest-transform.cjs': 'module.exports = {};\n',
+    'apps/api/.swcrc': '{}\n',
+    'apps/api/tsconfig.json': '{}\n',
+    'apps/api/tsconfig.build.json': '{}\n',
+    'apps/api/nest-cli.json': '{}\n',
+    'apps/api/src/test-support/setup-env.ts': "import { defaults } from './env-defaults';\nprocess.env.X = defaults;\n",
+    'apps/api/src/test-support/env-defaults.ts': "export const defaults = 'x';\n",
+    'apps/api/src/test-support/after-env.ts': 'export {};\n',
+    'apps/api/src/test-support/global-setup.ts': 'export default () => {};\n',
+    'apps/api/src/test-support/global-teardown.ts': 'export default () => {};\n',
+    'apps/api/src/test-support/environment.ts': 'export default class Environment {}\n',
+    'apps/api/src/test-support/uuid-stub.ts': "export const v4 = () => 'id';\n",
+    'apps/api/src/a/a.module.ts': 'export class AModule {}\n',
+    'apps/api/src/a/a.mongo.spec.ts': "const uri = process.env.QA_LOCAL_MONGO_URI; it('a', () => {});\n",
+    'apps/api/test/x.e2e-spec.ts': 'const uri = process.env.MONGO_URI;\n',
+    'apps/app/package.json': json({ name: 'app', dependencies: { '@x/contracts': '0.1.0' } }),
+    'apps/app/src/x.ts': 'export const x = 1;\n',
+    'packages/contracts/package.json': json({ name: '@x/contracts', dependencies: { '@x/i18n': '0.1.0' } }),
+    'packages/contracts/src/index.ts': 'export const c = 1;\n',
+    'packages/i18n/package.json': json({ name: '@x/i18n' }),
+    'packages/i18n/src/index.ts': 'export const t = 1;\n',
+    'packages/other/package.json': json({ name: '@x/other' }),
+    'packages/other/src/index.ts': 'export const o = 1;\n',
+  };
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), text);
+  }
+  return join(root, 'apps/api');
+};
+
+test('mongo-specs jestLoadedFiles: every existing file either jest config names, read from the configs (#6768)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mongo-specs-jest-'));
+  try {
+    writeFullListFixture(root);
+    assert.deepEqual(Object.fromEntries(jestLoadedFiles(root)), {
+      'apps/api/src/test-support/setup-env.ts': 'apps/api/package.json jest.setupFiles[0]',
+      'apps/api/src/test-support/after-env.ts': 'apps/api/package.json jest.setupFilesAfterEnv[0]',
+      'apps/api/src/test-support/global-setup.ts': 'apps/api/package.json jest.globalSetup',
+      'apps/api/src/test-support/global-teardown.ts': 'apps/api/package.json jest.globalTeardown',
+      'apps/api/src/test-support/environment.ts': 'apps/api/package.json jest.testEnvironment',
+      'apps/api/src/test-support/uuid-stub.ts': 'apps/api/package.json jest.moduleNameMapper.^uuid$',
+      'apps/api/jest-transform.cjs': 'apps/api/package.json jest.transform.^.+\\.ts$[0]',
+      'apps/api/test/e2e-setup.ts': 'apps/api/test/jest-e2e.json setupFiles[0]',
+    }, 'packages (@swc/jest, node), patterns ($1, testRegex) and folders (coverageDirectory) are not files');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+  // The real configs: the unit set-up's setupFiles entry.
+  assert.equal(jestLoadedFiles(repoRoot).get('apps/api/src/test-support/neutralize-dotenv.ts'), 'apps/api/package.json jest.setupFiles[0]');
+  const api = JSON.parse(read('apps/api/package.json'));
+  assert.doesNotMatch(api.scripts.test, /--config/, '`npm test` reads the jest key of apps/api/package.json');
+  assert.match(api.scripts['test:e2e'], /--config \.\/test\/jest-e2e\.json(\s|$)/, '`npm run test:e2e` reads apps/api/test/jest-e2e.json');
+});
+
+test('mongo-specs fullListTriggers: each input that specs reach without an import takes the full list, with its reason (#6768)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mongo-specs-triggers-'));
+  try {
+    const api = writeFullListFixture(root);
+    const graph = apiGraph(api);
+    const inputs = {
+      'apps/api/package.json': 'under apps/api outside src and test (its build, test or dependency set-up)',
+      'apps/api/.swcrc': 'under apps/api outside src and test (its build, test or dependency set-up)',
+      'apps/api/tsconfig.json': 'under apps/api outside src and test (its build, test or dependency set-up)',
+      'apps/api/tsconfig.build.json': 'under apps/api outside src and test (its build, test or dependency set-up)',
+      'apps/api/nest-cli.json': 'under apps/api outside src and test (its build, test or dependency set-up)',
+      'apps/api/src/test-support/setup-env.ts': 'loaded by apps/api/package.json jest.setupFiles[0] without an import',
+      'apps/api/src/test-support/env-defaults.ts': 'imported by apps/api/src/test-support/setup-env.ts, which a jest config loads',
+      'apps/api/src/test-support/after-env.ts': 'loaded by apps/api/package.json jest.setupFilesAfterEnv[0] without an import',
+      'apps/api/src/test-support/global-setup.ts': 'loaded by apps/api/package.json jest.globalSetup without an import',
+      'apps/api/src/test-support/global-teardown.ts': 'loaded by apps/api/package.json jest.globalTeardown without an import',
+      'apps/api/src/test-support/environment.ts': 'loaded by apps/api/package.json jest.testEnvironment without an import',
+      'apps/api/src/test-support/uuid-stub.ts': 'loaded by apps/api/package.json jest.moduleNameMapper.^uuid$ without an import',
+      'apps/api/jest-transform.cjs': 'loaded by apps/api/package.json jest.transform.^.+\\.ts$[0] without an import',
+      'apps/api/test/e2e-setup.ts': 'loaded by apps/api/test/jest-e2e.json setupFiles[0] without an import',
+      'scripts/mongo-test-replset.mjs': 'the runner, the planner or the workflow',
+      'scripts/ci/mongo-specs.mjs': 'the runner, the planner or the workflow',
+      '.depot/workflows/mongo-specs.yml': 'the runner, the planner or the workflow',
+      '.depot/actions/setup-node-monorepo/action.yml': '.depot/actions/setup-node-monorepo, a local action the workflow uses',
+      '.depot/actions/quoted/action.yml': '.depot/actions/quoted, a local action the workflow uses',
+      'package.json': 'the root package.json, which decides what npm ci installs',
+      'package-lock.json': 'the root package-lock.json, which decides what npm ci installs',
+      '.npmrc': 'the root .npmrc, which decides what npm ci installs',
+      'packages/contracts/src/index.ts': 'packages/contracts, the workspace package @x/contracts that apps/api depends on',
+      'packages/i18n/src/index.ts': 'packages/i18n, the workspace package @x/i18n that apps/api depends on',
+    };
+    const others = [
+      'apps/api/src/a/a.mongo.spec.ts',
+      'apps/api/test/x.e2e-spec.ts',
+      'apps/api/test/jest-e2e.json',
+      'apps/app/package.json',
+      'apps/app/src/x.ts',
+      'packages/other/src/index.ts',
+      'docs/notes.md',
+      'scripts/other.mjs',
+      '.depot/actions/other/action.yml',
+      '.depot/workflows/ci.yml',
+    ];
+    const changed = [...others, ...Object.keys(inputs)].sort();
+    assert.deepEqual(
+      Object.fromEntries(fullListTriggers({ repoRoot: root, changed, graph }).map(({ file, reason }) => [file, reason])),
+      Object.fromEntries(Object.entries(inputs).sort(([a], [b]) => a.localeCompare(b))),
+    );
+    for (const file of others) {
+      assert.deepEqual(fullListTriggers({ repoRoot: root, changed: [file], graph }), [], `${file} takes no full list`);
+    }
+    // A plan with one such file selects every spec.
+    const plan = buildPlan({ apiDir: api, mode: 'affected', shards: 2, changed: { files: ['apps/api/src/test-support/setup-env.ts'] } });
+    assert.deepEqual(plan.selected.map(({ spec }) => spec), ['src/a/a.mongo.spec.ts', 'test/x.e2e-spec.ts']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('mongo-specs plan: the log and the job summary give each full-list file and why, and the plan job writes when it ended (#6768)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mongo-specs-plan-out-'));
+  // The step's output files live outside the repository, so they are not changed files.
+  const outDir = mkdtempSync(join(tmpdir(), 'mongo-specs-plan-files-'));
+  const saved = { output: process.env.GITHUB_OUTPUT, summary: process.env.GITHUB_STEP_SUMMARY };
+  const realLog = console.log;
+  try {
+    writeFullListFixture(root);
+    const git = (...args) => {
+      const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8', env: scrubGitEnv() });
+      assert.equal(result.status, 0, result.stderr);
+    };
+    git('init', '-q', '-b', 'main');
+    git('add', '.');
+    git('commit', '-q', '-m', 'base');
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    const run = (changes) => {
+      for (const [file, text] of Object.entries(changes)) writeFileSync(join(root, file), text);
+      const out = join(outDir, `out-${Object.keys(changes).length}`);
+      process.env.GITHUB_OUTPUT = `${out}.output`;
+      process.env.GITHUB_STEP_SUMMARY = `${out}.md`;
+      writeFileSync(process.env.GITHUB_OUTPUT, '');
+      writeFileSync(process.env.GITHUB_STEP_SUMMARY, '');
+      const logged = [];
+      console.log = (line) => logged.push(String(line));
+      try {
+        assert.equal(mongoSpecsMain(['plan', '--mode', 'affected', '--shards', '2', '--base', 'origin/main'], { repoRoot: root, now: () => 1234.9 }), 0);
+      } finally {
+        console.log = realLog;
+      }
+      return { log: logged.join('\n'), output: readFileSync(process.env.GITHUB_OUTPUT, 'utf8'), summary: readFileSync(process.env.GITHUB_STEP_SUMMARY, 'utf8') };
+    };
+    const quiet = run({ 'apps/app/src/x.ts': 'export const x = 2;\n' });
+    assert.match(quiet.output, /^count=0$/m);
+    assert.match(quiet.output, /^finished_at=1234$/m);
+    assert.match(quiet.summary, /No real-MongoDB spec depends on a changed file, and no changed file is one every spec can depend on/);
+    const loud = run({ 'apps/app/src/x.ts': 'export const x = 3;\n', 'apps/api/src/test-support/setup-env.ts': "process.env.X = 'y';\n" });
+    const why = 'apps/api/src/test-support/setup-env.ts: loaded by apps/api/package.json jest.setupFiles[0] without an import';
+    assert.match(loud.log, new RegExp(`^\\[mongo-specs\\] Full list: 1 changed file\\(s\\) can affect every spec without an import edge:\\n\\[mongo-specs\\]   ${escapeRegExp(why)}$`, 'm'));
+    assert.match(loud.summary, new RegExp(`^Full list: 1 changed file\\(s\\) can affect every spec without an import edge:\\n  ${escapeRegExp(why)}$`, 'm'));
+    assert.match(loud.summary, /^- Selected: 2 of 2 real-MongoDB spec files$/m);
+    assert.match(loud.output, /^count=2$/m);
+  } finally {
+    console.log = realLog;
+    for (const [key, name] of [['output', 'GITHUB_OUTPUT'], ['summary', 'GITHUB_STEP_SUMMARY']]) {
+      if (saved[key] === undefined) delete process.env[name];
+      else process.env[name] = saved[key];
+    }
+    rmSync(root, { recursive: true, force: true });
+    rmSync(outDir, { recursive: true, force: true });
+  }
+});
+
+// The recordings folders each real-MongoDB spec is bound to at its call sites,
+// read with plain text rules that share no code with the planner: a call of a
+// `use...` function with a string first argument (useRecordedApp,
+// useAdminSlice and the route-app helpers built on them), a call of a function
+// the spec declares whose body calls useRecordedApp or useAdminSlice (the
+// customer-billing spec's recordedBillingApp), the path
+// `test-support/recorded/<name>`, and the segments 'recorded', '<name>'.
+const withoutJsComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+const recordingBindings = (api, specs) => {
+  const bound = new Map();
+  const bind = (name, spec) => {
+    if (!bound.has(name)) bound.set(name, new Set());
+    bound.get(name).add(spec);
+  };
+  for (const spec of specs) {
+    const text = withoutJsComments(readFileSync(join(api, spec), 'utf8'));
+    for (const [, name] of text.matchAll(/\buse[A-Z]\w*\(\s*['"`]([\w.-]+)['"`]/g)) bind(name, spec);
+    for (const [, name] of text.matchAll(/test-support\/recorded\/([\w.-]+)/g)) bind(name, spec);
+    for (const [, name] of text.matchAll(/['"`]recorded['"`],\s*['"`]([\w.-]+)['"`]/g)) bind(name, spec);
+    for (const [, fn, body] of text.matchAll(/^(?:export )?function (\w+)\(([\s\S]*?)^\}/gm)) {
+      if (!/\b(?:useRecordedApp|useAdminSlice)\(/.test(body)) continue;
+      for (const [, name] of text.matchAll(new RegExp(`\\b${fn}\\(\\s*['"\`]([\\w.-]+)['"\`]`, 'g'))) bind(name, spec);
+    }
+  }
+  return bound;
+};
+const firstRecordingIn = (root, folder) => {
+  const entries = readdirSync(join(root, folder), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+  const file = entries.find((entry) => entry.isFile());
+  if (file) return `${folder}/${file.name}`;
+  const dir = entries.find((entry) => entry.isDirectory());
+  return dir ? firstRecordingIn(root, `${folder}/${dir.name}`) : null;
+};
+
+test('mongo-specs affected on the real apps/api: a file in each recordings folder selects every spec bound to that folder at its call sites (#6768)', () => {
+  const api = resolve(repoRoot, 'apps/api');
+  const specs = fullSpecs(api);
+  const bound = recordingBindings(api, specs);
+  const root = join(api, 'src/test-support/recorded');
+  const folders = readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+  assert.ok(folders.length >= 100, `${folders.length} recordings folders`);
+  const graph = apiGraph(api);
+  const hasModuleFile = moduleFileLookup(api);
+  const unbound = [];
+  const misses = [];
+  const notes = [];
+  for (const folder of folders) {
+    const specsBound = [...(bound.get(folder) ?? [])].sort();
+    if (specsBound.length === 0) {
+      unbound.push(folder);
+      continue;
+    }
+    const file = `src/test-support/recorded/${firstRecordingIn(root, folder)}`;
+    const plan = selectAffected({ specs, changed: [file], graph, hasModuleFile });
+    const reasonsOf = new Map(plan.selected.map(({ spec, reasons }) => [spec, reasons]));
+    // Selected, and by the folder's own binding: not only through a fallback
+    // (every folder, a mention, or every spec that calls a recording helper).
+    for (const spec of specsBound) {
+      if (!(reasonsOf.get(spec) ?? []).some((reason) => reason.startsWith(`recordings folder ${folder} (`))) misses.push(`${folder}: ${spec}`);
+    }
+    notes.push(...plan.notes);
+  }
+  assert.deepEqual(unbound, [], 'every recordings folder is bound to a real-MongoDB spec at a call site');
+  assert.deepEqual(misses, [], 'a changed recording selects each spec that replays its folder, through that binding');
+  assert.deepEqual(notes, [], 'no folder falls back to every spec that calls a recording helper');
+  // The one load from outside apps/api in what the real-MongoDB specs reach.
+  const outside = selectAffected({ specs, changed: [], outside: ['scripts/staging-coupon-qa-mongo.cjs'], graph, hasModuleFile });
+  assert.deepEqual(outside.selected, [{ spec: 'src/offer/staging-coupon-qa.mongo.spec.ts', reasons: ['depends on scripts/staging-coupon-qa-mongo.cjs'] }]);
+  // Another app's change selects nothing on the real tree.
+  assert.deepEqual(fullListTriggers({ repoRoot, changed: ['apps/app/package.json'], graph }), []);
+  assert.deepEqual(selectAffected({ specs, changed: [], outside: ['apps/app/package.json', 'docs/notes.md'], graph, hasModuleFile }).selected, []);
+});
+
+// The four admin identity specs that came with #6874 call useIdentityApp, which
+// joins its own first parameter onto the recordings root and does not call
+// useRecordedApp. The planner did not read those calls, so a changed recording
+// of any of the four folders selected no spec by its folder and fell back to
+// every spec that calls a recording helper (201 of 440 specs for an
+// admin-session recording, at 7152b691cd).
+test('mongo-specs affected on the real apps/api: a changed admin identity recording selects its spec by its own folder, with no fallback (#6768)', () => {
+  const api = resolve(repoRoot, 'apps/api');
+  const root = join(api, 'src/test-support/recorded');
+  const graph = apiGraph(api);
+  assert.ok(graph.helpers.has('useIdentityApp'), 'useIdentityApp joins its own first parameter onto the recordings root');
+  const identity = {
+    'admin-auth-guard': 'src/admin/jwt-auth-admin.guard.recorded.mongo.spec.ts',
+    'admin-login-lockout': 'src/admin/user-admin/admin-login-lockout.recorded.mongo.spec.ts',
+    'admin-rejection-reasons': 'src/admin/rejection-reasons/rejection-reasons-admin.recorded.mongo.spec.ts',
+    'admin-session': 'src/admin/session/admin-session.recorded.mongo.spec.ts',
+  };
+  for (const [folder, spec] of Object.entries(identity)) {
+    const file = `apps/api/src/test-support/recorded/${firstRecordingIn(root, folder)}`;
+    const plan = buildPlan({ apiDir: api, mode: 'affected', shards: 2, changed: { files: [file] }, graph });
+    const selected = plan.selected.find((item) => item.spec === spec);
+    assert.ok(selected, `${folder}: ${spec} is selected`);
+    assert.ok(selected.reasons[0].startsWith(`recordings folder ${folder} (`), `${folder}: selected by its folder's own binding, not only a fallback: ${selected.reasons.join('; ')}`);
+    assert.deepEqual(plan.notes, [], `${folder}: no fallback to every spec that calls a recording helper`);
+    assert.ok(
+      plan.selected.every(({ reasons }) => !reasons.some((reason) => reason.startsWith('calls a recording helper'))),
+      `${folder}: no spec is selected only because it calls a recording helper`,
+    );
+  }
+});
+
+test('mongo-specs refuses a spec path the shard step could not split safely (#6768)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mongo-specs-unsafe-'));
+  try {
+    const api = writeFixtureApi(root);
+    writeFileSync(join(api, 'src/a/two words.mongo.spec.ts'), 'const uri = process.env.QA_LOCAL_MONGO_URI;\n');
+    assert.throws(() => buildPlan({ apiDir: api, mode: 'full', shards: 2, changed: { files: [] } }), /two words/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('mongo-specs changedFiles: the working tree against the merge base, renames as both names, untracked files, and nothing ignored (#6768)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mongo-specs-git-'));
+  try {
+    const git = (...args) => {
+      const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], {
+        cwd: root,
+        encoding: 'utf8',
+        env: scrubGitEnv(),
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    git('init', '-q', '-b', 'main');
+    writeFileSync(join(root, '.gitignore'), 'ignored/\n');
+    writeFileSync(join(root, 'kept.txt'), 'one\n');
+    writeFileSync(join(root, 'moved.txt'), 'a file long enough to be seen as a rename\n'.repeat(4));
+    git('add', '.');
+    git('commit', '-q', '-m', 'base');
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    git('switch', '-q', '-c', 'feature');
+    git('mv', 'moved.txt', 'renamed.txt');
+    writeFileSync(join(root, 'committed.txt'), 'new\n');
+    git('add', '.');
+    git('commit', '-q', '-m', 'feature');
+    writeFileSync(join(root, 'kept.txt'), 'two\n');
+    writeFileSync(join(root, 'untracked.txt'), 'u\n');
+    mkdirSync(join(root, 'ignored'));
+    writeFileSync(join(root, 'ignored/x.txt'), 'i\n');
+    const { mergeBase, files } = changedFiles(root, 'origin/main');
+    assert.equal(mergeBase, git('rev-parse', 'origin/main'));
+    assert.deepEqual(files, ['committed.txt', 'kept.txt', 'moved.txt', 'renamed.txt', 'untracked.txt']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('mongo-specs shardSpecs: every spec once, heaviest first onto the lightest shard, never more shards than specs (#6768)', () => {
+  const weights = { a: 9, b: 7, c: 5, d: 3, e: 3, f: 1 };
+  const shards = shardSpecs(Object.keys(weights), 3, (spec) => weights[spec]);
+  // a, b, c open the three shards; d goes to c's (5), e to b's (7), f to c's (8).
+  assert.deepEqual(shards.map(({ files, weight }) => ({ files, weight })), [
+    { files: ['a'], weight: 9 },
+    { files: ['b', 'e'], weight: 10 },
+    { files: ['c', 'd', 'f'], weight: 9 },
+  ]);
+  assert.deepEqual(shardSpecs(Object.keys(weights), 3, (spec) => weights[spec]), shards, 'the same input gives the same shards');
+  assert.equal(shardSpecs(['x', 'y'], 4, () => 1).length, 2);
+  assert.deepEqual(shardSpecs(['y', 'x'], 1, () => 1)[0].files, ['x', 'y']);
+});
+
+test('mongo-specs reports: a suite with no passed or failed test is skipped, a thrown suite failed, an unreadable report is a problem (#6768)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mongo-specs-report-'));
+  try {
+    const api = join(dir, 'apps/api');
+    mkdirSync(api, { recursive: true });
+    const suites = suitesFromJestReport(
+      {
+        testResults: [
+          { name: join(api, 'src/s.mongo.spec.ts'), status: 'passed', perfStats: { start: 5, end: 9 }, assertionResults: [{ status: 'pending' }, { status: 'todo' }] },
+          { name: join(api, 'src/t.mongo.spec.ts'), status: 'failed', assertionResults: [] },
+        ],
+      },
+      api,
+    );
+    assert.deepEqual(suites, [
+      { suite: 'src/s.mongo.spec.ts', passed: 0, failed: 0, skipped: 2, durationMs: 4, status: 'skipped' },
+      { suite: 'src/t.mongo.spec.ts', passed: 0, failed: 0, skipped: 0, durationMs: 0, status: 'failed' },
+    ]);
+    writeFileSync(join(dir, 'jest-e2e-report.json'), '{not json');
+    const report = shardReport({ reportsDir: dir, apiDir: api, shard: 1, total: 1, files: ['test/x.e2e-spec.ts'], outcome: 'success', startedAt: 100, finishedAt: 160 });
+    assert.equal(report.seconds, 60);
+    assert.deepEqual(report.missing, ['test/x.e2e-spec.ts']);
+    assert.equal(report.problems.length, 1);
+    assert.match(report.problems[0], /^jest-e2e-report\.json could not be read: /);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('mongo-specs joinShards: totals, the slowest shard, and every reason to fail (#6768)', () => {
+  const suite = (name, status = 'passed') => ({ suite: name, passed: status === 'passed' ? 2 : 0, failed: status === 'failed' ? 1 : 0, skipped: 0, durationMs: 10, status });
+  const shard = (index, seconds, suites, outcome = 'success') => ({ shard: index, seconds, suites, missing: [], problems: [], outcome });
+  const green = joinShards({
+    reports: [shard(2, 80, [suite('b')]), shard(1, 50, [suite('a'), suite('c')])],
+    expectedShards: 2,
+    planResult: 'success',
+    startedAt: 1000,
+    finishedAt: 1200,
+  });
+  assert.equal(green.ok, true);
+  assert.equal(green.wallSeconds, 200);
+  assert.equal(green.shardSeconds, 130);
+  assert.deepEqual(green.slowest, { shard: 2, seconds: 80, suites: 1 });
+  assert.deepEqual(green.tests, { passed: 6, failed: 0, skipped: 0 });
+  assert.deepEqual(green.shards.map(({ shard: index }) => index), [1, 2]);
+  const cases = [
+    [{ reports: [shard(1, 5, [suite('a', 'failed')])], expectedShards: 1 }, (j) => assert.deepEqual(j.failedSuites, ['a'])],
+    [{ reports: [shard(1, 5, [suite('a', 'skipped')])], expectedShards: 1 }, (j) => assert.deepEqual(j.failedSuites, ['a'])],
+    [{ reports: [shard(1, 5, [suite('a')])], expectedShards: 2 }, (j) => assert.deepEqual(j.problems, ['shard 2 wrote no report'])],
+    [{ reports: [shard(1, 5, [suite('a')], 'failure')], expectedShards: 1 }, (j) => assert.deepEqual(j.problems, ['shard 1: the test step ended failure'])],
+    [{ reports: [], expectedShards: 0, planResult: 'failure', startedAt: 0 }, (j) => {
+      assert.deepEqual(j.problems, ['the plan job ended failure']);
+      assert.equal(j.wallSeconds, 0);
+    }],
+  ];
+  for (const [input, check] of cases) {
+    const joined = joinShards({ planResult: 'success', startedAt: 1, finishedAt: 2, ...input });
+    assert.equal(joined.ok, false);
+    check(joined);
+  }
+});
+
+test('mongo-specs summary: nothing selected passes; a failed plan fails (#6768)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mongo-specs-summary-'));
+  const saved = process.env.GITHUB_STEP_SUMMARY;
+  delete process.env.GITHUB_STEP_SUMMARY;
+  const writes = [];
+  const realWrite = process.stdout.write;
+  process.stdout.write = (chunk) => writes.push(String(chunk)) > 0;
+  try {
+    assert.equal(mongoSpecsMain(['summary', '--dir', join(dir, 'none'), '--shards', '0', '--started-at', '100', '--plan-result', 'success']), 0);
+    assert.equal(mongoSpecsMain(['summary', '--dir', join(dir, 'none'), '--shards', '', '--started-at', '', '--plan-result', 'failure']), 1);
+  } finally {
+    process.stdout.write = realWrite;
+    if (saved === undefined) delete process.env.GITHUB_STEP_SUMMARY;
+    else process.env.GITHUB_STEP_SUMMARY = saved;
+    rmSync(dir, { recursive: true, force: true });
+  }
+  assert.match(writes.join(''), /No spec was selected, so no shard ran\./);
+  assert.match(writes.join(''), /PROBLEM the plan job ended failure/);
 });

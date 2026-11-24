@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import mongoose, { type Connection, Types } from 'mongoose';
 
 import {
@@ -6,6 +7,10 @@ import {
 } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { selectedPlanUsesNamedIxscan } from 'src/involve/mongo-explain-index-proof';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
+import {
+  MissionOrder,
+  MissionOrderSchema,
+} from 'src/offer/schemas/missing-order.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import {
   TRACKING_TAP_COLLECTION,
@@ -20,6 +25,7 @@ import {
 } from 'src/test-support/local-mongo-uri';
 
 import { MissingOrderPartnerTracer } from './missing-order-partner-tracer.service';
+import { MongoMissingOrdersAdapter } from './missing-orders.mongo.adapter';
 
 /** Local only: CI sets no QA_LOCAL_MONGO_URI, so this suite is skipped there. */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
@@ -71,6 +77,10 @@ describeLocalMongo(
         }
       });
 
+      const claimModel = connection.model(
+        MissionOrder.name,
+        MissionOrderSchema,
+      );
       const offerModel = connection.model(Offer.name, OfferSchema);
       const deeplinkModel = connection.model(Deeplink.name, DeeplinkSchema);
       const activationModel = connection.model(
@@ -132,12 +142,20 @@ describeLocalMongo(
         ),
       ]);
 
+      // #6402 Part 34: the tracer reads through the port; the adapter is the
+      // real one, so the same hinted commands still reach this real planner.
       makeTracer = () =>
         new MissingOrderPartnerTracer(
-          offerModel as never,
-          deeplinkModel as never,
-          activationModel as never,
-          trackingTapModel as never,
+          new MongoMissingOrdersAdapter(
+            claimModel,
+            offerModel,
+            undefined,
+            undefined,
+            undefined,
+            deeplinkModel,
+            activationModel,
+            trackingTapModel,
+          ),
         );
     });
 
@@ -187,6 +205,32 @@ describeLocalMongo(
           TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
         ),
       ).toBe(true);
+    });
+
+    it('given the member index is gone > then the failed-tap read fails inside the port, the tracer still answers with no failed-tap fields, and warns once', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        await connection
+          .db!.collection(TRACKING_TAP_COLLECTION)
+          .dropIndex(TRACKING_TAP_MEMBER_OFFER_TIME_INDEX);
+        const result = await makeTracer().traceClaim({
+          user_id: member,
+          offer_id: shopeeId,
+          purchase_date: purchaseDay,
+        });
+        expect(result).toMatchObject({ found: false });
+        expect(result).not.toHaveProperty('failedTapCount');
+        expect(result).not.toHaveProperty('lastFailedTapAt');
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(String(warn.mock.calls[0][0])).toMatch(
+          /could not read failed taps 1 time\(s\)/,
+        );
+      } finally {
+        warn.mockRestore();
+        await connection.model(TrackingTap.name).createIndexes();
+      }
     });
 
     it('given a fresh process > then it reads when the tap log starts once, on the result/time index', async () => {

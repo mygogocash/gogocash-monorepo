@@ -1,0 +1,127 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/get-deep-link-list"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "169",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a9-J7OXLTTbLUEBhoTqt5fstg6hF4Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2026-11-15T06:44:00.000Z",
+      "path": "/admin/get-deep-link-list"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "deeplinks",
+        "pipeline": [
+          {
+            "$lookup": {
+              "from": "offers",
+              "let": {
+                "oid": "$offer_id",
+                "src": {
+                  "$ifNull": [
+                    "$source",
+                    "involve"
+                  ]
+                }
+              },
+              "pipeline": [
+                {
+                  "$match": {
+                    "$expr": {
+                      "$and": [
+                        {
+                          "$eq": [
+                            {
+                              "$ifNull": [
+                                "$source",
+                                "involve"
+                              ]
+                            },
+                            "$$src"
+                          ]
+                        },
+                        {
+                          "$eq": [
+                            "$offer_id",
+                            "$$oid"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "$limit": 1
+                }
+              ],
+              "as": "offer"
+            }
+          },
+          {
+            "$unwind": "$offer"
+          },
+          {
+            "$lookup": {
+              "from": "users",
+              "localField": "user_id",
+              "foreignField": "_id",
+              "pipeline": [
+                {
+                  "$project": {
+                    "email": 1
+                  }
+                }
+              ],
+              "as": "user"
+            }
+          },
+          {
+            "$unwind": "$user"
+          }
+        ],
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate deeplinks {\"aggregate\":\"deeplinks\",\"pipeline\":[{\"$lookup\":{\"from\":\"offers\",\"let\":{\"oid\":\"$offer_id\",\"src\":{\"$ifNull\":[\"$source\",\"involve\"]}},\"pipeline\":[{\"$match\":{\"$expr\":{\"$and\":[{\"$eq\":[{\"$ifNull\":[\"$source\",\"involve\"]},\"$$src\"]},{\"$eq\":[\"$offer_id\",\"$$oid\"]}]}}},{\"$limit\":1}],\"as\":\"offer\"}},{\"$unwind\":\"$offer\"},{\"$lookup\":{\"from\":\"users\",\"localField\":\"user_id\",\"foreignField\":\"_id\",\"pipeline\":[{\"$project\":{\"email\":1}}],\"as\":\"user\"}},{\"$unwind\":\"$user\"}],\"cursor\":{}}",
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/get-deep-link-list -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

@@ -1,0 +1,119 @@
+{
+  "call": {
+    "service": "AdminActivityService",
+    "method": "list",
+    "input": {
+      "brand_id": "6402020b0000000000000002"
+    },
+    "access": "default"
+  },
+  "output": {
+    "returned": {
+      "data": [
+        {
+          "_id": "64020201000000000000002a",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "summary": "Synthetic change 42",
+          "occurred_at": "2026-11-01T10:10:00.000Z",
+          "action": "brand.updated",
+          "entity_type": "brand",
+          "entity_id": "6402020b0000000000000002",
+          "metadata": {
+            "market": "VN"
+          },
+          "changes": []
+        },
+        {
+          "_id": "640202010000000000000029",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "summary": "Synthetic change 41",
+          "occurred_at": "2026-11-01T10:00:00.000Z",
+          "action": "brand.updated",
+          "entity_type": "brand",
+          "entity_id": "6402020b0000000000000002",
+          "metadata": {
+            "market": "TH"
+          },
+          "changes": []
+        }
+      ],
+      "total": 2,
+      "page": 1,
+      "limit": 20
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "admin_activity_events",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "entity_type": "brand",
+                  "entity_id": "6402020b0000000000000002"
+                },
+                {
+                  "metadata.brand_id": "6402020b0000000000000002"
+                },
+                {
+                  "metadata.subject_ids": "6402020b0000000000000002"
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {
+          "$or": [
+            {
+              "entity_type": "brand",
+              "entity_id": "6402020b0000000000000002"
+            },
+            {
+              "metadata.brand_id": "6402020b0000000000000002"
+            },
+            {
+              "metadata.subject_ids": "6402020b0000000000000002"
+            }
+          ]
+        },
+        "limit": 20,
+        "sort": [
+          [
+            "occurred_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate admin_activity_events {\"aggregate\":\"admin_activity_events\",\"pipeline\":[{\"$match\":{\"$or\":[{\"entity_type\":\"brand\",\"entity_id\":\"6402020b0000000000000002\"},{\"metadata.brand_id\":\"6402020b0000000000000002\"},{\"metadata.subject_ids\":\"6402020b0000000000000002\"}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find admin_activity_events {\"find\":\"admin_activity_events\",\"filter\":{\"$or\":[{\"entity_type\":\"brand\",\"entity_id\":\"6402020b0000000000000002\"},{\"metadata.brand_id\":\"6402020b0000000000000002\"},{\"metadata.subject_ids\":\"6402020b0000000000000002\"}]},\"sort\":{\"occurred_at\":-1},\"skip\":0,\"limit\":20}"
+    ],
+    "rows": {},
+    "heard": [],
+    "logs": [],
+    "failures": []
+  }
+}
