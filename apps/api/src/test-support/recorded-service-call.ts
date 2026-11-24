@@ -32,26 +32,41 @@ function encode(value: unknown): unknown {
   return JSON.parse(JSON.stringify(value));
 }
 
-/** Copy of the string env at a step boundary. Never a replacement object. */
-function snapshotEnv(): Map<string, string> {
-  const snapshot = new Map<string, string>();
-  for (const [key, value] of Object.entries(process.env)) {
-    if (typeof value === 'string') snapshot.set(key, value);
+type EnvSnapshot = {
+  /** The object `process.env` was at the snapshot. A step may replace it. */
+  env: NodeJS.ProcessEnv;
+  values: Map<string, string>;
+};
+
+/**
+ * The env object at a step boundary, and every key as a string. A value that
+ * is not a string is kept (as its string form) so a later restore does not
+ * drop the key. Suites on main replace `process.env`; the object is put back.
+ */
+function snapshotEnv(): EnvSnapshot {
+  const env = process.env;
+  const values = new Map<string, string>();
+  for (const [key, value] of Object.entries(env)) {
+    if (value !== undefined) values.set(key, String(value));
   }
-  return snapshot;
+  return { env, values };
 }
 
 /**
- * Put `process.env` back to `snapshot` by deleting keys the step added and
- * writing back keys the step changed. The same object stays in place: a
- * step must not assign `process.env` and neither does the restore.
+ * Put the snapshotted object back when a step assigned `process.env`, then
+ * delete keys the step added and write back keys it changed. Never throws:
+ * a suite that already replaced the object must keep running.
  */
-function restoreEnv(snapshot: Map<string, string>): void {
-  for (const key of Object.keys(process.env)) {
-    if (!snapshot.has(key)) delete process.env[key];
+function restoreEnv(snapshot: EnvSnapshot): void {
+  if (process.env !== snapshot.env) {
+    process.env = snapshot.env;
   }
-  for (const [key, value] of snapshot) {
-    if (process.env[key] !== value) process.env[key] = value;
+  const env = snapshot.env;
+  for (const key of Object.keys(env)) {
+    if (!snapshot.values.has(key)) delete env[key];
+  }
+  for (const [key, value] of snapshot.values) {
+    if (env[key] !== value) env[key] = value;
   }
 }
 
@@ -74,7 +89,7 @@ type CircusState = {
 /**
  * Jest 30 keeps the circus run on `globalThis` under the unexported symbol
  * `JEST_STATE_SYMBOL` (the same slot `jestRunState` reads for `-t`). The
- * fields that decide a test did not run are `test.mode`, an ancestor
+ * fields that decide a test did not run are `test.mode`, the immediate
  * describe's `mode === 'skip'`, `testNamePattern`, and `hasFocusedTests`.
  * Test status is the wrong signal: `unreplayed()` also runs mid-file, before
  * later tests have started. Undefined when the symbol is absent, and the
@@ -115,23 +130,23 @@ function collectCircusTests(node: CircusNode | undefined, out: CircusNode[]) {
   for (const child of node.children ?? []) collectCircusTests(child, out);
 }
 
-function ancestorDescribeSkipped(test: CircusNode): boolean {
-  let current = test.parent;
-  while (current) {
-    if (current.mode === 'skip') return true;
-    current = current.parent;
-  }
-  return false;
+/**
+ * Jest skips a test when its immediate describe has mode `skip`
+ * (`_runTest`'s `parentSkipped`). A nested describe inherits that mode only
+ * when it sets none of its own, so a `describe.only` inside a
+ * `describe.skip` still runs. Walking every ancestor excuses that test.
+ */
+function immediateDescribeSkipped(test: CircusNode): boolean {
+  return test.parent?.mode === 'skip';
 }
 
 /**
- * Jest's skip predicate, plus `todo` (the body never runs) and any ancestor
- * `describe.skip`. `CI` ignores `.only`, matching `jestRunFilter` (#6785):
- * a focused test on a desk is one test, and in CI it is a commit that must
- * not hide the rest of the file.
+ * Jest's skip predicate, plus `todo` (the body never runs). `CI` ignores
+ * `.only`, matching `jestRunFilter` (#6785): a focused test on a desk is one
+ * test, and in CI it is a commit that must not hide the rest of the file.
  */
 function circusTestWouldNotRun(test: CircusNode, state: CircusState): boolean {
-  if (ancestorDescribeSkipped(test)) return true;
+  if (immediateDescribeSkipped(test)) return true;
   if (test.mode === 'skip' || test.mode === 'todo') return true;
   if (
     state.hasFocusedTests === true &&

@@ -119,7 +119,13 @@ describe('recordedServiceCalls (#6396)', () => {
 
     const replay = replayer();
     await replay('load', { method: 'loadLastGood' }, async () => null);
-    expect(replay.unreplayed()).toEqual(['save.json']);
+    // A full run, even when this test is the only one `-t` selected. The
+    // file name matches no title here, so a live narrowed run would excuse it.
+    expect(
+      withCircus(circusState(null, [['unrelated check']]), () =>
+        replay.unreplayed(),
+      ),
+    ).toEqual(['save.json']);
   });
 
   it('restores the environment after a step that sets, changes or deletes a key, and after a step that throws', async () => {
@@ -212,7 +218,11 @@ describe('recordedServiceCalls (#6396)', () => {
 
     const replay = replayer();
     await replay('kept', { method: 'kept' }, async () => null);
-    expect(replay.unreplayed()).toEqual(['orphan-recording.json']);
+    expect(
+      withCircus(circusState(null, [['unrelated check']]), () =>
+        replay.unreplayed(),
+      ),
+    ).toEqual(['orphan-recording.json']);
   });
 
   it('passes a filtered run of one step', async () => {
@@ -262,6 +272,111 @@ describe('recordedServiceCalls (#6396)', () => {
     } finally {
       if (priorCi === undefined) delete process.env.CI;
       else process.env.CI = priorCi;
+    }
+  });
+
+  it('pins an unowned recording: excused only on a narrowed run', () => {
+    const orphan = path.join(dir, 'zz-unowned.json');
+    writeFileSync(orphan, '{}\n');
+    const replay = replayer();
+    const read = () => replay.unreplayed();
+    const focused = circusState(
+      null,
+      [['step alpha', 'only'], ['step beta']],
+      true,
+    );
+    const priorCi = process.env.CI;
+    delete process.env.CI;
+    try {
+      expect(withCircus(focused, read)).toEqual([]);
+      process.env.CI = '1';
+      expect(withCircus(focused, read)).toEqual(['zz-unowned.json']);
+    } finally {
+      if (priorCi === undefined) delete process.env.CI;
+      else process.env.CI = priorCi;
+    }
+
+    const missesOne = circusState(/step alpha$/, [
+      ['step alpha'],
+      ['step beta'],
+    ]);
+    expect(withCircus(missesOne, read)).toEqual([]);
+
+    const matchesAll = circusState(/step/, [['step alpha'], ['step beta']]);
+    expect(withCircus(matchesAll, read)).toEqual(['zz-unowned.json']);
+
+    const empty = circusState(/step/, []);
+    expect(withCircus(empty, read)).toEqual([]);
+  });
+
+  it('excuses a recording whose only owner is todo', () => {
+    writeFileSync(path.join(dir, 'step-todo.json'), '{}\n');
+    const todo = circusState(null, [['step todo', 'todo']]);
+    expect(withCircus(todo, () => replayer().unreplayed())).toEqual([]);
+  });
+
+  it('lists a recording when one of two owners still runs', () => {
+    writeFileSync(path.join(dir, 'step-twin.json'), '{}\n');
+    const twins = circusState(null, [['step twin', 'skip'], ['step twin']]);
+    expect(withCircus(twins, () => replayer().unreplayed())).toEqual([
+      'step-twin.json',
+    ]);
+  });
+
+  it('excuses a recording when the immediate describe is skipped', () => {
+    writeFileSync(path.join(dir, 'step-only.json'), '{}\n');
+    const state = rooted(null, false, (root) => {
+      const outer = describeNode(root, 'outer', 'skip');
+      testNode(outer, 'step only', 'only');
+    });
+    expect(withCircus(state, () => replayer().unreplayed())).toEqual([]);
+  });
+
+  it('lists a recording a nested describe.only would still run', () => {
+    writeFileSync(path.join(dir, 'step-inner.json'), '{}\n');
+    const state = rooted(null, true, (root) => {
+      const outer = describeNode(root, 'outer', 'skip');
+      const inner = describeNode(outer, 'inner', 'only');
+      testNode(inner, 'step inner', 'only');
+    });
+    expect(withCircus(state, () => replayer().unreplayed())).toEqual([
+      'step-inner.json',
+    ]);
+  });
+
+  it('restores a replaced process.env object and keeps a key that was not a string', async () => {
+    const env = process.env;
+    const priorReplaced = env.GGC_RECORDED_STEP_REPLACED;
+    const priorNonString = env.GGC_RECORDED_STEP_NONSTRING;
+    delete env.GGC_RECORDED_STEP_REPLACED;
+    delete env.GGC_RECORDED_STEP_NONSTRING;
+    const putBack = (key: string, value: string | undefined) => {
+      if (value === undefined) delete env[key];
+      else env[key] = value;
+    };
+    try {
+      const replay = replayer(true);
+      await replay('replace-env', { method: 'replaceEnv' }, async () => {
+        process.env = { ...process.env, GGC_RECORDED_STEP_REPLACED: '1' };
+        return null;
+      });
+      expect(process.env).toBe(env);
+      expect(env.GGC_RECORDED_STEP_REPLACED).toBeUndefined();
+
+      const plain = { ...env } as NodeJS.ProcessEnv;
+      (plain as Record<string, unknown>).GGC_RECORDED_STEP_NONSTRING = 7;
+      process.env = plain;
+      try {
+        await replay('keep-nonstr', { method: 'keepNonstr' }, async () => null);
+        expect(process.env).toBe(plain);
+        expect(plain.GGC_RECORDED_STEP_NONSTRING).toBe('7');
+      } finally {
+        process.env = env;
+      }
+    } finally {
+      process.env = env;
+      putBack('GGC_RECORDED_STEP_REPLACED', priorReplaced);
+      putBack('GGC_RECORDED_STEP_NONSTRING', priorNonString);
     }
   });
 });
@@ -501,6 +616,50 @@ function withCircus<T>(state: CircusState, read: () => T): T {
   } finally {
     bag[symbol] = previous;
   }
+}
+
+function describeNode(
+  parent: CircusNode,
+  name: string,
+  mode?: CircusMode,
+): CircusNode {
+  const block: CircusNode = {
+    type: 'describeBlock',
+    name,
+    parent,
+    mode,
+    children: [],
+  };
+  parent.children?.push(block);
+  return block;
+}
+
+function testNode(
+  parent: CircusNode,
+  name: string,
+  mode?: CircusMode,
+): CircusNode {
+  const node: CircusNode = { type: 'test', name, parent, mode };
+  parent.children?.push(node);
+  return node;
+}
+
+function rooted(
+  pattern: RegExp | null,
+  hasFocusedTests: boolean,
+  build: (root: CircusNode) => void,
+): CircusState {
+  const root: CircusNode = {
+    type: 'describeBlock',
+    name: 'ROOT_DESCRIBE_BLOCK',
+    children: [],
+  };
+  build(root);
+  return {
+    rootDescribeBlock: root,
+    hasFocusedTests,
+    testNamePattern: pattern,
+  };
 }
 
 function circusState(
