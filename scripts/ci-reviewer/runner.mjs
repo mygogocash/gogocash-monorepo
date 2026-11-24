@@ -17,11 +17,12 @@ import {
 import {
   credentials as defaultCredentials,
   federationConfigured,
+  isSensitiveEnvName,
   oidcRequestPresent,
   sensitiveEnvValues,
   skippedEnvNames,
 } from './credentials.mjs';
-import { decideEligibility, hasDashPath, needsRecordedSuites } from './eligibility.mjs';
+import { TOOL_FILES, decideEligibility, hasDashPath, needsRecordedSuites } from './eligibility.mjs';
 import { createCanUseTool } from './path-guard.mjs';
 import { scanTexts } from './secret-scan.mjs';
 import {
@@ -40,7 +41,6 @@ const MAX_STEPS = 16;
 /** What an SDK error name or result subtype may look like in a public line. */
 const PUBLIC_WORD = /^[A-Za-z0-9_.-]{1,64}$/;
 const SKIP = new Set(skippedEnvNames());
-const TOOL_FILES = ['risk-tier.mjs', 'risk-tier.config.json', 'check-hidden-code.mjs'];
 
 function readEnv(env, name) {
   if (!env || typeof name !== 'string') return undefined;
@@ -49,10 +49,17 @@ function readEnv(env, name) {
   return desc.value;
 }
 
+/**
+ * The environment of git and of main's two tools. It leaves out the fixed
+ * names, and every name that says credential by the rule the verdict scan
+ * uses: Depot adds token names of its own. A name is judged before its value
+ * is read. The SDK child does not get this: its environment is built from
+ * nothing in sdkEnv.
+ */
 export function childEnv(env) {
   const out = {};
   for (const name of Object.getOwnPropertyNames(env ?? {})) {
-    if (SKIP.has(name)) continue;
+    if (SKIP.has(name) || isSensitiveEnvName(name)) continue;
     const desc = Object.getOwnPropertyDescriptor(env, name);
     if (!desc || !Object.prototype.hasOwnProperty.call(desc, 'value')) continue;
     if (typeof desc.value === 'string') out[name] = desc.value;

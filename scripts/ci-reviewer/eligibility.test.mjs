@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { FILE_CAP, decideEligibility, hasDashPath, isProtectedPath, needsRecordedSuites } from './eligibility.mjs';
+import {
+  FILE_CAP,
+  TOOL_FILES,
+  decideEligibility,
+  hasDashPath,
+  isProtectedPath,
+  needsRecordedSuites,
+} from './eligibility.mjs';
 
 function fixture(overrides = {}) {
   return {
@@ -129,4 +136,47 @@ test('the recorded suites cover the API, the workspace packages, the install fil
   assert.equal(needsRecordedSuites(undefined), true);
   assert.equal(needsRecordedSuites(null), true);
   assert.equal(needsRecordedSuites(['docs/note.md', 7]), true);
+});
+
+// Round 5 (N1 of the review at cdb2d42).
+
+test('a pull request that changes only a tool the runner starts is not eligible', () => {
+  // The names are written out. The classifier is the clean fixture: tier low,
+  // not locked, hidden scan clean. That is what main's own risk-tier said of
+  // the hidden-code scan at 109aa1cbc, so only this clause can refuse it.
+  for (const file of ['scripts/check-hidden-code.mjs', 'scripts/risk-tier.mjs', 'scripts/risk-tier.config.json']) {
+    for (const paths of [[file], ['docs/note.md', file], [`./${file}`], [file.replaceAll('/', '\\')]]) {
+      assert.deepEqual(
+        decideEligibility(fixture({ paths })),
+        { eligible: false, reason: 'protected path', clause: 'protected-path' },
+        JSON.stringify(paths),
+      );
+    }
+  }
+  // The control: the same fixture with an ordinary script is eligible.
+  assert.equal(decideEligibility(fixture({ paths: ['scripts/check-links.mjs'] })).eligible, true);
+});
+
+test('every name on the tool list is a protected path, and only that exact name', () => {
+  // The runner copies and starts the files on this list. A tool put on the
+  // list is protected with it; one left unprotected fails here.
+  assert.equal(TOOL_FILES.includes('check-hidden-code.mjs'), true);
+  assert.equal(TOOL_FILES.includes('risk-tier.mjs'), true);
+  assert.equal(TOOL_FILES.includes('risk-tier.config.json'), true);
+  for (const name of TOOL_FILES) {
+    assert.equal(isProtectedPath(`scripts/${name}`), true, name);
+    assert.equal(decideEligibility(fixture({ paths: [`scripts/${name}`] })).clause, 'protected-path', name);
+  }
+  // A name that only looks like the hidden-code scan is an ordinary file.
+  for (const near of [
+    'scripts/check-hidden-code.mjs.bak',
+    'scripts/check-hidden-code.test.mjs',
+    'scripts/check-hidden-code',
+    'scripts/x-check-hidden-code.mjs',
+    'scripts/tools/check-hidden-code.mjs',
+    'docs/scripts/check-hidden-code.mjs',
+    'check-hidden-code.mjs',
+  ]) {
+    assert.equal(isProtectedPath(near), false, near);
+  }
 });

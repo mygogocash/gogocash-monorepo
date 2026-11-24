@@ -54,13 +54,22 @@ function descriptorValue(env, name) {
 }
 
 /**
+ * True when a variable's name says it holds a credential. The verdict scan and
+ * the environment of git and the two tools both ask here, so a name the scan
+ * holds is a name no child is given.
+ */
+export function isSensitiveEnvName(name) {
+  return typeof name === 'string' && SENSITIVE_NAME.test(name);
+}
+
+/**
  * The values the verdict scan must never let out: every variable whose name
  * says it holds a credential. Both token request names match. Values only.
  */
 export function sensitiveEnvValues(env) {
   const values = [];
   for (const name of Object.getOwnPropertyNames(env ?? {})) {
-    if (!SENSITIVE_NAME.test(name)) continue;
+    if (!isSensitiveEnvName(name)) continue;
     const value = descriptorValue(env, name);
     if (typeof value === 'string' && value.length >= SENSITIVE_MIN) values.push(value);
   }
@@ -250,11 +259,22 @@ export async function credentials(account, env, deps = {}) {
   // is spent. Mint the next one now: a forced refresh after a 401 then finds
   // a token it can still exchange, without waiting for the 60 second tick.
   let seen = cacheStamp(cacheDir);
+  let asking = false;
   timers.push(schedule(() => {
     const stamp = cacheStamp(cacheDir);
-    if (stamp === seen || clock() - lastMintAt < SPENT_FLOOR_MS) return undefined;
-    seen = stamp;
-    return refresh().catch(quiet);
+    if (asking || stamp === seen || clock() - lastMintAt < SPENT_FLOOR_MS) return undefined;
+    // The new state is recorded only once its token is in the file. A mint
+    // that failed leaves it unrecorded, so the next check after the floor
+    // asks again. One such mint at a time: until this one ends, a later
+    // check starts no second one behind it.
+    asking = true;
+    const recorded = () => {
+      seen = stamp;
+    };
+    const done = () => {
+      asking = false;
+    };
+    return refresh().then(recorded, quiet).then(done);
   }, SPENT_POLL_MS));
   return {
     env: {

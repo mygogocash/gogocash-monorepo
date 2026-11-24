@@ -52,6 +52,7 @@ import {
   shardSpecs,
   suitesFromJestReport,
 } from './ci/mongo-specs.mjs';
+import { TOOL_FILES, isProtectedPath } from './ci-reviewer/eligibility.mjs';
 import { findMongoSpecs } from './mongo-test-replset.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -6889,7 +6890,7 @@ const CI_REVIEWER_REVIEW_STEPS = [
   'name: Remove the token folder',
 ];
 const CI_REVIEWER_REVIEW_IF =
-  "if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.gate.result == 'success' && needs.gate.outputs.inputs_ok == 'yes' && needs.prepare.result == 'success'";
+  "if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.gate.result == 'success' && needs.gate.outputs.inputs_ok == 'yes' && needs.gate.outputs.paid == 'on' && needs.prepare.result == 'success'";
 // Three digests, widest first. The named tests below say what must hold and
 // why; they read the file line by line, and a line check cannot cover every
 // way to break a rule. One added `env` line prints the token request
@@ -6899,12 +6900,12 @@ const CI_REVIEWER_REVIEW_IF =
 // pull request, after the edit has been read against the keyless tests.
 //
 // sha256 of the whole workflow file: `shasum -a 256 .depot/workflows/ci-reviewer.yml`.
-const CI_REVIEWER_WORKFLOW_SHA256 = '8e5348255ab13e5f461b9adcf55e27d497e5b7b0a384c78392a26699eee49617';
+const CI_REVIEWER_WORKFLOW_SHA256 = '4e10e427556bdb49e61ff350fea64a79166c2991370fe4f47ab4759495cb1e67';
 // sha256 of the review job, from its `review:` line to the line before
 // `post:`. Every line of that job runs with the token request credential in
 // its environment. Print the new value with:
 //   node -e "const t=require('fs').readFileSync('.depot/workflows/ci-reviewer.yml','utf8');const s=t.indexOf('\n  review:\n')+1;process.stdout.write(require('crypto').createHash('sha256').update(t.slice(s,t.indexOf('\n  post:\n')+1)).digest('hex'))"
-const CI_REVIEWER_REVIEW_JOB_SHA256 = 'df7bfe5fc0ca0b480bd5e9134d21fd81cbf5b80dc861a8c7c8406284cf0abea0';
+const CI_REVIEWER_REVIEW_JOB_SHA256 = '13bcb06aeaaeb296c20b9ebf79180cc35fe87abecded7fd63c73ccb562edc363';
 // sha256 of the `Read the verdict ledger` step, name to last line. It is the
 // only script step besides Review that reads text people wrote (the comment
 // list). The pinned checkout and download actions also put bytes from the
@@ -7710,9 +7711,11 @@ test('CI reviewer keyless: the paid switch is on only for the exact word on', ()
     stepEnvLines(stepBlock(rawPrepare, 'Decide eligibility')).includes('CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}'),
     "Decide eligibility must get the gate's answer",
   );
-  // The gate's answer reaches the two runner steps as an env value. It sizes
-  // no runner and gates no step, so no expression can run a step on its own.
-  assert.equal((w.match(/needs\.gate\.outputs\.paid/g) ?? []).length, 2);
+  // The gate's answer reaches the two runner steps as an env value, and it is
+  // one clause of the review job's `if:` (round 5): the job that holds the
+  // grant starts only on a paid dispatch. It sizes no runner and gates no
+  // single step. The round 5 test below names the three places.
+  assert.equal((w.match(/needs\.gate\.outputs\.paid/g) ?? []).length, 3);
 
   const script = namedStepScript(w, 'Read the paid switch');
   const answer = (value) => {
@@ -8316,4 +8319,196 @@ test('CI reviewer round 4: the ledger step reads at most 32 MiB of comments, and
     assert.equal(over.comments, '[]\n', `${bytes} bytes`);
     assert.equal(over.stdout, '');
   }
+});
+
+// Round 5 (the reviews at cdb2d42).
+//
+// N1. Main's runner starts main's own tools in the review job, beside the
+// token request credential. A change to one of them must never be an ordinary
+// low-tier pull request that the reviewer itself would review. The reviewer's
+// protected list is derived from its tool list; the test below ties that list
+// to what the two jobs really copy from main.
+// N2. What a checkout may fetch was pinned by the digest alone. A digest says
+// that the text changed, not what the change would let in.
+// N3. The review job held the grant on every dispatch, paid or not.
+
+test('CI reviewer round 5: every file of main that a job copies to run is a path the reviewer refuses to review', () => {
+  const w = read(CI_REVIEWER);
+  const toolPaths = TOOL_FILES.map((name) => `scripts/${name}`).sort();
+  // The control: the list is not "everything".
+  assert.equal(isProtectedPath('scripts/check-markdown-links.mjs'), false);
+  assert.equal(isProtectedPath('docs/ci/ci-reviewer.md'), false);
+  for (const stepName of ['Decide eligibility', 'Review']) {
+    const script = namedStepScript(w, stepName);
+    // Single files, each written to the same path under the folder main's
+    // runner starts from.
+    const shown = [...script.matchAll(/git show "refs\/remotes\/origin\/main:([^"]+)" > "\$main\/([^"]+)"/g)]
+      .map((m) => ({ from: m[1], to: m[2] }));
+    for (const { from, to } of shown) {
+      assert.equal(to, from, `${stepName}: ${from} is written to another path`);
+      assert.equal(isProtectedPath(from), true, `${stepName} copies ${from} from main, and the reviewer would review a change to it`);
+    }
+    // The files beside the runner's own folder are the tool list, exactly: a
+    // tool the workflow adds without the list, or the list without the
+    // workflow, fails here.
+    assert.deepEqual(
+      shown.map((item) => item.from).filter((from) => !from.startsWith('scripts/ci-reviewer/')).sort(),
+      toolPaths,
+      stepName,
+    );
+    // One folder, the runner's own.
+    const archived = [...script.matchAll(/git archive "refs\/remotes\/origin\/main" (\S+) \| tar -x -C "\$main"/g)].map((m) => m[1]);
+    assert.deepEqual(archived, ['scripts/ci-reviewer'], stepName);
+    assert.equal(isProtectedPath('scripts/ci-reviewer/runner.mjs'), true);
+    // Nothing else is written under that folder from main: every `git show`
+    // and `git archive` of the step is one of the lines read above, or an
+    // existence check, or the pipe into the ledger step's reader.
+    const reads = script.split('\n').filter((line) => /\bgit (?:show|archive)\b/.test(line));
+    assert.equal(reads.length, shown.length + archived.length, stepName);
+  }
+});
+
+// One checkout step of a job: its `uses:` line and what follows, up to the next step.
+const ciReviewerCheckoutStep = (rawJob, job) => {
+  const lines = rawJob.split('\n');
+  const starts = lines.flatMap((line, index) => (/actions\/checkout@/.test(line) ? [index] : []));
+  assert.equal(starts.length, 1, `${job} must have one checkout`);
+  const end = lines.findIndex((line, index) => index > starts[0] && /^ {6}- /.test(line));
+  return lines.slice(starts[0], end === -1 ? undefined : end);
+};
+
+test('CI reviewer round 5: both checkouts take the head alone, with no lfs, no submodules and no kept credentials', () => {
+  const w = read(CI_REVIEWER);
+  // The checkout action runs in a dispatch run, on a tree the pull request
+  // wrote. With `lfs` or `submodules` on, the pull request's own `.lfsconfig`
+  // or `.gitmodules` would name the hosts the checkout fetches from, and a
+  // submodule checkout is where git's hook-through-symlink bugs were. A kept
+  // credential would leave the job's token in `.git/config` for every later
+  // step. So each checkout has exactly these inputs, and no other.
+  const expected = {
+    prepare: [
+      "ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.head }}",
+      'fetch-depth: 0',
+      'persist-credentials: false',
+    ],
+    review: ['ref: ${{ inputs.head }}', 'fetch-depth: 0', 'persist-credentials: false'],
+  };
+  for (const [job, inputs] of Object.entries(expected)) {
+    const step = ciReviewerCheckoutStep(rawJobBlock(w, job), job);
+    assert.deepEqual(
+      step.slice(0, 2),
+      ['      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1', '        with:'],
+      `${job}: the checkout step is the pinned action and its inputs, with no env, if or id`,
+    );
+    const given = step.slice(2);
+    for (const line of given) assert.match(line, /^ {10}[a-z-]+: \S/, `${job}: ${line}`);
+    const keys = given.map((line) => line.trim().split(':')[0]);
+    assert.equal(keys.includes('lfs'), false, `${job}: the checkout must not fetch LFS objects`);
+    assert.equal(keys.includes('submodules'), false, `${job}: the checkout must not fetch submodules`);
+    assert.equal(
+      given.map((line) => line.trim()).includes('persist-credentials: false'),
+      true,
+      `${job}: the checkout must not keep its token in .git/config`,
+    );
+    assert.deepEqual(given.map((line) => line.trim()), inputs, `${job}: the checkout has an input this test does not know`);
+  }
+  // No other job checks anything out, and neither word is spelled anywhere else.
+  assert.equal((w.match(/actions\/checkout@/g) ?? []).length, 2);
+  assert.doesNotMatch(rawJobBlock(w, 'gate'), /checkout/);
+  assert.doesNotMatch(rawJobBlock(w, 'post'), /checkout/);
+  assert.doesNotMatch(stripComments(w), /\b(?:lfs|submodules)\b/i);
+});
+
+// The gate's own paid step, run on one value of the variable. It returns the
+// word the step hands on: the whole output file must be one `paid=` line.
+const ciReviewerGateAnswer = (value) => {
+  const script = namedStepScript(read(CI_REVIEWER), 'Read the paid switch');
+  const dir = mkdtempSync(join(tmpdir(), 'ci-reviewer-paid-if-'));
+  try {
+    const output = join(dir, 'output');
+    writeFileSync(output, '');
+    const env = { PATH: process.env.PATH, HOME: dir, GITHUB_OUTPUT: output };
+    if (value !== undefined) env.CI_REVIEWER_PAID = value;
+    const run = spawnSync('bash', ['-e', '-c', script], { cwd: dir, encoding: 'utf8', env });
+    assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+    const match = /^paid=([a-z]+)\n$/.exec(readFileSync(output, 'utf8'));
+    assert.ok(match, `the paid step wrote ${JSON.stringify(readFileSync(output, 'utf8'))}`);
+    return match[1];
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+test('CI reviewer round 5: the review job, the one job with the grant, starts only on a paid dispatch', () => {
+  const w = read(CI_REVIEWER);
+  const rawReview = rawJobBlock(w, 'review');
+  const ifLines = rawReview.split('\n').filter((line) => /^ {4}if: /.test(line));
+  assert.equal(ifLines.length, 1);
+  // Every clause must hold. Split on ` && `, the line is these eight and
+  // nothing else: no `||` and no bracket, so the paid check is not one side
+  // of a choice.
+  const clauses = ifLines[0].slice('    if: '.length).split(' && ');
+  assert.deepEqual(clauses, [
+    'always()',
+    '!cancelled()',
+    "github.event_name == 'workflow_dispatch'",
+    "github.ref == 'refs/heads/main'",
+    "needs.gate.result == 'success'",
+    "needs.gate.outputs.inputs_ok == 'yes'",
+    "needs.gate.outputs.paid == 'on'",
+    "needs.prepare.result == 'success'",
+  ]);
+  // The clause reads the gate's answer: the gate is a job this one waits for,
+  // and its `paid` output is its paid step's.
+  assert.match(rawReview, /^ {4}needs: \[gate, prepare\]$/m);
+  assert.match(rawJobBlock(w, 'gate'), /^ {6}paid: \$\{\{ steps\.paid\.outputs\.paid \}\}$/m);
+  // The three places that read the gate's answer, in file order.
+  assert.deepEqual(
+    w.split('\n').filter((line) => line.includes('needs.gate.outputs.paid')).map((line) => line.trim()),
+    [
+      'CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}',
+      CI_REVIEWER_REVIEW_IF,
+      'CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}',
+    ],
+  );
+
+  // From the variable to the job. The gate's step turns the variable into `on`
+  // or `off`, and the job starts for `on` alone. An expression compares text
+  // without regard to case, so this reader does too: the exact-word check is
+  // the step's own, and the clause only ever reads one of the step's two words.
+  const dispatch = {
+    'github.event_name': 'workflow_dispatch',
+    'github.ref': 'refs/heads/main',
+    'needs.gate.result': 'success',
+    'needs.gate.outputs.inputs_ok': 'yes',
+    'needs.prepare.result': 'success',
+  };
+  const starts = (context) => clauses.every((clause) => {
+    if (clause === 'always()' || clause === '!cancelled()') return true;
+    const match = /^([a-z_.]+) == '([^']*)'$/.exec(clause);
+    assert.ok(match, `a clause this test cannot read: ${clause}`);
+    return String(context[match[1]] ?? '').toLowerCase() === match[2].toLowerCase();
+  });
+  const startsFor = (value) => starts({ ...dispatch, 'needs.gate.outputs.paid': ciReviewerGateAnswer(value) });
+  assert.equal(startsFor('on'), true);
+  for (const value of [undefined, '', 'off', 'ON', 'On', 'on ', ' on', 'true', '1', 'yes', 'on\noff', 'off\non']) {
+    assert.equal(startsFor(value), false, `the review job starts with CI_REVIEWER_PAID=${JSON.stringify(value)}`);
+  }
+  // A gate that gave no answer starts nothing either.
+  assert.equal(starts(dispatch), false);
+  assert.equal(starts({ ...dispatch, 'needs.gate.outputs.paid': '' }), false);
+  // With the switch on, each other clause still has to hold.
+  const paid = { ...dispatch, 'needs.gate.outputs.paid': 'on' };
+  for (const [key, other] of [
+    ['github.event_name', 'pull_request'],
+    ['github.ref', 'refs/heads/ci/ci-reviewer-pilot'],
+    ['needs.gate.result', 'failure'],
+    ['needs.gate.outputs.inputs_ok', 'no'],
+    ['needs.prepare.result', 'failure'],
+  ]) {
+    assert.equal(starts({ ...paid, [key]: other }), false, key);
+  }
+  // No other job holds the grant, so with the switch off no job of the run does.
+  assert.equal(stripComments(w).split('id-token').length - 1, 1);
+  assert.match(rawReview, /^ {6}id-token: write$/m);
 });

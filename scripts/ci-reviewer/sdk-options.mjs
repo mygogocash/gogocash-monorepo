@@ -141,9 +141,30 @@ function packageFolders(modules) {
 }
 
 /**
+ * True when a package folder holds only files and folders, and nothing in it,
+ * at any depth, is named node_modules. npm puts a package it resolved for
+ * another one in <package>/node_modules, and Node loads from a node_modules
+ * folder beside any file that imports. A link is refused as well: npm writes
+ * none into a package, and one could lead to a folder this check never reads.
+ */
+function holdsNoNestedPackage(folder) {
+  const pending = [folder];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      if (entry.name === 'node_modules') return false;
+      if (entry.isDirectory()) pending.push(path.join(current, entry.name));
+      else if (!entry.isFile()) return false;
+    }
+  }
+  return true;
+}
+
+/**
  * True when the folder holds the pinned SDK, any of its platform packages at
- * the same version, and no other package. The check reads what is on disk, so
- * it does not depend on which npm ran or on how it read its flags.
+ * the same version, and no other package: not beside them, and not nested
+ * inside one of them. The check reads what is on disk, so it does not depend
+ * on which npm ran or on how it read its flags.
  */
 export function sdkInstallIsPinned(dir) {
   try {
@@ -154,6 +175,7 @@ export function sdkInstallIsPinned(dir) {
       if (name !== SDK_NAME && !SDK_PLATFORM.test(name)) return false;
       const manifest = JSON.parse(fs.readFileSync(path.join(modules, name, 'package.json'), 'utf8'));
       if (manifest?.name !== name || manifest?.version !== SDK_VERSION) return false;
+      if (!holdsNoNestedPackage(path.join(modules, name))) return false;
     }
     return true;
   } catch {

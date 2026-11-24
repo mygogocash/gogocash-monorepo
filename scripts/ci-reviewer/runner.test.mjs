@@ -15,7 +15,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { LEDGER_LINE, classifyAccounts, tallyLedger } from './accounts.mjs';
-import { credentials } from './credentials.mjs';
+import { credentials, sensitiveEnvValues } from './credentials.mjs';
+import { TOOL_FILES, isProtectedPath } from './eligibility.mjs';
 import { childEnv, collectFromTools, guardSpawn, runCli } from './runner.mjs';
 
 const HEAD = 'a'.repeat(40);
@@ -195,6 +196,9 @@ test('childEnv copies string values and skips credential names before the descri
     'ACTIONS_ID_TOKEN_REQUEST_TOKEN',
     'ACTIONS_ID_TOKEN_REQUEST_URL',
     'DEPOT_TOKEN',
+    // Round 5: held back by the name pattern, not by the fixed list.
+    'DEPOT_CACHE_TOKEN',
+    'DEPOT_SNAPSHOT_TOKEN',
     'ACTIONS_RUNTIME_TOKEN',
     'ANTHROPIC_API_KEY',
     'ANTHROPIC_AUTH_TOKEN',
@@ -1251,6 +1255,14 @@ test('the real risk-tier is never asked about a file named like one of its optio
     // Controls: the harness reaches the real tools, and they tell the two files apart.
     assert.equal(await dryRun(['docs/plain.md']), 'NO VERDICT (no key)\n');
     assert.match(await dryRun([locked]), /^NO VERDICT \((?:tier|founder locked|founder-lock)\)\n$/);
+    // Round 5 (N1): a change to the hidden-code scan alone is never eligible.
+    // The classifier of this checkout calls that file low and unlocked, as
+    // main's did at 109aa1cbc, so the reviewer's own list refuses it. Once
+    // main locks the file, the classifier refuses it first.
+    assert.match(
+      await dryRun(['scripts/check-hidden-code.mjs']),
+      /^NO VERDICT \((?:protected path|tier|founder locked|founder-lock)\)\n$/,
+    );
     for (const option of ['--repo', '--pr', '--head', '--base']) {
       assert.equal(await dryRun([locked, option]), 'NO VERDICT (dash path)\n', option);
     }
@@ -1616,5 +1628,320 @@ test('the posted comment keeps the ledger line fifth and shows the findings as p
     assert.equal(tally.globalDaily, 125);
     // The verdict file keeps the findings as the model wrote them.
     assert.equal(readOut(root, 'verdict.txt'), `VERDICT: PASS\nHEAD: ${HEAD}\n${account}\n${findings}\n`);
+  });
+});
+
+// Round 5 (the reviews at cdb2d42). Each test below fails when the fix it names is reverted.
+
+function ran(stdout = '') {
+  return { status: 0, signal: null, stdout, stderr: '' };
+}
+
+/** A spawn stand-in for a whole run: git, a classifier and a scan that call the change clean, and npm. */
+function cleanTools(specs, listed, extra = {}) {
+  return (spec) => {
+    specs.push(spec);
+    const args = spec.args ?? [];
+    if (spec.command === 'git' && args.includes('merge-base')) return ran(`${OTHER}\n`);
+    if (spec.command === 'git' && args.includes('--name-only')) return ran(listed);
+    if (spec.command === 'git' && args.includes(MAIN_REF)) return ran(extra.table ?? '');
+    if (spec.command === 'git') return ran('');
+    if (spec.command === 'node' && args.includes('--json')) return ran('{"tier":"low","founderLocked":false}');
+    if (spec.command === 'node' && args.includes('--founder-locked')) return ran('founder-lock: ok\n');
+    if (spec.command === 'node') return ran('hidden scan clean.\n');
+    if (spec.command === 'npm' && extra.npm) return extra.npm(spec);
+    return { status: 2, signal: null, stdout: '', stderr: '' };
+  };
+}
+
+test('the runner starts only the tools on the list, and each one is a protected path', () => {
+  const root = mkdtempSync(path.join(realpathSync(tmpdir()), 'ci-reviewer-tools-'));
+  try {
+    const checkout = path.join(root, 'checkout');
+    const main = path.join(root, 'main');
+    const tool = path.join(root, 'tool');
+    for (const dir of [checkout, main, tool]) mkdirSync(dir);
+    const specs = [];
+    const result = collectFromTools({
+      env: {
+        PATH: '/usr/bin',
+        CI_REVIEWER_CHECKOUT: checkout,
+        CI_REVIEWER_MAIN_DIR: main,
+        CI_REVIEWER_BASE: 'refs/remotes/origin/main',
+        CI_REVIEWER_HEAD: HEAD,
+      },
+      toolCwd: tool,
+      spawn: cleanTools(specs, 'docs/note.md\0'),
+    });
+    assert.equal(result.tier, 'low');
+    // What the runner put beside itself to run: the list, and nothing else.
+    assert.deepEqual(readdirSync(path.join(main, 'scripts')).sort(), [...TOOL_FILES].sort());
+    // What it started. Every process is git or node, and every node script is
+    // a file of the list, in that folder. A tool started from anywhere else, or
+    // one that is not on the list, fails here.
+    assert.deepEqual([...new Set(specs.map((spec) => spec.command))].sort(), ['git', 'node']);
+    const started = specs.filter((spec) => spec.command === 'node').map((spec) => spec.args[0]);
+    assert.equal(started.length, 3);
+    for (const script of started) {
+      assert.equal(path.dirname(script), path.join(main, 'scripts'), script);
+      assert.equal(TOOL_FILES.includes(path.basename(script)), true, script);
+      assert.equal(isProtectedPath(`scripts/${path.basename(script)}`), true, script);
+    }
+    assert.deepEqual([...new Set(started.map((script) => path.basename(script)))].sort(), [
+      'check-hidden-code.mjs',
+      'risk-tier.mjs',
+    ]);
+    // The third name on the list is read by the classifier, so it is protected with it.
+    for (const name of TOOL_FILES) assert.equal(isProtectedPath(`scripts/${name}`), true, name);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a pull request that changes only the hidden-code scan gets no review, and nothing is spent', async () => {
+  await withRoot(async (root) => {
+    layout(root);
+    const attempt = async (phase, listed) => {
+      let creds = 0;
+      let queries = 0;
+      const result = await run(root, {
+        phase,
+        env: envFor(root),
+        table: fundedTable(),
+        now: NOW,
+        // The classifier and the scan call the change clean, as main's own
+        // tools did at 109aa1cbc: tier low, not locked, no hidden code.
+        spawn: cleanTools([], listed),
+        installSdk: () => {
+          throw new Error('install');
+        },
+        credentials: async () => {
+          creds += 1;
+          throw new Error('creds');
+        },
+        query: () => {
+          queries += 1;
+          throw new Error('query');
+        },
+      });
+      return { ...result, creds, queries };
+    };
+    for (const phase of ['dry-run', 'prepare', 'review']) {
+      for (const listed of ['scripts/check-hidden-code.mjs\0', 'docs/note.md\0scripts/check-hidden-code.mjs\0']) {
+        const result = await attempt(phase, listed);
+        assert.equal(result.stdout, 'NO VERDICT (protected path)\n', `${phase} ${JSON.stringify(listed)}`);
+        assert.equal(result.code, 0);
+        assert.equal(result.creds, 0);
+        assert.equal(result.queries, 0);
+        assert.equal(readOut(root, 'post.txt'), 'skip\n');
+        assert.equal(readOut(root, 'comment.txt'), null);
+      }
+    }
+    // The control: the same harness finds an ordinary change eligible.
+    assert.equal((await attempt('dry-run', 'docs/note.md\0')).stdout, 'NO VERDICT (no key)\n');
+  });
+});
+
+test('git and the two tools get no variable whose name says credential, by the rule the scan uses', () => {
+  // The two Depot names the probe saw on a runner. Neither is on the fixed list.
+  const depot = {
+    DEPOT_CACHE_TOKEN: 'depot-cache-value-0002',
+    DEPOT_SNAPSHOT_TOKEN: 'depot-snapshot-value-0003',
+  };
+  const plain = {
+    PATH: '/usr/bin',
+    HOME: '/home/runner',
+    RUNNER_TEMP: '/home/runner/work/_temp',
+    CI_REVIEWER_PAID: 'on',
+    GIT_ASKPASS: '/bin/true',
+    KEYBOARD_LAYOUT: 'us',
+  };
+  assert.deepEqual(childEnv({ ...plain, ...depot }), plain);
+
+  // One rule for both lists. The names are written out: the fixed list, names
+  // the pattern must catch (one for each of its words, in both letter cases),
+  // and ordinary names that only look like them.
+  const fixed = [
+    'ACTIONS_ID_TOKEN_REQUEST_TOKEN',
+    'ACTIONS_ID_TOKEN_REQUEST_URL',
+    'ACTIONS_RUNTIME_TOKEN',
+    'ANTHROPIC_API_KEY',
+    'ANTHROPIC_AUTH_TOKEN',
+    'ANTHROPIC_PROFILE',
+    'ANTHROPIC_SCOPE',
+    'DEPOT_TOKEN',
+    'GH_TOKEN',
+    'GITHUB_TOKEN',
+    'NODE_AUTH_TOKEN',
+  ];
+  const credentialNames = [
+    'DEPOT_CACHE_TOKEN',
+    'DEPOT_SNAPSHOT_TOKEN',
+    'TURBO_TOKEN',
+    'npm_config_authtoken',
+    'SOME_CLIENT_SECRET',
+    'my_secret',
+    'DB_PASSWORD',
+    'PGPASSWD',
+    'AWS_CREDENTIAL_FILE',
+    'GOOGLE_APPLICATION_CREDENTIALS',
+    'X_API_KEY',
+    'XAPIKEY',
+    'SSH_PRIVATE_KEY',
+    'SIGNING_PRIVATEKEY',
+    'AWS_ACCESS_KEY_ID',
+    'S3_ACCESSKEY',
+  ];
+  const ordinary = [
+    ...Object.keys(plain),
+    'CI',
+    'GITHUB_REPOSITORY',
+    'GITHUB_OUTPUT',
+    'CI_REVIEWER_HEAD',
+    'MONKEY',
+    'TOKYO',
+    'PASSPORT_OFFICE',
+    'KEY_COUNT',
+    'ACCESS_LOG',
+  ];
+  const env = {};
+  for (const [index, name] of [...fixed, ...credentialNames, ...ordinary].entries()) {
+    env[name] = `value-${index}-of-${name}`;
+  }
+  const scanned = new Set(sensitiveEnvValues(env));
+  const passed = childEnv(env);
+  for (const name of credentialNames) {
+    assert.equal(scanned.has(env[name]), true, `${name} is not on the scan list`);
+    assert.equal(Object.hasOwn(passed, name), false, `${name} reaches a child`);
+  }
+  for (const name of fixed) assert.equal(Object.hasOwn(passed, name), false, `${name} reaches a child`);
+  for (const name of ordinary) {
+    assert.equal(scanned.has(env[name]), false, `${name} is on the scan list`);
+    assert.equal(passed[name], env[name], `${name} does not reach a child`);
+  }
+  // Nothing the scan holds is in any child's environment.
+  assert.deepEqual(Object.values(passed).filter((value) => scanned.has(value)), []);
+});
+
+test('no process the runner starts is handed a Depot token or the request credential', async () => {
+  await withRoot(async (root) => {
+    layout(root);
+    const held = {
+      DEPOT_TOKEN: 'depot-job-value-0001',
+      DEPOT_CACHE_TOKEN: 'depot-cache-value-0002',
+      DEPOT_SNAPSHOT_TOKEN: 'depot-snapshot-value-0003',
+      ACTIONS_RUNTIME_TOKEN: 'runtime-value-0004',
+    };
+    const specs = [];
+    const seen = [];
+    const sdk = '@anthropic-ai/claude-agent-sdk';
+    const table = `${JSON.stringify({
+      version: 1,
+      ledger_since: '2026-11-23T00:00:00Z',
+      daily_cap_usd_all: 45,
+      accounts: [account('BH1', 1)],
+    })}\n`;
+    const result = await run(root, {
+      phase: 'review',
+      env: envFor(root, { ...held, CI_REVIEWER_NOTE: 'ordinary-note-value' }),
+      now: NOW,
+      credentials: credsFor(root, [], { count: 0 }),
+      spawn: cleanTools(specs, 'docs/note.md\0', {
+        table,
+        npm(spec) {
+          const prefix = spec.args[spec.args.indexOf('--prefix') + 1];
+          plantPackage(prefix, sdk, '0.3.325');
+          plantPackage(prefix, `${sdk}-linux-x64`, '0.3.325');
+          return ran('');
+        },
+      }),
+      importSdk: async () => ({ query: queryFor(seen, passText()) }),
+    });
+    // A whole paid review ran: every process the runner can start was started.
+    assert.equal(result.stdout, 'VERDICT: PASS\n');
+    assert.deepEqual(
+      specs.map((spec) => spec.command).sort(),
+      ['git', 'git', 'git', 'git', 'git', 'node', 'node', 'node', 'npm'],
+    );
+    const request = envFor(root);
+    const values = [
+      ...Object.values(held),
+      request.ACTIONS_ID_TOKEN_REQUEST_TOKEN,
+      request.ACTIONS_ID_TOKEN_REQUEST_URL,
+    ];
+    const envs = [...specs.map((spec) => [spec.command, spec.env]), ['the SDK', seen[0].options.env]];
+    assert.equal(envs.length, 10);
+    for (const [who, env] of envs) {
+      for (const name of Object.keys(env)) {
+        assert.doesNotMatch(name, /^(?:DEPOT_|ACTIONS_)/, `${who} is given ${name}`);
+      }
+      for (const value of values) {
+        assert.equal(Object.values(env).includes(value), false, `${who} is given a credential value`);
+      }
+    }
+    // The control: an ordinary variable still reaches git and the two tools.
+    for (const spec of specs.filter((item) => item.command !== 'npm')) {
+      assert.equal(spec.env.CI_REVIEWER_NOTE, 'ordinary-note-value', spec.command);
+    }
+  });
+});
+
+test('a token one or two levels down in the cache file, or in a list, is redacted too', async () => {
+  await withRoot(async (root) => {
+    layout(root);
+    const cache = {
+      version: 2,
+      session: {
+        label: 'plain-' + 'label-value',
+        access_token: 'nested-' + 'secret-value',
+        account: { id_token: 'deeper-' + 'secret-value' },
+      },
+      history: [{ refresh_token: 'listed-' + 'secret-value' }],
+    };
+    const review = (finding) => run(root, {
+      phase: 'review',
+      env: envFor(root),
+      collect: () => eligible(),
+      table: fundedTable(),
+      now: NOW,
+      installSdk: () => {
+        throw new Error('install');
+      },
+      credentials: (account, env) => credentials(account, env, {
+        fetch: async () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({ value: 'minted-' + 'token-value' }),
+        }),
+        schedule: () => ({ unref() {} }),
+      }),
+      query: ({ options }) => {
+        writeFileSync(
+          path.join(options.env.CLAUDE_CODE_FEDERATION_CACHE_DIR, 'session.json'),
+          JSON.stringify(cache),
+        );
+        return (async function* () {
+          yield {
+            type: 'result',
+            subtype: 'success',
+            result: passText(`Low: the log shows ${finding}`),
+            is_error: false,
+            total_cost_usd: 1.25,
+          };
+        })();
+      },
+    });
+    for (const token of [cache.session.access_token, cache.session.account.id_token, cache.history[0].refresh_token]) {
+      const result = await review(token);
+      assert.equal(result.code, 1, token);
+      assert.equal(result.stdout, 'NO VERDICT (redacted)\n', token);
+      assert.equal(readOut(root, 'post.txt'), 'redacted\n', token);
+      assert.equal(readOut(root, 'verdict.txt'), null, token);
+    }
+    // The control: a nested value under another key is not a token.
+    const plain = await review(cache.session.label);
+    assert.equal(plain.code, 0);
+    assert.equal(plain.stdout, 'VERDICT: PASS\n');
+    assert.equal(readOut(root, 'post.txt'), 'post\n');
   });
 });

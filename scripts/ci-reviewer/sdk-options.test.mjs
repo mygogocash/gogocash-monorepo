@@ -203,3 +203,58 @@ test('an install is accepted only when it holds the pinned SDK and its platform 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+// Round 5 (R4-L1 of the scripts review at cdb2d42).
+
+test('a package nested inside the SDK or a platform package is refused, at any depth', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-sdk-nested-'));
+  const sdk = '@anthropic-ai/claude-agent-sdk';
+  const platform = `${sdk}-linux-x64`;
+  const at = (name, version = '0.3.325') => [name, { name, version }];
+  const top = [at(sdk), at(platform)];
+  const inside = (dir, name, ...rest) => path.join(dir, 'node_modules', ...name.split('/'), ...rest);
+  const nest = (folder, name, version) => {
+    const target = path.join(folder, 'node_modules', ...name.split('/'));
+    fs.mkdirSync(target, { recursive: true });
+    fs.writeFileSync(path.join(target, 'package.json'), JSON.stringify({ name, version }));
+  };
+  try {
+    // The control: ordinary folders and files inside the two packages are fine.
+    const plain = plant(root, top, (dir) => {
+      fs.mkdirSync(inside(dir, sdk, 'vendor', 'ripgrep', 'bin'), { recursive: true });
+      fs.writeFileSync(inside(dir, sdk, 'vendor', 'ripgrep', 'bin', 'rg'), 'x');
+      fs.writeFileSync(inside(dir, sdk, 'sdk.mjs'), 'export {};\n');
+      fs.mkdirSync(inside(dir, platform, 'node_modules_notes'));
+      fs.writeFileSync(inside(dir, platform, 'claude'), 'x');
+    });
+    assert.equal(sdkInstallIsPinned(plain), true);
+
+    const refused = {
+      // where npm puts a peer it resolved when the top level holds another version
+      'a peer under the SDK': (dir) => nest(inside(dir, sdk), 'zod', '4.6.7'),
+      'a scoped peer under the SDK': (dir) => nest(inside(dir, sdk), '@anthropic-ai/sdk', '1.13.0'),
+      'a package under the platform package': (dir) => nest(inside(dir, platform), 'zod', '4.6.7'),
+      // even one named and versioned like the pinned SDK is a second copy
+      'the SDK again, nested': (dir) => nest(inside(dir, sdk), sdk, '0.3.325'),
+      'two folders down': (dir) => nest(inside(dir, sdk, 'vendor', 'tools'), 'zod', '4.6.7'),
+      'five folders down': (dir) => nest(inside(dir, platform, 'a', 'b', 'c', 'd', 'e'), 'zod', '4.6.7'),
+      'an empty nested node_modules': (dir) => fs.mkdirSync(inside(dir, sdk, 'node_modules')),
+      'a link named node_modules': (dir) => fs.symlinkSync(os.tmpdir(), inside(dir, sdk, 'node_modules')),
+      'a file named node_modules': (dir) => fs.writeFileSync(inside(dir, platform, 'node_modules'), 'x'),
+      'a link named node_modules, two folders down': (dir) => {
+        fs.mkdirSync(inside(dir, sdk, 'vendor', 'tools'), { recursive: true });
+        fs.symlinkSync(os.tmpdir(), inside(dir, sdk, 'vendor', 'tools', 'node_modules'));
+      },
+      // npm writes no link into a package. One could lead to a folder this check never reads.
+      'a link with another name': (dir) => fs.symlinkSync(os.tmpdir(), inside(dir, sdk, 'vendor')),
+      'a link to a file, in the platform package': (dir) => {
+        fs.symlinkSync(inside(dir, sdk, 'package.json'), inside(dir, platform, 'claude'));
+      },
+    };
+    for (const [label, add] of Object.entries(refused)) {
+      assert.equal(sdkInstallIsPinned(plant(root, top, add)), false, label);
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

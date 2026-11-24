@@ -6,7 +6,7 @@ This note is the operator guide for the read-only CI reviewer. Reusable lessons 
 
 A `pull_request` event prints `NO VERDICT (dry run)`. A manual dry-run phase prints `NO VERDICT (no key)`. That phase does not mint a token and does not read the OIDC request environment.
 
-`CI_REVIEWER_PAID` must equal `on` or the run prints `NO VERDICT (paused)`. An unset switch is off. Turn paid off with `depot ci vars set CI_REVIEWER_PAID --repo mygogocash/gogocash-monorepo --value off`. Turn it on with `depot ci vars set CI_REVIEWER_PAID --repo mygogocash/gogocash-monorepo --value on`. Do not run those commands from this note. Do not print or run a Depot secret command.
+`CI_REVIEWER_PAID` must equal `on` or the run prints `NO VERDICT (paused)`. An unset switch is off. The gate job reads the switch. When it is not `on`, the review job does not start. That is the only job with `id-token: write`, so with the switch off no job of the run can ask for a token. The prepare job still prints the line. Turn paid off with `depot ci vars set CI_REVIEWER_PAID --repo mygogocash/gogocash-monorepo --value off`. Turn it on with `depot ci vars set CI_REVIEWER_PAID --repo mygogocash/gogocash-monorepo --value on`. Do not run those commands from this note. Do not print or run a Depot secret command.
 
 A dispatch for a pull request that is closed or merged prints `NO VERDICT (pull request not open)`. The review job reads the head and the state of the pull request in one call. Only the exact state `OPEN` is reviewed. A state that cannot be read is not open.
 
@@ -38,6 +38,8 @@ Eligibility is ten clauses in order. The first one refuses a changed path that s
 
 The other nine clauses are unchanged: the tier, the hidden-code scan, the founder lock, the file cap of 100 and the protected paths.
 
+The protected paths include every file of `main` that the runner starts, or hands to a tool it starts: the folder `scripts/ci-reviewer/`, and in `scripts/` the files `risk-tier.mjs`, `risk-tier.config.json` and `check-hidden-code.mjs`. Those files run in the review job, beside the token request credential. A pull request that changes one of them ends `NO VERDICT (protected path)`, also when the classifier calls the change low and unlocked. The three file names are the list `TOOL_FILES` in `scripts/ci-reviewer/eligibility.mjs`. The runner copies and starts the files on that list, and the protected paths read the same list, so a tool added to it is protected with it. A test fails if the runner starts a script that is not on the list, or if the workflow copies another file of `main` to run.
+
 ## Where the account table is read
 
 Selection reads the account table with `git show` of `refs/remotes/origin/main:scripts/ci-reviewer/accounts.json`. It never reads the copy in the pull request checkout. The gate job does not read the table.
@@ -56,7 +58,7 @@ Fronk checks the GoGoCash Console before any paid review. Check the Console. Use
 
 The credential module returns `env` and `cleanup`. `env` holds the five federation names, `HOME`, and `CLAUDE_CODE_FEDERATION_CACHE_DIR`. The token file is refreshed every 60 seconds. `cleanup` deletes that directory and runs on every exit path. It waits at most 5 seconds for a refresh in flight. The request-token names stay inside the credential module.
 
-An identity token can be exchanged once. The CLI stores each Claude token it gets in the cache folder. The credential module checks that folder every second. When a file there is new or changed, the token in the file is spent, and the module mints the next one at once. It does not start such a mint sooner than 5 seconds after the mint before it. This matters after a 401 from the API: the CLI then exchanges again at once, and it finds a token it can still exchange.
+An identity token can be exchanged once. The CLI stores each Claude token it gets in the cache folder. The credential module checks that folder every second. When a file there is new or changed, the token in the file is spent, and the module mints the next one at once. It does not start such a mint sooner than 5 seconds after the mint before it. The new state of the folder is recorded only when its token is in the file. So a mint on demand that fails is tried again by the next check after those 5 seconds, until one succeeds. One such mint runs at a time. This matters after a 401 from the API: the CLI then exchanges again at once, and it finds a token it can still exchange.
 
 Two limits remain. The next token is in the file about 1 to 6 seconds after an exchange: up to a second for the check, the 5 seconds between two mints when a mint was just made, and the mint itself. A second exchange before that still reads the spent token and fails. The check also depends on the pinned CLI writing its cache file, which was seen on macOS and read in the Linux binary, not run on a Depot runner. In both cases the review ends with an error line at its true cost, and a new dispatch starts clean.
 
@@ -64,7 +66,7 @@ Two limits remain. The next token is in the file about 1 to 6 seconds after an e
 
 The review job installs `@anthropic-ai/claude-agent-sdk@0.3.325` in a temp folder outside the checkout, with `--ignore-scripts`, `--omit=peer` and `--legacy-peer-deps`. The SDK names three peers by open range and loads none of them. Without those two flags npm adds about 100 packages, and a range can resolve to a package published the same day. With them the folder holds two packages: the SDK and the one platform package for the runner. Both are pinned to `0.3.325`, published on 13 November 2026.
 
-The runner then reads what is on disk. Any package besides the SDK and its platform packages, or any other version, ends the run with `NO VERDICT (error: sdk)` before the SDK is loaded. That check does not depend on which npm ran. The runner removes the install folder and the npm home when the review ends.
+The runner then reads what is on disk. Any package besides the SDK and its platform packages, or any other version, ends the run with `NO VERDICT (error: sdk)` before the SDK is loaded. That includes a package nested inside one of them: anything named `node_modules` in a package folder, at any depth, is refused, and so is a link. That check does not depend on which npm ran. The runner removes the install folder and the npm home when the review ends.
 
 To move the pin, change `SDK_VERSION` in `scripts/ci-reviewer/sdk-options.mjs` to a version at least 7 days old.
 
@@ -90,21 +92,22 @@ A redacted review is the one case that is billed a flat 5.00 USD although its co
 
 ## The posted comment
 
-The first five lines of a comment are the runner's own: the title, a blank line, the verdict, the head and the account line. The ledger reads the fifth line. The model's findings follow inside one fenced code block, so GitHub shows them as plain text. No image is fetched, no mention notifies anyone, and no HTML renders. The fence is one backtick longer than the longest run of backticks in the findings, so the findings cannot close it. The verdict file in the artifact keeps the findings as the model wrote them.
+The first five lines of a comment are the runner's own: the title, a blank line, the verdict, the head and the account line. The ledger reads the fifth line. The model's findings follow inside one fenced code block, so GitHub shows them as plain text. No image is fetched, no mention notifies anyone, and no HTML renders. The fence is one backtick longer than the longest run of backticks in the findings, so the findings cannot close it. A run of more than 64 backticks is cut to 64 before the fence is sized, so backticks cannot push the findings out of the comment. The verdict file in the artifact keeps the findings as the model wrote them.
 
 The brief asks the model to start each finding line with its severity word and a colon. A `VERDICT: PASS` whose findings name a Critical, High or Medium finding becomes `VERDICT: FAIL`. The check reads the shape of each line in any letter case:
 
-- the word at the start of a line or of a table cell, after any symbols (a bullet, a heading, a quote, emphasis, a bracket, an arrow, an emoji), after a list mark such as `1.`, `2)`, `1.1`, `a)` or `ii.`, and after a label such as `Severity:`, `Risk level:`, `Finding 2 -`, `Issue #3:` or `H1`;
+- the word at the start of a line or of a table cell, after any symbols (a bullet, a heading, a quote, emphasis, a bracket, an arrow, an emoji), after a checked task mark `[x]`, after a list mark such as `1.`, `2)`, `1.1`, `a)` or `ii.`, and after a label such as `Severity:`, `Risk level:`, `Finding 2 -`, `Issue #3:` or `H1`;
+- the word after a bare list number, in two shapes only: the number before a dash (`1 - High`), or the number before the word and a colon (`1 High: x`, `#1 High: x`);
 - the word alone in brackets anywhere in a line, or after `Severity:` anywhere in a line;
 - the word last on a line, after a colon, a bar, or a dash that follows a space.
 
-Prose that only uses one of the words stays a PASS, and so does a count such as `3 high-priority tests`. The check is a net under the model's own first line, not a parser: text written to slip through it can. It can turn a PASS into a FAIL and never the other way.
+Prose that only uses one of the words stays a PASS, and so does a count such as `3 high-priority tests` or `0 Critical, 0 High`. The check is a net under the model's own first line, not a parser: text written to slip through it can. It can turn a PASS into a FAIL and never the other way.
 
 ## The verdict scan
 
 The scan redacts a verdict that holds a known token shape or one of these exact values: the identity token, the tokens in the federation cache, the token request URL and credential, and the value of every environment variable whose name says credential, such as `DEPOT_TOKEN`, `DEPOT_CACHE_TOKEN` and `ACTIONS_RUNTIME_TOKEN`. Values shorter than 8 characters are not scanned for.
 
-The scan is a net, not a wall. A value that is wrapped over lines, reversed or encoded again passes. The wall is in front of it: the model has no tool that reads outside the checkout, and the SDK child's environment holds none of those values.
+The scan is a net, not a wall. A value that is wrapped over lines, reversed or encoded again passes. The wall is in front of it: the model has no tool that reads outside the checkout, and the SDK child's environment holds none of those values. git and `main`'s two tools do not get them either. Their environment leaves out a fixed list of names, and every name the scan's own rule calls a credential, such as `DEPOT_CACHE_TOKEN` and `DEPOT_SNAPSHOT_TOKEN`.
 
 ## The ledger
 

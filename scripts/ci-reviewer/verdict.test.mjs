@@ -72,6 +72,9 @@ function comment(findings, verdictLine = 'VERDICT: PASS') {
   return formatComment({ verdictLine, head, accountLine: ACCOUNT, findings });
 }
 
+/** The runner's own five lines of a PASS comment. The block of findings follows a blank line. */
+const TOP = `CI review VERDICT: PASS at ${head.slice(0, 7)}\n\nVERDICT: PASS\nHEAD: ${head}\n${ACCOUNT}\n`;
+
 test('the first five comment lines are the runner own, and the ledger line is the fifth', () => {
   const lines = comment('Low: a note').split('\n');
   assert.deepEqual(lines, [
@@ -133,9 +136,70 @@ test('a comment at the cap is cut inside the block and still closed', () => {
   const fence = '`'.repeat(41);
   assert.equal(text.split('\n')[6], fence);
   assert.equal(text.endsWith(`y\n${fence}\n`), true);
-  // Backticks alone, longer than the comment: the findings are left out whole.
+  // Backticks alone, longer than the comment: the run is shortened (round 5),
+  // so the block is there and closed. It was left out whole before.
   const flood = comment('`'.repeat(COMMENT_CAP));
-  assert.equal(flood, `CI review VERDICT: PASS at ${head.slice(0, 7)}\n\nVERDICT: PASS\nHEAD: ${head}\n${ACCOUNT}\n`);
+  assert.equal(flood, `${TOP}\n${'`'.repeat(65)}\n${'`'.repeat(64)}\n${'`'.repeat(65)}\n`);
+  // The runner's own lines can still fill the comment. Then no block is
+  // opened: the lines are kept, cut at the cap.
+  const headLines = (accountLength) => formatComment({
+    verdictLine: 'VERDICT: PASS',
+    head,
+    accountLine: 'a'.repeat(accountLength),
+    findings: 'Low: a note',
+  });
+  const full = headLines(COMMENT_CAP);
+  assert.equal(full.length, COMMENT_CAP);
+  assert.equal(full.includes('`'), false);
+  // The edge: room for one character of findings, and room for none.
+  const fixed = TOP.length - ACCOUNT.length;
+  const block = '\n```\n\n```\n'.length;
+  const one = headLines(COMMENT_CAP - fixed - block - 1);
+  assert.equal(one.length, COMMENT_CAP);
+  assert.equal(one.endsWith('a\n\n```\nL\n```\n'), true);
+  const none = headLines(COMMENT_CAP - fixed - block);
+  assert.equal(none.length, COMMENT_CAP - block);
+  assert.equal(none.includes('`'), false);
+});
+
+// Round 5 (N5 of the review at cdb2d42).
+
+test('a long run of backticks is shortened before the fence is sized, so the findings stay in the comment', () => {
+  const kept = '`'.repeat(64);
+  const fence = '`'.repeat(65);
+  // At cdb2d42 a run of 20,000 made 40,002 of the comment's characters fence,
+  // and a run of 33,000 left the five head lines and no findings.
+  for (const size of [20000, 33000, COMMENT_CAP, 100000]) {
+    const findings = `Low: before the run\n${'`'.repeat(size)}\nLow: after the run`;
+    assert.equal(
+      comment(findings),
+      `${TOP}\n${fence}\nLow: before the run\n${kept}\nLow: after the run\n${fence}\n`,
+      `${size} backticks`,
+    );
+    // Only the comment is changed. The verdict file keeps the run as written.
+    const rendered = renderVerdict({ verdictLine: 'VERDICT: PASS', head, accountLine: ACCOUNT, findings });
+    assert.equal(rendered.includes('`'.repeat(size)), true, `${size} backticks`);
+  }
+  // A run of 64 is kept as written. One of 65 is the shortest that is cut.
+  assert.equal(comment(`a${kept}b`), `${TOP}\n${fence}\na${kept}b\n${fence}\n`);
+  assert.equal(comment(`a${kept}\`b`), `${TOP}\n${fence}\na${kept}b\n${fence}\n`);
+  // Every long run is cut, wherever it stands, and a short one between them is not.
+  assert.equal(
+    comment(`x${'`'.repeat(70)}y\`\`\`\`\`z${'`'.repeat(300)}\n${'`'.repeat(5000)}`),
+    `${TOP}\n${fence}\nx${kept}y\`\`\`\`\`z${kept}\n${kept}\n${fence}\n`,
+  );
+  // The cut at the cap comes after the shortening, and the block is still closed.
+  const long = comment(`${'`'.repeat(20000)}\n${'y'.repeat(COMMENT_CAP)}`);
+  assert.equal(long.length, COMMENT_CAP);
+  assert.equal(long.startsWith(`${TOP}\n${fence}\n${kept}\nyyy`), true);
+  assert.equal(long.endsWith(`y\n${fence}\n`), true);
+  // No line inside a block can close it: the fence is longer than any run left.
+  for (const text of [long, comment(`${'`'.repeat(33000)}\n${'`'.repeat(64)}\n${'`'.repeat(65)}`)]) {
+    const lines = text.split('\n');
+    assert.equal(lines[6], fence);
+    assert.equal(lines.at(-2), fence);
+    for (const line of lines.slice(7, -2)) assert.equal(/^ {0,3}`{65,}\s*$/.test(line), false);
+  }
 });
 
 // The ways a model writes a blocking finding. Each one must turn a PASS into a FAIL.
@@ -208,6 +272,16 @@ const BLOCKING_SHAPES = [
   'The guard is missing (severity = high) and must be fixed',
   'Finding 1 - Risk: High, the guard is missing',
   'H2 / Impact: Medium, a retry loop',
+  // the four the scripts review at cdb2d42 found: a checked task, and a bare number first
+  '- [x] High: x',
+  '- [X] High: x',
+  '#1 High: x',
+  '1 - High: x',
+  '1 High: x',
+  // each of the three new rules has a case only it catches
+  '[x] High: x',
+  `12 ${String.fromCodePoint(0x2013)} Medium, a retry loop`,
+  '12 **High**: x',
 ];
 
 test('every way to write a blocking finding turns a PASS into a FAIL', () => {
@@ -260,6 +334,17 @@ test('a PASS stays a PASS when no finding is blocking', () => {
     `${String.fromCodePoint(0x2705)} No blocking findings.`,
     '[!NOTE] Low: a typo',
     'P2 - Low',
+    // round 5: a checked task and a numbered line that name no blocking finding
+    '- [x] Low: the typo is fixed',
+    '- [x] reviewed the highest-risk file',
+    '#2 Low: a note',
+    '1 - Low: a note',
+    '1 Low: a note',
+    // a count is not a finding: after a bare number the word counts only before a colon
+    '0 Critical, 0 High, 0 Medium, 2 Low',
+    '1 high and 2 medium findings of the last round are closed',
+    '2 medium files and 1 high file were read',
+    '1234 High: a four-digit number is not a list number',
   ];
   for (const line of clean) {
     const parsed = parseModelVerdict(text('VERDICT: PASS', line), head);

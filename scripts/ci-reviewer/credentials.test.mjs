@@ -474,3 +474,136 @@ test('a refresh that fails does not stop the refreshes after it', async () => {
     fs.rmSync(temp, { recursive: true, force: true });
   }
 });
+
+// Round 5 (N6 and N4 of the review at cdb2d42).
+
+test('a mint on demand that fails is tried again, and the spent token is replaced', async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-cred-'));
+  const scheduled = new Map();
+  let clock = 1000000;
+  let calls = 0;
+  // The second mint throws, the third answers 500, the fourth hangs until its
+  // signal aborts. Every other mint answers with a token named by its number.
+  const result = await credentials(account(), env(temp), {
+    fetch: (url, options) => {
+      calls += 1;
+      if (calls === 2) return Promise.reject(new Error('network down'));
+      if (calls === 3) return Promise.resolve({ ok: false, status: 500, body: { cancel: async () => {} } });
+      if (calls === 4) {
+        return new Promise((resolve, reject) => {
+          options.signal.addEventListener('abort', () => reject(options.signal.reason));
+        });
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ value: `token-${calls}` }) });
+    },
+    now: () => clock,
+    mintTimeoutMs: 30,
+    schedule(fn, ms) {
+      scheduled.set(ms, fn);
+      return { unref() {} };
+    },
+  });
+  const tokenFile = result.env.ANTHROPIC_IDENTITY_TOKEN_FILE;
+  const cacheFile = path.join(result.env.CLAUDE_CODE_FEDERATION_CACHE_DIR, 'session.json');
+  const spent = scheduled.get(1000);
+  try {
+    assert.equal(fs.readFileSync(tokenFile, 'utf8'), 'token-1');
+    // The CLI exchanged token-1 and stored its Claude token: token-1 is spent.
+    fs.writeFileSync(cacheFile, '{"access_token":"claude-token-a"}');
+    for (const attempt of [2, 3, 4]) {
+      clock += 5000;
+      await spent();
+      assert.equal(calls, attempt);
+      // A failed mint leaves the token file as it was, and the cache state unrecorded.
+      assert.equal(fs.readFileSync(tokenFile, 'utf8'), 'token-1');
+      // Inside the floor the retry waits. It is not dropped.
+      clock += 4999;
+      await spent();
+      assert.equal(calls, attempt, 'a retry started inside the floor');
+      clock += 1;
+    }
+    // The next check asks again, although the cache folder did not change again.
+    await spent();
+    assert.equal(calls, 5);
+    assert.equal(fs.readFileSync(tokenFile, 'utf8'), 'token-5');
+    assert.equal(fs.statSync(tokenFile).mode & 0o777, 0o600);
+    // Now the state is recorded: the same cache content asks for nothing more.
+    clock += 60000;
+    await spent();
+    await spent();
+    assert.equal(calls, 5);
+    // The next exchange is seen as before.
+    fs.writeFileSync(cacheFile, '{"access_token":"claude-token-bb"}');
+    await spent();
+    assert.equal(calls, 6);
+    assert.equal(fs.readFileSync(tokenFile, 'utf8'), 'token-6');
+  } finally {
+    await result.cleanup();
+    assert.deepEqual(oidcLeft(temp), []);
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test('while a mint on demand is in flight, the check starts no second one', async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-cred-'));
+  const scheduled = new Map();
+  let clock = 1000000;
+  let calls = 0;
+  let release;
+  const result = await credentials(account(), env(temp), {
+    fetch: () => {
+      calls += 1;
+      if (calls !== 2) return Promise.resolve({ ok: true, status: 200, json: async () => ({ value: `token-${calls}` }) });
+      // The second mint answers only when released.
+      return new Promise((resolve) => {
+        release = () => resolve({ ok: true, status: 200, json: async () => ({ value: 'token-2' }) });
+      });
+    },
+    now: () => clock,
+    mintTimeoutMs: 60000,
+    cleanupWaitMs: 40,
+    schedule(fn, ms) {
+      scheduled.set(ms, fn);
+      return { unref() {} };
+    },
+  });
+  const tokenFile = result.env.ANTHROPIC_IDENTITY_TOKEN_FILE;
+  const cacheFile = path.join(result.env.CLAUDE_CODE_FEDERATION_CACHE_DIR, 'session.json');
+  const spent = scheduled.get(1000);
+  try {
+    fs.writeFileSync(cacheFile, '{"access_token":"claude-token-a"}');
+    clock += 5000;
+    const first = spent();
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+    assert.equal(calls, 2);
+    // The state is not recorded yet and the floor has passed: without a guard
+    // every check from here on would queue one more mint behind the slow one.
+    // A check that starts nothing returns nothing, so this needs no waiting.
+    for (let check = 0; check < 5; check += 1) {
+      clock += 5000;
+      assert.equal(spent(), undefined, `check ${check} started a mint`);
+    }
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+    assert.equal(calls, 2);
+    release();
+    await first;
+    assert.equal(fs.readFileSync(tokenFile, 'utf8'), 'token-2');
+    // Nothing was queued behind it, and its state is recorded.
+    clock += 60000;
+    await spent();
+    assert.equal(calls, 2);
+    // The guard is lifted: the next exchange is minted for.
+    fs.writeFileSync(cacheFile, '{"access_token":"claude-token-bb"}');
+    await spent();
+    assert.equal(calls, 3);
+    assert.equal(fs.readFileSync(tokenFile, 'utf8'), 'token-3');
+  } finally {
+    await result.cleanup();
+    assert.deepEqual(oidcLeft(temp), []);
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});

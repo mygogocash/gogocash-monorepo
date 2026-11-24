@@ -18,6 +18,9 @@
 # restores no cache, and only the Review step acts on text from the
 # pull request. The ledger step copies the comment list to a file
 # with fixed commands.
+# The review job starts only when the gate read the paid switch as
+# on. With the switch off, the one job with id-token: write does not
+# run.
 # The federation rule names the run, not the job. So no job of a
 # dispatch run runs code from the pull request: no dependency install,
 # no suite and no script from the checkout. Prepare has no id-token,
@@ -247,7 +250,7 @@ jobs:
 
   review:
     needs: [gate, prepare]
-    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.gate.result == 'success' && needs.gate.outputs.inputs_ok == 'yes' && needs.prepare.result == 'success'
+    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.gate.result == 'success' && needs.gate.outputs.inputs_ok == 'yes' && needs.gate.outputs.paid == 'on' && needs.prepare.result == 'success'
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 20
     concurrency:

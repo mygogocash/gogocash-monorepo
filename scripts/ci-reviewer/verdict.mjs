@@ -7,12 +7,17 @@ const HEAD_LINE = /^[0-9a-f]{40}$/;
 
 /**
  * What may stand in front of a severity word. In order: a GitHub alert such as
- * [!WARNING], an HTML tag, any run of characters that are neither letters nor
- * digits (space, bullet, emphasis, bracket, quote, table bar, arrow, emoji), a
- * dotted list number ("1.1"), a list number with its mark ("1." "2)"), and a
- * list letter or roman numeral with its mark ("a)" "ii.").
+ * [!WARNING], a checked task mark ("[x]"), an HTML tag, any run of characters
+ * that are neither letters nor digits (space, bullet, emphasis, bracket,
+ * quote, table bar, arrow, emoji), a dotted list number ("1.1"), a list number
+ * with its mark ("1." "2)"), a bare list number before a dash ("1 - High"), a
+ * bare list number before the word and a colon ("1 High: x"), and a list
+ * letter or roman numeral with its mark ("a)" "ii.").
+ *
+ * A bare number counts only in those two shapes. "3 high-priority tests" and
+ * "0 Critical, 0 High" are counts, not findings.
  */
-const LEAD = /^(?:\[![A-Za-z]{1,16}\]|<\/?[A-Za-z][^>]{0,40}>|[^\p{L}\p{N}]+|\d{1,3}(?:\.\d{1,3}){1,3}(?=\s)|\d{1,3}(?:\.\d{1,3}){0,3}[.):](?=\s)|(?:[A-Za-z]|[ivxlcdm]{1,6})[.)](?=\s))/iu;
+const LEAD = /^(?:\[![A-Za-z]{1,16}\]|\[x\](?=\s)|<\/?[A-Za-z][^>]{0,40}>|(?:(?!\[x\]\s)[^\p{L}\p{N}])+|\d{1,3}(?:\.\d{1,3}){1,3}(?=\s)|\d{1,3}(?:\.\d{1,3}){0,3}[.):](?=\s)|\d{1,3}(?=\s+[-\u2013\u2014]\s)|\d{1,3}(?=\s+(?:\*\*|__|`)?(?:critical|high|medium)(?:\*\*|__|`)?\s*:)|(?:[A-Za-z]|[ivxlcdm]{1,6})[.)](?=\s))/iu;
 /**
  * A label in front of the word: "Severity:", "Risk level -", "Finding 2 -",
  * "Issue #3:", or a short id such as "H1" or "F-2".
@@ -105,6 +110,19 @@ export function renderVerdict({ verdictLine, head, accountLine, findings }) {
   return `${lines.join('\n')}\n`;
 }
 
+/** The longest run of backticks a comment keeps as written. A nested fence uses four or five. */
+const TICK_RUN_CAP = 64;
+const LONG_TICK_RUN = new RegExp('`{' + (TICK_RUN_CAP + 1) + ',}', 'g');
+
+/**
+ * A longer run is cut to the cap. The fence is sized from the text after this,
+ * so it is at most one backtick longer than the cap and backticks cannot push
+ * the findings out of the comment.
+ */
+function shortenTickRuns(text) {
+  return text.replace(LONG_TICK_RUN, '`'.repeat(TICK_RUN_CAP));
+}
+
 /** A fence one backtick longer than any run in the text, so the text cannot close it. */
 function fenceFor(text) {
   let longest = 0;
@@ -116,14 +134,15 @@ function fenceFor(text) {
  * The comment the post job publishes. The first five lines are the runner's
  * own: the ledger reads the fifth. The model's findings follow inside one
  * fenced block, so GitHub shows them as plain text: no image is fetched, no
- * mention notifies anyone and no HTML renders.
+ * mention notifies anyone and no HTML renders. A run of more than 64 backticks
+ * is cut to 64 first. The verdict file keeps the findings as written.
  */
 export function formatComment({ verdictLine, head, accountLine, findings }) {
   const valid = HEAD_LINE.test(head ?? '');
   const head7 = valid ? head.slice(0, 7) : 'unknown';
   const headLine = valid ? `HEAD: ${head}` : 'HEAD: unknown';
   const top = `CI review ${verdictLine} at ${head7}\n\n${verdictLine}\n${headLine}\n${accountLine}\n`;
-  let body = String(findings ?? '').replace(/^\n+|\n+$/g, '');
+  let body = shortenTickRuns(String(findings ?? '').replace(/^\n+|\n+$/g, ''));
   if (!body) return top.slice(0, COMMENT_CAP);
   const fence = fenceFor(body);
   // "\n" before the block, after the opening fence, after the text and at the end.

@@ -19,6 +19,15 @@ const PROTECTED_DIRS = [
   'scripts/agent-hooks',
 ];
 
+/**
+ * The files of main's scripts folder that the runner copies and starts, or
+ * hands to a tool it starts. They run in the review job, beside the token
+ * request credential. So each one is a protected path: the reviewer never
+ * reviews a change to a file it runs. The protected list reads this list, so
+ * a tool put here is protected with it.
+ */
+export const TOOL_FILES = ['risk-tier.mjs', 'risk-tier.config.json', 'check-hidden-code.mjs'];
+
 function normalizePath(input) {
   if (typeof input !== 'string') return '';
   let value = input.replaceAll('\\', '/');
@@ -34,6 +43,7 @@ export function isProtectedPath(input) {
   if (value.startsWith('scripts/') && !value.slice('scripts/'.length).includes('/')) {
     const base = value.slice('scripts/'.length);
     if (/^risk-tier\./.test(base)) return true;
+    if (TOOL_FILES.includes(base)) return true;
   }
   return false;
 }
