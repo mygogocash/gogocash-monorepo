@@ -274,6 +274,7 @@ const SELECTION_TABLE = [
       'know · validate',
       'know · drift',
       'repo · delivery guards',
+      'repo · api test shards',
       'repo · hidden-code tests',
       'ci   · workflow contract',
     ],
@@ -281,7 +282,7 @@ const SELECTION_TABLE = [
   {
     row: 'a script change',
     files: ['scripts/agent-doctor.mjs'],
-    steps: ['repo · delivery guards', 'repo · hidden-code tests'],
+    steps: ['repo · delivery guards', 'repo · api test shards', 'repo · hidden-code tests'],
   },
   {
     row: 'a packages change',

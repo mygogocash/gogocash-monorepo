@@ -20,6 +20,8 @@
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
+import { scrubGitEnv } from "./lib/scrub-git-env.mjs";
+
 import {
   describeNonRailwayOrigin,
   LANES,
@@ -153,7 +155,10 @@ export function manifestFreshness(manifest, laneSha, served) {
 }
 
 function git(args) {
-  return execFileSync("git", args, { encoding: "utf8" }).trim();
+  return execFileSync("git", args, {
+    encoding: "utf8",
+    env: { ...scrubGitEnv(), GIT_TERMINAL_PROMPT: "0" },
+  }).trim();
 }
 
 function githubCheckRuns(sha) {

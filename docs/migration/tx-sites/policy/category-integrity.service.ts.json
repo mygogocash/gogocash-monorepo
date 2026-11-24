@@ -1,0 +1,292 @@
+{
+  "file": "policy/category-integrity.service.ts",
+  "wrappers": [
+    {
+      "name": "executeLifecycle",
+      "file": "policy/category-integrity.service.ts",
+      "reach": "private"
+    },
+    {
+      "name": "withIntegrityMutation",
+      "file": "policy/category-integrity.service.ts",
+      "reach": "public"
+    },
+    {
+      "name": "withIntegrityMutationWithTx",
+      "file": "policy/category-integrity.service.ts",
+      "reach": "public"
+    },
+    {
+      "name": "withInvolveCategoryAssignment",
+      "file": "policy/category-integrity.service.ts",
+      "reach": "public"
+    },
+    {
+      "name": "withPolicyCategoryAssignment",
+      "file": "policy/category-integrity.service.ts",
+      "reach": "public"
+    },
+    {
+      "name": "withPolicyCategoryAssignmentWithTx",
+      "file": "policy/category-integrity.service.ts",
+      "reach": "public"
+    },
+    {
+      "name": "withPolicyContentMutation",
+      "file": "policy/category-integrity.service.ts",
+      "reach": "public"
+    },
+    {
+      "name": "withPolicyContentMutationWithTx",
+      "file": "policy/category-integrity.service.ts",
+      "reach": "public"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.createCategoryWithIntegrity",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "categoryModel",
+        "sourceModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "CategoryIntegrityPort.aliasByKey",
+        "CategoryIntegrityPort.categoryByNormalizedName",
+        "CategoryIntegrityPort.insertCategory",
+        "CategoryIntegrityPort.reserveLegacyAlias",
+        "this.integrityFence.fenceReady"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.updateLegacyCategoryMetadata",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "categoryModel",
+        "sourceModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "CategoryIntegrityPort.activeCategory",
+        "CategoryIntegrityPort.aliasOfAnotherCategory",
+        "CategoryIntegrityPort.inactiveAlias",
+        "CategoryIntegrityPort.otherCategoryByNormalizedName",
+        "CategoryIntegrityPort.reserveLegacyAlias",
+        "CategoryIntegrityPort.tombstonedAlias",
+        "CategoryIntegrityPort.updateCategoryMetadata",
+        "this.integrityFence.fenceReady",
+        "this.mediaCleanup.journalLegacyReplacements",
+        "this.mediaRegistry.touchAttach"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.withPolicyCategoryAssignment",
+      "via": "withPolicyCategoryAssignmentWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "writer"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.withPolicyCategoryAssignmentWithTx",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "categoryModel",
+        "sourceModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "CategoryIntegrityPort.retainedAlias",
+        "CategoryIntegrityPort.tombstonedAlias",
+        "CategoryIntegrityPort.touchActiveCategory",
+        "CategoryIntegrityPort.touchActiveCategoryByName",
+        "rawCategoryLoader",
+        "this.assignmentStoreIn",
+        "this.integrityFence.fenceReady",
+        "this.resolveAssignment",
+        "writer"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.withIntegrityMutation",
+      "via": "withIntegrityMutation",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "writer (work passed in)"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.withIntegrityMutationWithTx",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "fn (work passed in)"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.withPolicyContentMutation",
+      "via": "withPolicyContentMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "writer"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.withPolicyContentMutationWithTx",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "categoryModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "CategoryIntegrityPort.bumpCategoryRevision",
+        "this.integrityFence.fenceReady",
+        "writer"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.withInvolveCategoryAssignment",
+      "via": "withIntegrityMutation",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "writer"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.withInvolveCategoryAssignment",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "categoryModel",
+        "sourceModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "CategoryIntegrityPort.categoryByNormalizedName",
+        "CategoryIntegrityPort.insertCategory",
+        "CategoryIntegrityPort.reserveInvolveAlias",
+        "CategoryIntegrityPort.reserveInvolveTombstone",
+        "CategoryIntegrityPort.retainedAlias",
+        "CategoryIntegrityPort.retireCategoryAliases",
+        "CategoryIntegrityPort.tombstonedAlias",
+        "CategoryIntegrityPort.touchActiveCategory",
+        "this.integrityFence.fenceReady",
+        "writer"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.deleteContent",
+      "via": "executeLifecycle",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.categories.clearCategoryContent",
+        "this.categories.deleteCategoryPolicy",
+        "this.journalAssets"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.retire",
+      "via": "executeLifecycle",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.categories.retireCategory",
+        "this.categories.retireCategoryAliases",
+        "this.referenceCounts"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.purge",
+      "via": "executeLifecycle",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.categories.deleteCategoryPolicies",
+        "this.categories.purgeCategoryAliases",
+        "this.categories.purgeRetiredCategory",
+        "this.journalAssets",
+        "this.referenceCounts"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.executeLifecycle",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "categoryModel",
+        "commandModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "CategoryIntegrityPort.categoryAtRevision",
+        "CategoryIntegrityPort.categoryById",
+        "CategoryIntegrityPort.commitLifecycleCommand",
+        "CategoryIntegrityPort.insertLifecycleCommand",
+        "CategoryIntegrityPort.lifecycleCommand",
+        "handler",
+        "this.integrityFence.fenceReady"
+      ],
+      "unresolved": false
+    }
+  ]
+}

@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 /**
- * #5367 (founder decision, 3 Nov 2026): who can use GoGoSpend and GoGoCompare
- * is one setting for every country, so only head office changes it (#5326).
- * The classic Product access page (the product-access piece off) greys the
- * choice for anyone else and says why; a change the server still refuses
- * shows the server's words.
+ * #5367 (founder decision, 3 Nov 2026): who can use GoGoCompare is one setting
+ * for every country, so only head office changes it (#5326). The classic
+ * Product access page (the product-access piece off) greys the choice for
+ * anyone else and says why; a change the server still refuses shows the
+ * server's words.
  */
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -51,7 +51,6 @@ const HEAD_OFFICE_REFUSAL =
   "This setting applies to every country, so only head office can change it. Nothing was saved.";
 
 const ACCESS = {
-  spend: { product: "spend" as const, mode: "off" as const, grant_count: 0 },
   compare: {
     product: "compare" as const,
     mode: "everyone" as const,
@@ -60,18 +59,18 @@ const ACCESS = {
   },
 };
 
-/** The two products' Who choices, in page order (GoGoSpend, GoGoCompare). */
-function modeRadios(product: "spend" | "compare") {
+/** The Who choices of GoGoCompare, the one product on the page (#6834). */
+function modeRadios() {
   return screen
     .getAllByRole("radio")
-    .filter((radio) => radio.getAttribute("name") === `${product}-mode`);
+    .filter((radio) => radio.getAttribute("name") === "compare-mode");
 }
 
-function radio(product: "spend" | "compare", label: string) {
-  const found = modeRadios(product).find(
+function radio(label: string) {
+  const found = modeRadios().find(
     (input) => input.getAttribute("value") === label,
   );
-  if (!found) throw new Error(`no ${label} radio for ${product}`);
+  if (!found) throw new Error(`no ${label} radio for compare`);
   return found;
 }
 
@@ -92,43 +91,38 @@ afterEach(() => {
 
 describe("ProductAccessPanel who can use it is head office's (#5367)", () => {
   it.each(["region", "country"] as const)(
-    "given a %s admin > then every Who choice is greyed with the reason, and nothing is sent",
+    "given a %s admin > then the Who choice is greyed with the reason, and nothing is sent",
     async (scope) => {
       perms.scope = scope;
       const user = userEvent.setup();
       render(<ProductAccessPanel />);
-      await screen.findByRole("heading", { name: "GoGoSpend" });
+      await screen.findByRole("heading", { name: "GoGoCompare" });
 
       const note = screen.getByText(HEAD_OFFICE_NOTE);
       expect(note).toBeInTheDocument();
-      for (const product of ["spend", "compare"] as const) {
-        for (const input of modeRadios(product)) {
-          expect(input).toBeDisabled();
-        }
+      for (const input of modeRadios()) {
+        expect(input).toBeDisabled();
       }
       for (const group of screen.getAllByRole("radiogroup")) {
         expect(group).toHaveAccessibleDescription(HEAD_OFFICE_NOTE);
       }
-      expect(radio("spend", "off")).toBeChecked();
-      expect(radio("compare", "everyone")).toBeChecked();
+      expect(radio("everyone")).toBeChecked();
 
-      await user.click(radio("spend", "everyone"));
+      await user.click(radio("off"));
       expect(api.updateProductAccessMode).not.toHaveBeenCalled();
     },
   );
 
   it.each(["hq", "region"] as const)(
-    "given a %s session whose access is still loading > then the Who choices stay greyed, with no reason yet",
+    "given a %s session whose access is still loading > then the Who choice stays greyed, with no reason yet",
     async (scope) => {
       perms.scope = scope;
       perms.ready = false;
       render(<ProductAccessPanel />);
-      await screen.findByRole("heading", { name: "GoGoSpend" });
+      await screen.findByRole("heading", { name: "GoGoCompare" });
 
-      for (const product of ["spend", "compare"] as const) {
-        for (const input of modeRadios(product)) {
-          expect(input).toBeDisabled();
-        }
+      for (const input of modeRadios()) {
+        expect(input).toBeDisabled();
       }
       expect(screen.queryByText(HEAD_OFFICE_NOTE)).toBeNull();
     },
@@ -136,24 +130,24 @@ describe("ProductAccessPanel who can use it is head office's (#5367)", () => {
 
   it("given head office > then a Who choice is sent as before, with no note", async () => {
     api.updateProductAccessMode.mockResolvedValue({
-      product: "spend",
-      mode: "everyone",
+      product: "compare",
+      mode: "off",
     });
     const user = userEvent.setup();
     render(<ProductAccessPanel />);
-    await screen.findByRole("heading", { name: "GoGoSpend" });
+    await screen.findByRole("heading", { name: "GoGoCompare" });
     expect(screen.queryByText(HEAD_OFFICE_NOTE)).toBeNull();
 
-    await user.click(radio("spend", "everyone"));
+    await user.click(radio("off"));
 
     await waitFor(() =>
       expect(api.updateProductAccessMode).toHaveBeenCalledWith(
-        "spend",
-        "everyone",
+        "compare",
+        "off",
       ),
     );
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("GoGoSpend is now everyone."),
+      expect(toast.success).toHaveBeenCalledWith("GoGoCompare is now off."),
     );
   });
 
@@ -166,14 +160,50 @@ describe("ProductAccessPanel who can use it is head office's (#5367)", () => {
     );
     const user = userEvent.setup();
     render(<ProductAccessPanel />);
-    await screen.findByRole("heading", { name: "GoGoSpend" });
+    await screen.findByRole("heading", { name: "GoGoCompare" });
 
-    await user.click(radio("spend", "everyone"));
+    await user.click(radio("off"));
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(HEAD_OFFICE_REFUSAL),
     );
     expect(toast.success).not.toHaveBeenCalled();
-    expect(radio("spend", "off")).toBeChecked();
+    expect(radio("everyone")).toBeChecked();
+  });
+});
+
+describe("ProductAccessPanel after the GoGoSpend removal (#6834 step 3)", () => {
+  it("given an API that still answers with a spend entry > then no GoGoSpend control or list is drawn, and GoGoCompare's are", async () => {
+    // The API keeps the `spend` product key until step 4, so it still sends
+    // this entry, in a mode that would draw a section and read a list.
+    api.getProductAccess.mockResolvedValue({
+      spend: { product: "spend", mode: "allowlist", grant_count: 3 },
+      compare: { ...ACCESS.compare, mode: "allowlist", grant_count: 1 },
+    });
+    render(<ProductAccessPanel />);
+    await screen.findByRole("heading", { name: "GoGoCompare" });
+
+    expect(screen.queryByRole("heading", { name: /spend/i })).toBeNull();
+    expect(screen.queryByText(/gogospend/i)).toBeNull();
+    expect(
+      screen
+        .getAllByRole("radio")
+        .filter((input) => input.getAttribute("name") === "spend-mode"),
+    ).toHaveLength(0);
+    expect(screen.getAllByRole("radiogroup")).toHaveLength(1);
+    expect(modeRadios().map((input) => input.getAttribute("value"))).toEqual([
+      "off",
+      "allowlist",
+      "everyone",
+    ]);
+    expect(radio("allowlist")).toBeChecked();
+
+    // Only GoGoCompare's member list was read; nothing asked for a Spend one.
+    await waitFor(() =>
+      expect(api.getProductAccessGrants).toHaveBeenCalledWith("compare"),
+    );
+    expect(
+      api.getProductAccessGrants.mock.calls.map(([product]) => product),
+    ).toEqual(["compare"]);
   });
 });

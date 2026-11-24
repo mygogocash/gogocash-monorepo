@@ -1,0 +1,5 @@
+# A fake built on the shared filter matcher never matches an array in a filter
+
+- Lesson: `mongoFilterMatches` (`apps/api/src/test-support/mongo-filter-match.ts`) compares an array operand by reference, so a fake built on it answers no row for `{ countries_iso: ['TH', 'SG'] }`, while MongoDB matches a row that holds exactly that array (same order) or an array with it as an element. A port whose guarded write compares an array as read needs that equality in its fake (`brand-grouping/testing/fake-brand-join-models.ts` reads array conditions itself), and its contract needs a case for each shape: the same codes in another order, a code added, null against `[]`, and `[]` against a missing field.
+- Why: #6402 Part 38's `claimProgram` and `releaseProgram` filter on `countries_iso` as the join read it. On the shared matcher every claim would have answered false on the fake and true on MongoDB, so the fake contract could not pin the clause, and a mutant dropping it would have died on the fake for a reason MongoDB does not share.
+- Source: #6402 Part 38

@@ -40,6 +40,7 @@
 // acceptance; this test is the input-side control that makes it defensible.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { scrubGitEnv } from "./lib/scrub-git-env.mjs";
 import { openSync, readSync, closeSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -113,6 +114,7 @@ function trackedImageFiles() {
     cwd: repoRoot,
     encoding: "utf8",
     maxBuffer: 1 << 28,
+    env: scrubGitEnv(),
   });
   return out.split("\0").filter((file) => file && IMAGE_EXTENSIONS.test(file));
 }

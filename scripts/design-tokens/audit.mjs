@@ -89,6 +89,7 @@
  * arguments, policy or baseline, or no ceiling for a scanned app.
  */
 import { execFileSync } from "node:child_process";
+import { scrubGitEnv } from "../lib/scrub-git-env.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -1197,9 +1198,7 @@ function formatBaseline(findings) {
  * hook sets for another repository are left out, so a fixture is read as itself.
  */
 function committedText(repoRoot, file) {
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
-  );
+  const env = scrubGitEnv();
   const git = (...args) =>
     execFileSync("git", ["-C", repoRoot, ...args], {
       encoding: "utf8",

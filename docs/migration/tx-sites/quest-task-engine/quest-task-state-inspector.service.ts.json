@@ -1,0 +1,32 @@
+{
+  "file": "quest-task-engine/quest-task-state-inspector.service.ts",
+  "wrappers": [
+    {
+      "name": "withTaskConfigEditFence",
+      "file": "quest-task-engine/quest-task-state-inspector.service.ts",
+      "reach": "public"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper",
+      "file": "quest-task-engine/quest-task-state-inspector.service.ts",
+      "enclosing": "QuestTaskStateInspectorService.withTaskConfigEditFence",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "accountTransitionModel",
+        "conversionTransitionModel",
+        "pointModel",
+        "progressModel",
+        "questModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "operation",
+        "this.revisionFence.touchSourceConfigFenceInSession"
+      ],
+      "unresolved": false
+    }
+  ]
+}

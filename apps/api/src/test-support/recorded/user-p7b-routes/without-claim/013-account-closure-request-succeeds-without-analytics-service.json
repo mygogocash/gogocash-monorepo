@@ -1,0 +1,89 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/user/account-deletion"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "51",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"33-UxUXvvH/GMESn9BLmNQNUATePjs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "deletionScheduledFor": "2026-12-15T05:13:00.000Z"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "639901000000000000000007"
+          },
+          "deletion_requested_at": null
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:13:00.000Z"
+            },
+            "deletion_scheduled_for": {
+              "$date": "2026-12-15T05:13:00.000Z"
+            },
+            "deletion_requested_at": {
+              "$date": "2026-11-15T05:13:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "sort": null,
+        "fields": null
+      }
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "639901000000000000000007"
+            },
+            "address": "0x0000000000000000000000000000000000000007",
+            "createdAt": {
+              "$date": "2026-11-10T05:13:00.000Z"
+            },
+            "deletion_requested_at": {
+              "$date": "2026-11-15T05:13:00.000Z"
+            },
+            "deletion_scheduled_for": {
+              "$date": "2026-12-15T05:13:00.000Z"
+            },
+            "email": "member.7@example.invalid",
+            "id_firebase": "synthetic-firebase-7",
+            "market": "TH",
+            "mobile": "0800000007",
+            "mycashback_linked_ids": [],
+            "referral_bonus_eligible": true,
+            "updatedAt": {
+              "$date": "2026-11-15T05:13:00.000Z"
+            },
+            "username": "synthetic_member_7"
+          }
+        }
+      ]
+    },
+    "activity": [],
+    "standInCalls": [
+      [
+        "accountClosurePayout",
+        "639901000000000000000007"
+      ]
+    ],
+    "logs": []
+  }
+}

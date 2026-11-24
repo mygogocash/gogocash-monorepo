@@ -8,12 +8,13 @@ import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 import type {
   MissingOrderClaimCriteria,
   MissingOrdersPort,
+  MissingOrderWindow,
 } from './missing-orders.port';
 
 /**
- * The contract every `MissingOrdersPort` adapter keeps (#6402 Part 33). The
- * MongoDB adapter runs it on a real replica set and on in-memory stand-ins for
- * its models (CI); a later store runs the same suite.
+ * The contract every `MissingOrdersPort` adapter keeps (#6402 Parts 33 and
+ * 34). The MongoDB adapter runs it on a real replica set and on in-memory
+ * stand-ins for its models (CI); a later store runs the same suite.
  *
  * Every read and write meets decoys: for each condition of a method, a row
  * that differs from the wanted row in that condition alone, stored BEFORE the
@@ -36,7 +37,10 @@ export interface MissingOrdersContractHarness {
   port(): MissingOrdersPort;
   /** The transaction port of the same store. */
   transactions(): TransactionPort;
-  /** Empties the claims, members, programmes, conversions and fee rates. */
+  /**
+   * Empties the claims, members, programmes, conversions, fee rates, tracking
+   * links, activation receipts and taps.
+   */
   reset(): Promise<void>;
   /** Stores rows outside the port, as given, in the order given. */
   insert(rows: {
@@ -45,6 +49,9 @@ export interface MissingOrdersContractHarness {
     offers?: Row[];
     conversions?: Row[];
     feeRates?: Row[];
+    deeplinks?: Row[];
+    activations?: Row[];
+    taps?: Row[];
   }): Promise<void>;
   /** The claims as stored, every field, read outside any run, by id. */
   storedClaims(): Promise<Row[]>;
@@ -90,6 +97,17 @@ const memberHex = (n: number) => hexAt(0xa, n);
 const offerHex = (n: number) => hexAt(0xb, n);
 const conversionHex = (n: number) => hexAt(0xd, n);
 const feeHex = (n: number) => hexAt(0xe, n);
+const linkHex = (n: number) => hexAt(0xf, n);
+const activationHex = (n: number) => hexAt(9, n);
+const tapHex = (n: number) => hexAt(8, n);
+
+/** The window the tracer's reads are asked for: `from` is in it, `to` is not. */
+const WINDOW_FROM = new Date('2026-09-01T00:00:00.000Z');
+const WINDOW_TO = new Date('2026-10-01T00:00:00.000Z');
+const WINDOW: MissingOrderWindow = { from: WINDOW_FROM, to: WINDOW_TO };
+/** Five days into the window, and a day before it. */
+const INSIDE = ms(WINDOW_FROM, 5 * DAY_MS);
+const BEFORE = ms(WINDOW_FROM, -DAY_MS);
 
 export function describeMissingOrdersPortContract(
   name: string,
@@ -1143,6 +1161,778 @@ export function describeMissingOrdersPortContract(
       });
     });
 
+    // ---- the partner tracer's reads (#6402 Part 34) --------------------------
+
+    /**
+     * One case of a read that meets decoys: rows that differ from a wanted
+     * row in one condition alone (stored first), and the rows it must answer.
+     */
+    type DecoyCase = {
+      name: string;
+      decoys: () => Row[];
+      matches: () => Row[];
+    };
+
+    /** The programme fields the claim trace reads, and no others. */
+    const TRACE_OFFER_KEYS = [
+      '_id',
+      'affiliate_network_id',
+      'brand_id',
+      'offer_id',
+      'offer_name',
+      'offer_name_display',
+      'provider_offer_id',
+      'source',
+      'tracking_days',
+      'tracking_mode',
+      'tracking_period_mode',
+      'validation_terms',
+    ];
+    const traceOffer = (n: number, fields: Row = {}): Row => ({
+      _id: h.idOf(offerHex(n)),
+      offer_id: 7000 + n,
+      source: 'involve',
+      offer_name: `Shop ${n} - CPS`,
+      offer_name_display: `Shop ${n}`,
+      provider_offer_id: 9000 + n,
+      affiliate_network_id: 'involve',
+      brand_id: h.idOf(hexAt(4, n)),
+      tracking_period_mode: 'custom',
+      tracking_mode: 'days',
+      tracking_days: 30,
+      validation_terms: 'Ninety days',
+      // Stored, and never read by the trace.
+      max_cap: 100,
+      terms: 'not read',
+      ...fields,
+    });
+    /** What the trace's read answers for a stored programme: its fields only. */
+    const readOfPartnerOffer = (row: Row): Row =>
+      Object.fromEntries(
+        Object.entries(row).filter(([key]) => TRACE_OFFER_KEYS.includes(key)),
+      );
+
+    describe('findOfferForTrace', () => {
+      it('answers the programme with that id, the trace fields only, and null for an id no programme has', async () => {
+        await h.insert({
+          offers: [traceOffer(1), traceOffer(2), traceOffer(4)],
+        });
+        const row = await h.port().findOfferForTrace(offerHex(2));
+        expect(row).toEqual(readOfPartnerOffer(traceOffer(2)));
+        expect(Object.keys(row ?? {}).sort()).toEqual(TRACE_OFFER_KEYS);
+        expectPlainRow(row);
+        await expect(
+          h.port().findOfferForTrace(h.idOf(offerHex(2))),
+        ).resolves.toEqual(row);
+        await expect(
+          h.port().findOfferForTrace(offerHex(3)),
+        ).resolves.toBeNull();
+      });
+    });
+
+    describe('findOffersByProviderIds', () => {
+      it('answers each programme through its own offer number, and none with another', async () => {
+        await h.insert({
+          offers: [
+            traceOffer(1, { offer_id: 6102 }),
+            traceOffer(2, { offer_id: 6101 }),
+            traceOffer(3, { offer_id: 6103 }),
+          ],
+        });
+        const rows = await h.port().findOffersByProviderIds([6101, 6103]);
+        expect(sortedIds(rows)).toEqual([offerHex(2), offerHex(3)]);
+        expect(Object.keys(rows[0]).sort()).toEqual(TRACE_OFFER_KEYS);
+        expectPlainRow(rows);
+      });
+
+      it.each([6101, 6103])(
+        'answers the programme of offer number %i when it is the only one asked for',
+        async (offerId) => {
+          await h.insert({
+            offers: [
+              traceOffer(1, { offer_id: 6102 }),
+              traceOffer(2, { offer_id: 6101 }),
+              traceOffer(3, { offer_id: 6103 }),
+            ],
+          });
+          const rows = await h.port().findOffersByProviderIds([offerId]);
+          expect(idsOf(rows)).toEqual([offerHex(offerId === 6101 ? 2 : 3)]);
+        },
+      );
+
+      it('answers both programmes that share an offer number on two networks', async () => {
+        await h.insert({
+          offers: [
+            traceOffer(1, { offer_id: 6101, source: 'involve' }),
+            traceOffer(2, { offer_id: 6101, source: 'optimise' }),
+          ],
+        });
+        const rows = await h.port().findOffersByProviderIds([6101]);
+        expect(sortedIds(rows)).toEqual([offerHex(1), offerHex(2)]);
+      });
+
+      it('answers a programme once when its offer number is given twice', async () => {
+        await h.insert({ offers: [traceOffer(1, { offer_id: 6101 })] });
+        const rows = await h.port().findOffersByProviderIds([6101, 6101, 6101]);
+        expect(idsOf(rows)).toEqual([offerHex(1)]);
+      });
+
+      it('answers none for no offer number', async () => {
+        await h.insert({ offers: [traceOffer(1)] });
+        await expect(h.port().findOffersByProviderIds([])).resolves.toEqual([]);
+      });
+    });
+
+    /** A member's tracking link: one click inside the window, made before it. */
+    const link = (n: number, fields: Row = {}): Row => ({
+      _id: h.idOf(linkHex(n)),
+      user_id: h.idOf(memberHex(1)),
+      offer_id: 6101,
+      source: 'involve',
+      click_date: [INSIDE],
+      createdAt: BEFORE,
+      updatedAt: BEFORE,
+      destination: 'not read',
+      __v: 0,
+      ...fields,
+    });
+    const withoutClicks = (row: Row): Row => {
+      const bare = { ...row };
+      delete bare.click_date;
+      return bare;
+    };
+
+    describe('findMemberLinkTaps', () => {
+      const linkCases: DecoyCase[] = [
+        {
+          name: "member: another member's link is left out",
+          decoys: () => [link(1, { user_id: h.idOf(memberHex(2)) })],
+          matches: () => [link(2)],
+        },
+        {
+          name: 'click branch: a link with a click inside the window and made before it matches through the click alone',
+          decoys: () => [link(1, { click_date: [BEFORE] })],
+          matches: () => [link(2)],
+        },
+        {
+          name: 'created branch: a link made inside the window, with no click or only clicks before it, matches through its creation alone',
+          decoys: () => [link(1, { click_date: [BEFORE] })],
+          matches: () => [
+            withoutClicks(link(2, { createdAt: INSIDE })),
+            link(3, { click_date: [BEFORE], createdAt: INSIDE }),
+            link(4, { click_date: [], createdAt: INSIDE }),
+          ],
+        },
+        {
+          name: 'click window: a click on the lower bound is in, one a millisecond earlier is out',
+          decoys: () => [link(1, { click_date: [ms(WINDOW_FROM, -1)] })],
+          matches: () => [link(2, { click_date: [WINDOW_FROM] })],
+        },
+        {
+          name: 'click window: a click a millisecond before the upper bound is in, one on it is out',
+          decoys: () => [link(1, { click_date: [WINDOW_TO] })],
+          matches: () => [link(2, { click_date: [ms(WINDOW_TO, -1)] })],
+        },
+        {
+          name: 'created window: a link made on the lower bound is in, one a millisecond earlier is out',
+          decoys: () => [
+            link(1, { click_date: [BEFORE], createdAt: ms(WINDOW_FROM, -1) }),
+          ],
+          matches: () => [
+            link(2, { click_date: [BEFORE], createdAt: WINDOW_FROM }),
+          ],
+        },
+        {
+          name: 'created window: a link made a millisecond before the upper bound is in, one made on it is out',
+          decoys: () => [
+            link(1, { click_date: [BEFORE], createdAt: WINDOW_TO }),
+          ],
+          matches: () => [
+            link(2, { click_date: [BEFORE], createdAt: ms(WINDOW_TO, -1) }),
+          ],
+        },
+        {
+          name: 'one click meets both bounds: a link with one click before the window and another after it is out',
+          decoys: () => [
+            link(1, { click_date: [ms(WINDOW_FROM, -1), WINDOW_TO] }),
+          ],
+          matches: () => [link(2)],
+        },
+      ];
+
+      it.each(linkCases)('$name', async (each) => {
+        const matches = each.matches();
+        await h.insert({ deeplinks: [...each.decoys(), ...matches] });
+        const rows = await h.port().findMemberLinkTaps(memberHex(1), WINDOW);
+        expect(sortedIds(rows)).toEqual(sortedIds(matches));
+        expectPlainRow(rows);
+      });
+
+      it("answers each link's network, offer number, clicks and creation time, and its id, and no other field", async () => {
+        const stored = link(1, { createdAt: INSIDE });
+        await h.insert({ deeplinks: [stored] });
+        const [row] = await h.port().findMemberLinkTaps(memberHex(1), WINDOW);
+        expect(Object.keys(row).sort()).toEqual([
+          '_id',
+          'click_date',
+          'createdAt',
+          'offer_id',
+          'source',
+        ]);
+        expect(row).toEqual({
+          _id: stored._id,
+          source: 'involve',
+          offer_id: 6101,
+          click_date: [INSIDE],
+          createdAt: INSIDE,
+        });
+      });
+    });
+
+    /** A member's activation receipt, held under the member's id as text. */
+    const activation = (n: number, fields: Row = {}): Row => ({
+      _id: h.idOf(activationHex(n)),
+      user_id: memberHex(1),
+      offer_id: 6101,
+      catalog_offer_id: 6201,
+      catalog_offer_source: 'manual',
+      createdAt: INSIDE,
+      updatedAt: INSIDE,
+      deeplink: 'not read',
+      __v: 0,
+      ...fields,
+    });
+
+    describe('findMemberActivations', () => {
+      const activationCases: DecoyCase[] = [
+        {
+          name: "member: another member's receipt is left out",
+          decoys: () => [activation(1, { user_id: memberHex(2) })],
+          matches: () => [activation(2)],
+        },
+        {
+          name: "member id type: a receipt held under the member's ObjectId is not the member's",
+          decoys: () => [activation(1, { user_id: h.idOf(memberHex(1)) })],
+          matches: () => [activation(2)],
+        },
+        {
+          name: 'window: a receipt made on the lower bound is in, one a millisecond earlier is out',
+          decoys: () => [activation(1, { createdAt: ms(WINDOW_FROM, -1) })],
+          matches: () => [activation(2, { createdAt: WINDOW_FROM })],
+        },
+        {
+          name: 'window: a receipt made a millisecond before the upper bound is in, one made on it is out',
+          decoys: () => [activation(1, { createdAt: WINDOW_TO })],
+          matches: () => [activation(2, { createdAt: ms(WINDOW_TO, -1) })],
+        },
+      ];
+
+      it.each(activationCases)('$name', async (each) => {
+        const matches = each.matches();
+        await h.insert({ activations: [...each.decoys(), ...matches] });
+        const rows = await h.port().findMemberActivations(memberHex(1), WINDOW);
+        expect(sortedIds(rows)).toEqual(sortedIds(matches));
+        expectPlainRow(rows);
+      });
+
+      it("answers each receipt's offer numbers and creation time, and its id, and no other field", async () => {
+        const stored = activation(1);
+        await h.insert({ activations: [stored] });
+        const [row] = await h
+          .port()
+          .findMemberActivations(memberHex(1), WINDOW);
+        expect(Object.keys(row).sort()).toEqual([
+          '_id',
+          'catalog_offer_id',
+          'catalog_offer_source',
+          'createdAt',
+          'offer_id',
+        ]);
+        expect(row).toEqual({
+          _id: stored._id,
+          offer_id: 6101,
+          catalog_offer_id: 6201,
+          catalog_offer_source: 'manual',
+          createdAt: INSIDE,
+        });
+      });
+    });
+
+    /** A tap: the member's failure, a little way into the window. */
+    const tap = (n: number, fields: Row = {}): Row => ({
+      _id: h.idOf(tapHex(n)),
+      occurred_at: ms(INSIDE, n * 1000),
+      flow: 'involve_create_affiliate',
+      partner: 'involve',
+      user_id: h.idOf(memberHex(1)),
+      offer_id: 6101,
+      result: 'failure',
+      failure_code: 'OFFER_NOT_AVAILABLE',
+      http_status: 502,
+      ...fields,
+    });
+    const taps = (rows: Row[]) => h.insert({ taps: rows });
+
+    describe('findMemberFailedTaps', () => {
+      const failedCases: DecoyCase[] = [
+        {
+          name: "member: another member's failure is left out",
+          decoys: () => [tap(1, { user_id: h.idOf(memberHex(2)) })],
+          matches: () => [tap(2)],
+        },
+        {
+          name: 'result: a successful tap and a tap of any other result are left out',
+          decoys: () => [
+            tap(1, { result: 'success' }),
+            tap(3, { result: 'timeout' }),
+          ],
+          matches: () => [tap(2)],
+        },
+        {
+          name: 'window: a failure on the lower bound is in, one a millisecond earlier is out',
+          decoys: () => [tap(1, { occurred_at: ms(WINDOW_FROM, -1) })],
+          matches: () => [tap(2, { occurred_at: WINDOW_FROM })],
+        },
+        {
+          name: 'window: a failure a millisecond before the upper bound is in, one on it is out',
+          decoys: () => [tap(1, { occurred_at: WINDOW_TO })],
+          matches: () => [tap(2, { occurred_at: ms(WINDOW_TO, -1) })],
+        },
+      ];
+
+      it.each(failedCases)('$name', async (each) => {
+        const matches = each.matches();
+        await taps([...each.decoys(), ...matches]);
+        const rows = await h
+          .port()
+          .findMemberFailedTaps(memberHex(1), WINDOW, 200);
+        expect(sortedIds(rows)).toEqual(sortedIds(matches));
+        expectPlainRow(rows);
+      });
+
+      it('answers the newest failure first, stored order aside', async () => {
+        await taps([
+          tap(1, { occurred_at: ms(INSIDE, 2000) }),
+          tap(2, { occurred_at: ms(INSIDE, 3000) }),
+          tap(3, { occurred_at: ms(INSIDE, 1000) }),
+        ]);
+        const rows = await h
+          .port()
+          .findMemberFailedTaps(memberHex(1), WINDOW, 10);
+        expect(idsOf(rows)).toEqual([tapHex(2), tapHex(1), tapHex(3)]);
+      });
+
+      it('answers at most the limit, the oldest the one left out', async () => {
+        await taps([
+          tap(1, { occurred_at: ms(INSIDE, 1000) }),
+          tap(2, { occurred_at: ms(INSIDE, 2000) }),
+          tap(3, { occurred_at: ms(INSIDE, 3000) }),
+        ]);
+        const rows = await h
+          .port()
+          .findMemberFailedTaps(memberHex(1), WINDOW, 2);
+        expect(idsOf(rows)).toEqual([tapHex(3), tapHex(2)]);
+      });
+
+      it('answers 200 failures of 201 stored, the oldest the one left out, stored oldest first', async () => {
+        await taps(
+          Array.from({ length: 201 }, (_, index) =>
+            tap(index + 1, {
+              occurred_at: ms(WINDOW_FROM, (index + 1) * 60_000),
+            }),
+          ),
+        );
+        const rows = await h
+          .port()
+          .findMemberFailedTaps(memberHex(1), WINDOW, 200);
+        expect(rows).toHaveLength(200);
+        expect(h.hexOf(rows[0]._id)).toBe(tapHex(201));
+        expect(h.hexOf(rows[199]._id)).toBe(tapHex(2));
+      });
+
+      it("answers each failure's network, offer number, code and time, and its id, and no other field", async () => {
+        const stored = tap(1);
+        await taps([stored]);
+        const [row] = await h
+          .port()
+          .findMemberFailedTaps(memberHex(1), WINDOW, 200);
+        expect(Object.keys(row).sort()).toEqual([
+          '_id',
+          'failure_code',
+          'occurred_at',
+          'offer_id',
+          'partner',
+        ]);
+        expect(row).toEqual({
+          _id: stored._id,
+          partner: 'involve',
+          offer_id: 6101,
+          failure_code: 'OFFER_NOT_AVAILABLE',
+          occurred_at: stored.occurred_at,
+        });
+      });
+    });
+
+    describe('findOldestTap', () => {
+      it.each(['success', 'failure'])(
+        'answers the oldest tap through a %s result alone, an older tap of another result left out',
+        async (result) => {
+          await taps([
+            tap(1, {
+              result: 'timeout',
+              occurred_at: ms(WINDOW_FROM, -2 * DAY_MS),
+            }),
+            tap(2, { result, occurred_at: INSIDE }),
+          ]);
+          await expect(h.port().findOldestTap()).resolves.toEqual({
+            _id: h.idOf(tapHex(2)),
+            occurred_at: INSIDE,
+          });
+        },
+      );
+
+      it('answers the oldest tap of the whole log, whichever result and whoever tapped, stored newest first', async () => {
+        await taps([
+          tap(1, { result: 'success', occurred_at: ms(INSIDE, 3000) }),
+          tap(2, {
+            result: 'failure',
+            user_id: h.idOf(memberHex(2)),
+            occurred_at: ms(INSIDE, 2000),
+          }),
+          tap(3, { result: 'success', occurred_at: ms(INSIDE, 1000) }),
+        ]);
+        const row = await h.port().findOldestTap();
+        expect(row).toEqual({
+          _id: h.idOf(tapHex(3)),
+          occurred_at: ms(INSIDE, 1000),
+        });
+        expect(Object.keys(row ?? {}).sort()).toEqual(['_id', 'occurred_at']);
+        expectPlainRow(row);
+      });
+
+      it('answers a tap made by no member', async () => {
+        const anonymous = tap(1, { occurred_at: INSIDE });
+        delete anonymous.user_id;
+        await taps([anonymous, tap(2, { occurred_at: ms(INSIDE, 1000) })]);
+        await expect(h.port().findOldestTap()).resolves.toEqual({
+          _id: h.idOf(tapHex(1)),
+          occurred_at: INSIDE,
+        });
+      });
+
+      it('answers null when no tap is stored, and when only taps of another result are', async () => {
+        await expect(h.port().findOldestTap()).resolves.toBeNull();
+        await taps([tap(1, { result: 'timeout' })]);
+        await expect(h.port().findOldestTap()).resolves.toBeNull();
+      });
+    });
+
+    // ---- the partner-record sync (#6402 Part 34) -------------------------------
+
+    /** A claim as the sync reads it: every field it selects, stored. */
+    const syncClaim = (n: number, fields: Row = {}): Row =>
+      claim(n, {
+        status: 'under_review',
+        orderId: 'ORD-LEGACY-1001',
+        partner_record_status: 'pending',
+        partner_record_conversion_ids: ['CV-1'],
+        partner_record_linked_at: FILED,
+        ...fields,
+      });
+    const OPEN_STATUSES = ['pending', 'under_review', 'investigating'];
+    /** Every stored state a claim can be in, the legacy one included. */
+    const ALL_STATUSES = [
+      'pending',
+      'under_review',
+      'investigating',
+      'approved',
+      'rejected',
+    ];
+
+    describe('listOpenClaims', () => {
+      it('answers the claims in each open status through its own value, and none that is approved or rejected', async () => {
+        await h.insert({
+          claims: [
+            syncClaim(1, { status: 'approved' }),
+            syncClaim(2, { status: 'rejected' }),
+            syncClaim(3, { status: 'pending' }),
+            syncClaim(4, { status: 'under_review' }),
+            syncClaim(5, { status: 'investigating' }),
+          ],
+        });
+        const rows = await h.port().listOpenClaims(OPEN_STATUSES, 100);
+        expect(sortedIds(rows)).toEqual([
+          claimHex(3),
+          claimHex(4),
+          claimHex(5),
+        ]);
+        expectPlainRow(rows);
+      });
+
+      it.each(ALL_STATUSES)(
+        'answers only the %s claim when that is the one status asked for',
+        async (status) => {
+          await h.insert({
+            claims: ALL_STATUSES.map((each, index) =>
+              syncClaim(index + 1, { status: each }),
+            ),
+          });
+          const rows = await h.port().listOpenClaims([status], 100);
+          expect(idsOf(rows)).toEqual([
+            claimHex(ALL_STATUSES.indexOf(status) + 1),
+          ]);
+        },
+      );
+
+      it('answers none for no status', async () => {
+        await h.insert({ claims: [syncClaim(1)] });
+        await expect(h.port().listOpenClaims([], 100)).resolves.toEqual([]);
+      });
+
+      it('answers the oldest filed first, stored order aside, and at most the limit', async () => {
+        await h.insert({
+          claims: [
+            syncClaim(1, { createdAt: ms(FILED, 3000) }),
+            syncClaim(2, { createdAt: ms(FILED, 1000) }),
+            syncClaim(3, { createdAt: ms(FILED, 2000) }),
+          ],
+        });
+        expect(idsOf(await h.port().listOpenClaims(OPEN_STATUSES, 10))).toEqual(
+          [claimHex(2), claimHex(3), claimHex(1)],
+        );
+        expect(idsOf(await h.port().listOpenClaims(OPEN_STATUSES, 2))).toEqual([
+          claimHex(2),
+          claimHex(3),
+        ]);
+      });
+
+      it('answers 1001 claims of 1002 stored, the newest the one left out, stored newest first', async () => {
+        await h.insert({
+          claims: Array.from({ length: 1002 }, (_, index) =>
+            syncClaim(1002 - index, {
+              createdAt: ms(FILED, (1002 - index) * 1000),
+            }),
+          ),
+        });
+        const rows = await h.port().listOpenClaims(OPEN_STATUSES, 1001);
+        expect(rows).toHaveLength(1001);
+        expect(h.hexOf(rows[0]._id)).toBe(claimHex(1));
+        expect(h.hexOf(rows[1000]._id)).toBe(claimHex(1001));
+      });
+
+      it("answers the sync's fields and the id only, as stored", async () => {
+        const stored = syncClaim(1);
+        await h.insert({ claims: [stored] });
+        const [row] = await h.port().listOpenClaims(OPEN_STATUSES, 10);
+        expect(Object.keys(row).sort()).toEqual([
+          '_id',
+          'orderId',
+          'order_id',
+          'partner_record_conversion_ids',
+          'partner_record_linked_at',
+          'partner_record_status',
+          'status',
+          'user_id',
+        ]);
+        expect(row).toEqual({
+          _id: stored._id,
+          user_id: stored.user_id,
+          order_id: 'ORD-1001',
+          orderId: 'ORD-LEGACY-1001',
+          status: 'under_review',
+          partner_record_status: 'pending',
+          partner_record_conversion_ids: ['CV-1'],
+          partner_record_linked_at: FILED,
+        });
+      });
+    });
+
+    describe('applyPartnerRecord', () => {
+      const DECISION = {
+        status: 'approved',
+        resolved_at: NOW,
+        resolved_by: 'partner_record',
+        partner_record_status: 'approved',
+        partner_record_conversion_ids: ['CV-9'],
+        partner_record_linked_at: NOW,
+      };
+
+      it('writes the fields onto the claim still in the expected status, answers true, and leaves the claim stored before it alone', async () => {
+        await h.insert({
+          claims: [syncClaim(1), syncClaim(2)],
+        });
+        const before = await snapshot();
+        const startedAt = Date.now();
+        await expect(
+          h.port().applyPartnerRecord(claimHex(2), 'under_review', DECISION),
+        ).resolves.toBe(true);
+        const after = await snapshot();
+        expect(after[claimHex(2)]).toEqual({
+          ...before[claimHex(2)],
+          ...DECISION,
+          updatedAt: expect.any(Date),
+        });
+        expect(
+          (after[claimHex(2)].updatedAt as Date).getTime(),
+        ).toBeGreaterThanOrEqual(startedAt - 1000);
+        expect(after[claimHex(1)]).toEqual(before[claimHex(1)]);
+      });
+
+      it('writes only the fields it is given: a link that carries no decision leaves the status as it is', async () => {
+        await h.insert({ claims: [syncClaim(1), syncClaim(2)] });
+        const before = await snapshot();
+        const link = {
+          partner_record_status: 'pending',
+          partner_record_conversion_ids: ['CV-9'],
+          partner_record_linked_at: NOW,
+        };
+        await expect(
+          h.port().applyPartnerRecord(claimHex(2), 'under_review', link),
+        ).resolves.toBe(true);
+        expect((await snapshot())[claimHex(2)]).toEqual({
+          ...before[claimHex(2)],
+          ...link,
+          updatedAt: expect.any(Date),
+        });
+      });
+
+      it.each(ALL_STATUSES.filter((status) => status !== 'under_review'))(
+        'answers false and changes nothing for a claim that is %s, not under_review',
+        async (status) => {
+          await h.insert({
+            claims: [syncClaim(1), syncClaim(2, { status })],
+          });
+          const before = await snapshot();
+          await expect(
+            h.port().applyPartnerRecord(claimHex(2), 'under_review', DECISION),
+          ).resolves.toBe(false);
+          expect(await snapshot()).toEqual(before);
+        },
+      );
+
+      it('answers false and changes nothing for an id no claim has, with claims of that status stored', async () => {
+        await h.insert({ claims: [syncClaim(1), syncClaim(3)] });
+        const before = await snapshot();
+        await expect(
+          h.port().applyPartnerRecord(claimHex(2), 'under_review', DECISION),
+        ).resolves.toBe(false);
+        expect(await snapshot()).toEqual(before);
+      });
+    });
+
+    describe('findPartnerRecordConversions', () => {
+      const conversion = (n: number, fields: Row = {}): Row => ({
+        _id: h.idOf(conversionHex(n)),
+        user_id: h.idOf(memberHex(1)),
+        merchant_id: 1001,
+        conversion_id: `CV-${n}`,
+        provider_conversion_id: `PCV-${n}`,
+        conversion_status: 'rejected',
+        rejection_reason_type: 'cancelled_or_returned',
+        offer_name: 'Alpha Shop',
+        datetime_conversion: ms(FILED, n * 1000),
+        // Stored, and never read by the sync.
+        payout: 12.5,
+        currency: 'THB',
+        raw: { status: 'pending', secret: 'not read' },
+        member_note: 'not read',
+        ...fields,
+      });
+
+      it.each([
+        ['adv_sub1', 'ORD-1'],
+        ['adv_sub2', 'x | ord-1 | y'],
+        ['adv_sub3', 'ORD-1|other'],
+        ['adv_sub4', 'other|ORD-1'],
+        ['adv_sub5', ' ORD-1 '],
+      ])(
+        'finds the order held in %s, between separators, in any case, and no order that only contains it',
+        async (field, value) => {
+          await h.insert({
+            conversions: [
+              conversion(1, { adv_sub1: 'ORD-10' }),
+              conversion(2, { adv_sub2: 'XORD-1' }),
+              conversion(3, { order_id: 'ORD-1' }),
+              conversion(4, { [field]: value }),
+            ],
+          });
+          const rows = await h
+            .port()
+            .findPartnerRecordConversions(memberHex(1), 'ORD-1', 20);
+          expect(idsOf(rows)).toEqual([conversionHex(4)]);
+          expectPlainRow(rows);
+        },
+      );
+
+      it("reads only the member's own conversions", async () => {
+        await h.insert({
+          conversions: [
+            conversion(1, {
+              user_id: h.idOf(memberHex(2)),
+              adv_sub1: 'ORD-1',
+            }),
+            conversion(2, { adv_sub1: 'ORD-1' }),
+          ],
+        });
+        expect(
+          idsOf(
+            await h
+              .port()
+              .findPartnerRecordConversions(memberHex(1), 'ORD-1', 20),
+          ),
+        ).toEqual([conversionHex(2)]);
+      });
+
+      it('answers at most the limit, newest conversion first, stored order aside', async () => {
+        await h.insert({
+          conversions: [
+            conversion(2, { adv_sub1: 'ORD-1' }),
+            conversion(1, { adv_sub1: 'ORD-1' }),
+            conversion(3, { adv_sub1: 'ORD-1' }),
+          ],
+        });
+        expect(
+          idsOf(
+            await h
+              .port()
+              .findPartnerRecordConversions(memberHex(1), 'ORD-1', 2),
+          ),
+        ).toEqual([conversionHex(3), conversionHex(2)]);
+      });
+
+      it('answers 20 conversions of 21 stored, the oldest the one left out, stored oldest first', async () => {
+        await h.insert({
+          conversions: Array.from({ length: 21 }, (_, index) =>
+            conversion(index + 1, { adv_sub1: 'ORD-1' }),
+          ),
+        });
+        const rows = await h
+          .port()
+          .findPartnerRecordConversions(memberHex(1), 'ORD-1', 20);
+        expect(rows).toHaveLength(20);
+        expect(h.hexOf(rows[0]._id)).toBe(conversionHex(21));
+        expect(h.hexOf(rows[19]._id)).toBe(conversionHex(2));
+      });
+
+      it("answers the order's identity fields, the status and the rejection reason only, not the settlement fields", async () => {
+        await h.insert({ conversions: [conversion(1, { adv_sub1: 'ORD-1' })] });
+        const [row] = await h
+          .port()
+          .findPartnerRecordConversions(memberHex(1), 'ORD-1', 20);
+        expect(row).toEqual({
+          _id: h.idOf(conversionHex(1)),
+          merchant_id: 1001,
+          offer_name: 'Alpha Shop',
+          adv_sub1: 'ORD-1',
+          conversion_id: 'CV-1',
+          provider_conversion_id: 'PCV-1',
+          conversion_status: 'rejected',
+          datetime_conversion: ms(FILED, 1000),
+          rejection_reason_type: 'cancelled_or_returned',
+        });
+      });
+    });
+
     // ---- a store that is down -------------------------------------------------
 
     describe('a store that is down', () => {
@@ -1174,6 +1964,33 @@ export function describeMissingOrdersPortContract(
           (p) => p.findTrackedConversions(memberHex(1), 'ORD-1', 20),
         ],
         ['findLiveFee', (p) => p.findLiveFee()],
+        ['findOfferForTrace', (p) => p.findOfferForTrace(offerHex(1))],
+        [
+          'findMemberLinkTaps',
+          (p) => p.findMemberLinkTaps(memberHex(1), WINDOW),
+        ],
+        [
+          'findMemberActivations',
+          (p) => p.findMemberActivations(memberHex(1), WINDOW),
+        ],
+        ['findOffersByProviderIds', (p) => p.findOffersByProviderIds([6101])],
+        [
+          'findMemberFailedTaps',
+          (p) => p.findMemberFailedTaps(memberHex(1), WINDOW, 200),
+        ],
+        ['findOldestTap', (p) => p.findOldestTap()],
+        ['listOpenClaims', (p) => p.listOpenClaims(OPEN_STATUSES, 100)],
+        [
+          'applyPartnerRecord',
+          (p) =>
+            p.applyPartnerRecord(claimHex(1), 'under_review', {
+              partner_record_status: 'pending',
+            }),
+        ],
+        [
+          'findPartnerRecordConversions',
+          (p) => p.findPartnerRecordConversions(memberHex(1), 'ORD-1', 20),
+        ],
       ];
 
       it.each(reads)('%s fails, never answers', async (_name, read) => {

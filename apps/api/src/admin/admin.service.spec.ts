@@ -41,12 +41,15 @@ import {
 import { AdminController } from './admin.controller';
 import { ADMIN_BANNERS_PORT_PROVIDER } from './admin-banners.mongo.adapter';
 import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.adapter';
+import { ADMIN_DEEP_LINK_LIST_PORT_PROVIDER } from './admin-deep-link-list.mongo.adapter';
+import { ADMIN_MYCASHBACK_USERS_PORT_PROVIDER } from './admin-mycashback-users.mongo.adapter';
 import {
   ADMIN_OFFER_REVIEW_PORT_PROVIDER,
   MongoAdminOfferReviewAdapter,
 } from './admin-offer-review.mongo.adapter';
 import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
 import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from './admin-offer-save.mongo.adapter';
+import { ADMIN_CATEGORY_PORT_PROVIDER } from './admin-category.mongo.adapter';
 import { AdminService } from './admin.service';
 import { ROLE_GRANT_FORBIDDEN_MESSAGE } from './admin-role-grant';
 import { SELF_APPROVAL_FORBIDDEN_MESSAGE } from './two-person-approval';
@@ -211,19 +214,28 @@ function makeOfferDocumentQuery(rows: Record<string, unknown>[]) {
 }
 
 /**
- * #6402 Part 43: a run token for a stand-in session, as `mongoTokenFor`
- * makes one for a session whose transaction is open. The open transaction
- * is a property that is not enumerable, so the session still equals the
- * stand-in session the specs expect wherever the adapter hands it on.
+ * #6402 Part 28: a stand-in session whose transaction is open, as the durable
+ * media write's run hands its owner commit one (the category commit bridges
+ * it to a token with `mongoTokenFor`). The open transaction is a property
+ * that is not enumerable, so the session still equals the stand-in session
+ * the specs expect wherever the adapter hands it on.
  */
-function standInToken(session: object): TransactionToken {
+function withOpenTransaction<T extends object>(session: T): T {
   if (!(session as { transaction?: unknown }).transaction) {
     Object.defineProperty(session, 'transaction', {
       value: { isActive: true },
       enumerable: false,
     });
   }
-  return mongoTokenFor(session as never);
+  return session;
+}
+
+/**
+ * #6402 Part 43: a run token for a stand-in session, as `mongoTokenFor`
+ * makes one for a session whose transaction is open.
+ */
+function standInToken(session: object): TransactionToken {
+  return mongoTokenFor(withOpenTransaction(session) as never);
 }
 
 /** Matches a run token whose session (`mongoSessionOf`) matches `session`. */
@@ -609,7 +621,7 @@ describe('AdminService', () => {
           assets[upload.role] = { url };
         }
         return categoryIntegrity.withIntegrityMutation((session) =>
-          input.commit(assets, session),
+          input.commit(assets, withOpenTransaction(session)),
         );
       }),
       // #6402 Part 43: the token form runs through the session form, its
@@ -653,6 +665,18 @@ describe('AdminService', () => {
         // terms history model stand-ins below, so the offer save specs keep
         // their stand-ins and expectations.
         ADMIN_OFFER_SAVE_PORT_PROVIDER,
+        // #6402 Part 28: the real category adapter over the category model
+        // stand-in below, so the category specs keep their stand-in and
+        // expectations.
+        ADMIN_CATEGORY_PORT_PROVIDER,
+        // #6402 Part 31: the real deep-link list adapter over the deeplink
+        // model stand-in below, so the deep-link list specs keep their
+        // stand-in and expectations.
+        ADMIN_DEEP_LINK_LIST_PORT_PROVIDER,
+        // #6402 Part 12: the real MyCashback-users adapter over the
+        // UserMyCashback and User model stand-ins below, so the MyCashback
+        // user specs keep their stand-ins and expectations.
+        ADMIN_MYCASHBACK_USERS_PORT_PROVIDER,
         { provide: AdminScopeService, useValue: adminScope },
         { provide: getModelToken(UserAdmin.name), useValue: userAdminModel },
         { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
@@ -6843,40 +6867,9 @@ describe('AdminService', () => {
   });
 
   describe('getDeepLinkList', () => {
-    // Same collision hazard as getConversionAll: a deeplink joins its offer by
-    // offer_id, which is unique only within a source. Key the join off the
-    // deeplink's own source (defaulted to 'involve') so a same-id offer from a
-    // different network can't be $unwind-joined. Involve-only data is unchanged.
-    it('getDeepLinkList > offers $lookup is source-constrained keyed off the deeplink source', async () => {
-      deeplinkModel.aggregate.mockReturnValue(makeQuery([]));
-
-      await service.getDeepLinkList(HQ_ACCESS);
-
-      const pipeline = deeplinkModel.aggregate.mock.calls[0][0];
-      const offerLookup = pipeline.find(
-        (s: any) => s.$lookup && s.$lookup.from === 'offers',
-      ).$lookup;
-      expect(offerLookup.localField).toBeUndefined();
-      expect(offerLookup.foreignField).toBeUndefined();
-      expect(offerLookup.let).toEqual({
-        oid: '$offer_id',
-        src: { $ifNull: ['$source', 'involve'] },
-      });
-      const innerMatch = offerLookup.pipeline.find((s: any) => s.$match).$match;
-      expect(innerMatch.$expr.$and).toEqual(
-        expect.arrayContaining([
-          { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
-          { $eq: ['$offer_id', '$$oid'] },
-        ]),
-      );
-      expect(offerLookup.pipeline.some((s: any) => s.$limit === 1)).toBe(true);
-      // The users join is a different collection (no source dimension) and
-      // stays a plain localField/foreignField lookup.
-      const userLookup = pipeline.find(
-        (s: any) => s.$lookup && s.$lookup.from === 'users',
-      ).$lookup;
-      expect(userLookup.localField).toBe('user_id');
-    });
+    // #6402 Part 31: the case that the offers $lookup is source-constrained
+    // (a pipeline shape) lives with the pipeline, in
+    // admin-deep-link-list.mongo.adapter.spec.ts.
 
     // The joined user used to be the raw users document (mobile, birthdate,
     // provider ids, credit fields) for every member in every market, readable
@@ -13461,13 +13454,15 @@ describe('AdminService', () => {
         }),
         expect.objectContaining({ session: { id: 'integrity-session' } }),
       );
+      // #6402 Part 28: the journal is written with the commit's token, bridged
+      // from the run's session.
       expect(policyMediaCleanup.journalLegacyReplacements).toHaveBeenCalledWith(
         expect.objectContaining({
           owner_type: 'category',
           reason: 'legacy-category-replaced',
           references: ['old-wide.png'],
         }),
-        { id: 'integrity-session' },
+        tokenOf({ id: 'integrity-session' }),
       );
     });
 

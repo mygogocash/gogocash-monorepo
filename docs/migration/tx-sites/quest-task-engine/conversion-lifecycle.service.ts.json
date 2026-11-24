@@ -1,0 +1,32 @@
+{
+  "file": "quest-task-engine/conversion-lifecycle.service.ts",
+  "wrappers": [
+    {
+      "name": "ingest",
+      "file": "quest-task-engine/conversion-lifecycle.service.ts",
+      "reach": "public"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper",
+      "file": "quest-task-engine/conversion-lifecycle.service.ts",
+      "enclosing": "QuestConversionLifecycleService.ingest",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "conversionModel",
+        "outboxModel",
+        "quarantineModel",
+        "transitionModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "options.afterApplyInTransaction",
+        "options.beforeWriteInTransaction",
+        "this.ingestInSession"
+      ],
+      "unresolved": false
+    }
+  ]
+}

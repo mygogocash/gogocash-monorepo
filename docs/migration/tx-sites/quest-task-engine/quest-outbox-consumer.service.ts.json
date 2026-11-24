@@ -1,0 +1,21 @@
+{
+  "file": "quest-task-engine/quest-outbox-consumer.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "quest-task-engine/quest-outbox-consumer.service.ts",
+      "enclosing": "QuestOutboxConsumerService.drainOne",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "outboxModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.progress.applyOutboxInSession"
+      ],
+      "unresolved": false
+    }
+  ]
+}

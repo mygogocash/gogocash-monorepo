@@ -35,8 +35,8 @@ release-age window.
 
 | Job class                                                    | Label                  |
 | ------------------------------------------------------------ | ---------------------- |
-| Heavy (api-test / app typecheck + test shards / admin-test / mutation, advisory / real-Mongo recorded nightly / real-Mongo spec shards) | `depot-ubuntu-24.04-8` |
-| Medium (api and admin typecheck + lint / mcp / delivery / repo-wide / gototrack / bake / scans) | `depot-ubuntu-24.04-4` |
+| Heavy (api test shards / app typecheck + test shards / admin-test / mutation, advisory / real-Mongo recorded nightly / real-Mongo spec shards) | `depot-ubuntu-24.04-8` |
+| Medium (api and admin typecheck + lint / api tests join / mcp / delivery + delivery-api-shards / repo-wide / gototrack / bake / scans) | `depot-ubuntu-24.04-4` |
 | Light (changes / workflows / ci-gate / knowledge / secrets; pre-deploy verify, smokes, Railway drift; real-Mongo spec plan and summary) | `depot-ubuntu-24.04`   |
 
 ## CI gate speedups
@@ -45,7 +45,14 @@ release-age window.
   `VITEST_COVERAGE_SHARD=1` and `--shard`, which skips the coverage thresholds. The merge step
   (`--merge-reports`, no shard env) enforces the same floors as pre-push. The
   `tsc` runs in the same job, before the shards.
-- **API tests** run `npm run test:ci` (4 workers). Local `npm run test` keeps 2.
+- **API tests** run as three shard jobs on `-8` runners, each `npm run test:ci` (4 workers)
+  with jest's `--shard=<i>/3`, which skips only the coverage thresholds. The join job keeps the
+  `api · tests` name: it fails unless every shard passed, checks that every spec file jest lists
+  ran exactly once, and enforces the thresholds on the merged coverage
+  (`scripts/ci/api-test-shards.mjs`). Local `npm run test` keeps 2 workers. The tests that pin
+  the split and the join to jest (`npm run test:api-test-shards`) run jest for real, so they
+  run alone in the `delivery-api-shards` job, not in the delivery suite's parallel run, where
+  their load timed out a signal test (#6994).
 - **Admin** runs as three parallel jobs: typecheck, `lint:ci`, tests.
 - **Knowledge** runs with plain `node` and no install. Its imports are Node
   built-ins and repo-local modules only; keep it that way or restore the install.

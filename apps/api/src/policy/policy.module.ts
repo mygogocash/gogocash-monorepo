@@ -9,6 +9,10 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { MediaModule } from 'src/media/media.module';
 import { PolicyController } from './policy.controller';
+import {
+  MongoPolicyAggregateAdapter,
+  POLICY_AGGREGATE_PORT_PROVIDER,
+} from './policy-aggregate.mongo.adapter';
 import { PolicyAggregateService } from './policy-aggregate.service';
 import { PolicyService } from './policy.service';
 import {
@@ -69,6 +73,8 @@ import { PolicyQaFailureInjectionHook } from './policy-qa-failure-injection.hook
   providers: [
     MongoPolicyAdapter,
     POLICY_PORT_PROVIDER,
+    MongoPolicyAggregateAdapter,
+    POLICY_AGGREGATE_PORT_PROVIDER,
     PolicyService,
     PolicyAggregateService,
     PolicyTransactionCapabilityGuard,
