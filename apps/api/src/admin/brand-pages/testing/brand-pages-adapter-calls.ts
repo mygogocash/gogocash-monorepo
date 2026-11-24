@@ -1,6 +1,8 @@
 import { Types } from 'mongoose';
 
+import { MULTI_LINK_PARTNER_SOURCES } from 'src/affiliate/multi-link-brands';
 import type { TransactionToken } from 'src/data-access/transaction.port';
+import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 
 import {
   BRAND_PAGE_BRAND_FIELDS,
@@ -49,6 +51,9 @@ const BRAND = hex(9, '64e0b2');
 const oid = (value: string) => new Types.ObjectId(value);
 
 const SET_AT = new Date('2026-11-15T05:10:00.000Z');
+const TAKEOVER_OFFER_FIELDS = `${BRAND_PAGE_OFFER_FIELDS} partner_hidden_reason`;
+const AUTO_PICK_CANDIDATE_FIELDS =
+  '_id brand_id source offer_name offer_name_display countries countries_iso is_global disabled status partner_availability cashback_allowed';
 
 const ENTRY: MainLinkEntry = {
   country: 'TH',
@@ -458,6 +463,128 @@ export const ADAPTER_CASES: readonly AdapterCase[] = [
         method: 'findOne',
         args: [],
         chain: ['lean', 'exec'],
+      },
+    ],
+  },
+  {
+    name: 'brandsWithSavedProgramOrders: the takeover sweep (program-takeover :276)',
+    run: (port) => port.brandsWithSavedProgramOrders(),
+    calls: () => [
+      {
+        model: 'Brand',
+        method: 'find',
+        args: [{ 'program_orders.0': { $exists: true } }, '_id'],
+        chain: ['lean', 'then'],
+      },
+    ],
+  },
+  {
+    name: 'brandForProgramTakeover: one check (program-takeover :301)',
+    run: (port) => port.brandForProgramTakeover(BRAND),
+    calls: () => [
+      {
+        model: 'Brand',
+        method: 'findById',
+        args: [BRAND, '_id brand_name program_orders'],
+        chain: ['lean', 'then'],
+      },
+    ],
+  },
+  {
+    name: 'offersForProgramTakeover: the links of one check (program-takeover :313)',
+    run: (port) => port.offersForProgramTakeover(BRAND),
+    calls: () => [
+      {
+        model: 'Offer',
+        method: 'find',
+        args: [{ brand_id: oid(BRAND) }, TAKEOVER_OFFER_FIELDS],
+        chain: ['lean', 'then'],
+      },
+    ],
+  },
+  {
+    name: 'moveProgramInUseSnapshot: the snapshot write (program-takeover :335)',
+    run: (port) =>
+      port.moveProgramInUseSnapshot(BRAND, {
+        country: 'TH',
+        setAt: SET_AT,
+        knownPrevious: true,
+        previousInUseOfferId: OFFER_1,
+        nextInUseOfferId: OFFER_2,
+      }),
+    calls: () => [
+      {
+        model: 'Brand',
+        method: 'updateOne',
+        args: [
+          { _id: oid(BRAND) },
+          { $set: { 'program_orders.$[o].in_use_offer_id': oid(OFFER_2) } },
+          {
+            arrayFilters: [
+              {
+                'o.country': 'TH',
+                'o.set_at': SET_AT,
+                'o.in_use_offer_id': oid(OFFER_1),
+              },
+            ],
+          },
+        ],
+        chain: ['then'],
+      },
+    ],
+  },
+  {
+    name: 'multiLinkAutoPickCandidates: the daily auto-pick read (main-link-auto-pick.cron :103)',
+    run: (port) => port.multiLinkAutoPickCandidates(),
+    calls: () => [
+      {
+        model: 'Offer',
+        method: 'find',
+        args: [
+          {
+            ...ACTIVE_OFFER_FILTER,
+            source: { $in: [...MULTI_LINK_PARTNER_SOURCES] },
+            brand_id: { $ne: null },
+          },
+          AUTO_PICK_CANDIDATE_FIELDS,
+        ],
+        chain: ['lean', 'then'],
+      },
+    ],
+  },
+  {
+    name: 'brandIdsOfOffers: a grouping undo lookup (program-takeover :451)',
+    run: (port) => port.brandIdsOfOffers([OFFER_1, OFFER_3]),
+    calls: () => [
+      {
+        model: 'Offer',
+        method: 'find',
+        args: [{ _id: { $in: [oid(OFFER_1), oid(OFFER_3)] } }, 'brand_id'],
+        chain: ['lean', 'then'],
+      },
+    ],
+  },
+  {
+    name: 'brandIdOfOffer: which brand an activity row names (program-takeover :466)',
+    run: (port) => port.brandIdOfOffer(OFFER_1),
+    calls: () => [
+      {
+        model: 'Offer',
+        method: 'findById',
+        args: [OFFER_1, 'brand_id'],
+        chain: ['lean', 'then'],
+      },
+    ],
+  },
+  {
+    name: 'brandsWithOfferInProgramOrders: a deleted programme (program-takeover :473)',
+    run: (port) => port.brandsWithOfferInProgramOrders(OFFER_1),
+    calls: () => [
+      {
+        model: 'Brand',
+        method: 'find',
+        args: [{ 'program_orders.offer_ids': oid(OFFER_1) }, '_id'],
+        chain: ['lean', 'then'],
       },
     ],
   },

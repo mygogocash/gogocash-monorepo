@@ -16,8 +16,8 @@ import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
  * answers them, and nothing else: a method, a chain step, an option, an
  * update operator or an aggregation operator outside the list below throws,
  * so an adapter that adds one fails instead of being ignored:
- * - offers: `find(filter, projection)` then `lean`, and
- *   `updateMany(filter, update, options?)` then `exec`;
+ * - offers: `find(filter, projection)` then `lean`, `findById(id, projection)`
+ *   then `lean`, and `updateMany(filter, update, options?)` then `exec`;
  * - brands: `find(filter, projection)`, `findById(id, projection)` and
  *   `findOne(filter)`, each then `lean`; `findByIdAndUpdate(id, update,
  *   options)` then `exec`; and `updateOne(filter, pipeline, options)`,
@@ -25,8 +25,9 @@ import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
  * - coupons: `find(filter)` then `lean`;
  * - fee rates: `findOne()` then `lean` and `exec`;
  * - options: `session` (offers' `updateMany`), `returnDocument` and
- *   `runValidators` (`findByIdAndUpdate`), `updatePipeline` (`updateOne`,
- *   which must be a pipeline); update operators: `$set`; pipeline stages:
+ *   `runValidators` (`findByIdAndUpdate`), `updatePipeline` (`updateOne`
+ *   pipeline), and `arrayFilters` (`updateOne` with a plain `$set`);
+ *   update operators: `$set`; pipeline stages:
  *   `$set`, with `$concatArrays`, `$filter`, `$ifNull`, `$not`, `$in`, `$eq`,
  *   `$and` and `$literal`.
  *
@@ -148,6 +149,9 @@ function valuesAt(value: unknown, parts: readonly string[]): unknown[] {
     return Array.isArray(value) ? [...value, value] : [value];
   }
   if (Array.isArray(value)) {
+    if (/^\d+$/.test(parts[0])) {
+      return valuesAt(value[Number(parts[0])], parts.slice(1));
+    }
     return value.flatMap((item) => valuesAt(item, parts));
   }
   if (!isPlainObject(value)) return [undefined];
@@ -166,6 +170,11 @@ function fieldMatches(values: unknown[], condition: unknown): boolean {
       case '$in':
         return (operand as unknown[]).some((wanted) =>
           values.some((value) => same(value, wanted)),
+        );
+      case '$nin':
+        return values.some(
+          (value) =>
+            !(operand as unknown[]).some((excluded) => same(value, excluded)),
         );
       case '$ne':
         return !values.some((value) => same(value, operand));
@@ -444,8 +453,41 @@ const MODEL_NAME = {
 } as const;
 
 /** Each model's calls: the methods it answers, and the chain steps each takes. */
+function matchesArrayFilter(entry: Row, filter: Row): boolean {
+  return Object.entries(filter).every(([key, condition]) => {
+    const field = key.includes('.') ? key.split('.').slice(1).join('.') : key;
+    const values = valuesAt(entry, field.split('.'));
+    return fieldMatches(values, condition);
+  });
+}
+
+function applyArrayFilterUpdate(
+  row: Row,
+  update: Row,
+  arrayFilters: Row[] | undefined,
+): Row {
+  const next = copy(row);
+  const $set = update.$set;
+  if (!isPlainObject($set)) return next;
+  for (const [path, value] of Object.entries($set)) {
+    const match = /^program_orders\.\$\[(\w+)\]\.(.+)$/.exec(path);
+    if (!match || !arrayFilters?.length)
+      refuse(`$set on ${path} without arrayFilters`);
+    const [, , field] = match;
+    const filter = arrayFilters[0];
+    const orders = Array.isArray(next.program_orders)
+      ? (next.program_orders as Row[])
+      : [];
+    next.program_orders = orders.map((entry) => {
+      if (!matchesArrayFilter(entry, filter)) return entry;
+      return { ...entry, [field]: copy(value) };
+    });
+  }
+  return next;
+}
+
 const CALLS: Record<BrandPagesStoreKind, Record<string, readonly string[]>> = {
-  offers: { find: ['lean'], updateMany: ['exec'] },
+  offers: { find: ['lean'], findById: ['lean'], updateMany: ['exec'] },
   brands: {
     find: ['lean'],
     findById: ['lean'],
@@ -746,21 +788,31 @@ export class FakeBrandPagesStore {
         });
       },
       updateOne: (...args) => {
-        const [filter, pipeline, options, ...rest] = args;
+        const [filter, update, options, ...rest] = args;
         if (rest.length) refuse('updateOne argument past the options');
         const call = this.log(kind, 'updateOne', args);
         return this.chained(call, allowed.updateOne, () => {
-          const given = only(options, ['updatePipeline']);
-          if (!Array.isArray(pipeline) || given.updatePipeline !== true) {
-            refuse('updateOne that is not an update pipeline');
-          }
           const row = matching(undefined, filter)[0];
           if (!row) {
             return { acknowledged: true, matchedCount: 0, modifiedCount: 0 };
           }
-          this.write(kind, undefined, [
-            [keyOf(row._id), applyPipeline(row, pipeline)],
-          ]);
+          if (Array.isArray(update)) {
+            const given = only(options, ['updatePipeline']);
+            if (given.updatePipeline !== true) {
+              refuse('updateOne pipeline without updatePipeline: true');
+            }
+            this.write(kind, undefined, [
+              [keyOf(row._id), applyPipeline(row, update)],
+            ]);
+            return { acknowledged: true, matchedCount: 1, modifiedCount: 1 };
+          }
+          const given = only(options, ['arrayFilters']);
+          const updated = applyArrayFilterUpdate(
+            row,
+            update as Row,
+            given.arrayFilters as Row[] | undefined,
+          );
+          this.write(kind, undefined, [[keyOf(row._id), updated]]);
           return { acknowledged: true, matchedCount: 1, modifiedCount: 1 };
         });
       },

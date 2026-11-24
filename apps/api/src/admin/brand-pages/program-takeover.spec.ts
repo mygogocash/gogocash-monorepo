@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import type { BrandPagesPort } from './brand-pages.port';
 import {
   ProgramTakeoverService,
   TAKEOVER_ACTION,
@@ -11,13 +12,6 @@ import {
  * paused, switched off, set to cashback not allowed or its taps fail, or it
  * works again), the brand history says so, marked as the system, with why.
  */
-
-function lean<T>(value: T) {
-  return {
-    lean: jest.fn().mockResolvedValue(value),
-    select: jest.fn().mockReturnThis(),
-  };
-}
 
 describe('takeoverSummary (#4537)', () => {
   const base = {
@@ -143,21 +137,27 @@ describe('ProgramTakeoverService (#4537)', () => {
   const KOL = new Types.ObjectId();
   const SET_AT = new Date('2026-10-10T08:02:00.000Z');
 
-  type Row = Record<string, unknown> & { _id: Types.ObjectId };
+  type Row = Record<string, unknown> & { _id: string; brand_id: string };
   let offers: Row[];
   let brand: Record<string, unknown> | null;
-  let offerModel: { find: jest.Mock; findById: jest.Mock };
-  let brandModel: {
-    findById: jest.Mock;
-    find: jest.Mock;
-    updateOne: jest.Mock;
-  };
+  let port: jest.Mocked<
+    Pick<
+      BrandPagesPort,
+      | 'brandForProgramTakeover'
+      | 'offersForProgramTakeover'
+      | 'moveProgramInUseSnapshot'
+      | 'brandsWithSavedProgramOrders'
+      | 'brandIdsOfOffers'
+      | 'brandIdOfOffer'
+      | 'brandsWithOfferInProgramOrders'
+    >
+  >;
   let activity: { append: jest.Mock; onAppended: jest.Mock };
   let service: ProgramTakeoverService;
 
   const live = (id: Types.ObjectId, name: string, rate: number): Row => ({
-    _id: id,
-    brand_id: SHOPEE,
+    _id: String(id),
+    brand_id: String(SHOPEE),
     offer_name: name,
     source: 'involve',
     commission_store: rate,
@@ -168,18 +168,24 @@ describe('ProgramTakeoverService (#4537)', () => {
   });
   const patch = (id: Types.ObjectId, fields: Record<string, unknown>) =>
     Object.assign(
-      offers.find((o) => o._id.equals(id))!,
+      offers.find((o) => o._id === String(id))!,
       fields,
     );
   const order = (inUse: Types.ObjectId | null | undefined) => {
     const entry: Record<string, unknown> = {
       country: 'TH',
-      offer_ids: [APP, CPS, KOL],
+      offer_ids: [String(APP), String(CPS), String(KOL)],
       set_by: 'nok.s',
       set_at: SET_AT,
     };
-    if (inUse !== undefined) entry.in_use_offer_id = inUse;
-    brand = { _id: SHOPEE, brand_name: 'Shopee', program_orders: [entry] };
+    if (inUse !== undefined) {
+      entry.in_use_offer_id = inUse ? String(inUse) : null;
+    }
+    brand = {
+      _id: String(SHOPEE),
+      brand_name: 'Shopee',
+      program_orders: [entry],
+    };
   };
 
   beforeEach(() => {
@@ -189,33 +195,67 @@ describe('ProgramTakeoverService (#4537)', () => {
       live(KOL, 'Shopee TH - KOL', 12),
     ];
     order(APP);
-    offerModel = {
-      find: jest.fn(() => lean(offers)),
-      findById: jest.fn((id: unknown) =>
-        lean(offers.find((o) => String(o._id) === String(id)) ?? null),
+    port = {
+      brandForProgramTakeover: jest.fn(async (id) => {
+        if (!brand || brand._id !== id) return null;
+        return {
+          _id: String(brand._id),
+          brand_name: brand.brand_name as string,
+          program_orders: brand.program_orders as never,
+        };
+      }),
+      offersForProgramTakeover: jest.fn(async (_brandId: string) => offers),
+      moveProgramInUseSnapshot: jest.fn().mockResolvedValue(true),
+      brandsWithSavedProgramOrders: jest.fn(async () =>
+        brand?.program_orders ? [String(SHOPEE)] : [],
       ),
-    };
-    brandModel = {
-      findById: jest.fn(() => lean(brand)),
-      find: jest.fn(() => lean([])),
-      updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+      brandIdsOfOffers: jest.fn(async (ids) =>
+        offers
+          .filter((o) => ids.includes(o._id))
+          .map((o) => o.brand_id)
+          .filter(Boolean),
+      ),
+      brandIdOfOffer: jest.fn(async (id) => {
+        const row = offers.find((o) => o._id === id);
+        return row?.brand_id ?? null;
+      }),
+      brandsWithOfferInProgramOrders: jest.fn(async (_offerId: string) => [
+        String(SHOPEE),
+      ]),
     };
     activity = {
       append: jest.fn().mockResolvedValue(undefined),
       onAppended: jest.fn(() => jest.fn()),
     };
     service = new ProgramTakeoverService(
-      offerModel as never,
-      brandModel as never,
+      port as unknown as BrandPagesPort,
       activity as never,
     );
   });
 
   /** The snapshot write: which program it expects and which it records. */
   const snapshotWrite = () => {
-    expect(brandModel.updateOne).toHaveBeenCalledTimes(1);
-    const [filter, update, options] = brandModel.updateOne.mock.calls[0];
-    return { filter, update, arrayFilters: options.arrayFilters[0] };
+    expect(port.moveProgramInUseSnapshot).toHaveBeenCalledTimes(1);
+    const [brandId, snapshot] = port.moveProgramInUseSnapshot.mock.calls[0];
+    const nextStored =
+      snapshot.nextInUseOfferId === null
+        ? null
+        : new Types.ObjectId(snapshot.nextInUseOfferId);
+    return {
+      filter: { _id: new Types.ObjectId(brandId) },
+      update: {
+        $set: { 'program_orders.$[o].in_use_offer_id': nextStored },
+      },
+      arrayFilters: {
+        'o.country': snapshot.country,
+        'o.set_at': snapshot.setAt,
+        'o.in_use_offer_id': snapshot.knownPrevious
+          ? snapshot.previousInUseOfferId
+            ? new Types.ObjectId(snapshot.previousInUseOfferId)
+            : null
+          : { $exists: false },
+      },
+    };
   };
 
   describe('check', () => {
@@ -374,17 +414,17 @@ describe('ProgramTakeoverService (#4537)', () => {
     it('given the program in use unchanged > then nothing is written', async () => {
       await service.check(String(SHOPEE));
 
-      expect(brandModel.updateOne).not.toHaveBeenCalled();
+      expect(port.moveProgramInUseSnapshot).not.toHaveBeenCalled();
       expect(activity.append).not.toHaveBeenCalled();
     });
 
     it('given another process already wrote this takeover > then no second line', async () => {
       patch(APP, { disabled: true });
-      brandModel.updateOne.mockResolvedValue({ modifiedCount: 0 });
+      port.moveProgramInUseSnapshot.mockResolvedValue(false);
 
       await service.check(String(SHOPEE));
 
-      expect(brandModel.updateOne).toHaveBeenCalledTimes(1);
+      expect(port.moveProgramInUseSnapshot).toHaveBeenCalledTimes(1);
       expect(activity.append).not.toHaveBeenCalled();
     });
 
@@ -405,8 +445,8 @@ describe('ProgramTakeoverService (#4537)', () => {
 
       await service.check(String(SHOPEE));
 
-      expect(offerModel.find).not.toHaveBeenCalled();
-      expect(brandModel.updateOne).not.toHaveBeenCalled();
+      expect(port.offersForProgramTakeover).not.toHaveBeenCalled();
+      expect(port.moveProgramInUseSnapshot).not.toHaveBeenCalled();
     });
 
     it('given a history line that cannot be saved > then the check does not throw', async () => {
@@ -423,9 +463,10 @@ describe('ProgramTakeoverService (#4537)', () => {
       activity.onAppended.mockReturnValue(stop);
       let release!: () => void;
       const held = new Promise<void>((resolve) => (release = resolve));
-      brandModel.findById.mockImplementationOnce(() => ({
-        lean: () => held.then(() => brand),
-      }));
+      port.brandForProgramTakeover.mockImplementationOnce(async () => {
+        await held;
+        return brand as never;
+      });
 
       service.onModuleInit();
       expect(activity.onAppended).toHaveBeenCalledTimes(1);
@@ -444,7 +485,7 @@ describe('ProgramTakeoverService (#4537)', () => {
       expect(closed).toBe(false);
       release();
       await closing;
-      expect(offerModel.find).toHaveBeenCalledTimes(1);
+      expect(port.offersForProgramTakeover).toHaveBeenCalledTimes(1);
     });
 
     it('given a partner pause of one of the brand’s programs > then that brand is checked', async () => {
@@ -458,10 +499,7 @@ describe('ProgramTakeoverService (#4537)', () => {
       });
       await service.idle();
 
-      expect(brandModel.findById).toHaveBeenCalledWith(
-        String(SHOPEE),
-        expect.any(String),
-      );
+      expect(port.brandForProgramTakeover).toHaveBeenCalledWith(String(SHOPEE));
       expect(activity.append).toHaveBeenCalledTimes(1);
     });
 
@@ -476,13 +514,13 @@ describe('ProgramTakeoverService (#4537)', () => {
       });
       await service.idle();
 
-      expect(offerModel.findById).toHaveBeenCalledWith(String(APP), 'brand_id');
+      expect(port.brandIdOfOffer).toHaveBeenCalledWith(String(APP));
       expect(activity.append).toHaveBeenCalledTimes(1);
     });
 
     it('given a deleted program > then the brands whose order names it are checked', async () => {
-      offers = offers.filter((o) => !o._id.equals(APP));
-      brandModel.find.mockReturnValue(lean([{ _id: SHOPEE }]));
+      offers = offers.filter((o) => o._id !== String(APP));
+      port.brandIdOfOffer.mockResolvedValue(null);
 
       service.heard({
         action: 'offer.deleted',
@@ -491,9 +529,8 @@ describe('ProgramTakeoverService (#4537)', () => {
       });
       await service.idle();
 
-      expect(brandModel.find).toHaveBeenCalledWith(
-        { 'program_orders.offer_ids': APP },
-        '_id',
+      expect(port.brandsWithOfferInProgramOrders).toHaveBeenCalledWith(
+        String(APP),
       );
       // A deleted program's name is gone with it.
       expect(activity.append.mock.calls[0][0].summary).toBe(
@@ -523,10 +560,7 @@ describe('ProgramTakeoverService (#4537)', () => {
       });
       await service.idle();
 
-      expect(brandModel.findById).toHaveBeenCalledWith(
-        String(SHOPEE),
-        expect.any(String),
-      );
+      expect(port.brandForProgramTakeover).toHaveBeenCalledWith(String(SHOPEE));
     });
 
     it('given a grouping that moved programs out of other brands > then those brands are checked too, since their program in use may have left (#4537 review)', async () => {
@@ -547,7 +581,9 @@ describe('ProgramTakeoverService (#4537)', () => {
       });
       await service.idle();
 
-      const checked = brandModel.findById.mock.calls.map(([id]) => String(id));
+      const checked = port.brandForProgramTakeover.mock.calls.map(([id]) =>
+        String(id),
+      );
       expect(checked.sort()).toEqual(
         [String(TARGET), String(SHOPEE), String(OTHER)].sort(),
       );
@@ -555,9 +591,7 @@ describe('ProgramTakeoverService (#4537)', () => {
 
     it('given a grouping undone > then the brands its programs went back to are checked too', async () => {
       const TARGET = new Types.ObjectId();
-      offerModel.find.mockReturnValueOnce(
-        lean([{ _id: APP, brand_id: SHOPEE }]),
-      );
+      port.brandIdsOfOffers.mockResolvedValueOnce([String(SHOPEE)]);
 
       service.heard({
         action: 'brand.grouping.undone',
@@ -567,11 +601,10 @@ describe('ProgramTakeoverService (#4537)', () => {
       });
       await service.idle();
 
-      expect(offerModel.find).toHaveBeenCalledWith(
-        { _id: { $in: [APP] } },
-        'brand_id',
+      expect(port.brandIdsOfOffers).toHaveBeenCalledWith([String(APP)]);
+      const checked = port.brandForProgramTakeover.mock.calls.map(([id]) =>
+        String(id),
       );
-      const checked = brandModel.findById.mock.calls.map(([id]) => String(id));
       expect(checked.sort()).toEqual([String(TARGET), String(SHOPEE)].sort());
     });
 
@@ -583,7 +616,7 @@ describe('ProgramTakeoverService (#4537)', () => {
       });
       await service.idle();
 
-      expect(brandModel.findById).toHaveBeenCalledTimes(1);
+      expect(port.brandForProgramTakeover).toHaveBeenCalledTimes(1);
     });
 
     it('given an event that cannot change who serves (a read, a rate note, its own line) > then nothing is checked', async () => {
@@ -600,17 +633,18 @@ describe('ProgramTakeoverService (#4537)', () => {
       }
       await service.idle();
 
-      expect(brandModel.findById).not.toHaveBeenCalled();
+      expect(port.brandForProgramTakeover).not.toHaveBeenCalled();
     });
 
     it('given a burst of pauses for one brand > then it is checked at most twice, never once per event', async () => {
       let release!: () => void;
       const first = new Promise<void>((resolve) => (release = resolve));
-      brandModel.findById
-        .mockImplementationOnce(() => ({
-          lean: () => first.then(() => brand),
-        }))
-        .mockImplementation(() => lean(brand));
+      port.brandForProgramTakeover
+        .mockImplementationOnce(async () => {
+          await first;
+          return brand as never;
+        })
+        .mockImplementation(async () => brand as never);
 
       for (let i = 0; i < 5; i += 1) {
         service.heard({
@@ -624,13 +658,11 @@ describe('ProgramTakeoverService (#4537)', () => {
       release();
       await service.idle();
 
-      expect(brandModel.findById).toHaveBeenCalledTimes(2);
+      expect(port.brandForProgramTakeover).toHaveBeenCalledTimes(2);
     });
 
     it('given a lookup that fails > then nothing throws', async () => {
-      brandModel.findById.mockImplementation(() => ({
-        lean: jest.fn().mockRejectedValue(new Error('mongo down')),
-      }));
+      port.brandForProgramTakeover.mockRejectedValue(new Error('mongo down'));
 
       service.heard({
         action: 'brand.switched_on',
@@ -652,7 +684,10 @@ describe('ProgramTakeoverService (#4537)', () => {
     it('checks every brand with a saved order, one at a time, so a takeover by failing taps reaches the history', async () => {
       delete process.env.CRON_ENABLED;
       const OTHER = new Types.ObjectId();
-      brandModel.find.mockReturnValue(lean([{ _id: SHOPEE }, { _id: OTHER }]));
+      port.brandsWithSavedProgramOrders.mockResolvedValue([
+        String(SHOPEE),
+        String(OTHER),
+      ]);
       patch(APP, {
         consecutive_mint_failures: 10,
         mint_circuit_last_failure_at: new Date(),
@@ -660,14 +695,10 @@ describe('ProgramTakeoverService (#4537)', () => {
 
       await service.sweep();
 
-      expect(brandModel.find).toHaveBeenCalledWith(
-        { 'program_orders.0': { $exists: true } },
-        '_id',
-      );
-      expect(brandModel.findById.mock.calls.map(([id]) => String(id))).toEqual([
-        String(SHOPEE),
-        String(OTHER),
-      ]);
+      expect(port.brandsWithSavedProgramOrders).toHaveBeenCalledTimes(1);
+      expect(
+        port.brandForProgramTakeover.mock.calls.map(([id]) => String(id)),
+      ).toEqual([String(SHOPEE), String(OTHER)]);
       expect(activity.append.mock.calls[0][0].summary).toBe(
         'Taps on Shopee TH - App kept failing, so Shopee TH - CPS (2nd) took over in Thailand',
       );
@@ -678,14 +709,14 @@ describe('ProgramTakeoverService (#4537)', () => {
 
       await service.sweep();
 
-      expect(brandModel.find).not.toHaveBeenCalled();
+      expect(port.brandsWithSavedProgramOrders).not.toHaveBeenCalled();
     });
 
     it('given a read that fails > then the sweep does not throw', async () => {
       delete process.env.CRON_ENABLED;
-      brandModel.find.mockImplementation(() => ({
-        lean: jest.fn().mockRejectedValue(new Error('mongo down')),
-      }));
+      port.brandsWithSavedProgramOrders.mockRejectedValue(
+        new Error('mongo down'),
+      );
 
       await expect(service.sweep()).resolves.toBeUndefined();
     });

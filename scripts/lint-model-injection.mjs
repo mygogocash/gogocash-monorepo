@@ -240,6 +240,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // modules and injected only inside the four adapters (#6402 question 2,
   // option A).
   'admin/brand-match',
+  // #6402 Part 40b: every production file in admin/brand-pages reads and
+  // writes through BrandPagesPort. Offer, Brand, Coupon and FeeRate stay in
+  // the adapter only (#6402 question 2, option A).
+  'admin/brand-pages',
   'admin/find-campaign',
   'admin/affiliate-catalog',
   'admin/commission-management',

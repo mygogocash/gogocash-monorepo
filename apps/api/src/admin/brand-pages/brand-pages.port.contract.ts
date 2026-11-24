@@ -1071,6 +1071,146 @@ export function describeBrandPagesPortContract(
       });
     });
 
+    describe('brandsWithSavedProgramOrders', () => {
+      it('answers only brands with a saved order; a brand whose order list is empty is left out', async () => {
+        await h.store(
+          'brands',
+          brand(1, {
+            program_orders: [storedOrder(order('TH', [offerId(1)], null, 1))],
+          }),
+          brand(2),
+          brand(3, {
+            program_orders: [storedOrder(order('SG', [offerId(2)], null, 2))],
+          }),
+        );
+
+        expect(await port.brandsWithSavedProgramOrders()).toEqual([
+          brandId(1),
+          brandId(3),
+        ]);
+      });
+    });
+
+    describe('brandForProgramTakeover', () => {
+      it('answers the named brand with its orders, cut to the fields the check names; its twin is left out', async () => {
+        const twin = brand(2);
+        const entry = order('TH', [offerId(1)], offerId(1), 1);
+        const target = brand(1, { program_orders: [storedOrder(entry)] });
+        await h.store('brands', twin, target);
+
+        expect(await port.brandForProgramTakeover(brandId(1))).toEqual({
+          _id: brandId(1),
+          brand_name: target.brand_name,
+          program_orders: [entry],
+        });
+        expect(
+          await port.brandForProgramTakeover(twinOf(brandId(1))),
+        ).toBeNull();
+      });
+    });
+
+    describe('offersForProgramTakeover', () => {
+      it('answers every link of the brand, including partner_hidden_reason; another brand is left out', async () => {
+        await h.store(
+          'offers',
+          offer(1, {
+            brand_id: oid(brandId(1)),
+            partner_hidden_reason: 'mint_failures',
+          }),
+          offer(2, { brand_id: oid(brandId(2)) }),
+        );
+
+        const rows = await port.offersForProgramTakeover(brandId(1));
+        expect(rows).toHaveLength(1);
+        expect(rows[0]._id).toBe(offerId(1));
+        expect(rows[0].partner_hidden_reason).toBe('mint_failures');
+      });
+    });
+
+    describe('multiLinkAutoPickCandidates', () => {
+      it('answers only live partner links with a brand id; an inactive link is left out', async () => {
+        await h.store(
+          'offers',
+          offer(1, { brand_id: oid(brandId(1)), source: 'involve' }),
+          offer(2, {
+            brand_id: oid(brandId(1)),
+            source: 'involve',
+            status: 'rejected',
+          }),
+        );
+
+        expect(await port.multiLinkAutoPickCandidates()).toEqual([
+          expect.objectContaining({ _id: offerId(1) }),
+        ]);
+      });
+    });
+
+    describe('brandIdsOfOffers', () => {
+      it('answers the brand id of each offer named, as text; an offer not named is left out', async () => {
+        await h.store(
+          'offers',
+          offer(1, { brand_id: oid(brandId(1)) }),
+          offer(2, { brand_id: oid(brandId(2)) }),
+        );
+
+        expect(await port.brandIdsOfOffers([offerId(1)])).toEqual([brandId(1)]);
+      });
+    });
+
+    describe('brandIdOfOffer', () => {
+      it('answers one offer brand id as text; a twin id stored before it is not answered', async () => {
+        await h.store(
+          'offers',
+          offer(2),
+          offer(1, { brand_id: oid(brandId(1)) }),
+        );
+
+        expect(await port.brandIdOfOffer(offerId(1))).toBe(brandId(1));
+        expect(await port.brandIdOfOffer(twinOf(offerId(1)))).toBeNull();
+      });
+    });
+
+    describe('brandsWithOfferInProgramOrders', () => {
+      it('answers only brands whose saved orders name the offer; another brand is left out', async () => {
+        await h.store(
+          'brands',
+          brand(1, {
+            program_orders: [storedOrder(order('TH', [offerId(1)], null, 1))],
+          }),
+          brand(2, {
+            program_orders: [storedOrder(order('SG', [offerId(2)], null, 2))],
+          }),
+        );
+
+        expect(await port.brandsWithOfferInProgramOrders(offerId(1))).toEqual([
+          brandId(1),
+        ]);
+      });
+    });
+
+    describe('moveProgramInUseSnapshot', () => {
+      it('moves the in-use offer id only when the snapshot still matches, and answers whether it changed the brand', async () => {
+        const saved = order('TH', [offerId(1), offerId(2)], offerId(1), 1);
+        await h.store(
+          'brands',
+          brand(1, { program_orders: [storedOrder(saved)] }),
+        );
+
+        expect(
+          await port.moveProgramInUseSnapshot(brandId(1), {
+            country: 'TH',
+            setAt: saved.set_at ?? null,
+            knownPrevious: true,
+            previousInUseOfferId: offerId(1),
+            nextInUseOfferId: offerId(2),
+          }),
+        ).toBe(true);
+
+        const rows = await port.brandForProgramTakeover(brandId(1));
+        expect(rows?.program_orders?.[0]?.in_use_offer_id).toBe(offerId(2));
+      });
+    });
+
     // -----------------------------------------------------------------
     // A store that is down
     // -----------------------------------------------------------------
@@ -1184,5 +1324,26 @@ const EVERY_CALL: Array<[string, (p: BrandPagesPort) => Promise<unknown>]> = [
   [
     'takeBackSystemPick',
     (p) => p.takeBackSystemPick(brandId(1), systemPick('TH', offerId(1))),
+  ],
+  ['brandsWithSavedProgramOrders', (p) => p.brandsWithSavedProgramOrders()],
+  ['brandForProgramTakeover', (p) => p.brandForProgramTakeover(brandId(1))],
+  ['offersForProgramTakeover', (p) => p.offersForProgramTakeover(brandId(1))],
+  ['multiLinkAutoPickCandidates', (p) => p.multiLinkAutoPickCandidates()],
+  ['brandIdsOfOffers', (p) => p.brandIdsOfOffers([offerId(1)])],
+  ['brandIdOfOffer', (p) => p.brandIdOfOffer(offerId(1))],
+  [
+    'brandsWithOfferInProgramOrders',
+    (p) => p.brandsWithOfferInProgramOrders(offerId(1)),
+  ],
+  [
+    'moveProgramInUseSnapshot',
+    (p) =>
+      p.moveProgramInUseSnapshot(brandId(1), {
+        country: 'TH',
+        setAt: at(1),
+        knownPrevious: true,
+        previousInUseOfferId: offerId(1),
+        nextInUseOfferId: offerId(2),
+      }),
   ],
 ];
