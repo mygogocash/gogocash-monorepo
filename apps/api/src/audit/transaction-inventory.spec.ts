@@ -45,9 +45,12 @@ import {
  * Other tests pin, from the scan in memory, the two files a `--totals` run
  * writes: the whole JSON as a parsed value, with its final newline, and from
  * the page only its title line, that it names `--totals`, the words 'may be
- * behind the shard files' in its first six lines, and the label and number
- * of each of its four count rows. The page's Wrappers and Sites tables are
- * not pinned; their rows are in the shards, byte for byte.
+ * behind the shard files' in its first six lines, the label and number of
+ * each of its four count rows, its Wrappers heading with its count, and the
+ * number of its rows: one Wrappers row per wrapper and one Sites row per
+ * site. The cells of those rows are not pinned on the page, apart from the
+ * kind that a Sites row starts with: the shards hold the same wrappers and
+ * sites, and are compared byte for byte.
  *
  * When it fails: run `npm run audit:transaction-inventory -w gogocash-api`
  * and commit the shard files that changed.
@@ -184,6 +187,16 @@ describe('transaction inventory', () => {
     ]) {
       expect(page).toContain(`\n${row} `);
     }
+    const lines = page.split('\n');
+    expect(lines).toContain(`## Wrappers (${inventory.wrappers.length})`);
+    expect(lines.filter((line) => line.startsWith('| `'))).toHaveLength(
+      inventory.wrappers.length,
+    );
+    expect(
+      lines.filter((line) =>
+        /^\| (opening|wrapper|wrapper-caller)( \(unresolved\))? \|/.test(line),
+      ),
+    ).toHaveLength(inventory.sites.length);
   });
 
   it('the --totals files are the two whole-API entries the write list ends with', () => {
