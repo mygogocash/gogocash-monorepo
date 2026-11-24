@@ -1019,7 +1019,10 @@ export function serializeCallSiteShard(shard: CallSiteShard): string {
 }
 
 /** The shard path for one source file under `apps/api/src`. Refuses a path that leaves the shard directory. */
-export function callSiteShardPath(file: string): string {
+export function callSiteShardPath(
+  file: string,
+  dir: string = CALL_SITE_SHARDS_DIR,
+): string {
   if (
     file.length === 0 ||
     file.startsWith('/') ||
@@ -1029,7 +1032,7 @@ export function callSiteShardPath(file: string): string {
   ) {
     throw new Error(`call-site shard path is not a source file: ${file}`);
   }
-  return path.join(CALL_SITE_SHARDS_DIR, `${file}.json`);
+  return path.join(dir, `${file}.json`);
 }
 
 /** The short page a person reads. */

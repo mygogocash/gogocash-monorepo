@@ -1,14 +1,11 @@
-import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { scanCallSites } from '../src/audit/call-site-inventory';
 import {
-  CALL_SITE_SHARDS_DIR,
-  callSiteShardPath,
-  callSiteShards,
-  scanCallSites,
-} from '../src/audit/call-site-inventory';
-import { listsToWrite } from '../src/audit/call-site-lists';
-import { listShardSourceFiles } from '../src/audit/inventory-rows';
+  callSiteTotalsFiles,
+  writeCallSiteShards,
+} from '../src/audit/call-site-lists';
 import {
   buildStage1Modules,
   loadStage1Inputs,
@@ -29,6 +26,8 @@ import {
  * With `--sample` it writes nothing and prints, to stdout, the sample of 20
  * sites with their lines and the six extra sites, as they were drawn for the
  * evidence table of S0.5. It reads source files only: no database, no network.
+ * It lists the shard folder and refuses a symbolic link before its first
+ * write.
  */
 function main(): void {
   const inventory = scanCallSites();
@@ -38,19 +37,12 @@ function main(): void {
   }
   const inputs = loadStage1Inputs();
   const table = buildStage1Modules(inventory.sites, inputs.isLocked);
-  const shards = callSiteShards(inventory.sites, inputs.isLocked);
-  const keep = new Set(shards.map((shard) => shard.file));
-  for (const file of listsToWrite(
-    inventory,
-    table,
-    inputs,
-    process.argv.includes('--totals'),
-  )) {
-    mkdirSync(path.dirname(file.path), { recursive: true });
-    writeFileSync(file.path, file.text);
-  }
-  for (const file of listShardSourceFiles(CALL_SITE_SHARDS_DIR)) {
-    if (!keep.has(file)) unlinkSync(callSiteShardPath(file));
+  writeCallSiteShards(inventory, table, inputs);
+  if (process.argv.includes('--totals')) {
+    for (const file of callSiteTotalsFiles(inventory, table, inputs)) {
+      mkdirSync(path.dirname(file.path), { recursive: true });
+      writeFileSync(file.path, file.text);
+    }
   }
   process.stdout.write(
     `call sites: ${Object.entries(inventory.counts)

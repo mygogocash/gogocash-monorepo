@@ -1,9 +1,13 @@
 import { spawnSync } from 'node:child_process';
 import {
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
+  readlinkSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
@@ -26,7 +30,7 @@ import {
   serializeCallSiteTotals,
   type CallSiteShard,
 } from './call-site-inventory';
-import { listsToWrite } from './call-site-lists';
+import { listsToWrite, writeCallSiteShards } from './call-site-lists';
 import { listShardSourceFiles, parseRows } from './inventory-rows';
 import {
   buildStage1Modules,
@@ -841,6 +845,109 @@ describe('call site inventory (#6344)', () => {
       ).toEqual(
         expect.arrayContaining([CALL_SITE_ROWS_PATH, STAGE_1_ROWS_PATH]),
       );
+    });
+  });
+
+  describe('writeCallSiteShards', () => {
+    const inventory = scanText(SERVICE);
+    const inputs = loadStage1Inputs();
+    const table = buildStage1Modules(inventory.sites, inputs.isLocked);
+    const shards = callSiteShards(inventory.sites, inputs.isLocked);
+    /** Each entry under `root`, sorted: a folder, a link and its target, or a file and its text. */
+    const snapshot = (root: string): string[] =>
+      readdirSync(root, { encoding: 'utf8', recursive: true })
+        .sort()
+        .map((entry) => {
+          const full = path.join(root, entry);
+          const stat = lstatSync(full);
+          if (stat.isSymbolicLink()) return `${entry} -> ${readlinkSync(full)}`;
+          if (stat.isDirectory()) return `${entry}/`;
+          return `${entry}: ${readFileSync(full, 'utf8')}`;
+        });
+    const inTempFolders = (run: (dir: string, outside: string) => void) => {
+      const dir = mkdtempSync(path.join(os.tmpdir(), 'call-site-shard-write-'));
+      const outside = mkdtempSync(
+        path.join(os.tmpdir(), 'call-site-shard-outside-'),
+      );
+      try {
+        run(dir, outside);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+        rmSync(outside, { recursive: true, force: true });
+      }
+    };
+    const write = (dir: string) =>
+      writeCallSiteShards(inventory, table, inputs, dir);
+    const shardFiles = () => shards.map((shard) => shard.file);
+
+    it('writes one file per shard into an empty folder, and a second run changes no byte', () => {
+      inTempFolders((dir) => {
+        expect(write(dir)).toBe(shards.length);
+        expect(listShardSourceFiles(dir)).toEqual(shardFiles());
+        for (const shard of shards) {
+          expect(readFileSync(callSiteShardPath(shard.file, dir), 'utf8')).toBe(
+            serializeCallSiteShard(shard),
+          );
+        }
+        const first = snapshot(dir);
+        expect(write(dir)).toBe(shards.length);
+        expect(snapshot(dir)).toEqual(first);
+      });
+    });
+
+    it('creates the shard folder when it is missing', () => {
+      inTempFolders((dir) => {
+        const missing = path.join(dir, 'call-sites');
+        expect(write(missing)).toBe(shards.length);
+        expect(listShardSourceFiles(missing)).toEqual(shardFiles());
+      });
+    });
+
+    it('deletes a stale shard and keeps the others', () => {
+      inTempFolders((dir) => {
+        const stale = 'main.ts';
+        expect(shardFiles()).not.toContain(stale);
+        write(dir);
+        writeFileSync(path.join(dir, `${stale}.json`), '{}\n');
+        expect(write(dir)).toBe(shards.length);
+        expect(listShardSourceFiles(dir)).toEqual(shardFiles());
+      });
+    });
+
+    it('refuses a shard folder that is a symbolic link before its first write', () => {
+      inTempFolders((dir, outside) => {
+        const folder = shardFiles()
+          .find((file) => file.includes('/'))
+          ?.split('/')[0];
+        expect(folder).toBeDefined();
+        writeFileSync(path.join(outside, 'keep.txt'), 'OUTSIDE\n');
+        const before = snapshot(outside);
+        symlinkSync(outside, path.join(dir, folder ?? ''));
+        expect(() => write(dir)).toThrow(/symbolic link/);
+        expect(snapshot(outside)).toEqual(before);
+        expect(readdirSync(dir)).toEqual([folder]);
+      });
+    });
+
+    it('refuses a shard file that is a symbolic link and leaves its target as it was', () => {
+      inTempFolders((dir, outside) => {
+        const victim = path.join(outside, 'victim.json');
+        writeFileSync(victim, 'OUTSIDE\n');
+        const linked = callSiteShardPath(shards[0].file, dir);
+        mkdirSync(path.dirname(linked), { recursive: true });
+        symlinkSync(victim, linked);
+        expect(() => write(dir)).toThrow(/symbolic link/);
+        expect(readFileSync(victim, 'utf8')).toBe('OUTSIDE\n');
+      });
+    });
+
+    it('refuses a shard folder whose own path is a symbolic link', () => {
+      inTempFolders((dir, outside) => {
+        const linkedDir = path.join(dir, 'call-sites');
+        symlinkSync(outside, linkedDir);
+        expect(() => write(linkedDir)).toThrow(/symbolic link/);
+        expect(readdirSync(outside)).toEqual([]);
+      });
     });
   });
 
