@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { scrubGitEnv } from '../test-support/scrub-git-env';
 
 const script = resolve(
   process.cwd(),
@@ -52,9 +53,7 @@ const rolloutDoc = resolve(
  * variables that happen to bite today.
  */
 function gitSafeEnv(): NodeJS.ProcessEnv {
-  return Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')),
-  );
+  return scrubGitEnv();
 }
 
 /** Run git against a fixture repo, isolated from any inherited git context. */

@@ -7,6 +7,7 @@
 // sole active scheduler. Wired into .githooks/pre-push. Zero npm deps.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { scrubGitEnv } from './lib/scrub-git-env.mjs';
 import {
   chmodSync,
   existsSync,
@@ -2450,7 +2451,7 @@ test('E2E preview compares screenshots against committed Linux baselines and nev
   // The lane runs on Linux, so only -linux baselines are ever read there. A
   // darwin or win32 file is a local run that was committed by mistake. Read
   // from git, so an uncommitted local render does not fail this check.
-  const listed = spawnSync('git', ['ls-files', '-z', '--', VISUAL_BASELINE_DIR], { cwd: repoRoot, encoding: 'utf8' });
+  const listed = spawnSync('git', ['ls-files', '-z', '--', VISUAL_BASELINE_DIR], { cwd: repoRoot, encoding: 'utf8', env: scrubGitEnv() });
   assert.equal(listed.status, 0, `git ls-files failed: ${listed.stderr}`);
   const committed = listed.stdout
     .split('\0')
@@ -4658,12 +4659,8 @@ test('no env template declares the retired ADMIN_NATIVE_* flags', () => {
 // Clean git environment for temp repositories: no GIT_DIR or GIT_WORK_TREE
 // inherited from an outer hook, and a fixed identity for commits.
 const gitTestEnv = (extra = {}) => {
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) {
-    if (key.startsWith('GIT_')) delete env[key];
-  }
   return {
-    ...env,
+    ...scrubGitEnv(),
     GIT_AUTHOR_NAME: 'pre-push test',
     GIT_AUTHOR_EMAIL: 'pre-push-test@example.invalid',
     GIT_COMMITTER_NAME: 'pre-push test',
@@ -6559,7 +6556,7 @@ test('mongo-specs plan: the log and the job summary give each full-list file and
   try {
     writeFullListFixture(root);
     const git = (...args) => {
-      const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' });
+      const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8', env: scrubGitEnv() });
       assert.equal(result.status, 0, result.stderr);
     };
     git('init', '-q', '-b', 'main');
@@ -6725,6 +6722,7 @@ test('mongo-specs changedFiles: the working tree against the merge base, renames
       const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], {
         cwd: root,
         encoding: 'utf8',
+        env: scrubGitEnv(),
       });
       assert.equal(result.status, 0, result.stderr);
       return result.stdout.trim();

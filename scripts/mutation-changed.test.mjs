@@ -2,6 +2,7 @@
 // Run: node --test scripts/mutation-changed.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { scrubGitEnv } from './lib/scrub-git-env.mjs';
 import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -695,7 +696,7 @@ test('the sandbox and the incremental file live in git-ignored folders', () => {
   ]) {
     const rel = path.relative(REPO_ROOT, target);
     assert.ok(!rel.startsWith('..'), `${rel} must stay inside the repo`);
-    const check = spawnSync('git', ['check-ignore', '-q', rel], { cwd: REPO_ROOT });
+    const check = spawnSync('git', ['check-ignore', '-q', rel], { cwd: REPO_ROOT, env: scrubGitEnv() });
     assert.equal(check.status, 0, `${rel} must be git-ignored`);
   }
 });
@@ -1417,7 +1418,7 @@ test('changed lines from git: added lines only, renames followed, whatever the r
   // three-line default context: the run must still pass -M and -U0 itself.
   const repo = mkdtempSync(path.join(tmpdir(), 'mutation-git-'));
   const git = (...args) => {
-    const run = spawnSync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' });
+    const run = spawnSync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8', env: scrubGitEnv() });
     assert.equal(run.status, 0, run.stderr);
     return run.stdout.trim();
   };
