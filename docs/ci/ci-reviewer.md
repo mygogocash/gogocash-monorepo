@@ -86,7 +86,7 @@ A pull request that ends in an `incomplete` line is left to a seat review.
 3. **The base branch.** Only a pull request into `main` is reviewed. The diff of a pull request into another branch is not what would land on `main`.
 4. **An empty diff.** A pull request with no changed file is not reviewed. A rename or a mode change with no line changed is a change, and is reviewed.
 5. **Eligibility, from data.** `main`'s `scripts/risk-tier.mjs` is asked about the paths of the file list, as a list and never as command arguments, so a file named `--repo` is a path like any other. Both names of a renamed file are in the list. A high tier, a founder lock, more than 100 paths (a renamed file is two) and a protected path each end the run. The protected paths are `.depot/`, `.github/`, `.claude/`, `scripts/ci/`, `scripts/ci-reviewer/`, `scripts/agent-hooks/`, `scripts/risk-tier.*` and `scripts/check-hidden-code.mjs`.
-6. **The title and the description.** Each is scanned by `main`'s hidden-code scanner as prose, for a run of invisible characters and for bidirectional controls. A title over 1 KB or a description over 64 KB is not cut: the run ends. So does a text with a NUL character or half of a surrogate pair, and a text with a token shape.
+6. **The title and the description.** Each is scanned by `main`'s hidden-code scanner as prose, for a run of invisible characters and for bidirectional controls. A title over 1 KB or a description over 256 KB is not cut: the run ends. Those caps are GitHub's own limits of 256 and 65,536 characters, at four bytes a character, so a text GitHub accepts is never over them. So does a text with a NUL character or half of a surrogate pair, and a text with a token shape.
 7. **A token shape in the diff** ends the run, as in version 1.
 8. **The hidden-code scan.** The head content of every changed file is fetched by its blob SHA and handed to `main`'s `scripts/check-hidden-code.mjs` as data. A renamed file is scanned under its new name and under its old one, because the scanner's rules depend on the name. Content with a NUL byte or with bytes that are not UTF-8 ends the run, also when the API gave a patch for the file.
 9. **The account**, from `main`'s `accounts.json` and the ledger. This is unchanged from version 1.
@@ -139,7 +139,7 @@ These lines come from the runner. The lines of the read are in the table above.
 | `NO VERDICT (protected path)` | A changed path is one of the protected paths. |
 | `NO VERDICT (hidden text in description)` | The title or the description holds a run of invisible characters or a bidirectional control. |
 | `NO VERDICT (incomplete: description)` | The title or the description holds a NUL character or half of a surrogate pair. |
-| `NO VERDICT (incomplete: description size)` | The title is over 1 KB or the description is over 64 KB. |
+| `NO VERDICT (incomplete: description size)` | The title is over 1 KB or the description is over 256 KB. |
 | `NO VERDICT (secret shape in diff)` or `NO VERDICT (secret shape in description)` | The text holds a token shape. |
 | `NO VERDICT (hidden code)` | `main`'s scanner reports a finding in the head content of a changed file. |
 | `NO VERDICT (incomplete: binary)` | The head content of a changed file holds a NUL byte, or bytes that are not UTF-8. |

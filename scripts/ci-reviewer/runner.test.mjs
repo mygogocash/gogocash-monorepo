@@ -404,7 +404,7 @@ test('title and description: over a cap, not whole text, or hiding text, the pul
     const fx = guide({ pull });
     assertStopped(await review(fx), line, { head: fx.head, base: fx.mergeBase });
   };
-  await stopped({ body: 'b'.repeat(64 * KB + 1) }, 'NO VERDICT (incomplete: description size)');
+  await stopped({ body: 'b'.repeat(256 * KB + 1) }, 'NO VERDICT (incomplete: description size)');
   await stopped({ title: 't'.repeat(KB + 1) }, 'NO VERDICT (incomplete: description size)');
   await stopped({ title: `half ${String.fromCharCode(0xd83d)}` }, 'NO VERDICT (incomplete: description)');
   await stopped({ body: `a${String.fromCharCode(0)}b` }, 'NO VERDICT (incomplete: description)');
@@ -413,8 +413,35 @@ test('title and description: over a cap, not whole text, or hiding text, the pul
   await stopped({ body: `the token is ${TOKEN_SHAPE}` }, 'NO VERDICT (secret shape in description)');
   await stopped({ title: `use ${KEY_SHAPE}` }, 'NO VERDICT (secret shape in description)');
   // At the cap, the whole description is handed over.
-  const full = guide({ pull: { body: 'b'.repeat(64 * KB) } });
-  assert.equal((await review(full)).spy.asked[0].prompt, promptFor('A title', 'b'.repeat(64 * KB)));
+  const full = guide({ pull: { body: 'b'.repeat(256 * KB) } });
+  assert.equal((await review(full)).spy.asked[0].prompt, promptFor('A title', 'b'.repeat(256 * KB)));
+});
+
+test('time limit: the limit keeps the process alive, so a read that never answers still ends in its line', () => {
+  // In a process of its own: nothing but the timer of the limit is left to wake it.
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-alive-')));
+  try {
+    fs.mkdirSync(path.join(root, 'temp'));
+    fs.writeFileSync(path.join(root, 'temp', 'ci-reviewer-ledger.ok'), 'ok\n');
+    fs.writeFileSync(path.join(root, 'temp', 'ci-reviewer-comments.json'), '[]\n');
+    const fx = guide();
+    const setup = { runner: new URL('./runner.mjs', import.meta.url).href, env: envFor(root, fx) };
+    const script = [
+      'const setup = JSON.parse(process.env.CI_REVIEWER_TEST_SETUP);',
+      'const { runCli } = await import(setup.runner);',
+      'process.exitCode = await runCli({ env: setup.env, fetch: () => new Promise(() => {}), dataTimeoutMs: 50 });',
+    ].join('\n');
+    const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      env: { PATH: process.env.PATH, CI_REVIEWER_TEST_SETUP: JSON.stringify(setup) },
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+    assert.equal(child.stdout, 'NO VERDICT (error: time limit)\n');
+    assert.equal(child.status, 0);
+    assert.equal(fs.readFileSync(path.join(root, 'out', 'post.txt'), 'utf8'), 'skip\n');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('time limit: a read that does not end within the limit ends in NO VERDICT, and its requests are stopped', { timeout: 8000 }, async () => {
@@ -448,33 +475,6 @@ test('time limit: a read that does not end within the limit ends in NO VERDICT, 
     },
   });
   assertStopped(await review(late, { deps: { dataTimeoutMs: 300 } }), 'NO VERDICT (error: time limit)', { head: late.head });
-});
-
-test('time limit: the limit keeps the process alive, so a read that never answers still ends in its line', () => {
-  // In a process of its own: nothing but the timer of the limit is left to wake it.
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-alive-')));
-  try {
-    fs.mkdirSync(path.join(root, 'temp'));
-    fs.writeFileSync(path.join(root, 'temp', 'ci-reviewer-ledger.ok'), 'ok\n');
-    fs.writeFileSync(path.join(root, 'temp', 'ci-reviewer-comments.json'), '[]\n');
-    const fx = guide();
-    const setup = { runner: new URL('./runner.mjs', import.meta.url).href, env: envFor(root, fx) };
-    const script = [
-      'const setup = JSON.parse(process.env.CI_REVIEWER_TEST_SETUP);',
-      'const { runCli } = await import(setup.runner);',
-      'process.exitCode = await runCli({ env: setup.env, fetch: () => new Promise(() => {}), dataTimeoutMs: 50 });',
-    ].join('\n');
-    const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
-      env: { PATH: process.env.PATH, CI_REVIEWER_TEST_SETUP: JSON.stringify(setup) },
-      encoding: 'utf8',
-      timeout: 30000,
-    });
-    assert.equal(child.stdout, 'NO VERDICT (error: time limit)\n');
-    assert.equal(child.status, 0);
-    assert.equal(fs.readFileSync(path.join(root, 'out', 'post.txt'), 'utf8'), 'skip\n');
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
 });
 
 test('time limit: a request keeps its own limit next to the limit of the run', async () => {

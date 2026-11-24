@@ -8,10 +8,15 @@
 
 import crypto from 'node:crypto';
 
-/** At most this many bytes of title: 1 KB. GitHub keeps a title to 256 characters. */
+/** At most this many bytes of title: 1 KB. GitHub keeps a title to 256 characters, of at most four bytes each. */
 const TITLE_CAP = 1024;
-/** At most this many bytes of description: 64 KB. GitHub keeps a description to 65,536 characters. */
-const DESCRIPTION_CAP = 64 * 1024;
+/**
+ * At most this many bytes of description: 256 KB. GitHub keeps a description
+ * to 65,536 characters, and a character is at most four bytes, so a
+ * description GitHub accepts is never over the cap. Real ones come close to
+ * that limit: #6963's is 65,814 bytes.
+ */
+const DESCRIPTION_CAP = 256 * 1024;
 
 const BOUNDARY = /^[0-9a-f]{32}$/;
 const SHA = /^[0-9a-f]{40}$/;

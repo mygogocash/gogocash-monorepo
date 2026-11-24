@@ -85,21 +85,38 @@ test('the word of a run is 32 hex characters, and a new one each time', () => {
   }
 });
 
-test('the title is at most 1 KB and the description at most 64 KB, in bytes, and neither is cut', () => {
+test('the title is at most 1 KB and the description at most 256 KB, in bytes, and neither is cut', () => {
   assert.equal(build({ title: 'a'.repeat(KB) }).ok, true);
   assert.deepEqual(build({ title: 'a'.repeat(KB + 1) }), refused('incomplete: description size'));
-  const full = build({ body: 'b'.repeat(64 * KB) });
+  const full = build({ body: 'b'.repeat(256 * KB) });
   assert.equal(full.ok, true);
   // All of it is handed over: nothing is cut to make it fit.
-  assert.equal(full.prompt.includes('b'.repeat(64 * KB)), true);
-  assert.deepEqual(build({ body: 'b'.repeat(64 * KB + 1) }), refused('incomplete: description size'));
+  assert.equal(full.prompt.includes('b'.repeat(256 * KB)), true);
+  assert.deepEqual(build({ body: 'b'.repeat(256 * KB + 1) }), refused('incomplete: description size'));
   // Bytes, not characters: 342 euro signs are 1,026 bytes.
   const euro = String.fromCodePoint(0x20ac);
   assert.equal(build({ title: euro.repeat(341) }).ok, true);
   assert.deepEqual(build({ title: euro.repeat(342) }), refused('incomplete: description size'));
-  assert.deepEqual(build({ body: euro.repeat(21846) }), refused('incomplete: description size'));
-  assert.equal(build({ body: euro.repeat(21845) }).ok, true);
+  assert.equal(build({ body: euro.repeat(87381) }).ok, true);
+  assert.deepEqual(build({ body: euro.repeat(87382) }), refused('incomplete: description size'));
   assert.equal(build({ title: '', body: '' }).ok, true);
+});
+
+test('a description at GitHub\'s own limit of 65,536 characters is handed over whole, whatever its letters', () => {
+  // The shape of a real one: #6963's is 65,814 bytes, under the limit in characters and over 64 KB in bytes.
+  const dash = String.fromCodePoint(0x2014);
+  const real = `${'a'.repeat(65000)}${dash.repeat(536)}`;
+  assert.equal(real.length, 65536);
+  assert.equal(Buffer.byteLength(real, 'utf8'), 66608);
+  const framed = build({ body: real });
+  assert.equal(framed.ok, true);
+  assert.equal(framed.prompt.includes(real), true);
+  // The worst case: every character is four bytes.
+  const astral = String.fromCodePoint(0x1f600).repeat(65536);
+  assert.equal(Buffer.byteLength(astral, 'utf8'), 256 * KB);
+  assert.equal(build({ body: astral }).ok, true);
+  // And a title of 256 such characters.
+  assert.equal(build({ title: String.fromCodePoint(0x1f600).repeat(256) }).ok, true);
 });
 
 test('a title or a description that is not whole text is not handed over', () => {
