@@ -7,10 +7,13 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { InvolveQuotaAdminController } from 'src/admin/involve-quota/involve-quota-admin.controller';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
+import { PERMISSIONS_KEY } from 'src/admin/permissions.decorator';
+import { ROLES_KEY } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { RejectionReasonsAdminController } from 'src/admin/rejection-reasons/rejection-reasons-admin.controller';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import {
+  USER_ADMIN_COLLECTION,
   UserAdmin,
   UserAdminSchema,
 } from 'src/admin/user-admin/schemas/user-admin.schema';
@@ -135,6 +138,8 @@ const WATCHED = [
   CONVERSIONS,
   DEEPLINKS,
 ];
+
+const HTTP_WATCHED = [...WATCHED, USER_ADMIN_COLLECTION];
 
 const RECORDINGS = path.join(
   __dirname,
@@ -443,7 +448,10 @@ describeLocalMongo(
           deeplinks,
         ].map((m) => m.createCollection()),
       );
-      await Promise.all([unmapped.createIndexes(), maps.createIndexes()]);
+      // Skip building the unique note_key index on `unmapped` here: schemas set
+      // `autoIndex: false` so pre-index races can leave duplicate note_key rows
+      // that `listMapped` resolves by picking the highest `sightings`.
+      await maps.createIndexes();
 
       rejection = new RejectionReasonService(unmapped as never, maps as never);
       retention = new MintLedgerRetentionService(
@@ -528,8 +536,15 @@ describeLocalMongo(
         '03-load-overrides-cached',
         call('RejectionReasonService', 'loadOverrides', {}),
         async () => {
-          await rejection.loadOverrides();
-          return rejection.loadOverrides();
+          const first = await rejection.loadOverrides();
+          await maps.collection.insertOne({
+            note_key: 'after cache hit',
+            type: 'other',
+            mapped_by: 'admin-1',
+            mapped_at: at(0),
+          });
+          const second = await rejection.loadOverrides();
+          return { first, second };
         },
         async () => {
           await maps.collection.insertOne({
@@ -711,7 +726,7 @@ describeLocalMongo(
               example_conversion_ids: [n],
             };
           });
-          await unmapped.collection.insertMany(openRows);
+          await unmapped.collection.insertMany([...openRows].reverse());
           await unmapped.collection.insertOne({
             _id: oid('b2', 20),
             note_key: 'closed decoy',
@@ -738,13 +753,35 @@ describeLocalMongo(
             mapped_by: `admin-${i}`,
             mapped_at: at(-(i + 1)),
           }));
-          await maps.collection.insertMany(mappedRows);
+          await maps.collection.insertMany([...mappedRows].reverse());
           await maps.collection.insertOne({
             note_key: 'invalid type decoy',
             type: 'not_a_real_type',
             mapped_by: 'admin-bad',
-            mapped_at: at(-60),
+            mapped_at: at(0),
           });
+          await unmapped.collection.insertMany([
+            {
+              note_key: 'mapped note 1',
+              sample_note: 'Closed fewer sightings',
+              source: 'optimise',
+              sightings: 2,
+              first_seen_at: at(-10),
+              last_seen_at: at(-5),
+              open: false,
+              example_conversion_ids: [11],
+            },
+            {
+              note_key: 'mapped note 1',
+              sample_note: 'Closed most sightings',
+              source: 'accesstrade',
+              sightings: 9,
+              first_seen_at: at(-9),
+              last_seen_at: at(-4),
+              open: false,
+              example_conversion_ids: [12],
+            },
+          ]);
         },
       ));
 
@@ -914,14 +951,6 @@ describeLocalMongo(
           datetime_conversion: at(-79),
         },
         {
-          user_id: OTHER,
-          offer_id: 5116,
-          merchant_id: 77,
-          source: 'involve',
-          conversion_status: 'pending',
-          datetime_conversion: at(-78),
-        },
-        {
           user_id: MEMBER,
           offer_id: 5116,
           merchant_id: 77,
@@ -1086,24 +1115,44 @@ describeLocalMongo(
         () => retention.sweep({ apply: true, now: RECORDED_AT }),
         async () => {
           await seedLiveUsers();
-          await offers.collection.insertOne({
-            offer_id: 9001,
-            merchant_id: 1001,
-            source: 'involve',
-            provider_offer_id: 501,
-            provider_merchant_id: 777,
-          });
-          await reservations.collection.insertOne(
+          await offers.collection.insertMany([
+            {
+              offer_id: 9001,
+              merchant_id: 1001,
+              source: 'involve',
+              provider_offer_id: 501,
+              provider_merchant_id: 777,
+            },
+            {
+              offer_id: 9003,
+              merchant_id: 1003,
+              source: 'involve',
+              provider_offer_id: 503,
+              provider_merchant_id: 779,
+            },
+          ]);
+          await reservations.collection.insertMany([
             reservation(RES_RELINK, MEMBER, { offer_id: 9001 }) as never,
-          );
-          await conversions.collection.insertOne({
-            user_id: MEMBER,
-            offer_id: 501,
-            merchant_id: 777,
-            source: 'involve',
-            conversion_status: 'pending',
-            datetime_conversion: at(-80),
-          });
+            reservation(oid('c1', 10), MEMBER, { offer_id: 9003 }) as never,
+          ]);
+          await conversions.collection.insertMany([
+            {
+              user_id: MEMBER,
+              offer_id: 501,
+              merchant_id: 777,
+              source: 'involve',
+              conversion_status: 'pending',
+              datetime_conversion: at(-80),
+            },
+            {
+              user_id: MEMBER,
+              offer_id: 779,
+              merchant_id: 779,
+              source: 'involve',
+              conversion_status: 'pending',
+              datetime_conversion: at(-80),
+            },
+          ]);
         },
       ));
 
@@ -1279,6 +1328,16 @@ describeLocalMongo(
               example_conversion_ids: [1],
             },
             {
+              note_key: 'second open',
+              sample_note: 'Second open',
+              source: 'involve',
+              sightings: 1,
+              first_seen_at: at(-3),
+              last_seen_at: at(-2),
+              open: true,
+              example_conversion_ids: [2],
+            },
+            {
               note_key: 'closed only',
               sample_note: 'Closed only',
               source: 'involve',
@@ -1297,6 +1356,10 @@ describeLocalMongo(
         '29-list-open-limit-above-max',
         call('RejectionReasonService', 'listOpen', { limit: 501 }),
         async () => {
+          const listed = await rejection.listOpen(501);
+          return { count: listed.length, first: listed[0]?.note_key };
+        },
+        async () => {
           const rows = Array.from({ length: 501 }, (_, i) => ({
             note_key: `max open ${i}`,
             sample_note: `Max open ${i}`,
@@ -1308,8 +1371,6 @@ describeLocalMongo(
             example_conversion_ids: [i],
           }));
           await unmapped.collection.insertMany(rows);
-          const listed = await rejection.listOpen(501);
-          return { count: listed.length, first: listed[0]?.note_key };
         },
       ));
 
@@ -1318,6 +1379,10 @@ describeLocalMongo(
         '30-list-mapped-limit-above-max',
         call('RejectionReasonService', 'listMapped', { limit: 501 }),
         async () => {
+          const listed = await rejection.listMapped(501);
+          return { count: listed.length, first: listed[0]?.note_key };
+        },
+        async () => {
           const rows = Array.from({ length: 501 }, (_, i) => ({
             note_key: `max mapped ${i}`,
             type: 'other',
@@ -1325,8 +1390,6 @@ describeLocalMongo(
             mapped_at: at(-(501 - i)),
           }));
           await maps.collection.insertMany(rows);
-          const listed = await rejection.listMapped(501);
-          return { count: listed.length, first: listed[0]?.note_key };
         },
       ));
 
@@ -1338,8 +1401,21 @@ describeLocalMongo(
           merchantId: 42,
         }),
         async () => {
-          await quota.assertAllows(QUOTA_USER.toHexString(), 42);
-          return { ok: true };
+          const prevCap = process.env.INVOLVE_MINT_QUOTA_CAP;
+          const prevHigh = process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT;
+          process.env.INVOLVE_MINT_QUOTA_CAP = '10';
+          process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT = '80';
+          try {
+            await quota.assertAllows(QUOTA_USER.toHexString(), 42);
+            return { ok: true };
+          } finally {
+            if (prevCap === undefined)
+              delete process.env.INVOLVE_MINT_QUOTA_CAP;
+            else process.env.INVOLVE_MINT_QUOTA_CAP = prevCap;
+            if (prevHigh === undefined) {
+              delete process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT;
+            } else process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT = prevHigh;
+          }
         },
         async () => {
           await deeplinks.collection.insertMany([
@@ -1368,8 +1444,38 @@ describeLocalMongo(
               createdAt: at(-2),
             },
             {
-              user_id: OTHER,
+              user_id: QUOTA_USER,
               merchant_id: 99,
+              source: XTRA_CLICK_SOURCE,
+              createdAt: at(-40),
+            },
+            {
+              user_id: OTHER,
+              merchant_id: 50,
+              source: 'involve',
+              createdAt: at(-2),
+            },
+            {
+              user_id: OTHER,
+              merchant_id: 51,
+              source: 'involve',
+              createdAt: at(-2),
+            },
+            {
+              user_id: OTHER,
+              merchant_id: 52,
+              source: 'involve',
+              createdAt: at(-2),
+            },
+            {
+              user_id: OTHER,
+              merchant_id: 53,
+              source: 'involve',
+              createdAt: at(-2),
+            },
+            {
+              user_id: OTHER,
+              merchant_id: 54,
               source: 'involve',
               createdAt: at(-2),
             },
@@ -1385,15 +1491,16 @@ describeLocalMongo(
         async () => {
           await seedLiveUsers();
           await reservations.collection.insertOne(
-            reservation(RES_UNCHANGED, MEMBER, { expires_at: at(60) }) as never,
+            reservation(RES_UNCHANGED, MEMBER, { expires_at: at(1) }) as never,
           );
           await conversions.collection.insertOne({
             user_id: MEMBER,
             offer_id: 5116,
             merchant_id: 77,
             source: 'involve',
-            conversion_status: 'confirmed',
-            datetime_conversion: at(-5),
+            conversion_status: 'approved',
+            datetime_conversion: at(-35),
+            lifecycle_occurred_at: at(-35),
           });
         },
       ));
@@ -1413,7 +1520,7 @@ describeLocalMongo(
           jest.advanceTimersByTime(61_000);
           await maps.collection.insertOne({
             note_key: 'after ttl',
-            type: 'cancel',
+            type: 'cancelled_or_returned',
             mapped_by: 'admin-2',
             mapped_at: at(-1),
           });
@@ -1436,7 +1543,7 @@ describeLocalMongo(
           };
           await rejection.stampAndQueue(conversion);
           const row = await unmapped
-            .findOne({ note_key: 'Default source path' })
+            .findOne({ note_key: 'default source path' })
             .lean();
           return { source: row?.source ?? null };
         },
@@ -1581,6 +1688,632 @@ describeLocalMongo(
           });
         },
       ));
+
+    it('39-stamp-optimise-code-and-raw', () =>
+      step(
+        '39-stamp-optimise-code-and-raw',
+        call('RejectionReasonService', 'stampAndQueue', {
+          source: 'optimise',
+          status: 'rejected',
+          rejectionCode: 204,
+        }),
+        async () => {
+          const conversion: Row = {
+            conversion_id: 7011,
+            conversion_status: 'rejected',
+            affiliate_remarks: 'Opaque optimise note',
+            raw: { rejectionCode: 204 },
+          };
+          await rejection.stampAndQueue(conversion, 'optimise');
+          return { rejection_reason_type: conversion.rejection_reason_type };
+        },
+      ));
+
+    it('40-stamp-accesstrade-status-word', () =>
+      step(
+        '40-stamp-accesstrade-status-word',
+        call('RejectionReasonService', 'stampAndQueue', {
+          source: 'accesstrade',
+          status: 'rejected',
+          rawStatus: 'cancel',
+        }),
+        async () => {
+          const conversion: Row = {
+            conversion_id: 7012,
+            conversion_status: 'rejected',
+            affiliate_remarks: '',
+            raw: { status: 'cancel' },
+          };
+          await rejection.stampAndQueue(conversion, 'accesstrade');
+          return { rejection_reason_type: conversion.rejection_reason_type };
+        },
+      ));
+
+    it('41-stamp-optimise-queues-source', () =>
+      step(
+        '41-stamp-optimise-queues-source',
+        call('RejectionReasonService', 'stampAndQueue', {
+          source: 'optimise',
+          status: 'rejected',
+          note: 'Unmapped optimise remark',
+        }),
+        async () => {
+          const conversion: Row = {
+            conversion_id: 7013,
+            conversion_status: 'rejected',
+            affiliate_remarks: 'Unmapped optimise remark',
+            raw: { rejectionCode: 999 },
+          };
+          await rejection.stampAndQueue(conversion, 'optimise');
+          const row = await unmapped
+            .findOne({ note_key: 'unmapped optimise remark' })
+            .lean();
+          return {
+            rejection_reason_type: conversion.rejection_reason_type,
+            source: row?.source ?? null,
+          };
+        },
+      ));
+
+    it('42-queue-unmapped-long-sample-note', () =>
+      step(
+        '42-queue-unmapped-long-sample-note',
+        call('RejectionReasonService', 'queueUnmapped', {
+          noteKey: 'long note key',
+          sampleNoteLength: 520,
+        }),
+        async () => {
+          await rejection.queueUnmapped({
+            noteKey: 'long note key',
+            sampleNote: 'A'.repeat(520),
+            source: 'involve',
+            conversionId: 7020,
+          });
+          const row = await unmapped
+            .findOne({ note_key: 'long note key' })
+            .lean();
+          return { length: row?.sample_note.length ?? 0 };
+        },
+      ));
+
+    it('43-queue-unmapped-empty-sample-fallback', () =>
+      step(
+        '43-queue-unmapped-empty-sample-fallback',
+        call('RejectionReasonService', 'queueUnmapped', {
+          noteKey: 'empty sample note',
+          sampleNote: '',
+        }),
+        async () => {
+          await rejection.queueUnmapped({
+            noteKey: 'empty sample note',
+            sampleNote: '',
+            source: 'involve',
+            conversionId: 7021,
+          });
+          const row = await unmapped
+            .findOne({ note_key: 'empty sample note' })
+            .lean();
+          return { sample_note: row?.sample_note ?? null };
+        },
+      ));
+
+    it('44-queue-unmapped-zero-conversion-id', () =>
+      step(
+        '44-queue-unmapped-zero-conversion-id',
+        call('RejectionReasonService', 'queueUnmapped', {
+          noteKey: 'zero id note',
+          conversionId: 0,
+        }),
+        async () => {
+          await rejection.queueUnmapped({
+            noteKey: 'zero id note',
+            sampleNote: 'Zero id note',
+            source: 'involve',
+            conversionId: 0,
+          });
+          const row = await unmapped
+            .findOne({ note_key: 'zero id note' })
+            .lean();
+          return {
+            sightings: row?.sightings,
+            example_conversion_ids: row?.example_conversion_ids,
+          };
+        },
+      ));
+
+    it('45-queue-unmapped-example-ids-slice', () =>
+      step(
+        '45-queue-unmapped-example-ids-slice',
+        call('RejectionReasonService', 'queueUnmapped', {
+          noteKey: 'slice note',
+          conversionId: 106,
+        }),
+        async () => {
+          await rejection.queueUnmapped({
+            noteKey: 'slice note',
+            sampleNote: 'Slice note',
+            source: 'involve',
+            conversionId: 106,
+          });
+          const row = await unmapped.findOne({ note_key: 'slice note' }).lean();
+          return {
+            sightings: row?.sightings,
+            example_conversion_ids: row?.example_conversion_ids,
+          };
+        },
+        async () => {
+          await unmapped.collection.insertOne({
+            note_key: 'slice note',
+            sample_note: 'Slice note',
+            source: 'involve',
+            sightings: 5,
+            first_seen_at: at(-5),
+            last_seen_at: at(-1),
+            open: true,
+            example_conversion_ids: [101, 102, 103, 104, 105],
+          });
+        },
+      ));
+
+    it('46-list-open-default-limit', () =>
+      step(
+        '46-list-open-default-limit',
+        call('RejectionReasonService', 'listOpen', {}),
+        async () => {
+          const listed = await rejection.listOpen();
+          return { count: listed.length, first: listed[0]?.note_key };
+        },
+        async () => {
+          const rows = Array.from({ length: 101 }, (_, i) => ({
+            note_key: `default open ${i}`,
+            sample_note: `Default open ${i}`,
+            source: 'involve',
+            sightings: 1,
+            first_seen_at: at(-(101 - i)),
+            last_seen_at: at(-(101 - i)),
+            open: true,
+            example_conversion_ids: [i + 1],
+          }));
+          await unmapped.collection.insertMany(rows);
+        },
+      ));
+
+    it('47-list-mapped-empty', () =>
+      step(
+        '47-list-mapped-empty',
+        call('RejectionReasonService', 'listMapped', {}),
+        () => rejection.listMapped(),
+        async () => {
+          await unmapped.collection.insertOne({
+            note_key: 'closed orphan',
+            sample_note: 'Closed orphan',
+            source: 'involve',
+            sightings: 3,
+            first_seen_at: at(-3),
+            last_seen_at: at(-1),
+            open: false,
+            example_conversion_ids: [1],
+          });
+        },
+      ));
+
+    it('48-map-note-clears-override-cache', () =>
+      step(
+        '48-map-note-clears-override-cache',
+        call('RejectionReasonService', 'mapNote', {
+          note: 'Cache clear note',
+          type: 'item_no_earn',
+        }),
+        async () => {
+          const before = await rejection.loadOverrides();
+          await rejection.mapNote({
+            note: 'Cache clear note',
+            type: 'item_no_earn',
+            actorId: ADMIN_ID.toHexString(),
+          });
+          const after = await rejection.loadOverrides();
+          return { before, after };
+        },
+        async () => {
+          await maps.collection.insertOne({
+            note_key: 'cache clear note',
+            type: 'other',
+            mapped_by: 'admin-1',
+            mapped_at: at(-2),
+          });
+        },
+      ));
+
+    it('49-map-note-type-invalid', () =>
+      step(
+        '49-map-note-type-invalid',
+        call('RejectionReasonService', 'mapNote', {
+          note: 'Valid note',
+          type: 'bogus_type',
+        }),
+        () =>
+          rejection
+            .mapNote({
+              note: 'Valid note',
+              type: 'bogus_type' as never,
+              actorId: ADMIN_ID.toHexString(),
+            })
+            .then(() => ({ ok: true }))
+            .catch((error) => ({
+              error: error instanceof RejectionNoteMapError ? error.code : null,
+            })),
+      ));
+
+    it('50-sweep-confirmed-rejected-lifecycle', () =>
+      step(
+        '50-sweep-confirmed-rejected-lifecycle',
+        call('MintLedgerRetentionService', 'sweep', { apply: true }),
+        () => retention.sweep({ apply: true, now: RECORDED_AT }),
+        async () => {
+          await seedLiveUsers();
+          await reservations.collection.insertMany([
+            reservation(oid('c1', 11), MEMBER, {
+              offer_id: 5116,
+              expires_at: at(1),
+            }) as never,
+            reservation(oid('c1', 12), OTHER, {
+              offer_id: 5117,
+              expires_at: at(1),
+            }) as never,
+            reservation(oid('c1', 13), MEMBER, {
+              offer_id: 5118,
+              expires_at: at(1),
+            }) as never,
+            reservation(oid('c1', 14), OTHER, {
+              offer_id: 5119,
+              created_at: at(-725),
+              expires_at: at(1),
+            }) as never,
+          ]);
+          await conversions.collection.insertMany([
+            {
+              user_id: MEMBER,
+              offer_id: 5116,
+              merchant_id: 77,
+              source: 'involve',
+              conversion_status: 'approved',
+              datetime_conversion: at(-20),
+              lifecycle_occurred_at: at(-5),
+            },
+            {
+              user_id: OTHER,
+              offer_id: 5117,
+              merchant_id: 77,
+              source: 'involve',
+              conversion_status: 'rejected',
+              datetime_conversion: at(-60),
+              lifecycle_occurred_at: at(-10),
+            },
+            {
+              user_id: MEMBER,
+              offer_id: 5118,
+              merchant_id: 77,
+              source: 'involve',
+              conversion_status: 'approved',
+              datetime_conversion: at(-20),
+              updatedAt: at(-5),
+            },
+            {
+              user_id: OTHER,
+              offer_id: 5119,
+              merchant_id: 77,
+              source: 'involve',
+              conversion_status: 'rejected',
+              datetime_conversion: at(-10),
+            },
+          ]);
+        },
+      ));
+
+    it('51-sweep-other-networks-excluded', () =>
+      step(
+        '51-sweep-other-networks-excluded',
+        call('MintLedgerRetentionService', 'sweep', { apply: true }),
+        () => retention.sweep({ apply: true, now: RECORDED_AT }),
+        async () => {
+          await seedLiveUsers();
+          await reservations.collection.insertMany([
+            reservation(oid('c1', 15), MEMBER, {
+              offer_id: 5116,
+              expires_at: at(1),
+            }) as never,
+            reservation(oid('c1', 16), OTHER, {
+              offer_id: 5116,
+              expires_at: at(1),
+            }) as never,
+          ]);
+          await conversions.collection.insertMany([
+            {
+              user_id: MEMBER,
+              offer_id: 5116,
+              merchant_id: 77,
+              source: 'accesstrade',
+              conversion_status: 'pending',
+              datetime_conversion: at(-80),
+            },
+            {
+              user_id: OTHER,
+              offer_id: 5116,
+              merchant_id: 77,
+              source: 'impact',
+              conversion_status: 'pending',
+              datetime_conversion: at(-80),
+            },
+          ]);
+        },
+      ));
+
+    it('52-sweep-offer-source-filter', () =>
+      step(
+        '52-sweep-offer-source-filter',
+        call('MintLedgerRetentionService', 'sweep', { apply: true }),
+        () => retention.sweep({ apply: true, now: RECORDED_AT }),
+        async () => {
+          await seedLiveUsers();
+          await offers.collection.insertMany([
+            {
+              offer_id: 8001,
+              merchant_id: 1,
+              source: 'optimise',
+              provider_offer_id: 8501,
+              provider_merchant_id: 8502,
+            },
+            {
+              offer_id: 8003,
+              merchant_id: 3,
+              source: null,
+              provider_offer_id: 8503,
+              provider_merchant_id: 8504,
+            },
+          ] as never);
+          await reservations.collection.insertMany([
+            reservation(oid('c1', 17), MEMBER, {
+              offer_id: 8001,
+              expires_at: at(1),
+            }) as never,
+            reservation(oid('c1', 18), OTHER, {
+              offer_id: 8003,
+              expires_at: at(1),
+            }) as never,
+          ]);
+          await conversions.collection.insertMany([
+            {
+              user_id: MEMBER,
+              offer_id: 8501,
+              merchant_id: 8502,
+              source: 'involve',
+              conversion_status: 'pending',
+              datetime_conversion: at(-80),
+            },
+            {
+              user_id: OTHER,
+              offer_id: 8503,
+              merchant_id: 8504,
+              source: 'involve',
+              conversion_status: 'pending',
+              datetime_conversion: at(-80),
+            },
+          ]);
+        },
+      ));
+
+    it('53-sweep-in-memory-order-guards', () =>
+      step(
+        '53-sweep-in-memory-order-guards',
+        call('MintLedgerRetentionService', 'sweep', { apply: true }),
+        () => retention.sweep({ apply: true, now: RECORDED_AT }),
+        async () => {
+          await seedLiveUsers();
+          await reservations.collection.insertMany([
+            reservation(oid('c1', 19), MEMBER, {
+              offer_id: 5116,
+              expires_at: at(1),
+            }) as never,
+            reservation(oid('c1', 20), MEMBER, {
+              offer_id: 5117,
+              expires_at: at(1),
+            }) as never,
+            reservation(oid('c1', 21), MEMBER, {
+              offer_id: 5118,
+              created_at: at(-10),
+              expires_at: at(1),
+            }) as never,
+          ]);
+          await conversions.collection.insertMany([
+            {
+              user_id: MEMBER,
+              offer_id: 5116,
+              merchant_id: 77,
+              source: 'involve',
+              conversion_status: 'pending',
+              datetime_conversion: at(-80),
+            },
+            {
+              user_id: MEMBER,
+              offer_id: 5118,
+              merchant_id: 77,
+              source: 'involve',
+              conversion_status: 'pending',
+              datetime_conversion: at(-20),
+            },
+          ]);
+        },
+      ));
+
+    it('54-sweep-direct-first-reserved-own-mint', () =>
+      step(
+        '54-sweep-direct-first-reserved-own-mint',
+        call('MintLedgerRetentionService', 'sweep', { apply: true }),
+        () => retention.sweep({ apply: true, now: RECORDED_AT }),
+        async () => {
+          await seedLiveUsers();
+          await offers.collection.insertOne({
+            offer_id: 9002,
+            merchant_id: 1002,
+            source: 'involve',
+            provider_offer_id: 502,
+            provider_merchant_id: 778,
+          });
+          await reservations.collection.insertMany([
+            reservation(oid('c1', 22), MEMBER, {
+              offer_id: 9002,
+              expires_at: at(1),
+            }) as never,
+            reservation(oid('c1', 23), MEMBER, {
+              status: 'reserved',
+              offer_id: 502,
+              merchant_id: 778,
+              created_at: at(-95),
+              expires_at: at(40),
+            }) as never,
+          ]);
+          await conversions.collection.insertOne({
+            user_id: MEMBER,
+            offer_id: 502,
+            merchant_id: 778,
+            source: 'involve',
+            conversion_status: 'pending',
+            datetime_conversion: at(-80),
+          });
+        },
+      ));
+
+    it('55-sweep-orders-cap-truncated', () =>
+      step(
+        '55-sweep-orders-cap-truncated',
+        call('MintLedgerRetentionService', 'sweep', { apply: true }),
+        () => retention.sweep({ apply: true, now: RECORDED_AT }),
+        async () => {
+          await seedLiveUsers();
+          await reservations.collection.insertOne(
+            reservation(RES_EXTEND, MEMBER, {
+              offer_id: 5116,
+              expires_at: at(1),
+            }) as never,
+          );
+          const olderPending = {
+            user_id: MEMBER,
+            offer_id: 5116,
+            merchant_id: 77,
+            source: 'involve',
+            conversion_status: 'pending',
+            datetime_conversion: at(-80),
+          };
+          const recentApproved = Array.from({ length: 20_000 }, () => ({
+            user_id: MEMBER,
+            offer_id: 5116,
+            merchant_id: 77,
+            source: 'involve',
+            conversion_status: 'approved',
+            datetime_conversion: at(-40),
+          }));
+          await conversions.collection.insertMany([
+            olderPending,
+            ...recentApproved,
+          ]);
+        },
+      ));
+
+    it('56-quota-assert-distinct-add-to-set', () =>
+      step(
+        '56-quota-assert-distinct-add-to-set',
+        call('InvolveMintQuotaService', 'assertAllows', {
+          userId: QUOTA_USER.toHexString(),
+          merchantId: 42,
+        }),
+        async () => {
+          const prevCap = process.env.INVOLVE_MINT_QUOTA_CAP;
+          const prevHigh = process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT;
+          process.env.INVOLVE_MINT_QUOTA_CAP = '10';
+          process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT = '80';
+          try {
+            await quota.assertAllows(QUOTA_USER.toHexString(), 42);
+            return { ok: true };
+          } catch (error) {
+            const response = (error as { response?: Row }).response;
+            return { code: response?.code ?? null };
+          } finally {
+            if (prevCap === undefined)
+              delete process.env.INVOLVE_MINT_QUOTA_CAP;
+            else process.env.INVOLVE_MINT_QUOTA_CAP = prevCap;
+            if (prevHigh === undefined) {
+              delete process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT;
+            } else process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT = prevHigh;
+          }
+        },
+        async () => {
+          await deeplinks.collection.insertMany([
+            ...[40, 40, 40, 41, 42, 43].map((merchantId) => ({
+              user_id: QUOTA_USER,
+              merchant_id: merchantId,
+              source: 'involve',
+              createdAt: at(-2),
+            })),
+            ...[50, 51, 52].map((merchantId) => ({
+              user_id: OTHER,
+              merchant_id: merchantId,
+              source: 'involve',
+              createdAt: at(-2),
+            })),
+            ...[53, 54].map((merchantId) => ({
+              user_id: OTHER,
+              merchant_id: merchantId,
+              source: 'involve',
+              createdAt: at(-40),
+            })),
+          ]);
+        },
+      ));
+
+    it('57-quota-assert-new-brand-tier-edge', () =>
+      step(
+        '57-quota-assert-new-brand-tier-edge',
+        call('InvolveMintQuotaService', 'assertAllows', {
+          userId: QUOTA_USER.toHexString(),
+          merchantId: 99,
+        }),
+        async () => {
+          const prevCap = process.env.INVOLVE_MINT_QUOTA_CAP;
+          const prevHigh = process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT;
+          process.env.INVOLVE_MINT_QUOTA_CAP = '10';
+          process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT = '80';
+          try {
+            await quota.assertAllows(QUOTA_USER.toHexString(), 99);
+            return { ok: true };
+          } catch (error) {
+            const response = (error as { response?: Row }).response;
+            return { code: response?.code ?? null };
+          } finally {
+            if (prevCap === undefined)
+              delete process.env.INVOLVE_MINT_QUOTA_CAP;
+            else process.env.INVOLVE_MINT_QUOTA_CAP = prevCap;
+            if (prevHigh === undefined) {
+              delete process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT;
+            } else process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT = prevHigh;
+          }
+        },
+        async () => {
+          await deeplinks.collection.insertMany([
+            ...[40, 41, 42, 43].map((merchantId) => ({
+              user_id: QUOTA_USER,
+              merchant_id: merchantId,
+              source: 'involve',
+              createdAt: at(-2),
+            })),
+            ...[50, 51, 52, 53, 54].map((merchantId) => ({
+              user_id: OTHER,
+              merchant_id: merchantId,
+              source: 'involve',
+              createdAt: at(-2),
+            })),
+          ]);
+        },
+      ));
   },
 );
 
@@ -1592,7 +2325,15 @@ describeLocalMongo(
     const VIEWER = { role: 'viewer' };
     const APPROVER = { role: 'approver' };
 
-    const watched = () => WATCHED;
+    const watched = () => HTTP_WATCHED;
+    const rawHttpCommands = commandLog(() => connection(), watched);
+    const httpCommands: EffectSource = {
+      begin: () => rawHttpCommands.begin(),
+      async end() {
+        const rows = (await rawHttpCommands.end()) as Row[];
+        return rows.filter((row) => !isHarnessRowScan(row));
+      },
+    };
     const { replay, connection } = useAdminSlice(
       'involve-small-p3/http',
       baseMongoUri!,
@@ -1603,7 +2344,7 @@ describeLocalMongo(
         env: { JWT_ADMIN_SECRET: 'recorded-secret' },
         mongo: { monitorCommands: true },
         effects: {
-          commands: commandLog(() => connection(), watched),
+          commands: httpCommands,
           rows: rowChanges(() => connection(), watched),
         },
       },
@@ -1718,20 +2459,84 @@ describeLocalMongo(
           example_conversion_ids: [i + 1],
         })),
       );
-      await maps.collection.insertMany(
-        Array.from({ length: 4 }, (_, i) => ({
-          note_key: `list mapped ${i + 1}`,
+      await maps.collection.insertMany([
+        {
+          note_key: 'list mapped 1',
           type: 'other',
-          mapped_by:
-            i === 0 ? ADMIN_ID.toHexString() : '6398d10000000000000000ff',
-          mapped_at: at(-(i + 1)),
-        })),
+          mapped_by: ADMIN_ID.toHexString(),
+          mapped_at: at(-1),
+        },
+        {
+          note_key: 'list mapped 2',
+          type: 'other',
+          mapped_by: 'by-email@gogocash.co',
+          mapped_at: at(-2),
+        },
+        {
+          note_key: 'list mapped 3',
+          type: 'other',
+          mapped_by: 'by-username',
+          mapped_at: at(-3),
+        },
+        {
+          note_key: 'list mapped 4',
+          type: 'other',
+          mapped_by: '6398d10000000000000000ff',
+          mapped_at: at(-4),
+        },
+      ]);
+      await admins.collection.insertMany([
+        {
+          _id: ADMIN_ID,
+          email: 'recorder@gogocash.co',
+          username: 'recorder',
+        },
+        {
+          _id: oid('d1', 2),
+          email: 'by-email@gogocash.co',
+          username: 'emailadmin',
+        },
+        {
+          _id: oid('d1', 3),
+          email: 'user2@gogocash.co',
+          username: 'by-username',
+        },
+      ]);
+    }
+
+    async function seedAdminNonOidLabels() {
+      const maps = connection().model(
+        RejectionReasonNoteMap.name,
+        RejectionReasonNoteMapSchema,
       );
-      await admins.collection.insertOne({
-        _id: ADMIN_ID,
-        email: 'recorder@gogocash.co',
-        username: 'recorder',
-      });
+      const admins = connection().model(UserAdmin.name, UserAdminSchema);
+      await Promise.all([maps.deleteMany({}), admins.deleteMany({})]);
+      await maps.collection.insertMany([
+        {
+          note_key: 'non-oid email',
+          type: 'other',
+          mapped_by: 'by-email@gogocash.co',
+          mapped_at: at(-1),
+        },
+        {
+          note_key: 'non-oid username',
+          type: 'other',
+          mapped_by: 'by-username',
+          mapped_at: at(-2),
+        },
+      ]);
+      await admins.collection.insertMany([
+        {
+          _id: oid('d1', 2),
+          email: 'by-email@gogocash.co',
+          username: 'emailadmin',
+        },
+        {
+          _id: oid('d1', 3),
+          email: 'user2@gogocash.co',
+          username: 'by-username',
+        },
+      ]);
     }
 
     beforeEach(() => {
@@ -1803,7 +2608,58 @@ describeLocalMongo(
 
     it('35-admin-mapped-admin-labels', () =>
       asCaller(caller, VIEWER, () =>
-        httpListStep('35-admin-mapped-admin-labels', mappedLimit),
+        httpListStep('35-admin-mapped-admin-labels', mappedList),
       ));
+
+    it('36-admin-map-non-hq', () =>
+      asCaller(caller, TH_SCOPE, () =>
+        httpStep('36-admin-map-non-hq', mapValid),
+      ));
+
+    it('37-admin-mapped-non-hq', () =>
+      asCaller(caller, TH_SCOPE, () =>
+        httpStep('37-admin-mapped-non-hq', mappedList),
+      ));
+
+    it('38-admin-mapped-non-oid-labels', () =>
+      asCaller(caller, VIEWER, async () => {
+        pinObjectIds();
+        setStepClock('38-admin-mapped-non-oid-labels', RECORDED_AT);
+        await seedAdminNonOidLabels();
+        return replay('38-admin-mapped-non-oid-labels', mappedList);
+      }));
+
+    it('39-admin-route-role-and-permission-gates', () => {
+      expect(
+        Reflect.getMetadata(
+          ROLES_KEY,
+          RejectionReasonsAdminController.prototype.listUnmapped,
+        ),
+      ).toEqual(['viewer']);
+      expect(
+        Reflect.getMetadata(
+          ROLES_KEY,
+          RejectionReasonsAdminController.prototype.listMapped,
+        ),
+      ).toEqual(['viewer']);
+      expect(
+        Reflect.getMetadata(
+          ROLES_KEY,
+          RejectionReasonsAdminController.prototype.mapNote,
+        ),
+      ).toEqual(['approver']);
+      expect(
+        Reflect.getMetadata(
+          PERMISSIONS_KEY,
+          RejectionReasonsAdminController.prototype.mapNote,
+        ),
+      ).toEqual(['conversion:manage']);
+      expect(
+        Reflect.getMetadata(
+          ROLES_KEY,
+          InvolveQuotaAdminController.prototype.read,
+        ),
+      ).toEqual(['viewer']);
+    });
   },
 );

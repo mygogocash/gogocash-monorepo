@@ -5,7 +5,8 @@
   },
   "output": {
     "result": {
-      "before ttl": "other"
+      "before ttl": "other",
+      "after ttl": "cancelled_or_returned"
     }
   },
   "effects": {
@@ -39,7 +40,7 @@
         "collection": "rejection_reason_note_maps",
         "document": {
           "note_key": "after ttl",
-          "type": "cancel",
+          "type": "cancelled_or_returned",
           "mapped_by": "admin-2",
           "mapped_at": {
             "$date": "2026-11-21T05:00:00.000Z"
@@ -66,7 +67,7 @@
         "op": "inserted",
         "row": {
           "note_key": "after ttl",
-          "type": "cancel",
+          "type": "cancelled_or_returned",
           "mapped_by": "admin-2",
           "mapped_at": {
             "$date": "2026-11-21T05:00:00.000Z"

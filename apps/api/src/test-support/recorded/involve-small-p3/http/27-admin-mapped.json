@@ -31,104 +31,6 @@
     "commands": [
       {
         "op": "find",
-        "collection": "unmapped_rejection_notes",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null,
-        "session": "no transaction"
-      },
-      {
-        "op": "find",
-        "collection": "rejection_reason_note_maps",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null,
-        "session": "no transaction"
-      },
-      {
-        "op": "find",
-        "collection": "affiliate_mint_reservations",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null,
-        "session": "no transaction"
-      },
-      {
-        "op": "find",
-        "collection": "users",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null,
-        "session": "no transaction"
-      },
-      {
-        "op": "find",
-        "collection": "offers",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null,
-        "session": "no transaction"
-      },
-      {
-        "op": "find",
-        "collection": "conversions",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null,
-        "session": "no transaction"
-      },
-      {
-        "op": "find",
-        "collection": "deeplinks",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null,
-        "session": "no transaction"
-      },
-      {
-        "op": "find",
         "collection": "rejection_reason_note_maps",
         "filter": {},
         "limit": 100,
@@ -154,6 +56,44 @@
         "limit": null,
         "sort": null,
         "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "$or": [
+            {
+              "_id": {
+                "$in": [
+                  {
+                    "$oid": "6398d1000000000000000001"
+                  }
+                ]
+              }
+            },
+            {
+              "email": {
+                "$in": [
+                  "6398d1000000000000000001"
+                ]
+              }
+            },
+            {
+              "username": {
+                "$in": [
+                  "6398d1000000000000000001"
+                ]
+              }
+            }
+          ]
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1
+        },
         "session": "no transaction"
       }
     ],

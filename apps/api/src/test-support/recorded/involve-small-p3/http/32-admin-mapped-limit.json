@@ -6,9 +6,9 @@
   "response": {
     "status": 200,
     "headers": {
-      "content-length": "413",
+      "content-length": "427",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"19d-XRw/uFBTDsFplcktx25FUZnnVi0\"",
+      "etag": "W/\"1ab-DqJZuH+s8kQsmxSNhUVTIr7ocH8\"",
       "x-powered-by": "Express"
     },
     "body": {
@@ -28,8 +28,8 @@
           "sample_note": null,
           "source": null,
           "type": "other",
-          "mapped_by": "6398d10000000000000000ff",
-          "mapped_by_label": null,
+          "mapped_by": "by-email@gogocash.co",
+          "mapped_by_label": "by-email@gogocash.co",
           "mapped_at": "2026-11-20T05:00:00.000Z",
           "sightings": 0
         }
@@ -39,104 +39,6 @@
   "effects": {
     "admin_activity_events": [],
     "commands": [
-      {
-        "op": "find",
-        "collection": "unmapped_rejection_notes",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null,
-        "session": "no transaction"
-      },
-      {
-        "op": "find",
-        "collection": "rejection_reason_note_maps",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null,
-        "session": "no transaction"
-      },
-      {
-        "op": "find",
-        "collection": "affiliate_mint_reservations",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null,
-        "session": "no transaction"
-      },
-      {
-        "op": "find",
-        "collection": "users",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null,
-        "session": "no transaction"
-      },
-      {
-        "op": "find",
-        "collection": "offers",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null,
-        "session": "no transaction"
-      },
-      {
-        "op": "find",
-        "collection": "conversions",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null,
-        "session": "no transaction"
-      },
-      {
-        "op": "find",
-        "collection": "deeplinks",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null,
-        "session": "no transaction"
-      },
       {
         "op": "find",
         "collection": "rejection_reason_note_maps",
@@ -165,6 +67,46 @@
         "limit": null,
         "sort": null,
         "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "$or": [
+            {
+              "_id": {
+                "$in": [
+                  {
+                    "$oid": "6398d1000000000000000001"
+                  }
+                ]
+              }
+            },
+            {
+              "email": {
+                "$in": [
+                  "6398d1000000000000000001",
+                  "by-email@gogocash.co"
+                ]
+              }
+            },
+            {
+              "username": {
+                "$in": [
+                  "6398d1000000000000000001",
+                  "by-email@gogocash.co"
+                ]
+              }
+            }
+          ]
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1
+        },
         "session": "no transaction"
       }
     ],

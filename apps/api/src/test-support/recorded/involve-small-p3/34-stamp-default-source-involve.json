@@ -7,7 +7,7 @@
   },
   "output": {
     "result": {
-      "source": null
+      "source": "involve"
     }
   },
   "effects": {
@@ -91,7 +91,7 @@
         "op": "find",
         "collection": "unmapped_rejection_notes",
         "filter": {
-          "note_key": "Default source path"
+          "note_key": "default source path"
         },
         "limit": 1,
         "sort": null,

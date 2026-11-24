@@ -8,12 +8,12 @@
     "result": [
       {
         "note_key": "mapped note 1",
-        "sample_note": null,
-        "source": null,
+        "sample_note": "Closed most sightings",
+        "source": "accesstrade",
         "type": "item_no_earn",
         "mapped_by": "admin-0",
         "mapped_at": "2026-11-21T05:00:00.000Z",
-        "sightings": 0
+        "sightings": 9
       },
       {
         "note_key": "mapped note 2",
@@ -446,15 +446,6 @@
         "mapped_by": "admin-48",
         "mapped_at": "2026-10-04T05:00:00.000Z",
         "sightings": 0
-      },
-      {
-        "note_key": "mapped note 50",
-        "sample_note": null,
-        "source": null,
-        "type": "other",
-        "mapped_by": "admin-49",
-        "mapped_at": "2026-10-03T05:00:00.000Z",
-        "sightings": 0
       }
     ]
   },
@@ -479,6 +470,7 @@
         "filter": {
           "note_key": {
             "$in": [
+              "invalid type decoy",
               "mapped note 1",
               "mapped note 2",
               "mapped note 3",
@@ -527,8 +519,7 @@
               "mapped note 46",
               "mapped note 47",
               "mapped note 48",
-              "mapped note 49",
-              "mapped note 50"
+              "mapped note 49"
             ]
           }
         },
