@@ -369,31 +369,49 @@ test('the file list is the comparison of the two commits, by SHA: a list asked b
 });
 
 test('a comparison that does not name its base commit and its file list is not read', async () => {
-  const answer = (body) => guide({ intercept: (route) => (route.startsWith('compare/') ? json(body) : null) });
-  const valid = 'c'.repeat(40);
-  const item = { sha: valid, filename: 'docs/guide.md', status: 'modified', additions: 1, deletions: 1, changes: 2, patch: GUIDE_HUNK };
-  const bad = [
-    {},
-    { files: [item] },
-    { merge_base_commit: { sha: valid } },
-    { merge_base_commit: { sha: 'short' }, files: [item] },
-    { merge_base_commit: { sha: valid.toUpperCase() }, files: [item] },
-    { merge_base_commit: { sha: valid }, files: { 0: item, length: 1 } },
-    { merge_base_commit: { sha: valid }, files: 'docs/guide.md' },
-    { merge_base_commit: { sha: valid }, files: null },
+  // Each answer is the true one with one thing wrong. The true base commit is
+  // in it, so nothing after the comparison would refuse the read for another reason.
+  const run = async (make) => {
+    const fx = guide({ intercept: (route) => (route.startsWith('compare/') ? json(make(fx)) : null) });
+    const result = await read(fx);
+    return { fx, result };
+  };
+  const item = { sha: blobSha(Buffer.from(GUIDE_HEAD)), filename: 'docs/guide.md', status: 'modified', additions: 1, deletions: 1, changes: 2, patch: GUIDE_HUNK };
+  const whole = (fx, change = {}) => ({ merge_base_commit: { sha: fx.mergeBase }, files: [item], ...change });
+  // The control: the answer as this test writes it is read.
+  const control = await run((fx) => whole(fx));
+  assert.equal(control.result.ok, true);
+  assert.equal(control.result.data.diffText, GUIDE_TEXT);
+  assert.equal(control.result.data.files[0].source, 'api');
+
+  const bad = {
+    'nothing at all': () => ({}),
+    'no base commit': () => ({ files: [item] }),
+    'no file list': (fx) => ({ merge_base_commit: { sha: fx.mergeBase } }),
+    'a base commit that is cut short': (fx) => whole(fx, { merge_base_commit: { sha: fx.mergeBase.slice(0, 39) } }),
+    'a base commit in capital letters': (fx) => whole(fx, { merge_base_commit: { sha: fx.mergeBase.toUpperCase() } }),
+    'a base commit that is a number': (fx) => whole(fx, { merge_base_commit: { sha: 7 } }),
+    'a file list that is an object': (fx) => whole(fx, { files: { 0: item, length: 1 } }),
+    'a file list that is a text': (fx) => whole(fx, { files: 'docs/guide.md' }),
+    'a file list that is null': (fx) => whole(fx, { files: null }),
     // One file of the list with a field missing or of the wrong kind.
-    { merge_base_commit: { sha: valid }, files: [{ ...item, sha: undefined }] },
-    { merge_base_commit: { sha: valid }, files: [{ ...item, sha: 'short' }] },
-    { merge_base_commit: { sha: valid }, files: [{ ...item, filename: 7 }] },
-    { merge_base_commit: { sha: valid }, files: [{ ...item, status: null }] },
-    { merge_base_commit: { sha: valid }, files: [{ ...item, additions: -1 }] },
-    { merge_base_commit: { sha: valid }, files: [{ ...item, deletions: 1.5 }] },
-    { merge_base_commit: { sha: valid }, files: [{ ...item, changes: '2' }] },
-    { merge_base_commit: { sha: valid }, files: [{ ...item, patch: 7 }] },
-    { merge_base_commit: { sha: valid }, files: [{ ...item, previous_filename: 7 }] },
-    { merge_base_commit: { sha: valid }, files: [null] },
-  ];
-  for (const body of bad) refused(await read(answer(body)), 'error: github');
+    'a file with no blob': (fx) => whole(fx, { files: [{ ...item, sha: undefined }] }),
+    'a file whose blob is cut short': (fx) => whole(fx, { files: [{ ...item, sha: item.sha.slice(0, 39) }] }),
+    'a file name that is a number': (fx) => whole(fx, { files: [{ ...item, filename: 7 }] }),
+    'a file with no status': (fx) => whole(fx, { files: [{ ...item, status: null }] }),
+    'a negative count': (fx) => whole(fx, { files: [{ ...item, additions: -1 }] }),
+    'a count that is no whole number': (fx) => whole(fx, { files: [{ ...item, deletions: 1.5 }] }),
+    'a count that is a text': (fx) => whole(fx, { files: [{ ...item, changes: '2' }] }),
+    'a patch that is no text': (fx) => whole(fx, { files: [{ ...item, patch: 7 }] }),
+    'an old name that is no text': (fx) => whole(fx, { files: [{ ...item, previous_filename: 7 }] }),
+    'a file that is null': (fx) => whole(fx, { files: [null] }),
+  };
+  for (const [label, make] of Object.entries(bad)) {
+    const { fx, result } = await run(make);
+    refused(result, 'error: github');
+    // The read ends at the comparison: the pull request is not read again, and no tree or blob is asked for.
+    assert.deepEqual(fx.calls.map((call) => call.route.replace(/[0-9a-f]{40}/g, 'SHA')), ['pulls/7', 'compare/SHA...SHA'], label);
+  }
 });
 
 test('a pull request with no changed file is read as an empty diff', async () => {

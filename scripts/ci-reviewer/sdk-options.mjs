@@ -169,12 +169,12 @@ function requestCents(inputTokens, price) {
 }
 
 /**
- * The bounds of one review at one price. `holdCents` is what must still be
- * free in the day before a review starts, and what a review is billed when no
- * cost can be read: the per-review cap, or the worst case of a review if
- * that were ever more. So a day never starts a review it cannot cover.
+ * The bounds of one review at one price. The worst case is inside the
+ * per-review cap, and a test fails when it is not. So the cap is what must
+ * still be free in the day before a review starts, and what a review is
+ * billed when no cost can be read: a day never starts a review it cannot cover.
  */
-function reviewBounds(price, capCents, messageCap) {
+function reviewBounds(price, messageCap) {
   const maxInputTokens = messageCap + BRIEF_CAP + SDK_ALLOWANCE_TOKENS;
   const firstRequestCents = requestCents(maxInputTokens, price);
   const budgetCents = firstRequestCents;
@@ -193,7 +193,6 @@ function reviewBounds(price, capCents, messageCap) {
     budgetCents,
     maxBudgetUsd: budgetCents / 100,
     worstCaseCents,
-    holdCents: Math.max(capCents, worstCaseCents),
   };
 }
 
@@ -203,13 +202,13 @@ export function modelCaps(model) {
     return {
       timeoutMs: 8 * 60 * 1000,
       capCents: SONNET_CAP_CENTS,
-      ...reviewBounds(SONNET_PRICE, SONNET_CAP_CENTS, SONNET_MESSAGE_CAP),
+      ...reviewBounds(SONNET_PRICE, SONNET_MESSAGE_CAP),
     };
   }
   return {
     timeoutMs: 12 * 60 * 1000,
     capCents: OPUS_CAP_CENTS,
-    ...reviewBounds(OPUS_PRICE, OPUS_CAP_CENTS, OPUS_MESSAGE_CAP),
+    ...reviewBounds(OPUS_PRICE, OPUS_MESSAGE_CAP),
   };
 }
 

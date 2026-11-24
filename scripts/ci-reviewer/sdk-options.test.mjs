@@ -169,7 +169,6 @@ test('the limits of one review: 1.50 USD and 8 minutes for Sonnet, 5.00 USD and 
     budgetCents: 67,
     maxBudgetUsd: 0.67,
     worstCaseCents: 148,
-    holdCents: 150,
   });
   assert.deepEqual(modelCaps('claude-opus-5-5'), {
     timeoutMs: 720000,
@@ -184,7 +183,6 @@ test('the limits of one review: 1.50 USD and 8 minutes for Sonnet, 5.00 USD and 
     budgetCents: 225,
     maxBudgetUsd: 2.25,
     worstCaseCents: 497,
-    holdCents: 500,
   });
   // A model that is not Sonnet gets the larger cap billed, never the smaller one.
   assert.equal(modelCaps('claude-other').capCents, 500);
@@ -449,8 +447,6 @@ test('the worst case of a whole review is inside the cap of its model: 4.97 USD 
     // Any one request is inside the cap too.
     assert.ok(caps.firstRequestCents <= caps.capCents, m.name);
     assert.ok(caps.laterRequestCents <= caps.capCents, m.name);
-    // What a review holds before it starts, and is billed when no cost can be read: the cap.
-    assert.equal(caps.holdCents, m.cap, m.name);
     // Every request fits in a context of a million tokens, so none is refused for its size.
     assert.ok(caps.laterInputTokens + caps.maxOutputTokens < 1000000, m.name);
     // The ledger counts a review it cannot read at 5.00 USD, and holds 5.00

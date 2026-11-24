@@ -238,7 +238,7 @@ function selectFrom(model, comments, ctx) {
     now,
     // What must still be free before a review starts: the most one review can
     // cost. That is the per-review cap, which the worst case of a review is inside.
-    capCents: modelCaps(model).holdCents,
+    capCents: modelCaps(model).capCents,
     hasCredential: federationConfigured,
     ledgerFlag: 'ok',
   });
@@ -279,7 +279,7 @@ function reportedCents(value) {
 function markStarted(ctx, named, caps, abortController) {
   const outDir = readEnv(ctx.env, 'CI_REVIEWER_OUT');
   if (typeof outDir === 'string' && outDir.length > 0) writeFile(outDir, STARTED_MARK, 'started\n', ctx.onWrite);
-  ctx.started = { named, holdCents: caps.holdCents, abort: () => abortController.abort() };
+  ctx.started = { named, capCents: caps.capCents, abort: () => abortController.abort() };
 }
 
 /**
@@ -292,7 +292,7 @@ function lost(ctx, line) {
   return final(line, {
     ...ctx.started.named,
     post: 'post',
-    costCents: ctx.started.holdCents,
+    costCents: ctx.started.capCents,
     secrets: sensitiveEnvValues(ctx.env),
   });
 }
@@ -528,7 +528,7 @@ async function runAttempt(state, ctx) {
       ...named,
       post: 'post',
       ...extra,
-      costCents: extra.costCents ?? caps.holdCents,
+      costCents: extra.costCents ?? caps.capCents,
       secrets: [...readCredentialSecrets(creds), ...sensitiveEnvValues(ctx.env)],
     });
     const abortController = new AbortController();
@@ -568,10 +568,10 @@ async function runAttempt(state, ctx) {
     if (!result) {
       // No result was read, so no cost is known: the most one review can cost is billed.
       const line = thrown ? `NO VERDICT (error: ${throwKind(thrown)})` : 'NO VERDICT (error: result)';
-      return paid(line, { costCents: caps.holdCents + lostCents });
+      return paid(line, { costCents: caps.capCents + lostCents });
     }
     // The reported cost is billed. The most one review can cost is billed only when none is readable.
-    const costCents = (reportedCents(result.total_cost_usd) ?? caps.holdCents) + lostCents;
+    const costCents = (reportedCents(result.total_cost_usd) ?? caps.capCents) + lostCents;
     if (result.subtype === 'error_max_budget_usd') {
       return paid('NO VERDICT (budget)', { costCents });
     }
