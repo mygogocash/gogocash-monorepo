@@ -17,7 +17,6 @@ import {
 } from '../admin/scope/admin-geo-scope';
 import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../admin/summary/admin-v2-summary';
 import { isCompareEnabled } from '../compare/compare-enabled';
-import { parseSpendAllowlist } from '../spend/spend-allowlist';
 import { User } from '../user/schemas/user.schema';
 
 import {
@@ -29,6 +28,7 @@ import {
   type ProductAccessProduct,
 } from './can-use-product';
 import { ProductAccessPort } from './product-access.port';
+import { parseSpendAllowlist } from './spend-allowlist';
 
 const PRODUCT_ACCESS_SEED_ACTOR = 'seed:product-access';
 const PRODUCT_ACCESS_ENV_MIGRATION_ACTOR = 'seed:spend-env-allowlist';

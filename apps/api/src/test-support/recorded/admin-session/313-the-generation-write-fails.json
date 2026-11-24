@@ -1,0 +1,65 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/session/bff/logout",
+    "headers": {
+      "origin": "https://admin.gogocash.co"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "166",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a6-nNJSO9TcM75KyolZCIF329nM4WA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Admin sessions are temporarily unavailable. Please try again.",
+      "timestamp": "2099-11-15T10:13:00.000Z",
+      "path": "/admin/session/bff/logout"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "Admin session store unavailable: Error: mongo down"
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/session/bff/logout -> 503: Admin sessions are temporarily unavailable. Please try again.",
+          "ServiceUnavailableException: Admin sessions are temporarily unavailable. Please try again."
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "UserAdmin",
+        "method": "updateOne",
+        "nth": 1,
+        "call": [
+          {
+            "_id": "13a001000000000000000002",
+            "session_version": 3
+          },
+          {
+            "$inc": {
+              "session_version": 1
+            }
+          }
+        ]
+      }
+    ],
+    "rawFailures": [],
+    "outbound": [],
+    "accessCheck": []
+  }
+}

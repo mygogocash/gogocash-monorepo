@@ -25,7 +25,9 @@ import path from 'node:path';
  * increment, a find-and-update, an upsert, a bulk write, a distinct, an array
  * match and an expression filter.
  *
- * Transactions are not here: #6347 lists them (`docs/migration/tx-sites.md`).
+ * Transactions are not here: #6347 lists them in the shard files under
+ * `docs/migration/tx-sites/`, one per source file, which are the current list.
+ * `docs/migration/tx-sites.md` holds totals that may be behind the shards.
  *
  * Rows carry no line number: an unrelated edit above a site would make the
  * list stale. A site is named by its file, its enclosing function and its

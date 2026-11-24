@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/session/bff/logout",
+    "headers": {
+      "origin": "https://admin.gogocash.co"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "165",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a5-RLJ9K5sMytUxqRqol/nTuGEQvfY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is no longer valid. Please sign in again.",
+      "timestamp": "2099-11-15T10:11:00.000Z",
+      "path": "/admin/session/bff/logout"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.warn",
+        "args": [
+          "Admin refresh rejected: admin subject is not an admin id"
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/session/bff/logout -> 401: Your admin session is no longer valid. Please sign in again.",
+          "UnauthorizedException: Your admin session is no longer valid. Please sign in again."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "accessCheck": []
+  }
+}

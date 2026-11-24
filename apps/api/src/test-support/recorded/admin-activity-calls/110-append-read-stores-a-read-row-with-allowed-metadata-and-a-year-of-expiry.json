@@ -1,0 +1,108 @@
+{
+  "call": {
+    "service": "AdminActivityService",
+    "method": "appendRead",
+    "input": {
+      "actor_id": "6402020a0000000000000001",
+      "actor_label": "Synthetic Admin 1",
+      "action": "member.lookup_viewed",
+      "entity_type": "user",
+      "entity_id": "6402020e0000000000000002",
+      "summary": "Looked up a member",
+      "metadata": {
+        "result_count": 1,
+        "query_kind": "email",
+        "query_len": 26,
+        "subject_ids": [
+          "6402020e0000000000000002",
+          "not-an-id"
+        ],
+        "market": "TH",
+        "search": "synthetic.member@example.invalid",
+        "email": "synthetic.member@example.invalid"
+      },
+      "via": "webmcp"
+    }
+  },
+  "output": {
+    "returned": null
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:50:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "member.lookup_viewed",
+          "entity_type": "user",
+          "entity_id": "6402020e0000000000000002",
+          "summary": "Looked up a member",
+          "metadata": {
+            "result_count": 1,
+            "query_kind": "email",
+            "query_len": 26,
+            "subject_ids": [
+              "6402020e0000000000000002"
+            ],
+            "market": "TH"
+          },
+          "access_kind": "read",
+          "via": "webmcp",
+          "expire_at": {
+            "$date": "2027-11-15T06:50:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T06:50:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"6402020a0000000000000001\",\"actor_label\":\"Synthetic Admin 1\",\"action\":\"member.lookup_viewed\",\"entity_type\":\"user\",\"entity_id\":\"6402020e0000000000000002\",\"summary\":\"Looked up a member\",\"metadata\":{\"result_count\":1,\"query_kind\":\"email\",\"query_len\":26,\"subject_ids\":[\"6402020e0000000000000002\"],\"market\":\"TH\"},\"access_kind\":\"read\",\"via\":\"webmcp\",\"expire_at\":{\"$date\":\"2027-11-15T06:50:00.000Z\"},\"_id\":{\"$oid\":\"6af956186402000202000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af956186402000202000001"
+            },
+            "access_kind": "read",
+            "action": "member.lookup_viewed",
+            "actor_id": "6402020a0000000000000001",
+            "actor_label": "Synthetic Admin 1",
+            "actor_type": "admin",
+            "entity_id": "6402020e0000000000000002",
+            "entity_type": "user",
+            "expire_at": {
+              "$date": "2027-11-15T06:50:00.000Z"
+            },
+            "metadata": {
+              "market": "TH",
+              "query_kind": "email",
+              "query_len": 26,
+              "result_count": 1,
+              "subject_ids": [
+                "6402020e0000000000000002"
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T06:50:00.000Z"
+            },
+            "summary": "Looked up a member",
+            "via": "webmcp"
+          }
+        }
+      ]
+    },
+    "heard": [],
+    "logs": [],
+    "failures": []
+  }
+}

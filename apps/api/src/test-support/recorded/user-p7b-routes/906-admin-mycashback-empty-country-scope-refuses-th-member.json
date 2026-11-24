@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/user/balance/me/mycashback/admin/63990100000000000000001d"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "183",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b7-uRE1izMic/WrfeJIhho9iyXVE6k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T20:06:00.000Z",
+      "path": "/user/balance/me/mycashback/admin/63990100000000000000001d"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "63990100000000000000001d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /user/balance/me/mycashback/admin/63990100000000000000001d -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ]
+  }
+}

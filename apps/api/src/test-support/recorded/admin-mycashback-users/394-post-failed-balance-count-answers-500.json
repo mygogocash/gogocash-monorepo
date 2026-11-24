@@ -1,0 +1,105 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/list-mycashback-users",
+    "body": {
+      "sort": "balance"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "129",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"81-KDsMv9gyXShKBfWkmQB1zVhSGyQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T11:34:00.000Z",
+      "path": "/admin/list-mycashback-users"
+    }
+  },
+  "effects": {
+    "wire": [
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$match\":{}},{\"$addFields\":{\"_balanceTotal\":{\"$sum\":{\"$map\":{\"input\":{\"$ifNull\":[\"$balance\",[]]},\"as\":\"b\",\"in\":{\"$ifNull\":[\"$$b.amount\",0]}}}}}},{\"$sort\":{\"_balanceTotal\":-1,\"createdAt\":-1}},{\"$skip\":0},{\"$limit\":12},{\"$project\":{\"withdrawalPassword\":0,\"buyerToken\":0,\"_balanceTotal\":0}}],\"cursor\":{}}"
+    ],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "usermycashbacks",
+        "pipeline": [
+          {
+            "$match": {}
+          },
+          {
+            "$addFields": {
+              "_balanceTotal": {
+                "$sum": {
+                  "$map": {
+                    "input": {
+                      "$ifNull": [
+                        "$balance",
+                        []
+                      ]
+                    },
+                    "as": "b",
+                    "in": {
+                      "$ifNull": [
+                        "$$b.amount",
+                        0
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "$sort": {
+              "_balanceTotal": -1,
+              "createdAt": -1
+            }
+          },
+          {
+            "$skip": 0
+          },
+          {
+            "$limit": 12
+          },
+          {
+            "$project": {
+              "withdrawalPassword": 0,
+              "buyerToken": 0,
+              "_balanceTotal": 0
+            }
+          }
+        ],
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "userService": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/list-mycashback-users -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "UserMyCashback",
+        "method": "countDocuments",
+        "nth": 1,
+        "call": [
+          {}
+        ]
+      }
+    ]
+  }
+}

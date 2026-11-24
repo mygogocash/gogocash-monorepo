@@ -1,0 +1,5 @@
+# Hold the audit log's TTL index so a read row's expiry is recorded exactly
+
+- Lesson: A recorded spec that writes or seeds admin read events can keep `expire_at` exact instead of marking it: on the spec's own database, set the `ttl_admin_activity_read_event` index's `expireAfterSeconds` to 2147483647 (the largest MongoDB takes) with `collMod`, through a second connection, and seed read rows with an `expire_at` in 2126. The TTL monitor then never deletes a seed or a new row between the write and the step's read-back, whatever the real date, and the index keeps the keys the schema builds.
+- Why: The read row's expiry is the frozen clock plus 365 days (15 Nov 2027 for a 15 Nov 2026 clock). After that date the TTL monitor deletes such rows within a minute (`2026-11-19-omit-or-mark-read-event-expire-at-before-ttl-expiry-date.md`), which marking the field in the recording does not stop. #6402 Part 2 records 18 read-row writes (15 route exports, 3 direct `appendRead` calls) with their exact `expire_at`.
+- Source: #6402 Part 2 (`holdReadRowExpiry` in `apps/api/src/admin/activity/testing/activity-recording-kit.ts`)

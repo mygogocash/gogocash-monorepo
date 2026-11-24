@@ -15,6 +15,8 @@
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
+import { scrubGitEnv } from "./lib/scrub-git-env.mjs";
+
 export const WARN_LINES = 400;
 export const FLAG_LINES = 1000;
 
@@ -188,7 +190,7 @@ function resolveDefaultBase() {
     const probe = spawnSync(
       "git",
       ["rev-parse", "--verify", "--quiet", candidate],
-      { encoding: "utf8" },
+      { encoding: "utf8", env: scrubGitEnv() },
     );
     if (probe.status === 0) return candidate;
   }
@@ -199,7 +201,7 @@ function readNumstat(base, head) {
   const result = spawnSync(
     "git",
     ["diff", "--numstat", `${base}...${head}`],
-    { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
+    { encoding: "utf8", maxBuffer: 32 * 1024 * 1024, env: scrubGitEnv() },
   );
   if (result.error) throw result.error;
   if (result.status !== 0) {

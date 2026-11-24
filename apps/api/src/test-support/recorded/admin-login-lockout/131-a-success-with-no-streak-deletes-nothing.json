@@ -1,0 +1,42 @@
+{
+  "call": {
+    "service": "AdminLoginLockout",
+    "method": "recordSuccess",
+    "email": "admin-1@example.invalid",
+    "client": "203.0.113.10"
+  },
+  "output": {
+    "answered": null
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "delete",
+        "collection": "admin_login_failures",
+        "filter": {
+          "_id": "<account of admin-1@example.invalid>:<client 203.0.113.10>"
+        },
+        "limit": 1,
+        "session": "no transaction"
+      },
+      {
+        "op": "delete",
+        "collection": "admin_login_failures",
+        "filter": {
+          "_id": "<account of admin-1@example.invalid>"
+        },
+        "limit": 1,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "delete admin_login_failures {\"delete\":\"admin_login_failures\",\"deletes\":[{\"q\":{\"_id\":\"<account of admin-1@example.invalid>\"},\"limit\":1}],\"ordered\":true}",
+      "delete admin_login_failures {\"delete\":\"admin_login_failures\",\"deletes\":[{\"q\":{\"_id\":\"<account of admin-1@example.invalid>:<client 203.0.113.10>\"},\"limit\":1}],\"ordered\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

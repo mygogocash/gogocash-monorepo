@@ -1,0 +1,450 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/get-deep-link-list"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "5556",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"15b4-uisp+741NvLQaP9zw4+g5KdFOxQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "686502000000000000000003",
+        "user_id": "686501000000000000000002",
+        "offer_id": 5002,
+        "source": "involve",
+        "merchant_id": 9003,
+        "deeplink": "https://example.invalid/d/3",
+        "createdAt": "2026-10-04T03:00:00.000Z",
+        "updatedAt": "2026-10-30T03:00:00.000Z",
+        "__v": 0,
+        "offer": {
+          "_id": "686503000000000000000004",
+          "offer_id": 5002,
+          "offer_name": "Synthetic Legacy 5002"
+        },
+        "user": {
+          "_id": "686501000000000000000002",
+          "email": "synthetic-2@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000000a",
+        "user_id": "68650100000000000000000b",
+        "source": "involve",
+        "merchant_id": 9010,
+        "deeplink": "https://example.invalid/d/10",
+        "createdAt": "2026-10-12T03:00:00.000Z",
+        "updatedAt": "2026-10-29T03:00:00.000Z",
+        "__v": 0,
+        "offer": {
+          "_id": "68650300000000000000000d",
+          "source": "involve",
+          "offer_name": "Synthetic Offer With No Number"
+        },
+        "user": {
+          "_id": "68650100000000000000000b"
+        }
+      },
+      {
+        "_id": "686502000000000000000007",
+        "user_id": "686501000000000000000001",
+        "offer_id": 5001,
+        "merchant_id": 9007,
+        "deeplink": "https://example.invalid/d/7",
+        "click_date": [
+          "2026-11-03T03:00:00.000Z",
+          "2026-11-01T03:00:00.000Z"
+        ],
+        "source": "involve",
+        "destination_url": "https://shop.example.invalid/p/7",
+        "destination_hash": "synthetic-destination-7",
+        "legacy_note": "a field the link schema does not name",
+        "createdAt": "2026-10-11T03:00:00.000Z",
+        "updatedAt": "2026-11-03T03:00:00.000Z",
+        "__v": 0,
+        "offer": {
+          "_id": "686503000000000000000003",
+          "offer_id": 5001,
+          "source": "involve",
+          "offer_name": "Synthetic Involve 5001",
+          "merchant_id": 9001,
+          "status": "approved",
+          "countries_iso": [
+            "TH"
+          ],
+          "currency": "THB",
+          "commission_store": 4,
+          "legacy_note": "a field the offer schema does not name",
+          "createdAt": "2026-10-01T05:00:00.000Z",
+          "updatedAt": "2026-10-01T05:00:00.000Z",
+          "__v": 0
+        },
+        "user": {
+          "_id": "686501000000000000000001",
+          "email": "synthetic-1@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000000c",
+        "user_id": "686501000000000000000003",
+        "offer_id": 5004,
+        "merchant_id": 9012,
+        "deeplink": "https://example.invalid/d/12",
+        "createdAt": "2026-10-02T03:00:00.000Z",
+        "updatedAt": "2026-10-12T03:00:00.000Z",
+        "__v": 0,
+        "offer": {
+          "_id": "686503000000000000000005",
+          "offer_id": 5004,
+          "source": "involve",
+          "offer_name": "Synthetic Involve 5004"
+        },
+        "user": {
+          "_id": "686501000000000000000003",
+          "email": "synthetic-3@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000001",
+        "user_id": "686501000000000000000004",
+        "offer_id": 5002,
+        "merchant_id": 9001,
+        "deeplink": "https://example.invalid/d/1",
+        "createdAt": "2026-10-15T03:00:00.000Z",
+        "updatedAt": "2026-10-25T03:00:00.000Z",
+        "__v": 0,
+        "offer": {
+          "_id": "686503000000000000000004",
+          "offer_id": 5002,
+          "offer_name": "Synthetic Legacy 5002"
+        },
+        "user": {
+          "_id": "686501000000000000000004",
+          "email": "synthetic-4@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000000e",
+        "user_id": "686501000000000000000006",
+        "offer_id": 5006,
+        "source": "involve",
+        "merchant_id": 9014,
+        "deeplink": "https://example.invalid/d/14",
+        "createdAt": "2026-10-01T03:00:00.000Z",
+        "updatedAt": "2026-10-20T03:00:00.000Z",
+        "__v": 0,
+        "offer": {
+          "_id": "686503000000000000000006",
+          "offer_id": 5006,
+          "source": "involve",
+          "offer_name": "Synthetic Involve 5006 stored first"
+        },
+        "user": {
+          "_id": "686501000000000000000006",
+          "email": "synthetic-6@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000002",
+        "user_id": "686501000000000000000007",
+        "offer_id": 5008,
+        "source": "accesstrade",
+        "merchant_id": 9002,
+        "deeplink": "https://example.invalid/d/2",
+        "createdAt": "2026-10-13T03:00:00.000Z",
+        "updatedAt": "2026-10-28T03:00:00.000Z",
+        "__v": 0,
+        "offer": {
+          "_id": "686503000000000000000009",
+          "offer_id": 5008,
+          "source": "accesstrade",
+          "offer_name": "Synthetic AccessTrade 5008"
+        },
+        "user": {
+          "_id": "686501000000000000000007",
+          "email": "synthetic-7@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000006",
+        "user_id": "686501000000000000000008",
+        "offer_id": 5012,
+        "source": "involve_xtra_click",
+        "merchant_id": 9006,
+        "deeplink": "https://example.invalid/d/6",
+        "createdAt": "2026-10-03T03:00:00.000Z",
+        "updatedAt": "2026-10-27T03:00:00.000Z",
+        "__v": 0,
+        "offer": {
+          "_id": "68650300000000000000000b",
+          "offer_id": 5012,
+          "source": "involve_xtra_click",
+          "offer_name": "Synthetic Xtra Click 5012"
+        },
+        "user": {
+          "_id": "686501000000000000000008",
+          "email": "synthetic-8@example.invalid"
+        }
+      },
+      {
+        "_id": "68650200000000000000000d",
+        "user_id": "686501000000000000000009",
+        "offer_id": 5014,
+        "source": null,
+        "merchant_id": 9013,
+        "deeplink": "https://example.invalid/d/13",
+        "createdAt": "2026-10-16T03:00:00.000Z",
+        "updatedAt": "2026-10-26T03:00:00.000Z",
+        "__v": 0,
+        "offer": {
+          "_id": "68650300000000000000000c",
+          "offer_id": 5014,
+          "source": null,
+          "offer_name": "Synthetic Null Source 5014"
+        },
+        "user": {
+          "_id": "686501000000000000000009",
+          "email": "synthetic-9@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000004",
+        "user_id": "68650100000000000000000a",
+        "offer_id": 5001,
+        "source": "involve",
+        "merchant_id": 9004,
+        "deeplink": "https://example.invalid/d/4",
+        "createdAt": "2026-10-07T03:00:00.000Z",
+        "updatedAt": "2026-10-21T03:00:00.000Z",
+        "__v": 0,
+        "offer": {
+          "_id": "686503000000000000000003",
+          "offer_id": 5001,
+          "source": "involve",
+          "offer_name": "Synthetic Involve 5001",
+          "merchant_id": 9001,
+          "status": "approved",
+          "countries_iso": [
+            "TH"
+          ],
+          "currency": "THB",
+          "commission_store": 4,
+          "legacy_note": "a field the offer schema does not name",
+          "createdAt": "2026-10-01T05:00:00.000Z",
+          "updatedAt": "2026-10-01T05:00:00.000Z",
+          "__v": 0
+        },
+        "user": {
+          "_id": "68650100000000000000000a",
+          "email": "synthetic-10@example.invalid"
+        }
+      },
+      {
+        "_id": "686502000000000000000008",
+        "user_id": "68650100000000000000000c",
+        "offer_id": 5016,
+        "source": "optimise",
+        "merchant_id": 9008,
+        "deeplink": "https://example.invalid/d/8",
+        "createdAt": "2026-10-05T03:00:00.000Z",
+        "updatedAt": "2026-10-19T03:00:00.000Z",
+        "__v": 0,
+        "offer": {
+          "_id": "68650300000000000000000e",
+          "offer_id": 5016,
+          "source": "optimise",
+          "offer_name": "Synthetic Optimise 5016"
+        },
+        "user": {
+          "_id": "68650100000000000000000c",
+          "email": "synthetic-12@example.invalid"
+        }
+      }
+    ]
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "deeplinks",
+        "pipeline": [
+          {
+            "$lookup": {
+              "from": "offers",
+              "let": {
+                "oid": "$offer_id",
+                "src": {
+                  "$ifNull": [
+                    "$source",
+                    "involve"
+                  ]
+                }
+              },
+              "pipeline": [
+                {
+                  "$match": {
+                    "$expr": {
+                      "$and": [
+                        {
+                          "$eq": [
+                            {
+                              "$ifNull": [
+                                "$source",
+                                "involve"
+                              ]
+                            },
+                            "$$src"
+                          ]
+                        },
+                        {
+                          "$eq": [
+                            "$offer_id",
+                            "$$oid"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "$limit": 1
+                }
+              ],
+              "as": "offer"
+            }
+          },
+          {
+            "$unwind": "$offer"
+          },
+          {
+            "$lookup": {
+              "from": "users",
+              "localField": "user_id",
+              "foreignField": "_id",
+              "pipeline": [
+                {
+                  "$project": {
+                    "email": 1
+                  }
+                }
+              ],
+              "as": "user"
+            }
+          },
+          {
+            "$unwind": "$user"
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:40:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "tracking_link.list_viewed",
+          "entity_type": "tracking_link",
+          "summary": "Viewed member deep links",
+          "metadata": {
+            "result_count": 11,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": [
+              "686501000000000000000002",
+              "68650100000000000000000b",
+              "686501000000000000000001",
+              "686501000000000000000003",
+              "686501000000000000000004",
+              "686501000000000000000006",
+              "686501000000000000000007",
+              "686501000000000000000008",
+              "686501000000000000000009",
+              "68650100000000000000000a",
+              "68650100000000000000000c"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T06:40:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate deeplinks {\"aggregate\":\"deeplinks\",\"pipeline\":[{\"$lookup\":{\"from\":\"offers\",\"let\":{\"oid\":\"$offer_id\",\"src\":{\"$ifNull\":[\"$source\",\"involve\"]}},\"pipeline\":[{\"$match\":{\"$expr\":{\"$and\":[{\"$eq\":[{\"$ifNull\":[\"$source\",\"involve\"]},\"$$src\"]},{\"$eq\":[\"$offer_id\",\"$$oid\"]}]}}},{\"$limit\":1}],\"as\":\"offer\"}},{\"$unwind\":\"$offer\"},{\"$lookup\":{\"from\":\"users\",\"localField\":\"user_id\",\"foreignField\":\"_id\",\"pipeline\":[{\"$project\":{\"email\":1}}],\"as\":\"user\"}},{\"$unwind\":\"$user\"}],\"cursor\":{}}",
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T06:40:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"tracking_link.list_viewed\",\"entity_type\":\"tracking_link\",\"summary\":\"Viewed member deep links\",\"metadata\":{\"result_count\":11,\"query_kind\":\"empty\",\"query_len\":0,\"subject_ids\":[\"686501000000000000000002\",\"68650100000000000000000b\",\"686501000000000000000001\",\"686501000000000000000003\",\"686501000000000000000004\",\"686501000000000000000006\",\"686501000000000000000007\",\"686501000000000000000008\",\"686501000000000000000009\",\"68650100000000000000000a\",\"68650100000000000000000c\"]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2027-11-15T06:40:00.000Z\"},\"_id\":{\"$oid\":\"6af953c00608060502000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af953c00608060502000001"
+            },
+            "access_kind": "read",
+            "action": "tracking_link.list_viewed",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_type": "tracking_link",
+            "expire_at": {
+              "$date": "2027-11-15T06:40:00.000Z"
+            },
+            "metadata": {
+              "query_kind": "empty",
+              "query_len": 0,
+              "result_count": 11,
+              "subject_ids": [
+                "686501000000000000000002",
+                "68650100000000000000000b",
+                "686501000000000000000001",
+                "686501000000000000000003",
+                "686501000000000000000004",
+                "686501000000000000000006",
+                "686501000000000000000007",
+                "686501000000000000000008",
+                "686501000000000000000009",
+                "68650100000000000000000a",
+                "68650100000000000000000c"
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T06:40:00.000Z"
+            },
+            "summary": "Viewed member deep links"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": []
+  }
+}

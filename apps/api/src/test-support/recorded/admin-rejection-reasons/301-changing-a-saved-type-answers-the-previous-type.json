@@ -1,0 +1,206 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rejection-reasons/map",
+    "body": {
+      "note": "Item not eligible",
+      "type": "shop_decided"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "85",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"55-8ep2V8hz7Ob9H4tJv6cFR1MAWKE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "note_key": "item not eligible",
+      "type": "shop_decided",
+      "previous_type": "item_no_earn"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "rejection_reason_note_maps",
+        "filter": {
+          "note_key": "item not eligible"
+        },
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2099-11-15T10:01:00.000Z"
+            },
+            "__v": 0
+          },
+          "$set": {
+            "type": "shop_decided",
+            "mapped_by": "13a001000000000000000002",
+            "mapped_at": {
+              "$date": "2099-11-15T10:01:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-11-15T10:01:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "note_key": "item not eligible"
+        },
+        "update": {
+          "$set": {
+            "open": false,
+            "mapped_type": "shop_decided",
+            "mapped_by": "13a001000000000000000002",
+            "mapped_at": {
+              "$date": "2099-11-15T10:01:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-11-15T10:01:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-15T10:01:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "13a001000000000000000002",
+          "actor_label": "Synthetic Admin 2",
+          "action": "rejection_reason.note_mapped",
+          "entity_type": "rejection_reason_note",
+          "entity_id": "item not eligible",
+          "summary": "Set the rejection reason type for a partner note to shop_decided",
+          "metadata": {
+            "type": "shop_decided",
+            "previous_type": "item_no_earn"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "findAndModify rejection_reason_note_maps {\"findAndModify\":\"rejection_reason_note_maps\",\"query\":{\"note_key\":\"item not eligible\"},\"remove\":false,\"new\":false,\"upsert\":true,\"update\":{\"$setOnInsert\":{\"createdAt\":{\"$date\":\"2099-11-15T10:01:00.000Z\"},\"__v\":0},\"$set\":{\"type\":\"shop_decided\",\"mapped_by\":\"13a001000000000000000002\",\"mapped_at\":{\"$date\":\"2099-11-15T10:01:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T10:01:00.000Z\"}}}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T10:01:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"13a001000000000000000002\",\"actor_label\":\"Synthetic Admin 2\",\"action\":\"rejection_reason.note_mapped\",\"entity_type\":\"rejection_reason_note\",\"entity_id\":\"item not eligible\",\"summary\":\"Set the rejection reason type for a partner note to shop_decided\",\"metadata\":{\"type\":\"shop_decided\",\"previous_type\":\"item_no_earn\"},\"_id\":{\"$oid\":\"f448ed5c01030a0103000001\"},\"__v\":0}],\"ordered\":true}",
+      "update unmapped_rejection_notes {\"update\":\"unmapped_rejection_notes\",\"updates\":[{\"q\":{\"note_key\":\"item not eligible\"},\"u\":{\"$set\":{\"open\":false,\"mapped_type\":\"shop_decided\",\"mapped_by\":\"13a001000000000000000002\",\"mapped_at\":{\"$date\":\"2099-11-15T10:01:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T10:01:00.000Z\"}}},\"multi\":true}],\"ordered\":true}"
+    ],
+    "rows": {
+      "unmapped_rejection_notes": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "13a006000000000000000005"
+            },
+            "createdAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "example_conversion_ids": [],
+            "first_seen_at": {
+              "$date": "2099-11-09T05:00:00.000Z"
+            },
+            "last_seen_at": {
+              "$date": "2099-11-10T19:00:00.000Z"
+            },
+            "mapped_at": {
+              "$date": "2099-11-15T10:01:00.000Z"
+            },
+            "mapped_by": "13a001000000000000000002",
+            "mapped_type": "shop_decided",
+            "note_key": "item not eligible",
+            "open": false,
+            "sample_note": "Item not eligible.",
+            "sightings": 4,
+            "source": "involve",
+            "updatedAt": {
+              "$date": "2099-11-15T10:01:00.000Z"
+            }
+          }
+        }
+      ],
+      "rejection_reason_note_maps": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "13a007000000000000000001"
+            },
+            "createdAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "mapped_at": {
+              "$date": "2099-11-15T10:01:00.000Z"
+            },
+            "mapped_by": "13a001000000000000000002",
+            "note_key": "item not eligible",
+            "type": "shop_decided",
+            "updatedAt": {
+              "$date": "2099-11-15T10:01:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448ed5c01030a0103000001"
+            },
+            "action": "rejection_reason.note_mapped",
+            "actor_id": "13a001000000000000000002",
+            "actor_label": "Synthetic Admin 2",
+            "actor_type": "admin",
+            "entity_id": "item not eligible",
+            "entity_type": "rejection_reason_note",
+            "metadata": {
+              "previous_type": "item_no_earn",
+              "type": "shop_decided"
+            },
+            "occurred_at": {
+              "$date": "2099-11-15T10:01:00.000Z"
+            },
+            "summary": "Set the rejection reason type for a partner note to shop_decided"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

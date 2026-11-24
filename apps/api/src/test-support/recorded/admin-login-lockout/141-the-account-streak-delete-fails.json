@@ -1,0 +1,31 @@
+{
+  "call": {
+    "service": "AdminLoginLockout",
+    "method": "clearAccount",
+    "email": "admin-1@example.invalid"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [
+      {
+        "collection": "admin_login_failures",
+        "method": "deleteOne",
+        "nth": 1,
+        "call": [
+          {
+            "_id": "<account of admin-1@example.invalid>"
+          }
+        ]
+      }
+    ],
+    "outbound": []
+  }
+}

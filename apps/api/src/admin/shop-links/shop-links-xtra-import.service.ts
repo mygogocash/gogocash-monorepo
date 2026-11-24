@@ -4,20 +4,12 @@ import {
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import type {
-  AnyBulkWriteOperation,
-  ClientSession,
-  Connection,
-  Model,
-} from 'mongoose';
-
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import {
-  INVOLVE_SHOP_MARKETPLACE,
-  INVOLVE_SHOP_SOURCE,
-  InvolveShop,
-} from 'src/involve-xtra/schemas/involve-shop.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
 import { countryExactMatchRegex } from 'src/utils/country';
 
 import type { AdminActor } from '../activity/admin-activity.actor';
@@ -31,11 +23,7 @@ import type {
   ApplyXtraImportDto,
   PreviewXtraImportDto,
 } from './dto/shop-links.dto';
-import { ShopLink } from './schemas/shop-link.schema';
-import {
-  SHOP_LINK_INDEXES_NOT_READY,
-  shopLinkUniqueIndexesReady,
-} from './shop-link-index.migration';
+import { SHOP_LINK_INDEXES_NOT_READY } from './shop-link-index.migration';
 import {
   planXtraImport,
   type ExistingShopLink,
@@ -45,18 +33,10 @@ import {
   type XtraShopSource,
 } from './shop-link-xtra-import.plan';
 import { marketplaceHost } from './shop-link.rules';
+import { ShopLinksPort } from './shop-links.port';
 
 /** Rows listed per bucket in a preview; the counts always cover every row. */
 const PREVIEW_LIST_LIMIT = 500;
-
-const PROGRAMME_FIELDS =
-  'offer_name offer_name_display source countries countries_iso is_global merchant_domains disabled status partner_availability cashback_allowed';
-
-const EXISTING_FIELDS =
-  'source involve_shop_id shop_key shop_name shop_url offer_id cashback_rate logo_url xtra_valid_from xtra_valid_until admin_edited_at';
-
-const SOURCE_FIELDS =
-  'shopId shopName shopLink shopImage cashbackRate periodStart periodEnd offerId';
 
 const CHANGED_DURING_IMPORT =
   'A shop changed while the import was running, so nothing was imported. Preview again.';
@@ -97,17 +77,6 @@ export type XtraImportResult = {
   plan_hash: string;
 };
 
-function isDuplicateKey(error: unknown): boolean {
-  const e = error as { code?: unknown; writeErrors?: unknown };
-  if (e?.code === 11000) return true;
-  const raw = e?.writeErrors;
-  const writeErrors = Array.isArray(raw) ? raw : raw ? [raw] : [];
-  return writeErrors.some(
-    (w: { code?: unknown; err?: { code?: unknown } }) =>
-      (w?.code ?? w?.err?.code) === 11000,
-  );
-}
-
 function skippedByReason(
   plan: XtraImportPlan,
 ): Partial<Record<XtraImportSkipReason, number>> {
@@ -136,13 +105,12 @@ export class ShopLinksXtraImportService {
   private uniqueIndexesReady = false;
 
   constructor(
-    @InjectModel(ShopLink.name)
-    private readonly shopLinkModel: Model<ShopLink>,
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
-    @InjectModel(InvolveShop.name)
-    private readonly involveShopModel: Model<InvolveShop>,
+    // #6402 Part 30: the feed, the shop links and the programmes are read and
+    // written only through the port, and an apply's writes run in one
+    // transaction of the transaction port.
+    private readonly port: ShopLinksPort,
     private readonly activity: AdminActivityService,
-    @InjectConnection() private readonly connection: Connection,
+    private readonly transactions: TransactionPort,
   ) {}
 
   async preview(
@@ -178,12 +146,10 @@ export class ShopLinksXtraImportService {
       plan_hash: plan.plan_hash,
     };
 
-    let session: ClientSession | undefined;
     try {
-      session = await this.connection.startSession();
-      await session.withTransaction(async () => {
-        await this.write(plan, actor, session!);
-        await this.activity.appendRequired(
+      await this.transactions.run(async (tx) => {
+        await this.write(plan, actor, tx);
+        await this.appendImportActivity(
           {
             actor_type: 'admin',
             actor_id: actor.id,
@@ -201,75 +167,64 @@ export class ShopLinksXtraImportService {
               skipped_by_reason: skippedByReason(plan),
             },
           },
-          session!,
+          tx,
         );
       });
     } catch (error) {
-      if (isDuplicateKey(error)) {
+      // A unique key refused a write: a shop changed while the import ran.
+      if (error instanceof DuplicateKeyError) {
         throw new ConflictException(CHANGED_DURING_IMPORT);
       }
       throw error;
-    } finally {
-      await session?.endSession();
     }
     return result;
   }
 
   private async assertUniqueIndexesReady(): Promise<void> {
     if (this.uniqueIndexesReady) return;
-    if (!(await shopLinkUniqueIndexesReady(this.shopLinkModel.collection))) {
+    if (!(await this.port.uniqueIndexesReady())) {
       throw new ServiceUnavailableException(SHOP_LINK_INDEXES_NOT_READY);
     }
     this.uniqueIndexesReady = true;
+  }
+
+  /**
+   * The import's Platform activity event, written in its run.
+   * `AdminActivityService.appendRequired` still takes a MongoDB session, so
+   * the run's token hands its session over until the admin activity module
+   * moves behind the data-access layer (#6402 Part 3). This is the one
+   * reference to `mongoSessionOf` in this file, the named exception the lint
+   * lists for it (#6402 Part 30). A failed write is not caught: it ends the
+   * run.
+   */
+  private appendImportActivity(
+    entry: Parameters<AdminActivityService['appendRequired']>[0],
+    tx: TransactionToken,
+  ): Promise<void> {
+    return this.activity.appendRequired(entry, mongoSessionOf(tx));
   }
 
   /** Every planned write, or none: a row that moved aborts the transaction. */
   private async write(
     plan: XtraImportPlan,
     actor: AdminActor,
-    session: ClientSession,
+    tx: TransactionToken,
   ): Promise<void> {
-    const now = new Date();
-    const ops: AnyBulkWriteOperation<ShopLink>[] = [
-      ...plan.create.map((row): AnyBulkWriteOperation<ShopLink> => ({
-        insertOne: {
-          document: {
-            ...row,
-            marketplace: INVOLVE_SHOP_MARKETPLACE,
-            country: plan.country,
-            source: 'involve_xtra',
-            enabled: false,
-            admin_edited_at: null,
-            imported_at: now,
-            created_by: actor.id,
-            updated_by: actor.id,
-          } as unknown as ShopLink,
-        },
-      })),
-      ...plan.update.map((row): AnyBulkWriteOperation<ShopLink> => ({
-        updateOne: {
-          // Re-checked at write time: still imported, still not edited by
-          // an admin, whatever happened since the plan was read.
-          filter: {
-            _id: row.id,
-            source: 'involve_xtra',
-            admin_edited_at: null,
-          },
-          update: {
-            $set: { ...row.set, imported_at: now, updated_by: actor.id },
-          },
-        },
-      })),
-    ];
-    if (!ops.length) return;
-
-    const written = (await this.shopLinkModel.bulkWrite(ops, {
-      ordered: true,
-      session,
-    })) as unknown as { insertedCount?: number; matchedCount?: number };
+    const written = await this.port.importXtraShops(
+      {
+        country: plan.country,
+        create: plan.create,
+        update: plan.update,
+        importedAt: new Date(),
+        by: actor.id,
+      },
+      tx,
+    );
+    // A link that is no longer imported, or that an admin edited since the
+    // plan was read, is not matched: the import stops instead of skipping it.
     if (
-      Number(written.insertedCount ?? 0) !== plan.create.length ||
-      Number(written.matchedCount ?? 0) !== plan.update.length
+      written.inserted !== plan.create.length ||
+      written.matched !== plan.update.length
     ) {
       throw new ConflictException(CHANGED_DURING_IMPORT);
     }
@@ -289,24 +244,15 @@ export class ShopLinksXtraImportService {
       throw new BadRequestException(`Unknown country ${country}.`);
     }
 
-    const [sources, existing] = await Promise.all([
-      this.involveShopModel
-        .find(
-          {
-            source: INVOLVE_SHOP_SOURCE,
-            marketplace: INVOLVE_SHOP_MARKETPLACE,
-            active: true,
-            country: new RegExp(countryRegex, 'i'),
-          },
-          SOURCE_FIELDS,
-        )
-        .lean() as unknown as Promise<XtraShopSource[]>,
+    const [feed, stored] = await Promise.all([
+      this.port.listActiveXtraShops(country),
       // A shop link's key is on the country's own site, so every row that can
       // collide with an imported shop is a Shopee row in this country.
-      this.shopLinkModel
-        .find({ marketplace: 'shopee', country }, EXISTING_FIELDS)
-        .lean() as unknown as Promise<ExistingShopLink[]>,
+      this.port.listShopeeShopLinks(country),
     ]);
+    // The plan reads the store's own ids only as text and hands them back.
+    const sources = feed as unknown as XtraShopSource[];
+    const existing = stored as unknown as ExistingShopLink[];
 
     const offerIds = [
       ...new Set(
@@ -316,9 +262,9 @@ export class ShopLinksXtraImportService {
       ),
     ];
     const programmes = offerIds.length
-      ? ((await this.offerModel
-          .find({ _id: { $in: offerIds } }, PROGRAMME_FIELDS)
-          .lean()) as unknown as XtraImportProgramme[])
+      ? ((await this.port.findProgrammes(
+          offerIds,
+        )) as unknown as XtraImportProgramme[])
       : [];
 
     return planXtraImport({

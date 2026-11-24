@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/guard-probe/read",
+    "headers": {
+      "authorization": "Bearer not-a-token"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "156",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9c-tE0E2QOH33spdRbMTARk0Hru1r4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session has expired. Please sign in again.",
+      "timestamp": "2099-11-15T06:42:00.000Z",
+      "path": "/admin/guard-probe/read"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.debug",
+        "args": [
+          "Admin token verification failed: jwt malformed"
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/guard-probe/read -> 401: Your admin session has expired. Please sign in again.",
+          "UnauthorizedException: Your admin session has expired. Please sign in again."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

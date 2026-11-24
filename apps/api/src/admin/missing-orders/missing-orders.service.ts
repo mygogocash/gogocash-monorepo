@@ -7,16 +7,15 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model, Types } from 'mongoose';
-import {
-  requireObjectId,
-  mongoCaseInsensitiveRegex,
-  mongoFilter,
-  requireOneOf,
-} from 'src/common/mongo-query';
+import { Types } from 'mongoose';
+import { requireObjectId, requireOneOf } from 'src/common/mongo-query';
 import type { MissingOrderTrackedConversion } from '@gogocash/contracts';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import {
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
 import {
   isPartnerPaid,
   settleConversions,
@@ -24,21 +23,13 @@ import {
   type SettlementPricing,
 } from './missing-order-partner-settlement';
 import {
-  TRACKED_ORDER_PROJECTION,
   normalizeClaimOrderNumber,
-  trackedOrderFilter,
   trackedOrderIdentity,
 } from 'src/offer/missing-order-tracked-order';
-import { missingOrderNoAnswerFilter } from 'src/offer/missing-order-claim-window';
 import {
   MISSION_ORDER_STATUSES,
-  MissionOrder,
   type MissionOrderStatus,
 } from 'src/offer/schemas/missing-order.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
-import { User } from 'src/user/schemas/user.schema';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { upsizeMaxCapEnforceFromEnv } from 'src/withdraw/upsize-max-cap';
 import {
@@ -47,7 +38,6 @@ import {
   assertInScope,
   isEmptyCountryAssignment,
   isHqCountrySet,
-  mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import {
@@ -60,6 +50,10 @@ import {
 } from './dto/missing-order.response.dto';
 import { normalizeMissionOrderStatus } from './missing-order-status';
 import { MissingOrderPartnerTracer } from './missing-order-partner-tracer.service';
+import {
+  MissingOrdersPort,
+  type MissingOrderClaimCriteria,
+} from './missing-orders.port';
 
 /** Rows the narrowing read may return before the identity keeps the order's own. */
 const TRACKED_CONVERSIONS_READ_LIMIT = 20;
@@ -71,39 +65,6 @@ const TRACKED_CONVERSIONS_LIMIT = 10;
  * the collection.
  */
 const PARTNER_PAID_SCAN_CAP = 200;
-
-const SETTLEMENT_PROJECTION = [
-  TRACKED_ORDER_PROJECTION,
-  'payout',
-  'currency',
-  'terms_fee_percent',
-  'terms_max_cap',
-  // #3106: the cashback locked at Confirmed (`lockedCashbackOf`).
-  'locked_cashback',
-  'createdAt',
-  'updatedAt',
-  'lifecycle_occurred_at',
-  'flagged',
-  'ingest_fx_pending',
-  'quest_synthetic_reward',
-  'catalog_max_cap',
-  'catalog_offer_source',
-  'catalog_offer_id',
-  'attribution_source',
-  'upsize_window_matched',
-  'upsize_max_cap_snapshot',
-  'source',
-  // #3107 D3: the facts `isConfirmedConversion` reads. Without them the claim
-  // view would wait on a paid order and release an order that waits for payment.
-  'partner_status',
-  'partner_paid_at',
-  'partner_approved_at',
-  // #3107 D3-B: an open take-back keeps the order counted, as the gate does.
-  'partner_reversal_open_at',
-  'raw.status',
-  'raw.conversion_status',
-  'raw.partner_payment_status',
-].join(' ');
 
 /** Networks stored on `offer_snapshot.source`. */
 const CLAIM_PARTNERS = [
@@ -138,26 +99,22 @@ const STAGE_STORED_STATUS = {
 @Injectable()
 export class MissingOrdersService {
   constructor(
-    @InjectModel(MissionOrder.name)
-    private readonly missingOrderModel: Model<MissionOrder>,
-    @InjectModel(Offer.name)
-    private readonly offerModel: Model<Offer>,
-    @Optional()
-    @InjectModel(User.name)
-    private readonly userModel?: Model<User>,
     @Optional()
     private readonly partnerTracer?: MissingOrderPartnerTracer,
-    @Optional()
-    @InjectModel(Conversion.name)
-    private readonly conversionModel?: Model<Conversion>,
-    // Optional only because the parameters before it are. Every write that
+    // Optional only because the parameter before it is. Every write that
     // must be recorded refuses without it (#3503), so a wiring gap fails
     // closed instead of writing an unrecorded hand-off.
     @Optional()
     private readonly adminActivity?: AdminActivityService,
-    @Optional()
-    @InjectModel(FeeRate.name)
-    private readonly feeRateModel?: Model<FeeRate>,
+    // #6402 Part 33: the claims, and the members, programmes, conversions and
+    // fee rate they are read with, are read and written only through this
+    // port. Required: the `?` lets a construction that stops before it
+    // compile, and without `@Optional()` a module that lacks its provider
+    // fails to boot.
+    private readonly missingOrders?: MissingOrdersPort,
+    // #6402 Part 33: each hand-off and note, with its activity row, runs in
+    // one transaction of this port. Required, as the port above.
+    private readonly transactions?: TransactionPort,
   ) {}
 
   /**
@@ -166,7 +123,7 @@ export class MissingOrdersService {
    * the hand-off. Refuses before any write when there is nowhere to record.
    */
   private async writeWithActivity<T>(
-    write: (session: ClientSession) => Promise<T>,
+    write: (tx: TransactionToken) => Promise<T>,
     activity: AppendActivityInput,
   ): Promise<T> {
     const recorder = this.adminActivity;
@@ -175,28 +132,34 @@ export class MissingOrdersService {
         'Admin activity is unavailable, so this change cannot be recorded. Nothing was saved.',
       );
     }
-    const session = await this.missingOrderModel.db.startSession();
-    try {
-      let result!: T;
-      await session.withTransaction(async () => {
-        result = await write(session);
-        await recorder.appendRequired(activity, session);
-      });
+    return this.transactions.run(async (tx) => {
+      const result = await write(tx);
+      await this.appendActivity(recorder, activity, tx);
       return result;
-    } finally {
-      await session.endSession();
-    }
+    });
+  }
+
+  /**
+   * A hand-off's or note's activity row, written in its run.
+   * `AdminActivityService.appendRequired` still takes a MongoDB session, so
+   * the run's token hands its session over until the admin activity module
+   * moves behind the data-access layer (#6402 Part 3). This is the one
+   * reference to `mongoSessionOf` in this file, the named exception the lint
+   * lists for it. A failed write is not caught: it ends the run.
+   */
+  private appendActivity(
+    recorder: AdminActivityService,
+    activity: AppendActivityInput,
+    tx: TransactionToken,
+  ): Promise<void> {
+    return recorder.appendRequired(activity, mongoSessionOf(tx));
   }
 
   /** The claimant's market, or null when it is not known. */
   private async claimMarket(userId: unknown): Promise<string | null> {
-    if (!this.userModel || !userId) return null;
-    const user = await this.userModel
-      .findById(userId)
-      .select('market')
-      .lean()
-      .exec();
-    const market = (user as { market?: unknown } | null)?.market;
+    if (!userId) return null;
+    const user = await this.missingOrders.findMemberMarket(userId);
+    const market = user?.market;
     return typeof market === 'string' && market.trim() ? market : null;
   }
 
@@ -207,28 +170,21 @@ export class MissingOrdersService {
   ): Promise<boolean> {
     if (isHqCountrySet(access.countrySet)) return true;
     // No markets assigned sees no member, never every member.
-    if (isEmptyCountryAssignment(access.countrySet) || !this.userModel) {
+    if (isEmptyCountryAssignment(access.countrySet)) {
       return false;
     }
-    const member = await this.userModel
-      .findOne(mergeMarketScope({ _id: memberId }, access.countrySet))
-      .select('_id')
-      .lean()
-      .exec();
-    return Boolean(member);
+    return this.missingOrders.memberInScope(
+      memberId.toHexString(),
+      access.countrySet,
+    );
   }
 
+  /** The ids of the members in a country admin's markets; null for HQ. */
   private async userIdsInScope(
     access: AdminGeoAccess,
-  ): Promise<Types.ObjectId[] | null> {
+  ): Promise<string[] | null> {
     if (isHqCountrySet(access.countrySet)) return null;
-    if (!this.userModel) return [];
-    const users = await this.userModel
-      .find(mergeMarketScope({}, access.countrySet))
-      .select('_id')
-      .lean()
-      .exec();
-    return users.map((user) => user._id as Types.ObjectId);
+    return this.missingOrders.listMemberIdsInScope(access.countrySet);
   }
 
   /**
@@ -241,7 +197,7 @@ export class MissingOrdersService {
     access: AdminGeoAccess,
   ): Promise<string | null> {
     if (isHqCountrySet(access.countrySet)) return null;
-    if (!this.userModel || !userId) {
+    if (!userId) {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
     }
     const market = await this.claimMarket(userId);
@@ -301,20 +257,9 @@ export class MissingOrdersService {
     ];
     if (missingIds.length === 0) return claims;
 
-    const offers = await this.offerModel
-      .find({
-        _id: { $in: missingIds.map((id) => new Types.ObjectId(id)) },
-      })
-      .select('offer_name offer_name_display')
-      .lean()
-      .exec();
+    const offers = await this.missingOrders.findOfferNames(missingIds);
     const nameById = new Map(
-      offers.map((offer) => {
-        const row = offer as {
-          _id?: unknown;
-          offer_name?: string;
-          offer_name_display?: string;
-        };
+      offers.map((row) => {
         const name =
           row.offer_name_display?.trim() || row.offer_name?.trim() || '';
         return [String(row._id), name] as const;
@@ -333,61 +278,18 @@ export class MissingOrdersService {
     if (userIds && userIds.length === 0) {
       return this.emptyStats();
     }
-    const userMatch = userIds === null ? {} : { user_id: { $in: userIds } };
     const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
     // #3115 (D27): the same claims the list's no_answer frame shows.
-    const noAnswerFilter: Record<string, any> = {
-      ...userMatch,
-      ...missingOrderNoAnswerFilter(new Date()),
-    };
+    const noAnswerAsOf = new Date();
+    // The two aggregations answer thenables that start when Promise.all
+    // awaits them, after the three counts have gone out, as before the move.
     const [statusCounts, avgResolution, approvedWeek, rejectedWeek, noAnswer] =
       await Promise.all([
-        this.missingOrderModel.aggregate([
-          ...(Object.keys(userMatch).length ? [{ $match: userMatch }] : []),
-          {
-            $group: {
-              _id: '$status',
-              count: { $sum: 1 },
-              oldestCreatedAt: { $min: '$createdAt' },
-            },
-          },
-        ]),
-        this.missingOrderModel.aggregate([
-          { $match: { ...userMatch, resolved_at: { $ne: null } } },
-          {
-            $project: {
-              resolutionHours: {
-                $divide: [
-                  { $subtract: ['$resolved_at', '$createdAt'] },
-                  1000 * 60 * 60,
-                ],
-              },
-            },
-          },
-          {
-            $group: {
-              _id: null,
-              avgHours: { $avg: '$resolutionHours' },
-            },
-          },
-        ]),
-        this.missingOrderModel
-          .countDocuments({
-            ...userMatch,
-            status: 'approved',
-            resolved_at: { $gte: oneWeekAgo },
-          })
-          .exec(),
-        this.missingOrderModel
-          .countDocuments({
-            ...userMatch,
-            status: 'rejected',
-            resolved_at: { $gte: oneWeekAgo },
-          })
-          .exec(),
-        this.missingOrderModel
-          .countDocuments(mongoFilter(noAnswerFilter))
-          .exec(),
+        this.missingOrders.countClaimsByStatus(userIds),
+        this.missingOrders.averageResolutionHours(userIds),
+        this.missingOrders.countResolvedSince(userIds, 'approved', oneWeekAgo),
+        this.missingOrders.countResolvedSince(userIds, 'rejected', oneWeekAgo),
+        this.missingOrders.countUnanswered(userIds, noAnswerAsOf),
       ]);
 
     const byStatus: Record<string, number> = {};
@@ -411,7 +313,7 @@ export class MissingOrdersService {
 
     const totalOpen =
       (byStatus['pending'] ?? 0) + (byStatus['under_review'] ?? 0);
-    const paidScan = await this.countPartnerPaid(userMatch);
+    const paidScan = await this.countPartnerPaid(userIds);
     const approved = byStatus['approved'] ?? 0;
     const paid = Math.min(paidScan.paid, approved);
 
@@ -465,64 +367,57 @@ export class MissingOrdersService {
       ? requireObjectId(query.userId, 'userId')
       : null;
 
-    const filter: Record<string, any> = {};
+    // #6402 Part 33: the criteria the adapter builds the list's filter from,
+    // in the order the filter was built here before the move.
+    const criteria: {
+      -readonly [
+        K in keyof MissingOrderClaimCriteria
+      ]: MissingOrderClaimCriteria[K];
+    } = {};
     if (memberId) {
       // A member outside a country admin's markets reads as an empty page,
       // the same as the unfiltered list, which never shows their claims.
       if (!(await this.memberInScope(memberId, access))) return emptyPage;
-      filter.user_id = memberId;
+      criteria.member = memberId.toHexString();
     } else {
       const userIds = await this.userIdsInScope(access);
       if (userIds && userIds.length === 0) return emptyPage;
       if (userIds) {
-        filter.user_id = { $in: userIds };
+        criteria.memberIds = userIds;
       }
     }
     if (query.offerId) {
-      filter.offer_id = requireObjectId(query.offerId, 'offerId');
+      criteria.offerId = requireObjectId(
+        query.offerId,
+        'offerId',
+      ).toHexString();
     }
     if (query.partner) {
-      filter['offer_snapshot.source'] = requireOneOf(
-        query.partner,
-        CLAIM_PARTNERS,
-        'partner',
-      );
+      criteria.partner = requireOneOf(query.partner, CLAIM_PARTNERS, 'partner');
     }
     const stage = query.stage ? parseClaimStage(query.stage) : null;
     const statusValues = intersectStatus(query.status, stage);
     if (statusValues === 'empty') return emptyPage;
     if (statusValues) {
-      filter.status =
-        statusValues.length === 1 ? statusValues[0] : { $in: statusValues };
+      criteria.statuses = statusValues;
     }
     // #3115 (D27): the frame's status comes from STAGE_STORED_STATUS above;
     // the rest is the shared no-answer filter, so this list, its count in
     // getStats and the 06:00 report read the same claims.
     if (stage === 'no_answer') {
-      const noAnswer = missingOrderNoAnswerFilter(new Date());
-      filter.partner_submitted_at = noAnswer.partner_submitted_at;
-      filter.partner_record_status = noAnswer.partner_record_status;
+      criteria.unansweredAsOf = new Date();
     }
     if (query.search?.trim()) {
       const term = query.search.trim();
       if (term.length > 120) {
         throw new BadRequestException('The search you provided is not valid.');
       }
-      const pattern = mongoCaseInsensitiveRegex(term);
-      const matches: Record<string, unknown>[] = [
-        { order_id: pattern },
-        { 'customer_snapshot.name': pattern },
-        { 'customer_snapshot.email': pattern },
-        { 'offer_snapshot.name': pattern },
-      ];
-      // A member id is not a name. Match it exactly so "Ann" cannot.
-      if (/^[0-9a-f]{24}$/i.test(term)) {
-        matches.push({ user_id: new Types.ObjectId(term) });
-      }
-      filter.$or = matches;
+      // A member id is not a name. It is matched exactly so "Ann" cannot.
+      criteria.search = /^[0-9a-f]{24}$/i.test(term)
+        ? { text: term, memberId: term }
+        : { text: term };
     }
     if (query.from || query.to) {
-      const submittedAt: Record<string, Date> = {};
       for (const [operator, value] of [
         ['$gte', query.from],
         ['$lte', query.to],
@@ -541,29 +436,23 @@ export class MissingOrdersService {
             `The ${operator === '$gte' ? 'from' : 'to'} date is not valid.`,
           );
         }
-        submittedAt[operator] = date;
+        if (operator === '$gte') criteria.filedFrom = date;
+        else criteria.filedTo = date;
       }
-      filter.createdAt = submittedAt;
     }
 
     const classifying = stage === 'paid' || stage === 'approved';
     if (classifying) {
-      return this.findClassifiedStage(filter, stage, page, limit, skip);
+      return this.findClassifiedStage(criteria, stage, page, limit, skip);
     }
 
     const [data, total] = await Promise.all([
-      this.missingOrderModel
-        .find(mongoFilter(filter))
-        .sort(
-          stage === 'no_answer'
-            ? { partner_submitted_at: 1, _id: 1 }
-            : { createdAt: -1 },
-        )
-        .skip(skip)
-        .limit(limit)
-        .lean()
-        .exec(),
-      this.missingOrderModel.countDocuments(mongoFilter(filter)).exec(),
+      this.missingOrders.listClaimsPage(
+        criteria,
+        stage === 'no_answer' ? 'longest-unanswered' : 'newest-filed',
+        { skip, limit },
+      ),
+      this.missingOrders.countClaims(criteria),
     ]);
 
     return {
@@ -582,21 +471,17 @@ export class MissingOrdersService {
    * newest first, and keep the rows whose partner conversion matches the frame.
    */
   private async findClassifiedStage(
-    filter: Record<string, unknown>,
+    criteria: MissingOrderClaimCriteria,
     stage: 'paid' | 'approved',
     page: number,
     limit: number,
     skip: number,
   ) {
-    const totalApproved = await this.missingOrderModel
-      .countDocuments(mongoFilter(filter))
-      .exec();
-    const candidates = await this.missingOrderModel
-      .find(mongoFilter(filter))
-      .sort({ createdAt: -1 })
-      .limit(PARTNER_PAID_SCAN_CAP)
-      .lean()
-      .exec();
+    const totalApproved = await this.missingOrders.countClaims(criteria);
+    const candidates = await this.missingOrders.listNewestClaims(
+      criteria,
+      PARTNER_PAID_SCAN_CAP,
+    );
     const presented = await this.presentClaims(candidates);
     const wantPaid = stage === 'paid';
     const matched = presented.filter(
@@ -618,7 +503,7 @@ export class MissingOrdersService {
   async findOne(id: string, access: AdminGeoAccess = HQ_ACCESS) {
     const orderId = requireObjectId(id, 'missing order id');
 
-    const order = await this.missingOrderModel.findById(orderId).lean().exec();
+    const order = await this.missingOrders.findClaim(orderId.toHexString());
     if (!order) {
       throw new NotFoundException(`Missing order ${id} not found`);
     }
@@ -653,7 +538,7 @@ export class MissingOrdersService {
   private async trackedConversionRows(
     row: unknown,
   ): Promise<Record<string, unknown>[] | null> {
-    if (!this.conversionModel) return null;
+    if (!this.missingOrders.keepsConversions()) return null;
     const claim = row as {
       user_id?: unknown;
       order_id?: unknown;
@@ -666,18 +551,11 @@ export class MissingOrdersService {
     if (!orderNumber || !userId || !Types.ObjectId.isValid(String(userId))) {
       return [];
     }
-    const candidates = (await this.conversionModel
-      .find(
-        trackedOrderFilter(
-          new Types.ObjectId(String(userId)),
-          orderNumber,
-        ) as never,
-      )
-      .select(SETTLEMENT_PROJECTION)
-      .sort({ datetime_conversion: -1 })
-      .limit(TRACKED_CONVERSIONS_READ_LIMIT)
-      .lean()
-      .exec()) as unknown as Record<string, unknown>[];
+    const candidates = await this.missingOrders.findTrackedConversions(
+      String(userId),
+      orderNumber,
+      TRACKED_CONVERSIONS_READ_LIMIT,
+    );
     return candidates
       .filter((conversion) => trackedOrderIdentity(conversion, orderNumber))
       .slice(0, TRACKED_CONVERSIONS_LIMIT);
@@ -698,7 +576,7 @@ export class MissingOrdersService {
     );
     const named = await this.enrichMerchantNames(claims);
     const tracked = await this.attachPartnerTracking(named, rows);
-    if (!this.conversionModel) return tracked;
+    if (!this.missingOrders.keepsConversions()) return tracked;
     const raws = await Promise.all(
       rows.map((row) => this.trackedConversionRows(row)),
     );
@@ -718,19 +596,20 @@ export class MissingOrdersService {
   }
 
   private async countPartnerPaid(
-    userMatch: Record<string, unknown>,
+    userIds: readonly string[] | null,
   ): Promise<{ paid: number; capped: boolean }> {
-    if (!this.conversionModel) return { paid: 0, capped: false };
-    const approved: Record<string, any> = { ...userMatch, status: 'approved' };
-    const total = await this.missingOrderModel
-      .countDocuments(mongoFilter(approved))
-      .exec();
-    const claims = await this.missingOrderModel
-      .find(mongoFilter(approved))
-      .sort({ createdAt: -1 })
-      .limit(PARTNER_PAID_SCAN_CAP)
-      .lean()
-      .exec();
+    if (!this.missingOrders.keepsConversions()) {
+      return { paid: 0, capped: false };
+    }
+    const approved: MissingOrderClaimCriteria = {
+      ...(userIds === null ? {} : { memberIds: userIds }),
+      statuses: ['approved'],
+    };
+    const total = await this.missingOrders.countClaims(approved);
+    const claims = await this.missingOrders.listNewestClaims(
+      approved,
+      PARTNER_PAID_SCAN_CAP,
+    );
     const raws = await Promise.all(
       claims.map((claim) => this.trackedConversionRows(claim)),
     );
@@ -763,12 +642,7 @@ export class MissingOrdersService {
   }
 
   private async liveFee(): Promise<{ system: number; max_cap: number } | null> {
-    if (!this.feeRateModel) return null;
-    const fee = (await this.feeRateModel
-      .findOne()
-      .select('system max_cap')
-      .lean()
-      .exec()) as { system?: unknown; max_cap?: unknown } | null;
+    const fee = await this.missingOrders.findLiveFee();
     if (
       typeof fee?.system !== 'number' ||
       typeof fee.max_cap !== 'number' ||
@@ -795,18 +669,9 @@ export class MissingOrdersService {
     }
     const found = new Map<string, CashbackOffer>();
     if (pairs.size === 0) return found;
-    const offers = (await this.offerModel
-      .find({
-        $or: [...pairs.values()].map((pair) => ({
-          source: pair.source,
-          offer_id: pair.offer_id,
-        })),
-      } as Record<string, unknown>)
-      .select(
-        'source offer_id max_cap upsize_max_cap upsize_start_date upsize_end_date upsize_start_time upsize_end_time',
-      )
-      .lean()
-      .exec()) as unknown as Array<
+    const offers = (await this.missingOrders.findCashbackOffers([
+      ...pairs.values(),
+    ])) as unknown as Array<
       CashbackOffer & { source?: unknown; offer_id?: unknown }
     >;
     for (const offer of offers) {
@@ -849,10 +714,7 @@ export class MissingOrdersService {
     access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<MissingOrderClaimDto> {
     const orderId = requireObjectId(id, 'missing order id');
-    const existing = await this.missingOrderModel
-      .findById(orderId)
-      .lean()
-      .exec();
+    const existing = await this.missingOrders.findClaim(orderId.toHexString());
     if (!existing) {
       throw new NotFoundException(`Missing order ${id} not found`);
     }
@@ -873,23 +735,17 @@ export class MissingOrdersService {
     const adminName = admin.adminName.trim() || admin.adminId;
 
     const order = await this.writeWithActivity(
-      async (session) => {
-        const updated = await this.missingOrderModel
-          .findOneAndUpdate(
-            { _id: orderId, status: 'pending' },
-            {
-              $set: {
-                status: 'under_review',
-                partner_submitted_at: new Date(),
-                partner_submitted_by: admin.adminId,
-                partner_submitted_by_name: adminName,
-                partner_submitted_to: partner,
-              },
-            },
-            { returnDocument: 'after', session },
-          )
-          .lean()
-          .exec();
+      async (tx) => {
+        const updated = await this.missingOrders.markSubmitted(
+          orderId.toHexString(),
+          {
+            at: new Date(),
+            by: admin.adminId,
+            byName: adminName,
+            to: partner,
+          },
+          tx,
+        );
         if (!updated) {
           throw new ConflictException('Only a New claim can be submitted.');
         }
@@ -923,10 +779,7 @@ export class MissingOrdersService {
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const orderId = requireObjectId(id, 'missing order id');
-    const existing = await this.missingOrderModel
-      .findById(orderId)
-      .lean()
-      .exec();
+    const existing = await this.missingOrders.findClaim(orderId.toHexString());
     if (!existing) {
       throw new NotFoundException(`Missing order ${id} not found`);
     }
@@ -934,24 +787,12 @@ export class MissingOrdersService {
     const market = await this.claimMarketInScope(userId, access);
 
     const order = await this.writeWithActivity(
-      async (session) => {
-        const updated = await this.missingOrderModel
-          .findByIdAndUpdate(
-            orderId,
-            {
-              $push: {
-                notes: {
-                  admin_id: adminId,
-                  admin_name: adminName,
-                  text,
-                  created_at: new Date(),
-                },
-              },
-            },
-            { returnDocument: 'after', session },
-          )
-          .lean()
-          .exec();
+      async (tx) => {
+        const updated = await this.missingOrders.appendNote(
+          orderId.toHexString(),
+          { adminId, adminName, text, at: new Date() },
+          tx,
+        );
         if (!updated) {
           throw new NotFoundException(`Missing order ${id} not found`);
         }

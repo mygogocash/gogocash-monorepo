@@ -4,6 +4,8 @@ import { JwtModule } from '@nestjs/jwt';
 import { getModelToken } from '@nestjs/mongoose';
 
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 
 import { AdminActivityModule } from '../activity/admin-activity.module';
 import { AdminActivityService } from '../activity/admin-activity.service';
@@ -14,6 +16,7 @@ import { RolesGuard } from '../roles.guard';
 import { AdminScopeModule } from '../scope/admin-scope.module';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { PartnerListsController } from './partner-lists.controller';
+import { PARTNER_LISTS_PORT_PROVIDER } from './partner-lists.mongo.adapter';
 import { PartnerListsModule } from './partner-lists.module';
 import { PartnerListsService } from './partner-lists.service';
 
@@ -56,10 +59,19 @@ describe('PartnerListsModule wiring (#3112 accept this list)', () => {
         AdminActivityModule,
         AdminRoleModule,
         AdminScopeModule,
+        // #6402 Part 31: the pool the transaction port's store choice reads.
+        DataAccessModule,
       ]),
     );
     expect(providersOf(PartnerListsModule)).toEqual(
-      expect.arrayContaining([PartnerListsService, AuthAdminGuard, RolesGuard]),
+      expect.arrayContaining([
+        PartnerListsService,
+        AuthAdminGuard,
+        RolesGuard,
+        // #6402 Part 31: the baselines' port and the accept's transaction.
+        PARTNER_LISTS_PORT_PROVIDER,
+        TRANSACTION_PORT_PROVIDER,
+      ]),
     );
     expect(
       Reflect.getMetadata(PARAMTYPES_METADATA, PartnerListsController),

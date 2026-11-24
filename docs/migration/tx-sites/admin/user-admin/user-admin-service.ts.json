@@ -1,0 +1,21 @@
+{
+  "file": "admin/user-admin/user-admin-service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "admin/user-admin/user-admin-service.ts",
+      "enclosing": "UserAdminService.changeOwnPassword",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "userAdmin"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    }
+  ]
+}
