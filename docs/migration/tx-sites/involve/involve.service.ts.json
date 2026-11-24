@@ -1,0 +1,53 @@
+{
+  "file": "involve/involve.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "involve/involve.service.ts",
+      "enclosing": "InvolveService.findAll > enforced",
+      "via": "withIntegrityMutation",
+      "ordinal": 1,
+      "models": [
+        "feeRateModel",
+        "offerModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.persistInvolveCommercialData"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "involve/involve.service.ts",
+      "enclosing": "InvolveService.importOfferFromFeed > enforced",
+      "via": "withIntegrityMutation",
+      "ordinal": 1,
+      "models": [
+        "offerModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "insert"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "involve/involve.service.ts",
+      "enclosing": "InvolveService.syncRecentlyUpdatedOffers > enforced",
+      "via": "withIntegrityMutation",
+      "ordinal": 1,
+      "models": [
+        "feeRateModel",
+        "offerModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.persistInvolveCommercialData"
+      ],
+      "unresolved": false
+    }
+  ]
+}

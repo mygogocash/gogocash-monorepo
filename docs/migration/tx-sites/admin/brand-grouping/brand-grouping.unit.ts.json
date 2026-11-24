@@ -1,0 +1,25 @@
+{
+  "file": "admin/brand-grouping/brand-grouping.unit.ts",
+  "wrappers": [
+    {
+      "name": "runInOneUnitWithTx",
+      "file": "admin/brand-grouping/brand-grouping.unit.ts",
+      "reach": "function"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper",
+      "file": "admin/brand-grouping/brand-grouping.unit.ts",
+      "enclosing": "runInOneUnitWithTx > enforced",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "work"
+      ],
+      "unresolved": true
+    }
+  ]
+}
