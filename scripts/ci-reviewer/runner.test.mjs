@@ -1770,44 +1770,9 @@ test('an error nothing else catches is a paid line once the call has started, an
   assert.equal(early.files['comment.txt'], null);
 });
 
-test('one deadline for the whole run: a call that never ends is told to stop and billed the most a review can cost', { timeout: 20000 }, async () => {
-  // The model call ignores its own time limit and never answers.
-  const fx = guide();
-  const seen = {};
-  const hung = await review(fx, {
-    deps: {
-      overallTimeoutMs: 150,
-      query: (request) => {
-        seen.signal = request.options.abortController.signal;
-        return new Promise(() => {});
-      },
-    },
-  });
-  assert.equal(hung.stdout, 'NO VERDICT (error: deadline)\n');
-  assert.equal(hung.code, 0);
-  assert.equal(hung.files['summary.txt'], `${BH1}, cost_usd 5, NO VERDICT (error: deadline)\n`);
-  assert.equal(hung.files['post.txt'], 'post\n');
-  assert.equal(hung.files['call-started'], null);
-  assert.equal(seen.signal.aborted, true, 'the call is told to stop');
-
-  // Before the call: a read that never answers and is not stopped by its own limit. Nothing was spent.
-  const slow = guide();
-  const reading = await review(slow, {
-    deps: { overallTimeoutMs: 100, dataTimeoutMs: 600, fetch: () => new Promise(() => {}) },
-  });
-  assert.equal(reading.stdout, 'NO VERDICT (error: deadline)\n');
-  assert.equal(reading.spy.asked.length, 0);
-  assert.equal(reading.spy.creds.length, 0);
-  assert.equal(reading.files['summary.txt'], `${NONE}, NO VERDICT (error: deadline)\n`);
-  assert.equal(reading.files['post.txt'], 'skip\n');
-  // The read's own limit still ends it, so nothing of this run is left waiting.
-  await new Promise((resolve) => setTimeout(resolve, 700));
-
-  // A run that ends in time is not touched by the deadline, and its timer is cleared.
-  const quick = await review(guide(), { deps: { overallTimeoutMs: 60000 } });
-  assert.equal(quick.stdout, 'VERDICT: PASS\n');
-});
-
+// This test stands before the next one. With a deadline that does not keep the
+// process alive, the next one ends the process of this file on Node 20 and
+// 22, and every test after it would never run.
 test('the deadline keeps the process alive: a model call that never ends still ends in its paid line', () => {
   // In a process of its own. The timer of the model call is unref'd, and the
   // call never answers: nothing but the deadline is left to wake the process.
@@ -1861,6 +1826,44 @@ test('the deadline keeps the process alive: a model call that never ends still e
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('one deadline for the whole run: a call that never ends is told to stop and billed the most a review can cost', { timeout: 20000 }, async () => {
+  // The model call ignores its own time limit and never answers.
+  const fx = guide();
+  const seen = {};
+  const hung = await review(fx, {
+    deps: {
+      overallTimeoutMs: 150,
+      query: (request) => {
+        seen.signal = request.options.abortController.signal;
+        return new Promise(() => {});
+      },
+    },
+  });
+  assert.equal(hung.stdout, 'NO VERDICT (error: deadline)\n');
+  assert.equal(hung.code, 0);
+  assert.equal(hung.files['summary.txt'], `${BH1}, cost_usd 5, NO VERDICT (error: deadline)\n`);
+  assert.equal(hung.files['post.txt'], 'post\n');
+  assert.equal(hung.files['call-started'], null);
+  assert.equal(seen.signal.aborted, true, 'the call is told to stop');
+
+  // Before the call: a read that never answers and is not stopped by its own limit. Nothing was spent.
+  const slow = guide();
+  const reading = await review(slow, {
+    deps: { overallTimeoutMs: 100, dataTimeoutMs: 600, fetch: () => new Promise(() => {}) },
+  });
+  assert.equal(reading.stdout, 'NO VERDICT (error: deadline)\n');
+  assert.equal(reading.spy.asked.length, 0);
+  assert.equal(reading.spy.creds.length, 0);
+  assert.equal(reading.files['summary.txt'], `${NONE}, NO VERDICT (error: deadline)\n`);
+  assert.equal(reading.files['post.txt'], 'skip\n');
+  // The read's own limit still ends it, so nothing of this run is left waiting.
+  await new Promise((resolve) => setTimeout(resolve, 700));
+
+  // A run that ends in time is not touched by the deadline, and its timer is cleared.
+  const quick = await review(guide(), { deps: { overallTimeoutMs: 60000 } });
+  assert.equal(quick.stdout, 'VERDICT: PASS\n');
 });
 
 test('the deadline is 24 minutes, under the 30 minutes of the job, and the process ends by itself once its files are written', { timeout: 30000 }, () => {
