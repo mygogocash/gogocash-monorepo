@@ -698,7 +698,9 @@ async function collectInTime(ctx) {
   const controller = new AbortController();
   let timer;
   const expired = new Promise((resolve) => {
-    // Not unref'd: this timer is what ends a read that never answers.
+    // Not unref'd: this timer is what ends a read that never answers. The
+    // deadline of the whole run is not unref'd either, so the process stays
+    // alive until one of the two has written a line.
     timer = timers.setTimeout(() => {
       controller.abort();
       resolve(null);

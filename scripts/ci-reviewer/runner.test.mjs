@@ -1804,6 +1804,61 @@ test('one deadline for the whole run: a call that never ends is told to stop and
   assert.equal(quick.stdout, 'VERDICT: PASS\n');
 });
 
+test('the deadline keeps the process alive: a model call that never ends still ends in its paid line', () => {
+  // In a process of its own. The timer of the model call is unref'd, and the
+  // call never answers: nothing but the deadline is left to wake the process.
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-deadline-')));
+  try {
+    for (const name of ['temp', 'home', 'cache']) fs.mkdirSync(path.join(root, name));
+    fs.writeFileSync(path.join(root, 'temp', 'ci-reviewer-ledger.ok'), 'ok\n');
+    fs.writeFileSync(path.join(root, 'temp', 'ci-reviewer-comments.json'), '[]\n');
+    fs.writeFileSync(path.join(root, 'cache', 'id-token'), 'not-a-key\n');
+    const fx = guide();
+    const setup = {
+      runner: new URL('./runner.mjs', import.meta.url).href,
+      fixture: new URL('./github-fixture.mjs', import.meta.url).href,
+      env: envFor(root, fx),
+      table: fundedTable(),
+      now: NOW.toISOString(),
+      creds: {
+        ANTHROPIC_IDENTITY_TOKEN_FILE: path.join(root, 'cache', 'id-token'),
+        HOME: path.join(root, 'home'),
+        CLAUDE_CODE_FEDERATION_CACHE_DIR: path.join(root, 'cache'),
+      },
+    };
+    const script = [
+      'const setup = JSON.parse(process.env.CI_REVIEWER_TEST_SETUP);',
+      'const { runCli } = await import(setup.runner);',
+      'const { guide } = await import(setup.fixture);',
+      'process.exitCode = await runCli({',
+      '  env: setup.env,',
+      '  fetch: guide().fetch,',
+      '  table: setup.table,',
+      '  now: new Date(setup.now),',
+      '  credentials: async () => ({ env: setup.creds, cleanup: async () => {} }),',
+      '  query: () => new Promise(() => {}),',
+      '  overallTimeoutMs: 300,',
+      '});',
+    ].join('\n');
+    // A file, not -e: the classifier and the scanner of main read the path of the script that was started.
+    const entry = path.join(root, 'hung-call.mjs');
+    fs.writeFileSync(entry, script);
+    const child = spawnSync(process.execPath, [entry], {
+      env: { PATH: process.env.PATH, CI_REVIEWER_TEST_SETUP: JSON.stringify(setup) },
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+    assert.equal(child.stdout, 'NO VERDICT (error: deadline)\n', child.stderr);
+    assert.equal(child.status, 0);
+    // The call had started, so the line is a paid one, at the most one review can cost.
+    assert.equal(fs.readFileSync(path.join(root, 'out', 'summary.txt'), 'utf8'), `${BH1}, cost_usd 5, NO VERDICT (error: deadline)\n`);
+    assert.equal(fs.readFileSync(path.join(root, 'out', 'post.txt'), 'utf8'), 'post\n');
+    assert.equal(fs.existsSync(path.join(root, 'out', 'call-started')), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('the deadline is 24 minutes, under the 30 minutes of the job, and the process ends by itself once its files are written', { timeout: 30000 }, () => {
   const source = fs.readFileSync(path.join(here, 'runner.mjs'), 'utf8');
   assert.match(source, /^const OVERALL_TIMEOUT_MS = 24 \* 60 \* 1000;$/m);
