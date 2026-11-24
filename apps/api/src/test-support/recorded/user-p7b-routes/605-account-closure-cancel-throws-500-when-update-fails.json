@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/user/account-deletion/cancel"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "130",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"82-qlmthaFgP1mjw/xqoDanlKB18nk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T15:05:00.000Z",
+      "path": "/user/account-deletion/cancel"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /user/account-deletion/cancel -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

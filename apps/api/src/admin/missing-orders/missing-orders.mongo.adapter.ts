@@ -5,6 +5,8 @@ import { Model, Types } from 'mongoose';
 import { mongoCaseInsensitiveRegex, mongoFilter } from 'src/common/mongo-query';
 import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
+import { GototrackActivationEvent } from 'src/gototrack/schemas/gototrack-activation-event.schema';
+import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { missingOrderNoAnswerFilter } from 'src/offer/missing-order-claim-window';
 import {
   TRACKED_ORDER_PROJECTION,
@@ -12,6 +14,11 @@ import {
 } from 'src/offer/missing-order-tracked-order';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import {
+  TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
+  TRACKING_TAP_RESULT_TIME_INDEX,
+  TrackingTap,
+} from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
@@ -22,19 +29,27 @@ import {
 } from '../scope/admin-geo-scope';
 import {
   MissingOrdersPort,
+  type MissingOrderActivationRow,
   type MissingOrderCashbackOfferKey,
   type MissingOrderCashbackOfferRow,
   type MissingOrderClaimCriteria,
   type MissingOrderClaimOrder,
   type MissingOrderClaimRow,
   type MissingOrderConversionRow,
+  type MissingOrderFailedTapRow,
   type MissingOrderFeeRateRow,
+  type MissingOrderLinkTapRow,
   type MissingOrderMemberMarketRow,
   type MissingOrderNote,
   type MissingOrderOfferNameRow,
+  type MissingOrderOpenClaimRow,
+  type MissingOrderPartnerRecordFields,
   type MissingOrderResolutionRow,
   type MissingOrderStatusCount,
   type MissingOrderSubmission,
+  type MissingOrderTapLogRow,
+  type MissingOrderTraceOfferRow,
+  type MissingOrderWindow,
 } from './missing-orders.port';
 
 /** The conversion fields the claim's settlement reads (moved from the service). */
@@ -70,6 +85,32 @@ const SETTLEMENT_PROJECTION = [
   'raw.conversion_status',
   'raw.partner_payment_status',
 ].join(' ');
+
+/** The programme fields the claim trace reads (moved from the tracer). */
+const TRACE_OFFER_FIELDS =
+  '_id offer_id source offer_name offer_name_display provider_offer_id affiliate_network_id brand_id tracking_period_mode tracking_mode tracking_days validation_terms';
+
+/** The claim fields the partner-record sync reads (moved from the sync). */
+const OPEN_CLAIM_FIELDS =
+  '_id user_id order_id orderId status partner_record_status partner_record_conversion_ids partner_record_linked_at';
+
+/**
+ * How long a tap-log read may take (moved from the tracer): a slow
+ * `tracking_taps` fails the read instead of holding up the claim list.
+ */
+const TAP_READ_MAX_TIME_MS = 2_000;
+
+/**
+ * The error of a method whose model this adapter was built without: it names
+ * the model and is thrown, never answered as an empty result. Each method
+ * checks its own model and then calls `this.<model>` directly, so the
+ * call-site scan still sees the call on an injected model.
+ */
+function missingModel(name: string): Error {
+  return new Error(
+    `MongoMissingOrdersAdapter was built without the ${name} model`,
+  );
+}
 
 /** The stats reads' member clause: none for every claim, else the members' ids. */
 function memberMatch(
@@ -137,16 +178,23 @@ function claimFilter(
 }
 
 /**
- * #6402 Part 33: the only file that holds the models `MissingOrdersService`
- * reads and writes. Each method sends exactly the query the service sent
- * before the move: the same filter in the same key order, projection, sort,
- * limit, lean read and `exec()`, and inside a run the same session.
+ * #6402 Parts 33 and 34: the only file that holds the models
+ * `MissingOrdersService`, `MissingOrderPartnerTracer` and
+ * `MissingOrderPartnerRecordSync` read and write. Each method sends exactly
+ * the query its caller sent before the move: the same filter in the same key
+ * order, projection, sort, limit, options, lean read and `exec()`, and inside
+ * a run the same session.
  *
  * The User, Conversion and FeeRate models are optional, as they were on the
  * service: built without one (a module that does not register it, as some
  * specs build the service), the adapter answers as the service did without
  * it: no member, no conversions kept (`keepsConversions()` is false) and no
- * fee rate. `AdminModule` registers all five.
+ * fee rate. The Deeplink, activation-event and tracking-tap models are
+ * optional only so that older positional constructions still compile: the
+ * tracer injected all three as required, so a method that needs one rejects
+ * naming it (as does `findPartnerRecordConversions` for the Conversion
+ * model, which the sync injected as required). `AdminModule` registers all
+ * eight.
  */
 @Injectable()
 export class MongoMissingOrdersAdapter extends MissingOrdersPort {
@@ -164,6 +212,15 @@ export class MongoMissingOrdersAdapter extends MissingOrdersPort {
     @Optional()
     @InjectModel(FeeRate.name)
     private readonly feeRateModel?: Model<FeeRate>,
+    @Optional()
+    @InjectModel(Deeplink.name)
+    private readonly deeplinkModel?: Model<Deeplink>,
+    @Optional()
+    @InjectModel(GototrackActivationEvent.name)
+    private readonly activationModel?: Model<GototrackActivationEvent>,
+    @Optional()
+    @InjectModel(TrackingTap.name)
+    private readonly trackingTapModel?: Model<TrackingTap>,
   ) {
     super();
   }
@@ -426,6 +483,161 @@ export class MongoMissingOrdersAdapter extends MissingOrdersPort {
       .select('system max_cap')
       .lean()
       .exec()) as MissingOrderFeeRateRow | null;
+  }
+
+  // ---- the partner tracer's reads (#6402 Part 34) ---------------------------
+  //
+  // Each method sends the query the tracer sent before the move, and starts it
+  // before it awaits anything: the tracer's four concurrent reads keep the
+  // order they went out in. A method whose model was not given rejects naming
+  // it, never answers empty: the tracer injected all four models as required,
+  // so a missing one stopped the boot.
+
+  async findOfferForTrace(
+    offerId: unknown,
+  ): Promise<MissingOrderTraceOfferRow | null> {
+    // The id exactly as the claim holds it, read as the schema casts it.
+    return (await this.offerModel
+      .findById(offerId)
+      .select(TRACE_OFFER_FIELDS)
+      .lean()
+      .exec()) as unknown as MissingOrderTraceOfferRow | null;
+  }
+
+  async findMemberLinkTaps(
+    memberId: string,
+    window: MissingOrderWindow,
+  ): Promise<MissingOrderLinkTapRow[]> {
+    if (!this.deeplinkModel) throw missingModel(Deeplink.name);
+    return (await this.deeplinkModel
+      .find({
+        user_id: new Types.ObjectId(memberId),
+        $or: [
+          {
+            click_date: { $elemMatch: { $gte: window.from, $lt: window.to } },
+          },
+          { createdAt: { $gte: window.from, $lt: window.to } },
+        ],
+      })
+      .select('source offer_id click_date createdAt')
+      .lean()
+      .exec()) as unknown as MissingOrderLinkTapRow[];
+  }
+
+  async findMemberActivations(
+    memberId: string,
+    window: MissingOrderWindow,
+  ): Promise<MissingOrderActivationRow[]> {
+    if (!this.activationModel) {
+      throw missingModel(GototrackActivationEvent.name);
+    }
+    // The receipt keeps its member as text, so the member crosses as text.
+    return (await this.activationModel
+      .find({
+        user_id: memberId,
+        createdAt: { $gte: window.from, $lt: window.to },
+      })
+      .select('offer_id catalog_offer_id catalog_offer_source createdAt')
+      .lean()
+      .exec()) as unknown as MissingOrderActivationRow[];
+  }
+
+  async findOffersByProviderIds(
+    offerIds: readonly number[],
+  ): Promise<MissingOrderTraceOfferRow[]> {
+    return (await this.offerModel
+      .find({ offer_id: { $in: [...new Set(offerIds)] } })
+      .select(TRACE_OFFER_FIELDS)
+      .lean()
+      .exec()) as unknown as MissingOrderTraceOfferRow[];
+  }
+
+  async findMemberFailedTaps(
+    memberId: string,
+    window: MissingOrderWindow,
+    limit: number,
+  ): Promise<MissingOrderFailedTapRow[]> {
+    if (!this.trackingTapModel) throw missingModel(TrackingTap.name);
+    return (await this.trackingTapModel
+      .find({
+        user_id: new Types.ObjectId(memberId),
+        result: 'failure',
+        occurred_at: { $gte: window.from, $lt: window.to },
+      })
+      .select('partner offer_id failure_code occurred_at')
+      .sort({ occurred_at: -1 })
+      .limit(limit)
+      .maxTimeMS(TAP_READ_MAX_TIME_MS)
+      .hint(TRACKING_TAP_MEMBER_OFFER_TIME_INDEX)
+      .lean()
+      .exec()) as unknown as MissingOrderFailedTapRow[];
+  }
+
+  async findOldestTap(): Promise<MissingOrderTapLogRow | null> {
+    if (!this.trackingTapModel) throw missingModel(TrackingTap.name);
+    return (await this.trackingTapModel
+      .findOne({ result: { $in: ['success', 'failure'] } })
+      .sort({ occurred_at: 1 })
+      .select('occurred_at')
+      .maxTimeMS(TAP_READ_MAX_TIME_MS)
+      .hint(TRACKING_TAP_RESULT_TIME_INDEX)
+      .lean()
+      .exec()) as unknown as MissingOrderTapLogRow | null;
+  }
+
+  // ---- the partner-record sync (#6402 Part 34) ------------------------------
+
+  async listOpenClaims(
+    statuses: readonly string[],
+    limit: number,
+  ): Promise<MissingOrderOpenClaimRow[]> {
+    return (
+      (await this.missingOrderModel
+        // Legacy `investigating` is outside the schema enum, hence the cast.
+        .find({ status: { $in: [...statuses] } } as never)
+        .select(OPEN_CLAIM_FIELDS)
+        .sort({ createdAt: 1 })
+        .limit(limit)
+        .lean()
+        .exec()) as unknown as MissingOrderOpenClaimRow[]
+    );
+  }
+
+  async applyPartnerRecord(
+    claimId: string,
+    expectedStatus: string,
+    fields: MissingOrderPartnerRecordFields,
+  ): Promise<boolean> {
+    const write = await this.missingOrderModel
+      .updateOne(
+        { _id: new Types.ObjectId(claimId), status: expectedStatus } as never,
+        { $set: fields },
+      )
+      .exec();
+    return write.matchedCount !== 0;
+  }
+
+  async findPartnerRecordConversions(
+    memberId: string,
+    orderNumber: string,
+    limit: number,
+  ): Promise<MissingOrderConversionRow[]> {
+    if (!this.conversionModel) throw missingModel(Conversion.name);
+    return (
+      (await this.conversionModel
+        .find(
+          trackedOrderFilter(
+            new Types.ObjectId(memberId),
+            orderNumber,
+          ) as never,
+        )
+        // The rejected line's sorted reason travels to the claim (owner, 13 Nov 2026).
+        .select(`${TRACKED_ORDER_PROJECTION} rejection_reason_type`)
+        .sort({ datetime_conversion: -1 })
+        .limit(limit)
+        .lean()
+        .exec()) as unknown as MissingOrderConversionRow[]
+    );
   }
 }
 

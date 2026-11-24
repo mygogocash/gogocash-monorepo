@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
+
+import { scrubGitEnv } from "./lib/scrub-git-env.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -84,6 +86,7 @@ function defaultConfigReader(configPath, configRef) {
     cwd: repoRoot,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
+    env: scrubGitEnv(),
   });
   return parseJson(raw, `${configRef}:${configPath}`);
 }

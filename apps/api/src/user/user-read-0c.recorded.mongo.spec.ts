@@ -19,6 +19,7 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { SubscriptionsService } from 'src/admin/subscriptions/subscriptions.service';
+import { MongoTransactionsAdapter } from 'src/admin/transactions/transactions.mongo.adapter';
 import { TransactionsService } from 'src/admin/transactions/transactions.service';
 import {
   classifyUniversalQuery,
@@ -522,10 +523,13 @@ describeLocalMongo('Admin User list reads, recorded (#6399 Part 0c)', () => {
       exec: async () => accounts,
     };
     return new TransactionsService(
+      new MongoTransactionsAdapter(
+        {} as never,
+        {} as never,
+        { find: () => query } as never,
+        {} as never,
+      ),
       {} as never,
-      {} as never,
-      {} as never,
-      { find: () => query } as never,
       port(users),
     ) as unknown as {
       myCashbackPeopleOf(

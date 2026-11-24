@@ -1,0 +1,98 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/user/referral-inviter",
+    "body": {
+      "code": "ZZZZZZ"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "36",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"24-p2Z5OaGkfMDWe11B8HfoiKle5y8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "named": false,
+      "reason": "not_found"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "639901000000000000000007"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referred_by": 1,
+          "createdAt": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "referral_code": "ZZZZZZ"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "merged_into_user_id": 1
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "referralcodeentries",
+        "document": {
+          "user_id": {
+            "$oid": "639901000000000000000007"
+          },
+          "typed": "ZZZZZZ",
+          "source": "named_after",
+          "createdAt": {
+            "$date": "2026-11-15T08:30:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T08:30:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "rows": {
+      "referralcodeentries": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af96d880603090901000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T08:30:00.000Z"
+            },
+            "source": "named_after",
+            "typed": "ZZZZZZ",
+            "updatedAt": {
+              "$date": "2026-11-15T08:30:00.000Z"
+            },
+            "user_id": {
+              "$oid": "639901000000000000000007"
+            }
+          }
+        }
+      ]
+    },
+    "activity": [],
+    "standInCalls": [],
+    "logs": []
+  }
+}

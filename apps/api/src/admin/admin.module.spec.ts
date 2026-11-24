@@ -42,7 +42,9 @@ import { BRAND_PAGES_PORT_PROVIDER } from './brand-pages/brand-pages.mongo.adapt
 import { BrandPagesService } from './brand-pages/brand-pages.service';
 import { MainLinkAutoPickCron } from './brand-pages/main-link-auto-pick.cron';
 import { Brand } from 'src/brand/schemas/brand.schema';
+import { TRANSACTIONS_PORT_PROVIDER } from './transactions/transactions.mongo.adapter';
 import { TransactionsService } from './transactions/transactions.service';
+import { AdminActivityEvent } from './activity/schemas/admin-activity-event.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
@@ -74,11 +76,15 @@ const featureModelTokens = (): unknown[] =>
   );
 
 /**
- * Boot guard for the claim tracer: it injects the activation-event model,
- * which AdminModule must register itself or Nest refuses to start.
+ * Boot guard for the claim tracer: it reads through the missing-orders port
+ * (#6402 Part 34), and the port's adapter injects these four models, the
+ * activation-event model among them, which AdminModule must register itself.
+ * The adapter takes them as optional, so a missing registration would not
+ * stop the boot and would fail at the first claim trace instead: this test is
+ * what stops it.
  */
 describe('AdminModule missing-order tracer wiring', () => {
-  it('provides MissingOrderPartnerTracer with every model it injects', () => {
+  it('provides MissingOrderPartnerTracer, and registers every model its port adapter reads', () => {
     expect(providersOf(AdminModule)).toContain(MissingOrderPartnerTracer);
     for (const name of [
       Offer.name,
@@ -295,19 +301,27 @@ describe('AdminModule brand pages port (#6402 Part 40a)', () => {
 
 /*
  * #5341 review round 1: the Transactions personal-data check names a
- * MyCashback buyer by their account and the member who linked it, so
- * TransactionsService injects the MyCashback account and User models beside
- * the two lists. Each is a plain constructor dependency: a missing
- * registration stops the boot, and this names the cause.
+ * MyCashback buyer by their account and the member who linked it.
+ *
+ * #6405 Part 2: TransactionsService reads and writes through
+ * TransactionsPort, whose adapter injects the Conversion, Withdraw,
+ * UserMyCashback and AdminActivityEvent models (the last for the flag-market
+ * backfill's events). AdminActivityModule registers its own model but exports
+ * only its service, so AdminModule registers it too. The User model is no
+ * longer the service's: since #6660 (#6399 Part 0c) it reads members through
+ * UserReadPort. A missing provider or registration stops the boot, and this
+ * names the cause.
  */
 describe('AdminModule transactions wiring', () => {
-  it('provides TransactionsService and registers every model it reads', () => {
-    expect(providersOf(AdminModule)).toContain(TransactionsService);
+  it('provides TransactionsService and its port, and registers every model the adapter injects', () => {
+    expect(providersOf(AdminModule)).toEqual(
+      expect.arrayContaining([TransactionsService, TRANSACTIONS_PORT_PROVIDER]),
+    );
     for (const name of [
       Conversion.name,
       Withdraw.name,
       UserMyCashback.name,
-      User.name,
+      AdminActivityEvent.name,
     ]) {
       expect(featureModelTokens()).toContain(getModelToken(name));
     }
