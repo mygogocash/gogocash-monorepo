@@ -277,11 +277,11 @@ test('the pull request is read through the API only: GET requests by SHA, and no
   const result = await review(fx);
   assert.equal(result.stdout, 'VERDICT: PASS\n');
   // The read of pr-data.mjs, then one blob: the head content of the changed file, for the hidden-code scan.
+  // The file list is the comparison of the two commits. No list is asked by the number of the pull request.
   assert.deepEqual(fx.routes(), [
     'pulls/7',
-    'pulls/7/files',
-    'pulls/7',
     'compare/SHA...SHA',
+    'pulls/7',
     'git/trees/SHA',
     'git/trees/SHA',
     'git/trees/SHA',
@@ -306,7 +306,7 @@ test('when the pull request cannot be read, the line of the read ends the run an
   const closed = guide({ pull: { state: 'closed' } });
   assertStopped(await review(closed), 'NO VERDICT (pull request not open)', { head: closed.head });
 
-  const down = guide({ intercept: (route) => (route === 'pulls/7/files' ? json({ message: 'boom' }, 500) : null) });
+  const down = guide({ intercept: (route) => (route.startsWith('compare/') ? json({ message: 'boom' }, 500) : null) });
   assertStopped(await review(down), 'NO VERDICT (error: github)', { head: down.head });
 
   const limited = guide({ intercept: (route) => (route === 'pulls/7' ? json({ message: 'slow down' }, 429) : null) });

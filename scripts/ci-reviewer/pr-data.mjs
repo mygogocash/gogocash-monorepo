@@ -5,6 +5,10 @@
  * a folder that holds nothing from the pull request but those two contents.
  * Every failure, limit and mismatch ends in one NO VERDICT line, before any
  * spend.
+ *
+ * Only two things are asked by pull request number: the head, which must be
+ * the dispatch input, and the numbers of the pull request, which the list
+ * must add up to. Everything that reaches the model is asked by commit SHA.
  */
 
 import { isUtf8 } from 'node:buffer';
@@ -34,9 +38,6 @@ const TOTAL_DIFF_CAP = 400 * 1024;
 const TREE_READ_CAP = 400;
 
 const API = 'https://api.github.com';
-const PAGE_SIZE = 100;
-/** One full page holds the file cap, so a second page is the last one read. */
-const PAGE_CAP = 2;
 const REQUEST_TIMEOUT_MS = 30000;
 const RESPONSE_CAP = 32 * 1024 * 1024;
 const DIFF_TIMEOUT_MS = 60000;
@@ -299,47 +300,47 @@ export function createReader({ repo, token, fetch: fetchImpl = globalThis.fetch,
     };
   }
 
-  /** Every page of the file list, up to the first short page. More than the file cap is never read. */
-  async function files(number) {
-    const listed = [];
-    for (let page = 1; page <= PAGE_CAP; page += 1) {
-      const body = await get(`pulls/${number}/files?per_page=${PAGE_SIZE}&page=${page}`);
-      if (!Array.isArray(body) || body.length > PAGE_SIZE) decline('error: github');
-      for (const item of body) {
-        const filename = own(item, 'filename');
-        const previous = own(item, 'previous_filename');
-        const status = own(item, 'status');
-        const sha = own(item, 'sha');
-        const patch = own(item, 'patch');
-        const additions = own(item, 'additions');
-        const deletions = own(item, 'deletions');
-        const changes = own(item, 'changes');
-        if (
-          typeof filename !== 'string' || typeof status !== 'string' ||
-          typeof sha !== 'string' || !SHA.test(sha) ||
-          !isCount(additions) || !isCount(deletions) || !isCount(changes) ||
-          (patch !== undefined && typeof patch !== 'string') ||
-          (previous !== undefined && typeof previous !== 'string')
-        ) {
-          decline('error: github');
-        }
-        listed.push({ filename, previous, status, sha, patch, additions, deletions, changes });
-      }
-      if (body.length < PAGE_SIZE) break;
-    }
-    return listed;
-  }
-
   /**
-   * The commit the pull request's diff starts from. The `base.sha` of a pull
-   * request is not that commit once the base branch has moved. The second
-   * page of a comparison carries no file list.
+   * The comparison of two commits, both named by SHA: the commit the diff
+   * starts from, and the file list of that diff with its patches.
+   *
+   * - Nothing in this answer follows a setting of the pull request. A file
+   *   list asked by pull request number does: it is the diff against
+   *   whatever base branch the pull request has at that moment, so a base
+   *   that is switched while the list is read gives another diff.
+   * - The `base.sha` of a pull request is not the commit the diff starts
+   *   from once the base branch has moved. That commit is in this answer, and
+   *   the trees are walked from it: the list and the trees share one base.
+   * - The file list is on the first page of a comparison only. It holds up
+   *   to 300 files, three times the file cap.
    */
-  async function mergeBase(base, head) {
-    const body = await get(`compare/${base}...${head}?per_page=1&page=2`);
-    const sha = own(own(body, 'merge_base_commit'), 'sha');
-    if (typeof sha !== 'string' || !SHA.test(sha)) decline('error: github');
-    return sha;
+  async function comparison(base, head) {
+    const body = await get(`compare/${base}...${head}?per_page=1&page=1`);
+    const mergeBase = own(own(body, 'merge_base_commit'), 'sha');
+    const listed = own(body, 'files');
+    if (typeof mergeBase !== 'string' || !SHA.test(mergeBase) || !Array.isArray(listed)) decline('error: github');
+    const files = [];
+    for (const item of listed) {
+      const filename = own(item, 'filename');
+      const previous = own(item, 'previous_filename');
+      const status = own(item, 'status');
+      const sha = own(item, 'sha');
+      const patch = own(item, 'patch');
+      const additions = own(item, 'additions');
+      const deletions = own(item, 'deletions');
+      const changes = own(item, 'changes');
+      if (
+        typeof filename !== 'string' || typeof status !== 'string' ||
+        typeof sha !== 'string' || !SHA.test(sha) ||
+        !isCount(additions) || !isCount(deletions) || !isCount(changes) ||
+        (patch !== undefined && typeof patch !== 'string') ||
+        (previous !== undefined && typeof previous !== 'string')
+      ) {
+        decline('error: github');
+      }
+      files.push({ filename, previous, status, sha, patch, additions, deletions, changes });
+    }
+    return { mergeBase, files };
   }
 
   /** One tree, not recursive, by the SHA of a tree or of a commit. Name to entry. */
@@ -385,7 +386,7 @@ export function createReader({ repo, token, fetch: fetchImpl = globalThis.fetch,
     return bytes;
   }
 
-  return { pull, files, mergeBase, tree, blob };
+  return { pull, comparison, tree, blob };
 }
 
 /**
@@ -429,8 +430,6 @@ async function changedEntries(reader, baseCommit, headCommit) {
       }
       if (!baseLeaf && !headLeaf) continue;
       changed.set(full, { base: baseLeaf, head: headLeaf });
-      // A list under the file cap names at most two paths per file.
-      if (changed.size > 2 * FILE_CAP) decline('inconsistent: file list');
     }
   }
   return changed;
@@ -483,9 +482,11 @@ function reconcile(listed, changed) {
       consistent = Boolean(entry.base) && entry.head?.sha === item.sha;
     } else if (item.status === 'renamed') {
       if (item.previous === undefined || item.previous === item.filename) decline('inconsistent: file list');
-      // The old content is where the file was. The new path has no base of its own.
+      // The old content is where the file was, and it is no longer there. The
+      // new path has no base of its own. An old path that is gone from the
+      // head was at the base: every changed path is on one side at least.
       const old = claim(item.previous);
-      consistent = !entry.base && entry.head?.sha === item.sha && Boolean(old.base) && !old.head;
+      consistent = !entry.base && entry.head?.sha === item.sha && !old.head;
       file.previousPath = item.previous;
       file.base = old.base;
     } else {
@@ -694,7 +695,10 @@ export async function readPullRequest(input, deps = {}) {
     if (pull.state !== 'open') decline('pull request not open');
     if (pull.changedFiles > FILE_CAP) decline('incomplete: file cap');
 
-    const listed = await reader.files(number);
+    // The file list and its patches: the comparison of the two commits, by
+    // SHA. A list asked by the number of the pull request is never read.
+    const compared = await reader.comparison(pull.base, head);
+    const listed = compared.files;
     // More changed files than the API lists, or fewer: either way the list is not the pull request.
     if (listed.length !== pull.changedFiles) decline('incomplete: file list');
     let additions = 0;
@@ -705,19 +709,22 @@ export async function readPullRequest(input, deps = {}) {
     }
     if (additions !== pull.additions || deletions !== pull.deletions) decline('inconsistent: totals');
 
-    // The file list is not asked for by SHA. The pull request is read again after it:
-    // a list that was read while the head moved is not the list of this head.
+    // The numbers above are the pull request's own, asked by its number. It is
+    // read again: a pull request whose head, base or numbers moved while it
+    // was read is not the one whose list was checked against them.
     const after = await reader.pull(number);
     if (after.head !== head) decline('head mismatch');
     if (after.state !== 'open') decline('pull request not open');
     if (
-      after.base !== pull.base || after.changedFiles !== pull.changedFiles ||
+      after.base !== pull.base || after.baseRef !== pull.baseRef ||
+      after.changedFiles !== pull.changedFiles ||
       after.additions !== pull.additions || after.deletions !== pull.deletions
     ) {
       decline('inconsistent: totals');
     }
 
-    const base = await reader.mergeBase(pull.base, head);
+    // The trees are walked from the commit the list itself starts from.
+    const base = compared.mergeBase;
     const changed = await changedEntries(reader, base, head);
     refuseLinks(changed);
     const files = reconcile(listed, changed);

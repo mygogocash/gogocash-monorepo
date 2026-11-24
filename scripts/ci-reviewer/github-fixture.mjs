@@ -59,8 +59,10 @@ function wrapped(bytes) {
 
 /**
  * spec.base and spec.head map a path to its content. spec.files is the file
- * list of the API: { filename, status, additions, deletions, patch,
- * previous_filename }. spec.pull overrides fields of the pull request, and
+ * list of the comparison of the two commits: { filename, status, additions,
+ * deletions, patch, previous_filename }. spec.byNumber is the list the API
+ * would give for the pull request's number, when it is another one: the diff
+ * against another base. spec.pull overrides fields of the pull request, and
  * spec.intercept(route, address) may answer a request itself.
  */
 export function fixture(spec) {
@@ -78,7 +80,7 @@ export function fixture(spec) {
     const item = files.get(name);
     return item ? blobSha(item.bytes) : sha1(`missing:${name}`);
   };
-  const listing = (spec.files ?? []).map((file) => {
+  const listOf = (files) => (files ?? []).map((file) => {
     const additions = file.additions ?? 0;
     const deletions = file.deletions ?? 0;
     return {
@@ -92,6 +94,8 @@ export function fixture(spec) {
       ...(file.previous_filename !== undefined ? { previous_filename: file.previous_filename } : {}),
     };
   });
+  const listing = listOf(spec.files);
+  const byNumber = spec.byNumber ? listOf(spec.byNumber) : listing;
   const sum = (key) => listing.reduce((total, file) => total + file[key], 0);
   const pull = {
     number: PR,
@@ -120,10 +124,12 @@ export function fixture(spec) {
     if (route === `pulls/${PR}/files`) {
       const size = Number(address.searchParams.get('per_page'));
       const page = Number(address.searchParams.get('page'));
-      return json(listing.slice((page - 1) * size, page * size));
+      return json(byNumber.slice((page - 1) * size, page * size));
     }
     if (route === `compare/${pull.base.sha}...${pull.head.sha}`) {
-      return json({ status: 'diverged', commits: [], merge_base_commit: { sha: mergeBase } });
+      // The file list of a comparison is on its first page only.
+      const files = address.searchParams.get('page') === '1' ? { files: listing } : {};
+      return json({ status: 'diverged', commits: [], merge_base_commit: { sha: mergeBase }, ...files });
     }
     if (route.startsWith('git/trees/')) {
       const sha = route.slice('git/trees/'.length);
