@@ -94,9 +94,11 @@ done lines, and `timing-exit=0`; it is kept outside the repo on the Mac Studio.
   syntax tree of the production files under `apps/api/src`.
 - **When:** 15 Nov 2026, at main `e2fde192f`.
 - **Repeat:** `npm run audit:transaction-inventory -w gogocash-api`. It rewrites
-  [`tx-sites.json`](./tx-sites.json) and [`tx-sites.md`](./tx-sites.md). The
-  spec `apps/api/src/audit/transaction-inventory.spec.ts` fails when either
-  file is stale.
+  the shard files under `docs/migration/tx-sites/`, one per source file. The
+  spec `apps/api/src/audit/transaction-inventory.spec.ts` fails when a shard is
+  stale, missing or extra. With `-- --totals` the command also rewrites
+  [`tx-sites.json`](./tx-sites.json) and [`tx-sites.md`](./tx-sites.md), which
+  no spec compares with the scan.
 - **Result:**
 
   | Kind            | Count | Definition                                                                                                                               |

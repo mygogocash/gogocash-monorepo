@@ -1,0 +1,76 @@
+{
+  "file": "flash-sale/flash-sale-admin.service.ts",
+  "wrappers": [
+    {
+      "name": "inTransaction",
+      "file": "flash-sale/flash-sale-admin.service.ts",
+      "reach": "private"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "flash-sale/flash-sale-admin.service.ts",
+      "enclosing": "FlashSaleAdminService.create",
+      "via": "inTransaction",
+      "ordinal": 1,
+      "models": [
+        "campaignModel",
+        "lockModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired",
+        "this.assertNoOverlap"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "flash-sale/flash-sale-admin.service.ts",
+      "enclosing": "FlashSaleAdminService.update",
+      "via": "inTransaction",
+      "ordinal": 1,
+      "models": [
+        "campaignModel",
+        "lockModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired",
+        "this.assertNoOverlap",
+        "this.findExisting"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "flash-sale/flash-sale-admin.service.ts",
+      "enclosing": "FlashSaleAdminService.remove",
+      "via": "inTransaction",
+      "ordinal": 1,
+      "models": [
+        "campaignModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired",
+        "this.findExisting"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "flash-sale/flash-sale-admin.service.ts",
+      "enclosing": "FlashSaleAdminService.inTransaction",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "work"
+      ],
+      "unresolved": true
+    }
+  ]
+}

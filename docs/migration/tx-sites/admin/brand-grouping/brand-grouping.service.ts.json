@@ -1,0 +1,75 @@
+{
+  "file": "admin/brand-grouping/brand-grouping.service.ts",
+  "wrappers": [
+    {
+      "name": "inOneUnit",
+      "file": "admin/brand-grouping/brand-grouping.service.ts",
+      "reach": "private"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/brand-grouping/brand-grouping.service.ts",
+      "enclosing": "BrandGroupingService.apply",
+      "via": "inOneUnit",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired",
+        "this.mediaRegistry.touchAttachInSession",
+        "this.port.countRoutesToLink",
+        "this.port.createBrand",
+        "this.port.createGrouping",
+        "this.port.holdDuplicates",
+        "this.port.moveLink",
+        "this.port.setBrandMedia",
+        "this.port.touchLiveBrand",
+        "this.sessionOf"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/brand-grouping/brand-grouping.service.ts",
+      "enclosing": "BrandGroupingService.undo",
+      "via": "inOneUnit",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired",
+        "this.port.copyBrand",
+        "this.port.countGroupingsMovingOut",
+        "this.port.countLinks",
+        "this.port.countRoutes",
+        "this.port.deleteBrand",
+        "this.port.duplicateHeldElsewhere",
+        "this.port.holdDuplicates",
+        "this.port.involveFieldsOf",
+        "this.port.markUndone",
+        "this.port.moveLink",
+        "this.port.reinsertBrand",
+        "this.port.restoreBrandMedia",
+        "this.port.revertLink",
+        "this.port.touchLiveBrand",
+        "this.sessionOf"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "admin/brand-grouping/brand-grouping.service.ts",
+      "enclosing": "BrandGroupingService.inOneUnit",
+      "via": "runInOneUnitWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "work (work passed in)"
+      ],
+      "unresolved": true
+    }
+  ]
+}

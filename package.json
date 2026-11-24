@@ -126,6 +126,8 @@
     "mutation:changed": "node scripts/mutation-changed.mjs",
     "lint:money-arithmetic": "node scripts/lint-money-arithmetic.mjs",
     "test:money-arithmetic-lint": "node --test scripts/lint-money-arithmetic.test.mjs",
+    "lint:postgres-migrations": "node scripts/lint-postgres-migrations.mjs",
+    "test:postgres-migration-lint": "node --test scripts/lint-postgres-migrations.test.mjs",
     "sample:merged": "node scripts/sample-merged.mjs",
     "test:sample-merged": "node --test scripts/sample-merged.test.mjs",
     "test:contracts-money": "npm run test -w @gogocash/contracts",
