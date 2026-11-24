@@ -22,7 +22,9 @@ import {
  * `call-sites.totals.json`, `call-sites.md`, `stage-1-modules.totals.json`
  * and `stage-1-modules.md`. Those hold whole-API numbers that every Part
  * would change, so whoever ends a merge batch runs `--totals`, in the last
- * pull request of the batch only. No spec compares them.
+ * pull request of the batch only. The specs compare each text in
+ * `callSiteTotalsFiles` with a fresh scan. A stale copy on disk is not a
+ * failure.
  * With `--sample` it writes nothing and prints, to stdout, the sample of 20
  * sites with their lines and the six extra sites, as they were drawn for the
  * evidence table of S0.5. It reads source files only: no database, no network.

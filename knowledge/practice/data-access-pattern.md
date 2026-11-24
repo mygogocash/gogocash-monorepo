@@ -535,7 +535,9 @@ main red, as #6494 and #6514 did.
   asserts each module total is that sum. Two Parts that change different
   source files change different shard files, so they merge with no conflict
   and no shared count that can land wrong, including two files of the same
-  module. Two Parts in the same source file conflict on that file's shard.
+  module. Two Parts in the same source file conflict on that file's shard,
+  or merge cleanly into a shard that is wrong by one, which
+  `every shard matches the scan` fails.
   After every merge of main, run the plain command again and check `git status`.
   `npm run audit:call-sites -w gogocash-api -- --totals` also rewrites
   [call-sites.rows.jsonl](../../docs/migration/call-sites.rows.jsonl),
@@ -543,8 +545,10 @@ main red, as #6494 and #6514 did.
   [call-sites.md](../../docs/migration/call-sites.md), `call-sites.totals.json`,
   [stage-1-modules.md](../../docs/migration/stage-1-modules.md) and
   `stage-1-modules.totals.json`. Run it only on the machine that ends a merge
-  batch, in the last pull request of its batch. No spec compares those six
-  files, so they may be behind the shards.
+  batch, in the last pull request of its batch. The specs compare each
+  `callSiteTotalsFiles` text with a fresh scan. The copies of those six files
+  on disk are still refreshed only by `--totals`, and a stale disk copy is not
+  a failure.
   `apps/api/scripts/prove-inventory-merge.mjs` shows the merge behaviour.
 - `npm run audit:transaction-inventory -w gogocash-api` (the plain command,
   in every Part) updates only the per-file shards under

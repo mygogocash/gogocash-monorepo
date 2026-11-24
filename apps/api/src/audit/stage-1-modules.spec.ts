@@ -7,9 +7,12 @@ import {
   callSiteShardPath,
   callSiteShards,
   scanCallSites,
+  type CallSite,
   type CallSiteShard,
 } from './call-site-inventory';
+import { callSiteTotalsFiles } from './call-site-lists';
 import { listShardSourceFiles, parseRows } from './inventory-rows';
+import { byCodeUnit } from './mongo-feature-inventory';
 import {
   buildStage1Modules,
   loadStage1Inputs,
@@ -22,7 +25,9 @@ import {
   stage1ModulesFromShards,
   STAGE_1_MODULES_MARKDOWN_PATH,
   STAGE_1_REPLAN_PATH,
+  STAGE_1_ROWS_PATH,
   STAGE_1_TOTALS_JSON_PATH,
+  type ModelRow,
   type ModuleRow,
 } from './stage-1-modules';
 
@@ -61,6 +66,96 @@ const FILES = [
   { file: 'apps/api/src/b/b.service.ts', text: FOLDER_B },
 ];
 const never = () => false;
+
+/** An adapter behind a port, by file name. Duplicated so this oracle does not call the builder. */
+const ADAPTER_FILE = /\.mongo\.adapter\.ts$/;
+
+const byCallsThenName =
+  <T extends { calls: number }>(name: (row: T) => string) =>
+  (a: T, b: T) =>
+    b.calls - a.calls || byCodeUnit(name(a), name(b));
+
+/**
+ * Main's site-by-site module rows, kept here as an oracle. It sums `sites`
+ * itself. It does not call `moduleRowsFromShards` or `buildStage1Modules`.
+ */
+function moduleRowsFromSites(
+  sites: readonly CallSite[],
+  isLocked: (file: string) => boolean,
+): ModuleRow[] {
+  const folders = new Map<
+    string,
+    {
+      files: Set<string>;
+      models: Map<string, ModelRow>;
+      row: Omit<ModuleRow, 'models' | 'files' | 'distinctModels'>;
+    }
+  >();
+  for (const site of sites) {
+    const folder = folders.get(site.module) ?? {
+      files: new Set<string>(),
+      models: new Map<string, ModelRow>(),
+      row: {
+        module: site.module,
+        calls: 0,
+        passingSession: 0,
+        movedCalls: 0,
+        movedPassingSession: 0,
+        lockedCalls: 0,
+        lockedPassingSession: 0,
+        lockedRemainingCalls: 0,
+        lockedRemainingPassingSession: 0,
+      },
+    };
+    folders.set(site.module, folder);
+    const model = folder.models.get(site.model) ?? {
+      model: site.model,
+      calls: 0,
+      passingSession: 0,
+    };
+    folder.models.set(site.model, model);
+    const session = site.inTransaction ? 1 : 0;
+    const locked = isLocked(site.file);
+    const moved = ADAPTER_FILE.test(site.file);
+    folder.files.add(site.file);
+    folder.row.calls += 1;
+    folder.row.passingSession += session;
+    model.calls += 1;
+    model.passingSession += session;
+    if (moved) {
+      folder.row.movedCalls += 1;
+      folder.row.movedPassingSession += session;
+    }
+    if (locked) {
+      folder.row.lockedCalls += 1;
+      folder.row.lockedPassingSession += session;
+      if (!moved) {
+        folder.row.lockedRemainingCalls += 1;
+        folder.row.lockedRemainingPassingSession += session;
+      }
+    }
+  }
+  return [...folders.values()]
+    .map(({ files, models, row }) => ({
+      ...row,
+      distinctModels: models.size,
+      files: files.size,
+      models: [...models.values()].sort(byCallsThenName((r) => r.model)),
+    }))
+    .sort(byCallsThenName((r) => r.module));
+}
+
+/** Stage-1 count keys, counted from the scan's sites, not from the table. */
+function scanCounts(sites: readonly CallSite[]): Record<string, number> {
+  return {
+    'model calls': sites.length,
+    'model calls that pass a session': sites.filter((site) => site.inTransaction)
+      .length,
+    'module folders': new Set(sites.map((site) => site.module)).size,
+    'distinct models': new Set(sites.map((site) => site.model)).size,
+    'files with a model call': new Set(sites.map((site) => site.file)).size,
+  };
+}
 
 describe('the Stage 1 module table (#6529 Part 1)', () => {
   describe('rows for a fixture', () => {
@@ -123,6 +218,23 @@ describe('the Stage 1 module table (#6529 Part 1)', () => {
         ['a', 1],
         ['b', 0],
       ]);
+    });
+
+    it('a locked file that passes a session keeps that session on the locked rows', () => {
+      const file = 'apps/api/src/a/a.service.ts';
+      const lockedScan = scanCallSites([{ file, text: FOLDER_A }]);
+      const isLocked = (candidate: string) => candidate === file;
+      const oracle = moduleRowsFromSites(lockedScan.sites, isLocked);
+      expect(
+        moduleRowsFromShards(callSiteShards(lockedScan.sites, isLocked)),
+      ).toEqual(oracle);
+      const row = oracle[0];
+      expect(oracle).toHaveLength(1);
+      expect(row.calls).toBe(4);
+      expect(row.lockedPassingSession).toBe(1);
+      expect(row.lockedRemainingPassingSession).toBe(1);
+      expect(row.lockedCalls).toBeGreaterThan(row.lockedPassingSession);
+      expect(row.movedCalls).toBe(0);
     });
 
     it('orders folders and models by calls descending, then by name, whatever the input order', () => {
@@ -210,6 +322,65 @@ describe('the Stage 1 module table (#6529 Part 1)', () => {
       expect(summedRows()).toEqual(table.modules);
       expect(stage1ModulesFromShards(diskShards()).modules).toEqual(
         table.modules,
+      );
+    });
+
+    it('module rows from the disk shards equal the site oracle', () => {
+      const oracle = moduleRowsFromSites(fresh.sites, inputs.isLocked);
+      const sum = (pick: (row: ModuleRow) => number) =>
+        oracle.reduce((total, row) => total + pick(row), 0);
+      expect(sum((row) => row.lockedPassingSession)).toBeGreaterThan(0);
+      expect(sum((row) => row.lockedRemainingPassingSession)).toBeGreaterThan(
+        0,
+      );
+      expect(sum((row) => row.lockedCalls)).toBeGreaterThan(
+        sum((row) => row.lockedPassingSession),
+      );
+      expect(moduleRowsFromShards(diskShards())).toEqual(oracle);
+    });
+
+    it('the stage-1 rows entry parses to the site oracle', () => {
+      const text =
+        callSiteTotalsFiles(fresh, table, inputs).find(
+          (file) => file.path === STAGE_1_ROWS_PATH,
+        )?.text ?? '';
+      const byName = (rows: ModuleRow[]) =>
+        [...rows].sort((a, b) => byCodeUnit(a.module, b.module));
+      expect(byName(parseRows<ModuleRow>(text))).toEqual(
+        byName(moduleRowsFromSites(fresh.sites, inputs.isLocked)),
+      );
+    });
+
+    it('the stage-1 totals entry parses to the counts of the scan', () => {
+      const text =
+        callSiteTotalsFiles(fresh, table, inputs).find(
+          (file) => file.path === STAGE_1_TOTALS_JSON_PATH,
+        )?.text ?? '';
+      expect(text.endsWith('\n')).toBe(true);
+      const parsed = JSON.parse(text) as { counts: Record<string, number> };
+      expect(parsed.counts).toEqual(scanCounts(fresh.sites));
+    });
+
+    it('the stage-1 page entry has the banner and the totals of the scan', () => {
+      const page =
+        callSiteTotalsFiles(fresh, table, inputs).find(
+          (file) => file.path === STAGE_1_MODULES_MARKDOWN_PATH,
+        )?.text ?? '';
+      expect(
+        page.startsWith(
+          '# Model calls per module folder, for the Stage 1 re-plan (#6529)\n',
+        ),
+      ).toBe(true);
+      expect(page).toContain(
+        'may be behind the shard files under `docs/migration/call-sites/`',
+      );
+      expect(page).toContain('--totals');
+      const calls = fresh.sites.length;
+      const session = fresh.sites.filter((site) => site.inTransaction).length;
+      const folders = new Set(fresh.sites.map((site) => site.module)).size;
+      expect(page).toContain(`| All model calls | ${calls} | ${session} |`);
+      expect(page).toContain(
+        `Totals: ${calls} model calls in ${folders} folders`,
       );
     });
 

@@ -28,10 +28,16 @@ import {
   serializeCallSiteRows,
   serializeCallSiteShard,
   serializeCallSiteTotals,
+  type CallSite,
   type CallSiteShard,
 } from './call-site-inventory';
-import { listsToWrite, writeCallSiteShards } from './call-site-lists';
+import {
+  callSiteTotalsFiles,
+  listsToWrite,
+  writeCallSiteShards,
+} from './call-site-lists';
 import { listShardSourceFiles, parseRows } from './inventory-rows';
+import { byCodeUnit } from './mongo-feature-inventory';
 import {
   buildStage1Modules,
   loadStage1Inputs,
@@ -803,6 +809,114 @@ describe('call site inventory (#6344)', () => {
       expect(shards).toHaveLength(
         new Set(fresh.sites.map((site) => site.file)).size,
       );
+    });
+
+    it('per-module sums of the disk shards equal fresh.byModule', () => {
+      const rows = new Map<string, { calls: number; inTransaction: number }>();
+      for (const file of onDisk()) {
+        const shard = JSON.parse(
+          readFileSync(callSiteShardPath(file), 'utf8'),
+        ) as CallSiteShard;
+        const row = rows.get(shard.module) ?? { calls: 0, inTransaction: 0 };
+        row.calls += shard.calls;
+        row.inTransaction += shard.inTransaction;
+        rows.set(shard.module, row);
+      }
+      const summed = [...rows.entries()]
+        .map(([module, row]) => ({ module, ...row }))
+        .sort((a, b) => b.calls - a.calls || byCodeUnit(a.module, b.module));
+      expect(summed).toEqual(fresh.byModule);
+    });
+
+    it('the call-sites rows entry parses to fresh.byModule', () => {
+      const table = buildStage1Modules(fresh.sites, inputs.isLocked);
+      const text =
+        callSiteTotalsFiles(fresh, table, inputs).find(
+          (file) => file.path === CALL_SITE_ROWS_PATH,
+        )?.text ?? '';
+      const parsed = parseRows<{
+        module: string;
+        calls: number;
+        inTransaction: number;
+      }>(text);
+      const expected = [...fresh.byModule]
+        .map(({ module, calls, inTransaction }) => ({
+          module,
+          calls,
+          inTransaction,
+        }))
+        .sort((a, b) => byCodeUnit(a.module, b.module));
+      expect(parsed).toEqual(expected);
+    });
+
+    it('the call-sites totals entry parses to the counts of the scan', () => {
+      const table = buildStage1Modules(fresh.sites, inputs.isLocked);
+      const text =
+        callSiteTotalsFiles(fresh, table, inputs).find(
+          (file) => file.path === CALL_SITE_TOTALS_JSON_PATH,
+        )?.text ?? '';
+      expect(text.endsWith('\n')).toBe(true);
+      expect(JSON.parse(text)).toEqual({
+        definitions: fresh.definitions,
+        counts: fresh.counts,
+        byMethod: fresh.byMethod,
+      });
+    });
+
+    it('the call-sites page entry has the banner and the counts of the scan', () => {
+      const table = buildStage1Modules(fresh.sites, inputs.isLocked);
+      const page =
+        callSiteTotalsFiles(fresh, table, inputs).find(
+          (file) => file.path === CALL_SITE_INVENTORY_MARKDOWN_PATH,
+        )?.text ?? '';
+      expect(page.startsWith('# Model call counts for #6344\n')).toBe(true);
+      expect(page).toContain(
+        'may be behind the shard files under `docs/migration/call-sites/`',
+      );
+      expect(page).toContain('--totals');
+      expect(page).toContain(
+        '`call-sites.rows.jsonl` is written only with `--totals`',
+      );
+      for (const [kind, value] of Object.entries(fresh.counts)) {
+        expect(page).toContain(`| ${kind} | ${value} |`);
+      }
+    });
+  });
+
+  describe('shard path guards', () => {
+    const site = (file: string, module: string, ordinal = 1): CallSite => ({
+      file,
+      module,
+      enclosing: 'X.run',
+      method: 'find',
+      ordinal,
+      inTransaction: false,
+      admittedBy: 'typed',
+      model: 'Offer',
+      line: 1,
+    });
+
+    it('G1 callSiteShardPath refuses a parent segment', () => {
+      expect(() => callSiteShardPath('../x')).toThrow(/not a source file/);
+    });
+
+    it('G3 callSiteShardPath refuses a src prefix', () => {
+      expect(() => callSiteShardPath('apps/api/src/x.ts')).toThrow(
+        /not a source file/,
+      );
+    });
+
+    it('G2 callSiteShards refuses a climbing source path', () => {
+      expect(() =>
+        callSiteShards([site('apps/api/src/../x', 'a')], () => false),
+      ).toThrow(/not a source file/);
+    });
+
+    it('G4 callSiteShards refuses mixed modules', () => {
+      const file = 'apps/api/src/a/a.service.ts';
+      expect(() =>
+        callSiteShards([site(file, 'a', 1), site(file, 'b', 2)], () => false),
+      ).toThrow(/mixes modules/);
     });
   });
 

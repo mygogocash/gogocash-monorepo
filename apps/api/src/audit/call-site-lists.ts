@@ -62,7 +62,8 @@ export function callSiteTotalsFiles(
  * `docs/migration/call-sites/`. The guard specs check those shards.
  * `totals` also writes the two rows files, the two pages and the two totals
  * files. Those hold whole-API numbers, so only whoever ends a merge batch
- * regenerates them, and no spec compares them.
+ * regenerates them. The specs compare each text in `callSiteTotalsFiles`
+ * with a fresh scan. A stale copy of those six files on disk is not a failure.
  * The shards go under `dir`; the six whole-API files keep their paths.
  */
 export function listsToWrite(
