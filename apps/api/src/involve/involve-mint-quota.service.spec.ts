@@ -1,10 +1,10 @@
-import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
+import { MongoInvolveMintQuotaAdapter } from './involve-mint-quota.mongo.adapter';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
 import { INVOLVE_MINT_QUOTA_RATIONED_CODE } from './involve-mint-quota.policy';
-import { Deeplink } from './schemas/deeplink.schema';
+import { InvolveMintQuotaPort } from './involve-mint-quota.port';
 
 describe('InvolveMintQuotaService (#2258)', () => {
   const userId = '507f1f77bcf86cd799439011';
@@ -16,7 +16,9 @@ describe('InvolveMintQuotaService (#2258)', () => {
 
   beforeEach(async () => {
     find = jest.fn().mockReturnValue({
-      select: () => ({ lean: () => Promise.resolve([]) }),
+      select: () => ({
+        lean: () => ({ exec: () => Promise.resolve([]) }),
+      }),
     });
     aggregate = jest.fn().mockResolvedValue([]);
     distinct = jest.fn().mockResolvedValue([]);
@@ -26,8 +28,13 @@ describe('InvolveMintQuotaService (#2258)', () => {
       providers: [
         InvolveMintQuotaService,
         {
-          provide: getModelToken(Deeplink.name),
-          useValue: { find, aggregate, distinct },
+          provide: InvolveMintQuotaPort,
+          useFactory: () =>
+            new MongoInvolveMintQuotaAdapter({
+              find,
+              aggregate,
+              distinct,
+            } as never),
         },
         { provide: OpsAlertService, useValue: { dispatch } },
       ],
@@ -46,10 +53,12 @@ describe('InvolveMintQuotaService (#2258)', () => {
     process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT = '80';
     find.mockReturnValue({
       select: () => ({
-        lean: () =>
-          Promise.resolve(
-            Array.from({ length: 9 }, () => ({ user_id: userId })),
-          ),
+        lean: () => ({
+          exec: () =>
+            Promise.resolve(
+              Array.from({ length: 9 }, () => ({ user_id: userId })),
+            ),
+        }),
       }),
     });
     aggregate.mockResolvedValue([{ _id: userId, n: 6 }]);

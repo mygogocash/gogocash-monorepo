@@ -219,6 +219,15 @@ jobs:
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.reuse.outputs.reused != 'true'
+      # Node 26.5.1, as in hidden-code and provenance below. Without this step
+      # the node --test step ran on the runner image's own Node, where a test
+      # that passed in every Node 26.5.1 job failed only here (#6969). The npm
+      # cache stays off as there: nothing installs (#4079).
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        if: steps.reuse.outputs.reused != 'true'
+        with:
+          node-version: "26.5.1"
+          package-manager-cache: false
       - name: Validate Trivy exceptions and image parser inputs
         if: steps.reuse.outputs.reused != 'true'
         # Both scripts are zero-dependency node:test suites. Keep them in the

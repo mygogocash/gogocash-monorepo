@@ -1,0 +1,99 @@
+{
+  "call": {
+    "method": "list",
+    "note": "aaa + demoapp + zzz decoys"
+  },
+  "output": {
+    "ok": true,
+    "value": [
+      {
+        "partner_key": "aaa_decoy",
+        "display_name": "AAA",
+        "status": "live",
+        "identity": {
+          "primary": "wallet_address"
+        },
+        "auth_mode": "hmac",
+        "actions": [],
+        "deeplink_key": "aaa_decoy",
+        "daily_point_cap": null,
+        "config_revision": 1,
+        "chain_config": null,
+        "ingest_limits": {
+          "max_batch": 100,
+          "max_body_bytes": 262144,
+          "replay_window_hours": 24
+        }
+      },
+      {
+        "partner_key": "demoapp",
+        "display_name": "Demo App",
+        "status": "live",
+        "identity": {
+          "primary": "wallet_address"
+        },
+        "auth_mode": "hmac",
+        "actions": [
+          {
+            "action_key": "ping",
+            "verification_mode": "first_party",
+            "rank_bearing": false,
+            "value_kind": "count",
+            "settlement_hold_hours": 0,
+            "per_user_cap": null,
+            "enabled": true
+          }
+        ],
+        "deeplink_key": "demoapp",
+        "daily_point_cap": null,
+        "config_revision": 1,
+        "chain_config": null,
+        "ingest_limits": {
+          "max_batch": 100,
+          "max_body_bytes": 262144,
+          "replay_window_hours": 24
+        }
+      },
+      {
+        "partner_key": "zzz_decoy",
+        "display_name": "ZZZ",
+        "status": "live",
+        "identity": {
+          "primary": "wallet_address"
+        },
+        "auth_mode": "hmac",
+        "actions": [],
+        "deeplink_key": "zzz_decoy",
+        "daily_point_cap": null,
+        "config_revision": 1,
+        "chain_config": null,
+        "ingest_limits": {
+          "max_batch": 100,
+          "max_body_bytes": 262144,
+          "replay_window_hours": 24
+        }
+      }
+    ]
+  },
+  "effects": {
+    "flushAsync": null,
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_apps",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "partner_key": 1
+        },
+        "projection": null
+      }
+    ],
+    "partnerApps": [],
+    "partnerCredentials": [],
+    "partnerReceipts": [],
+    "breakerEvents": [],
+    "questOutbox": []
+  }
+}

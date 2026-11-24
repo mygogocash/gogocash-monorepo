@@ -1,0 +1,137 @@
+{
+  "call": {
+    "service": "RejectionReasonService",
+    "method": "stampAndQueue",
+    "status": "rejected",
+    "note": "Default source path"
+  },
+  "output": {
+    "result": {
+      "source": "involve"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "rejection_reason_note_maps",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "note_key": 1,
+          "type": 1,
+          "_id": 0
+        }
+      },
+      {
+        "op": "update",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "note_key": "default source path"
+        },
+        "update": {
+          "$setOnInsert": {
+            "first_seen_at": {
+              "$date": "2026-11-22T05:34:00.000Z"
+            },
+            "open": true,
+            "sightings": 0,
+            "example_conversion_ids": [],
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-22T05:34:00.000Z"
+            }
+          },
+          "$set": {
+            "sample_note": "Default source path",
+            "source": "involve",
+            "last_seen_at": {
+              "$date": "2026-11-22T05:34:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-22T05:34:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "note_key": "default source path",
+          "example_conversion_ids": {
+            "$ne": 7010
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-22T05:34:00.000Z"
+            }
+          },
+          "$push": {
+            "example_conversion_ids": {
+              "$each": [
+                7010
+              ],
+              "$slice": -5
+            }
+          },
+          "$inc": {
+            "sightings": 1
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "note_key": "default source path"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "warnings": [],
+    "unmapped_rejection_notes": [
+      {
+        "op": "inserted",
+        "row": {
+          "note_key": "default source path",
+          "createdAt": {
+            "$date": "2026-11-22T05:34:00.000Z"
+          },
+          "example_conversion_ids": [
+            7010
+          ],
+          "first_seen_at": {
+            "$date": "2026-11-22T05:34:00.000Z"
+          },
+          "last_seen_at": {
+            "$date": "2026-11-22T05:34:00.000Z"
+          },
+          "open": true,
+          "sample_note": "Default source path",
+          "sightings": 1,
+          "source": "involve",
+          "updatedAt": {
+            "$date": "2026-11-22T05:34:00.000Z"
+          }
+        }
+      }
+    ],
+    "rejection_reason_note_maps": [],
+    "affiliate_mint_reservations": [],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
+    "opsAlertCalls": []
+  }
+}
