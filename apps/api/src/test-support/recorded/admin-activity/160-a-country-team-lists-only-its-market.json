@@ -1,0 +1,487 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/activity?include_reads=true"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "8221",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"201d-/I3+1amzkjbZZF/X+2/B+p1YHac\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640202010000000000000026",
+          "occurred_at": "2026-11-01T19:50:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000002",
+          "actor_label": "Synthetic Admin 2",
+          "action": "member.lookup_viewed",
+          "entity_type": "user",
+          "entity_id": "6402020e000000000000002a",
+          "summary": "Looked up a member in Thailand",
+          "metadata": {
+            "result_count": 1,
+            "query_kind": "phone",
+            "query_len": 10,
+            "market": "TH"
+          },
+          "access_kind": "read",
+          "expire_at": "2126-11-01T05:00:00.000Z",
+          "changes": []
+        },
+        {
+          "_id": "64020201000000000000001f",
+          "occurred_at": "2026-11-01T18:40:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000003",
+          "actor_label": "Synthetic Admin 3",
+          "action": "campaign.updated",
+          "entity_type": "campaign",
+          "entity_id": "6402020e000000000000001f",
+          "summary": "Changed a synthetic campaign",
+          "metadata": {
+            "market": [
+              "TH",
+              "VN"
+            ],
+            "status_before": "draft",
+            "status": "live",
+            "from_rate": 1.5,
+            "to_rate": 2,
+            "previous": {
+              "ends_at": "2026-10-31",
+              "market": "MY"
+            },
+            "ends_at": "2026-11-30",
+            "changes_note": "kept as it is"
+          },
+          "changes": [
+            {
+              "field": "status",
+              "country": null,
+              "before": "draft",
+              "after": "live",
+              "before_unit": null,
+              "after_unit": null
+            },
+            {
+              "field": "rate",
+              "country": null,
+              "before": 1.5,
+              "after": 2,
+              "before_unit": null,
+              "after_unit": null
+            },
+            {
+              "field": "ends_at",
+              "country": null,
+              "before": "2026-10-31",
+              "after": "2026-11-30",
+              "before_unit": null,
+              "after_unit": null
+            }
+          ]
+        },
+        {
+          "_id": "64020201000000000000001d",
+          "occurred_at": "2026-11-01T18:20:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000002",
+          "actor_label": "Synthetic Admin 2",
+          "action": "transfer.marked_paid",
+          "entity_type": "transfer",
+          "entity_id": "6402020e000000000000001e",
+          "summary": "Marked a synthetic transfer paid",
+          "metadata": {
+            "market": "TH",
+            "slip_file": "[redacted]",
+            "previous_slip_file": "[redacted]",
+            "return_evidence_file": "[redacted]",
+            "amount": 120.5,
+            "currency": "THB"
+          },
+          "changes": []
+        },
+        {
+          "_id": "64020201000000000000001c",
+          "occurred_at": "2026-11-01T16:40:00.001Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "offer.updated",
+          "entity_type": "offer",
+          "entity_id": "6402020e0000000000000019",
+          "summary": "One millisecond after the window",
+          "metadata": {
+            "market": "TH"
+          },
+          "changes": []
+        },
+        {
+          "_id": "64020201000000000000001b",
+          "occurred_at": "2026-11-01T16:40:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "offer.updated",
+          "entity_type": "offer",
+          "entity_id": "6402020e0000000000000018",
+          "summary": "At the end of the window",
+          "metadata": {
+            "market": "TH"
+          },
+          "changes": []
+        },
+        {
+          "_id": "640202010000000000000019",
+          "occurred_at": "2026-11-01T15:50:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "offer.updated",
+          "entity_type": "offer",
+          "entity_id": "6402020e0000000000000016",
+          "summary": "Inside the window",
+          "metadata": {
+            "market": "TH"
+          },
+          "changes": []
+        },
+        {
+          "_id": "640202010000000000000018",
+          "occurred_at": "2026-11-01T15:00:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "offer.updated",
+          "entity_type": "offer",
+          "entity_id": "6402020e0000000000000015",
+          "summary": "At the start of the window",
+          "metadata": {
+            "market": "TH"
+          },
+          "changes": []
+        },
+        {
+          "_id": "640202010000000000000017",
+          "occurred_at": "2026-11-01T14:59:59.999Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "offer.updated",
+          "entity_type": "offer",
+          "entity_id": "6402020e0000000000000014",
+          "summary": "One millisecond before the window",
+          "metadata": {
+            "market": "TH"
+          },
+          "changes": []
+        },
+        {
+          "_id": "640202010000000000000014",
+          "occurred_at": "2026-11-01T11:50:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000003",
+          "actor_label": "Synthetic Admin 3",
+          "action": "brand.versioned",
+          "entity_type": "brand",
+          "entity_id": "6402020b0000000000000001",
+          "summary": "Versioned Synthetic Brand 1",
+          "metadata": {
+            "market": "TH"
+          },
+          "changes": []
+        },
+        {
+          "_id": "640202010000000000000015",
+          "occurred_at": "2026-11-01T11:40:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000002",
+          "actor_label": "Synthetic Admin 2",
+          "action": "brand.versioned",
+          "entity_type": "brand",
+          "entity_id": "6402020b0000000000000001",
+          "summary": "Versioned Synthetic Brand 1 again",
+          "metadata": {
+            "market": "TH"
+          },
+          "changes": []
+        },
+        {
+          "_id": "640202010000000000000013",
+          "occurred_at": "2026-11-01T10:40:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "offer.updated",
+          "entity_type": "synthetic.needle",
+          "entity_id": "6402020e000000000000000d",
+          "summary": "Updated Synthetic Programme 13",
+          "metadata": {
+            "market": "TH"
+          },
+          "changes": []
+        },
+        {
+          "_id": "640202010000000000000011",
+          "occurred_at": "2026-11-01T10:20:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000002",
+          "actor_label": "synthetic.needle@example.invalid",
+          "action": "offer.updated",
+          "entity_type": "offer",
+          "entity_id": "6402020e000000000000000b",
+          "summary": "Updated Synthetic Programme 11",
+          "metadata": {
+            "market": "TH"
+          },
+          "changes": []
+        },
+        {
+          "_id": "64020201000000000000000f",
+          "occurred_at": "2026-11-01T10:10:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000003",
+          "actor_label": "Synthetic Admin 3",
+          "action": "brand.updated",
+          "entity_type": "brand",
+          "entity_id": "6402020b0000000000000003",
+          "summary": "Checked the Synthetic Needle twin",
+          "metadata": {
+            "market": "TH"
+          },
+          "changes": []
+        },
+        {
+          "_id": "640202010000000000000010",
+          "occurred_at": "2026-11-01T10:00:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "offer.updated",
+          "entity_type": "offer",
+          "entity_id": "6402020e0000000000000002",
+          "summary": "Moved the SYNTHETIC.NEEDLE row",
+          "metadata": {
+            "market": "TH"
+          },
+          "changes": []
+        },
+        {
+          "_id": "640202010000000000000009",
+          "occurred_at": "2026-11-01T08:50:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000002",
+          "actor_label": "Synthetic Admin 2",
+          "action": "brand.created",
+          "entity_type": "brand",
+          "entity_id": "6402020b0000000000000001",
+          "summary": "Created Synthetic Brand 1",
+          "metadata": {
+            "market": "TH"
+          },
+          "changes": []
+        },
+        {
+          "_id": "640202010000000000000008",
+          "occurred_at": "2026-11-01T08:40:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "offer.updated",
+          "entity_type": "offer",
+          "entity_id": "6402020b0000000000000002",
+          "summary": "Updated a programme stored under a brand id",
+          "metadata": {
+            "market": "TH"
+          },
+          "changes": []
+        },
+        {
+          "_id": "640202010000000000000007",
+          "occurred_at": "2026-11-01T08:20:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "brand.updated",
+          "entity_type": "brand",
+          "entity_id": "6402020b0000000000000002",
+          "summary": "Updated Synthetic Brand 2",
+          "metadata": {
+            "market": "TH",
+            "changes": [
+              {
+                "field": "logo",
+                "from": null,
+                "to": "https://media.example.invalid/brands/2/logo.png"
+              }
+            ]
+          },
+          "changes": [
+            {
+              "field": "logo",
+              "country": null,
+              "before": null,
+              "after": "https://media.example.invalid/brands/2/logo.png",
+              "before_unit": null,
+              "after_unit": null
+            }
+          ]
+        },
+        {
+          "_id": "640202010000000000000005",
+          "occurred_at": "2026-11-01T07:20:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "member.lookup_viewed",
+          "entity_type": "user",
+          "entity_id": "6402020e0000000000000002",
+          "summary": "Looked up a member",
+          "metadata": {
+            "result_count": 1,
+            "query_kind": "objectid",
+            "query_len": 24,
+            "subject_ids": [
+              "6402020e0000000000000002"
+            ],
+            "market": "TH"
+          },
+          "access_kind": "read",
+          "expire_at": "2126-11-01T05:00:00.000Z",
+          "via": "webmcp",
+          "changes": []
+        },
+        {
+          "_id": "640202010000000000000003",
+          "occurred_at": "2026-11-01T07:00:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "offer.paused",
+          "entity_type": "offer",
+          "entity_id": "6402020e0000000000000001",
+          "summary": "Paused Synthetic Programme 1",
+          "metadata": {
+            "market": "TH",
+            "subject_ids": [
+              "6402020e0000000000000002"
+            ],
+            "changes": [
+              {
+                "field": "status",
+                "from": "active",
+                "to": "paused"
+              }
+            ]
+          },
+          "changes": [
+            {
+              "field": "status",
+              "country": null,
+              "before": "active",
+              "after": "paused",
+              "before_unit": null,
+              "after_unit": null
+            }
+          ]
+        },
+        {
+          "_id": "640202010000000000000002",
+          "occurred_at": "2026-11-01T06:40:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "offer.updated",
+          "entity_type": "offer",
+          "entity_id": "6402020e0000000000000002",
+          "summary": "Updated Synthetic Programme 2",
+          "metadata": {
+            "market": "TH",
+            "subject_ids": [
+              "6402020e0000000000000003"
+            ]
+          },
+          "changes": []
+        }
+      ],
+      "total": 20,
+      "page": 1,
+      "limit": 20
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "admin_activity_events",
+        "pipeline": [
+          {
+            "$match": {
+              "metadata.market": {
+                "$in": [
+                  "TH"
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {
+          "metadata.market": {
+            "$in": [
+              "TH"
+            ]
+          }
+        },
+        "limit": 20,
+        "sort": [
+          [
+            "occurred_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate admin_activity_events {\"aggregate\":\"admin_activity_events\",\"pipeline\":[{\"$match\":{\"metadata.market\":{\"$in\":[\"TH\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find admin_activity_events {\"find\":\"admin_activity_events\",\"filter\":{\"metadata.market\":{\"$in\":[\"TH\"]}},\"sort\":{\"occurred_at\":-1},\"skip\":0,\"limit\":20}",
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": []
+  }
+}

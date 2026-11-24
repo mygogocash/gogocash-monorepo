@@ -1,0 +1,82 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/session/bff/logout",
+    "headers": {
+      "origin": "https://admin.gogocash.co"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "11",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b-Ai2R8hgEarLmHKwesT1qcY913ys\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": true
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "update",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a001000000000000000002"
+          },
+          "session_version": 3
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-11-15T10:01:00.000Z"
+            }
+          },
+          "$inc": {
+            "session_version": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "update useradmins {\"update\":\"useradmins\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"13a001000000000000000002\"},\"session_version\":3},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T10:01:00.000Z\"}},\"$inc\":{\"session_version\":1}}}],\"ordered\":true}"
+    ],
+    "rows": {
+      "useradmins": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "13a001000000000000000002"
+            },
+            "createdAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "email": "admin-2@example.invalid",
+            "password": "not-a-password-hash",
+            "role": "superadmin",
+            "scope": {
+              "kind": "hq"
+            },
+            "session_version": 4,
+            "updatedAt": {
+              "$date": "2099-11-15T10:01:00.000Z"
+            },
+            "username": "Synthetic Admin 2"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "accessCheck": []
+  }
+}

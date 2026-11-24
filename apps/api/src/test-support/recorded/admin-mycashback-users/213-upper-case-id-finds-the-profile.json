@@ -1,0 +1,114 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/get-mycashback-user/68650200000000000000000B"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "337",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"151-mNvtBJHlMxq1dH3Su3A1ASug+7I\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "68650200000000000000000b",
+        "buyerId": "synthetic-buyer-11",
+        "phoneNumber": "0800100011",
+        "email": "buyer11@example.invalid",
+        "firstName": "Synthetic",
+        "lastName": "Buyer11",
+        "balance": [
+          {
+            "amount": 1100,
+            "currency": "THB"
+          }
+        ],
+        "banned": false,
+        "createdAt": "2026-11-01T16:00:00.000Z",
+        "updatedAt": "2026-11-01T05:00:00.000Z",
+        "buyerTokenPreview": "…"
+      }
+    ]
+  },
+  "effects": {
+    "wire": [
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$oid\":\"68650200000000000000000b\"}},\"projection\":{\"withdrawalPassword\":0},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T08:33:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"usermycashback.detail_viewed\",\"entity_type\":\"usermycashback\",\"entity_id\":\"68650200000000000000000B\",\"summary\":\"Viewed MyCashback profile\",\"metadata\":{\"result_count\":1,\"query_kind\":\"empty\",\"query_len\":0,\"subject_ids\":[\"68650200000000000000000b\"]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2027-11-15T08:33:00.000Z\"},\"_id\":{\"$oid\":\"6af96e3c0305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "usermycashbacks",
+        "filter": {
+          "_id": {
+            "$oid": "68650200000000000000000b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "withdrawalPassword": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T08:33:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "usermycashback.detail_viewed",
+          "entity_type": "usermycashback",
+          "entity_id": "68650200000000000000000B",
+          "summary": "Viewed MyCashback profile",
+          "metadata": {
+            "result_count": 1,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": [
+              "68650200000000000000000b"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T08:33:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T08:33:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "usermycashback.detail_viewed",
+        "entity_type": "usermycashback",
+        "entity_id": "68650200000000000000000B",
+        "summary": "Viewed MyCashback profile",
+        "metadata": {
+          "result_count": 1,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": [
+            "68650200000000000000000b"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "userService": [],
+    "logs": [],
+    "failures": []
+  }
+}

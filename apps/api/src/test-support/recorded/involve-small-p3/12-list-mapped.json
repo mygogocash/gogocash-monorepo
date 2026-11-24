@@ -1,0 +1,541 @@
+{
+  "call": {
+    "service": "RejectionReasonService",
+    "method": "listMapped",
+    "limit": 50
+  },
+  "output": {
+    "result": [
+      {
+        "note_key": "mapped note 1",
+        "sample_note": "Closed most sightings",
+        "source": "accesstrade",
+        "type": "item_no_earn",
+        "mapped_by": "admin-0",
+        "mapped_at": "2026-11-21T05:00:00.000Z",
+        "sightings": 9
+      },
+      {
+        "note_key": "mapped note 2",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-1",
+        "mapped_at": "2026-11-20T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 3",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-2",
+        "mapped_at": "2026-11-19T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 4",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-3",
+        "mapped_at": "2026-11-18T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 5",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-4",
+        "mapped_at": "2026-11-17T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 6",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-5",
+        "mapped_at": "2026-11-16T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 7",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-6",
+        "mapped_at": "2026-11-15T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 8",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-7",
+        "mapped_at": "2026-11-14T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 9",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-8",
+        "mapped_at": "2026-11-13T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 10",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-9",
+        "mapped_at": "2026-11-12T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 11",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-10",
+        "mapped_at": "2026-11-11T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 12",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-11",
+        "mapped_at": "2026-11-10T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 13",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-12",
+        "mapped_at": "2026-11-09T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 14",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-13",
+        "mapped_at": "2026-11-08T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 15",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-14",
+        "mapped_at": "2026-11-07T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 16",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-15",
+        "mapped_at": "2026-11-06T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 17",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-16",
+        "mapped_at": "2026-11-05T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 18",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-17",
+        "mapped_at": "2026-11-04T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 19",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-18",
+        "mapped_at": "2026-11-03T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 20",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-19",
+        "mapped_at": "2026-11-02T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 21",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-20",
+        "mapped_at": "2026-11-01T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 22",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-21",
+        "mapped_at": "2026-10-31T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 23",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-22",
+        "mapped_at": "2026-10-30T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 24",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-23",
+        "mapped_at": "2026-10-29T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 25",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-24",
+        "mapped_at": "2026-10-28T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 26",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-25",
+        "mapped_at": "2026-10-27T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 27",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-26",
+        "mapped_at": "2026-10-26T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 28",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-27",
+        "mapped_at": "2026-10-25T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 29",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-28",
+        "mapped_at": "2026-10-24T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 30",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-29",
+        "mapped_at": "2026-10-23T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 31",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-30",
+        "mapped_at": "2026-10-22T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 32",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-31",
+        "mapped_at": "2026-10-21T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 33",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-32",
+        "mapped_at": "2026-10-20T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 34",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-33",
+        "mapped_at": "2026-10-19T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 35",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-34",
+        "mapped_at": "2026-10-18T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 36",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-35",
+        "mapped_at": "2026-10-17T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 37",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-36",
+        "mapped_at": "2026-10-16T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 38",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-37",
+        "mapped_at": "2026-10-15T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 39",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-38",
+        "mapped_at": "2026-10-14T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 40",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-39",
+        "mapped_at": "2026-10-13T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 41",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-40",
+        "mapped_at": "2026-10-12T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 42",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-41",
+        "mapped_at": "2026-10-11T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 43",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-42",
+        "mapped_at": "2026-10-10T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 44",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-43",
+        "mapped_at": "2026-10-09T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 45",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-44",
+        "mapped_at": "2026-10-08T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 46",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-45",
+        "mapped_at": "2026-10-07T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 47",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-46",
+        "mapped_at": "2026-10-06T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 48",
+        "sample_note": null,
+        "source": null,
+        "type": "other",
+        "mapped_by": "admin-47",
+        "mapped_at": "2026-10-05T05:00:00.000Z",
+        "sightings": 0
+      },
+      {
+        "note_key": "mapped note 49",
+        "sample_note": null,
+        "source": null,
+        "type": "item_no_earn",
+        "mapped_by": "admin-48",
+        "mapped_at": "2026-10-04T05:00:00.000Z",
+        "sightings": 0
+      }
+    ]
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "rejection_reason_note_maps",
+        "filter": {},
+        "limit": 50,
+        "sort": [
+          [
+            "mapped_at",
+            -1
+          ]
+        ],
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "note_key": {
+            "$in": [
+              "invalid type decoy",
+              "mapped note 1",
+              "mapped note 2",
+              "mapped note 3",
+              "mapped note 4",
+              "mapped note 5",
+              "mapped note 6",
+              "mapped note 7",
+              "mapped note 8",
+              "mapped note 9",
+              "mapped note 10",
+              "mapped note 11",
+              "mapped note 12",
+              "mapped note 13",
+              "mapped note 14",
+              "mapped note 15",
+              "mapped note 16",
+              "mapped note 17",
+              "mapped note 18",
+              "mapped note 19",
+              "mapped note 20",
+              "mapped note 21",
+              "mapped note 22",
+              "mapped note 23",
+              "mapped note 24",
+              "mapped note 25",
+              "mapped note 26",
+              "mapped note 27",
+              "mapped note 28",
+              "mapped note 29",
+              "mapped note 30",
+              "mapped note 31",
+              "mapped note 32",
+              "mapped note 33",
+              "mapped note 34",
+              "mapped note 35",
+              "mapped note 36",
+              "mapped note 37",
+              "mapped note 38",
+              "mapped note 39",
+              "mapped note 40",
+              "mapped note 41",
+              "mapped note 42",
+              "mapped note 43",
+              "mapped note 44",
+              "mapped note 45",
+              "mapped note 46",
+              "mapped note 47",
+              "mapped note 48",
+              "mapped note 49"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "warnings": [],
+    "unmapped_rejection_notes": [],
+    "rejection_reason_note_maps": [],
+    "affiliate_mint_reservations": [],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
+    "opsAlertCalls": []
+  }
+}

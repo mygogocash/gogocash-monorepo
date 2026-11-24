@@ -186,6 +186,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'impact',
   // #6399 Part 0c: member lookup's only model was User, and that read is on the port.
   'admin/member-lookup',
+  // #6398 Part 3: the three small Involve services inject ports only.
+  'involve/rejection-reason.service.ts',
+  'involve/mint-ledger-retention.service.ts',
+  'involve/involve-mint-quota.service.ts',
   // #6398 Part 4
   'accesstrade',
   // #6398 Part 7: partner registry, credentials, ingest receipts, breaker
@@ -250,6 +254,13 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'customer-billing/gogopass-index-readiness.service.ts',
   'customer-billing/gogopass-billing-ledger.service.ts',
   'customer-billing/gogopass-billing-member-data.service.ts',
+  // #6404 Part 6: the entitlement service (the pilot slots, the RevenueCat
+  // app user id and the paid membership) reads and writes only through
+  // CustomerEntitlementPort. User, Membership, MembershipTier and Quest are
+  // owned by other modules and injected only inside the adapter (#6402
+  // question 2, option A). The RevenueCat webhook and the entitlement
+  // refresh have not moved (#6404 Step 5).
+  'customer-billing/customer-entitlement.service.ts',
   // #6402 Part 25b: the admin search folder. The featured terms and the
   // blacklist are behind SearchTermsPort (Part 25a), the rules behind
   // SearchRulesPort. Offer is owned by the offer module and injected only
@@ -288,6 +299,51 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // builds its own models with `mongoose.model` and injects nothing (Plan
   // line 256).
   'admin/membership',
+  // #6402 Part 34: the whole admin missing-orders folder. The claim reads,
+  // the hand-off and the note (Part 33), the partner tracer's reads and the
+  // partner record sync's reads and compare-and-set (Part 34) are behind
+  // MissingOrdersPort; MissionOrder, Offer, User, Conversion, FeeRate,
+  // Deeplink, GototrackActivationEvent and TrackingTap are owned by other
+  // modules and injected only inside the adapter (#6402 question 2, option
+  // A). The two claim writes' activity row is the one named exception below.
+  'admin/missing-orders',
+  // #6402 Part 30: the admin Shops page and its Commissions Xtra import. The
+  // shop links, programmes, order counts and feed are behind ShopLinksPort;
+  // ShopLink is admin's own, Offer, Conversion and InvolveShop are owned by
+  // other modules, and all four are injected only inside the adapter (#6402
+  // question 2, option A). The import's activity event is the one named
+  // exception below. `shop-link-index.migration.ts` takes a raw database
+  // handle and injects nothing. (The `shop-links` entry above is the member
+  // folder of #6397, another path.)
+  'admin/shop-links',
+  // #6402 Part 31: the admin partner lists ("accept this list"). The partner
+  // baselines are behind PartnerListsPort; PartnerFeedBaseline is owned by
+  // the affiliate module and injected only inside the adapter (#6402
+  // question 2, option A). An accept runs on TransactionPort.run; its
+  // activity row is the one named exception below.
+  'admin/partner-lists',
+  // #6402 Part 31: the admin Tracking Links page. The links and the offer
+  // names are behind TrackingLinksPort; Deeplink and Offer are owned by other
+  // modules and injected only inside the adapter (#6402 question 2, option
+  // A). No named exception.
+  'admin/tracking-links',
+  // #6405 Part 2: the Transactions page, its flag route and the flag-market
+  // backfill. The conversions, withdrawals, MyCashback accounts and flag
+  // events are behind TransactionsPort; all four models are owned by other
+  // modules and injected only inside the adapter (#6402 question 2, option A).
+  // No named exception.
+  'admin/transactions',
+  // #6402 Part 16: the admin session service (refresh chains, the account
+  // generation). The admin rows and the refresh chains are behind
+  // AdminSessionPort; UserAdmin and AdminRefreshChain are injected only
+  // inside the adapter, and nothing here is a named exception.
+  'admin/session',
+  // #6402 Part 16: the sign-in lockout. Its streaks (a raw collection) are
+  // behind AdminLoginLockoutPort, and only the adapter takes the connection.
+  // The file alone: `user-admin-service.ts` still injects the UserAdmin model
+  // until #6402 Part 14, which lists the folder instead and drops this entry
+  // (a folder listed with an entry inside it is a finding).
+  'admin/user-admin/admin-login-lockout.ts',
 ]);
 
 /**
@@ -520,6 +576,27 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "A tier create, edit or delete writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the tier write's transaction (appendTierActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6402 Part 33
+  {
+    file: 'admin/missing-orders/missing-orders.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "A claim's hand-off or note writes its activity row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the claim write (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6402 Part 30
+  {
+    file: 'admin/shop-links/shop-links-xtra-import.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "An Xtra import's apply writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the import's writes (appendImportActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6402 Part 31
+  {
+    file: 'admin/partner-lists/partner-lists.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "Accepting a list writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the accept's transaction (appendAcceptActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6398 Part 7 PR B: chain claims stay on PartnerChainClaim until a follow-on
   // part extends PartnerPort (Plan: four registry/ingest models only).

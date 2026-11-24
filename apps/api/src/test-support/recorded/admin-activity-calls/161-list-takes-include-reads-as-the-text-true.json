@@ -1,0 +1,125 @@
+{
+  "call": {
+    "service": "AdminActivityService",
+    "method": "list",
+    "input": {
+      "include_reads": "true"
+    },
+    "access": "default"
+  },
+  "output": {
+    "returned": {
+      "data": [
+        {
+          "_id": "64020201000000000000002c",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "summary": "Synthetic change 44",
+          "occurred_at": "2026-11-01T10:30:00.000Z",
+          "action": "offer.updated",
+          "entity_type": "offer",
+          "entity_id": "6402020e0000000000000003",
+          "metadata": {
+            "market": "TH"
+          },
+          "changes": []
+        },
+        {
+          "_id": "64020201000000000000002b",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "summary": "Synthetic change 43",
+          "occurred_at": "2026-11-01T10:20:00.000Z",
+          "action": "member.lookup_viewed",
+          "entity_type": "user",
+          "entity_id": "6402020e0000000000000002",
+          "metadata": {
+            "result_count": 1
+          },
+          "access_kind": "read",
+          "expire_at": "2126-11-01T05:00:00.000Z",
+          "changes": []
+        },
+        {
+          "_id": "64020201000000000000002a",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "summary": "Synthetic change 42",
+          "occurred_at": "2026-11-01T10:10:00.000Z",
+          "action": "brand.updated",
+          "entity_type": "brand",
+          "entity_id": "6402020b0000000000000002",
+          "metadata": {
+            "market": "VN"
+          },
+          "changes": []
+        },
+        {
+          "_id": "640202010000000000000029",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "summary": "Synthetic change 41",
+          "occurred_at": "2026-11-01T10:00:00.000Z",
+          "action": "brand.updated",
+          "entity_type": "brand",
+          "entity_id": "6402020b0000000000000002",
+          "metadata": {
+            "market": "TH"
+          },
+          "changes": []
+        }
+      ],
+      "total": 4,
+      "page": 1,
+      "limit": 20
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "admin_activity_events",
+        "pipeline": [
+          {
+            "$match": {}
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {},
+        "limit": 20,
+        "sort": [
+          [
+            "occurred_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate admin_activity_events {\"aggregate\":\"admin_activity_events\",\"pipeline\":[{\"$match\":{}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find admin_activity_events {\"find\":\"admin_activity_events\",\"filter\":{},\"sort\":{\"occurred_at\":-1},\"skip\":0,\"limit\":20}"
+    ],
+    "rows": {},
+    "heard": [],
+    "logs": [],
+    "failures": []
+  }
+}

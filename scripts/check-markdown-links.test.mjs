@@ -14,23 +14,30 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { scrubGitEnv } from "./lib/scrub-git-env.mjs";
 
 const script = fileURLToPath(
   new URL("./check-markdown-links.mjs", import.meta.url),
 );
 
 const git = (root, ...args) =>
-  execFileSync("git", ["-C", root, ...args], { encoding: "utf8" });
+  execFileSync("git", ["-C", root, ...args], { encoding: "utf8", env: scrubGitEnv() });
 
 /** Throwaway git repo. Fixtures `git add` what they mean to be tracked — no commit needed; the script's source of truth is the index. */
 function repo() {
   const root = mkdtempSync(join(tmpdir(), "md-links-"));
-  execFileSync("git", ["-c", "init.defaultBranch=main", "init", "--quiet", root]);
+  execFileSync("git", ["-c", "init.defaultBranch=main", "init", "--quiet", root], {
+    env: scrubGitEnv(),
+  });
   return root;
 }
 
 function runChecker(root) {
-  return spawnSync(process.execPath, [script], { cwd: root, encoding: "utf8" });
+  return spawnSync(process.execPath, [script], {
+    cwd: root,
+    encoding: "utf8",
+    env: scrubGitEnv(),
+  });
 }
 
 test("check-markdown-links > given broken links only inside gitignored build output > then the gate passes", () => {
@@ -142,6 +149,7 @@ test("check-markdown-links > given a tracked-file list over 1 MiB > then it read
     const emptyBlob = execFileSync("git", ["-C", root, "hash-object", "-w", "--stdin"], {
       input: "",
       encoding: "utf8",
+      env: scrubGitEnv(),
     }).trim();
     const padding = Array.from(
       { length: 6000 },
@@ -149,6 +157,7 @@ test("check-markdown-links > given a tracked-file list over 1 MiB > then it read
     ).join("\n");
     execFileSync("git", ["-C", root, "update-index", "--add", "--index-info"], {
       input: `${padding}\n`,
+      env: scrubGitEnv(),
     });
 
     writeFileSync(join(root, "a-head.md"), "# Head\n");
@@ -157,6 +166,7 @@ test("check-markdown-links > given a tracked-file list over 1 MiB > then it read
 
     const listBytes = execFileSync("git", ["-C", root, "ls-files", "-z"], {
       maxBuffer: 64 * 1024 * 1024,
+      env: scrubGitEnv(),
     }).length;
     assert.ok(
       listBytes > 1024 * 1024,

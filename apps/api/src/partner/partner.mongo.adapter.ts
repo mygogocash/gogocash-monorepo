@@ -146,12 +146,10 @@ export class MongoPartnerAdapter extends PartnerPort {
     credentialId: string,
     at: Date,
   ): Promise<void> {
-    await this.credentialModel
-      .updateOne(
-        { credential_id: credentialId },
-        { $set: { last_used_at: at } },
-      )
-      .exec();
+    await this.credentialModel.updateOne(
+      { credential_id: credentialId },
+      { $set: { last_used_at: at } },
+    );
   }
 
   async revokePartnerCredential(

@@ -1,0 +1,300 @@
+{
+  "call": {
+    "service": "QuestProvisionalScoreWorker",
+    "method": "drainOne",
+    "retryableBounds": true
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "floor": true,
+      "cap": true
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "error",
+        "args": [
+          "quest_provisional_score_job_retryable code=internal_processing_error"
+        ]
+      },
+      {
+        "level": "error",
+        "args": [
+          "quest_provisional_score_job_retryable code=internal_processing_error"
+        ]
+      }
+    ],
+    "jobs": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "640300000000000000000301"
+          },
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-11-15T05:00:01.000Z"
+          },
+          "conversion_id": {
+            "$oid": "640300000000000000000201"
+          },
+          "createdAt": {
+            "$date": "2026-11-10T01:00:00.000Z"
+          },
+          "job_key": "job-640300000000000000000301",
+          "last_error_code": "internal_processing_error",
+          "observed_at": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "quest_id": {
+            "$oid": "640300000000000000000001"
+          },
+          "source_authoritative": false,
+          "source_payload_hash": "d375e31f3617966e1319a8a35d85b5128202bf530c89791dfca720652ed9228b",
+          "status": "retryable",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "640300000000000000000302"
+          },
+          "attempts": 10,
+          "available_at": {
+            "$date": "2026-11-15T05:04:16.000Z"
+          },
+          "conversion_id": {
+            "$oid": "640300000000000000000201"
+          },
+          "createdAt": {
+            "$date": "2026-11-10T02:00:00.000Z"
+          },
+          "job_key": "max-backoff-job",
+          "last_error_code": "internal_processing_error",
+          "observed_at": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "quest_id": {
+            "$oid": "640300000000000000000001"
+          },
+          "source_authoritative": false,
+          "source_payload_hash": "d375e31f3617966e1319a8a35d85b5128202bf530c89791dfca720652ed9228b",
+          "status": "retryable",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "leases": [],
+    "states": [],
+    "events": [],
+    "projections": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "quest_provisional_score_jobs",
+        "filter": {
+          "$or": [
+            {
+              "status": "pending",
+              "$or": [
+                {
+                  "available_at": {
+                    "$lte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "available_at": {
+                    "$exists": false
+                  }
+                }
+              ]
+            },
+            {
+              "status": "retryable",
+              "$or": [
+                {
+                  "available_at": {
+                    "$lte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "available_at": {
+                    "$exists": false
+                  }
+                }
+              ]
+            },
+            {
+              "status": "leased",
+              "lease_expires_at": {
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          ]
+        },
+        "update": {
+          "$unset": {
+            "last_error_code": 1
+          },
+          "$inc": {
+            "attempts": 1
+          },
+          "$set": {
+            "status": "leased",
+            "lease_token": "00000000-0000-4000-8000-000000000001",
+            "lease_expires_at": {
+              "$date": "2026-11-15T05:00:30.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "update",
+        "collection": "quest_provisional_score_jobs",
+        "filter": {
+          "_id": {
+            "$oid": "640300000000000000000301"
+          },
+          "status": "leased",
+          "lease_token": "00000000-0000-4000-8000-000000000001"
+        },
+        "update": {
+          "$unset": {
+            "lease_token": 1,
+            "lease_expires_at": 1
+          },
+          "$set": {
+            "status": "retryable",
+            "available_at": {
+              "$date": "2026-11-15T05:00:01.000Z"
+            },
+            "last_error_code": "internal_processing_error",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_provisional_score_jobs",
+        "filter": {
+          "$or": [
+            {
+              "status": "pending",
+              "$or": [
+                {
+                  "available_at": {
+                    "$lte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "available_at": {
+                    "$exists": false
+                  }
+                }
+              ]
+            },
+            {
+              "status": "retryable",
+              "$or": [
+                {
+                  "available_at": {
+                    "$lte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "available_at": {
+                    "$exists": false
+                  }
+                }
+              ]
+            },
+            {
+              "status": "leased",
+              "lease_expires_at": {
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          ]
+        },
+        "update": {
+          "$unset": {
+            "last_error_code": 1
+          },
+          "$inc": {
+            "attempts": 1
+          },
+          "$set": {
+            "status": "leased",
+            "lease_token": "00000000-0000-4000-8000-000000000002",
+            "lease_expires_at": {
+              "$date": "2026-11-15T05:00:30.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "update",
+        "collection": "quest_provisional_score_jobs",
+        "filter": {
+          "_id": {
+            "$oid": "640300000000000000000302"
+          },
+          "status": "leased",
+          "lease_token": "00000000-0000-4000-8000-000000000002"
+        },
+        "update": {
+          "$unset": {
+            "lease_token": 1,
+            "lease_expires_at": 1
+          },
+          "$set": {
+            "status": "retryable",
+            "available_at": {
+              "$date": "2026-11-15T05:04:16.000Z"
+            },
+            "last_error_code": "internal_processing_error",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ]
+  }
+}

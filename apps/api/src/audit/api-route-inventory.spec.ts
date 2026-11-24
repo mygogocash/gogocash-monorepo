@@ -1186,11 +1186,18 @@ describe('API route inventory', () => {
       //   (`superadmin`; the write is head office only, 403
       //   GLOBAL_SETTING_COUNTRY_SCOPED, one activity row with the address
       //   masked). The two email routes share one path.
-      total: 736,
-      controllers: 128,
-      paths: 638,
-      public: 98,
-      authenticated: 149,
+      // -2 controllers / -11 paths / -14 total / -13 authenticated / -1
+      //   public 2026-11-22 (#6834 step 2): the GoGoSpend routes removed
+      //   with their module. SpendController's 13 member routes (Firebase +
+      //   terms + rate limit) and SpendBankLinkCallbackController's public
+      //   POST /spend/bank-link/callbacks (the Salt Edge callback) are gone;
+      //   each path now gets the router's 404. GET /product-access/me and the
+      //   admin product-access routes are unchanged.
+      total: 722,
+      controllers: 126,
+      paths: 627,
+      public: 97,
+      authenticated: 136,
       role_gated: 476,
       partner_scoped: 1,
       internal: 12,

@@ -27,6 +27,7 @@
     "partnerApps": [],
     "partnerCredentials": [],
     "partnerReceipts": [],
-    "breakerEvents": []
+    "breakerEvents": [],
+    "questOutbox": []
   }
 }

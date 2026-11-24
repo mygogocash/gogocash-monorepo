@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+for v in $(git rev-parse --local-env-vars); do unset "$v"; done
 # Stub-gh tests for gate.sh: the `CI / CI gate` state on the exact head, and an ERROR line
 # (never "none", which means "not started") when a gh call fails. Nothing talks to GitHub.
 # usage: test-gate.sh [gate.sh]   (needs jq)

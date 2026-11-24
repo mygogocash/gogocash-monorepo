@@ -4,14 +4,20 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import { Types } from 'mongoose';
+import { Types, type ClientSession } from 'mongoose';
+
+import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+import { MongoBrandPagesAdapter } from './brand-pages.mongo.adapter';
 import { BrandPagesService } from './brand-pages.service';
+
+/** The session of the Brand info transaction: a stand-in the transaction bridge accepts. */
+const SESSION = { transaction: { isActive: true } } as unknown as ClientSession;
 
 function lean<T>(value: T) {
   return {
@@ -185,7 +191,7 @@ describe('BrandPagesService', () => {
   let activity: { append: jest.Mock };
   let categoryIntegrity: {
     withNormalWrite: jest.Mock;
-    withIntegrityMutation: jest.Mock;
+    withIntegrityMutationWithTx: jest.Mock;
   };
   let service: BrandPagesService;
 
@@ -230,13 +236,17 @@ describe('BrandPagesService', () => {
     activity = { append: jest.fn().mockResolvedValue(undefined) };
     categoryIntegrity = {
       withNormalWrite: jest.fn(({ legacy }) => legacy()),
-      withIntegrityMutation: jest.fn((writer) => writer('session-1')),
+      withIntegrityMutationWithTx: jest.fn((work) =>
+        work(mongoTokenFor(SESSION)),
+      ),
     };
     service = new BrandPagesService(
-      offerModel as never,
-      brandModel as never,
-      couponModel as never,
-      feeRateModel as never,
+      new MongoBrandPagesAdapter(
+        offerModel as never,
+        brandModel as never,
+        couponModel as never,
+        feeRateModel as never,
+      ),
       adminService as never,
       activity as never,
       categoryIntegrity as never,
@@ -1256,8 +1266,10 @@ describe('BrandPagesService', () => {
         ACTOR,
       );
 
-      expect(categoryIntegrity.withIntegrityMutation).toHaveBeenCalledTimes(1);
-      expect(infoWrites()[0].options).toEqual({ session: 'session-1' });
+      expect(
+        categoryIntegrity.withIntegrityMutationWithTx,
+      ).toHaveBeenCalledTimes(1);
+      expect(infoWrites()[0].options).toEqual({ session: SESSION });
     });
 
     it('given a brand-info save > then it is logged with who made it and what changed', async () => {

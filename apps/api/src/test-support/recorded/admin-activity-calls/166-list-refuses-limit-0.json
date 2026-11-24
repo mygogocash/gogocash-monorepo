@@ -1,0 +1,22 @@
+{
+  "call": {
+    "service": "AdminActivityService",
+    "method": "list",
+    "input": {
+      "limit": 0
+    }
+  },
+  "output": {
+    "threw": "BadRequestException",
+    "status": 400,
+    "message": "limit must be an integer between 1 and 100"
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "heard": [],
+    "logs": [],
+    "failures": []
+  }
+}

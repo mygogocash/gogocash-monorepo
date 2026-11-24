@@ -138,7 +138,13 @@ class MemoryCollection {
   updateOne(
     filter: Doc,
     update: { $set?: Doc },
-  ): { exec: () => Promise<{ modifiedCount: number }> } {
+  ): {
+    exec: () => Promise<{ modifiedCount: number }>;
+    then: (
+      resolve: (v: { modifiedCount: number }) => unknown,
+      reject?: (e: unknown) => unknown,
+    ) => Promise<unknown>;
+  } {
     const exec = async () => {
       if (this.fail === 'write') throw new Error('partner write down');
       const row = this.docs.find((d) => matches(d, filter));
@@ -146,7 +152,10 @@ class MemoryCollection {
       Object.assign(row, update.$set ?? {});
       return { modifiedCount: 1 };
     };
-    return { exec };
+    return {
+      exec,
+      then: (resolve, reject) => exec().then(resolve, reject),
+    };
   }
 
   async findOneAndUpdate(

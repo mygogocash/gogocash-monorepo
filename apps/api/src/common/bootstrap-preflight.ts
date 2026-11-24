@@ -22,6 +22,10 @@ import {
  * added only to main.ts would protect the HTTP service while the worker runs
  * the very jobs the guard exists for. Returns the NestFactory options carrying
  * the PostHog dual-write logger when POSTHOG_LOGS_ENABLED.
+ *
+ * Firebase erasure credentials are NOT a boot gate: money crons must keep
+ * running when FIREBASE_SERVICE_ACCOUNT_JSON is unset. The nightly erasure
+ * job skips only the login-removal step and alerts with reason=missing_credential.
  */
 export function runBootstrapPreflight(): {
   logger?: NonNullable<ReturnType<typeof resolveNestLoggerForPostHog>>;

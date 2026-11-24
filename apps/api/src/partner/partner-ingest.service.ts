@@ -265,6 +265,11 @@ export class PartnerIngestService {
         credential_env?: 'live' | 'sandbox';
         event_id?: string;
         action_key?: string;
+        occurred_at?: Date | null;
+        amount_minor?: number | null;
+        tx_hash?: string | null;
+        log_index?: number | null;
+        chain_id?: number | null;
         config_revision?: number;
       };
       // Identity may have linked after we parked PARTNER_IDENTITY_UNLINKED.
@@ -296,6 +301,11 @@ export class PartnerIngestService {
                 credential_env: prior.credential_env,
                 event_id: prior.event_id,
                 action_key: prior.action_key,
+                occurred_at: prior.occurred_at,
+                amount_minor: prior.amount_minor,
+                tx_hash: prior.tx_hash,
+                log_index: prior.log_index,
+                chain_id: prior.chain_id,
                 config_revision: prior.config_revision,
               },
               userId:

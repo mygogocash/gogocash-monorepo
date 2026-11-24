@@ -1,0 +1,204 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/user?page=0&limit=0"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1556",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"614-uYE0YRRenvBv7tQ/v3h1tgHb3Bs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "639901000000000000000001",
+          "username": "alpha_th_one",
+          "email": "alpha.one@example.invalid",
+          "address": "0x1111111111111111111111111111111111111111",
+          "market": "TH"
+        },
+        {
+          "_id": "639901000000000000000004",
+          "username": "bravo_th_two",
+          "email": "bravo.two@example.invalid",
+          "address": "0x2222222222222222222222222222222222222222",
+          "market": "TH"
+        },
+        {
+          "_id": "639901000000000000000021",
+          "username": "charlie_vn_three",
+          "email": "charlie.three@example.invalid",
+          "address": "0x3333333333333333333333333333333333333333",
+          "market": "VN"
+        },
+        {
+          "market": "TH",
+          "_id": "639901000000000000000022",
+          "username": "delta_nomarket_four",
+          "email": "delta.four@example.invalid",
+          "address": "0x4444444444444444444444444444444444444444"
+        },
+        {
+          "_id": "639901000000000000000023",
+          "username": "echo_nullmarket_five",
+          "email": "echo.five@example.invalid",
+          "address": "0x5555555555555555555555555555555555555555",
+          "market": null
+        },
+        {
+          "_id": "639901000000000000000024",
+          "username": "a.b+c_exact",
+          "email": "six@example.invalid",
+          "address": "0x6666",
+          "market": "TH"
+        },
+        {
+          "_id": "639901000000000000000025",
+          "username": "axbc_exact",
+          "email": "seven@example.invalid",
+          "address": "0x7777",
+          "market": "TH"
+        },
+        {
+          "_id": "639901000000000000000007",
+          "username": "UniqueUserToken",
+          "email": "eight@example.invalid",
+          "address": "0x8888",
+          "market": "TH"
+        },
+        {
+          "_id": "639901000000000000000013",
+          "username": "nine_user",
+          "email": "unique.mail@example.invalid",
+          "address": "0x9999",
+          "market": "TH"
+        },
+        {
+          "_id": "639901000000000000000014",
+          "username": "ten_user",
+          "email": "ten@example.invalid",
+          "address": "0xDEADBEEF99",
+          "market": "TH"
+        }
+      ],
+      "pagination": {
+        "page": 1,
+        "limit": 10,
+        "total": 12,
+        "totalPages": 2
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {}
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": 10,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "username": 1,
+          "email": 1,
+          "address": 1,
+          "market": 1
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T11:43:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "user.list_viewed",
+          "entity_type": "user",
+          "summary": "Viewed customer list",
+          "metadata": {
+            "result_count": 12,
+            "page": 1,
+            "limit": 10,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": [
+              "639901000000000000000001",
+              "639901000000000000000004",
+              "639901000000000000000021",
+              "639901000000000000000022",
+              "639901000000000000000023",
+              "639901000000000000000024",
+              "639901000000000000000025",
+              "639901000000000000000007",
+              "639901000000000000000013",
+              "639901000000000000000014"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T11:43:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "rows": {},
+    "activity": [
+      {
+        "access_kind": "read",
+        "action": "user.list_viewed",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "actor_type": "admin",
+        "entity_type": "user",
+        "expire_at": "occurred_at + 365 days",
+        "metadata": {
+          "limit": 10,
+          "page": 1,
+          "query_kind": "empty",
+          "query_len": 0,
+          "result_count": 12,
+          "subject_ids": [
+            "639901000000000000000001",
+            "639901000000000000000004",
+            "639901000000000000000021",
+            "639901000000000000000022",
+            "639901000000000000000023",
+            "639901000000000000000024",
+            "639901000000000000000025",
+            "639901000000000000000007",
+            "639901000000000000000013",
+            "639901000000000000000014"
+          ]
+        },
+        "occurred_at": {},
+        "summary": "Viewed customer list"
+      }
+    ],
+    "standInCalls": [],
+    "logs": []
+  }
+}
