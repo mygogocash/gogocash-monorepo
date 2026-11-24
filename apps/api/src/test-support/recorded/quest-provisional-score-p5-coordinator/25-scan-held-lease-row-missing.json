@@ -18,7 +18,8 @@
             "$fresh": true
           },
           "expires_at": {
-            "$fresh": true
+            "$fresh": true,
+            "released": false
           },
           "lease_key": "quest-provisional-score:gap-scan:v1",
           "owner_token": "vanished",

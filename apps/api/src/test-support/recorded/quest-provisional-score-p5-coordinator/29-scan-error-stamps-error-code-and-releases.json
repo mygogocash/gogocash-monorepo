@@ -20,7 +20,8 @@
             "$fresh": true
           },
           "expires_at": {
-            "$fresh": true
+            "$fresh": true,
+            "released": true
           },
           "last_error_code": "conversion_gap_scan_failed",
           "lease_key": "quest-provisional-score:gap-scan:v1",

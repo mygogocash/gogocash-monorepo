@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 import { Logger } from '@nestjs/common';
@@ -28,10 +28,7 @@ import {
 } from 'src/withdraw/schemas/conversion.schema';
 
 import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coordinator';
-import {
-  stableScorePayloadHash,
-  TRACKED_PENDING_POLICY,
-} from './quest-provisional-score.policy';
+import { TRACKED_PENDING_POLICY } from './quest-provisional-score.policy';
 import {
   QuestConversionScoreState,
   QuestConversionScoreStateSchema,
@@ -91,6 +88,7 @@ const Q_NOT_ALLOWLISTED = '640300000000000000000005';
 const Q_GRACE_AT_OBS = '640300000000000000000006';
 const Q_WIN_END_AT_CONV = '640300000000000000000007';
 const Q_WIN_START_AFTER = '640300000000000000000008';
+const Q_HEX_MIXED = '6403000000000000000000ab';
 
 const USER_A = '640300000000000000000101';
 
@@ -194,14 +192,20 @@ function sortKeysRecursively(value: unknown): unknown {
 
 const HEX64_RE = /^[a-f0-9]{64}$/;
 
+function sha256Hex(preimage: Record<string, unknown>): string {
+  return createHash('sha256')
+    .update(JSON.stringify(sortKeysRecursively(preimage)))
+    .digest('hex');
+}
+
 /**
- * Checks each 64-hex `job_key` and `event_key` against a preimage spelled out
- * in this function and hashed with `stableScorePayloadHash`. It does not call
- * `questScoreTransitionEventKey`: a change inside that function must fail
- * here. An object that carries the key without those fields (a find filter)
- * is still replaced with a stand-in. Stand-ins (`job-key-0001`,
- * `event-key-0001`) keep the recorded JSON free of high-entropy digests, and
- * `.gitleaks.toml` stays unchanged.
+ * Checks each 64-hex `job_key` and `event_key` against a hand-sorted preimage
+ * spelled out in this function and hashed independently with `createHash('sha256')`.
+ * It does not call `stableScorePayloadHash` or `questScoreTransitionEventKey`: a
+ * key-only change inside either function must fail here. An object that carries
+ * the key without those fields (a find filter) is still replaced with a stand-in.
+ * Stand-ins (`job-key-0001`, `event-key-0001`) keep the recorded JSON free of
+ * high-entropy digests, and `.gitleaks.toml` stays unchanged.
  */
 function createSha256KeyMasker(): {
   reset: () => void;
@@ -261,11 +265,11 @@ function createSha256KeyMasker(): {
                   ? 0
                   : null;
             expect(val).toBe(
-              stableScorePayloadHash({
-                quest_id: questId,
+              sha256Hex({
                 conversion_id: conversionId,
-                source_payload_hash: obj.source_payload_hash,
+                quest_id: questId,
                 source_authoritative: obj.source_authoritative === true,
+                source_payload_hash: obj.source_payload_hash,
                 source_transition_version: expectedTransitionVersion,
               }),
             );
@@ -280,16 +284,16 @@ function createSha256KeyMasker(): {
           ) {
             const replay_generation = obj.replay_generation;
             expect(val).toBe(
-              stableScorePayloadHash({
-                quest_id: questId,
+              sha256Hex({
                 conversion_id: conversionId,
-                source_payload_hash: obj.source_payload_hash,
-                epoch: obj.epoch,
                 delta: obj.delta,
+                epoch: obj.epoch,
+                quest_id: questId,
                 ...(typeof replay_generation === 'number' &&
                 replay_generation > 0
                   ? { replay_generation }
                   : {}),
+                source_payload_hash: obj.source_payload_hash,
               }),
             );
           }
@@ -408,15 +412,37 @@ describeLocalMongo(
           return sortKeysRecursively(
             changes.map((change) => {
               const row = { ...change.row };
-              for (const field of ['expires_at', 'createdAt'] as const) {
-                const val = row[field] as { $date?: string } | undefined;
-                if (
-                  val &&
-                  typeof val.$date === 'string' &&
-                  !SEEDED_LEASE_DATES.has(val.$date)
-                ) {
-                  row[field] = { $fresh: true };
-                }
+              const createdVal = row.createdAt as
+                { $date?: string } | undefined;
+              const expiresVal = row.expires_at as
+                { $date?: string } | undefined;
+              const createdMs =
+                createdVal && typeof createdVal.$date === 'string'
+                  ? Date.parse(createdVal.$date)
+                  : Number.NaN;
+              const expiresMs =
+                expiresVal && typeof expiresVal.$date === 'string'
+                  ? Date.parse(expiresVal.$date)
+                  : Number.NaN;
+              const freshCreated =
+                typeof createdVal?.$date === 'string' &&
+                !SEEDED_LEASE_DATES.has(createdVal.$date);
+              const freshExpires =
+                typeof expiresVal?.$date === 'string' &&
+                !SEEDED_LEASE_DATES.has(expiresVal.$date);
+              if (freshCreated) {
+                row.createdAt = { $fresh: true };
+              }
+              if (freshExpires) {
+                row.expires_at =
+                  freshCreated &&
+                  Number.isFinite(createdMs) &&
+                  Number.isFinite(expiresMs)
+                    ? {
+                        $fresh: true,
+                        released: expiresMs - createdMs < 55_000,
+                      }
+                    : { $fresh: true };
               }
               return { op: change.op, row };
             }),
@@ -1127,9 +1153,12 @@ describeLocalMongo(
           await clearAll();
           setEnvKey(
             'QUEST_PROVISIONAL_SCORE_QUEST_IDS',
-            `not-a-hex-id, 123456, ${Q_LIVE.toUpperCase()}, bad_gggggggggggggggggggg`,
+            `not-a-hex-id, 123456, ${Q_HEX_MIXED.toUpperCase()}, bad_gggggggggggggggggggg`,
           );
           await seedActiveQuests();
+          await connection
+            .collection(COLLECTIONS.quests)
+            .insertOne(questDoc(Q_HEX_MIXED));
         },
         run: () =>
           caught(() =>
@@ -1402,6 +1431,7 @@ describeLocalMongo(
             const flagsAndNonFinite =
               await coordinator.enqueueConversionDocument(
                 conversionDoc(CONV_1, {
+                  currency: 'thb',
                   flagged: true,
                   quest_synthetic_reward: true,
                   sale_amount: Number.NaN,
@@ -1419,6 +1449,46 @@ describeLocalMongo(
               RECORDED_AT,
             );
             return { flagsAndNonFinite, invalidAddress };
+          }),
+      },
+      {
+        name: '18c-ecd-reenqueue-completed-job-later-observed-at',
+        call: call(
+          'QuestProvisionalScoreCoordinator',
+          'enqueueConversionDocument',
+          {
+            reenqueueCompletedLaterObservedAt: true,
+          },
+        ),
+        prepare: async () => {
+          await clearAll();
+          await connection
+            .collection(COLLECTIONS.quests)
+            .insertOne(questDoc(Q_LIVE));
+        },
+        run: () =>
+          caught(async () => {
+            const earlierAt = new Date('2026-11-15T04:00:00.000Z');
+            const conv = conversionDoc(CONV_1);
+            const first = await coordinator.enqueueConversionDocument(
+              conv,
+              earlierAt,
+            );
+            await connection.collection(COLLECTIONS.jobs).updateOne(
+              { conversion_id: oid(CONV_1) },
+              {
+                $set: {
+                  status: 'completed',
+                  attempts: 1,
+                  completed_at: new Date('2026-11-15T04:15:00.000Z'),
+                },
+              },
+            );
+            const second = await coordinator.enqueueConversionDocument(
+              conv,
+              RECORDED_AT,
+            );
+            return { first, second };
           }),
       },
       {
@@ -1560,6 +1630,26 @@ describeLocalMongo(
                     { $set: { owner_token: 'vanished' } },
                   );
               }
+              return lease;
+            });
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
+      },
+      {
+        name: '25b-scan-held-lease-read-error',
+        call: call('QuestProvisionalScoreCoordinator', 'scheduledGapScan', {
+          heldLeaseReadError: true,
+        }),
+        prepare: async () => {
+          await clearAll();
+          const origAcquire = leases.acquire.bind(leases);
+          jest
+            .spyOn(leases, 'acquire')
+            .mockImplementationOnce(async (key, ttlMs) => {
+              const lease = await origAcquire(key, ttlMs);
+              jest
+                .spyOn(leaseModel, 'findOne')
+                .mockRejectedValueOnce(new Error('lease read failed'));
               return lease;
             });
         },
@@ -1713,12 +1803,105 @@ describeLocalMongo(
         run: () => caught(() => coordinator.scheduledGapScan()),
       },
       {
+        name: '28b-scan-full-page-sort-updated-at-before-id',
+        call: call('QuestProvisionalScoreCoordinator', 'scheduledGapScan', {
+          fullPageSortUpdatedAtFirst: true,
+        }),
+        prepare: async () => {
+          await clearAll();
+          await connection
+            .collection(COLLECTIONS.quests)
+            .insertOne(questDoc(Q_LIVE));
+          const from = new Date('2026-11-15T04:00:00.000Z');
+          await connection.collection(COLLECTIONS.leases).insertOne({
+            _id: oid(hex24(1, '64038400')),
+            lease_key: GAP_SCAN_LEASE_KEY,
+            owner_token: 'expired-holder',
+            expires_at: LEASE_PAST,
+            last_completed_at: from,
+          });
+          const batch: Record<string, unknown>[] = [];
+          // Lowest _id has newest updatedAt so dropping updatedAt from sort pulls it into the page.
+          batch.push(
+            conversionDoc(hex24(1, '64037100'), {
+              conversion_id: 51001,
+              datetime_conversion: CONVERSION_AT,
+              updatedAt: RECORDED_AT,
+            }),
+          );
+          for (let i = 2; i <= 500; i += 1) {
+            batch.push(
+              conversionDoc(hex24(i, '64037100'), {
+                conversion_id: 51000 + i,
+                datetime_conversion: undefined,
+                updatedAt: new Date('2026-11-15T04:10:00.000Z'),
+              }),
+            );
+          }
+          batch.push(
+            conversionDoc(hex24(501, '64037100'), {
+              conversion_id: 51501,
+              datetime_conversion: undefined,
+              updatedAt: new Date('2026-11-15T04:20:00.000Z'),
+            }),
+          );
+          await connection
+            .collection(COLLECTIONS.conversions)
+            .insertMany(batch);
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
+      },
+      {
+        name: '28c-scan-no-cursor-excludes-future-updated-at',
+        call: call('QuestProvisionalScoreCoordinator', 'scheduledGapScan', {
+          noCursorExcludesFuture: true,
+        }),
+        prepare: async () => {
+          await clearAll();
+          await seedActiveQuests();
+          await connection.collection(COLLECTIONS.conversions).insertMany([
+            conversionDoc(CONV_1, {
+              conversion_id: 8051,
+              updatedAt: new Date('2026-11-15T04:59:00.000Z'),
+            }),
+            conversionDoc(CONV_2, {
+              conversion_id: 8052,
+              updatedAt: new Date(RECORDED_AT.getTime() + 1),
+            }),
+          ]);
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
+      },
+      {
         name: '29-scan-error-stamps-error-code-and-releases',
         call: call('QuestProvisionalScoreCoordinator', 'scheduledGapScan', {
           scanError: true,
         }),
         prepare: async () => {
           await clearAll();
+        },
+        run: () => {
+          const down = new QuestProvisionalScoreCoordinator(
+            conversionDownModel as never,
+            questModel as never,
+            jobModel as never,
+            leaseModel as never,
+            stateModel as never,
+            leases as LeasePort,
+          );
+          return caught(() => down.scheduledGapScan());
+        },
+      },
+      {
+        name: '29b-scan-error-stamp-failure-replaces-error',
+        call: call('QuestProvisionalScoreCoordinator', 'scheduledGapScan', {
+          errorStampFailure: true,
+        }),
+        prepare: async () => {
+          await clearAll();
+          jest
+            .spyOn(leaseModel, 'updateOne')
+            .mockRejectedValueOnce(new Error('lease error stamp failed'));
         },
         run: () => {
           const down = new QuestProvisionalScoreCoordinator(
@@ -1817,6 +2000,80 @@ describeLocalMongo(
         run: () => caught(() => coordinator.scheduledGapScan()),
       },
       {
+        name: '30c-scan-heartbeat-renewal-succeeds',
+        call: call('QuestProvisionalScoreCoordinator', 'scheduledGapScan', {
+          heartbeatSucceeds: true,
+        }),
+        prepare: async () => {
+          await clearAll();
+          await seedActiveQuests();
+          await connection.collection(COLLECTIONS.conversions).insertOne(
+            conversionDoc(CONV_1, {
+              conversion_id: 8105,
+              updatedAt: new Date('2026-11-15T04:59:00.000Z'),
+            }),
+          );
+          let capturedHeartbeat: (() => void) | undefined;
+          jest.spyOn(globalThis, 'setInterval').mockImplementation(((
+            cb: () => void,
+          ) => {
+            capturedHeartbeat = cb;
+            return { unref: () => undefined } as unknown as ReturnType<
+              typeof setInterval
+            >;
+          }) as typeof setInterval);
+          jest
+            .spyOn(globalThis, 'clearInterval')
+            .mockImplementation(() => undefined);
+          const origRenew = leases.renew.bind(leases);
+          let renewPromise: Promise<boolean> | undefined;
+          jest
+            .spyOn(leases, 'renew')
+            .mockImplementationOnce(async (lease, ttlMs) => {
+              renewPromise = origRenew(lease, ttlMs);
+              return renewPromise;
+            });
+          const origEnqueue =
+            coordinator.enqueueConversionDocument.bind(coordinator);
+          jest
+            .spyOn(coordinator, 'enqueueConversionDocument')
+            .mockImplementationOnce(async (...args) => {
+              const count = await origEnqueue(...args);
+              capturedHeartbeat?.();
+              await new Promise((resolve) => setImmediate(resolve));
+              await renewPromise;
+              return count;
+            });
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
+      },
+      {
+        name: '30d-scan-pre-checkpoint-heartbeat-lost-fails-closed',
+        call: call('QuestProvisionalScoreCoordinator', 'scheduledGapScan', {
+          preCheckpointHeartbeatLost: true,
+        }),
+        prepare: async () => {
+          await clearAll();
+          let capturedHeartbeat: (() => void) | undefined;
+          jest.spyOn(globalThis, 'setInterval').mockImplementation(((
+            cb: () => void,
+          ) => {
+            capturedHeartbeat = cb;
+            return { unref: () => undefined } as unknown as ReturnType<
+              typeof setInterval
+            >;
+          }) as typeof setInterval);
+          jest
+            .spyOn(globalThis, 'clearInterval')
+            .mockImplementationOnce(() => {
+              capturedHeartbeat?.();
+            })
+            .mockImplementation(() => undefined);
+          jest.spyOn(leases, 'renew').mockResolvedValueOnce(false);
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
+      },
+      {
         name: '31-scan-checkpoint-cas-loss',
         call: call('QuestProvisionalScoreCoordinator', 'scheduledGapScan', {
           checkpointCasLost: true,
@@ -1848,6 +2105,19 @@ describeLocalMongo(
         run: () => caught(() => coordinator.scheduledGapScan()),
       },
       {
+        name: '31b-scan-checkpoint-update-error',
+        call: call('QuestProvisionalScoreCoordinator', 'scheduledGapScan', {
+          checkpointUpdateError: true,
+        }),
+        prepare: async () => {
+          await clearAll();
+          jest
+            .spyOn(leaseModel, 'updateOne')
+            .mockRejectedValueOnce(new Error('checkpoint write failed'));
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
+      },
+      {
         name: '32-scan-post-checkpoint-release-error-warns',
         call: call('QuestProvisionalScoreCoordinator', 'scheduledGapScan', {
           postCheckpointReleaseError: true,
@@ -1857,6 +2127,26 @@ describeLocalMongo(
           jest
             .spyOn(leases, 'release')
             .mockRejectedValueOnce(new Error('transient release failure'));
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
+      },
+      {
+        name: '33-scan-zero-transition-version-keys-as-null',
+        call: call('QuestProvisionalScoreCoordinator', 'scheduledGapScan', {
+          zeroTransitionVersion: true,
+        }),
+        prepare: async () => {
+          await clearAll();
+          await connection
+            .collection(COLLECTIONS.quests)
+            .insertOne(questDoc(Q_LIVE));
+          await connection.collection(COLLECTIONS.conversions).insertOne(
+            conversionDoc(CONV_1, {
+              conversion_id: 8201,
+              updatedAt: new Date('2026-11-15T04:59:00.000Z'),
+              lifecycle_transition_version: 0,
+            }),
+          );
         },
         run: () => caught(() => coordinator.scheduledGapScan()),
       },

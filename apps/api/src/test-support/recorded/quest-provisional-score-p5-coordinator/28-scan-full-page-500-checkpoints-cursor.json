@@ -58,7 +58,8 @@
             "$fresh": true
           },
           "expires_at": {
-            "$fresh": true
+            "$fresh": true,
+            "released": true
           },
           "last_completed_at": {
             "$date": "2026-11-15T05:00:00.000Z"
