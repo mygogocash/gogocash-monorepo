@@ -81,6 +81,18 @@
     "offers": [],
     "conversions": [],
     "deeplinks": [],
-    "opsAlertCalls": []
+    "opsAlertCalls": [
+      [
+        {
+          "event": "ops.affiliate.involve_mint_quota_warn",
+          "occurrenceId": "involve-mint-quota-warn:2026-11-22",
+          "vars": {
+            "count": "9",
+            "reference": "10",
+            "occurredAt": "2026-11-22T05:31:00.000Z"
+          }
+        }
+      ]
+    ]
   }
 }

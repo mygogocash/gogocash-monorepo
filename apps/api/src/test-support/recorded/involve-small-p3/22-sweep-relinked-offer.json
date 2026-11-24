@@ -6,8 +6,8 @@
   },
   "output": {
     "result": {
-      "due": 1,
-      "extended": 1,
+      "due": 2,
+      "extended": 2,
       "unchanged": 0,
       "skipped_member": 0,
       "truncated": false
@@ -76,7 +76,8 @@
           },
           "offer_id": {
             "$in": [
-              9001
+              9001,
+              9003
             ]
           }
         },
@@ -103,8 +104,11 @@
           "offer_id": {
             "$in": [
               9001,
+              9003,
               501,
-              777
+              777,
+              503,
+              779
             ]
           },
           "source": {
@@ -156,7 +160,9 @@
           "offer_id": {
             "$in": [
               501,
-              777
+              777,
+              503,
+              779
             ]
           }
         },
@@ -174,6 +180,28 @@
         "collection": "affiliate_mint_reservations",
         "filter": {
           "_id": "6398c1000000000000000008",
+          "status": "committed",
+          "expires_at": {
+            "$gt": {
+              "$date": "2026-11-22T05:22:00.000Z"
+            }
+          }
+        },
+        "update": {
+          "$max": {
+            "expires_at": {
+              "$date": "2026-11-29T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "_id": "6398c1000000000000000010",
           "status": "committed",
           "expires_at": {
             "$gt": {
@@ -209,6 +237,35 @@
           "merchant_id": 77,
           "destination_url": "https://recorded.example.test/involve-small-p3",
           "destination_hash": "6398c1000000000000000008",
+          "owner_token": "recorded-owner",
+          "attempt_token": "recorded-attempt",
+          "lease_expires_at": {
+            "$date": "2026-11-24T05:00:00.000Z"
+          },
+          "created_at": {
+            "$date": "2026-08-26T05:00:00.000Z"
+          },
+          "updated_at": {
+            "$date": "2026-08-26T05:00:00.000Z"
+          },
+          "expires_at": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": "6398c1000000000000000010",
+          "source": "involve",
+          "status": "committed",
+          "user_id": {
+            "$oid": "6398a1000000000000000001"
+          },
+          "offer_id": 9003,
+          "merchant_id": 77,
+          "destination_url": "https://recorded.example.test/involve-small-p3",
+          "destination_hash": "6398c1000000000000000010",
           "owner_token": "recorded-owner",
           "attempt_token": "recorded-attempt",
           "lease_expires_at": {

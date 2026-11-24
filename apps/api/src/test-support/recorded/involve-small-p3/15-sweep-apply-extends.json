@@ -7,8 +7,8 @@
   "output": {
     "result": {
       "due": 2,
-      "extended": 2,
-      "unchanged": 0,
+      "extended": 1,
+      "unchanged": 1,
       "skipped_member": 0,
       "truncated": false
     }
@@ -150,28 +150,6 @@
         "op": "update",
         "collection": "affiliate_mint_reservations",
         "filter": {
-          "_id": "6398c1000000000000000094",
-          "status": "committed",
-          "expires_at": {
-            "$gt": {
-              "$date": "2026-11-22T05:15:00.000Z"
-            }
-          }
-        },
-        "update": {
-          "$max": {
-            "expires_at": {
-              "$date": "2026-11-29T05:00:00.000Z"
-            }
-          }
-        },
-        "upsert": false,
-        "multi": false
-      },
-      {
-        "op": "update",
-        "collection": "affiliate_mint_reservations",
-        "filter": {
           "_id": "6398c1000000000000000001",
           "status": "committed",
           "expires_at": {
@@ -208,35 +186,6 @@
           "merchant_id": 77,
           "destination_url": "https://recorded.example.test/involve-small-p3",
           "destination_hash": "6398c1000000000000000001",
-          "owner_token": "recorded-owner",
-          "attempt_token": "recorded-attempt",
-          "lease_expires_at": {
-            "$date": "2026-11-24T05:00:00.000Z"
-          },
-          "created_at": {
-            "$date": "2026-08-26T05:00:00.000Z"
-          },
-          "updated_at": {
-            "$date": "2026-08-26T05:00:00.000Z"
-          },
-          "expires_at": {
-            "$date": "2026-11-29T05:00:00.000Z"
-          }
-        }
-      },
-      {
-        "op": "updated",
-        "row": {
-          "_id": "6398c1000000000000000094",
-          "source": "involve",
-          "status": "committed",
-          "user_id": {
-            "$oid": "6398a1000000000000000002"
-          },
-          "offer_id": 5116,
-          "merchant_id": 77,
-          "destination_url": "https://recorded.example.test/involve-small-p3",
-          "destination_hash": "6398c1000000000000000094",
           "owner_token": "recorded-owner",
           "attempt_token": "recorded-attempt",
           "lease_expires_at": {
