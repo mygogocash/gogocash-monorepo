@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+for v in $(git rev-parse --local-env-vars); do unset "$v"; done
 # Tests closeout.sh's clean_status function, extracted verbatim, on a throwaway repo:
 # only an untracked .local/ (the gh state folder) counts as clean.
 # usage: test-clean-status.sh [closeout.sh]

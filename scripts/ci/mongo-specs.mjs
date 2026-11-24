@@ -152,6 +152,7 @@
  * steps, so `depot ci metrics --run <id>` stays the billing source.
  */
 import { execFileSync } from "node:child_process";
+import { scrubGitEnv } from "../lib/scrub-git-env.mjs";
 import {
   appendFileSync,
   existsSync,
@@ -1281,7 +1282,12 @@ export function selectAffected({ specs, changed, outside = [], graph, hasModuleF
 }
 
 function git(args, cwd) {
-  return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  return execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    env: scrubGitEnv(),
+  });
 }
 
 /**

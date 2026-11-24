@@ -1,0 +1,65 @@
+{
+  "call": {
+    "service": "RejectionReasonService",
+    "method": "loadOverrides"
+  },
+  "output": {
+    "result": {
+      "first": {
+        "cached note": "other"
+      },
+      "second": {
+        "cached note": "other"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "rejection_reason_note_maps",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "note_key": 1,
+          "type": 1,
+          "_id": 0
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "rejection_reason_note_maps",
+        "document": {
+          "note_key": "after cache hit",
+          "type": "other",
+          "mapped_by": "admin-1",
+          "mapped_at": {
+            "$date": "2026-11-22T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "warnings": [],
+    "unmapped_rejection_notes": [],
+    "rejection_reason_note_maps": [
+      {
+        "op": "inserted",
+        "row": {
+          "note_key": "after cache hit",
+          "type": "other",
+          "mapped_by": "admin-1",
+          "mapped_at": {
+            "$date": "2026-11-22T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "affiliate_mint_reservations": [],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
+    "opsAlertCalls": []
+  }
+}

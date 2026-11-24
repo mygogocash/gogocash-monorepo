@@ -1,0 +1,122 @@
+{
+  "call": {
+    "service": "RejectionReasonService",
+    "method": "mapNote",
+    "note": "Cache clear note",
+    "type": "item_no_earn"
+  },
+  "output": {
+    "result": {
+      "before": {
+        "cache clear note": "other"
+      },
+      "after": {
+        "cache clear note": "item_no_earn"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "rejection_reason_note_maps",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "note_key": 1,
+          "type": 1,
+          "_id": 0
+        }
+      },
+      {
+        "op": "findAndModify",
+        "collection": "rejection_reason_note_maps",
+        "filter": {
+          "note_key": "cache clear note"
+        },
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2026-11-22T05:48:00.000Z"
+            },
+            "__v": 0
+          },
+          "$set": {
+            "type": "item_no_earn",
+            "mapped_by": "6398d1000000000000000001",
+            "mapped_at": {
+              "$date": "2026-11-22T05:48:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-22T05:48:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": false
+      },
+      {
+        "op": "update",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "note_key": "cache clear note"
+        },
+        "update": {
+          "$set": {
+            "open": false,
+            "mapped_type": "item_no_earn",
+            "mapped_by": "6398d1000000000000000001",
+            "mapped_at": {
+              "$date": "2026-11-22T05:48:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-22T05:48:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "find",
+        "collection": "rejection_reason_note_maps",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "note_key": 1,
+          "type": 1,
+          "_id": 0
+        }
+      }
+    ],
+    "warnings": [],
+    "unmapped_rejection_notes": [],
+    "rejection_reason_note_maps": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6b0282100305060402000001"
+          },
+          "note_key": "cache clear note",
+          "type": "item_no_earn",
+          "mapped_by": "6398d1000000000000000001",
+          "mapped_at": {
+            "$date": "2026-11-22T05:48:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T05:48:00.000Z"
+          }
+        }
+      }
+    ],
+    "affiliate_mint_reservations": [],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
+    "opsAlertCalls": []
+  }
+}

@@ -13,6 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import { scrubGitEnv } from '../lib/scrub-git-env.mjs';
 import { checkCommand } from './rules.mjs';
 
 function currentBranch(cwd) {
@@ -20,6 +21,7 @@ function currentBranch(cwd) {
     cwd,
     encoding: 'utf8',
     timeout: 2000,
+    env: scrubGitEnv(),
   });
   const name = out.status === 0 ? out.stdout.trim() : '';
   return name && name !== 'HEAD' ? name : null;

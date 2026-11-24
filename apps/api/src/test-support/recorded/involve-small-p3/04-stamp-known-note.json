@@ -1,0 +1,38 @@
+{
+  "call": {
+    "service": "RejectionReasonService",
+    "method": "stampAndQueue",
+    "status": "rejected",
+    "note": "Not match with advertiser report"
+  },
+  "output": {
+    "result": {
+      "rejection_reason_type": "shop_cant_find"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "rejection_reason_note_maps",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "note_key": 1,
+          "type": 1,
+          "_id": 0
+        }
+      }
+    ],
+    "warnings": [],
+    "unmapped_rejection_notes": [],
+    "rejection_reason_note_maps": [],
+    "affiliate_mint_reservations": [],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
+    "opsAlertCalls": []
+  }
+}

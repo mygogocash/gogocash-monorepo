@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 
-import { gitSafeEnv } from 'src/test-support/git-safe-env';
+import { scrubGitEnv } from 'src/test-support/scrub-git-env';
 
 const script = resolve(
   process.cwd(),
@@ -37,7 +37,7 @@ function gitInRepo(repo: string, args: readonly string[]): string {
   return execFileSync('git', [...args], {
     cwd: repo,
     encoding: 'utf8',
-    env: gitSafeEnv(),
+    env: scrubGitEnv(),
   });
 }
 
@@ -135,7 +135,7 @@ exit 99
     process.env.GIT_INDEX_FILE = '/tmp/nope';
 
     try {
-      const scrubbed = gitSafeEnv();
+      const scrubbed = scrubGitEnv();
 
       expect(Object.keys(scrubbed).filter((k) => k.startsWith('GIT_'))).toEqual(
         [],
@@ -232,7 +232,7 @@ exit 99
       env: {
         // Scrubbed: the QA scripts run `git -C "$REPO_ROOT" …`, and an
         // inherited GIT_DIR overrides -C, redirecting them at the outer repo.
-        ...gitSafeEnv(),
+        ...scrubGitEnv(),
         PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
         NETWORK_LOG: networkLog,
         DEPLOYMENT_PROOF_RESPONSE: JSON.stringify({
@@ -329,7 +329,7 @@ fi
       env: {
         // Scrubbed: the QA scripts run `git -C "$REPO_ROOT" …`, and an
         // inherited GIT_DIR overrides -C, redirecting them at the outer repo.
-        ...gitSafeEnv(),
+        ...scrubGitEnv(),
         PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
         NETWORK_LOG: networkLog,
         DEPLOYMENT_PROOF_RESPONSE: JSON.stringify({

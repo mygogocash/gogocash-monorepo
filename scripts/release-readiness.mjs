@@ -2,6 +2,8 @@
 
 import { spawnSync } from 'node:child_process';
 
+import { scrubGitEnv } from './lib/scrub-git-env.mjs';
+
 const REQUIRED_CHECKS = ['CI gate', 'Release readiness · DevSecOps'];
 const CANONICAL_REPOSITORY = 'mygogocash/gogocash-monorepo';
 
@@ -65,6 +67,7 @@ function isNonEmptyString(value) {
 function repositoryFromRemote(remote) {
   const result = spawnSync('git', ['remote', 'get-url', remote], {
     encoding: 'utf8',
+    env: scrubGitEnv(),
   });
   if (result.error || result.status !== 0) return undefined;
   const url = result.stdout.trim();
