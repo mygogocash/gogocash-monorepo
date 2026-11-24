@@ -42,6 +42,7 @@ import { AdminController } from './admin.controller';
 import { ADMIN_BANNERS_PORT_PROVIDER } from './admin-banners.mongo.adapter';
 import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.adapter';
 import { ADMIN_DEEP_LINK_LIST_PORT_PROVIDER } from './admin-deep-link-list.mongo.adapter';
+import { ADMIN_MYCASHBACK_USERS_PORT_PROVIDER } from './admin-mycashback-users.mongo.adapter';
 import {
   ADMIN_OFFER_REVIEW_PORT_PROVIDER,
   MongoAdminOfferReviewAdapter,
@@ -672,6 +673,10 @@ describe('AdminService', () => {
         // model stand-in below, so the deep-link list specs keep their
         // stand-in and expectations.
         ADMIN_DEEP_LINK_LIST_PORT_PROVIDER,
+        // #6402 Part 12: the real MyCashback-users adapter over the
+        // UserMyCashback and User model stand-ins below, so the MyCashback
+        // user specs keep their stand-ins and expectations.
+        ADMIN_MYCASHBACK_USERS_PORT_PROVIDER,
         { provide: AdminScopeService, useValue: adminScope },
         { provide: getModelToken(UserAdmin.name), useValue: userAdminModel },
         { provide: getModelToken(Withdraw.name), useValue: withdrawModel },

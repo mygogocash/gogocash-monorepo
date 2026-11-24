@@ -153,7 +153,6 @@ import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
 import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
-import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import {
   AdminBannersPort,
   type BannerFields,
@@ -167,6 +166,10 @@ import {
   type RailScope,
 } from './admin-curated-lists.port';
 import { AdminDeepLinkListPort } from './admin-deep-link-list.port';
+import {
+  AdminMyCashbackUsersPort,
+  type MyCashbackUsersCriteria,
+} from './admin-mycashback-users.port';
 import { AdminOfferReviewPort } from './admin-offer-review.port';
 import {
   AdminOfferSavePort,
@@ -364,7 +367,6 @@ import type { CompetitorRate } from 'src/offer/competitor-rates';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
 import { buildSuggestedAppDeeplink } from './commission-management/commission-partner.util';
 import { toPublicMyCashbackRow } from 'src/user/mycashback-public-row';
-import { buildMyCashbackLinkOwnerFilter } from 'src/user/mycashback-link';
 import type {
   AdminV2ConversionListCounts,
   AdminV2ConversionListSummary,
@@ -924,8 +926,12 @@ export class AdminService {
     // ADMIN_CATEGORY_PORT_PROVIDER fails to boot.
     private readonly adminCategory: AdminCategoryPort,
     @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
-    @InjectModel(UserMyCashback.name)
-    private userMyCashbackModel: Model<UserMyCashback>,
+    // #6402 Part 12: the MyCashback accounts and the members the
+    // MyCashback-user methods read, only through their port. In the
+    // UserMyCashback model's place, so no positional argument moves.
+    // Required: a module without ADMIN_MYCASHBACK_USERS_PORT_PROVIDER fails
+    // to boot.
+    private readonly myCashbackUsers: AdminMyCashbackUsersPort,
     // #6402 Part 27: the home, page and legacy all-brand banners, read and
     // written only through their port (the three banner models).
     private readonly banners: AdminBannersPort,
@@ -4864,8 +4870,8 @@ export class AdminService {
     actor?: AdminActor,
   ) {
     requireAdminGeoAccess(access);
-    const userId = requireObjectId(id);
-    const user = await this.userModel.findById(userId).lean();
+    const userId = requireObjectIdHex(id);
+    const user = await this.myCashbackUsers.findMemberById(userId);
     if (!user) {
       throw new NotFoundException('User not found');
     }
@@ -4900,22 +4906,17 @@ export class AdminService {
     if (!/^[0-9a-f]{24}$/i.test(trimmed)) {
       return [];
     }
-    const row = await this.userMyCashbackModel
-      .findById(trimmed)
-      // buyerToken is read only so toPublicMyCashbackRow can build the
-      // preview; the sanitiser below removes it before anything is returned.
-      .select('-withdrawalPassword')
-      .lean()
-      .exec();
+    // The buyer token is read only so toPublicMyCashbackRow can build the
+    // preview; the sanitiser below removes it before anything is returned.
+    const row = await this.myCashbackUsers.findMyCashbackUserById(trimmed);
     if (row) {
       // A MyCashback row has no market of its own: country tokens see it only
       // through its linked owner's market, and never an unlinked row (the same
       // rule as the withdraw detail page, #810).
       if (!isHqCountrySet(access.countrySet)) {
-        const ownerFilter = buildMyCashbackLinkOwnerFilter(row._id);
-        const owner = ownerFilter
-          ? await this.userModel.findOne(ownerFilter).select('market').lean()
-          : null;
+        const owner = await this.myCashbackUsers.findLinkOwnerMarket(
+          String(row._id),
+        );
         assertInScope(owner ? marketCodesOf(owner) : [], access.countrySet);
       }
       return [toPublicMyCashbackRow(row)];
@@ -5001,46 +5002,22 @@ export class AdminService {
         ? await this.allLinkedMyCashbackIds()
         : undefined;
 
-    const query = this.buildMyCashbackUsersQuery(
+    const criteria: MyCashbackUsersCriteria = {
       search,
       status,
-      linkedIds,
       bannedFilter,
-    );
+      linkedIds,
+    };
 
     // Balance sort sums every currency row (not FX-normalized). Primary-row
-    // sort would under-rank multi-wallet users; aggregation is required.
+    // sort would under-rank multi-wallet users; the port aggregates.
     if (sortKey === 'balance') {
       const [data, total] = await Promise.all([
-        this.userMyCashbackModel
-          .aggregate([
-            { $match: query },
-            {
-              $addFields: {
-                _balanceTotal: {
-                  $sum: {
-                    $map: {
-                      input: { $ifNull: ['$balance', []] },
-                      as: 'b',
-                      in: { $ifNull: ['$$b.amount', 0] },
-                    },
-                  },
-                },
-              },
-            },
-            { $sort: { _balanceTotal: -1, createdAt: -1 } },
-            { $skip: skip },
-            { $limit: limit },
-            {
-              $project: {
-                withdrawalPassword: 0,
-                buyerToken: 0,
-                _balanceTotal: 0,
-              },
-            },
-          ])
-          .exec(),
-        this.userMyCashbackModel.countDocuments(query).exec(),
+        this.myCashbackUsers.listMyCashbackUsersByBalance(criteria, {
+          skip,
+          limit,
+        }),
+        this.myCashbackUsers.countMyCashbackUsers(criteria),
       ]);
 
       return {
@@ -5055,27 +5032,12 @@ export class AdminService {
       };
     }
 
-    let sort: Record<string, 1 | -1>;
-    switch (sortKey) {
-      case 'name':
-        sort = { firstName: 1, lastName: 1, email: 1 };
-        break;
-      case 'newest':
-      default:
-        sort = { createdAt: -1 };
-        break;
-    }
-
     const [data, total] = await Promise.all([
-      this.userMyCashbackModel
-        .find(query)
-        .select('-withdrawalPassword -buyerToken')
-        .sort(sort)
-        .skip(skip)
-        .limit(limit)
-        .lean()
-        .exec(),
-      this.userMyCashbackModel.countDocuments(query).exec(),
+      this.myCashbackUsers.listMyCashbackUsers(criteria, sortKey, {
+        skip,
+        limit,
+      }),
+      this.myCashbackUsers.countMyCashbackUsers(criteria),
     ]);
 
     // Match findAll / mock paginate: empty result sets report totalPages 0.
@@ -5100,20 +5062,15 @@ export class AdminService {
    * the linked/unlinked list filter and its frame counts (#4361), which bound
    * the read with `maxTimeMS`; the list reads it unbounded, as before.
    */
-  private async allLinkedMyCashbackIds(
-    maxTimeMS?: number,
-  ): Promise<Types.ObjectId[]> {
-    const read = this.userModel.distinct('mycashback_linked_ids');
-    if (maxTimeMS !== undefined) read.maxTimeMS(maxTimeMS);
-    const raw = await read.exec();
+  private async allLinkedMyCashbackIds(maxTimeMS?: number): Promise<string[]> {
+    // Each linked value as its text, nulls left out (the port's reading).
+    const raw = await this.myCashbackUsers.listLinkedMyCashbackIds(maxTimeMS);
     const seen = new Set<string>();
-    const ids: Types.ObjectId[] = [];
-    for (const value of raw as unknown[]) {
-      if (value === null || value === undefined) continue;
-      const asString = String(value);
+    const ids: string[] = [];
+    for (const asString of raw) {
       if (!Types.ObjectId.isValid(asString) || seen.has(asString)) continue;
       seen.add(asString);
-      ids.push(new Types.ObjectId(asString));
+      ids.push(asString);
     }
     return ids;
   }
@@ -5139,17 +5096,10 @@ export class AdminService {
 
     const linked = new Set<string>();
     if (pageIds.length > 0) {
-      const owners = await this.userModel
-        .find({
-          mycashback_linked_ids: {
-            $in: pageIds.map((id) => new Types.ObjectId(id)),
-          },
-        })
-        .select('mycashback_linked_ids')
-        .lean()
-        .exec();
+      const owners = await this.myCashbackUsers.findMembersLinkingAny(pageIds);
       for (const owner of owners) {
-        for (const id of owner?.mycashback_linked_ids ?? []) {
+        for (const id of (owner?.mycashback_linked_ids as
+          unknown[] | undefined) ?? []) {
           const asString = String(id);
           // A user may link several accounts; only stamp ones on this page.
           if (pageSet.has(asString)) linked.add(asString);
@@ -5188,17 +5138,10 @@ export class AdminService {
         ADMIN_V2_SUMMARY_MAX_TIME_MS,
       );
       const count = (status: keyof AdminV2MyCashbackUsersCounts) =>
-        this.userMyCashbackModel
-          .countDocuments(
-            this.buildMyCashbackUsersQuery(
-              search,
-              status,
-              linkedIds,
-              bannedFilter,
-            ),
-          )
-          .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
-          .exec();
+        this.myCashbackUsers.countMyCashbackUsersWithin(
+          { search, status, bannedFilter, linkedIds },
+          ADMIN_V2_SUMMARY_MAX_TIME_MS,
+        );
       const [linked, unlinked, banned] = await Promise.all([
         count('linked'),
         count('unlinked'),
@@ -5229,15 +5172,13 @@ export class AdminService {
     requireAdminGeoAccess(access);
     const { search, bannedFilter } = this.myCashbackUsersFilterInput(query);
     if (!search || !isHqCountrySet(access.countrySet)) return [];
-    const rows = await this.userMyCashbackModel
-      .find(this.buildMyCashbackUsersQuery(search, '', undefined, bannedFilter))
-      .select('_id')
-      .sort({ createdAt: -1, _id: -1 })
-      .limit(MYCASHBACK_USERS_MAX_LIMIT)
-      .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
-      .lean()
-      .exec();
-    return rows.map((row) => String(row._id));
+    return this.myCashbackUsers.listMatchedMyCashbackUserIds(
+      { search, status: '', bannedFilter },
+      {
+        limit: MYCASHBACK_USERS_MAX_LIMIT,
+        maxTimeMS: ADMIN_V2_SUMMARY_MAX_TIME_MS,
+      },
+    );
   }
 
   /**
@@ -5258,55 +5199,6 @@ export class AdminService {
       status: String(params.status ?? '').trim(),
       bannedFilter: String(params.banned ?? '').trim(),
     };
-  }
-
-  private buildMyCashbackUsersQuery(
-    search: string,
-    status: string,
-    linkedIds?: Types.ObjectId[],
-    bannedFilter?: string,
-  ): Record<string, unknown> {
-    const query: Record<string, unknown> = {};
-    if (search) {
-      const safe = escapeRegexLiteral(search);
-      const or: Record<string, unknown>[] = [
-        { email: { $regex: safe, $options: 'i' } },
-        { phoneNumber: { $regex: safe, $options: 'i' } },
-        { buyerId: { $regex: safe, $options: 'i' } },
-        { firstName: { $regex: safe, $options: 'i' } },
-        { lastName: { $regex: safe, $options: 'i' } },
-      ];
-      // Exact 24-char hex only — Types.ObjectId.isValid also accepts any
-      // 12-char string, which would wrongly coerce free-text searches.
-      if (/^[0-9a-f]{24}$/i.test(search)) {
-        const objectId = new Types.ObjectId(search);
-        or.push({ _id: objectId }, { publisherId: objectId });
-      }
-      query.$or = or;
-    }
-    if (status === 'active') {
-      // Treat missing `banned` as active (legacy rows).
-      query.banned = { $ne: true };
-    } else if (status === 'banned') {
-      query.banned = true;
-    } else if (status === 'linked') {
-      // An undefined `linkedIds` here would silently match everything, so treat
-      // a missing set as "no links exist" rather than as "no filter".
-      query._id = { $in: linkedIds ?? [] };
-    } else if (status === 'unlinked') {
-      query._id = { $nin: linkedIds ?? [] };
-    }
-
-    // Independent of `status`, and applied AFTER it so an explicit ban filter
-    // wins over the legacy `status=active|banned` spelling of the same thing.
-    // Ban state and link state are separate facts and compose with AND.
-    if (bannedFilter === 'active') {
-      // Treat missing `banned` as active (legacy rows).
-      query.banned = { $ne: true };
-    } else if (bannedFilter === 'banned') {
-      query.banned = true;
-    }
-    return query;
   }
 
   private async updateBanner(
