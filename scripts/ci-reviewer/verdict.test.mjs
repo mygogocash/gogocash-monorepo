@@ -282,6 +282,11 @@ const BLOCKING_SHAPES = [
   '[x] High: x',
   `12 ${String.fromCodePoint(0x2013)} Medium, a retry loop`,
   '12 **High**: x',
+  // a list number has up to three digits, and any blank space may follow it
+  '123 High: x',
+  '123 - High: x',
+  '1  High: x',
+  '1  - High: x',
 ];
 
 test('every way to write a blocking finding turns a PASS into a FAIL', () => {
@@ -345,6 +350,11 @@ test('a PASS stays a PASS when no finding is blocking', () => {
     '1 high and 2 medium findings of the last round are closed',
     '2 medium files and 1 high file were read',
     '1234 High: a four-digit number is not a list number',
+    // a list starts at 1, so a zero in front of the word is a count
+    '0 High: none',
+    '0 Critical: none found',
+    '#0 High: none',
+    '0 - High findings were found',
   ];
   for (const line of clean) {
     const parsed = parseModelVerdict(text('VERDICT: PASS', line), head);

@@ -8366,6 +8366,65 @@ test('CI reviewer round 5: every file of main that a job copies to run is a path
     const reads = script.split('\n').filter((line) => /\bgit (?:show|archive)\b/.test(line));
     assert.equal(reads.length, shown.length + archived.length, stepName);
   }
+
+  // The copies above are not the only way to put a file there. `cp` of a file
+  // of the checkout, or a read of main under another name such as FETCH_HEAD,
+  // would write pull request code or an unprotected file beside the runner.
+  // So every line that names the folder is listed here, whole and in order.
+  const namesFolder = (text) => text.split('\n').map((line) => line.trim()).filter((line) => /\$\{?main\b|^main=/.test(line));
+  const toolCopies = (joiner) => TOOL_FILES.map((name, index) => (
+    `git show "refs/remotes/origin/main:scripts/${name}" > "$main/scripts/${name}"${index < TOOL_FILES.length - 1 ? joiner : ''}`
+  ));
+  const decideLines = [
+    'main="$CI_REVIEWER_MAIN_DIR"',
+    'mkdir -p "$OUT" "$main/scripts"',
+    ...toolCopies(' &&'),
+    'git archive "refs/remotes/origin/main" scripts/ci-reviewer | tar -x -C "$main"',
+    // The one copy from the checkout. A pull request event only: see the
+    // round 4 test "on a dispatch prepare never copies or starts the runner
+    // of the checkout".
+    'mkdir -p "$main/scripts/ci-reviewer"',
+    'cp -R scripts/ci-reviewer/. "$main/scripts/ci-reviewer/"',
+    'mkdir -p "$main/scripts/ci-reviewer"',
+    'git show "refs/remotes/origin/main:scripts/ci-reviewer/accounts.json" > "$main/scripts/ci-reviewer/accounts.json" || fail_prepare',
+    'if [ ! -f "$main/scripts/ci-reviewer/runner.mjs" ]; then',
+    'node "$main/scripts/ci-reviewer/runner.mjs" prepare',
+  ];
+  const reviewLines = [
+    'main="$CI_REVIEWER_MAIN_DIR"',
+    'mkdir -p "$OUT" "$main/scripts"',
+    ...toolCopies(''),
+    'git archive "refs/remotes/origin/main" scripts/ci-reviewer | tar -x -C "$main"',
+    'node "$main/scripts/ci-reviewer/runner.mjs" review',
+  ];
+  assert.deepEqual(namesFolder(namedStepScript(w, 'Decide eligibility')), decideLines);
+  assert.deepEqual(namesFolder(namedStepScript(w, 'Review')), reviewLines);
+  // No other step names it, by the shell name or by the path.
+  assert.deepEqual(namesFolder(w), [...decideLines, ...reviewLines]);
+  assert.deepEqual(
+    w.split('\n').map((line) => line.trim()).filter((line) => /CI_REVIEWER_MAIN_DIR|ci-reviewer-main/.test(line)),
+    [
+      'CI_REVIEWER_MAIN_DIR: ${{ runner.temp }}/ci-reviewer-main',
+      'main="$CI_REVIEWER_MAIN_DIR"',
+      'CI_REVIEWER_MAIN_DIR: ${{ runner.temp }}/ci-reviewer-main',
+      'main="$CI_REVIEWER_MAIN_DIR"',
+    ],
+  );
+  // Every git command of the file is one of four fixed shapes: the fetch of
+  // main, and a read of main by its full ref with show, cat-file -e or
+  // archive. No step reads an object through another name, and none writes a
+  // ref, a config value or the work tree.
+  const gitLines = stripComments(w).split('\n').filter((line) => /(?:^|[^A-Za-z0-9_.-])git\s/.test(line));
+  assert.equal(gitLines.length, 16);
+  for (const line of gitLines) {
+    assert.match(
+      line,
+      /\bgit -c credential\.helper= fetch --no-tags --quiet origin \+refs\/heads\/main:refs\/remotes\/origin\/main |\bgit (?:show|cat-file -e|archive) "refs\/remotes\/origin\/main[":]/,
+      `a git command of another shape: ${line.trim()}`,
+    );
+    assert.equal((line.match(/(?:^|[^A-Za-z0-9_.-])git\s/g) ?? []).length, 1, `two git commands on one line: ${line.trim()}`);
+  }
+  assert.doesNotMatch(w, /FETCH_HEAD|ORIG_HEAD|MERGE_HEAD/);
 });
 
 // One checkout step of a job: its `uses:` line and what follows, up to the next step.

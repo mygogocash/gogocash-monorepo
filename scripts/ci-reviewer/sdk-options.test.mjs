@@ -250,6 +250,9 @@ test('a package nested inside the SDK or a platform package is refused, at any d
       'a link to a file, in the platform package': (dir) => {
         fs.symlinkSync(inside(dir, sdk, 'package.json'), inside(dir, platform, 'claude'));
       },
+      // npm's own dot entries are skipped at the top of node_modules only. In
+      // the scope folder a dot name is a package name like any other.
+      'a dot folder in the scope folder': (dir) => nest(dir, '@anthropic-ai/.staging', '0.3.325'),
     };
     for (const [label, add] of Object.entries(refused)) {
       assert.equal(sdkInstallIsPinned(plant(root, top, add)), false, label);

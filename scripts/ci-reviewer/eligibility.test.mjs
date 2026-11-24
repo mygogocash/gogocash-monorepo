@@ -179,4 +179,13 @@ test('every name on the tool list is a protected path, and only that exact name'
   ]) {
     assert.equal(isProtectedPath(near), false, near);
   }
+  // The classifier's own rule is still there beside the list. Its test file
+  // is not a tool, so only the risk-tier.* rule protects it. Without this
+  // case the list would hide that rule: it covers the two names the older
+  // tests ask about.
+  assert.equal(TOOL_FILES.includes('risk-tier.test.mjs'), false);
+  assert.equal(isProtectedPath('scripts/risk-tier.test.mjs'), true);
+  assert.equal(decideEligibility(fixture({ paths: ['scripts/risk-tier.test.mjs'] })).clause, 'protected-path');
+  assert.equal(isProtectedPath('scripts/risk-tier-notes.md'), false);
+  assert.equal(isProtectedPath('scripts/risk-tierx.mjs'), false);
 });

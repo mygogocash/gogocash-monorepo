@@ -6,7 +6,7 @@ This note is the operator guide for the read-only CI reviewer. Reusable lessons 
 
 A `pull_request` event prints `NO VERDICT (dry run)`. A manual dry-run phase prints `NO VERDICT (no key)`. That phase does not mint a token and does not read the OIDC request environment.
 
-`CI_REVIEWER_PAID` must equal `on` or the run prints `NO VERDICT (paused)`. An unset switch is off. The gate job reads the switch. When it is not `on`, the review job does not start. That is the only job with `id-token: write`, so with the switch off no job of the run can ask for a token. The prepare job still prints the line. Turn paid off with `depot ci vars set CI_REVIEWER_PAID --repo mygogocash/gogocash-monorepo --value off`. Turn it on with `depot ci vars set CI_REVIEWER_PAID --repo mygogocash/gogocash-monorepo --value on`. Do not run those commands from this note. Do not print or run a Depot secret command.
+`CI_REVIEWER_PAID` must equal `on` or the run prints `NO VERDICT (paused)`. An unset switch is off. The gate job reads the switch. When it is not `on`, the review job does not start. That is the only job with `id-token: write`, so with the switch off no job that runs has that grant. The prepare job still prints the line, for a pull request that is eligible. Turn paid off with `depot ci vars set CI_REVIEWER_PAID --repo mygogocash/gogocash-monorepo --value off`. Turn it on with `depot ci vars set CI_REVIEWER_PAID --repo mygogocash/gogocash-monorepo --value on`. Do not run those commands from this note. Do not print or run a Depot secret command.
 
 A dispatch for a pull request that is closed or merged prints `NO VERDICT (pull request not open)`. The review job reads the head and the state of the pull request in one call. Only the exact state `OPEN` is reviewed. A state that cannot be read is not open.
 
@@ -97,11 +97,11 @@ The first five lines of a comment are the runner's own: the title, a blank line,
 The brief asks the model to start each finding line with its severity word and a colon. A `VERDICT: PASS` whose findings name a Critical, High or Medium finding becomes `VERDICT: FAIL`. The check reads the shape of each line in any letter case:
 
 - the word at the start of a line or of a table cell, after any symbols (a bullet, a heading, a quote, emphasis, a bracket, an arrow, an emoji), after a checked task mark `[x]`, after a list mark such as `1.`, `2)`, `1.1`, `a)` or `ii.`, and after a label such as `Severity:`, `Risk level:`, `Finding 2 -`, `Issue #3:` or `H1`;
-- the word after a bare list number, in two shapes only: the number before a dash (`1 - High`), or the number before the word and a colon (`1 High: x`, `#1 High: x`);
+- the word after a bare list number from 1 to 999, in two shapes only: the number before a dash (`1 - High`), or the number before the word and a colon (`1 High: x`, `#1 High: x`);
 - the word alone in brackets anywhere in a line, or after `Severity:` anywhere in a line;
 - the word last on a line, after a colon, a bar, or a dash that follows a space.
 
-Prose that only uses one of the words stays a PASS, and so does a count such as `3 high-priority tests` or `0 Critical, 0 High`. The check is a net under the model's own first line, not a parser: text written to slip through it can. It can turn a PASS into a FAIL and never the other way.
+Prose that only uses one of the words stays a PASS, and so does a count such as `3 high-priority tests`, `0 Critical, 0 High` or `0 High: none`. A count from 1 up that is written like a finding is read as one: `2 Medium: none open` becomes a FAIL. The check is a net under the model's own first line, not a parser: text written to slip through it can. It can turn a PASS into a FAIL and never the other way.
 
 ## The verdict scan
 

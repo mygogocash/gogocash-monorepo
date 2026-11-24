@@ -14,10 +14,11 @@ const HEAD_LINE = /^[0-9a-f]{40}$/;
  * bare list number before the word and a colon ("1 High: x"), and a list
  * letter or roman numeral with its mark ("a)" "ii.").
  *
- * A bare number counts only in those two shapes. "3 high-priority tests" and
- * "0 Critical, 0 High" are counts, not findings.
+ * A bare number counts only in those two shapes, and only from 1 up: a list
+ * starts at 1. "3 high-priority tests", "0 Critical, 0 High" and
+ * "0 High: none" are counts, not findings.
  */
-const LEAD = /^(?:\[![A-Za-z]{1,16}\]|\[x\](?=\s)|<\/?[A-Za-z][^>]{0,40}>|(?:(?!\[x\]\s)[^\p{L}\p{N}])+|\d{1,3}(?:\.\d{1,3}){1,3}(?=\s)|\d{1,3}(?:\.\d{1,3}){0,3}[.):](?=\s)|\d{1,3}(?=\s+[-\u2013\u2014]\s)|\d{1,3}(?=\s+(?:\*\*|__|`)?(?:critical|high|medium)(?:\*\*|__|`)?\s*:)|(?:[A-Za-z]|[ivxlcdm]{1,6})[.)](?=\s))/iu;
+const LEAD = /^(?:\[![A-Za-z]{1,16}\]|\[x\](?=\s)|<\/?[A-Za-z][^>]{0,40}>|(?:(?!\[x\]\s)[^\p{L}\p{N}])+|\d{1,3}(?:\.\d{1,3}){1,3}(?=\s)|\d{1,3}(?:\.\d{1,3}){0,3}[.):](?=\s)|[1-9]\d{0,2}(?=\s+[-\u2013\u2014]\s)|[1-9]\d{0,2}(?=\s+(?:\*\*|__|`)?(?:critical|high|medium)(?:\*\*|__|`)?\s*:)|(?:[A-Za-z]|[ivxlcdm]{1,6})[.)](?=\s))/iu;
 /**
  * A label in front of the word: "Severity:", "Risk level -", "Finding 2 -",
  * "Issue #3:", or a short id such as "H1" or "F-2".

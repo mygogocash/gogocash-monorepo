@@ -544,6 +544,52 @@ test('a mint on demand that fails is tried again, and the spent token is replace
   }
 });
 
+test('an exchange during a mint on demand is still seen when that mint ends', async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-cred-'));
+  const scheduled = new Map();
+  let clock = 1000000;
+  let calls = 0;
+  let cacheFile;
+  const result = await credentials(account(), env(temp), {
+    fetch: async () => {
+      calls += 1;
+      // While the second mint is on its way, the CLI stores another Claude
+      // token: the cache folder changes again before the mint ends.
+      if (calls === 2) fs.writeFileSync(cacheFile, '{"access_token":"claude-token-bb"}');
+      return { ok: true, status: 200, json: async () => ({ value: `token-${calls}` }) };
+    },
+    now: () => clock,
+    schedule(fn, ms) {
+      scheduled.set(ms, fn);
+      return { unref() {} };
+    },
+  });
+  const tokenFile = result.env.ANTHROPIC_IDENTITY_TOKEN_FILE;
+  cacheFile = path.join(result.env.CLAUDE_CODE_FEDERATION_CACHE_DIR, 'session.json');
+  const spent = scheduled.get(1000);
+  try {
+    fs.writeFileSync(cacheFile, '{"access_token":"claude-token-a"}');
+    clock += 5000;
+    await spent();
+    assert.equal(calls, 2);
+    assert.equal(fs.readFileSync(tokenFile, 'utf8'), 'token-2');
+    // The state recorded is the one read before the mint. The folder as it is
+    // now differs from it, so the next check mints again. Recording the folder
+    // as it is after the mint would miss that exchange until the 60 second tick.
+    clock += 5000;
+    await spent();
+    assert.equal(calls, 3);
+    assert.equal(fs.readFileSync(tokenFile, 'utf8'), 'token-3');
+    clock += 5000;
+    await spent();
+    assert.equal(calls, 3);
+  } finally {
+    await result.cleanup();
+    assert.deepEqual(oidcLeft(temp), []);
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
 test('while a mint on demand is in flight, the check starts no second one', async () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-cred-'));
   const scheduled = new Map();
