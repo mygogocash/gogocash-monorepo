@@ -1,9 +1,9 @@
 {
-  "file": "involve/involve-mint-quota.service.ts",
+  "file": "involve/involve-mint-quota.mongo.adapter.ts",
   "module": "involve",
   "calls": 3,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {

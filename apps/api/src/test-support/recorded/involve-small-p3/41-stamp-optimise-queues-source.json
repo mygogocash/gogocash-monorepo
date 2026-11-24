@@ -1,0 +1,139 @@
+{
+  "call": {
+    "service": "RejectionReasonService",
+    "method": "stampAndQueue",
+    "source": "optimise",
+    "status": "rejected",
+    "note": "Unmapped optimise remark"
+  },
+  "output": {
+    "result": {
+      "rejection_reason_type": "other",
+      "source": "optimise"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "rejection_reason_note_maps",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "note_key": 1,
+          "type": 1,
+          "_id": 0
+        }
+      },
+      {
+        "op": "update",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "note_key": "unmapped optimise remark"
+        },
+        "update": {
+          "$setOnInsert": {
+            "first_seen_at": {
+              "$date": "2026-11-22T05:41:00.000Z"
+            },
+            "open": true,
+            "sightings": 0,
+            "example_conversion_ids": [],
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-22T05:41:00.000Z"
+            }
+          },
+          "$set": {
+            "sample_note": "Unmapped optimise remark",
+            "source": "optimise",
+            "last_seen_at": {
+              "$date": "2026-11-22T05:41:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-22T05:41:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "note_key": "unmapped optimise remark",
+          "example_conversion_ids": {
+            "$ne": 7013
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-22T05:41:00.000Z"
+            }
+          },
+          "$push": {
+            "example_conversion_ids": {
+              "$each": [
+                7013
+              ],
+              "$slice": -5
+            }
+          },
+          "$inc": {
+            "sightings": 1
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "note_key": "unmapped optimise remark"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "warnings": [],
+    "unmapped_rejection_notes": [
+      {
+        "op": "inserted",
+        "row": {
+          "note_key": "unmapped optimise remark",
+          "createdAt": {
+            "$date": "2026-11-22T05:41:00.000Z"
+          },
+          "example_conversion_ids": [
+            7013
+          ],
+          "first_seen_at": {
+            "$date": "2026-11-22T05:41:00.000Z"
+          },
+          "last_seen_at": {
+            "$date": "2026-11-22T05:41:00.000Z"
+          },
+          "open": true,
+          "sample_note": "Unmapped optimise remark",
+          "sightings": 1,
+          "source": "optimise",
+          "updatedAt": {
+            "$date": "2026-11-22T05:41:00.000Z"
+          }
+        }
+      }
+    ],
+    "rejection_reason_note_maps": [],
+    "affiliate_mint_reservations": [],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
+    "opsAlertCalls": []
+  }
+}

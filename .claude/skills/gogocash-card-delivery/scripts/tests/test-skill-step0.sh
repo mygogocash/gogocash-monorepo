@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+for v in $(git rev-parse --local-env-vars); do unset "$v"; done
 # Runs SKILL.md's step 0 block (the durable session folder) twice in a throwaway HOME and
 # checks that the second run changes nothing: the run map keeps its rows, and the script
 # copies that resumable runs use are not overwritten, even after the checkout changed.

@@ -7,6 +7,7 @@
 // sole active scheduler. Wired into .githooks/pre-push. Zero npm deps.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { scrubGitEnv } from './lib/scrub-git-env.mjs';
 import {
   chmodSync,
   existsSync,
@@ -52,6 +53,16 @@ import {
   suitesFromJestReport,
 } from './ci/mongo-specs.mjs';
 import { findMongoSpecs } from './mongo-test-replset.mjs';
+import ApiTestShardReporter, { SHARD_REPORT } from './ci/api-test-shard-reporter.mjs';
+import {
+  apiSpecFiles,
+  jestShard,
+  main as apiTestShardsMain,
+  mergeCoverage,
+  partitionErrors,
+  reportErrors,
+  SHARD_ARTIFACT,
+} from './ci/api-test-shards.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => readFileSync(resolve(repoRoot, rel), 'utf8');
@@ -159,6 +170,25 @@ const gateDependencies = (block) => {
 };
 const gateResultReferences = (block) =>
   [...block.matchAll(/needs\.([a-zA-Z0-9_-]+)\.result/g)].map((match) => match[1]);
+
+// The api tests run as API_SHARDS shard jobs and a join, `api-test`, which
+// keeps the id and name of the one job they replaced (CI/CD speed-up, 24 Nov
+// 2026). Every shard keeps that job's paths condition.
+const API_SHARDS = 3;
+const apiShardJobs = () => Array.from({ length: API_SHARDS }, (_, i) => `${SHARD_ARTIFACT}${i + 1}`);
+const API_TESTS_IF =
+  "needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'";
+/** The flags a shard adds to `npm run test:ci -w gogocash-api --`, and no others. */
+const apiShardFlags = (index) => [
+  `--shard=${index}/${API_SHARDS}`,
+  "--coverageThreshold='{}'",
+  '--coverageReporters=json',
+  '--coverageDirectory="$RUNNER_TEMP/api-test-shard"',
+  '--reporters=default',
+  '--reporters="$PWD/scripts/ci/api-test-shard-reporter.mjs"',
+];
+/** The words of a shell script, with its line continuations joined. */
+const shellWords = (script) => script.replace(/\\\n/g, ' ').trim().split(/\s+/);
 
 const CI = '.depot/workflows/ci.yml';
 const SETUP = '.depot/actions/setup-node-monorepo/action.yml';
@@ -1432,14 +1462,571 @@ test('coverage thresholds keep their floors and apply unless a shard runs', () =
   }
 });
 
-test('api-test runs test:ci with 4 workers, and the local test script keeps 2', () => {
-  const api = jobBlock(read(CI), 'api-test');
-  assert.match(api, /npm run test:ci -w gogocash-api/, 'api-test must run the CI script');
+test('the api test shards run test:ci with 4 workers, and the local test script keeps 2', () => {
+  for (let index = 1; index <= API_SHARDS; index += 1) {
+    const words = shellWords(workflowStepScript(read(CI), `Run shard ${index} of ${API_SHARDS}`));
+    assert.deepEqual(words.slice(0, 6), ['npm', 'run', 'test:ci', '-w', 'gogocash-api', '--'], `shard ${index} must run the CI script`);
+  }
   const scripts = JSON.parse(read('apps/api/package.json')).scripts;
   assert.match(scripts['test:ci'], /--maxWorkers=4\b/, 'test:ci must use 4 workers');
   assert.match(scripts['test:ci'], /--coverage\b/, 'test:ci must keep the coverage flag');
   assert.match(scripts['test:ci'], /--workerIdleMemoryLimit=1GB/, 'test:ci must keep the memory guard');
   assert.match(scripts.test, /--maxWorkers=2\b/, 'the local test script must keep 2 workers');
+});
+
+test('api · tests shard count: three shard jobs run jest --shard=1/3, 2/3 and 3/3, and the join expects three', () => {
+  const ci = read(CI);
+  const jobs = [...stripComments(ci).matchAll(/^ {2}(api-test-shard[^:\s]*):\s*$/gm)].map((match) => match[1]);
+  assert.deepEqual(jobs, apiShardJobs(), `ci.yml must define exactly ${API_SHARDS} api test shard jobs, numbered from 1`);
+  for (const [i, job] of jobs.entries()) {
+    const index = i + 1;
+    const block = jobBlock(ci, job);
+    assert.match(block, new RegExp(`^ {4}name: api · tests \\(shard ${index}/${API_SHARDS}\\)$`, 'm'));
+    const words = shellWords(workflowStepScript(ci, `Run shard ${index} of ${API_SHARDS}`));
+    assert.deepEqual(
+      words.filter((word) => word.startsWith('--shard')),
+      [`--shard=${index}/${API_SHARDS}`],
+      `${job} must run its own slice and no other`,
+    );
+  }
+  const join = stepBlock(jobBlock(ci, 'api-test'), 'Join the shards and enforce the coverage thresholds');
+  assert.match(join, new RegExp(`join --shards ${API_SHARDS} `), `the join must expect ${API_SHARDS} shards`);
+});
+
+test('api · tests: every api spec file is assigned to exactly one shard (jest\'s split of the real list, and the join\'s exactly-once check)', () => {
+  // The spec files jest finds; scripts/ci/api-test-shards.test.mjs pins this
+  // list, and jestShard, to jest's own --listTests with and without --shard.
+  const files = apiSpecFiles();
+  assert.ok(files.includes('auth/auth.service.spec.ts'), 'the list must hold the api spec files');
+  assert.ok(files.every((file) => file.endsWith('.spec.ts')), 'only spec files');
+  assert.equal(new Set(files).size, files.length, 'no file twice');
+  const shards = Array.from({ length: API_SHARDS }, (_, i) => ({ index: i + 1, testFiles: jestShard(files, i + 1, API_SHARDS) }));
+  assert.deepEqual(partitionErrors(files, shards), [], 'every spec file must land in exactly one shard');
+  assert.deepEqual(shards.flatMap((shard) => shard.testFiles).sort(), files);
+  const sizes = shards.map((shard) => shard.testFiles.length);
+  assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1, `the slices must differ by at most one file: ${sizes}`);
+
+  // The join's check, on the same list: a dropped file, a file run twice and a
+  // file jest does not list are each an error that names the file.
+  const [first] = shards[1].testFiles;
+  const dropped = shards.map((shard) => (shard.index === 2 ? { ...shard, testFiles: shard.testFiles.slice(1) } : shard));
+  assert.deepEqual(partitionErrors(files, dropped), [`${first} ran in no shard`]);
+  const twice = shards.map((shard) => (shard.index === 3 ? { ...shard, testFiles: [...shard.testFiles, first] } : shard));
+  assert.deepEqual(partitionErrors(files, twice), [`${first} ran 2 times, in shards 2, 3`]);
+  const unknown = shards.map((shard) => (shard.index === 1 ? { ...shard, testFiles: [...shard.testFiles, 'gone.spec.ts'] } : shard));
+  assert.deepEqual(partitionErrors(files, unknown), ['gone.spec.ts ran in shard 1, but jest does not list it']);
+});
+
+test('api · tests: the join needs every shard and fails unless each one succeeded', () => {
+  const ci = read(CI);
+  const join = jobBlock(ci, 'api-test');
+  assert.match(join, /^ {4}name: api · tests$/m, 'the join keeps the name of the job it replaced');
+  assert.deepEqual(gateDependencies(join), ['changes', ...apiShardJobs()], 'the join must need every shard');
+  // always(): a failed shard fails the join instead of skipping it. The rest
+  // is the shards' condition, so the join is skipped exactly when they are.
+  assert.equal(/^ {4}if:\s*(.+?)\s*$/m.exec(join)?.[1], `always() && (${API_TESTS_IF})`);
+  assert.doesNotMatch(join, /continue-on-error/);
+  assert.doesNotMatch(join, /^ {8}if:/m, 'no step of the join may be skipped');
+
+  const steps = jobSteps(join);
+  assert.match(steps[0], /^ {6}- name: Require every shard to have passed$/m, 'the shard results come first');
+  assert.deepEqual(gateResultReferences(steps[0]), apiShardJobs(), 'it must read every shard result, once each');
+  assert.match(steps[0], /set -euo pipefail/);
+  assert.match(
+    steps[0],
+    /for r in "\$\{results\[@\]\}"; do\s+if \[ "\$r" != success \]; then\s+echo "::error::[^"\n]+"\s+exit 1/,
+    'anything but success (failure, cancelled, skipped) must fail the join',
+  );
+  const download = stepBlock(join, "Download every shard's coverage and file lists");
+  assert.match(download, /^ {8}uses: actions\/download-artifact@[0-9a-f]{40}\s*$/m);
+  assert.match(download, new RegExp(`^ {10}pattern: ${SHARD_ARTIFACT}\\*$`, 'm'));
+  assert.match(download, /^ {10}path: \$\{\{ runner\.temp \}\}\/api-test-shards$/m);
+  assert.doesNotMatch(download, /merge-multiple/, 'each shard keeps its own folder, the one the join reads');
+  assert.equal(
+    runLines(stepBlock(join, 'List every api spec file'))[0],
+    'npm run test:ci -w gogocash-api -- --listTests --json --outputFile="$RUNNER_TEMP/api-spec-files.json"',
+    "the join takes jest's own list, from the shards' command without --shard",
+  );
+  assert.equal(
+    runLines(stepBlock(join, 'Join the shards and enforce the coverage thresholds'))[0],
+    `node scripts/ci/api-test-shards.mjs join --shards ${API_SHARDS} --dir "$RUNNER_TEMP/api-test-shards" --list "$RUNNER_TEMP/api-spec-files.json"`,
+  );
+  const order = [
+    'Require every shard to have passed',
+    "Download every shard's coverage and file lists",
+    'List every api spec file',
+    'Join the shards and enforce the coverage thresholds',
+  ].map((name) => steps.findIndex((step) => step.includes(`- name: ${name}`)));
+  assert.deepEqual([...order].sort((a, b) => a - b), order, 'results, download, list, then join');
+  assert.equal(order.at(-1), steps.length - 1, 'the join is the last step');
+});
+
+test('api · tests: CI gate needs the join and every shard', () => {
+  const gate = jobBlock(read(CI), 'ci-gate');
+  for (const job of ['api-test', ...apiShardJobs()]) {
+    assert.ok(gateDependencies(gate).includes(job), `ci-gate must need ${job}`);
+    assert.ok(gateResultReferences(gate).includes(job), `ci-gate must inspect the ${job} result`);
+  }
+});
+
+test('api · tests: the coverage threshold is still enforced: a shard skips it only with --shard, and the join enforces apps/api\'s thresholds on the merged coverage', () => {
+  // Only the shard steps turn the thresholds off, each with its --shard flag
+  // (the flag list is pinned below), and nothing else passes thresholds.
+  const ci = stripComments(read(CI));
+  assert.equal((ci.match(/--coverageThreshold/g) ?? []).length, API_SHARDS, 'only the shard steps may pass --coverageThreshold');
+  for (let index = 1; index <= API_SHARDS; index += 1) {
+    const words = shellWords(workflowStepScript(read(CI), `Run shard ${index} of ${API_SHARDS}`));
+    assert.ok(words.includes("--coverageThreshold='{}'") && words.includes(`--shard=${index}/${API_SHARDS}`));
+  }
+  const { jest, scripts } = JSON.parse(read('apps/api/package.json'));
+  assert.match(scripts['test:ci'], /--coverage\b/, 'test:ci must keep collecting coverage');
+  for (const [metric, floor] of [
+    ['statements', 70],
+    ['branches', 53],
+    ['functions', 74],
+    ['lines', 71],
+  ]) {
+    assert.ok(jest.coverageThreshold.global[metric] >= floor, `the api ${metric} threshold must stay at ${floor} or more`);
+  }
+  // The join reads the thresholds from apps/api's jest block and enforces them
+  // with jest's own CoverageReporter; scripts/ci/api-test-shards.test.mjs runs
+  // that check for real, at and below the thresholds.
+  const join = read('scripts/ci/api-test-shards.mjs');
+  assert.match(join, /new CoverageReporter\(\{ coverageThreshold: config\.coverageThreshold \}, \{\}\)/);
+  assert.match(join, /reporter\._checkThreshold\(map\);/);
+  assert.match(join, /return reporter\.getLastError\(\);/);
+  assert.match(
+    join,
+    /const thresholdError = enforceThresholds\(merged\.coverage, repoRoot\);\n\s+if \(thresholdError\) errors\.push\(/,
+    'a threshold miss must fail the join',
+  );
+});
+
+test('api · tests: each shard job is the old api-test job plus the shard flags, with nothing that could skip or soften it', () => {
+  const ci = read(CI);
+  const normalized = apiShardJobs().map((job, i) => {
+    const index = i + 1;
+    return jobBlock(ci, job)
+      .replaceAll(`${SHARD_ARTIFACT}${index}`, `${SHARD_ARTIFACT}<i>`)
+      .replaceAll(`shard ${index}/${API_SHARDS}`, `shard <i>/${API_SHARDS}`)
+      .replaceAll(`--shard=${index}/${API_SHARDS}`, `--shard=<i>/${API_SHARDS}`)
+      .replaceAll(`Run shard ${index} of`, 'Run shard <i> of')
+      .trimEnd();
+  });
+  for (const block of normalized.slice(1)) assert.equal(block, normalized[0], 'the shard jobs must differ only in their index');
+
+  for (const [i, job] of apiShardJobs().entries()) {
+    const index = i + 1;
+    const block = jobBlock(ci, job);
+    assert.match(block, /^ {4}needs: changes$/m);
+    assert.equal(/^ {4}if:\s*(.+?)\s*$/m.exec(block)?.[1], API_TESTS_IF, `${job} keeps the old api-test paths condition`);
+    assert.match(block, /^ {4}timeout-minutes: 20$/m);
+    assert.doesNotMatch(block, /continue-on-error|\|\| true|set \+e/, `${job} must fail when its tests fail`);
+    assert.doesNotMatch(block, /^ {8}if:/m, `no step of ${job} may be skipped`);
+    const steps = jobSteps(block);
+    assert.equal(steps.length, 4, `${job}: checkout, setup, the tests, the upload`);
+    assert.match(steps[0], /^ {6}- uses: actions\/checkout@[0-9a-f]{40} /);
+    assert.match(steps[1], /^ {6}- uses: \.\/\.depot\/actions\/setup-node-monorepo\s*$/);
+    assert.deepEqual(
+      shellWords(workflowStepScript(ci, `Run shard ${index} of ${API_SHARDS}`)),
+      ['npm', 'run', 'test:ci', '-w', 'gogocash-api', '--', ...apiShardFlags(index)],
+      `${job} must run test:ci with the shard flags and nothing else`,
+    );
+    const upload = steps[3];
+    assert.match(upload, /^ {8}uses: actions\/upload-artifact@[0-9a-f]{40} /m);
+    assert.match(upload, new RegExp(`^ {10}name: ${SHARD_ARTIFACT}${index}$`, 'm'), 'the name the join downloads and reads');
+    for (const file of ['coverage-final.json', SHARD_REPORT]) {
+      assert.match(upload, new RegExp(`^ {12}\\$\\{\\{ runner\\.temp \\}\\}/api-test-shard/${escapeRegExp(file)}$`, 'm'));
+    }
+    assert.match(upload, /^ {10}if-no-files-found: error$/m);
+  }
+});
+
+test('api · tests: the shard reporter lists the spec files run and the source files loaded, and refuses to run outside a shard', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'api-shard-reporter-'));
+  try {
+    const rootDir = '/runner/apps/api/src';
+    const config = {
+      shard: { shardIndex: 2, shardCount: 3 },
+      collectCoverage: true,
+      coverageProvider: 'babel',
+      coverageDirectory: dir,
+      rootDir,
+    };
+    assert.throws(() => new ApiTestShardReporter({ ...config, shard: undefined }), /--shard/);
+    assert.throws(() => new ApiTestShardReporter({ ...config, collectCoverage: false }), /--coverage/);
+    assert.throws(() => new ApiTestShardReporter({ ...config, coverageProvider: 'v8' }), /babel/);
+
+    const reporter = new ApiTestShardReporter(config);
+    reporter.onTestResult({}, { testFilePath: `${rootDir}/b/b.spec.ts`, coverage: { [`${rootDir}/b/b.ts`]: {}, [`${rootDir}/shared.ts`]: {} } });
+    reporter.onTestResult({}, { testFilePath: `${rootDir}/a/a.spec.ts`, coverage: { [`${rootDir}/shared.ts`]: {} } });
+    reporter.onTestResult({}, { testFilePath: `${rootDir}/c.spec.ts` });
+    const results = {
+      numTotalTestSuites: 3,
+      numPassedTestSuites: 2,
+      numFailedTestSuites: 0,
+      numPendingTestSuites: 1,
+      numRuntimeErrorTestSuites: 0,
+      numTotalTests: 9,
+      numPassedTests: 7,
+      numFailedTests: 0,
+      numPendingTests: 2,
+      numTodoTests: 0,
+      snapshot: { failure: false },
+      wasInterrupted: false,
+    };
+    reporter.onRunComplete(new Set(), results);
+    assert.equal(reporter.getLastError(), undefined);
+    const report = JSON.parse(readFileSync(join(dir, SHARD_REPORT), 'utf8'));
+    assert.deepEqual(report.shard, { index: 2, count: 3 });
+    assert.equal(report.rootDir, rootDir);
+    assert.deepEqual(report.testFiles, ['a/a.spec.ts', 'b/b.spec.ts', 'c.spec.ts']);
+    assert.deepEqual(report.loadedFiles, ['b/b.ts', 'shared.ts']);
+    assert.deepEqual(reportErrors(report, 2, 3), [], 'a passing shard has no report errors');
+
+    // A report it cannot write is a reporter error, which fails the jest run.
+    const unwritable = new ApiTestShardReporter({ ...config, coverageDirectory: join(dir, SHARD_REPORT) });
+    unwritable.onRunComplete(new Set(), results);
+    assert.ok(unwritable.getLastError(), 'a report that was not written must fail the shard');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('api · tests: a shard report passes only for its own shard, with no failure and a file per suite', () => {
+  const zero = Object.fromEntries(
+    ['numFailedTestSuites', 'numRuntimeErrorTestSuites', 'numFailedTests', 'numTodoTests'].map((key) => [key, 0]),
+  );
+  const report = {
+    shard: { index: 1, count: 3 },
+    results: {
+      ...zero,
+      numTotalTestSuites: 2,
+      numPassedTestSuites: 1,
+      numPendingTestSuites: 1,
+      numTotalTests: 5,
+      numPassedTests: 4,
+      numPendingTests: 1,
+      snapshotFailure: false,
+      wasInterrupted: false,
+      runExecError: null,
+    },
+    testFiles: ['a.spec.ts', 'b.spec.ts'],
+    loadedFiles: ['a.ts'],
+  };
+  assert.deepEqual(reportErrors(report, 1, 3), []);
+  const with_ = (results) => ({ ...report, results: { ...report.results, ...results } });
+  assert.deepEqual(reportErrors(report, 2, 3), ['shard 2/3: its report is for shard 1/3']);
+  assert.deepEqual(reportErrors(with_({ numFailedTests: 1, numFailedTestSuites: 1 }), 1, 3), [
+    'shard 1/3: numFailedTests is 1',
+    'shard 1/3: numFailedTestSuites is 1',
+  ]);
+  assert.deepEqual(reportErrors(with_({ numRuntimeErrorTestSuites: 1 }), 1, 3), ['shard 1/3: numRuntimeErrorTestSuites is 1']);
+  assert.deepEqual(reportErrors(with_({ wasInterrupted: true }), 1, 3), ['shard 1/3: the run was interrupted']);
+  assert.deepEqual(reportErrors(with_({ snapshotFailure: true }), 1, 3), ['shard 1/3: a snapshot failed']);
+  assert.deepEqual(reportErrors(with_({ runExecError: 'boom' }), 1, 3), ['shard 1/3: the run failed: boom']);
+  assert.deepEqual(reportErrors({ ...report, testFiles: ['a.spec.ts'] }, 1, 3), [
+    'shard 1/3: it lists 1 spec files, but jest counted 2 suites',
+  ]);
+  assert.deepEqual(reportErrors(with_({ numPassedTests: undefined }), 1, 3), ['shard 1/3: the report has no numPassedTests']);
+});
+
+test('api · tests: the join merges shard coverage as one run builds it, and refuses maps that do not line up', () => {
+  const at = (line) => ({ start: { line, column: 0 }, end: { line, column: 9 } });
+  // A file's map: statements on `lines`, one function, one two-way branch.
+  const coverage = (lines, s, f, b) => ({
+    path: '/runner/apps/api/src/x.ts',
+    statementMap: Object.fromEntries(lines.map((line, i) => [String(i), at(line)])),
+    fnMap: { 0: { name: 'f', decl: at(1), loc: at(1), line: 1 } },
+    branchMap: { 0: { type: 'if', loc: at(2), locations: [at(2), at(3)], line: 2 } },
+    s: Object.fromEntries(s.map((hits, i) => [String(i), hits])),
+    f: { 0: f },
+    b: { 0: b },
+  });
+  // A loaded file's map has three statements; the zero-hit map jest builds
+  // for a file no test loaded has two that do not line up with them.
+  const loaded = (s, f, b) => coverage([1, 2, 3], s, f, b);
+  const notLoaded = () => coverage([1, 3], [0, 0], 0, [0, 0]);
+  const shard = (index, files, loadedFiles) => ({ index, coverage: files, loaded: new Set(loadedFiles) });
+  const shards = [
+    shard(1, { 'x.ts': loaded([1, 0, 2], 1, [1, 0]), 'y.ts': notLoaded() }, ['x.ts']),
+    shard(2, { 'x.ts': notLoaded(), 'y.ts': notLoaded() }, []),
+    shard(3, { 'x.ts': loaded([0, 4, 0], 2, [0, 3]), 'y.ts': notLoaded() }, ['x.ts', 'types.ts']),
+  ];
+  const { coverage: merged, errors } = mergeCoverage(shards);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(Object.keys(merged), ['x.ts', 'y.ts'], 'a loaded file with no map in any shard stays out, as in one run');
+  assert.deepEqual(merged['x.ts'].statementMap, loaded([0, 0, 0], 0, [0, 0]).statementMap, "the loaded map, not shard 2's zero-hit map");
+  assert.deepEqual(merged['x.ts'].s, { 0: 1, 1: 4, 2: 2 }, 'hits add up index by index');
+  assert.deepEqual(merged['x.ts'].f, { 0: 3 });
+  assert.deepEqual(merged['x.ts'].b, { 0: [1, 3] });
+  assert.deepEqual(merged['y.ts'], notLoaded(), 'a file no shard loaded keeps the zero-hit map');
+  assert.deepEqual(shards[0].coverage['x.ts'].s, { 0: 1, 1: 0, 2: 2 }, 'the merge leaves the shard maps alone');
+
+  const differs = [shards[0], shards[1], shard(3, { 'x.ts': coverage([1, 2, 4], [0, 1, 0], 0, [0, 0]) }, ['x.ts'])];
+  assert.deepEqual(mergeCoverage(differs).errors, ['x.ts: the shards that loaded it built different coverage maps']);
+  const missing = [shards[0], shards[1], shard(3, {}, ['x.ts'])];
+  assert.deepEqual(mergeCoverage(missing).errors, ['x.ts: shards 1, 3 loaded it, but only some of them have its coverage']);
+  const zeroDiffers = [shard(1, { 'y.ts': notLoaded() }, []), shard(2, { 'y.ts': coverage([1, 4], [0, 0], 0, [0, 0]) }, [])];
+  assert.deepEqual(mergeCoverage(zeroDiffers).errors, ["y.ts: no shard loaded it, but the shards' zero-hit maps differ"]);
+});
+
+test('api · tests: the join fails on a missing shard, a failed shard, a stray shard, or a spec file run twice', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'api-shards-join-'));
+  try {
+    // Jest's list holds this checkout's paths; the reports hold the runner's.
+    const apiRoot = resolve(repoRoot, 'apps/api', JSON.parse(read('apps/api/package.json')).jest.rootDir);
+    const runnerRoot = '/runner/apps/api/src';
+    const files = [['a.spec.ts'], ['b.spec.ts'], ['c.spec.ts']];
+    const counts = (n) => ({
+      numTotalTestSuites: n,
+      numPassedTestSuites: n,
+      numFailedTestSuites: 0,
+      numPendingTestSuites: 0,
+      numRuntimeErrorTestSuites: 0,
+      numTotalTests: n,
+      numPassedTests: n,
+      numFailedTests: 0,
+      numPendingTests: 0,
+      numTodoTests: 0,
+      snapshotFailure: false,
+      wasInterrupted: false,
+      runExecError: null,
+    });
+    const writeShard = (index, testFiles, results = counts(testFiles.length)) => {
+      const folder = join(dir, `${SHARD_ARTIFACT}${index}`);
+      mkdirSync(folder, { recursive: true });
+      const report = { shard: { index, count: 3 }, rootDir: runnerRoot, results, testFiles, loadedFiles: [] };
+      writeFileSync(join(folder, SHARD_REPORT), JSON.stringify(report));
+      writeFileSync(join(folder, 'coverage-final.json'), '{}');
+    };
+    const list = join(dir, 'list.json');
+    writeFileSync(list, JSON.stringify(files.flat().map((file) => join(apiRoot, file))));
+    const run = () => {
+      const lines = [];
+      const code = apiTestShardsMain(['join', '--shards', '3', '--dir', dir, '--list', list], {
+        log: (line) => lines.push(line),
+        error: (line) => lines.push(line),
+      });
+      return { code, out: lines.join('\n') };
+    };
+
+    files.forEach((testFiles, i) => writeShard(i + 1, testFiles));
+    rmSync(join(dir, `${SHARD_ARTIFACT}2`), { recursive: true });
+    let result = run();
+    assert.equal(result.code, 1);
+    assert.match(result.out, /::error::the report of shard 2\/3 is missing/);
+    assert.match(result.out, /::error::b\.spec\.ts ran in no shard/);
+
+    writeShard(2, ['b.spec.ts'], { ...counts(1), numFailedTests: 1, numFailedTestSuites: 1 });
+    result = run();
+    assert.equal(result.code, 1);
+    assert.match(result.out, /::error::shard 2\/3: numFailedTests is 1/);
+
+    writeShard(2, ['b.spec.ts', 'a.spec.ts']);
+    result = run();
+    assert.equal(result.code, 1);
+    assert.match(result.out, /::error::a\.spec\.ts ran 2 times, in shards 1, 2/);
+
+    writeShard(2, ['b.spec.ts']);
+    writeShard(4, []);
+    result = run();
+    assert.equal(result.code, 1);
+    assert.match(result.out, /::error::api-test-shard-4 is not one of the 3 shards/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('api · tests: the join fails when no shard loaded a source file or the merged coverage has no files', () => {
+  // Jest's threshold check passes both: its global group checks nothing on a
+  // map with no files, and a file with no statements counts as 100%.
+  const dir = mkdtempSync(join(tmpdir(), 'api-shards-empty-'));
+  try {
+    const apiRoot = resolve(repoRoot, 'apps/api', JSON.parse(read('apps/api/package.json')).jest.rootDir);
+    const runnerRoot = '/runner/apps/api/src';
+    const specs = ['a.spec.ts', 'b.spec.ts', 'c.spec.ts'];
+    const list = join(dir, 'list.json');
+    writeFileSync(list, JSON.stringify(specs.map((file) => join(apiRoot, file))));
+    const results = {
+      numTotalTestSuites: 1,
+      numPassedTestSuites: 1,
+      numFailedTestSuites: 0,
+      numPendingTestSuites: 0,
+      numRuntimeErrorTestSuites: 0,
+      numTotalTests: 1,
+      numPassedTests: 1,
+      numFailedTests: 0,
+      numPendingTests: 0,
+      numTodoTests: 0,
+      snapshotFailure: false,
+      wasInterrupted: false,
+      runExecError: null,
+    };
+    const writeShards = (loadedFiles, coverage) =>
+      specs.forEach((spec, i) => {
+        const folder = join(dir, `${SHARD_ARTIFACT}${i + 1}`);
+        mkdirSync(folder, { recursive: true });
+        const report = { shard: { index: i + 1, count: 3 }, rootDir: runnerRoot, results, testFiles: [spec], loadedFiles };
+        writeFileSync(join(folder, SHARD_REPORT), JSON.stringify(report));
+        writeFileSync(join(folder, 'coverage-final.json'), JSON.stringify(coverage));
+      });
+    const run = () => {
+      const lines = [];
+      const code = apiTestShardsMain(['join', '--shards', '3', '--dir', dir, '--list', list], {
+        log: (line) => lines.push(line),
+        error: (line) => lines.push(line),
+      });
+      return { code, out: lines.join('\n') };
+    };
+
+    // The first pass's reproduction: three passing shards, each spec file run
+    // once, every coverage-final.json `{}` and no source file loaded.
+    writeShards([], {});
+    let result = run();
+    assert.equal(result.code, 1, result.out);
+    assert.match(result.out, /::error::no shard loaded a source file/);
+    assert.match(result.out, /::error::the merged coverage has no files/);
+    assert.doesNotMatch(result.out, /meets the thresholds/);
+
+    // A loaded file no shard has a map for stays out, as in one run: empty.
+    writeShards(['x.ts'], {});
+    result = run();
+    assert.equal(result.code, 1, result.out);
+    assert.doesNotMatch(result.out, /no shard loaded a source file/);
+    assert.match(result.out, /::error::the merged coverage has no files/);
+
+    // Only a zero-hit map with nothing in it: 100% to jest, loaded by no test.
+    const nothing = { path: `${runnerRoot}/y.ts`, statementMap: {}, fnMap: {}, branchMap: {}, s: {}, f: {}, b: {} };
+    writeShards([], { [`${runnerRoot}/y.ts`]: nothing });
+    result = run();
+    assert.equal(result.code, 1, result.out);
+    assert.match(result.out, /::error::no shard loaded a source file/);
+    assert.doesNotMatch(result.out, /the merged coverage has no files/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('api · tests: the merge refuses hit counts that are missing or not whole numbers, so no NaN or string reaches the thresholds', () => {
+  const at = (line) => ({ start: { line, column: 0 }, end: { line, column: 9 } });
+  const map = (s, f = { 0: 1 }, b = { 0: [1, 0] }) => ({
+    statementMap: { 0: at(1), 1: at(2), 2: at(3) },
+    fnMap: { 0: { name: 'f', decl: at(1), loc: at(1), line: 1 } },
+    branchMap: { 0: { type: 'if', loc: at(2), locations: [at(2), at(3)], line: 2 } },
+    s,
+    f,
+    b,
+  });
+  const merge = (second, loaded = ['x.ts']) =>
+    mergeCoverage([
+      { index: 1, coverage: { 'x.ts': map({ 0: 1, 1: 0, 2: 2 }) }, loaded: new Set(loaded) },
+      { index: 2, coverage: { 'x.ts': second }, loaded: new Set(loaded) },
+    ]);
+  const fine = merge(map({ 0: 0, 1: 4, 2: 0 }, { 0: 2 }, { 0: [0, 3] }));
+  assert.deepEqual(fine.errors, []);
+  assert.deepEqual(fine.coverage['x.ts'].s, { 0: 1, 1: 4, 2: 2 });
+
+  const noS = map({});
+  delete noS.s;
+  const noF = map({ 0: 0, 1: 0, 2: 0 });
+  delete noF.f;
+  for (const [second, problem] of [
+    // The first pass's NaN: `+=` added the count shard 2 does not have.
+    [map({ 0: 0, 1: 4 }), 's does not count exactly the ids of statementMap'],
+    [noS, 'has no s'],
+    [noF, 'has no f'],
+    [map({ 0: 0, 1: 4, 2: Number.NaN }), 's has 1 bad count: s.2 is NaN, not a whole number of at least 0'],
+    [map({ 0: 0, 1: 4, 2: null }), 's has 1 bad count: s.2 is null, not a whole number of at least 0'],
+    // "0" is truthy, so istanbul would count the statement as covered.
+    [map({ 0: '0', 1: '0', 2: 0 }), 's has 2 bad counts: s.0 is "0", not a whole number of at least 0'],
+    [map({ 0: 0, 1: Number.POSITIVE_INFINITY, 2: 0 }), 's has 1 bad count: s.1 is Infinity, not a whole number of at least 0'],
+    [map({ 0: 0, 1: -1, 2: 0 }), 's has 1 bad count: s.1 is -1, not a whole number of at least 0'],
+    [map({ 0: 0, 1: 0, 2: 0 }, { 0: 0.5 }), 'f has 1 bad count: f.0 is 0.5, not a whole number of at least 0'],
+    [map({ 0: 0, 1: 0, 2: 0 }, { 0: 0 }, { 0: [1] }), 'b has 1 bad count: b.0 is [1], not one such count per branch location'],
+    [{ ...map({ 0: 0, 1: 0, 2: 0 }), bT: { 1: [0, 0] } }, 'bT does not count only the ids of branchMap'],
+  ]) {
+    const { coverage, errors } = merge(second);
+    assert.deepEqual(errors, [`x.ts: the coverage of shard 2 ${problem}`], problem);
+    assert.equal(coverage['x.ts'], undefined, `a malformed map is never merged (${problem})`);
+  }
+  // A zero-hit map is checked too: no shard loaded the file, so it is taken as is.
+  const zeroHit = merge(map({ 0: '0', 1: 0, 2: 0 }), []);
+  assert.deepEqual(zeroHit.errors, ['x.ts: the coverage of shard 2 s has 1 bad count: s.0 is "0", not a whole number of at least 0']);
+  // reportLogic counts on one shard's map only: the maps differ, never summed.
+  assert.deepEqual(merge({ ...map({ 0: 0, 1: 0, 2: 0 }), bT: { 0: [0, 0] } }).errors, [
+    'x.ts: the shards that loaded it built different coverage maps',
+  ]);
+});
+
+test('CI gate accepts exactly success or skipped from each job it needs; failure, cancelled or anything else fails it', () => {
+  const ci = read(CI);
+  const gate = jobBlock(ci, 'ci-gate');
+  const script = workflowStepScript(ci, 'Require every gate job to have passed (or been skipped)');
+  assert.match(script, /^set -euo pipefail$/m);
+  assert.equal(
+    /^for r in "\$\{results\[@\]\}"; do\n([\s\S]*?)\ndone$/m.exec(script)?.[1],
+    [
+      '  case "$r" in',
+      '    success|skipped) : ;;',
+      '    *) echo "::error::A required gate job did not pass (saw: $r)"; exit 1 ;;',
+      '  esac',
+    ].join('\n'),
+    'only success and skipped may pass; every other result must exit 1',
+  );
+  assert.deepEqual(gateResultReferences(gate), gateDependencies(gate), 'the gate reads the result of every job it needs, once each');
+});
+
+test("api · tests: the shard contract tests run jest, so they run alone in their own job and pre-push step, outside the delivery suite's parallel run, and still gate CI", () => {
+  // In test:delivery-scripts' parallel `node --test` run their jest runs held
+  // the 4-vCPU runner at 82-95% CPU, and a mongo-r2-backup signal test timed
+  // out at its 15 s limit (#6994 fix round 1).
+  const SHARD_TESTS = 'scripts/ci/api-test-shards.test.mjs';
+  assert.ok(exists(SHARD_TESTS));
+  const { scripts } = JSON.parse(read('package.json'));
+  assert.equal(scripts['test:api-test-shards'], `node --test ${SHARD_TESTS}`);
+  assert.ok(
+    !scripts['test:delivery-scripts'].split(/\s+/).includes(SHARD_TESTS),
+    "the shard contract tests must not share the delivery suite's parallel run",
+  );
+
+  const ci = read(CI);
+  const job = jobBlock(ci, 'delivery-api-shards');
+  const delivery = jobBlock(ci, 'delivery');
+  const condition = (block) => /^ {4}if:\s*(.+?)\s*$/m.exec(block)?.[1];
+  assert.match(job, /^ {4}name: delivery scripts · api test shards$/m);
+  assert.match(job, /^ {4}needs: changes$/m);
+  assert.equal(condition(job), "needs.changes.outputs.delivery == 'true'");
+  assert.equal(condition(job), condition(delivery), 'it runs exactly when the delivery job runs');
+  assert.match(job, /^ {4}runs-on: depot-ubuntu-24\.04-4$/m);
+  assert.match(job, /^ {4}timeout-minutes: 10$/m);
+  assert.doesNotMatch(job, /continue-on-error|\|\| true|set \+e/, 'a failing test must fail the job');
+  assert.doesNotMatch(job, /^ {8}if:/m, 'no step of it may be skipped');
+  const steps = jobSteps(job);
+  assert.equal(steps.length, 3, 'checkout, setup, the tests');
+  assert.match(steps[0], /^ {6}- uses: actions\/checkout@[0-9a-f]{40} /);
+  assert.match(steps[1], /^ {6}- uses: \.\/\.depot\/actions\/setup-node-monorepo\s*$/);
+  assert.deepEqual(runLines(steps[2]), ['npm run test:api-test-shards']);
+  assert.doesNotMatch(delivery, /api-test-shards/, 'the delivery job must not run them next to its timing tests');
+
+  const gate = jobBlock(ci, 'ci-gate');
+  assert.ok(gateDependencies(gate).includes('delivery-api-shards'), 'ci-gate must need delivery-api-shards');
+  assert.ok(gateResultReferences(gate).includes('delivery-api-shards'), 'ci-gate must inspect the delivery-api-shards result');
+
+  const area = loadAreasManifest().areas.find(({ id }) => id === 'delivery');
+  assert.ok(areaMatches(SHARD_TESTS, area), 'a change to the tests must run them');
+  assert.ok(area.ciJobs.includes('delivery-api-shards'));
+  assert.equal(
+    area.localCommands.find(({ command }) => command === 'npm run test:api-test-shards')?.label,
+    'repo · api test shards',
+  );
+  const prePush = stripComments(read(PRE_PUSH));
+  const block = prePush.slice(prePush.indexOf('if [ "$DELIVERY_SCRIPTS" = 1 ]; then'));
+  assert.match(
+    block.slice(0, block.indexOf('\nfi\n')),
+    /^ {2}run 'repo · api test shards' npm run test:api-test-shards$/m,
+    'pre-push must run them when the delivery area changes',
+  );
 });
 
 test('the knowledge suite runs with plain node and no install, importing only built-ins and repo files', () => {
@@ -1723,13 +2310,13 @@ test('native-android.yml runs eas build --local on 8-CPU Depot without leaking t
 
 test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () => {
   const ci = stripComments(read(CI));
-  // api-test is the split-out heavy leg; api-typecheck/api-lint ride -4.
-  // repo-wide and gototrack moved to -4 in the 2026-11-11 Depot cost cut
-  // (both measured ~25s on -8, mostly cached install).
-  for (const job of ['api-test', 'app', 'admin-test']) {
+  // The api test shards are the split-out heavy leg; api-typecheck/api-lint
+  // ride -4. repo-wide and gototrack moved to -4 in the 2026-11-11 Depot cost
+  // cut (both measured ~25s on -8, mostly cached install).
+  for (const job of [...apiShardJobs(), 'app', 'admin-test']) {
     assert.match(
-      ci,
-      new RegExp(`^\\s{2}${job}:[\\s\\S]*?runs-on:\\s*depot-ubuntu-24\\.04-8`, 'm'),
+      jobBlock(ci, job),
+      /^\s{4}runs-on:\s*depot-ubuntu-24\.04-8\s*$/m,
       `${job} must run on depot-ubuntu-24.04-8`,
     );
   }
@@ -1760,7 +2347,8 @@ test('install-free, poll-bound jobs ride the 2-vCPU Depot runner (cost cut 2026-
 
 test('short installed CI jobs ride the 4-vCPU runner (cost cut 2026-11-11)', () => {
   const ci = read(CI);
-  for (const job of ['repo-wide', 'gototrack']) {
+  // api-test is the join of the api test shards: an install, a download and a merge.
+  for (const job of ['repo-wide', 'gototrack', 'api-test']) {
     assert.match(jobBlock(ci, job), /^\s{4}runs-on:\s*depot-ubuntu-24\.04-4\s*$/m, `${job} must run on depot-ubuntu-24.04-4`);
   }
 });
@@ -2450,7 +3038,7 @@ test('E2E preview compares screenshots against committed Linux baselines and nev
   // The lane runs on Linux, so only -linux baselines are ever read there. A
   // darwin or win32 file is a local run that was committed by mistake. Read
   // from git, so an uncommitted local render does not fail this check.
-  const listed = spawnSync('git', ['ls-files', '-z', '--', VISUAL_BASELINE_DIR], { cwd: repoRoot, encoding: 'utf8' });
+  const listed = spawnSync('git', ['ls-files', '-z', '--', VISUAL_BASELINE_DIR], { cwd: repoRoot, encoding: 'utf8', env: scrubGitEnv() });
   assert.equal(listed.status, 0, `git ls-files failed: ${listed.stderr}`);
   const committed = listed.stdout
     .split('\0')
@@ -3673,22 +4261,8 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * and the "no copy below 1.13.6" floor in dependency-hygiene.test.mjs keeps it
  * out. GitHub withdrew the braces advisory on 2026-10-23 and the Trivy DB of
  * 2026-11-14 holds no record for braces 3.0.3. Empty is the goal state.
- *
- * 2026-11-18: CVE-2026-112366 (picomatch 2.3.2 and 4.0.7, GHSA-fc5q-39xc-vjpf)
- * was added, expiring 2026-11-25. GitHub reviewed the advisory on 2026-11-17 and
- * the Trivy DB built at 2026-11-17T19:04Z reports it HIGH on every release
- * through 4.0.7 with no fixed version, which failed trivy-fs on every head from
- * about 02:55 ICT. The attack needs an attacker-chosen glob pattern and no served
- * process is given one (the reachability evidence is in the .trivyignore.yaml
- * comment block), so the waiver stands until picomatch publishes a fix that
- * clears min-release-age=7 and a root overrides pin replaces it.
  */
-const ACCEPTED_TRIVY_EXCEPTIONS = [
-  {
-    id: 'CVE-2026-112366',
-    purls: ['pkg:npm/picomatch@2.3.2', 'pkg:npm/picomatch@4.0.7'],
-  },
-];
+const ACCEPTED_TRIVY_EXCEPTIONS = [];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
   assert.ok(exists(TRIVY_EXCEPTIONS), 'Trivy exception policy must be reviewable');
@@ -4658,12 +5232,8 @@ test('no env template declares the retired ADMIN_NATIVE_* flags', () => {
 // Clean git environment for temp repositories: no GIT_DIR or GIT_WORK_TREE
 // inherited from an outer hook, and a fixed identity for commits.
 const gitTestEnv = (extra = {}) => {
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) {
-    if (key.startsWith('GIT_')) delete env[key];
-  }
   return {
-    ...env,
+    ...scrubGitEnv(),
     GIT_AUTHOR_NAME: 'pre-push test',
     GIT_AUTHOR_EMAIL: 'pre-push-test@example.invalid',
     GIT_COMMITTER_NAME: 'pre-push test',
@@ -5150,6 +5720,41 @@ test('pull request runs only read the Trivy DB; a push to main saves it after a 
   assert.equal(cacheKey(steps[saveAt]), '${{ steps.trivy-db.outputs.cache-primary-key }}');
   assert.match(steps[saveAt], new RegExp(`uses:\\s*actions/cache/save@${CACHE_PIN}\\b`));
   assert.match(steps[restoreAt], new RegExp(`uses:\\s*actions/cache/restore@${CACHE_PIN}\\b`));
+});
+
+// #6969: trivy-fs ran its node --test contracts on the runner image's own
+// Node. A test that passed on Node 26.5.1 in every other job failed only
+// there. Pin the step the lane jobs use, under the node --test step's own
+// condition, so the contracts never run without Node 26.5.1 set up first.
+test('trivy-fs pins Node 26.5.1 before its node --test step', () => {
+  const w = read(DEVSECOPS);
+  const isSetupNode = (step) => /^ {6}- uses: actions\/setup-node@/.test(step);
+  // A step's lines, without comments, trailing blanks or empty lines.
+  const lines = (step) => step.split('\n').map((line) => line.trimEnd()).filter(Boolean);
+  const steps = jobSteps(jobBlock(w, 'trivy-fs'));
+  const setupAt = steps.findIndex(isSetupNode);
+  const testAt = steps.findIndex((step) => /^ {8}run: node --test /m.test(step));
+  assert.equal(steps.filter(isSetupNode).length, 1, 'trivy-fs must run setup-node exactly once');
+  assert.notEqual(testAt, -1, 'trivy-fs must run its contracts with node --test');
+  assert.ok(setupAt < testAt, 'setup-node must run before the node --test step');
+  const condition = stepCondition(steps[testAt]);
+  assert.ok(condition, 'the node --test step keeps its reuse condition');
+  const [uses, ...rest] = lines(steps[setupAt]);
+  assert.deepEqual(
+    rest,
+    [
+      `        if: ${condition}`,
+      '        with:',
+      '          node-version: "26.5.1"',
+      '          package-manager-cache: false',
+    ],
+    'trivy-fs must pin Node 26.5.1 without the npm cache, under the node --test condition',
+  );
+  for (const job of ['hidden-code', 'provenance']) {
+    const lane = jobSteps(jobBlock(w, job)).find(isSetupNode);
+    assert.ok(lane, `${job} must run setup-node`);
+    assert.deepEqual([uses, ...rest.slice(1)], lines(lane), `trivy-fs must use the setup-node step ${job} uses`);
+  }
 });
 
 test('actions/cache with its post-step save stays where no main run reads what it saves (#6768)', () => {
@@ -6559,7 +7164,7 @@ test('mongo-specs plan: the log and the job summary give each full-list file and
   try {
     writeFullListFixture(root);
     const git = (...args) => {
-      const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' });
+      const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8', env: scrubGitEnv() });
       assert.equal(result.status, 0, result.stderr);
     };
     git('init', '-q', '-b', 'main');
@@ -6725,6 +7330,7 @@ test('mongo-specs changedFiles: the working tree against the merge base, renames
       const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], {
         cwd: root,
         encoding: 'utf8',
+        env: scrubGitEnv(),
       });
       assert.equal(result.status, 0, result.stderr);
       return result.stdout.trim();

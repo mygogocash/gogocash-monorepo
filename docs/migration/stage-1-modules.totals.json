@@ -8,38 +8,38 @@
     "locked calls": "Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder."
   },
   "counts": {
-    "model calls": 2565,
+    "model calls": 2564,
     "model calls that pass a session": 445,
     "module folders": 99,
     "distinct models": 211,
-    "files with a model call": 313
+    "files with a model call": 314
   },
   "options": {
     "rows": [
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 1491,
+        "calls": 1462,
         "passingSession": 324,
         "lockedCalls": 707,
-        "lockedPercent": "47.4",
+        "lockedPercent": "48.4",
         "parts": [
-          "256.2",
-          "264.1",
-          "569.7"
+          "251.9",
+          "259.6",
+          "560.1"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 784,
+        "calls": 755,
         "passingSession": 172,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "134.9",
-          "139.0",
-          "299.9"
+          "130.6",
+          "134.6",
+          "290.3"
         ]
       },
       {
@@ -71,67 +71,67 @@
       {
         "option": "c2. Remaining, in folders with a session call",
         "scope": "Folders with at least one call that passes a session",
-        "calls": 1284,
+        "calls": 1255,
         "passingSession": 324,
         "lockedCalls": 698,
-        "lockedPercent": "54.4",
+        "lockedPercent": "55.6",
         "parts": [
-          "225.3",
-          "232.2",
-          "500.9"
+          "220.9",
+          "227.7",
+          "491.2"
         ]
       }
     ],
     "units": [
       {
         "unit": "d1. One port per (folder, model) pair still to move, four plain modules",
-        "units": 273,
+        "units": 268,
         "partsWithout": [
-          "97.6",
-          "165.8"
+          "95.8",
+          "162.8"
         ],
         "partsWith": [
-          "228.6",
-          "375.4"
+          "224.4",
+          "368.5"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d2. One port per model name across the API, four plain modules",
-        "units": 138,
+        "units": 135,
         "partsWithout": [
-          "49.3",
-          "83.8"
+          "48.3",
+          "82.0"
         ],
         "partsWith": [
-          "115.6",
-          "189.8"
+          "113.1",
+          "185.6"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d3. One port per (folder, model) pair, money module in the band",
-        "units": 273,
+        "units": 268,
         "partsWithout": [
-          "97.6",
-          "307.1"
+          "95.8",
+          "301.5"
         ],
         "partsWith": [
-          "228.6",
-          "608.8"
+          "224.4",
+          "597.6"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d4. One port per model name across the API, money module in the band",
-        "units": 138,
+        "units": 135,
         "partsWithout": [
-          "49.3",
-          "155.3"
+          "48.3",
+          "151.9"
         ],
         "partsWith": [
-          "115.6",
-          "307.7"
+          "113.1",
+          "301.1"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       }
@@ -169,15 +169,9 @@
       },
       {
         "folder": "admin",
-        "calls": 80,
-        "models": 14,
-        "ratio": "5.7"
-      },
-      {
-        "folder": "involve",
-        "calls": 71,
-        "models": 10,
-        "ratio": "7.1"
+        "calls": 69,
+        "models": 13,
+        "ratio": "5.3"
       },
       {
         "folder": "quest-provisional-score",
@@ -190,6 +184,12 @@
         "calls": 60,
         "models": 9,
         "ratio": "6.7"
+      },
+      {
+        "folder": "involve",
+        "calls": 53,
+        "models": 6,
+        "ratio": "8.8"
       },
       {
         "folder": "admin/referrals",

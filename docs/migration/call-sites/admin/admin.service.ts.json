@@ -1,7 +1,7 @@
 {
   "file": "admin/admin.service.ts",
   "module": "admin",
-  "calls": 60,
+  "calls": 49,
   "inTransaction": 19,
   "moved": false,
   "locked": false,
@@ -17,19 +17,14 @@
       "passingSession": 0
     },
     {
-      "model": "User",
-      "calls": 11,
-      "passingSession": 4
-    },
-    {
       "model": "UserAdmin",
       "calls": 8,
       "passingSession": 5
     },
     {
-      "model": "UserMyCashback",
+      "model": "User",
       "calls": 7,
-      "passingSession": 0
+      "passingSession": 4
     },
     {
       "model": "FeeRate",

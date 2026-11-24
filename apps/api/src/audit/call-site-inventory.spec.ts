@@ -13,7 +13,7 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 
-import { gitSafeEnv } from 'src/test-support/git-safe-env';
+import { scrubGitEnv } from 'src/test-support/scrub-git-env';
 
 import {
   CALL_SITE_INVENTORY_MARKDOWN_PATH,
@@ -1087,7 +1087,7 @@ describe('call site inventory (#6344)', () => {
         cwd: dir,
         encoding: 'utf8',
         env: {
-          ...gitSafeEnv(),
+          ...scrubGitEnv(),
           GIT_AUTHOR_NAME: 'proof',
           GIT_AUTHOR_EMAIL: 'proof@example.invalid',
           GIT_COMMITTER_NAME: 'proof',
