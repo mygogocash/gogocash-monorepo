@@ -9379,6 +9379,244 @@ test('CI reviewer v2: the reviewer\'s own tests run with this file, and one fail
   assert.equal(result.pass, result.tests, result.log);
 });
 
+// Every script of the workflow, line for line. The tests above say what each
+// script must and must not do, and they run most of them. They cannot list
+// every line that could be added: a second command after the runner, a line
+// that prints a value, a file of the checkout started with `|| true`. So the
+// text of each script is also held here, where a change shows as a line
+// diff with the step's name. Change a script and this list together, after
+// the change has been read against the test of that step.
+const CI_REVIEWER_SCRIPTS = {
+  'Check the dispatch inputs': [
+    'set -euo pipefail',
+    'ok=yes',
+    'if ! [[ $CI_REVIEWER_HEAD =~ ^[0-9a-f]{40}$ ]]; then',
+    '  ok=no',
+    'fi',
+    'if ! [[ $CI_REVIEWER_PR =~ ^[0-9]+$ ]]; then',
+    '  ok=no',
+    'fi',
+    'echo "inputs_ok=$ok" >> "$GITHUB_OUTPUT"',
+  ],
+  'Refuse a bad dispatch input': [
+    'set -euo pipefail',
+    'if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then',
+    '  {',
+    '    echo \'### CI reviewer\'',
+    '    echo \'NO VERDICT (bad input)\'',
+    '  } >> "$GITHUB_STEP_SUMMARY"',
+    'fi',
+    'exit 0',
+  ],
+  'Read the paid switch': [
+    'set -euo pipefail',
+    'if [ "${CI_REVIEWER_PAID:-}" = on ]; then',
+    '  echo "paid=on" >> "$GITHUB_OUTPUT"',
+    'else',
+    '  echo "paid=off" >> "$GITHUB_OUTPUT"',
+    'fi',
+  ],
+  'Read the verdict ledger': [
+    'set -euo pipefail',
+    'comments="$RUNNER_TEMP/ci-reviewer-comments.json"',
+    'flag="$RUNNER_TEMP/ci-reviewer-ledger.ok"',
+    'printf \'%s\\n\' \'[]\' > "$comments"',
+    'if [ ! -f scripts/ci-reviewer/accounts.json ]; then',
+    '  printf \'%s\\n\' missing > "$flag"',
+    '  exit 0',
+    'fi',
+    'set +e',
+    'since="$(',
+    '  node --input-type=module -e \'',
+    '    const chunks = [];',
+    '    for await (const chunk of process.stdin) chunks.push(chunk);',
+    '    const raw = Buffer.concat(chunks).toString("utf8");',
+    '    let table;',
+    '    try { table = JSON.parse(raw); } catch { process.exit(2); }',
+    '    const since = table && table.ledger_since;',
+    '    if (typeof since !== "string" || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/.test(since)) process.exit(2);',
+    '    process.stdout.write(since);',
+    '  \' < scripts/ci-reviewer/accounts.json',
+    ')"',
+    'node_code=$?',
+    'set -e',
+    'if [ "$node_code" -ne 0 ] || [ -z "${since:-}" ]; then',
+    '  printf \'%s\\n\' unreadable > "$flag"',
+    '  exit 0',
+    'fi',
+    'if ! printf \'%s\' "$GITHUB_REPOSITORY" | grep -Eq \'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$\'; then',
+    '  printf \'%s\\n\' unreadable > "$flag"',
+    '  exit 0',
+    'fi',
+    '# At most 32 MiB of comments is read. A longer list is cut short, so',
+    '# it does not parse below and the ledger is unreadable, never zero.',
+    'set +e',
+    'body="$(gh api --paginate --slurp "/repos/${GITHUB_REPOSITORY}/issues/comments?since=${since}&per_page=100" 2>/dev/null | head -c 33554432)"',
+    'api_code=$?',
+    'set -e',
+    'if [ "$api_code" -ne 0 ]; then',
+    '  printf \'%s\\n\' \'[]\' > "$comments"',
+    '  printf \'%s\\n\' unreadable > "$flag"',
+    '  exit 0',
+    'fi',
+    'set +e',
+    'printf \'%s\' "$body" | node --input-type=module -e \'',
+    '  const chunks = [];',
+    '  for await (const chunk of process.stdin) chunks.push(chunk);',
+    '  const raw = Buffer.concat(chunks).toString("utf8");',
+    '  let value;',
+    '  try { value = JSON.parse(raw); } catch { process.exit(2); }',
+    '  if (!Array.isArray(value)) process.exit(2);',
+    '  const flat = value.every((page) => Array.isArray(page)) ? value.flat() : value;',
+    '  if (!Array.isArray(flat)) process.exit(2);',
+    '  process.stdout.write(JSON.stringify(flat));',
+    '\' > "$comments"',
+    'parse_code=$?',
+    'set -e',
+    'if [ "$parse_code" -ne 0 ]; then',
+    '  printf \'%s\\n\' \'[]\' > "$comments"',
+    '  printf \'%s\\n\' unreadable > "$flag"',
+    '  exit 0',
+    'fi',
+    'printf \'%s\\n\' ok > "$flag"',
+    'exit 0',
+  ],
+  'Review': [
+    'set -euo pipefail',
+    'OUT="$CI_REVIEWER_OUT"',
+    'mkdir -p "$OUT"',
+    'printf \'%s\\n\' skip > "$OUT/post.txt"',
+    'note() {',
+    '  flag=skip',
+    '  if [ -f "$OUT/post.txt" ]; then',
+    '    flag="$(tr -d \'[:space:]\' < "$OUT/post.txt")"',
+    '  fi',
+    '  if [ "$flag" != redacted ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$OUT/summary.txt" ]; then',
+    '    {',
+    '      echo \'### CI reviewer\'',
+    '      cat "$OUT/summary.txt"',
+    '    } >> "$GITHUB_STEP_SUMMARY"',
+    '  fi',
+    '}',
+    'set +e',
+    'node scripts/ci-reviewer/runner.mjs',
+    'code=$?',
+    'set -e',
+    'flag=skip',
+    'if [ -f "$OUT/post.txt" ]; then',
+    '  flag="$(tr -d \'[:space:]\' < "$OUT/post.txt")"',
+    'fi',
+    'if [ "$flag" = redacted ]; then',
+    '  echo "comment=redacted" >> "$GITHUB_OUTPUT"',
+    '  exit 1',
+    'fi',
+    'if [ "$code" -ne 0 ]; then',
+    '  printf \'%s\\n\' \'NO VERDICT (error: review)\' > "$OUT/verdict.txt"',
+    '  printf \'%s\\n\' \'NO VERDICT (error: review)\' > "$OUT/summary.txt"',
+    '  printf \'%s\\n\' skip > "$OUT/post.txt"',
+    '  rm -f "$OUT/comment.txt"',
+    '  echo "comment=skip" >> "$GITHUB_OUTPUT"',
+    '  note',
+    '  exit 0',
+    'fi',
+    'if [ "$flag" = post ]; then',
+    '  echo "comment=post" >> "$GITHUB_OUTPUT"',
+    'else',
+    '  echo "comment=skip" >> "$GITHUB_OUTPUT"',
+    'fi',
+    'note',
+    'exit 0',
+  ],
+  'Remove the token folder': [
+    'if [ -n "${RUNNER_TEMP:-}" ]; then',
+    '  rm -rf -- "$RUNNER_TEMP"/ci-reviewer-oidc "$RUNNER_TEMP"/ci-reviewer-oidc-* >/dev/null 2>&1 || true',
+    'fi',
+    'exit 0',
+  ],
+  'Check the verdict again and post it': [
+    'set -euo pipefail',
+    'rm -f "$CI_REVIEWER_POST_OUT/comment.txt"',
+    'set +e',
+    'node scripts/ci-reviewer/post-check.mjs',
+    'code=$?',
+    'set -e',
+    'if [ -f "$CI_REVIEWER_POST_OUT/comment.txt" ]; then',
+    '  gh pr comment "$CI_REVIEWER_PR" --body-file "$CI_REVIEWER_POST_OUT/comment.txt"',
+    'fi',
+    'exit "$code"',
+  ],
+};
+
+test('CI reviewer v2: every script of the workflow is the reviewed script, line for line, and each job and step has only its known keys', () => {
+  const w = read(CI_REVIEWER);
+  for (const [stepName, script] of Object.entries(CI_REVIEWER_SCRIPTS)) {
+    assert.deepEqual(namedStepScript(w, stepName).split('\n'), script, `the script of "${stepName}" changed`);
+  }
+  // No step with a script is missing from the list above.
+  assert.equal((stripComments(w).match(/^\s+(?:- )?run:/gm) ?? []).length, Object.keys(CI_REVIEWER_SCRIPTS).length);
+
+  // The keys of each job and of each step. A key that is not here is a way to
+  // change how a step runs without changing its script: a container, a
+  // matrix, another shell, a working directory, continue-on-error.
+  const jobKeys = {};
+  const stepKeys = {};
+  let job = null;
+  let step = null;
+  let inRun = false;
+  const lines = w.split('\n');
+  for (const line of lines.slice(lines.indexOf('jobs:') + 1)) {
+    if (/^\s*#/.test(line) || line.trim() === '') continue;
+    const jobMatch = /^ {2}([a-z]+):$/.exec(line);
+    if (jobMatch) {
+      job = jobMatch[1];
+      jobKeys[job] = [];
+      step = null;
+      inRun = false;
+      continue;
+    }
+    const jobKey = /^ {4}([A-Za-z_-]+):/.exec(line);
+    if (jobKey) {
+      jobKeys[job].push(jobKey[1]);
+      step = null;
+      inRun = false;
+      continue;
+    }
+    const first = /^ {6}- ([A-Za-z_-]+):\s*(.*)$/.exec(line);
+    if (first) {
+      step = `${job}: ${first[1] === 'name' ? first[2] : first[2].split('@')[0]}`;
+      stepKeys[step] = [first[1]];
+      inRun = false;
+      continue;
+    }
+    const key = /^ {8}([A-Za-z_-]+):/.exec(line);
+    if (key && step && !inRun) {
+      stepKeys[step].push(key[1]);
+      if (key[1] === 'run') inRun = true;
+    }
+  }
+  assert.deepEqual(jobKeys, {
+    gate: ['if', 'runs-on', 'timeout-minutes', 'outputs', 'steps'],
+    review: ['needs', 'if', 'runs-on', 'timeout-minutes', 'concurrency', 'permissions', 'outputs', 'steps'],
+    post: ['needs', 'if', 'runs-on', 'timeout-minutes', 'permissions', 'steps'],
+  });
+  assert.deepEqual(stepKeys, {
+    'gate: Check the dispatch inputs': ['name', 'id', 'env', 'run'],
+    'gate: Refuse a bad dispatch input': ['name', 'if', 'run'],
+    'gate: Read the paid switch': ['name', 'id', 'env', 'run'],
+    'review: actions/setup-node': ['uses', 'with'],
+    'review: actions/checkout': ['uses', 'with'],
+    'review: Read the verdict ledger': ['name', 'env', 'run'],
+    'review: Review': ['name', 'id', 'env', 'run'],
+    'review: Upload the verdict': ['name', 'id', 'if', 'uses', 'with'],
+    'review: Remove the token folder': ['name', 'if', 'run'],
+    'post: actions/setup-node': ['uses', 'with'],
+    'post: actions/checkout': ['uses', 'with'],
+    'post: Download the verdict': ['name', 'if', 'uses', 'with'],
+    'post: Check the verdict again and post it': ['name', 'env', 'run'],
+  });
+  assert.doesNotMatch(stripComments(w), /continue-on-error|working-directory/);
+});
+
 test('CI reviewer v2: the workflow, its review job, its ledger step and its post job are the reviewed text', () => {
   const w = read(CI_REVIEWER);
   const rawReview = rawJobBlock(w, 'review');
