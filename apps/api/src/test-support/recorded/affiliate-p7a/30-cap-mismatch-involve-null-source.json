@@ -66,7 +66,6 @@
         "upsize_end_time": null,
         "upsize_special_commission": null,
         "upsize_max_cap": null,
-        "source": "involve",
         "partner_availability": "unknown",
         "partner_last_sync_state": "never",
         "affiliate_network_id": null,

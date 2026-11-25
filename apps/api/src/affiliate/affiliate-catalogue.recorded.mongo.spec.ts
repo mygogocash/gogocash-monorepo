@@ -36,6 +36,7 @@ import {
 import {
   type CapCurrencyPlan,
   type HeldCapCurrency,
+  capCurrencyGuardMode,
   capCurrencyMismatchFor,
   planCapCurrencyWrite,
   reportHeldCapCurrencies,
@@ -71,9 +72,9 @@ import {
  * alert-status release; steps 44–55 pin the remaining session writes, baseline
  * count guards, audit writers, upsize-only dry-run hold/alert, duplicate-program
  * deduplication, lost-claim skip, and empty-hide session path. Session steps
- * record `inSession: true` per driver command that carried an `lsid`. Run one
- * step alone with
- * `npm run test:mongo -w gogocash-api -- -t '01-read-baseline-no-row'`.
+ * record `inSession: true` per driver command inside a transaction
+ * (`autocommit === false`). Run one step alone with
+ * `QA_LOCAL_MONGO_URI=... NODE_OPTIONS=--experimental-vm-modules npx jest --runTestsByPath src/affiliate/affiliate-catalogue.recorded.mongo.spec.ts -t '01-read-baseline-no-row$'`.
  */
 const BASE_CLOCK = new Date('2026-11-17T05:00:00.000Z');
 const RECORDINGS_DIR = `${__dirname}/../test-support/recorded/affiliate-p7a`;
@@ -111,6 +112,18 @@ const EMAIL_DONE_ROW = '65e10000000000000000001d';
 const ALERT_FAIL_ROW = '65e10000000000000000001e';
 const OPT_DISABLED = '65e10000000000000000001f';
 const MISMATCH_DECOY = '65e100000000000000000020';
+const MISMATCH_INVOLVE_OTHER = '65e100000000000000000021';
+const MISMATCH_MANUAL = '65e100000000000000000022';
+const DECOY_CAS = '65e100000000000000000023';
+const DECOY_RECORD_CAP = '65e100000000000000000024';
+const DECOY_HELD_WRITE = '65e100000000000000000025';
+const DECOY_CLEAR_HELD = '65e100000000000000000026';
+const DECOY_HELD_MARK = '65e100000000000000000027';
+const INVOLVE_FLIP = '65e100000000000000000028';
+const INVOLVE_DRAFT_ABORT = '65e100000000000000000029';
+const INVOLVE_UNAVAIL_ABORT = '65e10000000000000000002a';
+const MISMATCH_UPSIZE = '65e10000000000000000002b';
+const MISMATCH_BAD_ID = '65e10000000000000000002c';
 const BRAND_LIVE = '65e200000000000000000099';
 const HISTORY_FROM = new Date('2026-01-01T00:00:00.000Z');
 const BOUGHT_IN_HISTORY = new Date('2026-11-04T03:00:00.000Z');
@@ -144,6 +157,18 @@ const FIXED_OFFERS = new Set([
   ALERT_FAIL_ROW,
   OPT_DISABLED,
   MISMATCH_DECOY,
+  MISMATCH_INVOLVE_OTHER,
+  MISMATCH_MANUAL,
+  DECOY_CAS,
+  DECOY_RECORD_CAP,
+  DECOY_HELD_WRITE,
+  DECOY_CLEAR_HELD,
+  DECOY_HELD_MARK,
+  INVOLVE_FLIP,
+  INVOLVE_DRAFT_ABORT,
+  INVOLVE_UNAVAIL_ABORT,
+  MISMATCH_UPSIZE,
+  MISMATCH_BAD_ID,
 ]);
 
 const ACTOR: CatalogueActor = {
@@ -217,7 +242,24 @@ describeLocalMongo(
     let offerUpdateMany: (
       ...args: Parameters<Model<Offer>['updateMany']>
     ) => ReturnType<Model<Offer>['updateMany']>;
-    const OLD_ENV = { ...process.env };
+    const OLD_ENV = snapshotEnvMap();
+
+    function snapshotEnvMap(): Map<string, string> {
+      const map = new Map<string, string>();
+      for (const [key, value] of Object.entries(process.env)) {
+        if (value !== undefined) map.set(key, value);
+      }
+      return map;
+    }
+
+    function restoreEnvMap(snapshot: Map<string, string>): void {
+      for (const key of Object.keys(process.env)) {
+        if (!snapshot.has(key)) delete process.env[key];
+      }
+      for (const [key, value] of snapshot) {
+        if (process.env[key] !== value) process.env[key] = value;
+      }
+    }
 
     const replay = recordedServiceCalls(RECORDINGS_DIR, {
       effects: {
@@ -266,7 +308,7 @@ describeLocalMongo(
           call,
           () => caught(run),
           async () => {
-            process.env = { ...OLD_ENV };
+            restoreEnvMap(OLD_ENV);
             jest.setSystemTime(clockOf(name));
             for (const spy of updateManySpies.splice(0)) spy.mockRestore();
             activityCalls.length = 0;
@@ -334,7 +376,7 @@ describeLocalMongo(
 
     afterAll(async () => {
       for (const spy of updateManySpies.splice(0)) spy.mockRestore();
-      process.env = { ...OLD_ENV };
+      restoreEnvMap(OLD_ENV);
       await reader?.close();
       await connection?.dropDatabase().catch(() => undefined);
       await connection?.close();
@@ -364,7 +406,7 @@ describeLocalMongo(
       vars: Record<string, string | null>,
       run: () => Promise<unknown>,
     ) {
-      const before = { ...process.env };
+      const before = snapshotEnvMap();
       for (const [key, value] of Object.entries(vars)) {
         if (value === null) delete process.env[key];
         else process.env[key] = value;
@@ -372,7 +414,7 @@ describeLocalMongo(
       try {
         return await run();
       } finally {
-        process.env = before;
+        restoreEnvMap(before);
       }
     }
 
@@ -539,6 +581,80 @@ describeLocalMongo(
     async function seedOffer(doc: Record<string, unknown>) {
       await offers.deleteMany({ _id: doc._id });
       await offers.create(doc as never);
+    }
+
+    function seedCasDecoy() {
+      return seedOffer({
+        _id: oid(DECOY_CAS),
+        source: 'optimise',
+        offer_id: 5901,
+        merchant_id: 59010,
+        offer_name: 'Decoy Uncapped CAS',
+        currency: 'USD',
+        max_cap: 0,
+        cap_currency: 'USD',
+      });
+    }
+
+    function seedRecordCapDecoy() {
+      return seedOffer({
+        _id: oid(DECOY_RECORD_CAP),
+        source: 'optimise',
+        offer_id: 5902,
+        merchant_id: 59020,
+        offer_name: 'Decoy Empty Cap Currency',
+        currency: 'USD',
+        max_cap: 500,
+      });
+    }
+
+    function seedHeldWriteDecoy() {
+      return seedOffer({
+        _id: oid(DECOY_HELD_WRITE),
+        source: 'optimise',
+        offer_id: 5903,
+        merchant_id: 59030,
+        offer_name: 'Decoy Held Write',
+        currency: 'THB',
+        max_cap: 500,
+        cap_currency: 'THB',
+      });
+    }
+
+    function seedClearHeldDecoy() {
+      return seedOffer({
+        _id: oid(DECOY_CLEAR_HELD),
+        source: 'optimise',
+        offer_id: 5904,
+        merchant_id: 59040,
+        offer_name: 'Decoy Clear Held',
+        currency: 'THB',
+        max_cap: 500,
+        cap_currency: 'THB',
+        partner_currency_held: {
+          currency: 'SGD',
+          kept: 'THB',
+          since: OLD_AT,
+        },
+      });
+    }
+
+    function seedHeldMarkDecoy() {
+      return seedOffer({
+        _id: oid(DECOY_HELD_MARK),
+        source: 'optimise',
+        offer_id: 5905,
+        merchant_id: 59050,
+        offer_name: 'Decoy Held Mark',
+        currency: 'USD',
+        max_cap: 500,
+        cap_currency: 'THB',
+        partner_currency_held: {
+          currency: 'SGD',
+          kept: 'THB',
+          since: OLD_AT,
+        },
+      });
     }
 
     recordStep(
@@ -776,22 +892,25 @@ describeLocalMongo(
         const session = await connection.startSession();
         try {
           let hidden: unknown = [];
-          await session.withTransaction(async () => {
-            hidden = await hideProgrammesMissingFromFeed({
-              offerModel: offers,
-              filter: { source: 'involve', offer_id: { $nin: [9001] } },
-              patch,
-              actor: INVOLVE_ACTOR,
-              now: new Date(),
-              session,
-            });
+          session.startTransaction();
+          hidden = await hideProgrammesMissingFromFeed({
+            offerModel: offers,
+            filter: { source: 'involve', offer_id: { $nin: [9001] } },
+            patch,
+            actor: INVOLVE_ACTOR,
+            now: new Date(),
+            session,
           });
+          await session.commitTransaction();
           return {
             hidden: Array.isArray(hidden)
               ? pinnedHiddenRows(hidden as CatalogueVisibilityRow[])
               : hidden,
             row: await readOffer(INVOLVE),
           };
+        } catch (error) {
+          if (session.inTransaction()) await session.abortTransaction();
+          throw error;
         } finally {
           await session.endSession();
         }
@@ -952,8 +1071,9 @@ describeLocalMongo(
           after: await readOffer(PLAIN),
         };
       },
-      () =>
-        seedOffer({
+      async () => {
+        await seedCasDecoy();
+        await seedOffer({
           _id: oid(PLAIN),
           source: 'optimise',
           offer_id: 5101,
@@ -967,7 +1087,8 @@ describeLocalMongo(
             kept: 'THB',
             since: OLD_AT,
           },
-        }),
+        });
+      },
     );
 
     recordStep(
@@ -986,8 +1107,11 @@ describeLocalMongo(
         );
         return { held, after: await readOffer(CAPPED) };
       },
-      () =>
-        seedOffer({
+      async () => {
+        await seedCasDecoy();
+        await seedRecordCapDecoy();
+        await seedHeldWriteDecoy();
+        await seedOffer({
           _id: oid(CAPPED),
           source: 'optimise',
           offer_id: 5102,
@@ -995,7 +1119,8 @@ describeLocalMongo(
           offer_name: 'Capped Shop',
           currency: 'THB',
           upsize_max_cap: 250,
-        }),
+        });
+      },
     );
 
     recordStep(
@@ -1013,8 +1138,9 @@ describeLocalMongo(
         await settleCapCurrency(offers, plan, before, held);
         return { held, after: await readOffer(DRYRUN) };
       },
-      () =>
-        seedOffer({
+      async () => {
+        await seedRecordCapDecoy();
+        await seedOffer({
           _id: oid(DRYRUN),
           source: 'involve',
           offer_id: 5103,
@@ -1022,7 +1148,8 @@ describeLocalMongo(
           offer_name: 'Dry Run Shop',
           currency: 'THB',
           max_cap: 500,
-        }),
+        });
+      },
     );
 
     recordStep(
@@ -1036,8 +1163,9 @@ describeLocalMongo(
         await settleCapCurrency(offers, heldPlan(true), before, held);
         return { held, after: await readOffer(HELD_ROW) };
       },
-      () =>
-        seedOffer({
+      async () => {
+        await seedClearHeldDecoy();
+        await seedOffer({
           _id: oid(HELD_ROW),
           source: 'optimise',
           offer_id: 5104,
@@ -1050,7 +1178,8 @@ describeLocalMongo(
             kept: 'THB',
             since: OLD_AT,
           },
-        }),
+        });
+      },
     );
 
     recordStep(
@@ -1066,15 +1195,19 @@ describeLocalMongo(
         await settleCapCurrency(offers, plan, before, held);
         return { held, after: await readOffer(RACE_ROW) };
       },
-      () =>
-        seedOffer({
+      async () => {
+        await seedCasDecoy();
+        await seedRecordCapDecoy();
+        await seedHeldWriteDecoy();
+        await seedOffer({
           _id: oid(RACE_ROW),
           source: 'involve',
           offer_id: 5105,
           merchant_id: 51050,
           offer_name: 'Race Row',
           currency: 'THB',
-        }),
+        });
+      },
     );
 
     recordStep(
@@ -1131,8 +1264,12 @@ describeLocalMongo(
           after: await readOffer(CAPPED),
         };
       },
-      () =>
-        seedOffer({
+      async () => {
+        await seedCasDecoy();
+        await seedRecordCapDecoy();
+        await seedHeldWriteDecoy();
+        await seedHeldMarkDecoy();
+        await seedOffer({
           _id: oid(CAPPED),
           source: 'optimise',
           offer_id: 5102,
@@ -1140,7 +1277,8 @@ describeLocalMongo(
           offer_name: 'Capped Shop',
           currency: 'THB',
           upsize_max_cap: 250,
-        }),
+        });
+      },
     );
 
     recordStep(
@@ -1230,8 +1368,9 @@ describeLocalMongo(
         }
         return { patch, held, after: await readOffer(UNCAPPED) };
       },
-      () =>
-        seedOffer({
+      async () => {
+        await seedCasDecoy();
+        await seedOffer({
           _id: oid(UNCAPPED),
           source: 'accesstrade',
           offer_id: 5108,
@@ -1239,7 +1378,8 @@ describeLocalMongo(
           offer_name: 'Session Row',
           currency: 'THB',
           max_cap: 0,
-        }),
+        });
+      },
     );
 
     recordStep(
@@ -1279,7 +1419,7 @@ describeLocalMongo(
         return withEnv(
           { PROGRAM_CAP_CURRENCY_GUARD_ENABLED: null },
           async () => {
-            const plan = planCapCurrencyWrite('off', before, {
+            const plan = planCapCurrencyWrite(capCurrencyGuardMode(), before, {
               currency: 'SGD',
             });
             const patch = await settleCapCurrency(offers, plan, before, held);
@@ -1337,8 +1477,8 @@ describeLocalMongo(
           currency: 'USD',
         }),
       }),
-      () =>
-        seedOffer({
+      async () => {
+        await seedOffer({
           _id: oid(MISMATCH_ROW),
           offer_id: 5200,
           merchant_id: 52001,
@@ -1346,7 +1486,12 @@ describeLocalMongo(
           currency: 'THB',
           max_cap: 400,
           cap_currency: 'THB',
-        }),
+        });
+        await offers.collection.updateOne(
+          { _id: oid(MISMATCH_ROW) },
+          { $unset: { source: '' } },
+        );
+      },
     );
 
     recordStep(
@@ -1357,9 +1502,23 @@ describeLocalMongo(
           offer_id: 5201,
           currency: 'USD',
         }),
+        otherSourceSameOffer: await capCurrencyMismatchFor(offers, 'optimise', {
+          offer_id: 5201,
+          currency: 'THB',
+        }),
       }),
-      () =>
-        seedOffer({
+      async () => {
+        await seedOffer({
+          _id: oid(MISMATCH_INVOLVE_OTHER),
+          source: 'involve',
+          offer_id: 5201,
+          merchant_id: 52012,
+          offer_name: 'Involve Same Offer USD',
+          currency: 'USD',
+          max_cap: 300,
+          cap_currency: 'USD',
+        });
+        await seedOffer({
           _id: oid(MISMATCH_OPT),
           source: 'optimise',
           offer_id: 5201,
@@ -1368,7 +1527,8 @@ describeLocalMongo(
           currency: 'USD',
           max_cap: 300,
           cap_currency: 'THB',
-        }),
+        });
+      },
     );
 
     recordStep(
@@ -1381,6 +1541,17 @@ describeLocalMongo(
           catalog_offer_source: 'manual',
         }),
       }),
+      () =>
+        seedOffer({
+          _id: oid(MISMATCH_MANUAL),
+          source: 'involve',
+          offer_id: 5202,
+          merchant_id: 52021,
+          offer_name: 'Manual Gate Decoy',
+          currency: 'THB',
+          max_cap: 300,
+          cap_currency: 'THB',
+        }),
     );
 
     recordStep(
@@ -1419,8 +1590,10 @@ describeLocalMongo(
         const patch = await settleCapCurrency(offers, plan, before, held);
         return { patch, held, after: await readOffer(CAPPED) };
       },
-      () =>
-        seedOffer({
+      async () => {
+        await seedCasDecoy();
+        await seedRecordCapDecoy();
+        await seedOffer({
           _id: oid(CAPPED),
           source: 'optimise',
           offer_id: 5102,
@@ -1429,7 +1602,8 @@ describeLocalMongo(
           currency: 'SGD',
           cap_currency: 'THB',
           upsize_max_cap: 250,
-        }),
+        });
+      },
     );
 
     recordStep(
@@ -1509,8 +1683,12 @@ describeLocalMongo(
           activityCalls: activityCalls.length,
         };
       },
-      () =>
-        seedOffer({
+      async () => {
+        await seedCasDecoy();
+        await seedRecordCapDecoy();
+        await seedHeldWriteDecoy();
+        await seedHeldMarkDecoy();
+        await seedOffer({
           _id: oid(CAPPED),
           source: 'accesstrade',
           offer_id: 5102,
@@ -1518,7 +1696,8 @@ describeLocalMongo(
           offer_name: 'Capped Shop',
           currency: 'THB',
           upsize_max_cap: 250,
-        }),
+        });
+      },
     );
 
     recordStep(
@@ -1564,8 +1743,12 @@ describeLocalMongo(
           };
         }
       },
-      () =>
-        seedOffer({
+      async () => {
+        await seedCasDecoy();
+        await seedRecordCapDecoy();
+        await seedHeldWriteDecoy();
+        await seedHeldMarkDecoy();
+        await seedOffer({
           _id: oid(CAPPED),
           source: 'optimise',
           offer_id: 5102,
@@ -1573,7 +1756,8 @@ describeLocalMongo(
           offer_name: 'Capped Shop',
           currency: 'THB',
           upsize_max_cap: 250,
-        }),
+        });
+      },
     );
 
     function capHistory(from: Date): {
@@ -1686,7 +1870,8 @@ describeLocalMongo(
         await liveUsdProgram(HISTORY_LIVE, 5301);
         // The purchase-time cap (THB 500) was replaced after the purchase.
         // A decoy for another offer sorts first if the offer filter is
-        // dropped, and a version from before the purchase must not win.
+        // dropped, a version from before the purchase must not win, and a
+        // later replacing version inserted first must lose to the earliest one.
         await seedTerms([
           {
             effective_from: new Date('2026-11-04T04:00:00.000Z'),
@@ -1698,6 +1883,12 @@ describeLocalMongo(
             effective_from: new Date('2026-10-01T00:00:00.000Z'),
             offer_id: 5301,
             max_cap: 9,
+            cap_currency: 'USD',
+          },
+          {
+            effective_from: new Date('2026-11-06T00:00:00.000Z'),
+            offer_id: 5301,
+            max_cap: 10,
             cap_currency: 'USD',
           },
           {
@@ -1772,8 +1963,12 @@ describeLocalMongo(
           marks: heldFlags(await readOffer(ENTRY_DONE_ROW)),
         };
       },
-      () =>
-        seedOffer({
+      async () => {
+        await seedCasDecoy();
+        await seedRecordCapDecoy();
+        await seedHeldWriteDecoy();
+        await seedHeldMarkDecoy();
+        await seedOffer({
           _id: oid(ENTRY_DONE_ROW),
           source: 'optimise',
           offer_id: 5303,
@@ -1787,7 +1982,8 @@ describeLocalMongo(
             since: OLD_AT,
             entry_at: OLD_AT,
           },
-        }),
+        });
+      },
     );
 
     recordStep(
@@ -1812,8 +2008,12 @@ describeLocalMongo(
           marks: heldFlags(await readOffer(EMAIL_DONE_ROW)),
         };
       },
-      () =>
-        seedOffer({
+      async () => {
+        await seedCasDecoy();
+        await seedRecordCapDecoy();
+        await seedHeldWriteDecoy();
+        await seedHeldMarkDecoy();
+        await seedOffer({
           _id: oid(EMAIL_DONE_ROW),
           source: 'optimise',
           offer_id: 5304,
@@ -1827,7 +2027,8 @@ describeLocalMongo(
             since: OLD_AT,
             reported_at: OLD_AT,
           },
-        }),
+        });
+      },
     );
 
     recordStep(
@@ -1851,8 +2052,12 @@ describeLocalMongo(
           marks: heldFlags(await readOffer(ALERT_FAIL_ROW)),
         };
       },
-      () =>
-        seedOffer({
+      async () => {
+        await seedCasDecoy();
+        await seedRecordCapDecoy();
+        await seedHeldWriteDecoy();
+        await seedHeldMarkDecoy();
+        await seedOffer({
           _id: oid(ALERT_FAIL_ROW),
           source: 'optimise',
           offer_id: 5305,
@@ -1860,7 +2065,8 @@ describeLocalMongo(
           offer_name: 'Alert Failed',
           currency: 'THB',
           upsize_max_cap: 250,
-        }),
+        });
+      },
     );
 
     recordStep(
@@ -1892,8 +2098,11 @@ describeLocalMongo(
         }
         return { patch, held, after: await readOffer(CAPPED) };
       },
-      () =>
-        seedOffer({
+      async () => {
+        await seedCasDecoy();
+        await seedRecordCapDecoy();
+        await seedHeldWriteDecoy();
+        await seedOffer({
           _id: oid(CAPPED),
           source: 'optimise',
           offer_id: 5102,
@@ -1902,7 +2111,8 @@ describeLocalMongo(
           currency: 'THB',
           cap_currency: 'THB',
           upsize_max_cap: 250,
-        }),
+        });
+      },
     );
 
     recordStep(
@@ -1937,8 +2147,9 @@ describeLocalMongo(
         }
         return { patch, held, after: await readOffer(DRYRUN) };
       },
-      () =>
-        seedOffer({
+      async () => {
+        await seedRecordCapDecoy();
+        await seedOffer({
           _id: oid(DRYRUN),
           source: 'optimise',
           offer_id: 5103,
@@ -1946,7 +2157,8 @@ describeLocalMongo(
           offer_name: 'Dry Run Session Row',
           currency: 'THB',
           max_cap: 500,
-        }),
+        });
+      },
     );
 
     recordStep(
@@ -1975,8 +2187,9 @@ describeLocalMongo(
         }
         return { patch, held, after: await readOffer(HELD_ROW) };
       },
-      () =>
-        seedOffer({
+      async () => {
+        await seedClearHeldDecoy();
+        await seedOffer({
           _id: oid(HELD_ROW),
           source: 'optimise',
           offer_id: 5104,
@@ -1989,7 +2202,8 @@ describeLocalMongo(
             kept: 'THB',
             since: OLD_AT,
           },
-        }),
+        });
+      },
     );
 
     recordStep(
@@ -2162,8 +2376,9 @@ describeLocalMongo(
           after: await readOffer(DRYRUN),
         };
       },
-      () =>
-        seedOffer({
+      async () => {
+        await seedRecordCapDecoy();
+        await seedOffer({
           _id: oid(DRYRUN),
           source: 'optimise',
           offer_id: 5103,
@@ -2172,7 +2387,8 @@ describeLocalMongo(
           currency: 'THB',
           max_cap: 0,
           upsize_max_cap: 250,
-        }),
+        });
+      },
     );
 
     recordStep(
@@ -2197,8 +2413,12 @@ describeLocalMongo(
           after: await readOffer(CAPPED),
         };
       },
-      () =>
-        seedOffer({
+      async () => {
+        await seedCasDecoy();
+        await seedRecordCapDecoy();
+        await seedHeldWriteDecoy();
+        await seedHeldMarkDecoy();
+        await seedOffer({
           _id: oid(CAPPED),
           source: 'optimise',
           offer_id: 5102,
@@ -2206,7 +2426,8 @@ describeLocalMongo(
           offer_name: 'Capped Shop',
           currency: 'THB',
           upsize_max_cap: 250,
-        }),
+        });
+      },
     );
 
     recordStep(
@@ -2239,8 +2460,12 @@ describeLocalMongo(
           marks: heldFlags(await readOffer(CAPPED)),
         };
       },
-      () =>
-        seedOffer({
+      async () => {
+        await seedCasDecoy();
+        await seedRecordCapDecoy();
+        await seedHeldWriteDecoy();
+        await seedHeldMarkDecoy();
+        await seedOffer({
           _id: oid(CAPPED),
           source: 'optimise',
           offer_id: 5102,
@@ -2248,7 +2473,8 @@ describeLocalMongo(
           offer_name: 'Capped Shop',
           currency: 'THB',
           upsize_max_cap: 250,
-        }),
+        });
+      },
     );
 
     recordStep(
@@ -2301,6 +2527,617 @@ describeLocalMongo(
           partner_availability: 'available',
           cashback_allowed: true,
         }),
+    );
+
+    recordStep(
+      '56-hide-missing-session-reads-uncommitted-flip',
+      { fn: 'hideProgrammesMissingFromFeed', gate: 'A21', session: true },
+      async () => {
+        if (!transactions) return { skipped: 'no replica set' };
+        const patch = unavailableAffiliateSyncPatch(new Date());
+        const session = await connection.startSession();
+        let hidden: unknown = [];
+        try {
+          session.startTransaction();
+          await offers.updateOne(
+            { _id: oid(INVOLVE_FLIP) },
+            { $set: { partner_availability: 'available' } },
+            { session },
+          );
+          hidden = await hideProgrammesMissingFromFeed({
+            offerModel: offers,
+            filter: { source: 'involve', offer_id: { $nin: [9001] } },
+            patch,
+            actor: INVOLVE_ACTOR,
+            now: new Date(),
+            session,
+          });
+          await session.commitTransaction();
+        } catch (error) {
+          if (session.inTransaction()) await session.abortTransaction();
+          throw error;
+        } finally {
+          await session.endSession();
+        }
+        return {
+          hidden: Array.isArray(hidden)
+            ? pinnedHiddenRows(hidden as CatalogueVisibilityRow[])
+            : hidden,
+          row: await readOffer(INVOLVE_FLIP),
+        };
+      },
+      () =>
+        seedOffer({
+          _id: oid(INVOLVE_FLIP),
+          source: 'involve',
+          offer_id: 9010,
+          merchant_id: 90100,
+          offer_name: 'Involve Flipped In Session',
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'unavailable',
+          cashback_allowed: true,
+          partner_hidden_reason: 'link_paused',
+          partner_hidden_at: OLD_AT,
+        }),
+    );
+
+    recordStep(
+      '57-hide-missing-abort-rolls-back-live',
+      { fn: 'hideProgrammesMissingFromFeed', abort: 'write-1' },
+      async () => {
+        if (!transactions) return { skipped: 'no replica set' };
+        const patch = unavailableAffiliateSyncPatch(new Date());
+        const session = await connection.startSession();
+        try {
+          session.startTransaction();
+          await hideProgrammesMissingFromFeed({
+            offerModel: offers,
+            filter: { source: 'involve', offer_id: { $nin: [9001] } },
+            patch,
+            actor: INVOLVE_ACTOR,
+            now: new Date(),
+            session,
+          });
+          await session.abortTransaction();
+        } finally {
+          await session.endSession();
+        }
+        return { row: await readOffer(INVOLVE) };
+      },
+      () =>
+        seedOffer({
+          _id: oid(INVOLVE),
+          source: 'involve',
+          offer_id: 9002,
+          merchant_id: 90020,
+          offer_name: 'Involve Live Abort',
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'available',
+          cashback_allowed: true,
+        }),
+    );
+
+    recordStep(
+      '58-hide-missing-abort-rolls-back-draft',
+      { fn: 'hideProgrammesMissingFromFeed', abort: 'write-2' },
+      async () => {
+        if (!transactions) return { skipped: 'no replica set' };
+        const patch = unavailableAffiliateSyncPatch(new Date());
+        const session = await connection.startSession();
+        try {
+          session.startTransaction();
+          await hideProgrammesMissingFromFeed({
+            offerModel: offers,
+            filter: { source: 'involve', offer_id: { $nin: [9001] } },
+            patch,
+            actor: INVOLVE_ACTOR,
+            now: new Date(),
+            session,
+          });
+          await session.abortTransaction();
+        } finally {
+          await session.endSession();
+        }
+        return { row: await readOffer(INVOLVE_DRAFT_ABORT) };
+      },
+      () =>
+        seedOffer({
+          _id: oid(INVOLVE_DRAFT_ABORT),
+          source: 'involve',
+          offer_id: 9011,
+          merchant_id: 90110,
+          offer_name: 'Involve Draft Abort',
+          status: 'pending_review',
+          disabled: true,
+          partner_availability: 'available',
+        }),
+    );
+
+    recordStep(
+      '59-hide-missing-abort-rolls-back-already-hidden',
+      { fn: 'hideProgrammesMissingFromFeed', abort: 'write-3' },
+      async () => {
+        if (!transactions) return { skipped: 'no replica set' };
+        const patch = unavailableAffiliateSyncPatch(new Date());
+        const session = await connection.startSession();
+        try {
+          session.startTransaction();
+          await hideProgrammesMissingFromFeed({
+            offerModel: offers,
+            filter: { source: 'involve', offer_id: { $nin: [9001] } },
+            patch,
+            actor: INVOLVE_ACTOR,
+            now: new Date(),
+            session,
+          });
+          await session.abortTransaction();
+        } finally {
+          await session.endSession();
+        }
+        return { row: await readOffer(INVOLVE_UNAVAIL_ABORT) };
+      },
+      () =>
+        seedOffer({
+          _id: oid(INVOLVE_UNAVAIL_ABORT),
+          source: 'involve',
+          offer_id: 9012,
+          merchant_id: 90120,
+          offer_name: 'Involve Unavailable Abort',
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'unavailable',
+          partner_hidden_reason: 'link_paused',
+          partner_hidden_at: OLD_AT,
+        }),
+    );
+
+    recordStep(
+      '60-settle-uncapped-abort-rolls-back',
+      { fn: 'settleCapCurrency', abort: 'cas' },
+      async () => {
+        if (!transactions) return { skipped: 'no replica set' };
+        const held: HeldCapCurrency[] = [];
+        const before = (await offers
+          .findById(UNCAPPED)
+          .lean()) as unknown as Record<string, unknown>;
+        const plan = planCapCurrencyWrite('on', before, { currency: 'VND' });
+        const session = await connection.startSession();
+        try {
+          session.startTransaction();
+          await settleCapCurrency(
+            offers,
+            plan,
+            before,
+            held,
+            session as ClientSession,
+          );
+          await session.abortTransaction();
+        } finally {
+          await session.endSession();
+        }
+        return { after: await readOffer(UNCAPPED) };
+      },
+      async () => {
+        await seedCasDecoy();
+        await seedOffer({
+          _id: oid(UNCAPPED),
+          source: 'accesstrade',
+          offer_id: 5108,
+          merchant_id: 51080,
+          offer_name: 'Session Abort Uncapped',
+          currency: 'THB',
+          max_cap: 0,
+        });
+      },
+    );
+
+    recordStep(
+      '61-settle-dry-run-abort-rolls-back',
+      { fn: 'settleCapCurrency', abort: 'recordCapCurrency' },
+      async () => {
+        if (!transactions) return { skipped: 'no replica set' };
+        const held: HeldCapCurrency[] = [];
+        const before = (await offers
+          .findById(DRYRUN)
+          .lean()) as unknown as Record<string, unknown>;
+        const plan = planCapCurrencyWrite('dry-run', before, {
+          currency: 'SGD',
+        });
+        const session = await connection.startSession();
+        try {
+          session.startTransaction();
+          await settleCapCurrency(
+            offers,
+            plan,
+            before,
+            held,
+            session as ClientSession,
+          );
+          await session.abortTransaction();
+        } finally {
+          await session.endSession();
+        }
+        return { after: await readOffer(DRYRUN) };
+      },
+      async () => {
+        await seedRecordCapDecoy();
+        await seedOffer({
+          _id: oid(DRYRUN),
+          source: 'optimise',
+          offer_id: 5103,
+          merchant_id: 51030,
+          offer_name: 'Session Abort Dry Run',
+          currency: 'THB',
+          max_cap: 500,
+        });
+      },
+    );
+
+    recordStep(
+      '62-settle-held-record-abort-rolls-back',
+      { fn: 'settleCapCurrency', abort: 'held-record' },
+      async () => {
+        if (!transactions) return { skipped: 'no replica set' };
+        const held: HeldCapCurrency[] = [];
+        const before = (await offers
+          .findById(CAPPED)
+          .lean()) as unknown as Record<string, unknown>;
+        const plan = planCapCurrencyWrite('on', before, { currency: 'SGD' });
+        const session = await connection.startSession();
+        try {
+          session.startTransaction();
+          await settleCapCurrency(
+            offers,
+            plan,
+            before,
+            held,
+            session as ClientSession,
+          );
+          await session.abortTransaction();
+        } finally {
+          await session.endSession();
+        }
+        return { after: await readOffer(CAPPED) };
+      },
+      async () => {
+        await seedCasDecoy();
+        await seedRecordCapDecoy();
+        await seedHeldWriteDecoy();
+        await seedOffer({
+          _id: oid(CAPPED),
+          source: 'optimise',
+          offer_id: 5102,
+          merchant_id: 51020,
+          offer_name: 'Session Abort Held Record',
+          currency: 'THB',
+          cap_currency: 'THB',
+          upsize_max_cap: 250,
+        });
+      },
+    );
+
+    recordStep(
+      '63-settle-clear-held-abort-rolls-back',
+      { fn: 'settleCapCurrency', abort: 'clearHeld' },
+      async () => {
+        if (!transactions) return { skipped: 'no replica set' };
+        const held: HeldCapCurrency[] = [];
+        const before = (await offers
+          .findById(HELD_ROW)
+          .lean()) as unknown as Record<string, unknown>;
+        const session = await connection.startSession();
+        try {
+          session.startTransaction();
+          await settleCapCurrency(
+            offers,
+            heldPlan(true),
+            before,
+            held,
+            session as ClientSession,
+          );
+          await session.abortTransaction();
+        } finally {
+          await session.endSession();
+        }
+        return { after: await readOffer(HELD_ROW) };
+      },
+      async () => {
+        await seedClearHeldDecoy();
+        await seedOffer({
+          _id: oid(HELD_ROW),
+          source: 'optimise',
+          offer_id: 5104,
+          merchant_id: 51040,
+          offer_name: 'Session Abort Clear Held',
+          currency: 'THB',
+          upsize_max_cap: 250,
+          partner_currency_held: {
+            currency: 'SGD',
+            kept: 'THB',
+            since: OLD_AT,
+          },
+        });
+      },
+    );
+
+    recordStep(
+      '64-report-held-entry-done-skips-even-if-mark-cleared',
+      { fn: 'reportHeldCapCurrencies', gate: 'B33' },
+      async () => {
+        const held: HeldCapCurrency[] = [];
+        const before = (await offers
+          .findById(ENTRY_DONE_ROW)
+          .lean()) as unknown as Record<string, unknown>;
+        await settleCapCurrency(
+          offers,
+          planCapCurrencyWrite('on', before, { currency: 'SGD' }),
+          before,
+          held,
+        );
+        await offers.updateOne(
+          { _id: oid(ENTRY_DONE_ROW) },
+          { $unset: { 'partner_currency_held.entry_at': 1 } },
+        );
+        await reportHeld(held, 'sent');
+        return {
+          records: held.map((entry) => entry.record ?? null),
+          activityCalls: activityCalls.length,
+          alertCalls: alertCalls.length,
+          marks: heldFlags(await readOffer(ENTRY_DONE_ROW)),
+        };
+      },
+      async () => {
+        await seedCasDecoy();
+        await seedRecordCapDecoy();
+        await seedHeldWriteDecoy();
+        await seedHeldMarkDecoy();
+        await seedOffer({
+          _id: oid(ENTRY_DONE_ROW),
+          source: 'optimise',
+          offer_id: 5303,
+          merchant_id: 53030,
+          offer_name: 'Entry Already Saved Cleared',
+          currency: 'THB',
+          upsize_max_cap: 250,
+          partner_currency_held: {
+            currency: 'SGD',
+            kept: 'THB',
+            since: OLD_AT,
+            entry_at: OLD_AT,
+          },
+        });
+      },
+    );
+
+    recordStep(
+      '65-cap-mismatch-upsize-cap-only',
+      { fn: 'capCurrencyMismatchFor', gate: 'X18' },
+      async () => ({
+        mismatch: await capCurrencyMismatchFor(offers, 'optimise', {
+          offer_id: 5203,
+          currency: 'USD',
+        }),
+      }),
+      () =>
+        seedOffer({
+          _id: oid(MISMATCH_UPSIZE),
+          source: 'optimise',
+          offer_id: 5203,
+          merchant_id: 52030,
+          offer_name: 'Mismatch Upsize Only',
+          currency: 'THB',
+          max_cap: 0,
+          upsize_max_cap: 250,
+        }),
+    );
+
+    recordStep(
+      '66-cap-mismatch-shop-detail-manual-skips',
+      { fn: 'capCurrencyMismatchFor', gate: 'X19b' },
+      async () => ({
+        mismatch: await capCurrencyMismatchFor(offers, 'involve', {
+          offer_id: 5202,
+          currency: 'USD',
+          attribution_source: 'shop_detail_manual',
+        }),
+      }),
+      () =>
+        seedOffer({
+          _id: oid(MISMATCH_MANUAL),
+          source: 'involve',
+          offer_id: 5202,
+          merchant_id: 52021,
+          offer_name: 'Manual Gate Decoy',
+          currency: 'THB',
+          max_cap: 300,
+          cap_currency: 'THB',
+        }),
+    );
+
+    recordStep(
+      '67-cap-mismatch-non-positive-offer-id-skips',
+      { fn: 'capCurrencyMismatchFor', gate: 'X20' },
+      async () => ({
+        mismatch: await capCurrencyMismatchFor(offers, 'involve', {
+          offer_id: 0,
+          currency: 'USD',
+        }),
+      }),
+      () =>
+        seedOffer({
+          _id: oid(MISMATCH_BAD_ID),
+          source: 'involve',
+          offer_id: 0,
+          merchant_id: 52000,
+          offer_name: 'Zero Offer Id',
+          currency: 'THB',
+          max_cap: 300,
+          cap_currency: 'THB',
+        }),
+    );
+
+    recordStep(
+      '68-report-held-email-done-skips-even-if-mark-cleared',
+      { fn: 'reportHeldCapCurrencies', gate: 'X29' },
+      async () => {
+        const held: HeldCapCurrency[] = [];
+        const before = (await offers
+          .findById(EMAIL_DONE_ROW)
+          .lean()) as unknown as Record<string, unknown>;
+        await settleCapCurrency(
+          offers,
+          planCapCurrencyWrite('on', before, { currency: 'SGD' }),
+          before,
+          held,
+        );
+        await offers.updateOne(
+          { _id: oid(EMAIL_DONE_ROW) },
+          { $unset: { 'partner_currency_held.reported_at': 1 } },
+        );
+        await reportHeld(held, 'sent');
+        return {
+          records: held.map((entry) => entry.record ?? null),
+          activityCalls: activityCalls.length,
+          alertCalls: alertCalls.length,
+          marks: heldFlags(await readOffer(EMAIL_DONE_ROW)),
+        };
+      },
+      async () => {
+        await seedCasDecoy();
+        await seedRecordCapDecoy();
+        await seedHeldWriteDecoy();
+        await seedHeldMarkDecoy();
+        await seedOffer({
+          _id: oid(EMAIL_DONE_ROW),
+          source: 'optimise',
+          offer_id: 5304,
+          merchant_id: 53040,
+          offer_name: 'Email Already Sent Cleared',
+          currency: 'THB',
+          upsize_max_cap: 250,
+          partner_currency_held: {
+            currency: 'SGD',
+            kept: 'THB',
+            since: OLD_AT,
+            reported_at: OLD_AT,
+          },
+        });
+      },
+    );
+
+    recordStep(
+      '69-settle-held-write-skips-when-stored-currency-changed',
+      { fn: 'settleCapCurrency', gate: 'B11' },
+      async () => {
+        const held: HeldCapCurrency[] = [];
+        const before = (await offers
+          .findById(CAPPED)
+          .lean()) as unknown as Record<string, unknown>;
+        const plan = planCapCurrencyWrite('on', before, { currency: 'SGD' });
+        await offers.updateOne(
+          { _id: oid(CAPPED) },
+          { $set: { currency: 'USD' } },
+        );
+        await settleCapCurrency(offers, plan, before, held);
+        return { held, after: await readOffer(CAPPED) };
+      },
+      async () => {
+        await seedCasDecoy();
+        await seedRecordCapDecoy();
+        await seedOffer({
+          _id: oid(CAPPED),
+          source: 'optimise',
+          offer_id: 5102,
+          merchant_id: 51020,
+          offer_name: 'Capped Currency Changed',
+          currency: 'THB',
+          cap_currency: 'THB',
+          upsize_max_cap: 250,
+        });
+      },
+    );
+
+    recordStep(
+      '70-upsert-with-cap-plan-deleted-after-read',
+      { fn: 'withCapCurrencyPlan', gate: 'B21' },
+      async () => {
+        const before = (await offers
+          .findById(UPSERT_CAP)
+          .lean()) as unknown as Record<string, unknown>;
+        const update = {
+          $set: { currency: 'SGD', commissions: [{ Commission: '7%' }] },
+          $setOnInsert: { merchant_id: 51060, offer_name: 'Upsert Reborn' },
+        };
+        const plan = planCapCurrencyWrite('on', before, update.$set);
+        await offers.deleteOne({ _id: oid(UPSERT_CAP) });
+        const planned = withCapCurrencyPlan(update, plan);
+        await offers.updateOne(
+          { source: 'optimise', offer_id: 5106 },
+          {
+            ...planned,
+            $setOnInsert: {
+              ...planned.$setOnInsert,
+              _id: oid(UPSERT_CAP),
+              offer_id: 5106,
+            },
+          },
+          { upsert: true },
+        );
+        return { after: await readOffer(UPSERT_CAP) };
+      },
+      () =>
+        seedOffer({
+          _id: oid(UPSERT_CAP),
+          source: 'optimise',
+          offer_id: 5106,
+          merchant_id: 51060,
+          offer_name: 'Upsert Reborn',
+          currency: 'THB',
+          max_cap: 500,
+        }),
+    );
+
+    recordStep(
+      '71-report-held-claim-skips-when-held-currency-changed',
+      { fn: 'reportHeldCapCurrencies', gate: 'D07' },
+      async () => {
+        const held: HeldCapCurrency[] = [];
+        const before = (await offers
+          .findById(CAPPED)
+          .lean()) as unknown as Record<string, unknown>;
+        await settleCapCurrency(
+          offers,
+          planCapCurrencyWrite('on', before, { currency: 'SGD' }),
+          before,
+          held,
+        );
+        await offers.updateOne(
+          { _id: oid(CAPPED) },
+          { $set: { 'partner_currency_held.currency': 'MYR' } },
+        );
+        await reportHeld(held, 'sent');
+        return {
+          activityCalls: activityCalls.length,
+          alertCalls: alertCalls.length,
+          marks: heldFlags(await readOffer(CAPPED)),
+        };
+      },
+      async () => {
+        await seedCasDecoy();
+        await seedRecordCapDecoy();
+        await seedHeldWriteDecoy();
+        await seedOffer({
+          _id: oid(CAPPED),
+          source: 'optimise',
+          offer_id: 5102,
+          merchant_id: 51020,
+          offer_name: 'Capped Held Currency Changed',
+          currency: 'THB',
+          upsize_max_cap: 250,
+        });
+      },
     );
   },
 );
