@@ -16,6 +16,7 @@ import type { EffectSource } from 'src/test-support/recorded-response';
 import { changedRowsIn } from 'src/test-support/recorded-rows';
 import {
   loggerWarningLog,
+  mongoCommandLog,
   recordedServiceCalls,
   summarizeMongoCommand,
 } from 'src/test-support/recorded-service-call';
@@ -153,43 +154,6 @@ function summarize(commandName: string, command: Record<string, unknown>) {
   return summarizeMongoCommand(commandName, command);
 }
 
-function mongoCommandLog(
-  connection: () => Connection,
-  collections: readonly string[],
-): EffectSource {
-  const seen: unknown[] = [];
-  const names = new Set(collections);
-  let listener:
-    | ((event: {
-        commandName: string;
-        command: Record<string, unknown>;
-      }) => void)
-    | undefined;
-  const client = () => connection().getClient();
-  return {
-    begin() {
-      seen.length = 0;
-      if (listener) client().off('commandStarted', listener);
-      listener = (event) => {
-        for (const row of summarize(event.commandName, event.command)) {
-          const collection = (row as { collection?: unknown }).collection;
-          if (typeof collection === 'string' && names.has(collection)) {
-            seen.push(row);
-          }
-        }
-      };
-      client().on('commandStarted', listener);
-    },
-    end() {
-      if (listener) {
-        client().off('commandStarted', listener);
-        listener = undefined;
-      }
-      return seen.splice(0);
-    },
-  };
-}
-
 function loggerLog(): EffectSource {
   let spy: jest.SpyInstance | undefined;
   return {
@@ -273,6 +237,13 @@ describeLocalMongo(
     let users: Model<User>;
 
     const conn = () => connection;
+    // `commands.concurrently` wraps each call that starts its reads at once:
+    // `canUse` reads a product's mode and grants together, and `me` and
+    // `getAdminView` do that for both products together. The driver sends
+    // such reads in no fixed order, so each call's reads compare as a set.
+    // A country admin's view then counts the members of both products
+    // together, so that call lists its two rounds in `groups`.
+    const commands = mongoCommandLog(conn, [ACCESS, GRANTS, USERS], summarize);
     const replay = recordedServiceCalls(
       path.join(__dirname, '../test-support/recorded/product-access-services'),
       {
@@ -282,7 +253,7 @@ describeLocalMongo(
           access: changedRowsIn(conn, ACCESS, { omitInsertedId: true }),
           grants: changedRowsIn(conn, GRANTS, { omitInsertedId: true }),
           users: changedRowsIn(conn, USERS, { omitInsertedId: true }),
-          commands: mongoCommandLog(conn, [ACCESS, GRANTS, USERS]),
+          commands,
         },
       },
     );
@@ -495,8 +466,8 @@ describeLocalMongo(
 
     it('05 me denies guests and members when nothing is stored', () =>
       replay('05-me-empty', { method: 'me' }, async () => ({
-        member: await service().me(TH),
-        guest: await service().me(null),
+        member: await commands.concurrently(() => service().me(TH)),
+        guest: await commands.concurrently(() => service().me(null)),
       })));
 
     it('06 me follows allowlist and Compare everyone', () =>
@@ -506,9 +477,9 @@ describeLocalMongo(
         async () => {
           const live = service();
           return {
-            member: await live.me(TH),
-            other: await live.me(VN),
-            guest: await live.me(null),
+            member: await commands.concurrently(() => live.me(TH)),
+            other: await commands.concurrently(() => live.me(VN)),
+            guest: await commands.concurrently(() => live.me(null)),
           };
         },
         async () => {
@@ -525,13 +496,15 @@ describeLocalMongo(
         async () => {
           const live = service();
           return {
-            spendGuest: await live.canUse('spend', null, {
-              allowGuestWhenEveryone: true,
-            }),
-            compareGuest: await live.canUse('compare', null, {
-              allowGuestWhenEveryone: true,
-            }),
-            compareGuestDenied: await live.canUse('compare', null),
+            spendGuest: await commands.concurrently(() =>
+              live.canUse('spend', null, { allowGuestWhenEveryone: true }),
+            ),
+            compareGuest: await commands.concurrently(() =>
+              live.canUse('compare', null, { allowGuestWhenEveryone: true }),
+            ),
+            compareGuestDenied: await commands.concurrently(() =>
+              live.canUse('compare', null),
+            ),
           };
         },
         async () => {
@@ -545,7 +518,7 @@ describeLocalMongo(
       return replay(
         '08-admin-view-hq',
         { method: 'getAdminView', access: 'hq' },
-        () => service().getAdminView(HQ_ACCESS),
+        () => commands.concurrently(() => service().getAdminView(HQ_ACCESS)),
         seedCatalog,
       );
     });
@@ -554,7 +527,10 @@ describeLocalMongo(
       replay(
         '09-admin-view-th',
         { method: 'getAdminView', access: 'TH' },
-        () => service().getAdminView(TH_ACCESS),
+        () =>
+          commands.concurrently(() => service().getAdminView(TH_ACCESS), {
+            groups: [4, 2],
+          }),
         seedCatalog,
       ));
 
@@ -562,7 +538,7 @@ describeLocalMongo(
       replay(
         '10-admin-view-empty',
         { method: 'getAdminView', access: 'empty' },
-        () => service().getAdminView(NONE),
+        () => commands.concurrently(() => service().getAdminView(NONE)),
         seedCatalog,
       ));
 
