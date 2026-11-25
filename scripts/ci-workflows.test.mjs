@@ -10323,7 +10323,13 @@ test('CI reviewer v2: a mark that cannot be written after a posted comment can l
 // one review can cost, whatever the runner knew. The runner bills each request
 // that broke off on top of the cost the CLI reports, so a review can cost more
 // than its bare line counts. The guide said such a line "never hides spend".
-test('CI reviewer v2: a bare line counts 5.00 USD whatever the runner knew, and the guide says it leaves out the requests the runner knew were lost', () => {
+// L2 of the binding review of #7041 at e8242c5: after a request was lost, the
+// runner bills one more when the call failed or the runner ended the review
+// before it had read the call's result (runner.mjs, lostRequestCents and
+// lost()), and a bare line leaves that one out too. The guide named only the requests the runner knew
+// were lost, and three lines that bill the requests that broke off left the
+// one more out. N1 of that review: "Two gaps are left" read as the whole list.
+test('CI reviewer v2: a bare line counts 5.00 USD whatever the runner knew, and the guide says the requests the runner bills as lost are not counted, the one more after them included', () => {
   const paid = { 'needs.gate.outputs.inputs_ok': 'yes', 'needs.gate.outputs.paid': 'on' };
   const head = reviewerGuide().head;
   const head7 = head.slice(0, 7);
@@ -10371,7 +10377,7 @@ test('CI reviewer v2: a bare line counts 5.00 USD whatever the runner knew, and 
   // The guide says what a bare line leaves out, at the most a lost request can
   // cost on each model, and nowhere that a line never hides or misses spend.
   const usd = (cents) => `${(cents / 100).toFixed(2)} USD`;
-  const leftOut = `bare line counts 5.00 USD whatever the runner knew, so the requests the runner knew were lost, up to ${usd(later)} each on Opus and ${usd(laterSonnet)} on Sonnet, are not counted`;
+  const leftOut = `bare line counts 5.00 USD whatever the runner knew, so the requests the runner bills as lost, up to ${usd(later)} each on Opus and ${usd(laterSonnet)} on Sonnet, are not counted: each request it knew was lost, and one more after them when the call failed or the runner ended the review before it had read the call's result`;
   const guide = read('docs/ci/ci-reviewer.md');
   assert.doesNotMatch(guide, /never (?:hides|misses) (?:any )?spend/);
   // Each line that says a line over-counts, under-counts, understates, hides
@@ -10382,11 +10388,52 @@ test('CI reviewer v2: a bare line counts 5.00 USD whatever the runner knew, and 
   for (const line of spoken) assert.equal(line.includes(leftOut), true, line);
   // Both items that count a bare line at 5.00 USD are among them.
   const reviewLost = '  - when no comment was posted for a review that may have been paid for';
-  for (const start of [reviewLost, '- **A cost that cannot be read is the maximum.**']) {
+  const costUnread = '- **A cost that cannot be read is the maximum.**';
+  for (const start of [reviewLost, costUnread]) {
     const item = lines.filter((line) => line.startsWith(start));
     assert.equal(item.length, 1, start);
     assert.equal(item[0].includes(leftOut), true, start);
   }
+  // The guide's example, in the item on a cost that cannot be read and on no
+  // other line: a review on Opus whose call lost one request and then ended
+  // with no result. The runner bills the per-review cap and two requests, the
+  // one it saw break off and the one more after it. runner.test.mjs pins that
+  // bill, 10.44 USD, in "a request that broke off with no answer is billed at
+  // the worst case of one request". A bare line in its place leaves out both
+  // requests: one more than the runner knew were lost.
+  const { capCents } = reviewerModelCaps('claude-opus-5-5');
+  const failedRun = capCents + 2 * later;
+  const bareCents = ciReviewerLedgerOf(bare.posted);
+  const example = `A review on Opus whose call lost one request and then ended with no result is billed ${usd(failedRun)}: ${usd(capCents)}, the per-review cap, and ${usd(later)} each for the lost request and the one more. A bare line in its place counts ${usd(bareCents)} on every account, so ${usd(failedRun - bareCents)} of that bill is counted on none.`;
+  const examples = lines.filter((line) => line.includes('ended with no result is billed'));
+  assert.equal(examples.length, 1, 'one example of a review that ended with no result');
+  assert.equal(examples[0].startsWith(costUnread), true, examples[0]);
+  assert.equal(examples[0].includes(example), true, example);
+  // Each line that bills a review with each request that broke off names the
+  // one more too, with its condition. The deadline and an error nothing else
+  // caught, before the cost is known, always add it, twice. A cost that is not
+  // readable adds it when the call failed, and the call is what threw or
+  // ended. runner.test.mjs pins those bills in "a run that ends before its
+  // cost is known bills the requests lost so far" and in "a request that broke
+  // off with no answer is billed at the worst case of one request".
+  const afterLost = 'with each request that had broken off by then and, after one had, one more';
+  const afterFailed = 'with each request that broke off and, when the call failed after one did, one more';
+  const billing = lines.filter((line) => /with each request that (?:had )?(?:broke|broken) off/.test(line));
+  for (const line of billing) assert.equal(line.includes(afterLost) || line.includes(afterFailed), true, line);
+  for (const [start, clause] of [
+    ['  - an error nothing else caught, and the deadline of the whole run, write a paid line', afterLost],
+    ['- An error nothing else caught prints `NO VERDICT (error: runner)`', afterLost],
+    ['When no cost is readable, the review is billed what is held for it', `${afterFailed}. That is the case when the call threw or ended before any result, or the result held no number.`],
+  ]) {
+    const found = billing.filter((line) => line.startsWith(start));
+    assert.equal(found.length, 1, start);
+    assert.equal(found[0].includes(clause), true, start);
+  }
+  // The list of gaps says what it holds: the partial gap of a bare line, named
+  // in the items above, and then two gaps that leave a review with no line at
+  // all. That line is the only one that speaks of two gaps.
+  const gapsLine = "A bare line can leave part of the runner's bill out, as the items above say. Two more gaps leave a review with no line at all. Each hides one review at most, and the next review still holds 5.00 USD back for the one before it.";
+  assert.deepEqual(lines.filter((line) => /\btwo (?:more )?gaps\b/i.test(line)), [gapsLine]);
   // A review that never ran spent nothing: that is why its bare line only over-counts.
   const [lostItem] = lines.filter((line) => line.startsWith(reviewLost));
   assert.equal(lostItem.includes('before its Review step, get the bare line `CI review NO VERDICT (review lost) at <head>` too, counted at 5.00 USD: nothing was spent, so that over-counts.'), true, lostItem);
