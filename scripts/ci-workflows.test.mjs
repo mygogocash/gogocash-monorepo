@@ -2076,7 +2076,13 @@ test('a pull request that touches the preview-check skill runs its suite in the 
   const steps = jobSteps(job);
   const suite = steps.filter((step) => step.includes(`${SKILL}/`));
   assert.equal(suite.length, 1, 'exactly one delivery step must run the preview-check suite');
-  assert.deepEqual(runLines(suite[0]), [`node --test ${SKILL}/scripts/`], 'the step must run the whole suite folder');
+  // The test files, not the folder: Node 26.5.1 (CI) loads a folder argument
+  // as a module and runs no test (#7016's first run).
+  const GLOB = `${SKILL}/scripts/*.test.mjs`;
+  assert.deepEqual(runLines(suite[0]), [`node --test ${GLOB}`], "the step must pass the suite's test files");
+  for (const file of files.filter((name) => name.endsWith('.test.mjs'))) {
+    assert.ok(areaMatches(file, { paths: [GLOB] }), `${file} must be one of the files the suite step runs`);
+  }
   assert.doesNotMatch(suite[0], /^\s+(?:- )?(?:if|continue-on-error):/m, 'nothing may skip or soften the suite step');
   assert.match(
     suite[0],

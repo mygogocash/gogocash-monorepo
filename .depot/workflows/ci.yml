@@ -562,11 +562,13 @@ jobs:
       # the zsh passes are skipped when the runner has no zsh).
       - run: bash .claude/skills/gogocash-card-delivery/scripts/tests/run-all.sh
       # The preview-check skill's suite (#5795): its masking rules, network and write
-      # guards, theme check and CLI. The browser tests need Google Chrome (channel
-      # "chrome") and this job installs none: without it the two browser suites print
-      # as skipped ("Chrome is not available") and the pure tests still run.
+      # guards, theme check and CLI. The step passes the test files, not the folder:
+      # Node 26.5.1 loads a folder argument as a module and runs no test. The browser
+      # tests need Google Chrome (channel "chrome") and this job installs none: without
+      # it the two browser suites print as skipped ("Chrome is not available") and the
+      # pure tests still run.
       - name: Preview-check skill tests (browser tests skip without Google Chrome)
-        run: node --test .claude/skills/gogocash-preview-check/scripts/
+        run: node --test .claude/skills/gogocash-preview-check/scripts/*.test.mjs
 
   # The api test shard contract (scripts/ci/api-test-shards.test.mjs) runs jest
   # for real: four --listTests calls and a shard run that builds coverage for
