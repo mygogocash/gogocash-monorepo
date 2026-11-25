@@ -18,8 +18,8 @@
         "offer_name": "Shopee Thailand",
         "country": "Thailand",
         "commission_rate": "0.0150",
-        "period_start_time": "2026-07-01T00:00:00.000Z",
-        "period_end_time": "2026-12-31T23:59:59.000Z",
+        "period_start_time": "2026-07-01 00:00:00",
+        "period_end_time": "2026-12-31 23:59:59",
         "tracking_link": "https://invl.me/alpha"
       },
       {
@@ -32,8 +32,8 @@
         "offer_name": "Shopee Thailand",
         "country": "Thailand",
         "commission_rate": "0.0325",
-        "period_start_time": "2026-07-01T00:00:00.000Z",
-        "period_end_time": "2026-12-31T23:59:59.000Z",
+        "period_start_time": "2026-07-01 00:00:00",
+        "period_end_time": "2026-12-31 23:59:59",
         "tracking_link": "https://invl.me/beta"
       },
       {

@@ -10,29 +10,8 @@
   "effects": {
     "logs": [],
     "commands": [],
-    "shopRows": [
-      {
-        "source": "involve_shopeextra",
-        "shopId": 9001,
-        "active": true,
-        "shopName": "Old Shop",
-        "marketplace": "shopee",
-        "shopLink": "https://shopee.co.th/old",
-        "country": "Thailand",
-        "cashbackRate": 0.01,
-        "trackingLink": "https://invl.me/old"
-      }
-    ],
-    "campaignRows": [
-      {
-        "source": "involve_campaigns",
-        "campaignBannerId": 8001,
-        "active": true,
-        "country": "Thailand",
-        "trackingLink": "https://invl.me/old-deal",
-        "voucherCode": "OLD"
-      }
-    ],
+    "shopRows": [],
+    "campaignRows": [],
     "partnerCalls": [
       {
         "url": "https://api.involve.asia/api/shopeextra/all",

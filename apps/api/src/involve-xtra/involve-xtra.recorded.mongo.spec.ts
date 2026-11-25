@@ -1,6 +1,3 @@
-/** Fixture timestamps omit a zone; pin UTC before any Date work (see RECORDED_TZ). */
-process.env.TZ = 'UTC';
-
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { readFileSync } from 'node:fs';
@@ -9,12 +6,16 @@ import axios from 'axios';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 import request from 'supertest';
 
+import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { RolesGuard } from 'src/admin/roles.guard';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
+import { changedRowsIn } from 'src/test-support/recorded-rows';
 import {
   recordedServiceCalls,
   summarizeMongoCommand,
@@ -22,6 +23,7 @@ import {
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
 import { CommissionsXtraScheduler } from './commissions-xtra.scheduler';
+import { CommissionsXtraSyncController } from './commissions-xtra-sync.controller';
 import { CommissionsXtraSyncService } from './commissions-xtra-sync.service';
 import { ExploreController } from './explore.controller';
 import { ExploreService } from './explore.service';
@@ -50,15 +52,51 @@ const WATCHED = [
   'feerates',
 ] as const;
 
-const SHOPEEXTRA_FIXTURE = JSON.parse(
+function normalizeFixtureUtcTimestamp(raw: unknown): unknown {
+  if (typeof raw !== 'string') return raw;
+  return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw)
+    ? `${raw.replace(' ', 'T')}.000Z`
+    : raw;
+}
+
+const RAW_SHOPEEXTRA_FIXTURE = JSON.parse(
   readFileSync(
     join(__dirname, '__fixtures__', 'shopeextra-th.sample.json'),
     'utf8',
   ),
-);
+) as {
+  status: string;
+  message: string;
+  data: {
+    page: number;
+    limit: number;
+    count: number;
+    nextPage: number | null;
+    data: Array<Record<string, unknown>>;
+  };
+};
+
+// `toDate()` in the mapper calls `new Date(v)`, which parses zone-less strings
+// in process-local time, while `process.env.TZ = 'UTC'` inside a Jest file is
+// inert. Pin UTC on the spec's in-memory copy so replay is zone-stable without
+// altering the shared fixture that unit specs read.
+const SHOPEEXTRA_FIXTURE = {
+  ...RAW_SHOPEEXTRA_FIXTURE,
+  data: {
+    ...RAW_SHOPEEXTRA_FIXTURE.data,
+    data: RAW_SHOPEEXTRA_FIXTURE.data.data.map((row) => ({
+      ...row,
+      period_start_time: normalizeFixtureUtcTimestamp(row.period_start_time),
+      period_end_time: normalizeFixtureUtcTimestamp(row.period_end_time),
+    })),
+  },
+};
 
 const OFFER_PARENT = new Types.ObjectId('65c000000000000000000001');
 const OFFER_PLATFORM = new Types.ObjectId('65c000000000000000000002');
+const OFFER_VN = new Types.ObjectId('65c000000000000000000003');
+const OFFER_DISPLAY = new Types.ObjectId('65c000000000000000000004');
+const OFFER_NULL_NAME = new Types.ObjectId('65c000000000000000000005');
 const NOW = RECORDED_NOW;
 
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
@@ -132,7 +170,13 @@ function pinObjectId() {
   objectId.index = 0;
 }
 
-type PartnerMode = 'shopeextra' | 'empty-shops' | 'empty-campaigns' | 'error';
+type PartnerMode =
+  | 'shopeextra'
+  | 'empty-shops'
+  | 'empty-campaigns'
+  | 'campaigns-mixed'
+  | 'paged-retry'
+  | 'error';
 
 describeLocalMongo(
   'involve-xtra, recorded before the port (#6398 Part 8)',
@@ -151,33 +195,56 @@ describeLocalMongo(
     const analyticsCalls: unknown[] = [];
     const partnerCalls: unknown[] = [];
     let partnerMode: PartnerMode = 'shopeextra';
+    let pagedRetryAttempt = 0;
+    let analyticsFailOnce = false;
+    let commandsPaused = false;
     let postSpy: jest.SpyInstance | undefined;
     const OLD_ENV = { ...process.env };
     const failures: string[] = [];
 
+    const withoutCommandWatch = async <T>(
+      fn: () => Promise<T> | T,
+    ): Promise<T> => {
+      commandsPaused = true;
+      try {
+        return await fn();
+      } finally {
+        commandsPaused = false;
+      }
+    };
+
+    const baseShopRows = () =>
+      changedRowsIn(() => connection, 'involve_shops', {
+        omitInsertedId: true,
+      });
+    const baseCampaignRows = () =>
+      changedRowsIn(() => connection, 'involve_campaigns', {
+        omitInsertedId: true,
+      });
+    let shopRowsTracker: ReturnType<typeof changedRowsIn>;
+    let campaignRowsTracker: ReturnType<typeof changedRowsIn>;
+
     const replayHarness = recordedServiceCalls(RECORD_DIR, {
       effects: {
         logs: loggerLines(),
-        commands: watchedCommands(() => connection, WATCHED),
+        commands: watchedCommands(
+          () => connection,
+          WATCHED,
+          () => commandsPaused,
+        ),
         shopRows: {
-          async begin() {
-            return undefined;
-          },
-          async end() {
-            return rowsOf(shops, { shopId: 1, active: 1, source: 1 }, '65e');
-          },
+          begin: () => withoutCommandWatch(() => shopRowsTracker.begin()),
+          end: async () =>
+            canonicalizeRowChanges(
+              await withoutCommandWatch(() => shopRowsTracker.end()),
+            ),
         },
         campaignRows: {
-          async begin() {
-            return undefined;
-          },
-          async end() {
-            return rowsOf(
-              campaigns,
-              { campaignBannerId: 1, country: 1, active: 1 },
-              '65e',
-            );
-          },
+          begin: () => withoutCommandWatch(() => campaignRowsTracker.begin()),
+          end: async () =>
+            canonicalizeRowChanges(
+              await withoutCommandWatch(() => campaignRowsTracker.end()),
+            ),
         },
         partnerCalls: {
           begin() {
@@ -209,15 +276,24 @@ describeLocalMongo(
       vars: Record<string, string | null>,
       run: () => Promise<unknown>,
     ) {
-      const before = { ...process.env };
+      const saved = new Map<string, string | undefined>();
       for (const [key, value] of Object.entries(vars)) {
+        saved.set(
+          key,
+          Object.prototype.hasOwnProperty.call(process.env, key)
+            ? process.env[key]
+            : undefined,
+        );
         if (value === null) delete process.env[key];
         else process.env[key] = value;
       }
       try {
         return await run();
       } finally {
-        process.env = before;
+        for (const [key, prev] of saved) {
+          if (prev === undefined) delete process.env[key];
+          else process.env[key] = prev;
+        }
       }
     }
 
@@ -228,6 +304,7 @@ describeLocalMongo(
       prepare?: () => Promise<void>,
       env?: Record<string, string | null>,
     ) => {
+      pinObjectId();
       stepClock(name);
       const wrapped = () => (env ? withEnv(env, run) : run());
       try {
@@ -260,6 +337,10 @@ describeLocalMongo(
       const analytics = {
         capture: async (...args: unknown[]) => {
           analyticsCalls.push(args);
+          if (analyticsFailOnce) {
+            analyticsFailOnce = false;
+            throw new Error('analytics unavailable');
+          }
         },
       };
       return new CommissionsXtraSyncService(
@@ -290,9 +371,52 @@ describeLocalMongo(
                 },
               };
             }
+            if (partnerMode === 'paged-retry') {
+              pagedRetryAttempt += 1;
+              if (pagedRetryAttempt === 1) {
+                const err = new Error('unauthorized') as Error & {
+                  response?: { status: number };
+                };
+                err.response = { status: 401 };
+                throw err;
+              }
+              if (pagedRetryAttempt === 2) {
+                const err = new Error('rate limited') as Error & {
+                  response?: { status: number };
+                };
+                err.response = { status: 429 };
+                throw err;
+              }
+              const pageNum = (body as { page?: number })?.page ?? 1;
+              if (pageNum === 1) {
+                return {
+                  data: {
+                    status: 'success',
+                    data: {
+                      count: 2,
+                      nextPage: 2,
+                      data: [SHOPEEXTRA_FIXTURE.data.data[0]],
+                    },
+                  },
+                };
+              }
+              return {
+                data: {
+                  status: 'success',
+                  data: {
+                    count: 2,
+                    nextPage: null,
+                    data: [SHOPEEXTRA_FIXTURE.data.data[1]],
+                  },
+                },
+              };
+            }
             return { data: SHOPEEXTRA_FIXTURE };
           }
           if (path === '/campaigns/all') {
+            if (partnerMode === 'error') {
+              throw new Error('partner down');
+            }
             if (partnerMode === 'empty-campaigns') {
               return {
                 data: {
@@ -303,6 +427,35 @@ describeLocalMongo(
             }
             const country = (body as { filters?: { country?: string } })
               ?.filters?.country;
+            if (partnerMode === 'campaigns-mixed' && country !== 'Vietnam') {
+              return {
+                data: {
+                  status: 'success',
+                  data: {
+                    count: 3,
+                    nextPage: null,
+                    data: [
+                      {
+                        campaign_banner_id: 55,
+                        offer_name: 'Shopee Thailand',
+                        voucher_code: 'SAVE20',
+                        tracking_link: 'https://invl.me/deal',
+                      },
+                      {
+                        campaign_banner_id: 56,
+                        voucher_code: 'NONAME',
+                        tracking_link: 'https://invl.me/noname',
+                      },
+                      {
+                        campaign_banner_id: 99,
+                        offer_name: 'Shopee Thailand',
+                        tracking_link: '',
+                      },
+                    ],
+                  },
+                },
+              };
+            }
             return {
               data: {
                 status: 'success',
@@ -352,6 +505,15 @@ describeLocalMongo(
         shopName: `Listed Shop ${index + 1}`,
         cashbackRate: 0.01 + index * 0.001,
       }));
+      const openEndedMissing = {
+        ...SHOP_LIVE,
+        _id: shopOid(312),
+        shopId: 9912,
+        shopName: 'Open Ended Missing',
+        cashbackRate: 0.0204,
+      } as Record<string, unknown>;
+      delete openEndedMissing.periodEnd;
+
       const decoys = [
         {
           ...SHOP_LIVE,
@@ -409,13 +571,40 @@ describeLocalMongo(
         },
         {
           ...SHOP_LIVE,
+          _id: shopOid(310),
+          shopId: 9910,
+          shopName: 'Decoy Other Source',
+          source: 'other_source',
+        },
+        {
+          ...SHOP_LIVE,
+          _id: shopOid(311),
+          shopId: 9911,
+          shopName: 'Open Ended Null',
+          periodEnd: null,
+          cashbackRate: 0.0205,
+        },
+        openEndedMissing,
+        {
+          ...SHOP_LIVE,
+          _id: shopOid(313),
+          shopId: 9913,
+          shopName: 'Boundary Now',
+          periodEnd: NOW,
+          cashbackRate: 0.0203,
+        },
+      ];
+      // Insert the high-_id tie (9909) before SHOP_LIVE (2001) so natural
+      // insertion order disagrees with `_id: 1`; dropping `_id` tie-break
+      // changes `01-list-shops-default`.
+      await shops.collection.insertMany([
+        {
+          ...SHOP_LIVE,
           _id: shopOid(309),
           shopId: 9909,
           shopName: 'Sort Tie High Id',
           cashbackRate: SHOP_LIVE.cashbackRate,
         },
-      ];
-      await shops.collection.insertMany([
         { ...SHOP_LIVE, _id: shopOid(1) },
         { ...SHOP_STALE, _id: shopOid(2) },
         { ...SHOP_COVERAGE, _id: shopOid(3) },
@@ -446,6 +635,29 @@ describeLocalMongo(
           country: 'Singapore',
           voucherCode: 'DECOY-SG',
         },
+        {
+          ...CAMPAIGN_TH,
+          _id: shopOid(16),
+          campaignBannerId: 907,
+          source: 'other_source',
+          voucherCode: 'DECOY-SOURCE',
+        },
+        {
+          ...CAMPAIGN_VN,
+          _id: shopOid(17),
+          campaignBannerId: 908,
+          categoryKey: 'electronics',
+          campaignName: 'VN Electronics Voucher',
+          voucherCode: 'VN-ELEC',
+        },
+        {
+          ...CAMPAIGN_TH,
+          _id: shopOid(18),
+          campaignBannerId: 909,
+          offerId: OFFER_PARENT,
+          campaignName: 'TH Other Offer Voucher',
+          voucherCode: 'DECOY-OFFER',
+        },
       ] as never);
     }
 
@@ -454,11 +666,26 @@ describeLocalMongo(
       // A step that needs an empty feed or a partner error sets partnerMode
       // after this returns; setting it before is wiped.
       partnerMode = 'shopeextra';
+      pagedRetryAttempt = 0;
+      analyticsFailOnce = false;
       await shops.collection.deleteMany({});
       await campaigns.collection.deleteMany({});
       await offers.collection.deleteMany({});
       await shops.collection.insertMany([
         {
+          _id: shopOid(900),
+          source: INVOLVE_SHOP_SOURCE,
+          shopId: 1001,
+          active: false,
+          shopName: 'Stale Alpha',
+          marketplace: INVOLVE_SHOP_MARKETPLACE,
+          shopLink: 'https://shopee.co.th/stale-alpha',
+          country: 'Thailand',
+          cashbackRate: 0.005,
+          trackingLink: 'https://invl.me/stale-alpha',
+        },
+        {
+          _id: shopOid(901),
           source: INVOLVE_SHOP_SOURCE,
           shopId: 9001,
           active: true,
@@ -469,9 +696,43 @@ describeLocalMongo(
           cashbackRate: 0.01,
           trackingLink: 'https://invl.me/old',
         },
+        {
+          _id: shopOid(902),
+          source: INVOLVE_SHOP_SOURCE,
+          shopId: 9002,
+          active: false,
+          shopName: 'Already Inactive Shop',
+          marketplace: INVOLVE_SHOP_MARKETPLACE,
+          shopLink: 'https://shopee.co.th/inactive',
+          country: 'Thailand',
+          cashbackRate: 0.01,
+          trackingLink: 'https://invl.me/inactive',
+        },
+        {
+          _id: shopOid(903),
+          source: 'other_source',
+          shopId: 9003,
+          active: true,
+          shopName: 'Other Source Shop',
+          marketplace: INVOLVE_SHOP_MARKETPLACE,
+          shopLink: 'https://shopee.co.th/other',
+          country: 'Thailand',
+          cashbackRate: 0.01,
+          trackingLink: 'https://invl.me/other',
+        },
       ] as never);
       await campaigns.collection.insertMany([
         {
+          _id: shopOid(800),
+          source: INVOLVE_CAMPAIGN_SOURCE,
+          campaignBannerId: 55,
+          active: false,
+          country: 'Thailand',
+          trackingLink: 'https://invl.me/old-55',
+          voucherCode: 'OLD55',
+        },
+        {
+          _id: shopOid(801),
           source: INVOLVE_CAMPAIGN_SOURCE,
           campaignBannerId: 8001,
           active: true,
@@ -479,11 +740,36 @@ describeLocalMongo(
           trackingLink: 'https://invl.me/old-deal',
           voucherCode: 'OLD',
         },
+        {
+          _id: shopOid(802),
+          source: INVOLVE_CAMPAIGN_SOURCE,
+          campaignBannerId: 8002,
+          active: false,
+          country: 'Thailand',
+          trackingLink: 'https://invl.me/inactive-deal',
+          voucherCode: 'INACTIVE',
+        },
+        {
+          _id: shopOid(803),
+          source: 'other_source',
+          campaignBannerId: 8003,
+          active: true,
+          country: 'Thailand',
+          trackingLink: 'https://invl.me/other-deal',
+          voucherCode: 'OTHER',
+        },
       ] as never);
     }
 
     async function routeAnswer(path: string) {
       const res = await request(httpServer()).get(path);
+      return { status: res.status, body: res.body };
+    }
+
+    async function adminPostAnswer(path: string, role: string = 'superadmin') {
+      const res = await request(httpServer())
+        .post(path)
+        .set('x-test-admin-role', role);
       return { status: res.status, body: res.body };
     }
 
@@ -524,15 +810,42 @@ describeLocalMongo(
       for (const target of [shops, campaigns, offers, feeRates]) {
         await target.createCollection();
       }
+      shopRowsTracker = baseShopRows();
+      campaignRowsTracker = baseCampaignRows();
       explore = buildExplore();
       exploreNoFee = buildExplore(NO_FEE_MODEL);
       sync = buildSync();
       scheduler = new CommissionsXtraScheduler(sync);
 
       const moduleRef = await Test.createTestingModule({
-        controllers: [ExploreController],
-        providers: [{ provide: ExploreService, useValue: explore }],
-      }).compile();
+        controllers: [ExploreController, CommissionsXtraSyncController],
+        providers: [
+          { provide: ExploreService, useValue: explore },
+          { provide: CommissionsXtraSyncService, useValue: sync },
+          RolesGuard,
+        ],
+      })
+        .overrideGuard(AuthAdminGuard)
+        .useValue({
+          canActivate(context: {
+            switchToHttp: () => {
+              getRequest: () => {
+                headers?: Record<string, unknown>;
+                user?: unknown;
+              };
+            };
+          }) {
+            const req = context.switchToHttp().getRequest();
+            const roleHeader = req.headers?.['x-test-admin-role'];
+            req.user = {
+              role: typeof roleHeader === 'string' ? roleHeader : 'superadmin',
+            };
+            return true;
+          },
+        })
+        .overrideGuard(RateLimitGuard)
+        .useValue({ canActivate: () => true })
+        .compile();
       const app = moduleRef.createNestApplication();
       app.useGlobalPipes(new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS));
       await app.init();
@@ -542,6 +855,8 @@ describeLocalMongo(
     beforeEach(() => {
       pinObjectId();
       partnerMode = 'shopeextra';
+      pagedRetryAttempt = 0;
+      analyticsFailOnce = false;
       delete process.env.INVOLVE_XTRA_MARKETS;
       delete process.env.CRON_ENABLED;
     });
@@ -556,15 +871,19 @@ describeLocalMongo(
     });
 
     afterAll(async () => {
-      process.env = { ...OLD_ENV };
+      for (const key of Object.keys(process.env)) {
+        if (!Object.prototype.hasOwnProperty.call(OLD_ENV, key)) {
+          delete process.env[key];
+        }
+      }
+      for (const [key, value] of Object.entries(OLD_ENV)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
       postSpy?.mockRestore();
       await connection?.dropDatabase().catch(() => undefined);
       await connection?.close();
       jest.useRealTimers();
-      const orphans = replayHarness.unreplayed();
-      if (orphans.length > 0) {
-        throw new Error(`No step replayed ${orphans.join(', ')}`);
-      }
     });
 
     async function caught(run: () => Promise<unknown>) {
@@ -689,6 +1008,13 @@ describeLocalMongo(
       );
       await runStep(
         filter,
+        '15-list-shops-country-fallback',
+        { method: 'listShops', country: 'ZZ' },
+        () => explore.listShops({ country: 'ZZ', limit: 5, page: 1 }, NOW),
+        seedExploreWorld,
+      );
+      await runStep(
+        filter,
         '03-list-shops-platform-offer',
         { method: 'listShops', platformOfferId: true },
         () =>
@@ -735,8 +1061,19 @@ describeLocalMongo(
       await runStep(
         filter,
         '06-list-deals-vn',
-        { method: 'listDeals', country: 'VN' },
+        { method: 'listDeals', country: 'VN', category: 'fashion' },
         () => explore.listDeals({ country: 'VN', category: 'fashion' }, NOW),
+        seedExploreWorld,
+      );
+      await runStep(
+        filter,
+        '16-list-deals-platform-offer',
+        { method: 'listDeals', platformOfferId: true },
+        () =>
+          explore.listDeals(
+            { platformOfferId: OFFER_PLATFORM.toHexString() },
+            NOW,
+          ),
         seedExploreWorld,
       );
       await runStep(
@@ -751,7 +1088,18 @@ describeLocalMongo(
         '08-list-shops-by-ids',
         { method: 'listShopsByIds' },
         () => explore.listShopsByIds([2205, 2001, 9999], 'Thailand', NOW),
-        seedExploreWorld,
+        async () => {
+          await seedExploreWorld();
+          // Duplicate shopId 2205 after shopOid(205): first-wins keeps Listed Shop 6,
+          // while last-wins returns Listed Shop 6 Duplicate.
+          await shops.collection.insertOne({
+            ...SHOP_LIVE,
+            _id: shopOid(299),
+            shopId: 2205,
+            shopName: 'Listed Shop 6 Duplicate',
+            cashbackRate: 0.019,
+          } as never);
+        },
       );
       await runStep(
         filter,
@@ -798,11 +1146,18 @@ describeLocalMongo(
         () => sync.syncShopeeXtra(),
         async () => {
           await seedSyncBaseline();
-          await offers.collection.insertOne({
-            _id: OFFER_PARENT,
-            offer_name: 'Shopee Thailand',
-            countries: 'Thailand',
-          } as never);
+          await offers.collection.insertMany([
+            {
+              _id: OFFER_VN,
+              offer_name: 'Shopee Thailand',
+              countries: 'Vietnam',
+            },
+            {
+              _id: OFFER_PARENT,
+              offer_name: 'Shopee Thailand',
+              countries: 'Thailand',
+            },
+          ] as never);
         },
       );
       await runStep(
@@ -832,10 +1187,48 @@ describeLocalMongo(
       );
       await runStep(
         filter,
+        '25-sync-shopee-pages-retry-and-unknown-market',
+        {
+          method: 'syncShopeeXtra',
+          markets: 'XX, ,TH',
+          pagedRetry: true,
+          analyticsError: true,
+        },
+        () => sync.syncShopeeXtra(),
+        async () => {
+          await seedSyncBaseline();
+          partnerMode = 'paged-retry';
+          analyticsFailOnce = true;
+          await offers.collection.insertOne({
+            _id: OFFER_PARENT,
+            offer_name: 'Shopee Thailand',
+            countries: 'Thailand',
+          } as never);
+        },
+        { INVOLVE_XTRA_MARKETS: 'XX, ,TH' },
+      );
+      await runStep(
+        filter,
         '22-sync-campaigns-th-vn',
-        { method: 'syncCampaigns', markets: 'TH,VN' },
+        { method: 'syncCampaigns', markets: 'TH,VN', mixedRows: true },
         () => sync.syncCampaigns(),
-        seedSyncBaseline,
+        async () => {
+          await seedSyncBaseline();
+          partnerMode = 'campaigns-mixed';
+          await offers.collection.insertMany([
+            {
+              _id: OFFER_DISPLAY,
+              offer_name: 'Shopee TH Canonical',
+              offer_name_display: 'Shopee Thailand',
+              countries: 'Thailand',
+            },
+            {
+              _id: OFFER_NULL_NAME,
+              offer_name: null,
+              offer_name_display: null,
+            },
+          ] as never);
+        },
         { INVOLVE_XTRA_MARKETS: 'TH,VN' },
       );
       await runStep(
@@ -889,6 +1282,32 @@ describeLocalMongo(
       );
       await runStep(
         filter,
+        '34-scheduler-cron-nightly-error',
+        {
+          method: 'nightlyShopeeXtra',
+          CRON_ENABLED: 'unset',
+          partnerError: true,
+        },
+        () => scheduler.nightlyShopeeXtra(),
+        async () => {
+          await seedSyncBaseline();
+          partnerMode = 'error';
+        },
+        { CRON_ENABLED: null },
+      );
+      await runStep(
+        filter,
+        '35-scheduler-cron-daily-error',
+        { method: 'dailyCampaigns', CRON_ENABLED: 'unset', partnerError: true },
+        () => scheduler.dailyCampaigns(),
+        async () => {
+          await seedSyncBaseline();
+          partnerMode = 'error';
+        },
+        { CRON_ENABLED: null },
+      );
+      await runStep(
+        filter,
         '40-get-explore-shops',
         { method: 'GET', path: '/explore/shops?limit=5' },
         () => routeAnswer('/explore/shops?limit=5'),
@@ -904,8 +1323,8 @@ describeLocalMongo(
       await runStep(
         filter,
         '50-admin-sync-shops',
-        { method: 'syncShopeeXtra', entry: 'admin/manual' },
-        () => sync.syncShopeeXtra(),
+        { method: 'POST', path: '/admin/involve-xtra/sync-shops' },
+        () => adminPostAnswer('/admin/involve-xtra/sync-shops', 'superadmin'),
         async () => {
           await seedSyncBaseline();
           await offers.collection.insertOne({
@@ -918,8 +1337,20 @@ describeLocalMongo(
       await runStep(
         filter,
         '51-admin-sync-campaigns',
-        { method: 'syncCampaigns', entry: 'admin/manual' },
-        () => sync.syncCampaigns(),
+        { method: 'POST', path: '/admin/involve-xtra/sync-campaigns' },
+        () =>
+          adminPostAnswer('/admin/involve-xtra/sync-campaigns', 'superadmin'),
+        seedSyncBaseline,
+      );
+      await runStep(
+        filter,
+        '52-admin-sync-shops-forbidden',
+        {
+          method: 'POST',
+          path: '/admin/involve-xtra/sync-shops',
+          role: 'admin',
+        },
+        () => adminPostAnswer('/admin/involve-xtra/sync-shops', 'admin'),
         seedSyncBaseline,
       );
     }
@@ -928,11 +1359,13 @@ describeLocalMongo(
       '01-list-shops-default',
       '02-list-shops-search-and-floor',
       '14-list-shops-latest',
+      '15-list-shops-country-fallback',
       '03-list-shops-platform-offer',
       '04-list-shops-exact-shop-id',
       '13-list-shops-page-two',
       '05-list-deals-default',
       '06-list-deals-vn',
+      '16-list-deals-platform-offer',
       '07-list-deals-unknown-market',
       '08-list-shops-by-ids',
       '09-list-shops-by-ids-empty',
@@ -942,20 +1375,28 @@ describeLocalMongo(
       '20-sync-shopee-xtra',
       '21-sync-shopee-empty-guard',
       '24-sync-shopee-partner-error',
+      '25-sync-shopee-pages-retry-and-unknown-market',
       '22-sync-campaigns-th-vn',
       '23-sync-campaigns-empty-guard',
       '30-scheduler-cron-disabled-shops',
       '31-scheduler-cron-disabled-campaigns',
       '32-scheduler-cron-enabled-shops',
       '33-scheduler-cron-enabled-campaigns',
+      '34-scheduler-cron-nightly-error',
+      '35-scheduler-cron-daily-error',
       '40-get-explore-shops',
       '41-get-explore-deals',
       '50-admin-sync-shops',
       '51-admin-sync-campaigns',
+      '52-admin-sync-shops-forbidden',
     ] as const;
 
     it('records every entry point', async () => {
       await recordAllSteps();
+      const orphans = replayHarness.unreplayed();
+      if (orphans.length > 0) {
+        throw new Error(`No step replayed ${orphans.join(', ')}`);
+      }
     });
 
     it.each([...STEP_NAMES])('replays %s alone', async (only) => {
@@ -977,9 +1418,39 @@ function model(
   return connection.model(name, schema) as never;
 }
 
+/**
+ * The MongoDB driver stores `sort` as a `Map`. `Object.entries` on a `Map`
+ * is empty, so `summarizeMongoCommand` would record `{}` unless Maps are
+ * expanded to plain objects first.
+ */
+function mapsToObjects(value: unknown): unknown {
+  if (value instanceof Map) {
+    const out: Record<string, unknown> = {};
+    for (const [key, inner] of value) out[String(key)] = mapsToObjects(inner);
+    return out;
+  }
+  if (
+    value instanceof Date ||
+    value instanceof RegExp ||
+    typeof value !== 'object' ||
+    value === null ||
+    ArrayBuffer.isView(value)
+  ) {
+    return value;
+  }
+  if (Array.isArray(value)) return value.map(mapsToObjects);
+  if ((value as { _bsontype?: string })._bsontype) return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
+    out[key] = mapsToObjects(inner);
+  }
+  return out;
+}
+
 function watchedCommands(
   connection: () => Connection,
   collections: readonly string[],
+  isPaused: () => boolean,
 ) {
   const names = new Set(collections);
   const seen: unknown[] = [];
@@ -995,25 +1466,12 @@ function watchedCommands(
       seen.length = 0;
       if (listener) client().off('commandStarted', listener);
       listener = (event) => {
-        for (const row of summarizeMongoCommand(
-          event.commandName,
-          event.command,
-        )) {
+        if (isPaused()) return;
+        const command = mapsToObjects(event.command) as Record<string, unknown>;
+        for (const row of summarizeMongoCommand(event.commandName, command)) {
           const collection = (row as { collection?: unknown }).collection;
           if (typeof collection !== 'string' || !names.has(collection))
             continue;
-          const find = row as {
-            op?: string;
-            filter?: unknown;
-            limit?: unknown;
-          };
-          const filter = find.filter;
-          const empty =
-            filter != null &&
-            typeof filter === 'object' &&
-            !Array.isArray(filter) &&
-            Object.keys(filter as object).length === 0;
-          if (find.op === 'find' && empty && find.limit == null) continue;
           seen.push(row);
         }
       };
@@ -1033,23 +1491,33 @@ function watchedCommands(
   };
 }
 
-async function rowsOf(
-  target: Model<unknown>,
-  sort: Record<string, 1 | -1>,
-  fixedPrefix: string,
-): Promise<unknown[]> {
-  const rows = (await target
-    .find()
-    .sort(sort)
-    .lean()
-    .exec()) as unknown as Array<Record<string, unknown>>;
-  return rows.map((row) => {
-    const copy = { ...row };
-    const id = String(row._id);
-    if (id.startsWith(fixedPrefix)) copy._id = `fixed:${id}`;
-    else delete copy._id;
-    return copy;
+function sortKeysDeep(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeysDeep);
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      out[key] = sortKeysDeep((value as Record<string, unknown>)[key]);
+    }
+    return out;
+  }
+  return value;
+}
+
+function canonicalizeRowChanges(changes: unknown): unknown {
+  if (!Array.isArray(changes)) return changes;
+  const normalized = changes.map((entry) => {
+    const item = entry as { op?: string; row?: unknown };
+    return {
+      op: item.op,
+      row: sortKeysDeep(item.row),
+    };
   });
+  normalized.sort((a, b) => {
+    const left = JSON.stringify(a);
+    const right = JSON.stringify(b);
+    return left < right ? -1 : left > right ? 1 : 0;
+  });
+  return normalized;
 }
 
 function loggerLines() {
