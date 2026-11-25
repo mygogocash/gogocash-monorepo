@@ -1392,6 +1392,45 @@ test('devsecops runs one run per lane and commit, and PR runs still cancel their
   assert.match(group, /github\.ref/, 'the devsecops group must contain github.ref');
 });
 
+test('pre-deploy-verify keys each run on its lane and commit, and keeps cancel-in-progress (#5677)', () => {
+  // Each push waits only for the services its own diff redeploys, so a newer
+  // push that cancelled an older run left the older push's redeploy unverified.
+  // Only a second run for the same lane and commit shares the group; it replaces the first.
+  assert.match(
+    stripComments(read(VERIFY)),
+    /^concurrency:\n  group: pre-deploy-verify-\$\{\{ github\.ref \}\}-\$\{\{ github\.sha \}\}\n  cancel-in-progress: true$/m,
+    'pre-deploy-verify must key concurrency on github.ref and github.sha, with cancel-in-progress: true',
+  );
+});
+
+test('pre-deploy-verify gives each lane and commit its own group, and one lane and commit one group (#5677)', () => {
+  const group = /^concurrency:\n  group: (.+)$/m.exec(stripComments(read(VERIFY)))?.[1];
+  assert.ok(group, 'pre-deploy-verify must declare a workflow concurrency group');
+  // Substitute the group's expressions for one run. An expression this test
+  // does not model fails here, instead of comparing unsubstituted text.
+  const groupOf = (context) =>
+    group.replace(/\$\{\{\s*(.*?)\s*\}\}/g, (_, expression) => {
+      assert.ok(Object.hasOwn(context, expression), `the group reads ${expression}, which this test does not model`);
+      return context[expression];
+    });
+  const run = (event, ref, sha, id) => ({ 'github.event_name': event, 'github.ref': ref, 'github.sha': sha, 'github.run_id': id });
+  const preview = (sha, id) => run('push', 'refs/heads/preview', sha, id);
+  const [a, b] = ['a'.repeat(40), 'b'.repeat(40)];
+  assert.notEqual(groupOf(preview(a, '1')), groupOf(preview(b, '2')), 'a newer preview push must not cancel an older push run');
+  assert.notEqual(
+    groupOf(preview(a, '1')),
+    groupOf(run('push', 'refs/heads/production', a, '2')),
+    "production fast-forwards to a preview commit, so its run must not cancel that commit's preview run",
+  );
+  // A manual run executes from main: its github.sha is main's commit, not expected_sha.
+  assert.notEqual(
+    groupOf(preview(a, '1')),
+    groupOf(run('workflow_dispatch', 'refs/heads/main', a, '2')),
+    'a manual run must not cancel a preview push run of the same commit',
+  );
+  assert.equal(groupOf(preview(a, '1')), groupOf(preview(a, '2')), 'two runs for one lane and commit share a group, so they never run at once');
+});
+
 test('preview promote is batched hourly and promotes the newest release-ready main commit', () => {
   // Depot cost cut (2026-11-11): one preview push an hour at most, not one per
   // merge. The old per-push loop waited on the tip and had to bail when main
