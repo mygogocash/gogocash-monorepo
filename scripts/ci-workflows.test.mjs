@@ -2488,9 +2488,9 @@ test('native-android.yml runs eas build --local on 8-CPU Depot without leaking t
 
 test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () => {
   const ci = stripComments(read(CI));
-  // The api test shards are the split-out heavy leg; api-typecheck/api-lint
-  // ride -4. repo-wide and gototrack moved to -4 in the 2026-11-11 Depot cost
-  // cut (both measured ~25s on -8, mostly cached install).
+  // The api test shards are the split-out heavy leg; api-typecheck rides -4.
+  // api-lint, repo-wide and gototrack ride 2 vCPU since #7020 cut 3 (the
+  // one-size-smaller test below).
   for (const job of [...apiShardJobs(), 'app', 'admin-test']) {
     assert.match(
       jobBlock(ci, job),
@@ -2526,9 +2526,58 @@ test('install-free, poll-bound jobs ride the 2-vCPU Depot runner (cost cut 2026-
 test('short installed CI jobs ride the 4-vCPU runner (cost cut 2026-11-11)', () => {
   const ci = read(CI);
   // api-test is the join of the api test shards: an install, a download and a merge.
-  for (const job of ['repo-wide', 'gototrack', 'api-test']) {
+  // repo-wide and gototrack rode -4 here until #7020 cut 3 moved them to 2 vCPU.
+  for (const job of ['api-test']) {
     assert.match(jobBlock(ci, job), /^\s{4}runs-on:\s*depot-ubuntu-24\.04-4\s*$/m, `${job} must run on depot-ubuntu-24.04-4`);
   }
+});
+
+// #7020 cut 3, part A (25 Nov 2026): fourteen low-CPU jobs ride one size
+// smaller. Their steps are unchanged; only the sandbox is. Each fit the smaller
+// box in its 18-25 Nov CPU and memory samples (#7020, item 3). Left out on
+// memory or time: api-typecheck, mutation, delivery-api-shards, semgrep, app
+// and admin-test, and the delivery guards (next test). Moving one back up is
+// fine; do it with a reason.
+const ONE_SIZE_SMALLER_7020 = [
+  // 4 -> 2 vCPU: a cached install, then a lint, a scan or a short test run.
+  [CI, 'api-lint', 'depot-ubuntu-24.04'],
+  [CI, 'repo-wide', 'depot-ubuntu-24.04'],
+  [DEVSECOPS, 'gitleaks', 'depot-ubuntu-24.04'],
+  [DEVSECOPS, 'trivy-fs', 'depot-ubuntu-24.04'],
+  [CI, 'admin-lint', 'depot-ubuntu-24.04'],
+  [CI, 'admin-typecheck', 'depot-ubuntu-24.04'],
+  [CI, 'gototrack', 'depot-ubuntu-24.04'],
+  [CI, 'packages', 'depot-ubuntu-24.04'],
+  [CI, 'cache-writer', 'depot-ubuntu-24.04'],
+  [E2E_PREVIEW, 'e2e', 'depot-ubuntu-24.04'],
+  [CI, 'mcp', 'depot-ubuntu-24.04'],
+  // 8 -> 4 vCPU.
+  [PERF_BUDGETS, 'web', 'depot-ubuntu-24.04-4'],
+  [PERF_BUDGETS, 'admin', 'depot-ubuntu-24.04-4'],
+  [NIGHTLY, 'recorded', 'depot-ubuntu-24.04-4'],
+];
+
+test('low-CPU jobs ride one size smaller (#7020 cut 3, part A)', () => {
+  for (const [file, job, label] of ONE_SIZE_SMALLER_7020) {
+    assert.match(
+      jobBlock(read(file), job),
+      new RegExp(`^\\s{4}runs-on:\\s*${escapeRegExp(label)}\\s*$`, 'm'),
+      `${file} ${job} must run on ${label}`,
+    );
+  }
+});
+
+test('the delivery guards stay on 4 vCPU: one fewer core runs their test files one at a time (#7020 cut 3 trial)', () => {
+  // `node --test` runs os.availableParallelism() - 1 files at once: three on
+  // 4 vCPU, one on 2. In #7020's trial (Depot attempt cs99vc493b, 25 Nov) the
+  // job took 538.6 s on 2 vCPU against a 448.8 s median on 4, and its
+  // 10-minute timeout leaves no room for that on a main push, which installs
+  // from a clean tree (#7017).
+  assert.match(
+    jobBlock(read(CI), 'delivery'),
+    /^\s{4}runs-on:\s*depot-ubuntu-24\.04-4\s*$/m,
+    'delivery must run on depot-ubuntu-24.04-4',
+  );
 });
 
 test('setup-node composite pins Node 26.5.1 and installs with npm ci', () => {
@@ -4166,7 +4215,7 @@ test('real-MongoDB recorded specs run nightly and never gate a pull request (#66
     /^concurrency:\n {2}group: mongo-recorded-nightly-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: true$/m,
     "one group per ref, so a hand run on another branch cannot cancel main's night; cancel-in-progress stays true",
   );
-  assert.match(w, /runs-on:\s*depot-ubuntu-24\.04-8/);
+  assert.match(w, /runs-on:\s*depot-ubuntu-24\.04-4\s*$/m);
   assert.match(w, /timeout-minutes:\s*90\s*$/m);
   // A failing night must be red: the step's exit code is npm's, through the pipe to tee
   // (#6699 review, L1).
@@ -8245,16 +8294,27 @@ const CI_REVIEWER_POST_STEPS = [
   CI_REVIEWER_CHECKOUT,
   'name: Download the verdict',
   'name: Check the verdict again and post it',
-  'name: Post the bare line of a review that left no word',
+  'name: Post the bare line of a review with no ledger line',
 ];
 const CI_REVIEWER_POST_STEP = 'Check the verdict again and post it';
-// Round 3, item B4 of the orchestrator's addendum: a review job that left no
-// word (a cancelled run, a job at its time limit, a lost machine) still gets
-// one line in the spend ledger, from this step of the post job.
-const CI_REVIEWER_BARE_STEP = 'Post the bare line of a review that left no word';
+// Round 3, item B4 of the orchestrator's addendum, and R3-1 of the scripts
+// review at bbbbd77: a review that may have been paid for gets one line in
+// the spend ledger whatever happened. The post step leaves a mark after each
+// comment it posts. This last step posts the bare line when the mark is
+// missing, for any word but skip: the review job left no word (a cancelled
+// run, a job at its time limit, a lost machine), or the run was cancelled,
+// or a step failed, before the post step had posted.
+const CI_REVIEWER_BARE_STEP = 'Post the bare line of a review with no ledger line';
+const CI_REVIEWER_POSTED_MARK = 'ci-reviewer-posted';
+// The run and its attempt, as the runner hands them to every step, and the
+// mark the post step leaves for them.
+const CI_REVIEWER_RUN = { GITHUB_RUN_ID: '4242', GITHUB_RUN_ATTEMPT: '1' };
+const CI_REVIEWER_MARK_TEXT = 'posted 4242-1\n';
 const CI_REVIEWER_POST_STEP_IF = "if: needs.review.outputs.comment == 'post' || needs.review.outputs.comment == 'redacted'";
 const CI_REVIEWER_BARE_STEP_IF =
-  "if: always() && needs.review.outputs.comment != 'post' && needs.review.outputs.comment != 'redacted' && needs.review.outputs.comment != 'skip'";
+  "if: always() && needs.gate.outputs.inputs_ok == 'yes' && needs.gate.outputs.paid == 'on' && needs.review.outputs.comment != 'skip'";
+const CI_REVIEWER_DOWNLOAD_STEP_IF =
+  "if: needs.review.result == 'success' && needs.review.outputs.comment != 'skip' && needs.review.outputs.verdict_artifact_id != ''";
 const CI_REVIEWER_GATE_IF = "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'";
 const CI_REVIEWER_REVIEW_IF =
   "if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.gate.result == 'success' && needs.gate.outputs.inputs_ok == 'yes' && needs.gate.outputs.paid == 'on'";
@@ -8268,7 +8328,7 @@ const CI_REVIEWER_POST_IF =
 // pull request, after the edit has been read against the named tests.
 //
 // sha256 of the whole workflow file: `shasum -a 256 .depot/workflows/ci-reviewer.yml`.
-const CI_REVIEWER_WORKFLOW_SHA256 = 'f019e8b6775531664b97e6c7d5c6aea0d89cf44484462258e90b41e00039e7cb';
+const CI_REVIEWER_WORKFLOW_SHA256 = '4e41b5fc2df2aab60098c8c18d4c1330a4595030aae849345eaa5f4a33cb2fb9';
 // sha256 of the review job, from its `review:` line to the line before
 // `post:`. Every line of that job runs with the token request credential in
 // its environment.
@@ -8281,7 +8341,7 @@ const CI_REVIEWER_REVIEW_JOB_SHA256 = '45485c652e4070aecf536ffca8e4ee8e16b4f0a3d
 const CI_REVIEWER_LEDGER_STEP_SHA256 = '6a40cdbc811d05a038db166ec99c5f800c59aa93d7deb32372b1f706816e7892';
 // sha256 of the post job, from its `post:` line to the end of the file. It is
 // the one job whose token can write to the pull request.
-const CI_REVIEWER_POST_JOB_SHA256 = '3e0e5a0a5334ba5c2c45a7b32d7edd13613a9c5271c2545439bd7965f8c96b63';
+const CI_REVIEWER_POST_JOB_SHA256 = 'fb0a2fb694e1a75555a078e1bdbebaa08e875e53e2768f81be3624a144500b2a';
 
 // The lines of a job's own `permissions:` block, or null when it has none.
 const jobPermissions = (rawJob) => {
@@ -8775,12 +8835,13 @@ test('CI reviewer v2: the paid switch is on only for the exact word on, and the 
     'CI_REVIEWER_PAID',
     'CI_REVIEWER_PAID',
   ]);
-  // The gate's answer is read in three places: it is one clause of the review
-  // job's `if:` and of the post job's, and main's runner gets it again and
-  // checks it itself.
+  // The gate's answer is read in four places: it is one clause of the review
+  // job's `if:`, of the post job's, and of the post job's last step's (R3-1 of
+  // the scripts review at bbbbd77: that step runs under always() and the
+  // gate's two conditions), and main's runner gets it again and checks it itself.
   assert.deepEqual(
     w.split('\n').filter((line) => line.includes('needs.gate.outputs.paid')).map((line) => line.trim()),
-    [CI_REVIEWER_REVIEW_IF, 'CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}', CI_REVIEWER_POST_IF],
+    [CI_REVIEWER_REVIEW_IF, 'CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}', CI_REVIEWER_POST_IF, CI_REVIEWER_BARE_STEP_IF],
   );
 
   // The whole output file is compared, so a second line cannot override it.
@@ -8873,7 +8934,7 @@ test('CI reviewer v2: the workflow names no key, no secret and no token variable
   assert.doesNotMatch(w, /set -[a-zA-Z]*x|xtrace|::add-mask::|ACTIONS_STEP_DEBUG|ACTIONS_RUNNER_DEBUG/);
   // The job token is named in five places, each a step that calls GitHub: the
   // ledger read, the runner's read of the pull request, the post step, and
-  // the bare line of a review that left no word.
+  // the bare line of a review with no ledger line.
   assert.deepEqual(
     w.split('\n').filter((line) => line.includes('github.token')).map((line) => line.trim()),
     [
@@ -9712,9 +9773,13 @@ test('CI reviewer v2: the post job runs main\'s re-check from a checkout of main
   // folder of its own outside the checkout.
   assert.equal((w.match(/actions\/upload-artifact@/g) ?? []).length, 1);
   assert.equal((w.match(/actions\/download-artifact@/g) ?? []).length, 1);
+  // A redacted review's artifact is taken too (R3-2 of the scripts review at
+  // bbbbd77): the re-check reads its cost record, and nothing else of it.
   assert.deepEqual(stepBlock(rawPost, 'Download the verdict').split('\n').map((line) => line.trim()), [
     '- name: Download the verdict',
-    "if: needs.review.result == 'success' && needs.review.outputs.comment == 'post' && needs.review.outputs.verdict_artifact_id != ''",
+    '# The artifact of a redacted review is taken too: the re-check reads',
+    '# its cost record, and nothing else of it.',
+    CI_REVIEWER_DOWNLOAD_STEP_IF,
     'uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2',
     'with:',
     'artifact-ids: ${{ needs.review.outputs.verdict_artifact_id }}',
@@ -9724,7 +9789,9 @@ test('CI reviewer v2: the post job runs main\'s re-check from a checkout of main
     '# this step posts that file and no other. A comment that cannot be',
     '# posted is tried three times. Then the bare line is posted instead,',
     '# which the ledger counts at the most one review can cost, and the',
-    '# job is red.',
+    '# job is red. After each comment it posted, the step leaves the mark',
+    '# RUNNER_TEMP/ci-reviewer-posted, which names this run and its attempt.',
+    '# The last step reads it.',
   ]);
 
   const step = stepBlock(rawPost, CI_REVIEWER_POST_STEP);
@@ -9744,19 +9811,30 @@ test('CI reviewer v2: the post job runs main\'s re-check from a checkout of main
   // The whole script. The folder that is posted from is never the artifact's.
   assert.deepEqual(namedStepScript(w, CI_REVIEWER_POST_STEP).split('\n'), CI_REVIEWER_SCRIPTS[CI_REVIEWER_POST_STEP]);
 
-  // The bare line of a review that left no word. It runs after a cancel too,
-  // reads nothing of the review, and is handed the pull request, the head and
-  // the token to post with.
+  // The bare line of a review with no ledger line. It is the last step and
+  // runs whenever the job runs, after a cancel and after a failed step too.
+  // It needs no checkout and no node, reads nothing of the review, and is
+  // handed the pull request, the head and the token to post with.
   const bare = stepBlock(rawPost, CI_REVIEWER_BARE_STEP);
   assert.doesNotMatch(bare, /^ {8}(?:id|uses|with|continue-on-error|working-directory|shell):/m);
   assert.deepEqual(bare.split('\n').filter((line) => /^ {8}if: /.test(line)).map((line) => line.trim()), [CI_REVIEWER_BARE_STEP_IF]);
+  assert.equal(CI_REVIEWER_BARE_STEP_IF, CI_REVIEWER_POST_IF);
   assert.deepEqual(stepEnvLines(bare), [
     'GH_TOKEN: ${{ github.token }}',
     'GH_REPO: ${{ github.repository }}',
     'CI_REVIEWER_PR: ${{ inputs.pr }}',
     'CI_REVIEWER_HEAD: ${{ inputs.head }}',
   ]);
-  assert.deepEqual(namedStepScript(w, CI_REVIEWER_BARE_STEP).split('\n'), CI_REVIEWER_SCRIPTS[CI_REVIEWER_BARE_STEP]);
+  const bareScript = namedStepScript(w, CI_REVIEWER_BARE_STEP);
+  assert.deepEqual(bareScript.split('\n'), CI_REVIEWER_SCRIPTS[CI_REVIEWER_BARE_STEP]);
+  assert.doesNotMatch(bareScript, /\bnode\b|scripts\/|CI_REVIEWER_(?:OUT|POST_OUT|COMMENT)|ci-reviewer-verdict/);
+  assert.equal(jobStepIds(rawPost).at(-1), `name: ${CI_REVIEWER_BARE_STEP}`);
+  // The mark: the post step writes it after each comment that was posted,
+  // and only the last step reads it. No other step names it.
+  const postScript = namedStepScript(w, CI_REVIEWER_POST_STEP);
+  assert.equal(postScript.split('\n').filter((line) => line.includes(CI_REVIEWER_POSTED_MARK)).length, 2);
+  assert.equal(bareScript.split('\n').filter((line) => line.includes(CI_REVIEWER_POSTED_MARK)).length, 1);
+  assert.equal((stripComments(w).match(new RegExp(CI_REVIEWER_POSTED_MARK, 'g')) ?? []).length, 3);
   assert.ok(rawPost.indexOf(`- name: ${CI_REVIEWER_POST_STEP}`) < rawPost.indexOf(`- name: ${CI_REVIEWER_BARE_STEP}`));
   assert.doesNotMatch(postJob, /\b(?:npx|npm|yarn|pnpm|bun|deno|corepack|python3?|curl|wget|eval|source|sudo|make)\b/);
   assert.doesNotMatch(postJob, /GITHUB_(?:OUTPUT|ENV|PATH|STEP_SUMMARY)/);
@@ -9801,6 +9879,7 @@ const runCiReviewerPostStep = ({ module, env = {}, arrange }) => {
         CI_REVIEWER_HEAD: 'a'.repeat(40),
         CI_REVIEWER_OUT: out,
         CI_REVIEWER_POST_OUT: postOut,
+        ...CI_REVIEWER_RUN,
         GH_STUB_LOG: ghLog,
         GH_STUB_BODY: ghBody,
         GH_STUB_POSTED: ghPosted,
@@ -9818,12 +9897,16 @@ const runCiReviewerPostStep = ({ module, env = {}, arrange }) => {
       // The first line of each comment that was posted, and each pause.
       postedLines: (text(ghPosted) ?? '').split('\n').filter(Boolean),
       sleeps: (text(sleepLog) ?? '').split('\n').filter(Boolean),
+      // The mark the step leaves for the last step, or null.
+      mark: text(join(runnerTemp, CI_REVIEWER_POSTED_MARK)),
       postOut,
     };
   });
 };
 // Run the bare-line step's own script, with a stand-in `gh` and `sleep`.
-const runCiReviewerBareStep = ({ env = {} } = {}) => {
+// `marked` leaves a mark in RUNNER_TEMP first: true for the post step's mark
+// of this run, or the text of a mark another job left.
+const runCiReviewerBareStep = ({ env = {}, marked = false } = {}) => {
   const script = namedStepScript(read(CI_REVIEWER), CI_REVIEWER_BARE_STEP);
   return withCiReviewerScratch({ 'scripts/keep.txt': 'x\n' }, ({ dir, work, runnerTemp, bin, text }) => {
     const ghLog = join(dir, 'gh-args.log');
@@ -9832,6 +9915,7 @@ const runCiReviewerBareStep = ({ env = {} } = {}) => {
     const sleepLog = join(dir, 'sleep.log');
     writeCiReviewerGhStub(bin);
     writeCiReviewerSleepStub(bin);
+    if (marked !== false) writeFileSync(join(runnerTemp, CI_REVIEWER_POSTED_MARK), marked === true ? CI_REVIEWER_MARK_TEXT : marked);
     const run = runCiReviewerScript(script, {
       cwd: work,
       env: {
@@ -9843,6 +9927,7 @@ const runCiReviewerBareStep = ({ env = {} } = {}) => {
         GH_REPO: 'o/r',
         CI_REVIEWER_PR: '7',
         CI_REVIEWER_HEAD: 'a'.repeat(40),
+        ...CI_REVIEWER_RUN,
         GH_STUB_LOG: ghLog,
         GH_STUB_BODY: ghBody,
         GH_STUB_POSTED: ghPosted,
@@ -9891,23 +9976,93 @@ const CI_REVIEWER_STUB_POST_CHECK = [
   "process.exit(Number(process.env.STUB_CODE ?? '0'));",
   '',
 ].join('\n');
+// The post job for one way the review job ended. The `if:` of the job and of
+// each step is read from the file, with ciReviewerIfHolds's reading of
+// GitHub's rules. `context` also says whether the run was cancelled, and
+// whether a step before the post step failed (setup-node, the checkout or the
+// download itself). When the download step's `if:` holds, `download` puts the
+// review job's artifact in place, as actions/download-artifact would. The
+// post step and the last step then run their own scripts, in order, in one
+// RUNNER_TEMP, with `module` as main's re-check and stand-ins for `gh` and
+// `sleep`. It returns each step that ran (with its exit code), the first
+// line of each comment that was posted, and the last comment whole.
+const runCiReviewerPostJob = ({ context, module = CI_REVIEWER_STUB_POST_CHECK, download = () => {}, env = {} }) => {
+  const w = read(CI_REVIEWER);
+  const rawPost = rawJobBlock(w, 'post');
+  const ifOf = (step) => stepBlock(rawPost, step).split('\n').find((line) => /^ {8}if: /.test(line)).trim().slice('if: '.length);
+  const jobIf = rawPost.split('\n').find((line) => /^ {4}if: /.test(line)).trim().slice('if: '.length);
+  if (!ciReviewerIfHolds(jobIf, context)) return { steps: [], postedLines: [], posted: null, calls: 0 };
+  return withCiReviewerScratch({ 'scripts/ci-reviewer/post-check.mjs': module }, ({ dir, work, runnerTemp, bin, text }) => {
+    const ghLog = join(dir, 'gh-args.log');
+    const ghBody = join(dir, 'gh-body.txt');
+    const ghPosted = join(dir, 'gh-posted.log');
+    const out = join(runnerTemp, 'ci-reviewer-verdict');
+    writeCiReviewerGhStub(bin);
+    writeCiReviewerSleepStub(bin);
+    const steps = [];
+    let failed = Boolean(context.failed);
+    if (ciReviewerIfHolds(ifOf('Download the verdict'), { ...context, failed })) {
+      download(out);
+      steps.push('Download the verdict');
+    }
+    for (const step of [CI_REVIEWER_POST_STEP, CI_REVIEWER_BARE_STEP]) {
+      if (!ciReviewerIfHolds(ifOf(step), { ...context, failed })) continue;
+      const run = runCiReviewerScript(namedStepScript(w, step), {
+        cwd: work,
+        env: {
+          PATH: `${bin}:${dirname(process.execPath)}:${process.env.PATH}`,
+          HOME: dir,
+          TMPDIR: dir,
+          RUNNER_TEMP: runnerTemp,
+          GH_TOKEN: CI_REVIEWER_CANARY,
+          GH_REPO: 'o/r',
+          GITHUB_REPOSITORY: 'o/r',
+          CI_REVIEWER_GITHUB_TOKEN: CI_REVIEWER_CANARY,
+          CI_REVIEWER_COMMENT: String(context['needs.review.outputs.comment'] ?? ''),
+          CI_REVIEWER_PR: '7',
+          CI_REVIEWER_HEAD: 'a'.repeat(40),
+          CI_REVIEWER_OUT: out,
+          CI_REVIEWER_POST_OUT: join(runnerTemp, 'ci-reviewer-post'),
+          ...CI_REVIEWER_RUN,
+          GH_STUB_LOG: ghLog,
+          GH_STUB_BODY: ghBody,
+          GH_STUB_POSTED: ghPosted,
+          GH_STUB_CALLS: join(dir, 'gh-calls.txt'),
+          SLEEP_STUB_LOG: join(dir, 'sleep.log'),
+          ...env,
+        },
+      });
+      steps.push(`${step}: ${run.status}`);
+      if (run.status !== 0) failed = true;
+    }
+    return {
+      steps,
+      postedLines: (text(ghPosted) ?? '').split('\n').filter(Boolean),
+      posted: text(ghBody),
+      calls: (text(ghLog) ?? '').split('pr\ncomment\n').length - 1,
+    };
+  });
+};
 
 test('CI reviewer v2: the post step posts what the re-check wrote, posts nothing when it wrote nothing, and ends with its code', () => {
   const ghCall = (postOut) => `pr\ncomment\n7\n--body-file\n${join(postOut, 'comment.txt')}\n`;
-  // A text to post, and a clean end.
+  // A text to post, and a clean end. The mark tells the last step that a line was posted.
   const posted = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { STUB_COMMENT: 'built by main\n', STUB_CODE: '0' } });
   assert.equal(posted.status, 0, posted.stderr);
   assert.equal(posted.ghArgs, ghCall(posted.postOut));
   assert.equal(posted.posted, 'built by main\n');
+  assert.equal(posted.mark, CI_REVIEWER_MARK_TEXT);
   // The fixed redacted line: posted, and the job is red.
   const redacted = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { STUB_COMMENT: 'redacted line\n', STUB_CODE: '1' } });
   assert.equal(redacted.status, 1);
   assert.equal(redacted.ghArgs, ghCall(redacted.postOut));
   assert.equal(redacted.posted, 'redacted line\n');
-  // A failed check: nothing is posted, and the job is red.
+  assert.equal(redacted.mark, CI_REVIEWER_MARK_TEXT);
+  // A failed check: nothing is posted, and the job is red. No mark: the last step posts the bare line.
   const refused = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { STUB_CODE: '1' } });
   assert.equal(refused.status, 1);
   assert.equal(refused.ghArgs, null, 'gh was called for a failed check');
+  assert.equal(refused.mark, null);
   // The artifact's own comment is never the file that is posted, and a file
   // left in the job's folder is not posted when the re-check wrote none.
   const planted = ({ out, postOut }) => {
@@ -9930,59 +10085,147 @@ test('CI reviewer v2: the post step posts what the re-check wrote, posts nothing
   // is not in the ledger, and a green job would hide it.
   const ghDown = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { STUB_COMMENT: 'built by main\n', STUB_CODE: '0', GH_STUB_EXIT: '4' } });
   assert.equal(ghDown.status, 4);
+  // Nothing was posted, so no mark is left.
+  for (const result of [leftover, missing, broken, ghDown]) assert.equal(result.mark, null);
   // The token is printed nowhere.
   for (const result of [posted, redacted, refused, leftover, missing, broken, ghDown]) {
     assert.equal(`${result.stdout}${result.stderr}${result.ghArgs ?? ''}`.includes(CI_REVIEWER_CANARY), false);
   }
 });
 
-// Round 3, item B4 of the orchestrator's addendum.
-test('CI reviewer v2: a paid review leaves exactly one ledger line when the run is cancelled, the job times out, the runner is lost, or a comment fails', () => {
+// Round 3, item B4 of the orchestrator's addendum, and R3-1 of the scripts
+// review at bbbbd77. B4's test held a cancel only while the review job had
+// handed on no word, and a review that handed on post or redacted got no
+// line after a cancel or a failed step of the post job. Every word is now
+// held against both.
+test('CI reviewer v2: a paid review leaves exactly one ledger line for every word the review job hands on, after a cancel, a failed step of the post job, a job at its time limit, a lost runner, or a failed comment', () => {
   const w = read(CI_REVIEWER);
   const rawPost = rawJobBlock(w, 'post');
   const ifOf = (step) => stepBlock(rawPost, step).split('\n').find((line) => /^ {8}if: /.test(line)).trim().slice('if: '.length);
-  // The job's own `if:`, as the file holds it.
+  // The last step's `if:` is the job's own: it runs whenever the job runs.
   const postIf = rawPost.split('\n').find((line) => /^ {4}if: /.test(line)).trim().slice('if: '.length);
-  // The steps of the post job that post a comment, for one way the review job ended.
-  const posting = (context) => {
-    if (!ciReviewerIfHolds(postIf, context)) return [];
-    return [CI_REVIEWER_POST_STEP, CI_REVIEWER_BARE_STEP].filter((step) => ciReviewerIfHolds(ifOf(step), context));
-  };
+  assert.equal(ifOf(CI_REVIEWER_BARE_STEP), postIf);
   const paid = { 'needs.gate.outputs.inputs_ok': 'yes', 'needs.gate.outputs.paid': 'on' };
   const ended = (result, comment, extra = {}) => ({ ...paid, 'needs.review.result': result, 'needs.review.outputs.comment': comment, ...extra });
-  // Each way a paid review ends, and the one step that posts its line.
-  const cases = [
-    ['a decision to post', ended('success', 'post'), CI_REVIEWER_POST_STEP],
-    ['a redacted decision', ended('success', 'redacted'), CI_REVIEWER_POST_STEP],
-    // The runner process is lost after call-started and its step lives on: the
-    // Review step hands on redacted (the test of the Review step shows it).
-    ['a runner lost after call-started', ended('success', 'redacted'), CI_REVIEWER_POST_STEP],
-    // The run is cancelled during the model call. The review job ends with no
-    // word, and in the post job every step that needs success is skipped.
-    ['a run cancelled during the call', ended('cancelled', '', { cancelled: true }), CI_REVIEWER_BARE_STEP],
-    ['a review job at its time limit', ended('failure', ''), CI_REVIEWER_BARE_STEP],
-    ['a review job cancelled at its time limit', ended('cancelled', ''), CI_REVIEWER_BARE_STEP],
-    ['a review job whose machine was lost', ended('failure', ''), CI_REVIEWER_BARE_STEP],
-    ['a review job whose setup failed in the post job too', ended('failure', '', { failed: true }), CI_REVIEWER_BARE_STEP],
+  const bareLine = 'CI review NO VERDICT (review lost) at aaaaaaa';
+  // Each word the review job can hand on, against each trouble, for each way
+  // the review job itself can have ended with that word. main's own re-check
+  // runs, on the artifact the review job uploaded when the download step
+  // runs, and on none when it does not. The ledger then counts what was posted.
+  const head = reviewerGuide().head;
+  const head7 = head.slice(0, 7);
+  const table = loadReviewerTable();
+  const redactedRecord = reviewerSummaryLine({
+    label: table.accounts[0].label,
+    credit: table.accounts[0].credits[0].name,
+    model: 'claude-opus-5-5',
+    costCents: 984,
+    verdict: 'NO VERDICT (redacted)',
+  });
+  const uploaded = {
+    post: (out) => writeCiReviewerArtifact(out, head),
+    redacted: (out) => {
+      mkdirSync(out, { recursive: true });
+      writeFileSync(join(out, 'post.txt'), 'redacted\n');
+      writeFileSync(join(out, 'summary.txt'), `${redactedRecord}\n`);
+    },
+  };
+  // What main's re-check posts, and what the ledger counts for it, with the artifact and without it.
+  const ownLine = {
+    post: { downloaded: [`CI review VERDICT: PASS at ${head7}`, 125], missing: [`CI review NO VERDICT (post check) at ${head7}`, 500] },
+    redacted: { downloaded: [`CI review NO VERDICT (redacted) at ${head7}`, 984], missing: [`CI review NO VERDICT (redacted) at ${head7}`, 500] },
+  };
+  const troubles = [
+    ['nothing went wrong', {}],
+    ['the run was cancelled before the post step posted', { cancelled: true }],
+    ['setup-node, the checkout or the download failed', { failed: true }],
   ];
-  for (const [name, context, step] of cases) assert.deepEqual(posting(context), [step], name);
-  // No line for a run that spent nothing: a review that stopped before its call, a switch that is off, a bad input.
-  assert.deepEqual(posting(ended('success', 'skip')), []);
-  assert.deepEqual(posting(ended('skipped', '', { 'needs.gate.outputs.paid': 'off' })), []);
-  assert.deepEqual(posting(ended('skipped', '', { 'needs.gate.outputs.inputs_ok': 'no' })), []);
+  for (const word of ['post', 'redacted', '', 'skip']) {
+    for (const [trouble, facts] of troubles) {
+      for (const result of word === '' ? ['cancelled', 'failure'] : ['success', 'cancelled']) {
+        const name = `${word || 'no word'}, the review job ${result}, ${trouble}`;
+        const job = runCiReviewerPostJob({
+          context: ended(result, word, { 'needs.review.outputs.verdict_artifact_id': word === '' ? '' : '42', ...facts }),
+          module: ciReviewerRealPostCheck(),
+          download: uploaded[word],
+          env: { CI_REVIEWER_HEAD: head },
+        });
+        if (word === 'skip') {
+          // A review that stopped before its call spent nothing: the job does not start.
+          assert.deepEqual(job.steps, [], name);
+          assert.deepEqual(job.postedLines, [], name);
+          continue;
+        }
+        // One line: the post step's own, or else the bare line of the last step,
+        // which runs every time.
+        const byPostStep = word in ownLine && !facts.cancelled && !facts.failed;
+        const downloaded = job.steps.includes('Download the verdict');
+        assert.equal(downloaded, byPostStep && result === 'success', name);
+        const [line, cents] = byPostStep ? ownLine[word][downloaded ? 'downloaded' : 'missing'] : [`CI review NO VERDICT (review lost) at ${head7}`, 500];
+        assert.deepEqual(job.postedLines, [line], name);
+        assert.equal(ciReviewerLedgerOf(job.posted), cents, name);
+        assert.equal(job.steps.at(-1).startsWith(`${CI_REVIEWER_BARE_STEP}: `), true, name);
+      }
+    }
+  }
+  // What the stand-in re-check writes, for the ways the post step itself fails below.
+  const rechecked = {
+    post: { STUB_COMMENT: 'CI review VERDICT: PASS at aaaaaaa\nbuilt by main\n', STUB_CODE: '0' },
+  };
+  // No step and no line for a switch that is off or a bad input.
+  assert.deepEqual(runCiReviewerPostJob({ context: ended('skipped', '', { 'needs.gate.outputs.paid': 'off' }) }).steps, []);
+  assert.deepEqual(runCiReviewerPostJob({ context: ended('skipped', '', { 'needs.gate.outputs.inputs_ok': 'no' }) }).steps, []);
+
+  // The post step runs and posts nothing. Its re-check wrote no file (it could
+  // not start, or could not write its file): the last step posts the bare line.
+  const unwritten = runCiReviewerPostJob({ context: ended('success', 'post'), env: { STUB_CODE: '1' } });
+  assert.deepEqual(unwritten.steps, [`${CI_REVIEWER_POST_STEP}: 1`, `${CI_REVIEWER_BARE_STEP}: 1`]);
+  assert.deepEqual(unwritten.postedLines, [bareLine]);
+  // GitHub took none of the post step's four tries: the last step tries its own bare line, and it is posted.
+  const refusedFirst = runCiReviewerPostJob({ context: ended('success', 'post'), env: { ...rechecked.post, GH_STUB_FAIL_FIRST: '4' } });
+  assert.deepEqual(refusedFirst.postedLines, [bareLine]);
+  assert.equal(refusedFirst.calls, 5);
+  // The post step's own bare line was posted: its mark stops the last step.
+  const ownBare = runCiReviewerPostJob({ context: ended('success', 'post'), env: { ...rechecked.post, GH_STUB_FAIL_FIRST: '3' } });
+  assert.deepEqual(ownBare.postedLines, ['CI review NO VERDICT (comment failed) at aaaaaaa']);
+  assert.deepEqual(ownBare.steps, [`${CI_REVIEWER_POST_STEP}: 1`, `${CI_REVIEWER_BARE_STEP}: 0`]);
+  assert.equal(ownBare.calls, 4);
+  // GitHub refuses every comment: nothing can be recorded, and both steps end with the code of gh.
+  const refusedAll = runCiReviewerPostJob({ context: ended('success', 'post'), env: { ...rechecked.post, GH_STUB_EXIT: '4' } });
+  assert.deepEqual(refusedAll.postedLines, []);
+  assert.deepEqual(refusedAll.steps, [`${CI_REVIEWER_POST_STEP}: 4`, `${CI_REVIEWER_BARE_STEP}: 4`]);
+  assert.equal(refusedAll.calls, 7, 'three tries of the comment, the post step\'s bare line, and three of the last step');
 
   // The bare line: one comment, which the ledger counts at the most one review can cost.
   const lost = runCiReviewerBareStep();
   assert.equal(lost.status, 1, lost.stderr);
   assert.equal(lost.stdout.endsWith('NO VERDICT (review lost)\n'), true, lost.stdout);
-  assert.deepEqual(lost.postedLines, ['CI review NO VERDICT (review lost) at aaaaaaa']);
-  assert.equal(lost.posted, 'CI review NO VERDICT (review lost) at aaaaaaa\n');
+  assert.deepEqual(lost.postedLines, [bareLine]);
+  assert.equal(lost.posted, `${bareLine}\n`);
   assert.equal(ciReviewerLedgerOf(lost.posted), 500);
   assert.deepEqual(lost.sleeps, []);
+  // With the post step's mark the last step posts nothing, and ends green.
+  const marked = runCiReviewerBareStep({ marked: true });
+  assert.equal(marked.status, 0, marked.stderr);
+  assert.equal(marked.ghArgs, null);
+  assert.equal(marked.stdout, '');
+  // A mark another job left on the machine is not this job's: one of another
+  // run, of an earlier attempt of this run, or one that names no run. The
+  // bare line is posted.
+  for (const [left, env] of [
+    ['posted 4241-1\n', {}],
+    ['posted 4242-1\n', { GITHUB_RUN_ATTEMPT: '2' }],
+    ['posted -\n', {}],
+    ['posted\n', {}],
+  ]) {
+    const stale = runCiReviewerBareStep({ marked: left, env });
+    assert.equal(stale.status, 1, JSON.stringify(left));
+    assert.deepEqual(stale.postedLines, [bareLine], JSON.stringify(left));
+  }
   // A failed try is tried again, after 10 and 20 seconds: still one comment.
   const flaky = runCiReviewerBareStep({ env: { GH_STUB_FAIL_FIRST: '2' } });
   assert.equal(flaky.status, 1);
-  assert.deepEqual(flaky.postedLines, ['CI review NO VERDICT (review lost) at aaaaaaa']);
+  assert.deepEqual(flaky.postedLines, [bareLine]);
   assert.deepEqual(flaky.sleeps, ['10', '20']);
   // Three failed tries: nothing could be recorded, and the job is red with the code of gh.
   const down = runCiReviewerBareStep({ env: { GH_STUB_EXIT: '4' } });
@@ -10002,23 +10245,60 @@ test('CI reviewer v2: a paid review leaves exactly one ledger line when the run 
   assert.deepEqual(retried.postedLines, ['CI review VERDICT: PASS at aaaaaaa']);
   assert.equal(retried.posted, built.STUB_COMMENT);
   assert.deepEqual(retried.sleeps, ['10', '20']);
-  // After three failed tries the bare line is posted instead, and the job is red.
+  assert.equal(retried.mark, CI_REVIEWER_MARK_TEXT);
+  // After three failed tries the bare line is posted instead, and the job is red. It leaves the mark too.
   const fallback = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { ...built, GH_STUB_FAIL_FIRST: '3' } });
   assert.equal(fallback.status, 1);
   assert.deepEqual(fallback.postedLines, ['CI review NO VERDICT (comment failed) at aaaaaaa']);
   assert.equal(ciReviewerLedgerOf(fallback.posted), 500);
-  // GitHub refuses every comment: nothing can be recorded, and the job is red with the code of gh.
+  assert.equal(fallback.mark, CI_REVIEWER_MARK_TEXT);
+  // GitHub refuses every comment: the step is red with the code of gh, and leaves no mark.
   const refused = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { ...built, GH_STUB_EXIT: '4' } });
   assert.equal(refused.status, 4);
   assert.deepEqual(refused.postedLines, []);
   assert.equal(refused.ghArgs.split('pr\ncomment\n').length - 1, 4, 'three tries of the comment and one of the bare line');
+  assert.equal(refused.mark, null);
   // A redacted line keeps the red of its check when it is posted on a later try.
   const redacted = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { STUB_COMMENT: 'CI review NO VERDICT (redacted) at aaaaaaa\n', STUB_CODE: '1', GH_STUB_FAIL_FIRST: '1' } });
   assert.equal(redacted.status, 1);
   assert.deepEqual(redacted.postedLines, ['CI review NO VERDICT (redacted) at aaaaaaa']);
+  assert.equal(redacted.mark, CI_REVIEWER_MARK_TEXT);
   // The token is printed nowhere.
-  for (const result of [lost, flaky, down, retried, fallback, refused, redacted]) {
+  for (const result of [lost, marked, flaky, down, retried, fallback, refused, redacted]) {
     assert.equal(`${result.stdout}${result.stderr}${result.ghArgs ?? ''}${result.posted ?? ''}`.includes(CI_REVIEWER_CANARY), false);
+  }
+});
+
+// R2 of Mythos's round 3 verdict at bbbbd77: a review job that never ran its
+// Review step spent nothing, and the post job still posts the bare line,
+// which the ledger counts at the most one review can cost. The guide said such
+// a review "spent nothing". The guide must say what the ledger counts.
+test('CI reviewer v2: a review that never started gets the bare line, and the guide says what the ledger counts for it', () => {
+  const paid = { 'needs.gate.outputs.inputs_ok': 'yes', 'needs.gate.outputs.paid': 'on' };
+  const bareLine = 'CI review NO VERDICT (review lost) at aaaaaaa';
+  // Cancelled while it waited for the paid group (with the whole run, or the
+  // job alone), or failed in its setup before the Review step: no word, no artifact.
+  for (const [name, facts] of [
+    ['cancelled while it waited, with the run', { 'needs.review.result': 'cancelled', cancelled: true }],
+    ['cancelled while it waited, the job alone', { 'needs.review.result': 'cancelled' }],
+    ['failed in setup-node or the checkout', { 'needs.review.result': 'failure' }],
+  ]) {
+    const job = runCiReviewerPostJob({ context: { ...paid, 'needs.review.outputs.comment': '', 'needs.review.outputs.verdict_artifact_id': '', ...facts } });
+    assert.deepEqual(job.postedLines, [bareLine], name);
+  }
+  // What the ledger counts for that line.
+  const lost = runCiReviewerBareStep();
+  assert.deepEqual(lost.postedLines, [bareLine]);
+  const counted = `${(ciReviewerLedgerOf(lost.posted) / 100).toFixed(2)} USD`;
+  assert.equal(counted, '5.00 USD');
+  // Each line of the guide on a review cancelled while it waited names that
+  // line and that charge, and none says that it cost nothing.
+  const waited = read('docs/ci/ci-reviewer.md').split('\n').filter((line) => /cancelled while it wait/.test(line));
+  assert.ok(waited.length >= 2, 'the guide speaks of a review cancelled while it waited');
+  for (const line of waited) {
+    assert.equal(line.includes('`CI review NO VERDICT (review lost) at <head>`'), true, line);
+    assert.equal(line.includes(counted), true, line);
+    assert.doesNotMatch(line, /spent nothing, and must be started again/);
   }
 });
 
@@ -10172,15 +10452,40 @@ test('CI reviewer v2: the post job re-checks the artifact and the head: a head t
   assertNothing(runWith({}, { CI_REVIEWER_COMMENT: 'skip' }), 'NO VERDICT (bad input)');
   assertNothing(runWith({}, { CI_REVIEWER_PR: '7; echo x' }), 'NO VERDICT (bad input)');
 
-  // Redacted: nothing of the artifact is read. The fixed line is posted and
-  // the job is red.
+  // Redacted, with no cost record: the fixed line is posted bare, and the job is red.
   const redacted = runWith(null, { CI_REVIEWER_COMMENT: 'redacted' });
   assert.equal(redacted.stdout, 'NO VERDICT (redacted)\n');
   assert.equal(redacted.status, 1);
   assert.equal(redacted.ghArgs, ghCall(redacted));
   assert.equal(redacted.posted, `CI review NO VERDICT (redacted) at ${head.slice(0, 7)}\n`);
+  assert.equal(ciReviewerLedgerOf(redacted.posted), 500);
+  // Redacted, with the cost record the runner keeps (R3-2 of the scripts
+  // review at bbbbd77): only that record is read, and the entry carries its
+  // cost with the fixed line. The ledger counts that cost.
+  const table = loadReviewerTable();
+  const record = reviewerSummaryLine({
+    label: table.accounts[0].label,
+    credit: table.accounts[0].credits[0].name,
+    model: 'claude-opus-5-5',
+    costCents: 984,
+    verdict: 'NO VERDICT (redacted)',
+  });
+  const keptCost = runCiReviewerPostStep({
+    module: ciReviewerRealPostCheck(),
+    env: { CI_REVIEWER_HEAD: head, CI_REVIEWER_COMMENT: 'redacted' },
+    arrange: ({ out }) => {
+      mkdirSync(out, { recursive: true });
+      writeFileSync(join(out, 'post.txt'), 'redacted\n');
+      writeFileSync(join(out, 'summary.txt'), `${record}\n`);
+    },
+  });
+  assert.equal(keptCost.stdout, 'NO VERDICT (redacted)\n');
+  assert.equal(keptCost.status, 1);
+  assert.equal(keptCost.ghArgs, ghCall(keptCost));
+  assert.equal(keptCost.posted, `CI review NO VERDICT (redacted) at ${head.slice(0, 7)}\n\nNO VERDICT (redacted)\nHEAD: ${head}\n${record}\n`);
+  assert.equal(ciReviewerLedgerOf(keptCost.posted), 984);
   // No run printed the token of the job.
-  for (const result of [current, stale, staleFail, unread, redacted]) {
+  for (const result of [current, stale, staleFail, unread, redacted, keptCost]) {
     assert.equal(`${result.stdout}${result.stderr}${result.ghArgs}${result.posted}`.includes(CI_REVIEWER_CANARY), false);
   }
 });
@@ -10612,6 +10917,7 @@ const CI_REVIEWER_SCRIPTS = {
     'fi',
     'for attempt in 1 2 3; do',
     '  if gh pr comment "$CI_REVIEWER_PR" --body-file "$CI_REVIEWER_POST_OUT/comment.txt"; then',
+    '    printf \'posted %s\\n\' "${GITHUB_RUN_ID:-}-${GITHUB_RUN_ATTEMPT:-}" > "$RUNNER_TEMP/ci-reviewer-posted"',
     '    exit "$code"',
     '  fi',
     '  if [ "$attempt" -lt 3 ]; then',
@@ -10630,10 +10936,15 @@ const CI_REVIEWER_SCRIPTS = {
     'if [ "$bare" -ne 0 ]; then',
     '  exit "$bare"',
     'fi',
+    'printf \'posted %s\\n\' "${GITHUB_RUN_ID:-}-${GITHUB_RUN_ATTEMPT:-}" > "$RUNNER_TEMP/ci-reviewer-posted"',
     'exit 1',
   ],
-  'Post the bare line of a review that left no word': [
+  'Post the bare line of a review with no ledger line': [
     'set -euo pipefail',
+    'mark="$RUNNER_TEMP/ci-reviewer-posted"',
+    'if [ -f "$mark" ] && [ "$(cat "$mark")" = "posted ${GITHUB_RUN_ID:-}-${GITHUB_RUN_ATTEMPT:-}" ]; then',
+    '  exit 0',
+    'fi',
     'if ! [[ $CI_REVIEWER_PR =~ ^[1-9][0-9]{0,9}$ ]] || ! [[ $CI_REVIEWER_HEAD =~ ^[0-9a-f]{40}$ ]]; then',
     "  echo 'NO VERDICT (bad input)'",
     '  exit 1',
@@ -10724,7 +11035,7 @@ test('CI reviewer v2: every script of the workflow is the reviewed script, line 
     'post: actions/checkout': ['uses', 'with'],
     'post: Download the verdict': ['name', 'if', 'uses', 'with'],
     'post: Check the verdict again and post it': ['name', 'if', 'env', 'run'],
-    'post: Post the bare line of a review that left no word': ['name', 'if', 'env', 'run'],
+    'post: Post the bare line of a review with no ledger line': ['name', 'if', 'env', 'run'],
   });
   assert.doesNotMatch(stripComments(w), /continue-on-error|working-directory/);
 });

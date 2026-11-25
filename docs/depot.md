@@ -56,7 +56,8 @@ workaround is already shipped.
 | Job class | Label | Why |
 | --- | --- | --- |
 | Heavy (api test shards / app typecheck + test shards / admin-test / mutation, advisory) | `depot-ubuntu-24.04-8` | CPU-bound Jest, Vitest, tsc and Stryker |
-| Medium (api and admin typecheck + lint / api tests join / mcp / packages / delivery + delivery-api-shards / repo-wide / gototrack / bake / scans) | `depot-ubuntu-24.04-4` | Cached install plus a short scan or lint |
+| Medium (api typecheck / api tests join / delivery + delivery-api-shards / semgrep / bake; perf budgets; real-Mongo recorded nightly) | `depot-ubuntu-24.04-4` | Cached install plus a step that needs the memory or CPU of `-4` |
+| Light, installed (api lint / admin typecheck + lint / mcp / packages / repo-wide / gototrack / cache writer / gitleaks / trivy; E2E preview), since #7020 cut 3 | `depot-ubuntu-24.04` | Cached install plus a short scan, lint or test run at low CPU |
 | Light (changes / workflows / ci-gate / knowledge / secrets; pre-deploy verify, smokes, Railway drift) | `depot-ubuntu-24.04` | Install-free or poll-bound |
 
 ## Auth

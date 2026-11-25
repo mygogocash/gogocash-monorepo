@@ -29,7 +29,7 @@ permissions:
 jobs:
   gitleaks:
     name: gitleaks · HEAD history
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 20
     steps:
       # Depot cost cut (2026-11-11): a preview or production push is a fast-
@@ -175,7 +175,7 @@ jobs:
 
   trivy-fs:
     name: trivy · filesystem
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 20
     env:
       # Pinned so the warm step and the scan step provably share one cache
