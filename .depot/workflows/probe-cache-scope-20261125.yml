@@ -1,0 +1,47 @@
+name: Probe cache scope 20261125
+
+# THROWAWAY PROBE, never merged (ci-cache-poison brief, 25 Nov 2026, step 1).
+# Question (a): can a pull_request job write a Depot Cache entry under a key
+# it chooses? This job saves ONE entry under the fixed key
+# probe-cache-scope-20261125 (no main- prefix; nothing under .depot restores
+# it). A main-ref `depot ci run` then tries to restore it. The file holds the
+# run's event, ref, sha and a random nonce, never a token. The entry stays in
+# Depot Cache for Fronk's purge list.
+
+on:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: probe-cache-scope-20261125
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  save:
+    name: probe · one cache entry from a pull_request job
+    if: github.event_name == 'pull_request'
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Write the probe file (event, ref, sha, nonce; no token)
+        run: |
+          set -euo pipefail
+          mkdir -p probe-cache-scope
+          {
+            echo "key=probe-cache-scope-20261125"
+            echo "event=${GITHUB_EVENT_NAME}"
+            echo "ref=${GITHUB_REF}"
+            echo "sha=${GITHUB_SHA}"
+            echo "run_id=${GITHUB_RUN_ID}"
+            echo "nonce=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+          } > probe-cache-scope/probe.txt
+          cat probe-cache-scope/probe.txt
+          sha256sum probe-cache-scope/probe.txt
+      - name: Save the one probe entry
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: probe-cache-scope
+          key: probe-cache-scope-20261125
