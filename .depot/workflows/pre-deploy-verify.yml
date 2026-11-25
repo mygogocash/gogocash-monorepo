@@ -38,8 +38,19 @@ on:
         required: true
         type: string
 
+# One run per lane and commit (#5677). Each push waits only for the services
+# its own diff redeploys, so a newer push that cancelled an older run left the
+# older push's redeploy unverified. Only a second run for the same lane and
+# commit shares the group, and it replaces the first. A manual run executes
+# from main, so its group holds main's commit, not expected_sha: a second
+# manual run replaces the first only while main has not moved.
+# When a newer push redeploys the same service before the older run sees its
+# own commit live, the older run ends red after its wait (about 14 minutes).
+# That is by design: the newer run verifies that service, and a commit whose
+# deployment Railway replaced before it was verified must not carry a green
+# check, which promote.yml would read as proof of that commit.
 concurrency:
-  group: pre-deploy-verify-${{ github.ref }}
+  group: pre-deploy-verify-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
 permissions:
