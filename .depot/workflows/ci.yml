@@ -238,7 +238,7 @@ jobs:
     name: api · lint
     needs: changes
     if: needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -448,7 +448,7 @@ jobs:
     name: admin · typecheck
     needs: changes
     if: needs.changes.outputs.admin == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -459,7 +459,7 @@ jobs:
     name: admin · lint:ci
     needs: changes
     if: needs.changes.outputs.admin == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -482,7 +482,7 @@ jobs:
     name: mcp · tests
     needs: changes
     if: needs.changes.outputs.mcp == 'true'
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -504,7 +504,7 @@ jobs:
     name: packages · typecheck + tests
     needs: changes
     if: needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -522,9 +522,10 @@ jobs:
     name: gototrack · targeted suites
     needs: changes
     if: needs.changes.outputs.gototrack == 'true' || needs.changes.outputs.root == 'true'
-    # Depot cost cut (2026-11-11): 8 -> 4 vCPU. Measured ~25s on -8 (preview tip
-    # 08fd5864, 11 Nov); mostly cached install, far inside the timeout.
-    runs-on: depot-ubuntu-24.04-4
+    # Depot cost cuts: 8 -> 4 vCPU on 2026-11-11 (measured ~25s on -8, preview
+    # tip 08fd5864), then 4 -> 2 vCPU in #7020 cut 3 (2026-11-25). Mostly
+    # cached install, far inside the timeout.
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -615,9 +616,10 @@ jobs:
   repo-wide:
     name: repo-wide · knip + hygiene + links
     needs: changes
-    # Depot cost cut (2026-11-11): 8 -> 4 vCPU. Measured ~25s on -8 (preview tip
-    # 08fd5864, 11 Nov); mostly cached install, far inside the timeout.
-    runs-on: depot-ubuntu-24.04-4
+    # Depot cost cuts: 8 -> 4 vCPU on 2026-11-11 (measured ~25s on -8, preview
+    # tip 08fd5864), then 4 -> 2 vCPU in #7020 cut 3 (2026-11-25). Mostly
+    # cached install, far inside the timeout.
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -792,7 +794,7 @@ jobs:
   cache-writer:
     name: cache writer (main only)
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
