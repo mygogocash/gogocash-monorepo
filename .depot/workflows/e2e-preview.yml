@@ -230,11 +230,15 @@ jobs:
       - uses: ./.depot/actions/setup-node-monorepo
 
       # The browser build is pinned by @playwright/test in package-lock.json.
+      # Restore and save are separate steps (#7011): the combined actions/cache
+      # saved in its post step, with no hidden-code scan. The key is in the
+      # main- namespace, which only a main-ref run of this job saves to.
       - name: Restore Playwright browsers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: playwright-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: ms-playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: ms-playwright-main-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
       # backend-desktop and visual-desktop are Desktop Chrome; backend-mobile and
       # visual-mobile are the iPhone 12 descriptor, which Playwright runs on
@@ -242,6 +246,19 @@ jobs:
       # browsers came from the cache.
       - name: Install Playwright browsers (Chromium + WebKit)
         run: npm exec -w @gogocash/mobile -- playwright install --with-deps chromium webkit
+
+      # Save what the install just downloaded, before any secret enters the
+      # job, and only after the exact commit passes the hidden-code scan. An
+      # exact hit is not saved again, and a preview-ref run saves nothing.
+      - name: Hidden code in this exact commit (before the browsers are saved)
+        if: steps.playwright-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        run: node scripts/check-hidden-code.mjs --ref "$GITHUB_SHA"
+      - name: Save Playwright browsers (main only, after the hidden-code scan)
+        if: steps.playwright-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.playwright-cache.outputs.cache-primary-key }}
 
       # Optional dedicated preview test account. Without both secrets the
       # customer JWT specs skip: loadCustomerSeed() in apps/app/e2e/helpers.ts
