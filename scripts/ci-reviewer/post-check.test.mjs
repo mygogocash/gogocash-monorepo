@@ -260,8 +260,9 @@ test('the size cap again: a comment over the cap is not posted', async () => {
   assertNoVerdict(await check(guide(), { comment: 'x'.repeat(3 * COMMENT_CAP + 1) }), 'artifact: size');
   assertNoVerdict(await check(guide(), { verdict: 'x'.repeat(400000) }), 'artifact: size');
   // At the cap, the comment main builds is posted: long findings are cut by main's formatter, inside the block.
+  // They are in lines of 1,000: the parser reads no line over 2,000 characters (round 3).
   const long = guide();
-  const full = await check(long, { findings: `Low: ${'y'.repeat(70000)}` });
+  const full = await check(long, { findings: `Low: ${`${'y'.repeat(999)}\n`.repeat(70)}` });
   assert.equal(full.stdout, 'VERDICT: PASS\n');
   assert.equal(full.posted.length, COMMENT_CAP);
   assert.equal(fx.calls.length, 0);
@@ -272,6 +273,13 @@ test('the parser again: a PASS that main\'s net reads as a FAIL is not posted', 
   for (const findings of ['High: the guard is missing', 'Low: ok\nMedium: a broken contract', '| Critical | the key is logged |']) {
     assertNoVerdict(await check(guide(), { findings }), 'artifact: verdict');
   }
+  // Round 3: a line over 2,000 characters is refused before the net reads it, as the runner refuses it.
+  // The cost is still written down.
+  assertNoVerdict(await check(guide(), { findings: `Low: a note\nLow: ${'x'.repeat(1996)}` }), 'artifact: verdict');
+  // The control: a line of 2,000 characters is read, and the verdict is posted.
+  const fits = await check(guide(), { findings: `Low: a note\nLow: ${'x'.repeat(1995)}` });
+  assert.equal(fits.stdout, 'VERDICT: PASS\n');
+  assert.equal(fits.posted, fits.artifactComment);
   // A verdict line that is not one of the runner's. The cost record ends in
   // that line too, so it is not a record main wrote: no cost is read from it.
   const notTheRunners = [

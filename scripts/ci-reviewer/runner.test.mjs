@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,6 +10,7 @@ import { credentials } from './credentials.mjs';
 import { readPullRequest } from './pr-data.mjs';
 import { runPostCheck } from './post-check.mjs';
 import { runCli } from './runner.mjs';
+import { formatComment, renderVerdict } from './verdict.mjs';
 import { GUIDE_BASE, GUIDE_HEAD, GUIDE_HUNK, GUIDE_TEXT, PR, REPO, fixture, guide, json } from './github-fixture.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -70,6 +71,18 @@ function envFor(root, fx, extra = {}) {
 function passText(head, findings = 'Low: a typo in the guide') {
   return `VERDICT: PASS\nHEAD: ${head}\n${findings}\n`;
 }
+
+/**
+ * `length` characters of x, in lines of 999 and their line ends. The parser
+ * refuses a line over 2,000 characters (round 3), so a long answer that must
+ * be read is written in lines. A shorter text is the start of a longer one.
+ */
+function xLines(length) {
+  return `${'x'.repeat(999)}\n`.repeat(Math.floor(length / 1000)) + 'x'.repeat(length % 1000);
+}
+
+/** The files of one decision, in the order the runner writes them. */
+const DECISION_FILES = ['verdict.txt', 'summary.txt', 'comment.txt', 'post.txt'];
 
 function stream(...messages) {
   return (async function* () {
@@ -268,7 +281,8 @@ test('a clean pull request is reviewed from data: the model is handed the title,
   assert.equal(result.files['post.txt'], 'post\n');
   assert.ok(result.writes.indexOf('comment.txt') < result.writes.indexOf('post.txt'));
   // The mark of the started call is the first file of the run, and it is gone once the decision is written.
-  assert.deepEqual(result.writes, ['call-started', 'verdict.txt', 'summary.txt', 'comment.txt', 'post.txt']);
+  // Before the answer is read, a paid line with the cost is written (round 3). The decision is written over it.
+  assert.deepEqual(result.writes, ['call-started', ...DECISION_FILES, ...DECISION_FILES]);
   assert.equal(result.files['call-started'], null);
   assert.equal(result.spy.creds.length, 1);
   assert.equal(result.spy.creds[0].label, 'BH1');
@@ -1023,14 +1037,15 @@ test('the SDK is loaded from the folder that was installed and checked, and from
 
 test('an answer is read up to 100,000 characters, and no further', async () => {
   const fx = guide();
+  // In lines under the line cap, so that the cut at 100,000 is what ends the answer.
   const result = await review(fx, {
-    deps: { query: () => stream(success(passText(fx.head, `Low: ${'x'.repeat(200000)}`))) },
+    deps: { query: () => stream(success(passText(fx.head, `Low: ${xLines(200000)}`))) },
   });
   assert.equal(result.stdout, 'VERDICT: PASS\n');
   const findings = result.files['verdict.txt'].split('\n').slice(4).join('\n');
   // "VERDICT: PASS", a newline, "HEAD: ", the head and a newline are 61 of the 100,000.
   assert.equal(findings.length, 100000 - 61 + 1);
-  assert.equal(findings, `Low: ${'x'.repeat(100000 - 61 - 5)}\n`);
+  assert.equal(findings, `Low: ${xLines(100000 - 61 - 5)}\n`);
 });
 
 test('a temp folder inside a repository starts no install and no model call', async () => {
@@ -1162,12 +1177,18 @@ test('an answer that is not in the verdict format is posted as format, with its 
     const fx = guide();
     return review(fx, { deps: { query: () => stream(success(typeof text === 'function' ? text(fx) : text)) } });
   };
-  for (const text of ['Looks good to me.', 'VERDICT: PASS\nno head line\n', (fx) => `VERDICT: PASS\nHEAD: ${'9'.repeat(40)}\nLow: x\n`, '']) {
+  // The last one has a line of 2,001 characters: it is refused before the net reads it (round 3).
+  const overLong = (fx) => passText(fx.head, `Low: a note\nLow: ${'x'.repeat(1996)}`);
+  for (const text of ['Looks good to me.', 'VERDICT: PASS\nno head line\n', (fx) => `VERDICT: PASS\nHEAD: ${'9'.repeat(40)}\nLow: x\n`, '', overLong]) {
     const result = await run(text);
     assert.equal(result.stdout, 'NO VERDICT (format)\n');
     assert.equal(result.files['summary.txt'], `${BH1}, cost_usd 1.25, NO VERDICT (format)\n`);
     assert.equal(result.files['post.txt'], 'post\n');
+    assert.equal(result.files['comment.txt'].includes('Low: '), false);
   }
+  // The control: a line of 2,000 characters is read.
+  const fits = await run((fx) => passText(fx.head, `Low: a note\nLow: ${'x'.repeat(1995)}`));
+  assert.equal(fits.stdout, 'VERDICT: PASS\n');
   // A PASS whose findings name a blocking finding is a FAIL.
   const blocking = await run((fx) => passText(fx.head, 'High: the guard is missing'));
   assert.equal(blocking.stdout, 'VERDICT: FAIL\n');
@@ -1198,6 +1219,9 @@ test('a verdict that holds a secret shape or one of the run\'s own credentials i
   redacted(await run('https://oidc.example.test/token'));
   // The identity token in the credential folder, read before the folder is removed.
   redacted(await run('not-a-key'));
+  // A value of the job in the account line itself. The paid line written before the answer is read
+  // is redacted too, and prints no line of its own (round 3): the run prints one line.
+  redacted(await run('a note', { env: { DEPOT_TOKEN: 'API credit (Team)' } }));
   // A word that only names a credential is not one.
   const named = await run('The oauth_token field and CI_REVIEWER_GITHUB_TOKEN are read here.');
   assert.equal(named.code, 0);
@@ -1306,10 +1330,11 @@ test('the files of a run pass the post job\'s re-check, and the comment it posts
   const outcomes = [
     ['VERDICT: PASS', text((fx) => passText(fx.head))],
     ['VERDICT: FAIL', text((fx) => passText(fx.head, 'High: the guard is missing\nLow: a typo'))],
-    ['VERDICT: PASS', text((fx) => passText(fx.head, ['Low: a fence', '```', 'code', '````', `Low: ${'long '.repeat(20000)}`].join('\n')))],
+    // Long findings, in lines of 2,000 characters: the most the parser reads in one line (round 3).
+    ['VERDICT: PASS', text((fx) => passText(fx.head, ['Low: a fence', '```', 'code', '````', ...Array.from({ length: 50 }, () => `Low: ${'long '.repeat(399)}`)].join('\n')))],
     ['VERDICT: PASS', text((fx) => passText(fx.head, `Low: an emoji ${String.fromCodePoint(0x1f600)} and Thai ${String.fromCodePoint(0x0e01)}`))],
     // An astral character that the 100,000 character cut of the answer splits in two.
-    ['VERDICT: PASS', text((fx) => passText(fx.head, `Low: ${'x'.repeat(99939 - fx.head.length)}${String.fromCodePoint(0x1f600).repeat(40)}`))],
+    ['VERDICT: PASS', text((fx) => passText(fx.head, `Low: ${xLines(99939 - fx.head.length)}${String.fromCodePoint(0x1f600).repeat(40)}`))],
     ['NO VERDICT (format)', text(() => 'not a verdict')],
     ['NO VERDICT (model)', text((fx) => `NO VERDICT (cannot tell)\nHEAD: ${fx.head}\nI cannot review this.\n`)],
     ['NO VERDICT (budget)', () => stream({ type: 'result', subtype: 'error_max_budget_usd', is_error: false, total_cost_usd: 5.2 })],
@@ -1673,7 +1698,8 @@ test('the mark of a started call: it is written before the model is asked, and r
   });
   assert.equal(result.stdout, 'VERDICT: PASS\n');
   // Before the call: the mark, and nothing else. During the call it is on disk.
-  assert.deepEqual(seen.writes, ['call-started', '(the model is asked)', 'verdict.txt', 'summary.txt', 'comment.txt', 'post.txt']);
+  // After it: the paid line with the cost, then the decision over it (round 3).
+  assert.deepEqual(seen.writes, ['call-started', '(the model is asked)', ...DECISION_FILES, ...DECISION_FILES]);
   assert.equal(seen.duringCall, 'started\n');
   assert.equal(seen.postDuringCall, false);
   // After the decision is written the mark is gone: the decision stands for the review.
@@ -1963,4 +1989,251 @@ test('the cost of a run is in its artifact, alone in its file: when the post job
   assert.equal(noRecord.after.code, 1);
   assert.equal(noRecord.after.posted, `CI review NO VERDICT (post check) at ${blank.head.slice(0, 7)}\n`);
   assert.equal(tally(noRecord.after.posted).globalDaily, 500);
+});
+
+// Round 3 (N1 of the review at 43e4a18): one line of the answer kept the
+// parser busy for longer than the job lives, after the paid call. A busy
+// process cannot write its deadline line, so no cost was recorded.
+
+/** The post job's check of the files in `dir`, as the post job runs it. */
+async function postCheckOf(dir, fx, root) {
+  const postOut = path.join(root, `post-${path.basename(dir)}`);
+  const chunks = [];
+  const code = await runPostCheck({
+    env: {
+      GITHUB_REPOSITORY: REPO,
+      CI_REVIEWER_PR: String(PR),
+      CI_REVIEWER_HEAD: fx.head,
+      CI_REVIEWER_COMMENT: 'post',
+      CI_REVIEWER_OUT: dir,
+      CI_REVIEWER_POST_OUT: postOut,
+      CI_REVIEWER_GITHUB_TOKEN: 'post-job-write-token-value',
+    },
+    stdout: { write: (text) => chunks.push(text) },
+    fetch: fx.fetch,
+    table: fundedTable(),
+  });
+  const file = path.join(postOut, 'comment.txt');
+  return { code, stdout: chunks.join(''), posted: fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null };
+}
+
+/** N1's line: a bracket, blank space, a word, blank space and no closing bracket, `length` characters in all. */
+function n1Line(length, prefix = '') {
+  const blank = length - prefix.length - '(high'.length;
+  return `${prefix}(${' '.repeat(Math.floor(blank / 2))}high${' '.repeat(blank - Math.floor(blank / 2))}`;
+}
+
+/** The same line of 2,000 characters, one to a line, for more than the whole answer. */
+function atTheLineCap(line) {
+  assert.equal(line.length, 2000);
+  return Array.from({ length: 51 }, () => line).join('\n');
+}
+
+test('an answer of 100,000 characters in each shape of N1 is read in under one second, in the runner and in the post check', { timeout: 120000 }, async () => {
+  // "VERDICT: PASS", a newline, "HEAD: ", the head and a newline are 61 of the 100,000.
+  const room = 100000 - 61;
+  const shapes = {
+    // The line N1 measured, as the whole answer: once as the net reads it as a FAIL, once written so that the net leaves the PASS.
+    "N1's line": n1Line(room),
+    "N1's line, left a PASS by the net": n1Line(room, 'Low: a note '),
+    // The same lines at the line cap, again and again: the expression itself must be fast, not only the cap.
+    "N1's line at the line cap": atTheLineCap(n1Line(2000)),
+    "N1's line at the line cap, left a PASS by the net": atTheLineCap(n1Line(2000, 'Low: a note ')),
+    // The run of newlines N1 names, inside the findings and before the last letter.
+    'a run of newlines inside the findings': `Low: a${'\n'.repeat(room - 7)}b`,
+    'a run of newlines, then a letter': `${'\n'.repeat(room - 1)}x`,
+    // The two halves of N1's line that were slow by themselves, and a run that the secret scan reads.
+    'a bracket and blank space': `(${' '.repeat(room - 1)}`,
+    'a bracket and blank space at the line cap': atTheLineCap(`(${' '.repeat(1999)}`),
+    'a bracket, the word and blank space': `(high${' '.repeat(room - 5)}`,
+    'a bracket, the word and blank space at the line cap': atTheLineCap(`(high${' '.repeat(1995)}`),
+    'a token head again and again': ('ey' + 'J').repeat(Math.ceil(room / 3)),
+    'a token head again and again at the line cap': atTheLineCap(('ey' + 'J').repeat(667).slice(0, 2000)),
+  };
+  for (const [name, findings] of Object.entries(shapes)) {
+    const fx = guide();
+    const answer = `VERDICT: PASS\nHEAD: ${fx.head}\n${findings}`.slice(0, 100000);
+    assert.equal(answer.length, 100000, name);
+    const seen = {};
+    const result = await review(fx, {
+      deps: {
+        query: () => (async function* () {
+          seen.answered = performance.now();
+          yield success(answer);
+        })(),
+      },
+      after: async (root) => {
+        // The runner has ended, and its files are read.
+        const ended = performance.now();
+        // The post job, on the files the runner wrote.
+        const started = performance.now();
+        const own = await postCheckOf(path.join(root, 'out'), fx, root);
+        const ownMs = performance.now() - started;
+        // The post job, on the files a runner without the line cap would have written: the PASS with the answer's findings.
+        const written = path.join(root, 'written');
+        fs.mkdirSync(written);
+        const parts = { verdictLine: 'VERDICT: PASS', head: fx.head, accountLine: `${BH1}, cost_usd 1.25, VERDICT: PASS\nBASE: ${fx.mergeBase}`, findings: answer.slice(61) };
+        fs.writeFileSync(path.join(written, 'verdict.txt'), renderVerdict(parts));
+        fs.writeFileSync(path.join(written, 'comment.txt'), formatComment(parts));
+        fs.writeFileSync(path.join(written, 'summary.txt'), `${BH1}, cost_usd 1.25, VERDICT: PASS\n`);
+        fs.writeFileSync(path.join(written, 'post.txt'), 'post\n');
+        const again = performance.now();
+        const asWritten = await postCheckOf(written, fx, root);
+        const asWrittenMs = performance.now() - again;
+        return { runnerMs: ended - seen.answered, own, ownMs, asWritten, asWrittenMs };
+      },
+    });
+    const { runnerMs, own, ownMs, asWritten, asWrittenMs } = result.after;
+    assert.ok(runnerMs < 1000, `${name}: the runner read the answer in ${Math.round(runnerMs)} ms`);
+    assert.ok(ownMs < 1000, `${name}: the post check read the runner's files in ${Math.round(ownMs)} ms`);
+    assert.ok(asWrittenMs < 1000, `${name}: the post check read the answer as written in ${Math.round(asWrittenMs)} ms`);
+    // The review was paid for: its line carries the cost, and the post job posts that line.
+    assert.match(result.stdout, /^(?:VERDICT: PASS|VERDICT: FAIL|NO VERDICT \(format\))\n$/, name);
+    const line = result.stdout.trim();
+    assert.equal(result.files['summary.txt'], `${BH1}, cost_usd 1.25, ${line}\n`, name);
+    assert.equal(result.files['post.txt'], 'post\n', name);
+    assert.equal(own.stdout, result.stdout, name);
+    assert.equal(own.posted, result.files['comment.txt'], name);
+    // On the answer as written the post job posts the PASS only where the runner read a PASS too.
+    // Anywhere else its own check fails, and the entry it posts still carries the cost.
+    if (line === 'VERDICT: PASS') {
+      assert.equal(asWritten.stdout, 'VERDICT: PASS\n', name);
+    } else {
+      assert.equal(asWritten.stdout, 'NO VERDICT (artifact: verdict)\n', name);
+      assert.equal(asWritten.posted.split('\n')[4], `${BH1}, cost_usd 1.25, NO VERDICT (post check)`, name);
+    }
+    // A line over the cap ends the review in a paid format error, and nothing of the answer is posted.
+    if (findings.split('\n').some((item) => item.length > 2000)) {
+      assert.equal(line, 'NO VERDICT (format)', name);
+      assert.equal(result.files['comment.txt'].includes(findings.slice(0, 20)), false, name);
+    }
+  }
+});
+
+test('the cost is written before the answer is read: a parser that throws or hangs after the cost is known leaves the paid line and its cost', { timeout: 60000 }, async () => {
+  const costLine = `${BH1}, cost_usd 2.37, NO VERDICT (error: runner)`;
+  const tally = (body) => tallyLedger({
+    comments: [botComment(body, '2026-11-24T11:00:00Z')],
+    rows: classifyAccounts(fundedTable().accounts),
+    ledgerSince: fundedTable().ledger_since,
+    now: NOW,
+  });
+
+  // A parser that throws, in this process.
+  const fx = guide();
+  const seen = {};
+  const thrown = await review(fx, {
+    onRoot: (root) => {
+      seen.out = path.join(root, 'out');
+    },
+    deps: {
+      query: () => stream(success(passText(fx.head), { total_cost_usd: 2.37 })),
+      parseVerdict: () => {
+        // What is on disk at the moment the answer is read: the paid line with the cost, and no mark.
+        seen.summary = fs.readFileSync(path.join(seen.out, 'summary.txt'), 'utf8');
+        seen.post = fs.readFileSync(path.join(seen.out, 'post.txt'), 'utf8');
+        seen.mark = fs.existsSync(path.join(seen.out, 'call-started'));
+        throw new Error('the parser broke');
+      },
+    },
+    after: (root) => postCheckOf(path.join(root, 'out'), fx, root),
+  });
+  assert.equal(seen.summary, `${costLine}\n`);
+  assert.equal(seen.post, 'post\n');
+  assert.equal(seen.mark, false);
+  // The throw is caught as any error is, and the line it writes keeps the cost.
+  assert.equal(thrown.stdout, 'NO VERDICT (error: runner)\n');
+  assert.equal(thrown.files['summary.txt'], `${costLine}\n`);
+  assert.equal(thrown.files['post.txt'], 'post\n');
+  assert.equal(thrown.files['comment.txt'].split('\n')[4], costLine);
+  assert.equal(thrown.files['call-started'], null);
+  // The post job posts it, and the ledger counts the cost, not the most a review can cost.
+  assert.equal(thrown.after.stdout, 'NO VERDICT (error: runner)\n');
+  assert.equal(thrown.after.posted, thrown.files['comment.txt']);
+  assert.equal(tally(thrown.after.posted).globalDaily, 237);
+
+  // A parser that hangs, in a process of its own. No timer of a busy process can fire, its deadline
+  // included. Here the process alone is stopped from outside, and its step lives on: the paid line is
+  // on disk, and the step hands on `post`. A job that is stopped or cancelled hands on nothing at all:
+  // that is the second gap the guide names, and no test of this file can reach it.
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ci-reviewer-busy-')));
+  try {
+    for (const name of ['temp', 'home', 'cache']) fs.mkdirSync(path.join(root, name));
+    fs.writeFileSync(path.join(root, 'temp', 'ci-reviewer-ledger.ok'), 'ok\n');
+    fs.writeFileSync(path.join(root, 'temp', 'ci-reviewer-comments.json'), '[]\n');
+    fs.writeFileSync(path.join(root, 'cache', 'id-token'), 'not-a-key\n');
+    const busy = guide();
+    const reached = path.join(root, 'parser-reached');
+    const setup = {
+      runner: new URL('./runner.mjs', import.meta.url).href,
+      fixture: new URL('./github-fixture.mjs', import.meta.url).href,
+      env: envFor(root, busy),
+      table: fundedTable(),
+      now: NOW.toISOString(),
+      reached,
+      creds: {
+        ANTHROPIC_IDENTITY_TOKEN_FILE: path.join(root, 'cache', 'id-token'),
+        HOME: path.join(root, 'home'),
+        CLAUDE_CODE_FEDERATION_CACHE_DIR: path.join(root, 'cache'),
+      },
+    };
+    const script = [
+      "import fs from 'node:fs';",
+      'const setup = JSON.parse(process.env.CI_REVIEWER_TEST_SETUP);',
+      'const { runCli } = await import(setup.runner);',
+      'const { guide } = await import(setup.fixture);',
+      'const fx = guide();',
+      'process.exitCode = await runCli({',
+      '  env: setup.env,',
+      '  fetch: fx.fetch,',
+      '  table: setup.table,',
+      '  now: new Date(setup.now),',
+      '  credentials: async () => ({ env: setup.creds, cleanup: async () => {} }),',
+      "  query: () => (async function* () { yield { type: 'result', subtype: 'success', is_error: false, total_cost_usd: 2.37, result: `VERDICT: PASS\\nHEAD: ${fx.head}\\nLow: a note\\n` }; })(),",
+      '  parseVerdict: () => {',
+      "    fs.writeFileSync(setup.reached, 'reached\\n');",
+      '    // Busy, but for one minute at most: a child is never left spinning if this test is stopped.',
+      '    const until = Date.now() + 60000;',
+      '    while (Date.now() < until) {}',
+      "    throw new Error('the planted parser gave up');",
+      '  },',
+      '});',
+    ].join('\n');
+    // A file, not -e: the classifier and the scanner of main read the path of the script that was started.
+    const entry = path.join(root, 'busy-parser.mjs');
+    fs.writeFileSync(entry, script);
+    const child = spawn(process.execPath, [entry], {
+      env: { PATH: process.env.PATH, CI_REVIEWER_TEST_SETUP: JSON.stringify(setup) },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const output = { stdout: '', stderr: '' };
+    child.stdout.on('data', (chunk) => { output.stdout += chunk; });
+    child.stderr.on('data', (chunk) => { output.stderr += chunk; });
+    const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })));
+    let end;
+    try {
+      const until = Date.now() + 30000;
+      while (!fs.existsSync(reached) && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.ok(fs.existsSync(reached), `the parser was not reached: ${output.stderr}`);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    } finally {
+      // A busy child is never left behind, whatever happened above.
+      child.kill('SIGKILL');
+      end = await exited;
+    }
+    assert.equal(end.signal, 'SIGKILL', 'the process was still busy');
+    assert.equal(output.stdout, '', 'the run printed no line of its own');
+    const out = path.join(root, 'out');
+    assert.equal(fs.readFileSync(path.join(out, 'summary.txt'), 'utf8'), `${costLine}\n`);
+    assert.equal(fs.readFileSync(path.join(out, 'post.txt'), 'utf8'), 'post\n');
+    assert.equal(fs.readFileSync(path.join(out, 'comment.txt'), 'utf8').split('\n')[4], costLine);
+    assert.equal(fs.existsSync(path.join(out, 'call-started')), false);
+    // The post job accepts the line the process left, and the ledger counts its cost.
+    const posted = await postCheckOf(out, busy, root);
+    assert.equal(posted.stdout, 'NO VERDICT (error: runner)\n');
+    assert.equal(posted.code, 0);
+    assert.equal(tally(posted.posted).globalDaily, 237);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

@@ -141,10 +141,10 @@ function unlinkQuiet(dir, name) {
  * comment.txt (only for a verdict to post) and post.txt (post, skip or
  * redacted). The verdict and the comment name the head and the base they
  * cover. The account line stays the fifth line of the comment: the ledger
- * reads it there.
+ * reads it there. A quiet call writes the files and prints no line.
  */
-function emit(decision, ctx) {
-  const stdout = ctx.stdout ?? { write() {} };
+function emit(decision, ctx, { quiet = false } = {}) {
+  const stdout = quiet ? { write() {} } : ctx.stdout ?? { write() {} };
   const outDir = readEnv(ctx.env, 'CI_REVIEWER_OUT');
   const missingOut = typeof outDir !== 'string' || outDir.length === 0;
   if (decision.redact) {
@@ -182,7 +182,7 @@ function emit(decision, ctx) {
     ? decision.secrets.filter((item) => typeof item === 'string' && item.length >= 8)
     : [];
   if (scanTexts([rendered, summary, comment], secrets)) {
-    return emit({ ...decision, redact: true, exitCode: 1, secrets: [] }, ctx);
+    return emit({ ...decision, redact: true, exitCode: 1, secrets: [] }, ctx, { quiet });
   }
   writeFile(outDir, 'verdict.txt', rendered, ctx.onWrite);
   writeFile(outDir, 'summary.txt', `${summary}\n`, ctx.onWrite);
@@ -285,14 +285,15 @@ function markStarted(ctx, named, caps, abortController) {
 /**
  * The line of a run that ended outside its own steps: the deadline, or an
  * error nothing else caught. Once the model call has started it is a paid
- * line. No cost is known, so the most one review can cost is billed.
+ * line. Once the cost of the call is known it bills that cost, and before
+ * then the most one review can cost.
  */
 function lost(ctx, line) {
   if (!ctx.started) return final(line);
   return final(line, {
     ...ctx.started.named,
     post: 'post',
-    costCents: ctx.started.capCents,
+    costCents: ctx.started.costCents ?? ctx.started.capCents,
     secrets: sensitiveEnvValues(ctx.env),
   });
 }
@@ -571,6 +572,11 @@ async function runAttempt(state, ctx) {
     }
     // The reported cost is billed. The most one review can cost is billed only when none is readable.
     const costCents = (reportedCents(result.total_cost_usd) ?? caps.capCents) + lostCents;
+    // The cost is known, so it is written now, in a paid line, before the
+    // answer is read. A step that reads the answer and throws, hangs or is
+    // stopped then leaves this line and its cost. The decision is written over it.
+    ctx.started.costCents = costCents;
+    emit(paid('NO VERDICT (error: runner)', { costCents }), ctx, { quiet: true });
     if (result.subtype === 'error_max_budget_usd') {
       return paid('NO VERDICT (budget)', { costCents });
     }
@@ -594,7 +600,7 @@ async function runAttempt(state, ctx) {
       return paid('NO VERDICT (incomplete: counts)', { costCents });
     }
     const text = String(result.result ?? '').slice(0, OUTPUT_CAP);
-    const parsed = parseModelVerdict(text, ctx.head);
+    const parsed = (ctx.deps.parseVerdict ?? parseModelVerdict)(text, ctx.head);
     if (!parsed.ok) return paid('NO VERDICT (format)', { costCents });
     return paid(parsed.verdict, { costCents, findings: parsed.findings });
   } finally {

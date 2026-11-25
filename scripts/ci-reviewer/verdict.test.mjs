@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
 import { LEDGER_LINE } from './accounts.mjs';
 import { COMMENT_CAP, formatComment, parseModelVerdict, renderVerdict } from './verdict.mjs';
@@ -365,4 +366,147 @@ test('a PASS stays a PASS when no finding is blocking', () => {
   const failed = parseModelVerdict(text('VERDICT: FAIL', 'Low: a note'), head);
   assert.equal(failed.verdict, 'VERDICT: FAIL');
   assert.equal(failed.findings, 'Low: a note');
+});
+
+// Round 3 (N1 of the review at 43e4a18): one line of the answer kept the
+// parser busy for longer than the job lives. The test of the time is in
+// runner.test.mjs, where it reads the answer in the runner and in the post check.
+
+/** BRACKETED as it stood before round 3, kept here to compare the two. */
+const OLD_BRACKETED = /[[(]\s*(?:\*\*|__|`)?\s*(critical|high|medium)\s*(?:\*\*|__|`)?\s*[\])]/i;
+/** The expression round 3 asked for: the blank space next to an emphasis mark is read once. */
+const NEW_BRACKETED = /[[(]\s*(?:(?:\*\*|__|`)\s*)?(critical|high|medium)\s*(?:(?:\*\*|__|`)\s*)?[\])]/i;
+
+/** BRACKETED as verdict.mjs holds it, read from the file: the module does not export it. */
+function bracketedOfTheFile() {
+  const source = fs.readFileSync(new URL('./verdict.mjs', import.meta.url), 'utf8');
+  const literal = /^const BRACKETED = \/(.+)\/([a-z]*);$/m.exec(source);
+  assert.ok(literal, 'verdict.mjs holds BRACKETED as one literal');
+  return new RegExp(literal[1], literal[2]);
+}
+
+/** Numbers in [0, 1) from a seed, so that a line that differs can be found again. */
+function seeded(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let mixed = state;
+    mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1);
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test('BRACKETED is the expression round 3 asked for, and it matches exactly the lines the old one matched', () => {
+  const bracketed = bracketedOfTheFile();
+  assert.equal(bracketed.source, NEW_BRACKETED.source);
+  assert.equal(bracketed.flags, 'i');
+  const counts = { matched: 0, missed: 0 };
+  const compare = (line) => {
+    const before = OLD_BRACKETED.test(line);
+    if (bracketed.test(line) !== before) assert.fail(`the two expressions differ on ${JSON.stringify(line)}`);
+    counts[before ? 'matched' : 'missed'] += 1;
+  };
+  // Every arrangement of blank space and marks on both sides of the word, with or without a closing bracket.
+  const blanks = ['', ' ', '\t ', ' '];
+  const marks = ['', '**', '__', '`', '*'];
+  for (const open of ['(', '[']) {
+    for (const b1 of blanks) for (const m1 of marks) for (const b2 of blanks) {
+      for (const word of ['high', 'MEDIUM', 'hig']) {
+        for (const b3 of blanks) for (const m2 of marks) for (const b4 of blanks) {
+          for (const close of [')', ']', '']) compare(`x ${open}${b1}${m1}${b2}${word}${b3}${m2}${b4}${close} y`);
+        }
+      }
+    }
+  }
+  // Lines of up to 14 pieces in any order, from a fixed seed.
+  const pieces = ['(', '[', ')', ']', ' ', '\t', '  ', '**', '*', '__', '_', '`', 'high', 'Medium', 'CRITICAL', 'hig', 'x', ':', '-', '|', ' ', ' '];
+  const random = seeded(20261125);
+  for (let index = 0; index < 50000; index += 1) {
+    let line = '';
+    const length = 1 + Math.floor(random() * 14);
+    for (let piece = 0; piece < length; piece += 1) line += pieces[Math.floor(random() * pieces.length)];
+    compare(line);
+  }
+  // The control: both answers occur often, so the comparison is not empty.
+  assert.ok(counts.matched > 10000 && counts.missed > 10000, JSON.stringify(counts));
+});
+
+test('a word alone in brackets is still a finding with blank space and a mark on either side, and a near miss is not', () => {
+  // BRACKETED alone catches each of these: the line starts with a word, and the severity word is not last.
+  for (const line of [
+    'the guard ( **High** ) in the auth module',
+    'the guard [ __medium__ ] in the auth module',
+    'the guard (`critical`) in the auth module',
+    'the guard (\t** high **\t) in the auth module',
+    'the guard [ ` Medium ` ] in the auth module',
+    'the guard (** high) in the auth module',
+    'the guard (high **) in the auth module',
+    'the guard (   high   ) in the auth module',
+  ]) {
+    assert.equal(parseModelVerdict(text('VERDICT: PASS', line), head).verdict, 'VERDICT: FAIL', line);
+  }
+  // No closing bracket, two marks on one side, a single star, a longer word, a word in a compound.
+  for (const line of [
+    'the guard ( **High** in the auth module',
+    'the guard (** ** high) in the auth module',
+    'the guard (*high*) in the auth module',
+    'the guard (highest) in the auth module',
+    'the guard ( high-level ) in the auth module',
+  ]) {
+    assert.equal(parseModelVerdict(text('VERDICT: PASS', line), head).verdict, 'VERDICT: PASS', line);
+  }
+});
+
+test('a line of the answer over 2,000 characters is a format error, before the net reads it', () => {
+  const line = (length) => `Low: ${'x'.repeat(length - 5)}`;
+  // A line of 2,000 characters is read, and the net still reads the lines around it.
+  assert.equal(parseModelVerdict(text('VERDICT: PASS', `Low: a\n${line(2000)}`), head).verdict, 'VERDICT: PASS');
+  assert.equal(parseModelVerdict(text('VERDICT: PASS', `High: a\n${line(2000)}`), head).verdict, 'VERDICT: FAIL');
+  // A line of 2,001 is refused, wherever it stands and whatever the first line says.
+  for (const findings of [line(2001), `Low: a\n${line(2001)}\nLow: b`, `Low: a\r${line(2001)}`, `${line(2001)}\r\nLow: b`, `High: a\n${line(100000)}`]) {
+    for (const first of ['VERDICT: PASS', 'VERDICT: FAIL', 'NO VERDICT (cannot tell)']) {
+      assert.deepEqual(parseModelVerdict(text(first, findings), head), { ok: false, reason: 'format' }, `${first}, ${findings.length}`);
+    }
+  }
+  // The first line counts like any other.
+  const reason = (length) => `NO VERDICT (${'r'.repeat(length - 'NO VERDICT ()'.length)})`;
+  assert.equal(parseModelVerdict(`${reason(2000)}\nHEAD: ${head}`, head).verdict, 'NO VERDICT (model)');
+  assert.deepEqual(parseModelVerdict(`${reason(2001)}\nHEAD: ${head}`, head), { ok: false, reason: 'format' });
+  // Lines are split as the net splits them: short lines joined by a carriage return alone are read,
+  // however long the text between two line feeds is, and the net reads each of them.
+  const joined = Array.from({ length: 300 }, () => 'Low: a note').join('\r');
+  assert.ok(joined.length > 2000);
+  assert.equal(parseModelVerdict(text('VERDICT: PASS', joined), head).verdict, 'VERDICT: PASS');
+  assert.equal(parseModelVerdict(text('VERDICT: PASS', `${joined}\rHigh: x`), head).verdict, 'VERDICT: FAIL');
+});
+
+test('the line ends at the start and the end of the findings are trimmed as the expressions trimmed them', () => {
+  // Every text of up to seven characters of "\n", "\r" and "a", against the expressions of the head.
+  const texts = [''];
+  for (let size = 1; size <= 7; size += 1) {
+    for (const before of texts.filter((item) => item.length === size - 1)) {
+      for (const char of ['\n', '\r', 'a']) texts.push(before + char);
+    }
+  }
+  assert.equal(texts.length, 3280);
+  const accountLine = 'account BH1, credit c, model m, cost_usd 1, VERDICT: PASS';
+  for (const findings of texts) {
+    const body = findings.replace(/^\n+|\n+$/g, '');
+    const rendered = renderVerdict({ verdictLine: 'VERDICT: PASS', head, accountLine, findings });
+    assert.equal(rendered, `VERDICT: PASS\nHEAD: ${head}\n${accountLine}\n${body ? `${body}\n` : ''}`, JSON.stringify(findings));
+    assert.equal(
+      formatComment({ verdictLine: 'VERDICT: PASS', head, accountLine, findings }),
+      formatComment({ verdictLine: 'VERDICT: PASS', head, accountLine, findings: body }),
+      JSON.stringify(findings),
+    );
+    // The parser: the findings after the two fixed lines, the blank lines before them and the line feeds after them left out.
+    const answer = `VERDICT: FAIL\nHEAD: ${head}\n${findings}`;
+    const lines = answer.split(/\r?\n/);
+    let start = 2;
+    while (start < lines.length && lines[start] === '') start += 1;
+    const parsed = parseModelVerdict(answer, head);
+    assert.equal(parsed.ok, true, JSON.stringify(findings));
+    assert.equal(parsed.findings, lines.slice(start).join('\n').replace(/\n+$/, ''), JSON.stringify(findings));
+  }
 });

@@ -276,7 +276,8 @@ The ledger is the verdict comments themselves. A review's cost is on the fifth l
 
 - **A paid review gets an entry on every way out that its job lives through.** The runner writes a mark, `call-started`, before it asks the model, and it does not ask without the mark. From then on:
   - the runner's own decision carries the cost, and removes the mark;
-  - an error nothing else caught, and the deadline of the whole run, write a paid line at the most one review can cost;
+  - once the call has ended and its cost is known, and before the answer is read, the runner writes a paid line with that cost, `NO VERDICT (error: runner)`, and then writes its decision over it. A run that throws while it reads the answer, or whose process ends there while its step lives on, leaves that line, and the step hands it on. A decision that is redacted replaces it with the bare line. A job that is stopped or cancelled while the runner is busy hands on nothing: that is the second gap below;
+  - an error nothing else caught, and the deadline of the whole run, write a paid line: at the cost once it is known, and before that at the most one review can cost;
   - a cleanup that fails does not take the decision with it;
   - when the process is gone and left no decision, the Review step finds the mark and hands on `redacted`: the post job posts the bare line.
 - **The post job writes an entry whether or not it posts a verdict:** for a head that moved, for a head it could not read, and for a failed check. The review job writes the cost into its artifact, alone in `summary.txt`: one line with the account, the credit, the model, the cost and the verdict line.
@@ -356,6 +357,8 @@ The brief asks the model to start each finding line with its severity word and a
 - the word last on a line, after a colon, a bar, or a dash that follows a space.
 
 Prose that only uses one of the words stays a PASS, and so does a count such as `3 high-priority tests`, `0 Critical, 0 High` or `0 High: none`. A count from 1 up that is written like a finding is read as one: `2 Medium: none open` becomes a FAIL. The check is a net under the model's own first line, not a parser: text written to slip through it can. It can turn a PASS into a FAIL and never the other way.
+
+An answer with a line over 2,000 characters is not read at all: the time of an expression can grow faster than the length of the line it reads. The review ends `NO VERDICT (format)`, with its cost. The post job refuses such a line by the same rule: its check fails, and the entry it posts carries the cost.
 
 ## The verdict scan
 
