@@ -1,0 +1,87 @@
+{
+  "call": {
+    "service": "InvolveMintQuotaService",
+    "method": "snapshot"
+  },
+  "output": {
+    "result": {
+      "cap": 1000,
+      "used": 0,
+      "used_pct": 0,
+      "warn_pct": 70,
+      "high_water_pct": 85,
+      "rationing": false,
+      "window_days": 30,
+      "floors": {
+        "regular": 55,
+        "new": 25,
+        "top": 20
+      },
+      "used_by_tier": {
+        "new": 0,
+        "regular": 0,
+        "top": 0
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "deeplinks",
+        "pipeline": [
+          {
+            "$match": {
+              "source": {
+                "$ne": "involve_xtra_click"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$user_id",
+              "merchants": {
+                "$addToSet": "$merchant_id"
+              }
+            }
+          },
+          {
+            "$project": {
+              "n": {
+                "$size": "$merchants"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": {
+            "$ne": "involve_xtra_click"
+          },
+          "createdAt": {
+            "$gte": {
+              "$date": "2026-10-23T05:23:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "user_id": 1
+        }
+      }
+    ],
+    "warnings": [],
+    "unmapped_rejection_notes": [],
+    "rejection_reason_note_maps": [],
+    "affiliate_mint_reservations": [],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
+    "opsAlertCalls": []
+  }
+}

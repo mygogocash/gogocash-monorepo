@@ -1,0 +1,49 @@
+{
+  "call": {
+    "service": "RejectionReasonService",
+    "method": "listOpen",
+    "limit": 501
+  },
+  "output": {
+    "result": {
+      "count": 500,
+      "first": "max open 500"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "getMore",
+        "collection": "unmapped_rejection_notes"
+      },
+      {
+        "op": "find",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "open": true
+        },
+        "limit": 500,
+        "sort": [
+          [
+            "last_seen_at",
+            -1
+          ]
+        ],
+        "projection": null
+      },
+      {
+        "op": "getMore",
+        "collection": "unmapped_rejection_notes"
+      }
+    ],
+    "warnings": [],
+    "unmapped_rejection_notes": [],
+    "rejection_reason_note_maps": [],
+    "affiliate_mint_reservations": [],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
+    "opsAlertCalls": []
+  }
+}

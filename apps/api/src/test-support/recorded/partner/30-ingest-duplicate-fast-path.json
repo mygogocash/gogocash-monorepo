@@ -1,0 +1,49 @@
+{
+  "call": {
+    "method": "ingestBatch",
+    "outcome": "duplicate"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "outcomes": [
+        {
+          "event_id": "evt-live-accept",
+          "outcome": "duplicate"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "flushAsync": null,
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_apps",
+        "filter": {
+          "partner_key": "minipay"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "partner_key": "minipay",
+          "event_id": "evt-live-accept"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "partnerApps": [],
+    "partnerCredentials": [],
+    "partnerReceipts": [],
+    "breakerEvents": [],
+    "questOutbox": []
+  }
+}

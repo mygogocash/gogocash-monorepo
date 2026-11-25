@@ -1,0 +1,82 @@
+{
+  "call": {
+    "method": "promoteIdentityQuarantineReceipt",
+    "status": "suspended"
+  },
+  "output": {
+    "ok": true,
+    "value": false
+  },
+  "effects": {
+    "flushAsync": null,
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_apps",
+        "filter": {
+          "partner_key": "minipay"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "_id": {
+            "$oid": "66f100000000000000000103"
+          },
+          "outcome": "quarantined",
+          "quarantine_reason": "PARTNER_IDENTITY_UNLINKED",
+          "user_id": null
+        },
+        "update": {
+          "$set": {
+            "user_id": {
+              "$oid": "66f000000000000000000001"
+            },
+            "updatedAt": {
+              "$date": "2026-11-22T05:36:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "partnerApps": [],
+    "partnerCredentials": [],
+    "partnerReceipts": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "66f100000000000000000103"
+          },
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-suspended-wait",
+          "action_key": "signup",
+          "outcome": "quarantined",
+          "quarantine_reason": "PARTNER_IDENTITY_UNLINKED",
+          "user_id": {
+            "$oid": "66f000000000000000000001"
+          },
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000099",
+          "occurred_at": {
+            "$date": "2026-11-22T05:00:00.000Z"
+          },
+          "config_revision": 3,
+          "updatedAt": {
+            "$date": "2026-11-22T05:36:00.000Z"
+          }
+        }
+      }
+    ],
+    "breakerEvents": [],
+    "questOutbox": []
+  }
+}

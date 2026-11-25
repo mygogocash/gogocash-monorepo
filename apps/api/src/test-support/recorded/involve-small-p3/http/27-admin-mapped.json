@@ -1,0 +1,102 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rejection-reasons/mapped"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "234",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ea-3lj2pJHgjh3QgO94eBkAZSXVDJw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "note_key": "admin mapped note",
+          "sample_note": null,
+          "source": null,
+          "type": "shop_cant_find",
+          "mapped_by": "6398d1000000000000000001",
+          "mapped_by_label": "recorder@gogocash.co",
+          "mapped_at": "2026-11-20T05:00:00.000Z",
+          "sightings": 0
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "rejection_reason_note_maps",
+        "filter": {},
+        "limit": 100,
+        "sort": [
+          [
+            "mapped_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "note_key": {
+            "$in": [
+              "admin mapped note"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "$or": [
+            {
+              "_id": {
+                "$in": [
+                  {
+                    "$oid": "6398d1000000000000000001"
+                  }
+                ]
+              }
+            },
+            {
+              "email": {
+                "$in": [
+                  "6398d1000000000000000001"
+                ]
+              }
+            },
+            {
+              "username": {
+                "$in": [
+                  "6398d1000000000000000001"
+                ]
+              }
+            }
+          ]
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {}
+  }
+}
