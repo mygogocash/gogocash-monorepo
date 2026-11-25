@@ -14,7 +14,7 @@ The file is `.depot/workflows/ci-reviewer.yml`. Its only trigger is `workflow_di
 |---|---|---|
 | `gate` | the workflow level (`contents: read`) | Checks the two inputs whole, and reads the paid switch. It has no access to the pull request, no checkout and no token. |
 | `review` | `contents: read`, `pull-requests: read`, `issues: read`, `id-token: write` | Checks out `main`, reads the comment list for the spend ledger, and starts `main`'s runner once. It writes nothing to GitHub. |
-| `post` | `contents: read`, `pull-requests: write` | Checks out `main`, takes the review job's artifact, starts `main`'s re-check, and posts the one file the re-check wrote. It has no `id-token`. |
+| `post` | `contents: read`, `pull-requests: write` | Checks out `main`, takes the review job's artifact, starts `main`'s re-check, and posts the one file the re-check wrote. For a review job that handed on no word it posts a fixed bare line instead. It has no `id-token`. |
 
 No job holds both `id-token: write` and a write to the pull request. Model text reaches the job that can write only as an artifact, and that job reads the artifact again before it posts.
 
@@ -29,7 +29,7 @@ No job holds both `id-token: write` and a write to the pull request. Model text 
 
 `CI_REVIEWER_PAID` must equal the exact word `on`. An unset switch is off, and so is `ON`, `true` or `on` with a space.
 
-The gate job reads the switch, and the review job starts only when the gate read it as `on`. The review job is the only job with `id-token: write`, so with the switch off no job that runs has that grant. The post job starts only on a word the review job wrote, so it does not start either. `main`'s runner gets the gate's answer again and checks it itself: a run that is not a dispatch from `main`, or is not paid, reads nothing from GitHub and asks for no token.
+The gate job reads the switch, and the review job starts only when the gate read it as `on`. The review job is the only job with `id-token: write`, so with the switch off no job that runs has that grant. The post job starts only when the gate read the switch as `on`, so it does not start either. `main`'s runner gets the gate's answer again and checks it itself: a run that is not a dispatch from `main`, or is not paid, reads nothing from GitHub and asks for no token.
 
 Turn paid off with `depot ci vars set CI_REVIEWER_PAID --repo mygogocash/gogocash-monorepo --value off`. Turn it on with `depot ci vars set CI_REVIEWER_PAID --repo mygogocash/gogocash-monorepo --value on`. Do not run those commands from this note. Do not print or run a Depot secret command.
 
@@ -276,10 +276,12 @@ The ledger is the verdict comments themselves. A review's cost is on the fifth l
 
 - **A paid review gets an entry on every way out that its job lives through.** The runner writes a mark, `call-started`, before it asks the model, and it does not ask without the mark. From then on:
   - the runner's own decision carries the cost, and removes the mark;
-  - once the call has ended and its cost is known, and before the answer is read, the runner writes a paid line with that cost, `NO VERDICT (error: runner)`, and then writes its decision over it. A run that throws while it reads the answer, or whose process ends there while its step lives on, leaves that line, and the step hands it on. A decision that is redacted replaces it with the bare line. A job that is stopped or cancelled while the runner is busy hands on nothing: that is the second gap below;
-  - an error nothing else caught, and the deadline of the whole run, write a paid line: at the cost once it is known, and before that at the most one review can cost;
+  - once the call has ended and its cost is known, and before the answer is read, the runner writes a paid line with that cost, `NO VERDICT (error: runner)`, and then writes its decision over it. A run that throws while it reads the answer, or whose process ends there while its step lives on, leaves that line, and the step hands it on. A decision that is redacted replaces it with the bare line. A job that is stopped or cancelled while the runner is busy hands on no word: see the last item of this list;
+  - an error nothing else caught, and the deadline of the whole run, write a paid line: at the cost once it is known, and before that at the most one review can cost, with each request that had broken off by then;
   - a cleanup that fails does not take the decision with it;
-  - when the process is gone and left no decision, the Review step finds the mark and hands on `redacted`: the post job posts the bare line.
+  - when the process is gone and left no decision, the Review step finds the mark and hands on `redacted`: the post job posts the bare line;
+  - when the review job hands on no word at all (the run was cancelled, the job reached its time limit, or its machine was lost), the post job still starts, after a cancel too, and posts the bare line `CI review NO VERDICT (review lost) at <head>`. It counts at the maximum. A run cancelled while it waits, and a review job that failed before its Review step, get that line too: that over-counts and never hides spend;
+  - a comment that cannot be posted is tried three times, 10 and 20 seconds apart. Then the bare line `CI review NO VERDICT (comment failed) at <head>` is posted instead, which counts at the maximum, and the post job is red.
 - **The post job writes an entry whether or not it posts a verdict:** for a head that moved, for a head it could not read, and for a failed check. The review job writes the cost into its artifact, alone in `summary.txt`: one line with the account, the credit, the model, the cost and the verdict line.
 - **A cost that cannot be read is the maximum.** When `summary.txt` is missing, or its line is not one `main` could have written for an account of `main`'s table, the cost is not read as a number. The entry is then a line with no account line, and the ledger counts it at 5.00 USD, the most one review can cost, on every account. The redacted line is counted the same way. Such a line counts toward the totals whenever it was written, and toward a day only on its own day, like any other line. That over-counts and never hides spend.
 - **Only the bot's comments count.** Only comments by `depot-code-access[bot]` through the Depot app count. A comment by anyone else adds nothing.
@@ -288,8 +290,8 @@ The ledger is the verdict comments themselves. A review's cost is on the fifth l
 
 Two gaps are left. Each hides one review at most, and the next review still holds 5.00 USD back for the one before it.
 
-- **GitHub refuses the comment itself.** Nothing can be recorded. The post job is red.
-- **The review job is cancelled, or its machine is lost, after the model call has started.** Its step never ends, so the post job is told nothing. Cancel a run of this workflow before its Review step starts, or not at all. The run list shows every cancel, and the usage page of the Console shows what it cost.
+- **GitHub refuses every comment.** After three tries of the comment and one of the bare line, nothing can be recorded. The post job is red.
+- **The post job itself does not run.** The bare line of a review that left no word needs the post job to start after a cancel. GitHub's documents say that an `always()` condition holds even after a cancel; whether Depot starts the job then is not measured. The run list shows every cancel, and the usage page of the Console shows what it cost.
 
 ### What a review is billed
 
@@ -343,7 +345,7 @@ These lines come from the runner. The lines of the read are in the table above.
 
 ## Lines posted after a model call
 
-A model call is paid for, so its line is always posted with its cost: `VERDICT: PASS`, `VERDICT: FAIL`, `NO VERDICT (format)`, `NO VERDICT (model)`, `NO VERDICT (budget)`, `NO VERDICT (cap)`, `NO VERDICT (incomplete: counts)` and `NO VERDICT (error: <word>)`. The post job can replace it with `NO VERDICT (stale head)`, `NO VERDICT (head not confirmed)` or `NO VERDICT (post check)`. A verdict that holds a secret shape, or one of the run's own credentials, is posted as the fixed line `CI review NO VERDICT (redacted)`. The same line stands for a review whose runner left no decision after its model call had started: the cost is not known, so the line has no account line and counts at the maximum.
+A model call is paid for, so its line is always posted with its cost: `VERDICT: PASS`, `VERDICT: FAIL`, `NO VERDICT (format)`, `NO VERDICT (model)`, `NO VERDICT (budget)`, `NO VERDICT (cap)`, `NO VERDICT (incomplete: counts)` and `NO VERDICT (error: <word>)`. The post job can replace it with `NO VERDICT (stale head)`, `NO VERDICT (head not confirmed)` or `NO VERDICT (post check)`. A verdict that holds a secret shape, or one of the run's own credentials, is posted as the fixed line `CI review NO VERDICT (redacted)`. The same line stands for a review whose runner left no decision after its model call had started: the cost is not known, so the line has no account line and counts at the maximum. Two more bare lines count the same way: `CI review NO VERDICT (review lost)` for a review job that handed on no word, and `CI review NO VERDICT (comment failed)` for a comment that could not be posted.
 
 ## The posted comment
 

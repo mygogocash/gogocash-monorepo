@@ -2042,6 +2042,10 @@ test('an answer of 100,000 characters in each shape of N1 is read in under one s
     // The run of newlines N1 names, inside the findings and before the last letter.
     'a run of newlines inside the findings': `Low: a${'\n'.repeat(room - 7)}b`,
     'a run of newlines, then a letter': `${'\n'.repeat(room - 1)}x`,
+    // The two shapes the orchestrator's addendum measured (items A1 and A2): x, newlines and x;
+    // and a bracket, blank space, the word, blank space and x, again and again at the line cap.
+    'x, a run of newlines, and x': `x${'\n'.repeat(room - 2)}x`,
+    "N1's line ending in x, at the line cap": atTheLineCap(`(${' '.repeat(997)}high${' '.repeat(997)}x`),
     // The two halves of N1's line that were slow by themselves, and a run that the secret scan reads.
     'a bracket and blank space': `(${' '.repeat(room - 1)}`,
     'a bracket and blank space at the line cap': atTheLineCap(`(${' '.repeat(1999)}`),
@@ -2236,4 +2240,51 @@ test('the cost is written before the answer is read: a parser that throws or han
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+// Round 3, item B5 of the orchestrator's addendum: a run that ended before its
+// cost was known billed the most one review can cost, and left out the
+// requests that had broken off by then.
+
+test('a run that ends before its cost is known bills the requests lost so far, on top of the most a review can cost', { timeout: 20000 }, async () => {
+  // The model call says that some requests failed, and then never ends.
+  const failedThenWait = (statuses) => () => (async function* () {
+    for (const status of statuses) yield { type: 'system', subtype: 'api_retry', ...(status === null ? {} : { error_status: status }) };
+    await new Promise(() => {});
+  })();
+  // Two requests broke off with no answer, and one was refused with a status: the deadline ends the run.
+  const fx = guide();
+  const deadline = await review(fx, { deps: { overallTimeoutMs: 150, query: failedThenWait([null, 529, null]) } });
+  assert.equal(deadline.stdout, 'NO VERDICT (error: deadline)\n');
+  // 5.00, 2.72 for each of the two lost requests, and 2.72 more for the run that failed: 13.16.
+  assert.equal(deadline.files['summary.txt'], `${BH1}, cost_usd 13.16, NO VERDICT (error: deadline)\n`);
+  assert.equal(deadline.files['post.txt'], 'post\n');
+  // A refusal with a status is not billed: with no lost request it is the most one review can cost.
+  const refused = await review(guide(), { deps: { overallTimeoutMs: 150, query: failedThenWait([529, 429]) } });
+  assert.equal(refused.files['summary.txt'], `${BH1}, cost_usd 5, NO VERDICT (error: deadline)\n`);
+  // On Sonnet a lost request is billed 0.81: 1.50 and three of them.
+  const sonnet = await review(testOnly(), { deps: { overallTimeoutMs: 150, query: failedThenWait([null, null]) } });
+  assert.equal(sonnet.files['summary.txt'], `${BH1_SONNET}, cost_usd 3.93, NO VERDICT (error: deadline)\n`);
+
+  // The last catch, the same way: the stream ended after two lost requests,
+  // and a step of the runner threw before the cost was read.
+  const throwing = {
+    setTimeout: (callback, ms) => Object.assign(setTimeout(callback, ms), { modelCall: ms === 720000 || ms === 480000 }),
+    clearTimeout: (handle) => {
+      clearTimeout(handle);
+      if (handle?.modelCall) throw new Error('after the call');
+    },
+  };
+  const caught = await review(guide(), {
+    deps: {
+      timers: throwing,
+      query: () => stream(
+        { type: 'system', subtype: 'api_retry' },
+        { type: 'system', subtype: 'api_retry' },
+        success(passText(fx.head)),
+      ),
+    },
+  });
+  assert.equal(caught.stdout, 'NO VERDICT (error: runner)\n');
+  assert.equal(caught.files['summary.txt'], `${BH1}, cost_usd 13.16, NO VERDICT (error: runner)\n`);
 });

@@ -274,26 +274,44 @@ function reportedCents(value) {
 /**
  * The mark of a model call that is about to start. It is written before the
  * call, and the call does not start without it. `ctx.started` holds the same
- * fact for this process: who pays, and the most the review can cost.
+ * fact for this process: who pays, the most the review can cost, and the
+ * requests lost so far.
  */
 function markStarted(ctx, named, caps, abortController) {
   const outDir = readEnv(ctx.env, 'CI_REVIEWER_OUT');
   if (typeof outDir === 'string' && outDir.length > 0) writeFile(outDir, STARTED_MARK, 'started\n', ctx.onWrite);
-  ctx.started = { named, capCents: caps.capCents, abort: () => abortController.abort() };
+  ctx.started = {
+    named,
+    capCents: caps.capCents,
+    laterRequestCents: caps.laterRequestCents,
+    lostRequests: 0,
+    abort: () => abortController.abort(),
+  };
+}
+
+/**
+ * What requests that broke off with no answer add to a bill: the worst case of
+ * one request each. The CLI says nothing about the last request of a run that
+ * failed. After a request was lost, that last one may have been lost too, so a
+ * failed run adds one more.
+ */
+function lostRequestCents(lostRequests, failed, laterRequestCents) {
+  return (lostRequests + (failed && lostRequests > 0 ? 1 : 0)) * laterRequestCents;
 }
 
 /**
  * The line of a run that ended outside its own steps: the deadline, or an
  * error nothing else caught. Once the model call has started it is a paid
- * line. Once the cost of the call is known it bills that cost, and before
- * then the most one review can cost.
+ * line. Once the cost of the call is known it bills that cost. Before then it
+ * bills the most one review can cost, and the requests lost so far.
  */
 function lost(ctx, line) {
   if (!ctx.started) return final(line);
+  const { capCents, lostRequests, laterRequestCents } = ctx.started;
   return final(line, {
     ...ctx.started.named,
     post: 'post',
-    costCents: ctx.started.costCents ?? ctx.started.capCents,
+    costCents: ctx.started.costCents ?? capCents + lostRequestCents(lostRequests, true, laterRequestCents),
     secrets: sensitiveEnvValues(ctx.env),
   });
 }
@@ -306,9 +324,11 @@ function lost(ctx, line) {
  * It also counts the requests that were lost. The CLI says so each time it
  * sends a failed request again. A failure with an HTTP status was refused by
  * the API and is not billed. One with no status broke off with no answer: the
- * API may have billed it, and the cost the CLI reports leaves it out.
+ * API may have billed it, and the cost the CLI reports leaves it out. Each one
+ * is also told to `onLost` as it is seen, so a run that ends before the stream
+ * does still bills it.
  */
-async function readResult(pending) {
+async function readResult(pending, onLost) {
   const seen = { result: null, thrown: null, lostRequests: 0 };
   try {
     const iterable = pending && typeof pending.then === 'function' ? await pending : pending;
@@ -316,7 +336,10 @@ async function readResult(pending) {
     for await (const message of iterable) {
       if (message && message.type === 'result') seen.result = message;
       if (message && message.type === 'system' && message.subtype === 'api_retry') {
-        if (!Number.isInteger(message.error_status)) seen.lostRequests += 1;
+        if (!Number.isInteger(message.error_status)) {
+          seen.lostRequests += 1;
+          onLost?.();
+        }
       }
     }
   } catch (error) {
@@ -552,7 +575,9 @@ async function runAttempt(state, ctx) {
     if (typeof timer?.unref === 'function') timer.unref();
     let outcome;
     try {
-      outcome = await readResult(query(request));
+      outcome = await readResult(query(request), () => {
+        ctx.started.lostRequests += 1;
+      });
     } catch (error) {
       return paid(`NO VERDICT (error: ${throwKind(error)})`);
     } finally {
@@ -564,7 +589,7 @@ async function runAttempt(state, ctx) {
     // nothing about the last request of a run that failed. After a request
     // was lost, that last one may have been lost too, so it is one more.
     const failed = !result || result.subtype !== 'success' || result.is_error === true || Boolean(thrown);
-    const lostCents = (outcome.lostRequests + (failed && outcome.lostRequests > 0 ? 1 : 0)) * caps.laterRequestCents;
+    const lostCents = lostRequestCents(outcome.lostRequests, failed, caps.laterRequestCents);
     if (!result) {
       // No result was read, so no cost is known: the most one review can cost is billed.
       const line = thrown ? `NO VERDICT (error: ${throwKind(thrown)})` : 'NO VERDICT (error: result)';
