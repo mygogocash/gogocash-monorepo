@@ -8178,7 +8178,16 @@ test('CI reviewer v2: the workflow names no key, no secret and no token variable
   assert.match(readmeRow, /\| none \(OIDC → Claude API, workload identity federation\) \|$/);
 });
 
-test('CI reviewer v2: every account ships disabled, with empty federation ids, so the table as merged spends nothing', () => {
+// GOGOCASH's four federation ids, from Fronk's Console setup of 25 November
+// 2026. They are identifiers, not secrets.
+const CI_REVIEWER_GOGOCASH_IDS = {
+  federation_rule_id: 'fdrl_01CSoFkv4z4fR2oGxCkmsRs8',
+  organization_id: 'b903e459-eac2-456b-937c-c2aff784aac0',
+  service_account_id: 'svac_01XwgEV5VoXFreeX6bsc78po',
+  workspace_id: 'wrkspc_01J46kCFxFQ2KVhWwdTo1NW4',
+};
+
+test('CI reviewer v2: the shipped table enables GOGOCASH alone, with its four federation ids, and every other account ships disabled, with empty ids', () => {
   const tableText = read('scripts/ci-reviewer/accounts.json');
   const raw = JSON.parse(tableText);
   assert.ok(Array.isArray(raw.accounts) && raw.accounts.length > 0);
@@ -8188,13 +8197,18 @@ test('CI reviewer v2: every account ships disabled, with empty federation ids, s
   const priorities = raw.accounts.map((account) => account.priority);
   assert.equal(new Set(labels).size, labels.length);
   assert.equal(new Set(priorities).size, priorities.length);
+  assert.ok(labels.includes('GOGOCASH'), 'the table must hold GOGOCASH');
   for (const account of raw.accounts) {
     assert.match(account.label, /^[A-Z0-9_]{2,20}$/);
-    // Merging this workflow switches nothing on. Enabling an account, and
-    // filling its four ids, is a change of its own that edits this test.
-    assert.strictEqual(account.enabled, false, `${account.label} must ship disabled`);
+    // GOGOCASH is the one account on, with the four ids of Fronk's Console
+    // setup. Every other account ships disabled, with empty ids. Turning an
+    // account on or off, or changing an id, is a change of its own that
+    // edits this test.
+    const on = account.label === 'GOGOCASH';
+    assert.strictEqual(account.enabled, on, `${account.label} must ship ${on ? 'enabled' : 'disabled'}`);
     for (const id of ['federation_rule_id', 'organization_id', 'service_account_id', 'workspace_id']) {
-      assert.strictEqual(account[id], '', `${account.label}.${id} must ship empty`);
+      const want = on ? CI_REVIEWER_GOGOCASH_IDS[id] : '';
+      assert.strictEqual(account[id], want, `${account.label}.${id} must ship ${on ? 'as the Console set it' : 'empty'}`);
     }
     assert.ok(Array.isArray(account.credits));
     for (const credit of account.credits) assert.match(credit.use_until, isoDate);
@@ -8210,25 +8224,24 @@ test('CI reviewer v2: every account ships disabled, with empty federation ids, s
   assert.doesNotMatch(tableText, /Promotional/);
   assert.doesNotMatch(tableText, /CREDIT_EXPIRES/);
 
-  // The same, as main's own code reads it: no row is one it would use, and a
-  // selection finds no account even when every credential check says yes.
+  // The same, as main's own code reads it: GOGOCASH is the one row it would
+  // use, and a selection picks GOGOCASH even when every credential check says yes.
   const table = loadReviewerTable();
   assert.equal(table.ok, true);
   const rows = classifyReviewerAccounts(table.accounts);
   assert.equal(rows.length, raw.accounts.length);
-  for (const row of rows) assert.notEqual(row.skip, null, `${row.account.label} would be used`);
+  assert.deepEqual(rows.filter((row) => row.skip === null).map((row) => row.account.label), ['GOGOCASH']);
   for (const capCents of [150, 500]) {
-    assert.deepEqual(
-      selectReviewerAccount({
-        table,
-        tally: null,
-        now: new Date('2026-11-24T12:00:00Z'),
-        capCents,
-        hasCredential: () => true,
-        ledgerFlag: 'ok',
-      }),
-      { ok: false, reason: 'no account' },
-    );
+    const picked = selectReviewerAccount({
+      table,
+      tally: null,
+      now: new Date('2026-11-24T12:00:00Z'),
+      capCents,
+      hasCredential: () => true,
+      ledgerFlag: 'ok',
+    });
+    assert.equal(picked.ok, true, `cap ${capCents}`);
+    assert.equal(picked.account, 'GOGOCASH', `cap ${capCents}`);
   }
 });
 

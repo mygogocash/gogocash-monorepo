@@ -4,7 +4,7 @@ This note is the operator guide for the CI reviewer, version 2. One manual run r
 
 Version 2 changes one thing above all: no job runs in the context of a pull request, and no job checks one out. Every job runs `main`'s code. The pull request is data, read through the GitHub API by SHA, and the model is handed text and no tool.
 
-Merging the workflow switches nothing on. Every account in the table ships disabled, the paid switch is off until it is set, and the Console setup is Fronk's.
+Merging the workflow switches nothing on: the paid switch is off until it is set. One account in the table ships enabled, GOGOCASH, with its four federation ids, and every other account ships disabled. The Console setup is Fronk's.
 
 ## The workflow
 
@@ -372,11 +372,11 @@ The scan is a net, not a wall. A value that is wrapped over lines, reversed or e
 
 `scripts/ci-reviewer/accounts.json` holds the accounts, their credits and their caps. The runner reads the copy of the checkout, which is `main`'s.
 
-- **Every row ships disabled,** and its four federation ids ship empty. An empty federation id is unmapped, and unmapped wins over disabled.
-- **To enable an account,** Fronk fills its four ids and sets `enabled` to true. Do not invent those ids. That change must also edit the two tests that pin the table as shipped: `the shipped account table spends nothing` in `scripts/ci-reviewer/runner.test.mjs`, and `CI reviewer v2: every account ships disabled` in `scripts/ci-workflows.test.mjs`. Both files are founder-locked, so switching an account on is always a change the founder sees.
-- **Edits that need no test change:** one-line edits for credits, caps, priority and dates take effect at the next paid run after the merge. A typo only skips that account.
+- **GOGOCASH ships enabled,** with the four federation ids of Fronk's Console setup of 25 November 2026. **Every other row ships disabled,** and its four federation ids ship empty. An empty federation id is unmapped, and unmapped wins over disabled.
+- **To enable an account,** Fronk fills its four ids and sets `enabled` to true. Do not invent those ids. That change must also edit the two tests that pin the table as shipped: `the shipped account table enables GOGOCASH alone` in `scripts/ci-reviewer/runner.test.mjs`, and `CI reviewer v2: the shipped table enables GOGOCASH alone` in `scripts/ci-workflows.test.mjs`. Both files are founder-locked, so switching an account on is always a change the founder sees.
+- **Edits that need no test change:** one-line edits for credits, caps, priority and dates take effect at the next paid run after the merge. A typo only skips that account. One limit: the two tests above read the table at 12:00 UTC on 24 November 2026, and fail when GOGOCASH could not pay for one review on Opus then. That needs a credit still in date, and at least 10.00 USD in every cap and in that credit's allowance: 5.00 USD for the review and 5.00 USD held back.
 - **The credits.** BH1 and BH2 use `use_until` `2026-12-02T17:00:00Z`. GOGOCASH uses `use_until` `2026-12-12T17:00:00Z`, which is 13 December 2026 00:00 ICT. A credit whose `use_until` equals the current time is expired. The cursor row stays not wired.
-- **Before any paid review,** Fronk checks the GoGoCash Console. Use the December 2026 Startups credit. Never use the April 2027 credit. The service account belongs to the workspace `ci-review`. The monthly spend limit stays below the Startups balance.
+- **Before any paid review,** Fronk checks the GoGoCash Console. Use the December 2026 Startups credit. Either credit may pay. Fronk, 25 Nov 2026: the April credit had expired, and Claude grants this credit monthly ('so no worry'). After the first paid review, the orchestrator checks the Billing page to see which credit moved. The service account belongs to the workspace `ci-review`. The monthly spend limit stays below the Startups balance.
 
 ## Federation
 

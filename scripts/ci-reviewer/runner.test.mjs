@@ -846,12 +846,41 @@ test('the ledger is the bot\'s own comments: they bound the spend, and no word o
   assert.equal((await review(forged, { ledger: { flag: 'ok', comments: [someone] } })).stdout, 'VERDICT: PASS\n');
 });
 
-test('the shipped account table spends nothing: every account is off', async () => {
+/** GOGOCASH's four federation ids, from Fronk's Console setup of 25 November 2026. Identifiers, not secrets. */
+const GOGOCASH_IDS = {
+  federation_rule_id: 'fdrl_01CSoFkv4z4fR2oGxCkmsRs8',
+  organization_id: 'b903e459-eac2-456b-937c-c2aff784aac0',
+  service_account_id: 'svac_01XwgEV5VoXFreeX6bsc78po',
+  workspace_id: 'wrkspc_01J46kCFxFQ2KVhWwdTo1NW4',
+};
+const EMPTY_IDS = { federation_rule_id: '', organization_id: '', service_account_id: '', workspace_id: '' };
+
+function federationIds(entry) {
+  return {
+    federation_rule_id: entry.federation_rule_id,
+    organization_id: entry.organization_id,
+    service_account_id: entry.service_account_id,
+    workspace_id: entry.workspace_id,
+  };
+}
+
+test('the shipped account table enables GOGOCASH alone, with its four federation ids: every other account is off, with empty ids', async () => {
+  // Main's own table, as the runner reads it: the review goes through GOGOCASH,
+  // and the credential module is handed GOGOCASH's own four ids.
   const fx = guide();
   const result = await review(fx, { deps: { table: undefined } });
-  assertStopped(result, 'NO VERDICT (no account)', { head: fx.head, base: fx.mergeBase });
+  assert.equal(result.stdout, 'VERDICT: PASS\n');
+  assert.deepEqual(result.spy.creds.map((entry) => entry.label), ['GOGOCASH']);
+  assert.deepEqual(federationIds(result.spy.creds[0]), GOGOCASH_IDS);
+  assert.match(result.files['summary.txt'], /^account GOGOCASH, /);
+  // The file itself: GOGOCASH is on with exactly those ids, and every other row is off with empty ids.
   const table = JSON.parse(fs.readFileSync(path.join(here, 'accounts.json'), 'utf8'));
-  for (const entry of table.accounts) assert.equal(entry.enabled, false, entry.label);
+  assert.equal(table.accounts.filter((entry) => entry.label === 'GOGOCASH').length, 1);
+  for (const entry of table.accounts) {
+    const on = entry.label === 'GOGOCASH';
+    assert.equal(entry.enabled, on, entry.label);
+    assert.deepEqual(federationIds(entry), on ? GOGOCASH_IDS : EMPTY_IDS, entry.label);
+  }
 });
 
 test('without a clock handed in, the real time decides: an expired credit pays for nothing', async () => {

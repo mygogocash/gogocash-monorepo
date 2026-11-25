@@ -44,12 +44,12 @@
     {
       "label": "GOGOCASH",
       "provider": "anthropic",
-      "enabled": false,
+      "enabled": true,
       "priority": 3,
-      "federation_rule_id": "",
-      "organization_id": "",
-      "service_account_id": "",
-      "workspace_id": "",
+      "federation_rule_id": "fdrl_01CSoFkv4z4fR2oGxCkmsRs8",
+      "organization_id": "b903e459-eac2-456b-937c-c2aff784aac0",
+      "service_account_id": "svac_01XwgEV5VoXFreeX6bsc78po",
+      "workspace_id": "wrkspc_01J46kCFxFQ2KVhWwdTo1NW4",
       "daily_cap_usd": 45,
       "total_cap_usd": 480,
       "credits": [
