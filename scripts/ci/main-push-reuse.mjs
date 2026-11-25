@@ -4,14 +4,15 @@
 // On a push to main, ci.yml's `Detect changed areas` job runs this before any
 // other job. It answers reuse=true only when the pull request that GitHub says
 // introduced the pushed commit had its last ci.yml run pass CI gate on a merge
-// commit with this commit's tree and first parent. That run then tested
-// exactly this tree on exactly this base, after the clean install every ci.yml
-// pull request run makes (commit A). So every other ci.yml job but the cache
-// writer skips, and CI gate passes, naming the reused run. Any other answer
-// (no pull request or several, no run, a failed, cancelled or unfinished run,
-// a run that did not record a clean install, another tree, a moved main, an
-// API error, a timeout, an unreadable reply) is reuse=false: every job runs,
-// as before this change.
+// commit with this commit's tree and first parent, and that run started at
+// most 24 hours before this lookup. That run then tested exactly this tree on
+// exactly this base, after the clean install every ci.yml pull request run
+// makes (commit A). So every other ci.yml job but the cache writer skips, and
+// CI gate passes, naming the reused run. Any other answer (no pull request or
+// several, no run, a failed, cancelled or unfinished run, a run that did not
+// record a clean install, a run that started more than 24 hours before, another
+// tree, a moved main, an API error, a timeout, an unreadable reply) is
+// reuse=false: every job runs, as before this change.
 //
 // Where each fact comes from:
 // - the pull request: GET commits/<sha>/pulls, GitHub's own association. Never
@@ -26,6 +27,9 @@
 //   summary on a pull request run, which Depot copies into that check run's
 //   output. The line names github.sha, the merge commit, and says the jobs
 //   installed from a clean tree; a run from before this change has no line.
+// - when that run started: the earliest started_at of its CI check runs, which
+//   Depot sets on each one, a skipped job's included. Whoever posts a check
+//   run sets it, so it bounds the age of an honest run, nothing more.
 // - that merge commit's tree and parents: GET git/commits/<merge commit>.
 //   refs/pull/<n>/merge is gone once a pull request merges; the commit stays.
 // - the pushed commit's tree and parents: the local checkout (fetch-depth 2).
@@ -47,6 +51,9 @@ const SHA = /^[0-9a-f]{40}$/;
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const DEPOT_WORKFLOW_URL = /^\/orgs\/[a-z0-9]+\/workflows\/([a-z0-9]+)$/;
 const MAX_CHECK_RUN_PAGES = 10;
+// A reused run started at most this long before the lookup (#7020 cut 4's rule
+// 4), so a quiet spell on main never reuses a day-old result.
+const MAX_RUN_AGE_MS = 24 * 60 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 20_000;
 const LOOKUP_TIMEOUT_MS = 90_000;
 
@@ -112,9 +119,9 @@ const depotWorkflowOf = (checkRun) => {
 /**
  * The CI gate of the last ci.yml run on the pull request's head, and the merge
  * commit it names, or why there is none. `checkRuns` is every check run on
- * that head commit.
+ * that head commit; `now` is when the lookup runs, in milliseconds.
  */
-function pickCiGate(checkRuns, { headSha }) {
+function pickCiGate(checkRuns, { headSha, now }) {
   if (!Array.isArray(checkRuns)) return { reason: 'GitHub sent no check run list' };
   const ci = checkRuns.filter(
     (run) =>
@@ -143,6 +150,15 @@ function pickCiGate(checkRuns, { headSha }) {
   if (typeof last.html_url !== 'string' || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/runs\/\d+$/.test(last.html_url)) {
     return { reason: 'CI gate has no readable check run link' };
   }
+  // The run is recent: it started, when its first CI check run did, at most 24
+  // hours before the lookup. A start that cannot be read is not recent, and
+  // the comparison is written so that a time that is not a number fails it.
+  const starts = ci.map((run) => Date.parse(run.started_at));
+  if (!starts.every(Number.isFinite)) return { reason: 'a CI check run has no readable start time' };
+  const startedAt = Math.min(...starts);
+  if (!(now - startedAt <= MAX_RUN_AGE_MS)) {
+    return { reason: `the CI run started at ${new Date(startedAt).toISOString()}, more than 24 hours before the lookup` };
+  }
   return { gate: { id: last.id, url: last.html_url }, mergeCommit };
 }
 
@@ -159,9 +175,10 @@ function checkMergeCommit(commit, { mergeCommit, tree, parent, headSha }) {
 
 /**
  * The whole lookup. `git(args)` returns a git command's output; `getJson(path)`
- * returns GitHub's parsed reply for an API path, or throws.
+ * returns GitHub's parsed reply for an API path, or throws; `now` is when the
+ * lookup runs, in milliseconds.
  */
-export async function lookup({ env, git, getJson }) {
+export async function lookup({ env, git, getJson, now = Date.now() }) {
   const fail = (reason) => ({ reuse: false, reason });
   try {
     let local;
@@ -195,7 +212,7 @@ export async function lookup({ env, git, getJson }) {
       if (reply.check_runs.length === 0 && checkRuns.length < total) return fail('GitHub sent fewer check runs than it counted');
       checkRuns.push(...reply.check_runs);
     }
-    const { gate, mergeCommit, reason: noGate } = pickCiGate(checkRuns, { headSha: pr.head });
+    const { gate, mergeCommit, reason: noGate } = pickCiGate(checkRuns, { headSha: pr.head, now });
     if (noGate) return fail(`pull request #${pr.number}: ${noGate}`);
 
     const merge = await getJson(`repos/${repo}/git/commits/${mergeCommit}`);
@@ -290,13 +307,13 @@ function report(result) {
   };
 }
 
-/** The ci.yml step. `deps` stands in for fetch, git and the log in tests. */
-export async function main(env = process.env, { fetchImpl = fetch, git = runGit, log = console.log } = {}) {
+/** The ci.yml step. `deps` stands in for fetch, git, the log and the clock in tests. */
+export async function main(env = process.env, { fetchImpl = fetch, git = runGit, log = console.log, now = Date.now() } = {}) {
   let result;
   try {
     const deadline = AbortSignal.timeout(LOOKUP_TIMEOUT_MS);
     const getJson = githubGetJson({ token: env.GH_TOKEN, apiUrl: env.GITHUB_API_URL || undefined, fetchImpl, deadline });
-    result = await lookup({ env, git, getJson });
+    result = await lookup({ env, git, getJson, now });
   } catch (error) {
     result = { reuse: false, reason: `the lookup failed: ${error instanceof LookupError ? error.message : 'an unexpected error'}` };
   }

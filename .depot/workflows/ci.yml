@@ -240,9 +240,10 @@ jobs:
       # commit subject, which its author writes); the check runs Depot posted
       # on its head say whether its last CI run passed CI gate, and that CI
       # gate names the merge commit it tested. The reuse holds only when that
-      # merge commit has this commit's tree and first parent, and the run
-      # installed from a clean tree. Then every other job but the cache writer
-      # skips, and CI gate names the reused run. Any other answer, an API
+      # merge commit has this commit's tree and first parent, the run
+      # installed from a clean tree, and it started at most 24 hours before
+      # the lookup. Then every other job but the cache writer skips, and CI
+      # gate names the reused run. Any other answer, an API
       # error or a timeout included, leaves reuse unset and every job runs.
       # continue-on-error: a failure here runs everything; it never fails this
       # job. The rules: scripts/ci/main-push-reuse.mjs.

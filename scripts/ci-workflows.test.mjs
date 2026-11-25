@@ -6447,6 +6447,10 @@ const R_REPO = 'mygogocash/gogocash-monorepo';
 const R_WORKFLOW_URL = 'https://depot.dev/orgs/rf185j2sr5/workflows/ss3gmhclrx?job=4gbkmhvhbb&repo=mygogocash%2Fgogocash-monorepo';
 const R_TRIAL_URL = 'https://depot.dev/orgs/rf185j2sr5/workflows/jhq06dg812?job=gp2rvq3rtk&repo=mygogocash%2Fgogocash-monorepo';
 const R_GITHUB_ACTIONS = { id: 15368, slug: 'github-actions' };
+// When the pull request's CI run started (Depot sets started_at on each of its
+// check runs), and when the main push's lookup runs: shortly after the merge.
+const R_STARTED_AT = '2026-11-25T13:10:00Z';
+const R_NOW = Date.parse('2026-11-25T13:35:00Z');
 const reuseEnv = (over = {}) => ({ EVENT: 'push', REF: 'refs/heads/main', REPO: R_REPO, SHA: RS, BEFORE: RP, ...over });
 const reuseLocal = (over = {}) => ({ head: RS, parents: [RP], tree: RT, ...over });
 const reusePr = (over = {}) => ({
@@ -6469,6 +6473,7 @@ const ciRun = (job, over = {}) => {
     head_sha: RH,
     status: 'completed',
     conclusion: 'success',
+    started_at: R_STARTED_AT,
     app: { ...REUSE_DEPOT_APP },
     details_url: R_WORKFLOW_URL,
     html_url: `https://github.com/${R_REPO}/runs/${reuseRunId}`,
@@ -6518,9 +6523,9 @@ const fakeGit = (local = reuseLocal()) => (args) => {
   if (args[0] === 'log') return 'ci: another change (#9999)';
   throw new Error(`unexpected git ${args.join(' ')}`);
 };
-const runReuse = async ({ env = reuseEnv(), local = reuseLocal(), ...github } = {}) => {
+const runReuse = async ({ env = reuseEnv(), local = reuseLocal(), now = R_NOW, ...github } = {}) => {
   const { getJson, calls } = fakeGitHub(github);
-  const result = await reuseLookup({ env, git: fakeGit(local), getJson });
+  const result = await reuseLookup({ env, git: fakeGit(local), getJson, now });
   return { result, calls };
 };
 
@@ -6629,6 +6634,51 @@ test('the main push reuse fails closed: every other answer, an API error or a ti
   }
 });
 
+// Fix round 1 (#7040 binding review, L2): the reused run must be recent, as
+// in #7020 cut 4's rule 4. The run started when its first CI check run did
+// (the earliest started_at Depot set on them), and that must be at most 24
+// hours before the lookup. An older run, or a start that cannot be read, runs
+// every job.
+test('the main push reuses only a pull request CI run that started at most 24 hours before the lookup; an older run, or an unreadable start, runs every job (#7020 cut 2, fix round 1)', async () => {
+  const HOUR = 3_600_000;
+  const DAY = 24 * HOUR;
+  const before = (ms) => new Date(R_NOW - ms).toISOString();
+  // A passing run whose CI check runs started `first` ms before the lookup, and its CI gate `gate` ms before.
+  const runStarted = (first, gate = first) =>
+    passingRun().map((run) => ({ ...run, started_at: before(run.name === 'CI / CI gate' ? gate : first) }));
+  const refused = async (label, given, reason) => {
+    const { result } = await runReuse(given);
+    assert.equal(result.reuse, false, `${label}: must run every job`);
+    assert.match(result.reason, reason, `${label}: ${result.reason}`);
+    assert.deepEqual(Object.keys(result).sort(), ['reason', 'reuse'], `${label}: no detail leaves a refused lookup`);
+  };
+
+  assert.equal((await runReuse({ runs: runStarted(DAY) })).result.reuse, true, 'a run that started exactly 24 hours before the lookup is recent');
+  await refused(
+    'a run that started 24 hours and 1 second before the lookup',
+    { runs: runStarted(DAY + 1000) },
+    /^pull request #7001: the CI run started at 2026-11-24T13:34:59\.000Z, more than 24 hours before the lookup$/,
+  );
+  // The run's start is its first CI check run's, not CI gate's.
+  await refused('a run whose jobs started 25 hours before the lookup and whose CI gate started 1 hour before', { runs: runStarted(DAY + HOUR, HOUR) }, /more than 24 hours before the lookup/);
+  for (const startedAt of [null, undefined, '', 'yesterday']) {
+    await refused(
+      `a CI check run whose start is ${JSON.stringify(startedAt) ?? 'missing'}`,
+      { runs: [ciRun('Detect changed areas', { started_at: startedAt }), gateRun()] },
+      /a CI check run has no readable start time/,
+    );
+  }
+  // Only this run's own CI check runs count: an old check run of another
+  // workflow or another app on the same head is not when this run started.
+  const others = [
+    ...passingRun().slice(0, -1),
+    ciRun('x', { name: 'DevSecOps / semgrep · JS/TS', details_url: R_TRIAL_URL, started_at: before(2 * DAY) }),
+    ciRun('z', { name: 'Automerge / Merge labeled PRs when checks pass', app: R_GITHUB_ACTIONS, started_at: before(2 * DAY) }),
+    gateRun(),
+  ];
+  assert.equal((await runReuse({ runs: others })).result.reuse, true, "other workflows' check runs are not this run's start");
+});
+
 test('the reuse lookup\'s GitHub client fails closed on a timeout, an HTTP error, unreadable JSON, a redirect and a non-https address, and never names the token (#7020 cut 2)', async () => {
   const token = 'ghs_reuseLookupTestToken0123456789';
   const hang = (_url, { signal }) =>
@@ -6677,7 +6727,7 @@ test('the reuse step writes reuse=true last, after the details CI gate names, or
       }
     };
     const env = { ...reuseEnv(), GH_TOKEN: token, GITHUB_OUTPUT: file('out'), GITHUB_STEP_SUMMARY: file('summary') };
-    assert.equal((await reuseMain(env, { fetchImpl, git: fakeGit(), log: (line) => logs.push(line) })).reuse, true);
+    assert.equal((await reuseMain(env, { fetchImpl, git: fakeGit(), log: (line) => logs.push(line), now: R_NOW })).reuse, true);
     assert.deepEqual(readFileSync(env.GITHUB_OUTPUT, 'utf8').split('\n'), [
       'pr=7001',
       `check-run=${runs.at(-1).html_url}`,
