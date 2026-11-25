@@ -50,7 +50,10 @@ import { FlashSaleModule } from './flash-sale.module';
  * the transaction, so the recording shows that write and then
  * `abortTransaction`, and the campaign row is unchanged. Step 75 rejects
  * the in-transaction lock bump (a rev ceiling the provision update still
- * passes) and leaves the campaign unwritten.
+ * passes) and leaves the campaign unwritten. Steps 76–86 isolate every
+ * remaining campaign/lock write and secondary read call site, and steps
+ * 87–90 pin overlap-query decoys, market moves, delete scope, and cash/rate/
+ * position ordering.
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
@@ -286,6 +289,10 @@ function plainExact(value: unknown, stack: Set<object> = new Set()): unknown {
       }
       return out;
     }
+    const doc = value as { $__?: unknown; toObject?: () => unknown };
+    if (doc.$__ && typeof doc.toObject === 'function') {
+      return plainExact(doc.toObject(), stack);
+    }
     const out: Record<string, unknown> = {};
     for (const [key, inner] of Object.entries(value)) {
       out[key] = plainExact(inner, stack);
@@ -505,15 +512,19 @@ describeLocalMongo(
       vars: Record<string, string | null>,
       run: () => Promise<void>,
     ): Promise<void> {
-      const before = { ...process.env };
+      const saved = new Map<string, string | undefined>();
       for (const [key, value] of Object.entries(vars)) {
+        saved.set(key, process.env[key]);
         if (value === null) delete process.env[key];
         else process.env[key] = value;
       }
       try {
         await run();
       } finally {
-        process.env = before;
+        for (const [key, value] of saved) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
       }
     }
 
@@ -596,6 +607,65 @@ describeLocalMongo(
       }
     }
 
+    /**
+     * Refuses writes to `collection` that match `refused` via a MongoDB
+     * validation rule, so preceding reads and lock updates still run before
+     * the targeted insert/update fails inside the transaction.
+     */
+    async function withRefusedWrites(
+      collection: string,
+      refused: Row,
+      run: () => Promise<void>,
+    ): Promise<void> {
+      const database = db();
+      await database.command({
+        collMod: collection,
+        validator: { $nor: [refused] },
+        validationLevel: 'strict',
+        validationAction: 'error',
+      });
+      try {
+        await run();
+      } finally {
+        await database.command({
+          collMod: collection,
+          validator: {},
+          validationLevel: 'off',
+        });
+      }
+    }
+
+    /**
+     * Fails the `nth` call of `method` on `connection().collection(name)`
+     * without affecting earlier reads on the same collection (e.g. `findById`
+     * before `deleteOne`).
+     */
+    async function withFailingCollectionMethod(
+      name: string,
+      method: string,
+      nth: number,
+      run: () => Promise<void>,
+    ): Promise<void> {
+      const target = connection().collection(name) as unknown as Record<
+        string,
+        (...args: unknown[]) => unknown
+      >;
+      const original = target[method].bind(target);
+      let calls = 0;
+      const spy = jest
+        .spyOn(target, method)
+        .mockImplementation((...args: unknown[]) => {
+          calls += 1;
+          if (calls === nth) return Promise.reject(new Error('mongo down'));
+          return original(...args);
+        });
+      try {
+        await run();
+      } finally {
+        spy.mockRestore();
+      }
+    }
+
     function liveCampaign(
       market: string,
       title: string,
@@ -635,12 +705,17 @@ describeLocalMongo(
       });
     }
 
-    it('01-public-flag-unset-is-off', () =>
-      withEnv({ FLASH_SALE_ENABLED: null }, async () => {
+    it('01-public-flag-unset-is-off', async () => {
+      await withEnv({ FLASH_SALE_ENABLED: null }, async () => {
         pinObjectIds(1);
         await seedLive('TH', GOOD_ITEMS);
         await started.replay('01-public-flag-unset-is-off', current(''));
-      }));
+      });
+      expect(process.env.FLASH_SALE_ENABLED).toBe('1');
+      (process.env as Record<string, unknown>).__FLASH_SALE_ENV_PROBE = 42;
+      expect(process.env.__FLASH_SALE_ENV_PROBE).toBe('42');
+      delete process.env.__FLASH_SALE_ENV_PROBE;
+    });
 
     it('02-public-flag-true-is-off', () =>
       withEnv({ FLASH_SALE_ENABLED: 'true' }, async () => {
@@ -2078,6 +2153,404 @@ describeLocalMongo(
       expect(await lockTable().findOne({ _id: 'KH' })).toMatchObject({
         rev: 7,
       });
+    });
+
+    it('76-admin-create-campaign-write-fails', async () => {
+      pinObjectIds(76);
+      await seed({ ...catalog(), locks: [lockRow('KH', 7)] });
+      await withRefusedWrites(
+        'flash_sale_campaigns',
+        { title: 'Create Refused' },
+        () =>
+          started.replay(
+            '76-admin-create-campaign-write-fails',
+            create(campaignBody({ market: 'KH', title: 'Create Refused' })),
+          ),
+      );
+      expect(
+        await db()
+          .collection('flash_sale_campaigns')
+          .findOne({ title: 'Create Refused' }),
+      ).toBeNull();
+      expect(
+        await db().collection('admin_activity_events').countDocuments({}),
+      ).toBe(0);
+      expect(await lockTable().findOne({ _id: 'KH' })).toMatchObject({
+        rev: 7,
+      });
+    });
+
+    it('77-admin-update-campaign-write-fails', async () => {
+      pinObjectIds(77);
+      await seed({
+        ...catalog(),
+        locks: [lockRow('TH', 7)],
+        campaigns: [
+          campaignRow(
+            CAMPAIGN,
+            'TH',
+            'Stays',
+            LIVE_START,
+            LIVE_END,
+            GOOD_ITEMS,
+          ),
+        ],
+      });
+      await withRefusedWrites(
+        'flash_sale_campaigns',
+        { title: 'Update Refused' },
+        () =>
+          started.replay(
+            '77-admin-update-campaign-write-fails',
+            update(
+              CAMPAIGN,
+              campaignBody({ market: 'TH', title: 'Update Refused' }),
+            ),
+          ),
+      );
+      expect(
+        await db()
+          .collection('flash_sale_campaigns')
+          .findOne({ _id: oid(CAMPAIGN) }),
+      ).toMatchObject({ title: 'Stays' });
+      expect(
+        await db().collection('admin_activity_events').countDocuments({}),
+      ).toBe(0);
+      expect(await lockTable().findOne({ _id: 'TH' })).toMatchObject({
+        rev: 7,
+      });
+    });
+
+    it('78-admin-delete-campaign-write-fails', async () => {
+      pinObjectIds(78);
+      await seed({
+        ...catalog(),
+        campaigns: [
+          campaignRow(
+            CAMPAIGN,
+            'TH',
+            'Stays',
+            LIVE_START,
+            LIVE_END,
+            GOOD_ITEMS,
+          ),
+        ],
+      });
+      await withFailingCollectionMethod(
+        'flash_sale_campaigns',
+        'deleteOne',
+        1,
+        () =>
+          started.replay(
+            '78-admin-delete-campaign-write-fails',
+            remove(CAMPAIGN),
+          ),
+      );
+      expect(
+        await db()
+          .collection('flash_sale_campaigns')
+          .findOne({ _id: oid(CAMPAIGN) }),
+      ).toMatchObject({ title: 'Stays' });
+      expect(
+        await db().collection('admin_activity_events').countDocuments({}),
+      ).toBe(0);
+    });
+
+    it('79-admin-delete-find-fails', async () => {
+      pinObjectIds(79);
+      await seed({
+        ...catalog(),
+        campaigns: [
+          campaignRow(
+            CAMPAIGN,
+            'TH',
+            'Stays',
+            LIVE_START,
+            LIVE_END,
+            GOOD_ITEMS,
+          ),
+        ],
+      });
+      await withFailingCollection('flash_sale_campaigns', () =>
+        started.replay('79-admin-delete-find-fails', remove(CAMPAIGN)),
+      );
+      expect(
+        await db()
+          .collection('flash_sale_campaigns')
+          .findOne({ _id: oid(CAMPAIGN) }),
+      ).toMatchObject({ title: 'Stays' });
+      expect(
+        await db().collection('admin_activity_events').countDocuments({}),
+      ).toBe(0);
+    });
+
+    it('80-admin-create-overlap-read-fails', async () => {
+      pinObjectIds(80);
+      await seed({ ...catalog(), locks: [lockRow('KH', 7)] });
+      await withFailingCollection('flash_sale_campaigns', () =>
+        started.replay(
+          '80-admin-create-overlap-read-fails',
+          create(campaignBody({ market: 'KH', title: 'Overlap read down' })),
+        ),
+      );
+      expect(
+        await db()
+          .collection('flash_sale_campaigns')
+          .findOne({ title: 'Overlap read down' }),
+      ).toBeNull();
+      expect(
+        await db().collection('admin_activity_events').countDocuments({}),
+      ).toBe(0);
+      expect(await lockTable().findOne({ _id: 'KH' })).toMatchObject({
+        rev: 7,
+      });
+    });
+
+    it('81-admin-create-lock-provision-fails', async () => {
+      pinObjectIds(81);
+      await seed({ ...catalog(), locks: [lockRow('KH', 7)] });
+      await withFailingCollection('flash_sale_market_locks', () =>
+        started.replay(
+          '81-admin-create-lock-provision-fails',
+          create(campaignBody({ market: 'KH', title: 'Provision down' })),
+        ),
+      );
+      expect(
+        await db()
+          .collection('flash_sale_campaigns')
+          .findOne({ title: 'Provision down' }),
+      ).toBeNull();
+      expect(
+        await db().collection('admin_activity_events').countDocuments({}),
+      ).toBe(0);
+      expect(await lockTable().findOne({ _id: 'KH' })).toMatchObject({
+        rev: 7,
+      });
+    });
+
+    it('82-admin-create-coupon-store-failure', async () => {
+      pinObjectIds(82);
+      await seed(catalog());
+      await withFailingCollection('coupons', () =>
+        started.replay(
+          '82-admin-create-coupon-store-failure',
+          create(campaignBody({ market: 'KH', title: 'Coupon down' })),
+        ),
+      );
+    });
+
+    it('83-admin-create-offer-store-failure', async () => {
+      pinObjectIds(83);
+      await seed(catalog());
+      await withFailingCollection('offers', () =>
+        started.replay(
+          '83-admin-create-offer-store-failure',
+          create(
+            campaignBody({
+              market: 'KH',
+              title: 'Offer down',
+              items: [{ kind: 'offer', refId: OFFER }],
+            }),
+          ),
+        ),
+      );
+    });
+
+    it('84-public-coupon-store-failure', async () => {
+      pinObjectIds(84);
+      await seedLive('BG', GOOD_ITEMS);
+      await withFailingCollection('coupons', () =>
+        started.replay(
+          '84-public-coupon-store-failure',
+          current('?country=BG'),
+        ),
+      );
+    });
+
+    it('85-public-offer-store-failure', async () => {
+      pinObjectIds(85);
+      await seedLive('FI', [{ kind: 'offer', ref: OFFER }]);
+      await withFailingCollection('offers', () =>
+        started.replay('85-public-offer-store-failure', current('?country=FI')),
+      );
+    });
+
+    it('86-public-brand-store-failure', async () => {
+      pinObjectIds(86);
+      await seedLive('NO', [{ kind: 'offer', ref: OFFER }]);
+      await withFailingCollection('brands', () =>
+        started.replay('86-public-brand-store-failure', current('?country=NO')),
+      );
+    });
+
+    it('87-admin-create-enabled-ignores-overlap-decoys', async () => {
+      pinObjectIds(87);
+      await seed({
+        ...catalog(),
+        locks: [lockRow('SG', 1)],
+        campaigns: [
+          campaignRow(
+            hex('65a0', 10),
+            'TH',
+            'Other Market Overlap',
+            new Date('2026-11-15T06:00:00.000Z'),
+            new Date('2026-11-15T09:00:00.000Z'),
+            GOOD_ITEMS,
+          ),
+          campaignRow(
+            hex('65a0', 11),
+            'SG',
+            'Disabled Overlap',
+            new Date('2026-11-15T06:00:00.000Z'),
+            new Date('2026-11-15T09:00:00.000Z'),
+            GOOD_ITEMS,
+            { enabled: false },
+          ),
+          campaignRow(
+            hex('65a0', 12),
+            'SG',
+            'Ends At Start',
+            new Date('2026-11-15T03:00:00.000Z'),
+            new Date('2026-11-15T06:00:00.000Z'),
+            GOOD_ITEMS,
+          ),
+          campaignRow(
+            hex('65a0', 13),
+            'SG',
+            'Starts At End',
+            new Date('2026-11-15T09:00:00.000Z'),
+            new Date('2026-11-15T12:00:00.000Z'),
+            GOOD_ITEMS,
+          ),
+        ],
+      });
+      await started.replay(
+        '87-admin-create-enabled-ignores-overlap-decoys',
+        create(campaignBody({ market: 'SG', title: 'Fits Half Open' })),
+      );
+      expect(
+        await db()
+          .collection('flash_sale_campaigns')
+          .findOne({ title: 'Fits Half Open' }),
+      ).toBeTruthy();
+      expect(await lockTable().findOne({ _id: 'SG' })).toMatchObject({
+        rev: 2,
+      });
+    });
+
+    it('88-admin-update-moves-market-and-invalidates', async () => {
+      pinObjectIds(88);
+      await seed({
+        ...catalog(),
+        locks: [lockRow('CZ', 1), lockRow('RO', 3)],
+        campaigns: [
+          campaignRow(
+            CAMPAIGN,
+            'CZ',
+            'Before Move',
+            new Date('2026-11-15T06:00:00.000Z'),
+            new Date('2026-11-15T09:00:00.000Z'),
+            GOOD_ITEMS,
+          ),
+        ],
+      });
+      await started.replay(
+        '88-admin-update-moves-market-and-invalidates',
+        update(
+          CAMPAIGN,
+          campaignBody({ market: 'RO', title: 'Moved To Romania' }),
+        ),
+      );
+      expect(
+        await db()
+          .collection('flash_sale_campaigns')
+          .findOne({ _id: oid(CAMPAIGN) }),
+      ).toMatchObject({ market: 'RO', title: 'Moved To Romania' });
+      expect(await lockTable().findOne({ _id: 'CZ' })).toMatchObject({
+        rev: 1,
+      });
+      expect(await lockTable().findOne({ _id: 'RO' })).toMatchObject({
+        rev: 4,
+      });
+    });
+
+    it('89-admin-delete-region-outside-market-forbidden', () =>
+      withScope({ kind: 'region', regionIds: ['sea'] }, async () => {
+        pinObjectIds(89);
+        await seed({
+          ...catalog(),
+          campaigns: [
+            campaignRow(
+              CAMPAIGN,
+              'BN',
+              'Brunei Stays',
+              LIVE_START,
+              LIVE_END,
+              GOOD_ITEMS,
+            ),
+          ],
+        });
+        await started.replay(
+          '89-admin-delete-region-outside-market-forbidden',
+          remove(CAMPAIGN),
+        );
+        expect(
+          await db()
+            .collection('flash_sale_campaigns')
+            .findOne({ _id: oid(CAMPAIGN) }),
+        ).toMatchObject({ title: 'Brunei Stays' });
+      }));
+
+    it('90-public-cash-coupon-rate-cover-and-position-order', async () => {
+      pinObjectIds(90);
+      await seed({
+        brands: [
+          brandRow(BRAND, 'Shopee', {
+            banner: 'https://media.gogocash.co/brands/shopee-cover.webp',
+          }),
+        ],
+        offers: [
+          offerRow(OFFER, 'Shopee', {
+            commission_store: 5,
+          }),
+        ],
+        coupons: [
+          couponRow(COUPON, OFFER, {
+            discount: 50,
+            discount_type: 'cash',
+            discount_currency: 'THB',
+          }),
+        ],
+        campaigns: [
+          {
+            ...liveCampaign('HR', 'Cash And Rate', []),
+            items: [
+              { kind: 'offer', ref_id: oid(OFFER), position: 1 },
+              { kind: 'coupon', ref_id: oid(COUPON), position: 0 },
+            ],
+          },
+        ],
+      });
+      await started.replay(
+        '90-public-cash-coupon-rate-cover-and-position-order',
+        current('?country=HR'),
+      );
+      const saved = await savedBody(
+        '90-public-cash-coupon-rate-cover-and-position-order',
+      );
+      const items =
+        (saved.response as { body: { campaign: { items: Row[] } } }).body
+          .campaign.items ?? [];
+      expect(items.map((item) => item.kind)).toEqual(['coupon', 'brand']);
+      expect(items[0].value).toEqual({
+        type: 'cash',
+        amountMinor: 5000,
+        currency: 'THB',
+      });
+      expect(items[0].imageUrl).toBe(
+        'https://media.gogocash.co/brands/shopee-cover.webp',
+      );
+      expect(items[1].cashbackRate).toBeTruthy();
     });
   },
 );
