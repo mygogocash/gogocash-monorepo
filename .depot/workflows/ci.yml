@@ -202,6 +202,7 @@ jobs:
               - 'scripts/ci-workflows.test.mjs'
               # Shared path-area manifest + detector (scripts/ci/areas.json).
               - 'scripts/ci/**'
+              - 'scripts/ci-reviewer/**'
               # Files the E2E preview contracts read (preview specs, screenshot
               # baselines and script, Playwright config, nginx paths and page
               # policy, the app's test:e2e script, harness).
