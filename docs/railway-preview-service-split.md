@@ -32,9 +32,15 @@ against the forked preview environment so they do **not** appear in production.
 | production | `mongo-backup`                   | `production`                                                                          | (cron)                                          |
 | production | `MongoDB`                        | —                                                                                     | Railway `rs0`                                   |
 | preview    | `gogocash-api-preview` **NEW**   | `preview`                                                                             | `api-preview.gogocash.co` (+ `api-staging`)     |
-| preview    | `gogocash-admin-preview` **NEW** | `preview`                                                                             | `admin-preview.gogocash.co` (+ `admin-staging`) |
-| preview    | `gogocash-app-preview` **NEW**   | exact scanned `ghcr.io/mygogocash/gogocash-app-web@sha256:…` image; no GitHub trigger | `preview.gogocash.co` (+ `app-staging`)         |
+| preview    | `gogocash-admin-preview` **NEW** | `preview`                                                                             | `admin-preview.gogocash.co`                     |
+| preview    | `gogocash-app-preview` **NEW**   | exact scanned `ghcr.io/mygogocash/gogocash-app-web@sha256:…` image; no GitHub trigger | `preview.gogocash.co`                           |
 | preview    | `mongo-preview`                  | —                                                                                     | already dedicated                               |
+
+`admin-staging.gogocash.co` and `app-staging.gogocash.co` were retired on
+25 Nov 2026, on Fronk's word: there is no separate staging, and the Staging
+smoke tests the preview environment through the addresses above.
+`api-staging.gogocash.co` is still a custom domain on `gogocash-api-preview`.
+The DNS records of all three still exist; removing one is a separate decision.
 
 Database/volume identities stay environment-specific. Do not point preview
 services at the production Mongo volume.
