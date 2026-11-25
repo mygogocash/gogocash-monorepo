@@ -174,8 +174,14 @@ function redactedRecord(decision) {
  *
  * A redaction removes the model's text, and keeps the cost record of a paid
  * decision in summary.txt with the line NO VERDICT (redacted). The record is
- * written before post.txt: a run stopped between the two leaves the flag of
- * the paid line before it, and a record the post job can still read.
+ * written before post.txt. A process that stops between the two, while its
+ * step lives on, leaves the flag that was there before:
+ * - after a paid line, that line's flag, post, and a record the post job can
+ *   still read;
+ * - with no paid line before it, as when the redaction comes before the cost
+ *   is known, the Review step's own flag, skip, and call-started. The Review
+ *   step then removes the record and hands on redacted, and the post job
+ *   posts the bare redacted line.
  */
 function emit(decision, ctx, { quiet = false } = {}) {
   const stdout = quiet ? { write() {} } : ctx.stdout ?? { write() {} };
