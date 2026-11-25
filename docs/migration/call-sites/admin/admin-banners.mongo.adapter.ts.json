@@ -1,0 +1,25 @@
+{
+  "file": "admin/admin-banners.mongo.adapter.ts",
+  "module": "admin",
+  "calls": 5,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Banner",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "pageModel",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "legacyModel",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

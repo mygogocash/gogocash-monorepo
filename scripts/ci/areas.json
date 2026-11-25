@@ -232,6 +232,7 @@
         "docs/posthog-web-sourcemaps.md",
         "scripts/ops/tiktok-shop-1525*",
         ".claude/skills/gogocash-card-delivery/**",
+        ".claude/skills/gogocash-preview-check/**",
         "perf-budgets.json",
         "docs/frontend/perf-baseline.md",
         "apps/app/scripts/precompress-web-assets.mjs"
@@ -264,6 +265,7 @@
         ".depot/**",
         "scripts/ci-workflows.test.mjs",
         "scripts/ci/**",
+        "scripts/ci-reviewer/**",
         "apps/app/e2e/**",
         "apps/app/playwright.config.ts",
         "apps/app/nginx.conf.template",
@@ -272,7 +274,8 @@
         "scripts/e2e-run-tests.sh",
         "docker-bake.hcl",
         "apps/app/Dockerfile.web.depot",
-        "apps/app/Dockerfile.web.railway"
+        "apps/app/Dockerfile.web.railway",
+        ".claude/skills/gogocash-preview-check/**"
       ],
       "localCommands": [
         {

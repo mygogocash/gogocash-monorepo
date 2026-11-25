@@ -229,17 +229,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
 
-      # The browser build is pinned by @playwright/test in package-lock.json.
-      - name: Restore Playwright browsers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: ms-playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-
+      # The browser build is pinned by @playwright/test in package-lock.json,
+      # and installed fresh on every run, with no cache (#7011 item 5): only a
+      # pull request run may restore a cache, because a pull request job can
+      # save any key (probe #7012), and this lane is a schedule or a manual run.
       # backend-desktop and visual-desktop are Desktop Chrome; backend-mobile and
       # visual-mobile are the iPhone 12 descriptor, which Playwright runs on
-      # WebKit. --with-deps installs the system libraries even when the
-      # browsers came from the cache.
+      # WebKit. --with-deps also installs the system libraries.
       - name: Install Playwright browsers (Chromium + WebKit)
         run: npm exec -w @gogocash/mobile -- playwright install --with-deps chromium webkit
 

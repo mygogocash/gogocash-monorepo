@@ -11,12 +11,9 @@ on:
     paths:
       - "apps/api/Dockerfile"
       - "apps/admin/Dockerfile"
-      # The two halves of admin's TypeScript 7 build contract. `next build` runs
-      # ONLY here (ci.yml is deliberately lean and scripts/ci-workflows.test.mjs
-      # forbids `next build` in it), so without these a change to either half is
-      # never compiled anywhere before merge — and the compat test guarding them
-      # only regex-matches file text, which a commented-out flag still satisfies.
-      # First failure would otherwise be the Railway image build, post-merge.
+      # A pull request runs validate-assets only (#7011 item 3). The bake, the
+      # only place `next build` runs (ci.yml stays lean), waits for the push to
+      # main below.
       - "apps/admin/next.config.ts"
       - "apps/admin/package.json"
       - "apps/app/Dockerfile.web.railway"
@@ -38,11 +35,11 @@ on:
       - "apps/api/Dockerfile"
       - "apps/admin/Dockerfile"
       # The two halves of admin's TypeScript 7 build contract. `next build` runs
-      # ONLY here (ci.yml is deliberately lean and scripts/ci-workflows.test.mjs
-      # forbids `next build` in it), so without these a change to either half is
-      # never compiled anywhere before merge — and the compat test guarding them
-      # only regex-matches file text, which a commented-out flag still satisfies.
-      # First failure would otherwise be the Railway image build, post-merge.
+      # ONLY in this bake (ci.yml is deliberately lean and
+      # scripts/ci-workflows.test.mjs forbids `next build` in it), so without
+      # these a change to either half first compiles in the Railway image
+      # build — and the compat test guarding them only regex-matches file text,
+      # which a commented-out flag still satisfies.
       - "apps/admin/next.config.ts"
       - "apps/admin/package.json"
       - "apps/app/Dockerfile.web.railway"
@@ -86,6 +83,14 @@ jobs:
   bake:
     name: Bake Railway images on Depot
     needs: [validate-assets]
+    # A push to main only: the cache writer's guard (#7011 item 3). images.yml
+    # builds the preview and production images in this project, and any build
+    # in a project can add, edit or remove entries in its cache
+    # (depot.dev/docs/security). `no-cache` is documented only as "Do not use
+    # cache when building the image". So a pull request, a manual run and a
+    # depot ci run (ref main, plus an unpushed patch the scan below never
+    # reads) bake nothing.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 45
     permissions:
@@ -93,6 +98,13 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # Installs nothing, so no npm cache.
+          package-manager-cache: false
+      - name: Hidden code in this exact commit (before the bake writes the layer cache)
+        run: node scripts/check-hidden-code.mjs --ref "$GITHUB_SHA"
       - uses: depot/setup-action@15c09a5f77a0840ad4bce955686522a257853461 # v1.7.1
       - name: Bake cache-warm group
         uses: depot/bake-action@1d58c2668346981089b088b7ef36755b206b20e9 # v1.13.0

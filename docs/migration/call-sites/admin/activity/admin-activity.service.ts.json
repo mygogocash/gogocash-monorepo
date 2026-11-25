@@ -1,0 +1,15 @@
+{
+  "file": "admin/activity/admin-activity.service.ts",
+  "module": "admin/activity",
+  "calls": 10,
+  "inTransaction": 1,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "AdminActivityEvent",
+      "calls": 10,
+      "passingSession": 1
+    }
+  ]
+}

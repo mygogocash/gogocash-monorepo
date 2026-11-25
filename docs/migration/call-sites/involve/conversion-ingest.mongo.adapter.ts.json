@@ -1,0 +1,35 @@
+{
+  "file": "involve/conversion-ingest.mongo.adapter.ts",
+  "module": "involve",
+  "calls": 23,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Conversion",
+      "calls": 12,
+      "passingSession": 0
+    },
+    {
+      "model": "Offer",
+      "calls": 5,
+      "passingSession": 0
+    },
+    {
+      "model": "Deeplink",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "GototrackActivationEvent",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "WalletAdjustment",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

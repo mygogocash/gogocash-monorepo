@@ -10,7 +10,7 @@
 
 {"module":"admin/brand-match","calls":3,"passingSession":0,"movedCalls":3,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":2,"files":1,"models":[{"model":"Offer","calls":2,"passingSession":0},{"model":"Brand","calls":1,"passingSession":0}]}
 
-{"module":"admin/brand-pages","calls":21,"passingSession":1,"movedCalls":21,"movedPassingSession":1,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":4,"files":1,"models":[{"model":"Brand","calls":12,"passingSession":0},{"model":"Offer","calls":7,"passingSession":1},{"model":"Coupon","calls":1,"passingSession":0},{"model":"FeeRate","calls":1,"passingSession":0}]}
+{"module":"admin/brand-pages","calls":21,"passingSession":1,"movedCalls":13,"movedPassingSession":1,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":4,"files":3,"models":[{"model":"Brand","calls":12,"passingSession":0},{"model":"Offer","calls":7,"passingSession":1},{"model":"Coupon","calls":1,"passingSession":0},{"model":"FeeRate","calls":1,"passingSession":0}]}
 
 {"module":"admin/category-order","calls":2,"passingSession":0,"movedCalls":2,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":1,"files":1,"models":[{"model":"Category","calls":2,"passingSession":0}]}
 

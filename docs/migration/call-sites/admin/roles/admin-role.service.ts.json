@@ -1,0 +1,20 @@
+{
+  "file": "admin/roles/admin-role.service.ts",
+  "module": "admin/roles",
+  "calls": 12,
+  "inTransaction": 3,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "AdminRoleRecord",
+      "calls": 11,
+      "passingSession": 3
+    },
+    {
+      "model": "UserAdmin",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

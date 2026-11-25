@@ -1,0 +1,30 @@
+{
+  "file": "admin/brand-grouping/brand-join.mongo.adapter.ts",
+  "module": "admin/brand-grouping",
+  "calls": 18,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 9,
+      "passingSession": 0
+    },
+    {
+      "model": "BrandJoin",
+      "calls": 6,
+      "passingSession": 0
+    },
+    {
+      "model": "Brand",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "BrandRoute",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

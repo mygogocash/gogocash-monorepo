@@ -1,0 +1,15 @@
+{
+  "file": "ads/rewarded-ads-double.service.ts",
+  "module": "ads",
+  "calls": 5,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "Point",
+      "calls": 5,
+      "passingSession": 0
+    }
+  ]
+}
