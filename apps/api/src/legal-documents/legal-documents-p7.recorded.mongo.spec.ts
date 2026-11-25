@@ -1,13 +1,14 @@
-import './legal-documents-p7-recorded-env';
 import {
   Logger,
   ValidationPipe,
   type CanActivate,
   type ExecutionContext,
   type INestApplication,
+  type Type,
 } from '@nestjs/common';
 import { MongooseModule, getConnectionToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 import mongoose, { Schema, Types, type Connection, type Model } from 'mongoose';
@@ -37,7 +38,6 @@ import { changedRowsIn } from 'src/test-support/recorded-rows';
 import { recordedServiceCalls } from 'src/test-support/recorded-service-call';
 import { UserReadPort } from 'src/user/user-read.port';
 
-import { LegalDocumentModule } from './legal-document.module';
 import {
   LegalDocumentService,
   legalContentSha256,
@@ -58,7 +58,7 @@ import { TermsDecision } from './schemas/terms-decision.schema';
  * today's service before those calls move behind the data-access layer.
  *
  * Calls this file's routes and service methods reach (current main):
- * LegalDocument.find 315, LegalDocumentRevision.findOne 386,
+ * LegalDocument.find 316, LegalDocumentRevision.findOne 386,
  * LegalDocument.find 399, LegalDocumentRevision.find 400,
  * LegalDocument.create 420, LegalDocumentRevision.create 436,
  * LegalDocumentRevision.findOne 483, LegalDocumentRevision.create 492,
@@ -70,8 +70,8 @@ import { TermsDecision } from './schemas/terms-decision.schema';
  * Left on the service for Part 8, and still reached by some of these routes:
  * User.findByIdAndUpdate 918, TermsAcceptance.updateOne 930,
  * TermsDecision.create 944, TermsDecision.create 971,
- * LegalDocumentRevision.findOne 1002 (findCurrentRow),
- * LegalDocument.findOne 1013 (assertActiveDefinition).
+ * LegalDocumentRevision.findOne 1003 (findCurrentRow),
+ * LegalDocument.findOne 1014 (assertActiveDefinition).
  *
  * There is no cron and no event consumer in this folder. Registration is
  * called by the auth module; this file records LegalDocumentService
@@ -304,6 +304,7 @@ describeLocalMongo(
     let activityDown: LegalDocumentService;
     let revisionWritesDown: LegalDocumentService;
     let documentModel: Model<any>;
+    const savedEnv = new Map<string, string | undefined>();
 
     const readerConn = () => reader;
 
@@ -407,6 +408,19 @@ describeLocalMongo(
     });
 
     beforeAll(async () => {
+      for (const [key, fallback] of [
+        ['JWT_SECRET', 'recorded-legal-jwt'],
+        ['JWT_ADMIN_SECRET', 'recorded-admin-jwt'],
+      ] as const) {
+        savedEnv.set(key, process.env[key]);
+        if (!process.env[key]) {
+          process.env[key] = fallback;
+        }
+      }
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { LegalDocumentModule } = require('./legal-document.module') as {
+        LegalDocumentModule: Type<unknown>;
+      };
       jest.useFakeTimers({
         now: NOW,
         doNotFake: [
@@ -493,10 +507,19 @@ describeLocalMongo(
     }, 120_000);
 
     afterAll(async () => {
-      await connection?.dropDatabase().catch(() => undefined);
-      await reader?.close().catch(() => undefined);
-      await app?.close().catch(() => undefined);
-      jest.useRealTimers();
+      try {
+        await connection?.dropDatabase().catch(() => undefined);
+        await reader?.close().catch(() => undefined);
+        await app?.close().catch(() => undefined);
+      } finally {
+        for (const [key, value] of savedEnv) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+        savedEnv.clear();
+        jest.restoreAllMocks();
+        jest.useRealTimers();
+      }
       if (app) {
         checkEveryStepReplayed(
           replay.unreplayed(),
@@ -738,14 +761,14 @@ describeLocalMongo(
         });
         await putRevision({
           _id: revisionId(1),
-          slug: 'terms-of-service',
-          type: 'terms_of_service',
+          slug: 'other-programme',
+          type: 'general',
           version: '9.9',
         });
         await putRevision({
           _id: revisionId(2),
-          slug: 'other-programme',
-          type: 'general',
+          slug: 'terms-of-service',
+          type: 'terms_of_service',
           version: '9.9',
         });
       },
@@ -767,6 +790,12 @@ describeLocalMongo(
           slug: 'terms-of-service',
           type: 'terms_of_service',
           version: '9.9',
+        });
+        await putRevision({
+          _id: revisionId(2),
+          slug: 'other-programme',
+          type: 'general',
+          version: '8.8',
         });
       },
     );
@@ -1662,6 +1691,15 @@ describeLocalMongo(
           _id: revisionId(2),
           slug: 'programme-notes-ph',
           type: 'general',
+          version: '1.2',
+          effective_at: PAST,
+          markdown: phMarkdown('general', '1.2'),
+          content_sha256: legalContentSha256(phMarkdown('general', '1.2')),
+        });
+        await putRevision({
+          _id: revisionId(3),
+          slug: 'programme-notes-ph',
+          type: 'general',
           version: '1.5',
           effective_at: PAST,
           markdown: phMarkdown('general', '1.5'),
@@ -2408,6 +2446,14 @@ describeLocalMongo(
           { expectedRevision: 0, reason: 'Recorded archive' },
           HQ,
         ),
+      async () => {
+        await putDocument({
+          _id: docId(1),
+          slug: 'programme-notes-ph',
+          type: 'general',
+          market: 'PH',
+        });
+      },
     );
 
     step(
@@ -2853,6 +2899,570 @@ describeLocalMongo(
           market: 'PH',
         });
       },
+    );
+
+    step(
+      '108-create-next-draft-write-refused',
+      { call: 'createNextDraft revision write refused' },
+      () =>
+        settle(() =>
+          revisionWritesDown.createNextDraft(
+            'programme-notes-ph',
+            { version: '2.0', effectiveAt: FUTURE.toISOString() } as never,
+            { id: 'recorder-admin', label: 'recorder@gogocash.co' },
+          ),
+        ),
+      async () => {
+        await putDocument({
+          _id: docId(1),
+          slug: 'programme-notes-ph',
+          type: 'general',
+          market: 'PH',
+        });
+        await putRevision({
+          _id: revisionId(1),
+          slug: 'programme-notes-ph',
+          type: 'general',
+          version: '1.0',
+          markdown: phMarkdown('general', '1.0'),
+          content_sha256: legalContentSha256(phMarkdown('general', '1.0')),
+        });
+      },
+      210,
+    );
+
+    step(
+      '109-create-next-draft-activity-down-rolls-back',
+      { call: 'createNextDraft activity down' },
+      () =>
+        settle(() =>
+          activityDown.createNextDraft(
+            'programme-notes-ph',
+            { version: '2.0', effectiveAt: FUTURE.toISOString() } as never,
+            { id: 'recorder-admin', label: 'recorder@gogocash.co' },
+          ),
+        ),
+      async () => {
+        await putDocument({
+          _id: docId(1),
+          slug: 'programme-notes-ph',
+          type: 'general',
+          market: 'PH',
+        });
+        await putRevision({
+          _id: revisionId(1),
+          slug: 'programme-notes-ph',
+          type: 'general',
+          version: '1.0',
+          markdown: phMarkdown('general', '1.0'),
+          content_sha256: legalContentSha256(phMarkdown('general', '1.0')),
+        });
+      },
+      220,
+    );
+
+    step(
+      '110-admin-list-revisions-store-down',
+      { call: 'getAdminDocuments revisions down' },
+      () => settle(() => revsDown.getAdminDocuments()),
+      async () => {
+        await putDocument({
+          _id: docId(1),
+          slug: 'programme-notes-ph',
+          type: 'general',
+          market: 'PH',
+        });
+      },
+    );
+
+    step(
+      '111-publish-pre-read-store-down',
+      { call: 'publishDraft pre-read down' },
+      () =>
+        settle(() =>
+          revsDown.publishDraft(
+            'programme-notes-ph',
+            revisionId(1).toHexString(),
+            { expectedRevision: 0, requestKey: 'publish-key-1' } as never,
+            { id: 'recorder-admin', label: 'recorder@gogocash.co' },
+          ),
+        ),
+    );
+
+    step(
+      '112-list-public-includes-scheduled-effective-row',
+      { method: 'GET', path: '/legal-documents (scheduled effective)' },
+      () => http('GET', '/legal-documents'),
+      async () => {
+        await putDocument({
+          _id: docId(1),
+          slug: 'programme-notes-ph',
+          type: 'general',
+          market: 'PH',
+        });
+        await putRevision({
+          _id: revisionId(1),
+          slug: 'programme-notes-ph',
+          type: 'general',
+          version: '1.0',
+          publication_status: 'scheduled',
+          effective_at: PAST,
+        });
+      },
+    );
+
+    step(
+      '113-get-version-returns-scheduled-effective-row-at-now',
+      {
+        method: 'GET',
+        path: '/legal-documents/programme-notes-ph/versions/1.0',
+      },
+      () => http('GET', '/legal-documents/programme-notes-ph/versions/1.0'),
+      async () => {
+        await putDocument({
+          _id: docId(1),
+          slug: 'programme-notes-ph',
+          type: 'general',
+          market: 'PH',
+        });
+        await putRevision({
+          _id: revisionId(1),
+          slug: 'programme-notes-ph',
+          type: 'general',
+          version: '1.0',
+          publication_status: 'scheduled',
+          effective_at: NOW,
+        });
+      },
+    );
+
+    step(
+      '114-readiness-accepts-scheduled-effective-terms-and-privacy',
+      { method: 'GET', path: '/legal-documents/readiness (scheduled)' },
+      () => http('GET', '/legal-documents/readiness'),
+      async () => {
+        await putRevision({
+          _id: revisionId(1),
+          slug: 'terms-of-service',
+          type: 'terms_of_service',
+          version: '9.9',
+          publication_status: 'scheduled',
+          effective_at: NOW,
+        });
+        await putRevision({
+          _id: revisionId(2),
+          slug: 'privacy-notice',
+          type: 'privacy_notice',
+          version: '9.9',
+          publication_status: 'scheduled',
+          effective_at: PAST,
+        });
+      },
+    );
+
+    step(
+      '115-current-terms-accepts-scheduled-at-now',
+      { call: 'currentTermsTarget (scheduled at NOW)' },
+      () => settle(() => service.currentTermsTarget(NOW)),
+      async () => {
+        await putRevision({
+          _id: revisionId(1),
+          slug: 'terms-of-service',
+          type: 'terms_of_service',
+          version: '9.9',
+          publication_status: 'scheduled',
+          effective_at: NOW,
+        });
+      },
+    );
+
+    step(
+      '116-create-next-draft-accepts-scheduled-source',
+      {
+        method: 'POST',
+        path: '/admin/legal-documents/programme-notes-ph/drafts (scheduled)',
+      },
+      () =>
+        http(
+          'POST',
+          '/admin/legal-documents/programme-notes-ph/drafts',
+          { version: '2.0', effectiveAt: FUTURE.toISOString() },
+          HQ,
+        ),
+      async () => {
+        await putDocument({
+          _id: docId(1),
+          slug: 'programme-notes-ph',
+          type: 'general',
+          market: 'PH',
+        });
+        await putRevision({
+          _id: revisionId(1),
+          slug: 'programme-notes-ph',
+          type: 'general',
+          version: '1.0',
+          publication_status: 'scheduled',
+          effective_at: FUTURE,
+          markdown: phMarkdown('general', '1.0'),
+          content_sha256: legalContentSha256(phMarkdown('general', '1.0')),
+        });
+      },
+      230,
+    );
+
+    step(
+      '117-create-base-document-omits-market-and-two-generals-share-no-singleton',
+      { method: 'POST', path: '/admin/legal-documents (base + two generals)' },
+      async () => {
+        const baseMd = [
+          '# Programme notes',
+          'Synthetic English paragraph for a recorded legal document.',
+          '**Version:** 1.0',
+          '**เวอร์ชัน:** 1.0',
+          'ข้อความภาษาไทยสำหรับทดสอบ',
+        ].join('\n\n');
+        return {
+          base: await http(
+            'POST',
+            '/admin/legal-documents',
+            createBody(
+              'programme-notes',
+              'general',
+              '1.0',
+              PAST.toISOString(),
+              baseMd,
+            ),
+            HQ,
+          ),
+          firstGeneralPh: await http(
+            'POST',
+            '/admin/legal-documents',
+            createBody('programme-notes-ph', 'general', '1.0'),
+            HQ,
+          ),
+          secondGeneralPh: await http(
+            'POST',
+            '/admin/legal-documents',
+            createBody('other-programme-ph', 'general', '1.0'),
+            HQ,
+          ),
+        };
+      },
+      undefined,
+      240,
+    );
+
+    step(
+      '118-markdown-utf8-byte-limit-boundary-and-refusal',
+      { call: 'createDocument UTF-8 150KB byte check' },
+      async () => {
+        const prefix =
+          '# Programme notes\n\nSynthetic English paragraph.\n\n**Version:** 1.0\n\n**เวอร์ชัน:** 1.0\n\n';
+        const prefixBytes = Buffer.byteLength(prefix, 'utf8');
+        const remaining = 150 * 1024 - prefixBytes;
+        const overMaxMd = `${prefix}${'ก'.repeat(Math.floor(remaining / 3) + 1)}`;
+        const exactMaxMd = `${prefix}${'a'.repeat(remaining)}`;
+        const actor = { id: 'recorder-admin', label: 'recorder@gogocash.co' };
+        const overMax = await settle(() =>
+          service.createDocument(
+            createBody(
+              'programme-notes',
+              'general',
+              '1.0',
+              PAST.toISOString(),
+              overMaxMd,
+            ) as never,
+            actor,
+          ),
+        );
+        const exactMax = await settle(() =>
+          service.createDocument(
+            createBody(
+              'programme-notes',
+              'general',
+              '1.0',
+              PAST.toISOString(),
+              exactMaxMd,
+            ) as never,
+            actor,
+          ),
+        );
+        return {
+          overMaxUtf16Length: overMaxMd.length,
+          overMaxUtf8Bytes: Buffer.byteLength(overMaxMd, 'utf8'),
+          overMax,
+          exactMaxUtf8Bytes: Buffer.byteLength(exactMaxMd, 'utf8'),
+          exactMaxStatus: exactMax.status,
+          exactMaxSlug:
+            exactMax.status === 'ok'
+              ? (exactMax.value as { slug?: string }).slug
+              : null,
+        };
+      },
+      undefined,
+      270,
+    );
+
+    step(
+      '119-markdown-scrubbed-and-single-credential-links-refused',
+      { method: 'POST', path: '/admin/legal-documents (link gates)' },
+      async () => {
+        const bad = async (markdown: string) =>
+          http(
+            'POST',
+            '/admin/legal-documents',
+            createBody(
+              'programme-notes-ph',
+              'general',
+              '1.0',
+              PAST.toISOString(),
+              markdown,
+            ),
+            HQ,
+          );
+        const base = phMarkdown('general', '1.0');
+        return {
+          emptyLabelLink: await bad(`${base}\n\n[](https://example.com/a)`),
+          oversizedLabelLink: await bad(
+            `${base}\n\n[${'a'.repeat(501)}](https://example.com/a)`,
+          ),
+          oversizedHrefLink: await bad(
+            `${base}\n\n[site](https://example.com/${'a'.repeat(2049)})`,
+          ),
+          usernameOnlyLink: await bad(
+            `${base}\n\n[site](https://user@example.com/a)`,
+          ),
+          passwordOnlyLink: await bad(
+            `${base}\n\n[site](https://:pass@example.com/a)`,
+          ),
+        };
+      },
+    );
+
+    step(
+      '120-update-draft-missing-id-and-publish-wrong-slug',
+      { call: 'updateDraft missing id + publishDraft wrong slug' },
+      async () => ({
+        updateMissingId: await http(
+          'PATCH',
+          `/admin/legal-documents/programme-notes-ph/drafts/${revisionId(9).toHexString()}`,
+          { expectedRevision: 0, title: 'Updated title' },
+          HQ,
+        ),
+        publishWrongSlug: await http(
+          'POST',
+          `/admin/legal-documents/other-programme-ph/drafts/${revisionId(1).toHexString()}/publish`,
+          { expectedRevision: 0, requestKey: 'publish-key-wrong-slug' },
+          HQ,
+        ),
+      }),
+      () => seedDraft(),
+    );
+
+    step(
+      '121-publish-same-key-mismatched-payload-hash-refused',
+      { method: 'POST', path: 'publish same key mismatched payload hash' },
+      () =>
+        http(
+          'POST',
+          `/admin/legal-documents/programme-notes-ph/drafts/${revisionId(1).toHexString()}/publish`,
+          { expectedRevision: 1, requestKey: 'publish-key-1' },
+          HQ,
+        ),
+      async () => {
+        const md = phMarkdown('general', '1.0');
+        const contentSha256 = legalContentSha256(md);
+        const payloadHash = createHash('sha256')
+          .update(
+            `programme-notes-ph\n${revisionId(1).toHexString()}\n0\n${contentSha256}\npublish-key-1`,
+          )
+          .digest('hex');
+        await putDocument({
+          _id: docId(1),
+          slug: 'programme-notes-ph',
+          type: 'general',
+          market: 'PH',
+        });
+        await putRevision({
+          _id: revisionId(1),
+          slug: 'programme-notes-ph',
+          type: 'general',
+          version: '1.0',
+          publication_status: 'published',
+          revision: 1,
+          markdown: md,
+          content_sha256: contentSha256,
+          publish_request_key: 'publish-key-1',
+          publish_payload_hash: payloadHash,
+        });
+      },
+    );
+
+    step(
+      '122-publish-at-now-is-published-and-cancel-at-now-or-wrong-slug-refused',
+      { call: 'exact NOW boundaries and cancel wrong slug' },
+      async () => ({
+        publishAtNow: await http(
+          'POST',
+          `/admin/legal-documents/programme-notes-ph/drafts/${revisionId(1).toHexString()}/publish`,
+          { expectedRevision: 0, requestKey: 'publish-key-now' },
+          HQ,
+        ),
+        cancelAtNow: await http(
+          'POST',
+          '/admin/legal-documents/programme-notes-ph/versions/2.0/cancel',
+          { expectedRevision: 0, reason: 'Recorded cancellation' },
+          HQ,
+        ),
+        cancelWrongSlug: await http(
+          'POST',
+          '/admin/legal-documents/missing-programme-ph/versions/3.0/cancel',
+          { expectedRevision: 0, reason: 'Recorded cancellation' },
+          HQ,
+        ),
+      }),
+      async () => {
+        await seedDraft(NOW);
+        await putRevision({
+          _id: revisionId(2),
+          slug: 'programme-notes-ph',
+          type: 'general',
+          version: '2.0',
+          publication_status: 'scheduled',
+          effective_at: NOW,
+        });
+        await putRevision({
+          _id: revisionId(3),
+          slug: 'programme-notes-ph',
+          type: 'general',
+          version: '3.0',
+          publication_status: 'scheduled',
+          effective_at: FUTURE,
+        });
+      },
+      290,
+    );
+
+    step(
+      '123-publish-refuses-snapshot-title-version-and-navigation-conjuncts',
+      { method: 'POST', path: 'publish snapshot conjuncts' },
+      async () => {
+        const cases: Array<[string, number]> = [
+          ['nonStringTitle', 1],
+          ['overlongTitle', 2],
+          ['invalidVersion', 3],
+          ['nonBooleanProfile', 4],
+          ['nonBooleanFooter', 5],
+          ['nonStringLabelEn', 6],
+          ['overlongLabelEn', 7],
+          ['nonStringLabelTh', 8],
+          ['blankLabelTh', 9],
+          ['overlongLabelTh', 10],
+          ['nonIntegerOrder', 11],
+          ['negativeOrder', 12],
+          ['overMaxOrder', 13],
+        ];
+        const out: Record<string, unknown> = {};
+        for (const [label, n] of cases) {
+          out[label] = await http(
+            'POST',
+            `/admin/legal-documents/snapshot-c${n}-ph/drafts/${revisionId(n).toHexString()}/publish`,
+            { expectedRevision: 0, requestKey: `publish-key-c${n}` },
+            HQ,
+          );
+        }
+        return out;
+      },
+      async () => {
+        const patches: Array<[number, Record<string, unknown>]> = [
+          [1, { title: 123 }],
+          [2, { title: 'a'.repeat(201) }],
+          [3, { version: 'bad' }],
+          [4, { 'navigation.profile': 'true' }],
+          [5, { 'navigation.footer': 'false' }],
+          [6, { 'navigation.label_en': 123 }],
+          [7, { 'navigation.label_en': 'a'.repeat(121) }],
+          [8, { 'navigation.label_th': 123 }],
+          [9, { 'navigation.label_th': '   ' }],
+          [10, { 'navigation.label_th': 'a'.repeat(121) }],
+          [11, { 'navigation.order': 1.5 }],
+          [12, { 'navigation.order': -1 }],
+          [13, { 'navigation.order': 10001 }],
+        ];
+        const md = phMarkdown('general', '1.0');
+        const hash = legalContentSha256(md);
+        for (const [n, patch] of patches) {
+          const slug = `snapshot-c${n}-ph`;
+          await putDocument({
+            _id: docId(n),
+            slug,
+            type: 'general',
+            market: 'PH',
+          });
+          await putRevision({
+            _id: revisionId(n),
+            slug,
+            type: 'general',
+            version: '1.0',
+            publication_status: 'draft',
+            markdown: md,
+            content_sha256: hash,
+          });
+          await connection
+            .collection(REVISIONS)
+            .updateOne({ _id: revisionId(n) }, { $set: patch });
+        }
+      },
+    );
+
+    step(
+      '124-publish-accepts-exact-snapshot-boundaries',
+      { method: 'POST', path: 'publish snapshot boundaries' },
+      async () => ({
+        minOrder: await http(
+          'POST',
+          `/admin/legal-documents/programme-notes-ph/drafts/${revisionId(1).toHexString()}/publish`,
+          { expectedRevision: 0, requestKey: 'publish-key-min-bounds' },
+          HQ,
+        ),
+        maxOrder: await http(
+          'POST',
+          `/admin/legal-documents/other-programme-ph/drafts/${revisionId(2).toHexString()}/publish`,
+          { expectedRevision: 0, requestKey: 'publish-key-max-bounds' },
+          HQ,
+        ),
+      }),
+      async () => {
+        await seedDraft();
+        await connection.collection(REVISIONS).updateOne(
+          { _id: revisionId(1) },
+          {
+            $set: {
+              title: 'a'.repeat(200),
+              'navigation.label_en': 'b'.repeat(120),
+              'navigation.label_th': 'c'.repeat(120),
+              'navigation.order': 0,
+            },
+          },
+        );
+        await putDocument({
+          _id: docId(2),
+          slug: 'other-programme-ph',
+          type: 'general',
+          market: 'PH',
+        });
+        await putRevision({
+          _id: revisionId(2),
+          slug: 'other-programme-ph',
+          type: 'general',
+          version: '1.0',
+          publication_status: 'draft',
+          markdown: phMarkdown('general', '1.0'),
+          content_sha256: legalContentSha256(phMarkdown('general', '1.0')),
+          navigation: { ...NAV, order: 10000 },
+        });
+      },
+      300,
     );
 
     step(
