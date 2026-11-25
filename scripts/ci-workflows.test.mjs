@@ -2472,17 +2472,13 @@ test('native-android.yml runs eas build --local on 8-CPU Depot without leaking t
   assert.match(body, /eas build --local/, 'must use eas build --local');
   assert.match(body, /workflow_dispatch:/, 'native Android stays manual until Gate 3');
   assert.match(body, /secrets\.EXPO_TOKEN/, 'needs EXPO_TOKEN for EAS credentials');
-  assert.match(body, /secrets\.DEPOT_TOKEN/, 'optional DEPOT_TOKEN for Gradle cache');
+  // No profile reads Depot Cache (#7011 item 4, preview since #7026 review
+  // O4), so no Depot token and no sccache spike: the tests of item 4 below.
+  assert.doesNotMatch(body, /secrets\.DEPOT_TOKEN/, 'no profile passes a Depot token to the build');
   assert.doesNotMatch(body, /EXPO_PUBLIC_.*DEPOT/, 'never inline DEPOT_TOKEN into the client bundle');
-  assert.match(body, /enable_sccache/, 'sccache spike must be kill-switchable');
+  assert.doesNotMatch(body, /sccache/i, 'no profile installs or runs sccache');
   assert.match(body, /eas-cli@21\.2\.0/, 'native builds must use the newest policy-eligible EAS CLI');
   assert.doesNotMatch(body, /eas-cli@latest/, 'native builds must never install a moving EAS CLI');
-  assert.match(body, /SCCACHE_VERSION=0\.16\.0/, 'sccache must use the newest quarantined release');
-  assert.match(
-    body,
-    /aec995a83ad3dff3d14b6314e08858b7b73d35ca85a5bcf3d3a9ec07dee35588/,
-    'sccache archive must be verified against its official release checksum',
-  );
   assert.match(
     body,
     /EAS_LOCAL_BUILD_ARTIFACTS_DIR/,
@@ -2515,7 +2511,11 @@ test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () =>
   const bake = stripComments(read(DOCKER_CACHE));
   assert.match(bake, /depot\/bake-action@/, 'docker-cache must use depot/bake-action');
   assert.match(bake, /docker-bake\.hcl/, 'docker-cache must bake docker-bake.hcl');
-  assert.match(bake, /id-token:\s*write/, 'docker-cache needs OIDC for Depot');
+  assert.match(
+    bake,
+    /id-token:\s*write/,
+    "the bake keeps id-token: write as bake-action's fallback only: it uses the DEPOT_TOKEN Depot CI injects first (#7026 review L1)",
+  );
   assert.match(read(DEPOT_JSON), /"id"\s*:\s*"8jr212srbj"/, 'depot.json must pin project 8jr212srbj');
 });
 
@@ -4753,12 +4753,15 @@ test('Trivy consumers validate exact exceptions and image inputs before scanning
   assert.match(assetValidation, /scripts\/image-asset-magic-bytes\.test\.mjs/);
   assert.match(assetValidation, /permissions:\s*\n\s+contents:\s*read/);
   assert.doesNotMatch(assetValidation, /id-token:\s*write/, 'mutable PR validation must never receive OIDC authority');
-  assert.match(cacheWarm, /needs:\s*\[validate-assets\]/, 'OIDC bake must wait for asset validation');
-  assert.match(cacheWarm, /permissions:[\s\S]*?id-token:\s*write/, 'only the bake job receives Depot OIDC authority');
+  assert.match(cacheWarm, /needs:\s*\[validate-assets\]/, 'the bake must wait for asset validation');
+  // The bake authenticates with the DEPOT_TOKEN Depot CI injects into every
+  // job, validate-assets included; the grant is bake-action's fallback only
+  // (#7026 review L1).
+  assert.match(cacheWarm, /permissions:[\s\S]*?id-token:\s*write/, 'only the bake job has id-token: write');
   assert.doesNotMatch(
     cacheWarm,
     /scripts\/image-asset-magic-bytes\.test\.mjs/,
-    'OIDC-enabled bake job must not directly execute mutable PR validation code',
+    'the bake job must not directly execute mutable PR validation code',
   );
 });
 
@@ -5841,6 +5844,14 @@ test('DevSecOps lane reuse fails toward a full scan', () => {
 const CACHE_WRITER = 'cache-writer';
 const CACHE_WRITER_IF = "github.event_name == 'push' && github.ref == 'refs/heads/main'";
 const HIDDEN_CODE_AT_SHA = 'node scripts/check-hidden-code.mjs --ref "$GITHUB_SHA"';
+// #7026 review L3: a job that scans $GITHUB_SHA and then builds or saves must
+// work on that commit's tree. Its one checkout takes no input: a ref: or a
+// repository: would put another tree in the workspace than the scan read.
+const assertChecksOutTheScannedCommit = (steps) => {
+  const checkouts = steps.filter((step) => /^actions\/checkout@/.test(actionOf(step)));
+  assert.equal(checkouts.length, 1, 'one checkout, of the commit the scan reads');
+  assert.doesNotMatch(checkouts[0], /^\s*with:/m, "the checkout takes no input, so it checks out the run's own commit");
+};
 const CACHE_PIN = '55cc8345863c7cc4c66a329aec7e433d2d1c52a9';
 // Keys saved before #6768, when every pull request run could save.
 const PRE_6768_KEYS = [
@@ -5992,6 +6003,7 @@ test('exactly one job writes caches: ci.yml cache-writer, on a push to main, aft
   assert.equal(/^ {4}if:\s*(.+?)\s*$/m.exec(job)?.[1], CACHE_WRITER_IF, 'a push to main only; a depot ci run has ref main but is not a push');
   assert.match(job, /cache-write:\s*"true"/);
   const steps = jobSteps(job);
+  assertChecksOutTheScannedCommit(steps);
   const scanAt = steps.findIndex((step) => step.includes(HIDDEN_CODE_AT_SHA));
   assert.ok(scanAt > 0, 'the writer scans the exact commit it saves');
   for (const step of steps.slice(0, scanAt)) {
@@ -7070,8 +7082,33 @@ test('CI gate names the merge commit a pull request run tested, and the pull req
 // has no input that keeps a build from writing it: `no-cache` is documented
 // only as "Do not use cache when building the image". So no run a pull
 // request starts may build in Depot at all.
+//
+// The sweep matches written forms only (#7026 review L2, first pass F3). After
+// `depot configure-docker`, `docker build`, `docker buildx build` and `docker
+// compose build` run on Depot builders (depot.dev/docs/container-builds/
+// how-to-guides/docker-build), and so do Docker's build actions; a root npm
+// script that runs `depot bake` or `depot build` builds there too. Lines
+// continued with `\` are joined first. Code a step runs (a test file, an
+// install script) can still build with the DEPOT_TOKEN Depot CI injects into
+// every job, pull requests included (#7026 review O1), and no sweep sees that.
+const DEPOT_BUILD_ACTION = /^(depot|docker)\/(bake|build-push)-action@/;
+const DEPOT_BUILD_RUN =
+  /\bdepot\s+(bake|build)\b|\bdocker\s+((buildx|image|builder|depot)\s+)?(build|bake)\b|\bdocker(\s+|-)compose\b.*\bbuild\b/;
+const DEPOT_SCRIPT_RUN = new RegExp(
+  `\\bnpm\\s+run(-script)?\\s+(${
+    Object.entries(JSON.parse(read('package.json')).scripts)
+      .filter(([, command]) => DEPOT_BUILD_RUN.test(command))
+      .map(([name]) => escapeRegExp(name))
+      .join('|') || '(?!)'
+  })(?=\\s|$)`,
+);
+const joinedLines = (step) => step.replace(/\\\r?\n/g, ' ');
 const buildsWithDepot = (step) =>
-  /^depot\/(bake|build-push)-action@/.test(actionOf(step)) || /\bdepot[ \t]+(bake|build)\b/.test(step);
+  DEPOT_BUILD_ACTION.test(actionOf(step)) || DEPOT_BUILD_RUN.test(joinedLines(step)) || DEPOT_SCRIPT_RUN.test(joinedLines(step));
+// A step after which any later step of its job can build in Depot: the CLI's
+// setup, or Docker's builds routed there.
+const opensDepotBuilds = (step) =>
+  /^depot\/setup-action@/.test(actionOf(step)) || /\bdepot\s+configure-docker\b/.test(joinedLines(step));
 // A workflow's triggers: the keys two spaces deep under its `on:` block. Any
 // other shape fails here instead of reading as no trigger.
 const workflowTriggers = (body) => {
@@ -7082,12 +7119,17 @@ const workflowTriggers = (body) => {
 };
 const jobCondition = (body, job) => /^ {4}if:\s*(.+?)\s*$/m.exec(jobBlock(body, job))?.[1];
 
-test('no run a pull request starts builds in Depot, the project images.yml builds release images in (#7011 item 3)', () => {
-  const builds = activeSteps().filter(({ step }) => buildsWithDepot(step));
+test('no workflow step a pull-request run reaches builds in Depot (written forms; #7011 item 3)', () => {
+  const builds = activeSteps().filter(({ step }) => buildsWithDepot(step) || opensDepotBuilds(step));
   assert.deepEqual(
-    builds.map(placeOf).sort(),
-    [`${DOCKER_CACHE} bake: Bake cache-warm group`, `${IMAGES} publish: Bake immutable candidates`].sort(),
-    'a new Depot build needs its own pull-request scope test first',
+    builds.map((place) => placeOf(place).replace(/@[0-9a-f]{40}$/, '')).sort(),
+    [
+      `${DOCKER_CACHE} bake: depot/setup-action`,
+      `${DOCKER_CACHE} bake: Bake cache-warm group`,
+      `${IMAGES} publish: depot/setup-action`,
+      `${IMAGES} publish: Bake immutable candidates`,
+    ].sort(),
+    'a new Depot build, Depot CLI setup or `depot configure-docker` needs its own pull-request scope test first',
   );
   for (const place of builds) {
     const body = read(place.file);
@@ -7117,7 +7159,9 @@ test('the docker-cache bake runs on a push to main only, so a pull request, a ma
       );
     }
   }
-  // Pull requests keep the image-input validation, which holds no OIDC.
+  // Pull requests keep the image-input validation. It has no id-token grant,
+  // but it holds the DEPOT_TOKEN Depot CI injects into every job (#7026
+  // review L1), so its scope here is the YAML, not the credential.
   assert.ok(workflowTriggers(body).includes('pull_request'));
   assert.equal(jobCondition(body, 'validate-assets'), undefined, 'every pull request still validates the image inputs');
 });
@@ -7131,6 +7175,14 @@ test('the docker-cache bake scans the exact commit for hidden code before it bak
   }
   const bakeAt = steps.findIndex(buildsWithDepot);
   assert.ok(scanAt < bakeAt, 'the scan passes before the bake starts');
+  // #7026 review L3: the bake builds the commit the scan read. Nothing but the
+  // Depot CLI's setup runs between the two to change the tree.
+  assertChecksOutTheScannedCommit(steps);
+  assert.deepEqual(
+    steps.slice(scanAt + 1, bakeAt).map((step) => actionOf(step).replace(/@.*$/, '')),
+    ['depot/setup-action'],
+    'only the Depot CLI setup runs between the scan and the bake',
+  );
   // A condition such as always() would run the bake after a failed scan.
   for (const step of steps.slice(scanAt, bakeAt + 1)) {
     assert.equal(stepCondition(step), undefined, `${stepTitle(step)} must run only when every step before it passed`);
@@ -7143,8 +7195,9 @@ test('the docker-cache bake scans the exact commit for hidden code before it bak
 // every job, and its ~/.gradle/init.gradle points Gradle at Depot Cache
 // whenever org.gradle.caching is true, which withDepotBuildCache always sets
 // (depot.dev/docs/cache/integrations/gradle). Any job can write Depot Cache,
-// pull requests included, so a release profile uses neither. Only preview,
-// the internal-distribution profile, may.
+// pull requests included, so no profile uses either. That includes preview:
+// its build step holds EXPO_TOKEN too, and a planted Gradle entry for build
+// logic would run in its Gradle daemon (#7026 review O4).
 
 // Evaluates a GitHub expression with the runner's operand semantics: `a && b`
 // is a when a is falsy and b otherwise, `a || b` is a when a is truthy, so
@@ -7222,10 +7275,12 @@ const nativeAndroidProfiles = () => {
 // as the runner resolves it, and the org.gradle.caching value in
 // GRADLE_USER_HOME after every step before the build has run (a later key in
 // a properties file wins).
-const simulateNativeAndroid = ({ profile, sccache }) => {
+const simulateNativeAndroid = (profile) => {
   const values = {
     'inputs.profile': profile,
-    'inputs.enable_sccache': sccache,
+    // The sccache spike's old input, at its old default, so a step that
+    // brings the spike back runs here.
+    'inputs.enable_sccache': true,
     'secrets.DEPOT_TOKEN': 'the-depot-secret',
   };
   const steps = jobSteps(jobBlock(read(NATIVE_ANDROID), 'android'));
@@ -7261,29 +7316,24 @@ const simulateNativeAndroid = ({ profile, sccache }) => {
     rmSync(home, { recursive: true, force: true });
   }
 };
-const releaseProfiles = () => nativeAndroidProfiles().filter((profile) => profile !== 'preview');
 
-test('a release native-android build runs no sccache, so it compiles nothing from Depot Cache (#7011 item 4)', () => {
-  for (const profile of releaseProfiles()) {
-    for (const sccache of [true, false]) {
-      const { ran } = simulateNativeAndroid({ profile, sccache });
-      assert.deepEqual(ran.filter((step) => /sccache/i.test(step)).map(stepTitle), [], `${profile}: no step runs sccache`);
-    }
+test('no native-android build runs sccache, so none compiles from Depot Cache (#7011 item 4, preview since #7026 review O4)', () => {
+  for (const profile of nativeAndroidProfiles()) {
+    const { ran } = simulateNativeAndroid(profile);
+    assert.deepEqual(ran.filter((step) => /sccache/i.test(step)).map(stepTitle), [], `${profile}: no step runs sccache`);
   }
-  // Only the install step sets a compiler launcher, so no job or workflow env
-  // can route a release build through sccache.
-  const body = stripComments(read(NATIVE_ANDROID));
-  const install = jobSteps(jobBlock(body, 'android')).find((step) => /Install sccache/.test(stepTitle(step)));
-  const launchers = (text) => (text.match(/COMPILER_LAUNCHER|RUSTC_WRAPPER/g) ?? []).length;
-  assert.ok(launchers(install) > 0 && launchers(body) === launchers(install), 'the launcher is set in the install step only');
-  // Preview still runs the spike when asked.
-  const preview = simulateNativeAndroid({ profile: 'preview', sccache: true }).ran.map(stepTitle);
-  assert.ok(preview.some((title) => /Install sccache/.test(title)), 'preview keeps the sccache spike');
+  // Depot's SCCACHE_WEBDAV_* do nothing without a compiler launcher, and no
+  // step, job or workflow env sets one.
+  assert.doesNotMatch(
+    stripComments(read(NATIVE_ANDROID)),
+    /sccache|COMPILER_LAUNCHER|RUSTC_WRAPPER/i,
+    'nothing may route a build through sccache',
+  );
 });
 
-test('a release native-android build has the Gradle build cache off in GRADLE_USER_HOME and no Depot token (#7011 item 4)', () => {
-  for (const profile of releaseProfiles()) {
-    const { env, caching } = simulateNativeAndroid({ profile, sccache: true });
+test('every native-android build has the Gradle build cache off in GRADLE_USER_HOME and no Depot token (#7011 item 4, preview since #7026 review O4)', () => {
+  for (const profile of nativeAndroidProfiles()) {
+    const { env, caching } = simulateNativeAndroid(profile);
     // GRADLE_USER_HOME's gradle.properties outranks the project's file, where
     // withDepotBuildCache writes org.gradle.caching=true; only a -D or
     // --build-cache on the command line outranks it.
@@ -7293,32 +7343,27 @@ test('a release native-android build has the Gradle build cache off in GRADLE_US
     // for TURBO_TOKEN, #6768).
     assert.equal(env.DEPOT_TOKEN, '', `${profile}: no Depot token in the build step`);
   }
-  const preview = simulateNativeAndroid({ profile: 'preview', sccache: true });
-  assert.equal(preview.caching, undefined, 'preview keeps the build cache');
-  assert.equal(preview.env.DEPOT_TOKEN, 'the-depot-secret', 'preview keeps the Depot Gradle cache');
   assert.doesNotMatch(
     stripComments(read(NATIVE_ANDROID)),
-    /--build-cache|-Dorg\.gradle\.caching|org\.gradle\.caching=true/,
-    'nothing in the workflow may turn the build cache back on',
+    /secrets\.DEPOT_TOKEN|--build-cache|-Dorg\.gradle\.caching|org\.gradle\.caching=true/,
+    'nothing in the workflow may pass a Depot token or turn the build cache back on',
   );
 });
 
-test('a release native-android build neither restores nor saves an EAS cache (#7011 item 4)', () => {
-  for (const profile of releaseProfiles()) {
-    const { env } = simulateNativeAndroid({ profile, sccache: true });
-    // Expo documents both as overriding EAS_USE_CACHE.
-    assert.equal(env.EAS_RESTORE_CACHE, '0', `${profile}: no EAS cache restore`);
-    assert.equal(env.EAS_SAVE_CACHE, '0', `${profile}: no EAS cache save`);
+test('no native-android build restores or saves an EAS ccache (#7011 item 4, preview since #7026 review O4)', () => {
+  for (const profile of nativeAndroidProfiles()) {
+    const { env } = simulateNativeAndroid(profile);
+    // Both override EAS_USE_CACHE, for the ccache restore and save only
+    // (build-tools 21.1.0, which eas-cli 21.2.0 runs).
+    assert.equal(env.EAS_RESTORE_CACHE, '0', `${profile}: no EAS ccache restore`);
+    assert.equal(env.EAS_SAVE_CACHE, '0', `${profile}: no EAS ccache save`);
   }
-  const preview = simulateNativeAndroid({ profile: 'preview', sccache: true });
-  assert.equal(preview.env.EAS_RESTORE_CACHE, '', 'preview: EAS_USE_CACHE decides');
-  assert.equal(preview.env.EAS_SAVE_CACHE, '', 'preview: EAS_USE_CACHE decides');
   // eas.json's profile env outranks the step env (eas-cli 21.2.0,
-  // build-tools context.ts), so it must not set either one for a release
-  // profile to anything but "0".
+  // build-tools context.ts), so it must not set either one for any profile
+  // to anything but "0".
   const build = JSON.parse(read('apps/app/eas.json')).build;
   const profileEnv = (name) => ({ ...(build[name].extends ? profileEnv(build[name].extends) : {}), ...build[name].env });
-  for (const profile of releaseProfiles()) {
+  for (const profile of nativeAndroidProfiles()) {
     for (const name of ['EAS_RESTORE_CACHE', 'EAS_SAVE_CACHE']) {
       const value = profileEnv(profile)[name];
       assert.ok(value === undefined || value === '0', `eas.json ${profile} sets ${name}=${value}, which outranks the workflow`);
