@@ -1086,7 +1086,7 @@ test('ci.yml secret scan invokes gitleaks without npm', () => {
 
 test('the only GitHub Actions workflow is the Depot macOS iOS lane', () => {
   assert.ok(exists(`${GH_WORKFLOWS_DIR}/README.md`), 'GH workflows README must explain the cutover');
-  const yml = readdirSync(resolve(repoRoot, GH_WORKFLOWS_DIR)).filter((f) => f.endsWith('.yml'));
+  const yml = readdirSync(resolve(repoRoot, GH_WORKFLOWS_DIR)).filter((f) => /\.ya?ml$/.test(f));
   assert.deepEqual(
     yml,
     ['native-ios-macos.yml'],
@@ -5501,12 +5501,13 @@ const PRE_6768_KEYS = [
   'turbo-Linux-45a69b050b1285dd0b7fe3f7d82d303e7c94b095',
   'trivy-db-0.72.0-2026-11-17',
 ];
+// .yml and .yaml: GitHub runs both (#7011 pre-push review).
 const activeWorkflowFiles = () => [
   ...readdirSync(resolve(repoRoot, '.depot/workflows'))
-    .filter((name) => name.endsWith('.yml'))
+    .filter((name) => /\.ya?ml$/.test(name))
     .map((name) => `.depot/workflows/${name}`),
   ...readdirSync(resolve(repoRoot, GH_WORKFLOWS_DIR))
-    .filter((name) => name.endsWith('.yml'))
+    .filter((name) => /\.ya?ml$/.test(name))
     .map((name) => `${GH_WORKFLOWS_DIR}/${name}`),
 ];
 // The steps of a composite action: list items four spaces deep under runs.steps.
@@ -6027,13 +6028,17 @@ test('no workflow or composite uses a combined cache (actions/cache or a setup a
   // when it runs, saves it in a post step, and turns itself on because
   // package.json names npm. Pre-push review: pre-deploy-verify, the images
   // repin job and railway-config-drift restored it before installing the
-  // Railway CLI, with Railway tokens in later steps. No setup action caches.
-  const caching = steps.filter(
-    ({ step }) =>
-      /^actions\/setup-[a-z]+@/.test(actionOf(step)) &&
-      (/^\s*cache:/m.test(step) ||
-        (/^actions\/setup-node@/.test(actionOf(step)) && !/^\s*package-manager-cache:\s*false\s*$/m.test(step))),
-  );
+  // Railway CLI, with Railway tokens in later steps. No setup action caches:
+  // any cache: input but false counts, and so does setup-go with none, since
+  // its cache input defaults to true (#7011 pre-push review).
+  const caching = steps.filter(({ step }) => {
+    const action = actionOf(step);
+    if (!/^actions\/setup-[a-z]+@/.test(action)) return false;
+    const cache = /^\s*cache:[ \t]*["']?([^"'\s]*)/m.exec(step)?.[1];
+    if (cache !== undefined) return cache !== 'false';
+    if (/^actions\/setup-node@/.test(action)) return !/^\s*package-manager-cache:\s*false\s*$/m.test(step);
+    return /^actions\/setup-go@/.test(action);
+  });
   assert.deepEqual(caching.map(placeOf), [], 'a setup action that caches restores and saves like the combined actions/cache');
   assert.deepEqual(
     steps.filter(({ step }) => savesCache(step)).map(placeOf).sort(),

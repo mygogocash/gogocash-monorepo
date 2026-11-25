@@ -118,8 +118,8 @@ runs:
         restore-keys: |
           npm-store-main-${{ runner.os }}-
 
-    # Outside a pull request run, and in the cache writer, the restore above
-    # is skipped, so its cache-hit output is empty and this always runs.
+    # Outside a pull request run, and in the cache writer, the node_modules
+    # restore is skipped, so its cache-hit output is empty and this always runs.
     - name: Install (root, workspace-aware)
       if: steps.nm-cache.outputs.cache-hit != 'true'
       shell: bash
