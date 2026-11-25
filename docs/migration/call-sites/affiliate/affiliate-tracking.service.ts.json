@@ -1,0 +1,15 @@
+{
+  "file": "affiliate/affiliate-tracking.service.ts",
+  "module": "affiliate",
+  "calls": 2,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "file": "ops-alert/shop-orders-watch-runs.mongo.adapter.ts",
+  "module": "ops-alert",
+  "calls": 4,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "ShopOrdersWatchRun",
+      "calls": 4,
+      "passingSession": 0
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "file": "compare/compare.mongo.adapter.ts",
+  "module": "compare",
+  "calls": 2,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "FeeRate",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Offer",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

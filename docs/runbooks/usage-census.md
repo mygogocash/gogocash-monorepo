@@ -9,7 +9,7 @@ which collections and modules production uses (the re-plan on #6529).
   estimated document count, the documents created in the last 30 and 90 days,
   the day of the newest creation, the day of the last write (only where an
   `updatedAt` index exists) and the module folders of
-  `docs/migration/stage-1-modules.rows.jsonl` that call the model, or `unmapped`.
+  `docs/migration/call-sites/` that call the model, or `unmapped`.
 - A question no index answers prints `not counted (no index)`. A query that
   outlives its limit prints `not counted (time limit)`.
 - No document, id, field value, user or password. Dates are rounded to the day.

@@ -294,7 +294,7 @@
 
 {"file":"apps/api/src/involve/involve-click-write.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoInvolveClickWriteAdapter.insertManualActivationReceipt","ordinal":1,"via":"collection()","target":"GOTOTRACK_ACTIVATION_EVENT_COLLECTION"}],"countedUses":[{"kind":"find-and-update","enclosing":"MongoInvolveClickWriteAdapter.countBrandMintFailure","count":1},{"kind":"find-and-update","enclosing":"MongoInvolveClickWriteAdapter.touchExactDestination","count":1},{"kind":"increment","enclosing":"MongoInvolveClickWriteAdapter.countBrandMintFailure","count":1},{"kind":"upsert","enclosing":"MongoInvolveClickWriteAdapter.recordXtraClick","count":2}]}
 
-{"file":"apps/api/src/involve/involve-mint-quota.service.ts","aggregations":[{"enclosing":"InvolveMintQuotaService.rollingUsage","ordinal":1,"stages":["$match","$group","$project"],"nestedStages":[],"pipeline":"in call"}],"countedUses":[{"kind":"distinct","enclosing":"InvolveMintQuotaService.assertAllows","count":1}]}
+{"file":"apps/api/src/involve/involve-mint-quota.mongo.adapter.ts","aggregations":[{"enclosing":"MongoInvolveMintQuotaAdapter.aggregateBrandCountsPerMember","ordinal":1,"stages":["$match","$group","$project"],"nestedStages":[],"pipeline":"in call"}],"countedUses":[{"kind":"distinct","enclosing":"MongoInvolveMintQuotaAdapter.distinctMerchantsForMember","count":1}]}
 
 {"file":"apps/api/src/involve/involve-read.mongo.adapter.ts","aggregations":[{"enclosing":"MongoInvolveReadAdapter.findDuplicateOfferIds","ordinal":1,"stages":["$group","$match","$sort"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoInvolveReadAdapter.listMemberConversions","ordinal":1,"stages":["$match","$addFields","$addFields","$lookup","$unwind","$addFields","$addFields","$project","$sort"],"nestedStages":["$limit"],"pipeline":"in call"}],"countedUses":[{"kind":"expression-filter","enclosing":"MongoInvolveReadAdapter.listMemberConversions","count":1}]}
 
@@ -312,7 +312,7 @@
 
 {"file":"apps/api/src/involve/rejection-reason-index.migration.ts","rawDriverCalls":[{"enclosing":"migrateRejectionReasonIndexes","ordinal":1,"via":"collection()","target":"required.collection"}]}
 
-{"file":"apps/api/src/involve/rejection-reason.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"RejectionReasonService.mapNote","count":1},{"kind":"increment","enclosing":"RejectionReasonService.queueUnmapped","count":2},{"kind":"upsert","enclosing":"RejectionReasonService.mapNote","count":1},{"kind":"upsert","enclosing":"RejectionReasonService.queueUnmapped","count":2}]}
+{"file":"apps/api/src/involve/rejection-reason.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoRejectionReasonAdapter.upsertMapping","count":1},{"kind":"increment","enclosing":"MongoRejectionReasonAdapter.queueUnmapped","count":2},{"kind":"upsert","enclosing":"MongoRejectionReasonAdapter.queueUnmapped","count":2},{"kind":"upsert","enclosing":"MongoRejectionReasonAdapter.upsertMapping","count":1}]}
 
 {"file":"apps/api/src/involve/schemas/affiliate-mint-reservation.schema.ts","expiryIndexes":[{"enclosing":"(module)","ordinal":1,"on":"AffiliateMintReservationSchema","fields":["expires_at"],"time":"0","resolvedTime":"0","partialFilter":"{ status: { $in: ['reserved', 'committed', 'pre_mint_failed', 'provider_rejected'], }, }"}]}
 

@@ -1,0 +1,15 @@
+{
+  "file": "quest-task-engine/quest-outbox.mongo.adapter.ts",
+  "module": "quest-task-engine",
+  "calls": 7,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "QuestOutbox",
+      "calls": 7,
+      "passingSession": 0
+    }
+  ]
+}

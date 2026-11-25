@@ -1,0 +1,15 @@
+{
+  "file": "admin/category-order/category-order.mongo.adapter.ts",
+  "module": "admin/category-order",
+  "calls": 2,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Category",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

@@ -54,7 +54,7 @@ import {
 const API_SRC = path.resolve(__dirname, '..');
 const REPO_ROOT = path.resolve(API_SRC, '../../..');
 
-/** Committed with every Part and checked by the guard spec: one row per module (#6667). */
+/** Written only by `--totals`. The guard spec checks the shards, not this file. */
 export const CALL_SITE_ROWS_PATH = path.join(
   REPO_ROOT,
   'docs/migration/call-sites.rows.jsonl',
@@ -67,6 +67,11 @@ export const CALL_SITE_TOTALS_JSON_PATH = path.join(
 export const CALL_SITE_INVENTORY_MARKDOWN_PATH = path.join(
   REPO_ROOT,
   'docs/migration/call-sites.md',
+);
+/** One JSON file per source file that has at least one model call. */
+export const CALL_SITE_SHARDS_DIR = path.join(
+  REPO_ROOT,
+  'docs/migration/call-sites',
 );
 
 /** The Mongoose model methods that run a statement. */
@@ -893,6 +898,143 @@ export function serializeCallSiteTotals(inventory: CallSiteInventory): string {
   return `${JSON.stringify({ definitions, counts, byMethod }, null, 2)}\n`;
 }
 
+const SRC_PREFIX = 'apps/api/src/';
+/** An adapter behind a port, by its name (the convention of `scripts/lint-model-injection.mjs`). */
+const ADAPTER_FILE = /\.mongo\.adapter\.ts$/;
+
+export type CallSiteShardModel = {
+  model: string;
+  calls: number;
+  passingSession: number;
+};
+
+/**
+ * One source file that has at least one model call. `file` is the path under
+ * `apps/api/src`. `inTransaction` is how many of `calls` pass a session.
+ * `moved` and `locked` are decided for the whole file.
+ */
+export type CallSiteShard = {
+  file: string;
+  module: string;
+  calls: number;
+  inTransaction: number;
+  moved: boolean;
+  locked: boolean;
+  models: CallSiteShardModel[];
+};
+
+/** The path of a scanned file under `apps/api/src`. Refuses anything else. */
+function callSiteSourcePath(file: string): string {
+  if (
+    !file.startsWith(SRC_PREFIX) ||
+    file.includes('\\') ||
+    file.split('/').includes('..')
+  ) {
+    throw new Error(`call-site shard path is not a source file: ${file}`);
+  }
+  const rel = file.slice(SRC_PREFIX.length);
+  if (
+    rel.length === 0 ||
+    rel.startsWith('/') ||
+    rel.split('/').includes('..')
+  ) {
+    throw new Error(`call-site shard path is not a source file: ${file}`);
+  }
+  return rel;
+}
+
+const byCallsThenName =
+  <T extends { calls: number }>(name: (row: T) => string) =>
+  (a: T, b: T) =>
+    b.calls - a.calls || byCodeUnit(name(a), name(b));
+
+/**
+ * One shard per source file that has a model call. Models in a file are
+ * ordered by calls, then by name. The file list is sorted by code unit, so a
+ * second run writes the same bytes. `isLocked` sees the scanned path
+ * (`apps/api/src/...`), the same path the stage-1 table uses.
+ */
+export function callSiteShards(
+  sites: readonly CallSite[],
+  isLocked: (file: string) => boolean,
+): CallSiteShard[] {
+  const byFile = new Map<string, CallSite[]>();
+  for (const site of sites) {
+    const list = byFile.get(site.file);
+    if (list) list.push(site);
+    else byFile.set(site.file, [site]);
+  }
+  return [...byFile.entries()]
+    .sort((a, b) =>
+      byCodeUnit(callSiteSourcePath(a[0]), callSiteSourcePath(b[0])),
+    )
+    .map(([file, fileSites]) => {
+      const models = new Map<string, CallSiteShardModel>();
+      let inTransaction = 0;
+      for (const site of fileSites) {
+        if (site.module !== fileSites[0].module) {
+          throw new Error(`call-site shard mixes modules in ${file}`);
+        }
+        const session = site.inTransaction ? 1 : 0;
+        inTransaction += session;
+        const row = models.get(site.model) ?? {
+          model: site.model,
+          calls: 0,
+          passingSession: 0,
+        };
+        row.calls += 1;
+        row.passingSession += session;
+        models.set(site.model, row);
+      }
+      return {
+        file: callSiteSourcePath(file),
+        module: fileSites[0].module,
+        calls: fileSites.length,
+        inTransaction,
+        moved: ADAPTER_FILE.test(file),
+        locked: isLocked(file),
+        models: [...models.values()].sort(byCallsThenName((row) => row.model)),
+      };
+    });
+}
+
+export function serializeCallSiteShard(shard: CallSiteShard): string {
+  return `${JSON.stringify(
+    {
+      file: shard.file,
+      module: shard.module,
+      calls: shard.calls,
+      inTransaction: shard.inTransaction,
+      moved: shard.moved,
+      locked: shard.locked,
+      models: shard.models.map((row) => ({
+        model: row.model,
+        calls: row.calls,
+        passingSession: row.passingSession,
+      })),
+    },
+    null,
+    2,
+  )}\n`;
+}
+
+/** The shard path for one source file under `apps/api/src`. Refuses a path that leaves the shard directory. */
+export function callSiteShardPath(
+  file: string,
+  dir: string = CALL_SITE_SHARDS_DIR,
+): string {
+  if (
+    file.length === 0 ||
+    file.startsWith('/') ||
+    file.startsWith(SRC_PREFIX) ||
+    file.split('/').includes('..') ||
+    file.includes('\\')
+  ) {
+    throw new Error(`call-site shard path is not a source file: ${file}`);
+  }
+  return path.join(dir, `${file}.json`);
+}
+
 /** The short page a person reads. */
 export function renderCallSiteInventoryMarkdown(
   inventory: CallSiteInventory,
@@ -906,7 +1048,7 @@ export function renderCallSiteInventoryMarkdown(
   return `${[
     '# Model call counts for #6344',
     '',
-    'Generated by `npm run audit:call-sites -w gogocash-api -- --totals` (#6344). Do not edit by hand. This page is refreshed with `--totals` by whoever ends a merge batch, and may be behind the rows file `call-sites.rows.jsonl`, which every Part regenerates and a test checks. For current numbers at any commit, run `--totals` locally. The same totals are in `call-sites.totals.json`.',
+    'Generated by `npm run audit:call-sites -w gogocash-api -- --totals` (#6344). Do not edit by hand. This page is refreshed with `--totals` by whoever ends a merge batch, and may be behind the shard files under `docs/migration/call-sites/`, which every Part regenerates and a test checks. For current numbers at any commit, run `--totals` locally. The same totals are in `call-sites.totals.json`. `call-sites.rows.jsonl` is written only with `--totals` and may be behind those shards.',
     '',
     '## Counts',
     '',

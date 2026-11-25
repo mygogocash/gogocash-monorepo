@@ -1,0 +1,25 @@
+{
+  "file": "admin/lookup/admin-lookup.mongo.adapter.ts",
+  "module": "admin/lookup",
+  "calls": 4,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Conversion",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "MissionOrder",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Withdraw",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

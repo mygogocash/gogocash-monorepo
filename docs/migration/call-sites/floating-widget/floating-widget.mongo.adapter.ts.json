@@ -1,0 +1,15 @@
+{
+  "file": "floating-widget/floating-widget.mongo.adapter.ts",
+  "module": "floating-widget",
+  "calls": 2,
+  "inTransaction": 2,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "FloatingWidgetSet",
+      "calls": 2,
+      "passingSession": 2
+    }
+  ]
+}

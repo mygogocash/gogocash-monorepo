@@ -1,0 +1,110 @@
+{
+  "file": "pdpa/pdpa-gather.mongo.adapter.ts",
+  "module": "pdpa",
+  "calls": 20,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "AffiliateMintReservation",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "CommerceOrder",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Deeplink",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "FavoriteOffer",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "GoGoPassEnrollmentPermit",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "GototrackActivationEvent",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "GototrackUserSettings",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Membership",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "MissionOrder",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Point",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "SocialReward",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "SpendCategory",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "SpendTx",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "SpendWallet",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "TermsAcceptance",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "TermsDecision",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "UserMyCashback",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Withdraw",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "WithdrawMethod",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

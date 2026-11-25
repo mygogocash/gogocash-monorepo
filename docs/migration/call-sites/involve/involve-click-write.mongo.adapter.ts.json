@@ -1,0 +1,25 @@
+{
+  "file": "involve/involve-click-write.mongo.adapter.ts",
+  "module": "involve",
+  "calls": 12,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 6,
+      "passingSession": 0
+    },
+    {
+      "model": "Deeplink",
+      "calls": 5,
+      "passingSession": 0
+    },
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

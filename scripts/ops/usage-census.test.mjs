@@ -27,6 +27,10 @@ import {
   waitForExit,
 } from "../mongo-test-replset.mjs";
 import {
+  listCallSiteShards,
+  readCallSiteModuleModels,
+} from "./read-call-site-shards.mjs";
+import {
   UsageError,
   buildCollectionModules,
   canonicalHosts,
@@ -374,6 +378,7 @@ const ALLOWED_IMPORTS = new Set([
   "node:path",
   "node:url",
   "mongodb",
+  "./read-call-site-shards.mjs",
 ]);
 const REQUIRED_MODULES = new Set(["mongodb-connection-string-url", "mongoose"]);
 const WRITE_NAMES = new Set([
@@ -596,6 +601,16 @@ test("the script touches the database only through readOnlyDb, with only read me
   const source = readFileSync(SCRIPT, "utf8");
   assert.deepEqual(guardViolations(source), []);
   assert.match(source, /readPreference: "secondaryPreferred"/);
+  const reader = readFileSync(
+    path.join(path.dirname(SCRIPT), "read-call-site-shards.mjs"),
+    "utf8",
+  );
+  assert.deepEqual(
+    [...reader.matchAll(/from\s+["']([^"']+)["']/g)].map((match) => match[1]),
+    ["node:fs", "node:path"],
+  );
+  assert.equal(/\b(MongoClient|mongodb)\b/.test(reader), false);
+  assert.deepEqual(guardViolations(reader), ["readOnlyDb or main is missing"]);
 });
 
 test("the structural guard catches an evasion", () => {
@@ -657,24 +672,41 @@ test("the module join maps a certain collection and leaves the rest out", () => 
   assert.equal(map.has("no_such_collection"), false);
 });
 
-test("the module join reads the rows file: one JSON object per line, an empty line between rows (#6667)", () => {
-  const root = mkdtempSync(path.join(os.tmpdir(), "census-rows-"));
+test("the module join reads the shard folder: one JSON file per source file", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "census-shards-"));
   try {
-    mkdirSync(path.join(root, "docs/migration"), { recursive: true });
+    mkdirSync(path.join(root, "docs/migration/call-sites/a"), {
+      recursive: true,
+    });
+    mkdirSync(path.join(root, "docs/migration/call-sites/b"), {
+      recursive: true,
+    });
     mkdirSync(path.join(root, "apps/api/src/widgets"), { recursive: true });
     writeFileSync(
       path.join(root, "apps/api/src/widgets/widget.schema.ts"),
       '@Schema({ collection: "widgets_x" })\nexport class Widget {}\n',
     );
-    const row = (module, calls) =>
-      JSON.stringify({
-        module,
-        calls,
-        models: [{ model: "Widget", calls, passingSession: 0 }],
-      });
+    const shard = (module, calls) =>
+      `${JSON.stringify(
+        {
+          file: `${module}/x.service.ts`,
+          module,
+          calls,
+          inTransaction: 0,
+          moved: false,
+          locked: false,
+          models: [{ model: "Widget", calls, passingSession: 0 }],
+        },
+        null,
+        2,
+      )}\n`;
     writeFileSync(
-      path.join(root, "docs/migration/stage-1-modules.rows.jsonl"),
-      `${row("a", 2)}\n\n${row("b", 1)}\n`,
+      path.join(root, "docs/migration/call-sites/a/a.service.ts.json"),
+      shard("a", 2),
+    );
+    writeFileSync(
+      path.join(root, "docs/migration/call-sites/b/b.service.ts.json"),
+      shard("b", 1),
     );
     const map = buildCollectionModules({ repoRoot: root });
     assert.deepEqual(map.get("widgets_x"), [
@@ -686,12 +718,25 @@ test("the module join reads the rows file: one JSON object per line, an empty li
   }
 });
 
-test("the module join reads the committed rows file of this repository", () => {
-  const rows = readFileSync(
-    path.join(REPO_ROOT, "docs/migration/stage-1-modules.rows.jsonl"),
-    "utf8",
+test("the module join reads the committed shards of this repository", () => {
+  const shards = listCallSiteShards(REPO_ROOT);
+  const modules = readCallSiteModuleModels(REPO_ROOT);
+  assert.ok(shards.length > 50);
+  assert.ok(modules.length > 50);
+  const summed = new Map();
+  for (const shard of shards) {
+    summed.set(shard.module, (summed.get(shard.module) ?? 0) + shard.calls);
+  }
+  const fromReader = new Map(
+    modules.map((row) => [
+      row.module,
+      row.models.reduce((total, model) => total + model.calls, 0),
+    ]),
   );
-  assert.ok(rows.split("\n").filter(Boolean).length > 50);
+  assert.deepEqual(
+    [...summed.entries()].sort(),
+    [...fromReader.entries()].sort(),
+  );
 });
 
 // Needs a local mongod: skipped unless the repo's pinned binary is cached.
