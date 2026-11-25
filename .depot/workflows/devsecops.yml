@@ -275,19 +275,21 @@ jobs:
       # upgrade must not inherit the old DB layout. The main- namespace started
       # empty with #6768, so no DB a pull request run saved before then matches.
       #
-      # A push restores nothing (#6768 follow-up, 25 Nov 2026): a pull request
-      # job can save an entry under any key (probe #7012), so a newer
+      # Only a pull request run restores (#7011 item 5): a pull request job
+      # can save an entry under any key (probe #7012), so a newer
       # trivy-db-main- entry could be one it planted, and actions/cache
-      # unpacks with tar -P. A push downloads the DB, scans with it, and saves
-      # it for pull request runs. The cost: a registry outage now reaches a
-      # push to main, as it did before the cache existed.
+      # unpacks with tar -P. A push, the weekly schedule, a manual run and a
+      # depot ci run download the DB and scan with it, so a planted DB cannot
+      # turn their verdict green; a push to main then saves it for pull
+      # request runs. The cost: a registry outage now reaches those runs, as
+      # it did before the cache existed.
       - name: Resolve cache day (UTC)
         if: steps.reuse.outputs.reused != 'true'
         id: cache-day
         run: echo "utc=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
       - name: Restore Trivy DB cache
         id: trivy-db
-        if: steps.reuse.outputs.reused != 'true' && github.event_name != 'push'
+        if: steps.reuse.outputs.reused != 'true' && github.event_name == 'pull_request'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.TRIVY_CACHE_DIR }}
@@ -310,7 +312,7 @@ jobs:
           # Attempt 1 doubles as the cache fast path: if the step above restored
           # a DB whose NextUpdate has not passed, trivy returns instantly without
           # touching either --db-repository, so a CDN outage is invisible here.
-          # A push restored none, so it always downloads.
+          # Only a pull request run restores one; every other run downloads.
           #
           # Six attempts, not four: the 2026-08-07 outage exhausted four while
           # mirror.gcr.io was intermittently 404ing a layer mid-download, and it
