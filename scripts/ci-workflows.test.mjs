@@ -4961,11 +4961,15 @@ test('images.yml keeps Candidate · scan · promote digest fail-closed (not advi
 // #7011, the interim fix for #7026's open item O1: Depot CI injects a job
 // token into every job, and a pull-request job has built in project
 // 8jr212srbj with one. Any build in a project can write its cache, so the
-// release images reuse none of it. At the pin, depot/bake-action v1.13.0
-// turns `no-cache: true` into `depot bake --no-cache`, "Do not use cache when
-// building the image". That build still writes its own layers to the cache:
-// this stops the release images reading a planted layer, not anyone writing
-// one. Keeping pull-request jobs from building there is a Depot-side control.
+// release images reuse no build-step layer from it. At the pin,
+// depot/bake-action v1.13.0 turns `no-cache: true` into
+// `depot bake --no-cache`, "Do not use cache when building the image": every
+// RUN, and every later step in its stage, re-runs. Each stage's base image,
+// a `# syntax` frontend image and the WORKDIR before the stage's first RUN
+// can still come from the cache, and that build still writes its own layers
+// there. So this stops the release images reusing a planted build-step
+// layer, and stops no one writing to the cache. Only keeping pull-request
+// jobs from building there, a Depot-side control, closes both.
 // The inputs a step passes in its `with:` block, as [key, value] pairs, read
 // two spaces deeper than `with:`. A deeper line continues a value; any other
 // line there fails instead of reading as no input.
@@ -4984,7 +4988,7 @@ const stepInputs = (step) => {
   return inputs;
 };
 
-test('images.yml builds every image with no-cache, so a release image reuses no layer a pull-request job could have written (#7011, #7026 O1)', () => {
+test('images.yml builds every image with no-cache, so a release image reuses no build-step layer a pull-request job could have written (#7011, #7026 O1)', () => {
   const builds = activeSteps().filter(({ file, step }) => file === IMAGES && buildsWithDepot(step));
   assert.ok(builds.length > 0, 'images.yml must hold a Depot build for this test to read');
   for (const place of builds) {
