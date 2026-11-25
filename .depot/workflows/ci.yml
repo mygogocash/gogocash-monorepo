@@ -185,6 +185,8 @@ jobs:
               - 'scripts/ops/tiktok-shop-1525*'
               # The card-delivery skill's scripts: tests/run-all.sh runs in the delivery job.
               - '.claude/skills/gogocash-card-delivery/**'
+              # The preview-check skill: its node:test suite runs in the delivery job (#5795).
+              - '.claude/skills/gogocash-preview-check/**'
               # scripts/perf-budgets.test.mjs reads these (#3359): the budget
               # file, the #3346 table its baselines are traced to, and the
               # Brotli settings production serves.
@@ -214,6 +216,9 @@ jobs:
               - 'docker-bake.hcl'
               - 'apps/app/Dockerfile.web.depot'
               - 'apps/app/Dockerfile.web.railway'
+              # The #5795 contract test reads the preview-check skill folder (its
+              # suite files and every test file the delivery step must reach).
+              - '.claude/skills/gogocash-preview-check/**'
 
   # The api gates run as three parallel jobs: serialized they were the
   # longest job in CI (~118s); split, wall clock tracks the slowest leg.
@@ -562,6 +567,17 @@ jobs:
       # workflows: offline tests with throwaway repos and a stub gh (git, jq, python3, node;
       # the zsh passes are skipped when the runner has no zsh).
       - run: bash .claude/skills/gogocash-card-delivery/scripts/tests/run-all.sh
+      # The preview-check skill's suite (#5795): its masking rules, network and write
+      # guards, theme check and CLI. The step passes the test files, not the folder:
+      # Node 26.5.1 loads a folder argument as a module and runs no test. failglob
+      # fails the step when the glob matches no file; without it bash hands node the
+      # pattern, and node runs no test and exits 0 (#7016 fix round 1). The browser
+      # tests need Google Chrome (channel "chrome"). This job installs none, but the
+      # runner image had it on 25 Nov 2026 (#7016: all 152 tests ran). Without it the
+      # two browser suites print as skipped ("Chrome is not available") and the pure
+      # tests still run.
+      - name: Preview-check skill tests (browser tests skip without Google Chrome)
+        run: shopt -s failglob; node --test .claude/skills/gogocash-preview-check/scripts/*.test.mjs
 
   # The api test shard contract (scripts/ci/api-test-shards.test.mjs) runs jest
   # for real: four --listTests calls and a shard run that builds coverage for
