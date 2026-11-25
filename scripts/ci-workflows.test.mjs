@@ -2532,14 +2532,14 @@ test('short installed CI jobs ride the 4-vCPU runner (cost cut 2026-11-11)', () 
   }
 });
 
-// #7020 cut 3, part A (25 Nov 2026): fifteen low-CPU jobs ride one size
+// #7020 cut 3, part A (25 Nov 2026): fourteen low-CPU jobs ride one size
 // smaller. Their steps are unchanged; only the sandbox is. Each fit the smaller
 // box in its 18-25 Nov CPU and memory samples (#7020, item 3). Left out on
 // memory or time: api-typecheck, mutation, delivery-api-shards, semgrep, app
-// and admin-test. Moving one back up is fine; do it with a reason.
+// and admin-test, and the delivery guards (next test). Moving one back up is
+// fine; do it with a reason.
 const ONE_SIZE_SMALLER_7020 = [
   // 4 -> 2 vCPU: a cached install, then a lint, a scan or a short test run.
-  [CI, 'delivery', 'depot-ubuntu-24.04'],
   [CI, 'api-lint', 'depot-ubuntu-24.04'],
   [CI, 'repo-wide', 'depot-ubuntu-24.04'],
   [DEVSECOPS, 'gitleaks', 'depot-ubuntu-24.04'],
@@ -2565,6 +2565,19 @@ test('low-CPU jobs ride one size smaller (#7020 cut 3, part A)', () => {
       `${file} ${job} must run on ${label}`,
     );
   }
+});
+
+test('the delivery guards stay on 4 vCPU: one fewer core runs their test files one at a time (#7020 cut 3 trial)', () => {
+  // `node --test` runs os.availableParallelism() - 1 files at once: three on
+  // 4 vCPU, one on 2. In #7020's trial (Depot attempt cs99vc493b, 25 Nov) the
+  // job took 538.6 s on 2 vCPU against a 448.8 s median on 4, and its
+  // 10-minute timeout leaves no room for that on a main push, which installs
+  // from a clean tree (#7017).
+  assert.match(
+    jobBlock(read(CI), 'delivery'),
+    /^\s{4}runs-on:\s*depot-ubuntu-24\.04-4\s*$/m,
+    'delivery must run on depot-ubuntu-24.04-4',
+  );
 });
 
 test('setup-node composite pins Node 26.5.1 and installs with npm ci', () => {
