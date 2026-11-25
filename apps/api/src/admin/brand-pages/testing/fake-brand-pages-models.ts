@@ -177,7 +177,9 @@ function fieldMatches(values: unknown[], condition: unknown): boolean {
             !(operand as unknown[]).some((excluded) => same(value, excluded)),
         );
       case '$ne':
-        return !values.some((value) => same(value, operand));
+        return operand === null
+          ? !values.some((value) => value === null || value === undefined)
+          : !values.some((value) => same(value, operand));
       case '$exists':
         return values.some((value) => value !== undefined) === operand;
       case '$elemMatch':

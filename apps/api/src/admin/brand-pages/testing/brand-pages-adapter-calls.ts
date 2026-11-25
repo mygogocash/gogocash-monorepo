@@ -534,6 +534,99 @@ export const ADAPTER_CASES: readonly AdapterCase[] = [
     ],
   },
   {
+    name: 'moveProgramInUseSnapshot (unknown previous): the first snapshot write',
+    run: (port) =>
+      port.moveProgramInUseSnapshot(BRAND, {
+        country: 'TH',
+        setAt: SET_AT,
+        knownPrevious: false,
+        previousInUseOfferId: null,
+        nextInUseOfferId: OFFER_2,
+      }),
+    calls: () => [
+      {
+        model: 'Brand',
+        method: 'updateOne',
+        args: [
+          { _id: oid(BRAND) },
+          { $set: { 'program_orders.$[o].in_use_offer_id': oid(OFFER_2) } },
+          {
+            arrayFilters: [
+              {
+                'o.country': 'TH',
+                'o.set_at': SET_AT,
+                'o.in_use_offer_id': { $exists: false },
+              },
+            ],
+          },
+        ],
+        chain: ['then'],
+      },
+    ],
+  },
+  {
+    name: 'moveProgramInUseSnapshot (known null previous): from none in use',
+    run: (port) =>
+      port.moveProgramInUseSnapshot(BRAND, {
+        country: 'TH',
+        setAt: SET_AT,
+        knownPrevious: true,
+        previousInUseOfferId: null,
+        nextInUseOfferId: OFFER_2,
+      }),
+    calls: () => [
+      {
+        model: 'Brand',
+        method: 'updateOne',
+        args: [
+          { _id: oid(BRAND) },
+          { $set: { 'program_orders.$[o].in_use_offer_id': oid(OFFER_2) } },
+          {
+            arrayFilters: [
+              {
+                'o.country': 'TH',
+                'o.set_at': SET_AT,
+                'o.in_use_offer_id': null,
+              },
+            ],
+          },
+        ],
+        chain: ['then'],
+      },
+    ],
+  },
+  {
+    name: 'moveProgramInUseSnapshot (next null, null setAt): none can serve',
+    run: (port) =>
+      port.moveProgramInUseSnapshot(BRAND, {
+        country: 'TH',
+        setAt: null,
+        knownPrevious: true,
+        previousInUseOfferId: OFFER_1,
+        nextInUseOfferId: null,
+      }),
+    calls: () => [
+      {
+        model: 'Brand',
+        method: 'updateOne',
+        args: [
+          { _id: oid(BRAND) },
+          { $set: { 'program_orders.$[o].in_use_offer_id': null } },
+          {
+            arrayFilters: [
+              {
+                'o.country': 'TH',
+                'o.set_at': null,
+                'o.in_use_offer_id': oid(OFFER_1),
+              },
+            ],
+          },
+        ],
+        chain: ['then'],
+      },
+    ],
+  },
+  {
     name: 'multiLinkAutoPickCandidates: the daily auto-pick read (main-link-auto-pick.cron :103)',
     run: (port) => port.multiLinkAutoPickCandidates(),
     calls: () => [
