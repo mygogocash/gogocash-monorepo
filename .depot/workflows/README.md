@@ -36,8 +36,9 @@ release-age window.
 
 | Job class                                                    | Label                  |
 | ------------------------------------------------------------ | ---------------------- |
-| Heavy (api test shards / app typecheck + test shards / admin-test / mutation, advisory / real-Mongo recorded nightly / real-Mongo spec shards) | `depot-ubuntu-24.04-8` |
-| Medium (api and admin typecheck + lint / api tests join / mcp / delivery + delivery-api-shards / repo-wide / gototrack / bake / scans) | `depot-ubuntu-24.04-4` |
+| Heavy (api test shards / app typecheck + test shards / admin-test / mutation, advisory / real-Mongo spec shards) | `depot-ubuntu-24.04-8` |
+| Medium (api typecheck / api tests join / delivery + delivery-api-shards / semgrep / bake; perf budgets; real-Mongo recorded nightly) | `depot-ubuntu-24.04-4` |
+| Light, installed (api lint / admin typecheck + lint / mcp / packages / repo-wide / gototrack / cache writer / gitleaks / trivy; E2E preview), since #7020 cut 3 | `depot-ubuntu-24.04`   |
 | Light (changes / workflows / ci-gate / knowledge / secrets; pre-deploy verify, smokes, Railway drift; real-Mongo spec plan and summary) | `depot-ubuntu-24.04`   |
 
 ## CI gate speedups
