@@ -56,8 +56,9 @@ import { QuestOutbox, QuestOutboxSchema } from './schemas/quest-outbox.schema';
  * Each step resets `Types.ObjectId` (`PROCESS_UNIQUE` and `index`) and
  * passes a fixed `_id`, so a minted id cannot drift between record and
  * replay. Driver commands drop `lsid`, `txnNumber` and `$db`. Insert
- * `_id`s stay. A commit or abort is its own command. The clock is 12:00
- * on 21 Nov 2026 in Bangkok.
+ * `_id`s stay. A commit or abort is its own command. The clock starts at
+ * 12:00 on 21 Nov 2026 in Bangkok, and each step runs as many minutes
+ * later as its number.
  */
 jest.mock('src/common/referral-code', () => {
   const actual = jest.requireActual('src/common/referral-code');
@@ -308,9 +309,37 @@ describeLocalMongo(
       };
     };
 
+    /**
+     * The rows of `inner`, each with its keys in one order. An upsert lets
+     * the server lay out the row it creates, and it puts the filter's fields
+     * forward or backward from one call to the next. The replay compares
+     * without regard to key order, but two recordings of the same code would
+     * differ in their bytes.
+     */
+    function withSortedRowKeys(inner: EffectSource): EffectSource {
+      return {
+        begin: () => inner.begin(),
+        end: async () =>
+          ((await inner.end()) as Array<{ row: Record<string, unknown> }>).map(
+            (change) => ({
+              ...change,
+              row: Object.fromEntries(
+                Object.entries(change.row).sort(([left], [right]) =>
+                  left < right ? -1 : left > right ? 1 : 0,
+                ),
+              ),
+            }),
+          ),
+      };
+    }
+
     const rowChanges = (): EffectSource => {
+      // Only the terms acceptance is upserted on a filter of several fields.
       const sources = Object.fromEntries(
-        STORED.map((name) => [name, changedRowsIn(() => connection, name)]),
+        STORED.map((name) => {
+          const changes = changedRowsIn(() => connection, name);
+          return [name, name === TERMS ? withSortedRowKeys(changes) : changes];
+        }),
       ) as Record<string, EffectSource>;
       return {
         async begin() {
@@ -532,12 +561,20 @@ describeLocalMongo(
     function build(
       options: {
         journal?: boolean;
+        /** The read that says whether the journal is required fails. */
+        journalFails?: Error;
+        /** The fence fails, after it is logged. */
+        fenceFails?: Error;
         ready?: Error;
         availability?: Error;
         launched?: readonly string[];
-        bonus?: boolean | Error | 'absent' | 'not-an-error';
-        window?: number | Error | 'absent';
+        /** `answers` is what the provider returns, whatever its type. */
+        bonus?:
+          boolean | Error | 'absent' | 'not-an-error' | { answers: unknown };
+        window?: number | Error | 'absent' | { answers: unknown };
         notify?: boolean;
+        /** With `notify`: the hook that fails, after it is logged. */
+        hookFails?: 'analytics' | 'notify';
         connection?: Connection;
         userModel?: Model<User>;
         termsModel?: Model<TermsAcceptance>;
@@ -548,7 +585,9 @@ describeLocalMongo(
     ): AccountRegistrationService {
       const journal = options.journal === true;
       const topology = {
-        durableJournalRequired: jest.fn().mockResolvedValue(journal),
+        durableJournalRequired: options.journalFails
+          ? jest.fn().mockRejectedValue(options.journalFails)
+          : jest.fn().mockResolvedValue(journal),
         assertReady: options.ready
           ? jest.fn().mockRejectedValue(options.ready)
           : jest
@@ -556,10 +595,19 @@ describeLocalMongo(
               .mockResolvedValue({ supported: true, topology: 'replica-set' }),
       };
       const revisionFence = {
-        freezeMatchingInSession: jest.fn(async (at: Date) => {
-          hooks.fence.push(at.toISOString());
-          return 0;
-        }),
+        freezeMatchingInSession: jest.fn(
+          async (at: Date, session?: { inTransaction?: () => boolean }) => {
+            // The fence belongs to the registration's own transaction. A
+            // call made without that open session says so in the log.
+            hooks.fence.push(
+              session?.inTransaction?.() === true
+                ? at.toISOString()
+                : `${at.toISOString()} outside the transaction`,
+            );
+            if (options.fenceFails) throw options.fenceFails;
+            return 0;
+          },
+        ),
       };
       const launched = options.launched ?? ['TH'];
       const marketAvailability = {
@@ -577,27 +625,35 @@ describeLocalMongo(
       const bonusProvider =
         bonus === undefined || bonus === 'absent'
           ? undefined
-          : jest.fn(async () => {
+          : jest.fn(async (): Promise<boolean> => {
               if (bonus === 'not-an-error') throw 'bonus down';
               if (bonus instanceof Error) throw bonus;
+              // Typed boolean. A step may send what a broken provider
+              // could, and the cast is what lets it.
+              if (typeof bonus === 'object') return bonus.answers as boolean;
               return bonus;
             });
       const window = options.window;
       const windowProvider =
         window === undefined || window === 'absent'
           ? undefined
-          : jest.fn(async () => {
+          : jest.fn(async (): Promise<number> => {
               if (window instanceof Error) throw window;
+              if (typeof window === 'object') return window.answers as number;
               return window;
             });
       const notify = options.notify
         ? jest.fn(async (value: unknown) => {
             hooks.notify.push(value);
+            if (options.hookFails === 'notify') throw new Error('mail down');
           })
         : undefined;
       const analytics = options.notify
         ? jest.fn((value: unknown) => {
             hooks.analytics.push(value);
+            if (options.hookFails === 'analytics') {
+              throw new Error('analytics down');
+            }
           })
         : undefined;
       return new AccountRegistrationService(
@@ -709,7 +765,107 @@ describeLocalMongo(
       }) as Model<User>;
     }
 
-    function unsupportedConnection(message?: string): Connection {
+    /**
+     * The real model, except the calls of `method` that `fails` picks. Those
+     * go to the same method on `down`, a view the server refuses, so the
+     * error is the server's own. `nth` counts this model's calls of `method`
+     * from 1, and `args` are the call's arguments.
+     */
+    function failingCalls<T extends object>(
+      real: T,
+      down: T,
+      method: string,
+      fails: (nth: number, args: unknown[]) => boolean = () => true,
+    ): T {
+      let calls = 0;
+      return new Proxy(real, {
+        get(target, prop, receiver) {
+          if (prop === method) {
+            return (...args: unknown[]) => {
+              calls += 1;
+              const model = (fails(calls, args) ? down : target) as unknown as {
+                [name: string]: (...rest: unknown[]) => unknown;
+              };
+              return model[method](...args);
+            };
+          }
+          const value = Reflect.get(target, prop, receiver);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+    }
+
+    /** Another account with the same firebase id, stored mid-call. */
+    async function insertCompetingAccount(
+      stored: Record<string, unknown> = userDocument(
+        IDS.other,
+        'firebase-new',
+        { email: 'stored@example.com' },
+      ),
+    ): Promise<void> {
+      await connection.collection(USERS).insertOne(stored);
+    }
+
+    /**
+     * The users model `inner`. Just before the call of `method` that `when`
+     * picks, `arrive` runs: what another request commits in the middle of
+     * this one. `nth` counts this model's calls of `method` from 1. Left out,
+     * `when` picks the first call alone, so a callback the driver runs again
+     * does not meet a second arrival.
+     */
+    function arrivingBefore(
+      method: 'create' | 'findOneAndUpdate' | 'findById' | 'findOne',
+      arrive: () => Promise<void>,
+      when: (nth: number, args: unknown[]) => boolean = (nth) => nth === 1,
+      inner: Model<User> = users,
+    ): Model<User> {
+      const model = inner as unknown as {
+        [name: string]: (...rest: unknown[]) => unknown;
+      };
+      let calls = 0;
+      return new Proxy(inner, {
+        get(target, prop, receiver) {
+          if (prop === method) {
+            return async (...args: unknown[]) => {
+              calls += 1;
+              if (when(calls, args)) await arrive();
+              return model[method](...args);
+            };
+          }
+          const value = Reflect.get(target, prop, receiver);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      }) as Model<User>;
+    }
+
+    /**
+     * Real users whose create first lets the other account in. The first read
+     * has already missed it. Outside a transaction the real create then meets
+     * the server's own duplicate key on `id_firebase`. Inside one, the account
+     * landed after the transaction's first read, so the create is a write
+     * conflict and the driver runs the callback again.
+     */
+    function duplicateFirebaseOnCreate(
+      stored?: Record<string, unknown>,
+    ): Model<User> {
+      return arrivingBefore('create', () => insertCompetingAccount(stored));
+    }
+
+    async function seedInviter(): Promise<void> {
+      await connection.collection(USERS).insertOne(
+        userDocument(IDS.kept, 'kept-firebase', {
+          email: 'kept@example.com',
+        }),
+      );
+    }
+
+    function unsupportedConnection(
+      message?: string,
+      tags: { code: number; codeName: string } = {
+        code: 20,
+        codeName: 'IllegalOperation',
+      },
+    ): Connection {
       return new Proxy(connection, {
         get(target, prop, receiver) {
           if (prop === 'startSession') {
@@ -720,11 +876,48 @@ describeLocalMongo(
                     message ??
                       'Transaction numbers are only allowed on a replica set member or mongos',
                   ),
-                  { code: 20, codeName: 'IllegalOperation' },
+                  tags,
                 );
               },
               endSession: async () => undefined,
             });
+          }
+          const value = Reflect.get(target, prop, receiver);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      }) as Connection;
+    }
+
+    /**
+     * Real sessions whose first commit finds the transaction gone. Just
+     * before that commit the server is told to kill the session, which aborts
+     * its open transaction. The commit then fails with an error the driver
+     * takes for transient (NoSuchTransaction on MongoDB 8.3.7), and the driver
+     * runs the whole callback again. Nothing is faked: the abort, the error
+     * and the retry are the server's and the driver's own. A recording shows
+     * the second run, not the error.
+     */
+    function firstCommitFails(): Connection {
+      return new Proxy(connection, {
+        get(target, prop, receiver) {
+          if (prop === 'startSession') {
+            return async () => {
+              const session = await target.startSession();
+              const commit = session.commitTransaction.bind(session);
+              let commits = 0;
+              session.commitTransaction = async (
+                ...args: Parameters<typeof commit>
+              ): Promise<void> => {
+                commits += 1;
+                if (commits === 1) {
+                  await target
+                    .db!.admin()
+                    .command({ killSessions: [{ id: session.id!.id }] });
+                }
+                return commit(...args);
+              };
+              return session;
+            };
           }
           const value = Reflect.get(target, prop, receiver);
           return typeof value === 'function' ? value.bind(target) : value;
@@ -775,6 +968,22 @@ describeLocalMongo(
       });
     }
 
+    /**
+     * Puts the environment back key by key, in place. Assigning a copy to
+     * `process.env` would swap jest's string-coercing object for a plain one
+     * for the rest of the file.
+     */
+    function restoreEnv(snapshot: Record<string, string | undefined>): void {
+      for (const key of Object.keys(process.env)) {
+        if (snapshot[key] === undefined) delete process.env[key];
+      }
+      for (const [key, value] of Object.entries(snapshot)) {
+        if (value !== undefined && process.env[key] !== value) {
+          process.env[key] = value;
+        }
+      }
+    }
+
     async function withEnv(
       vars: Record<string, string | undefined>,
       run: () => Promise<unknown>,
@@ -787,7 +996,7 @@ describeLocalMongo(
       try {
         return await run();
       } finally {
-        process.env = before;
+        restoreEnv(before);
       }
     }
 
@@ -887,14 +1096,14 @@ describeLocalMongo(
     const originalEnv = { ...process.env };
 
     beforeEach(async () => {
-      process.env = { ...originalEnv };
+      restoreEnv(originalEnv);
       jest.setSystemTime(FROZEN);
       pinObjectIds();
       await empty();
     });
 
     afterAll(async () => {
-      process.env = { ...originalEnv };
+      restoreEnv(originalEnv);
       jest.useRealTimers();
       await connection?.close();
     });
@@ -1534,14 +1743,16 @@ describeLocalMongo(
     step(
       '75-compensating-duplicate-firebase-keeps-the-winner',
       { path: 'compensating', unique: 'id_firebase' },
-      () => answer(build({ connection: unsupportedConnection() }), input()),
-      async () => {
-        await connection.collection(USERS).insertOne(
-          userDocument(IDS.other, 'firebase-new', {
-            email: 'stored@example.com',
+      () =>
+        answer(
+          build({
+            connection: unsupportedConnection(),
+            // Seeded before the call, the other account is found by the first
+            // read and the step is 52 again. It has to land after that read.
+            userModel: duplicateFirebaseOnCreate(),
           }),
-        );
-      },
+          input(),
+        ),
     );
     step(
       '76-v2-inviter-without-a-notify-hook',
@@ -1704,6 +1915,640 @@ describeLocalMongo(
           input(),
         );
       },
+    );
+
+    // Steps 85 onward answer the review at c413b75. Each gives a gate, a
+    // failure or a transaction that only the command log showed a step whose
+    // answer or rows change when that code is wrong.
+
+    // The two stamp gates: answers they turn away, and the lowest window.
+    const stampCases: Array<[string, Parameters<typeof build>[0], boolean]> = [
+      // Not a boolean, so no stamp, whichever way the schema would cast it:
+      // 'true' to true, 0 to false.
+      [
+        '85-legacy-bonus-answer-is-a-string',
+        { bonus: { answers: 'true' } },
+        false,
+      ],
+      ['86-legacy-bonus-answer-is-a-number', { bonus: { answers: 0 } }, false],
+      // A window is a whole number of days, 1 or more.
+      ['87-legacy-window-is-a-fraction', { window: 2.5 }, true],
+      ['88-legacy-window-of-one-day', { window: 1 }, true],
+      ['89-legacy-window-is-negative', { window: -1 }, true],
+      [
+        '90-legacy-window-answer-is-a-string',
+        { window: { answers: '45' } },
+        true,
+      ],
+    ];
+    for (const [name, options, invited] of stampCases) {
+      step(
+        name,
+        { case: name },
+        () =>
+          answer(
+            build(options),
+            input({
+              referral_id: invited ? IDS.kept.toHexString() : undefined,
+            }),
+          ),
+        invited ? seedInviter : undefined,
+      );
+    }
+    // The path without a transaction stamps the same referral fields.
+    step(
+      '91-compensating-with-inviter',
+      { path: 'compensating', referral: 'id' },
+      () =>
+        answer(
+          build({
+            connection: unsupportedConnection(),
+            notify: true,
+            bonus: true,
+            window: 30,
+          }),
+          input({ referral_id: IDS.kept.toHexString() }),
+        ),
+      seedInviter,
+    );
+
+    // The fallback needs code 20 and the IllegalOperation name as well as the
+    // message. Each step differs from 51 in one of the two alone.
+    step(
+      '92-unsupported-message-with-another-code-is-not-compensated',
+      { path: 'transaction', gate: 'other code' },
+      () =>
+        answer(
+          build({
+            connection: unsupportedConnection(undefined, {
+              code: 263,
+              codeName: 'IllegalOperation',
+            }),
+          }),
+          input(),
+        ),
+    );
+    step(
+      '93-unsupported-message-with-another-code-name-is-not-compensated',
+      { path: 'transaction', gate: 'other code name' },
+      () =>
+        answer(
+          build({
+            connection: unsupportedConnection(undefined, {
+              code: 20,
+              codeName: 'OperationNotSupportedInTransaction',
+            }),
+          }),
+          input(),
+        ),
+    );
+
+    // The path without a transaction: each store call fails alone, and the
+    // answer and the rows say what stays.
+    step(
+      '94-compensating-first-read-fails',
+      { path: 'compensating', fail: 'first-read' },
+      () =>
+        answer(
+          build({
+            connection: unsupportedConnection(),
+            userModel: failingCalls(
+              users,
+              usersDown,
+              'findOne',
+              (nth) => nth === 1,
+            ),
+          }),
+          input(),
+        ),
+    );
+    step(
+      '95-compensating-terms-upsert-fails',
+      { path: 'compensating', fail: 'terms' },
+      () =>
+        answer(
+          build({
+            connection: unsupportedConnection(),
+            termsModel: failingCalls(terms, termsDown, 'updateOne'),
+          }),
+          input(),
+        ),
+    );
+    step(
+      '96-compensating-committed-read-fails-keeps-the-acceptance',
+      { path: 'compensating', fail: 'committed-read' },
+      () =>
+        answer(
+          build({
+            connection: unsupportedConnection(),
+            // The create is refused, and then the read that asks whether the
+            // account landed anyway fails too. That read is the one by `_id`.
+            userModel: failingCalls(
+              failWrite('create'),
+              usersDown,
+              'findOne',
+              (_nth, [filter]) => '_id' in (filter as object),
+            ),
+          }),
+          input(),
+        ),
+    );
+    step(
+      '97-compensating-acceptance-delete-fails',
+      { path: 'compensating', fail: 'delete' },
+      () =>
+        answer(
+          build({
+            connection: unsupportedConnection(),
+            termsModel: failingCalls(terms, termsDown, 'deleteOne'),
+          }),
+          input(),
+        ),
+      async () => {
+        // The e-mail is taken, so the real create fails on a duplicate key
+        // and the delete after it is the call that fails here.
+        await connection.collection(USERS).insertOne({
+          _id: IDS.emailOwner,
+          id_firebase: 'email-owner',
+          email: 'new@example.com',
+        });
+      },
+    );
+    step(
+      '98-compensating-winner-read-fails',
+      { path: 'compensating', unique: 'id_firebase', fail: 'winner-read' },
+      () =>
+        answer(
+          build({
+            connection: unsupportedConnection(),
+            // The first read by firebase id is real. The second one, after
+            // the duplicate key, is the read for the winner.
+            userModel: failingCalls(
+              duplicateFirebaseOnCreate(),
+              usersDown,
+              'findOne',
+              (nth, [filter]) => nth > 1 && 'id_firebase' in (filter as object),
+            ),
+          }),
+          input(),
+        ),
+    );
+    step(
+      '99-compensating-decision-write-fails',
+      { path: 'compensating', fail: 'decision' },
+      () =>
+        answer(
+          build({
+            connection: unsupportedConnection(),
+            decisionModel: decisionsDown,
+          }),
+          input(),
+        ),
+    );
+    step(
+      '100-compensating-existing-user-terms-upsert-fails',
+      { path: 'compensating', found: true, fail: 'terms' },
+      () =>
+        answer(
+          build({
+            connection: unsupportedConnection(),
+            termsModel: failingCalls(terms, termsDown, 'updateOne'),
+          }),
+          input(),
+        ),
+      async () => {
+        await connection.collection(USERS).insertOne(
+          userDocument(IDS.other, 'firebase-new', {
+            email: 'stored@example.com',
+          }),
+        );
+      },
+    );
+    step(
+      '101-compensating-winner-terms-upsert-fails',
+      { path: 'compensating', unique: 'id_firebase', fail: 'terms' },
+      () =>
+        answer(
+          build({
+            connection: unsupportedConnection(),
+            userModel: duplicateFirebaseOnCreate(),
+            // The first upsert is the new account's own. The second is the
+            // winner's.
+            termsModel: failingCalls(
+              terms,
+              termsDown,
+              'updateOne',
+              (nth) => nth === 2,
+            ),
+          }),
+          input(),
+        ),
+    );
+
+    // A create that fails for another reason is not a duplicate, even with a
+    // same-firebase account in place: the error comes back, and that account
+    // is not adopted.
+    step(
+      '102-compensating-create-fails-otherwise-beside-the-same-firebase',
+      { path: 'compensating', fail: 'create', beside: 'id_firebase' },
+      () =>
+        answer(
+          build({
+            connection: unsupportedConnection(),
+            // The other account lands, then the server refuses the create.
+            userModel: arrivingBefore(
+              'create',
+              () => insertCompetingAccount(),
+              (nth) => nth === 1,
+              failWrite('create'),
+            ),
+          }),
+          input(),
+        ),
+    );
+
+    // The outbox insert is the transaction's last write, so no later failure
+    // in the callback can show it rolled back. Here the first commit fails
+    // and the driver runs the callback again. A write sent outside the
+    // session in the first run would still be there, and the second run's
+    // insert would meet it as a duplicate key.
+    step(
+      '103-v2-first-commit-fails-and-the-retry-registers-once',
+      { path: 'v2', fail: 'first-commit', referral: 'kept' },
+      () =>
+        answer(
+          build({
+            journal: true,
+            connection: firstCommitFails(),
+            notify: true,
+            bonus: true,
+            window: 30,
+          }),
+          input({ referral_id: IDS.kept.toHexString() }),
+        ),
+      seedInviter,
+    );
+
+    // The hooks run after the commit. One that fails is logged as called and
+    // costs nothing: the account is registered and the other hook still runs.
+    const hookCases: Array<[string, 'analytics' | 'notify']> = [
+      ['104-v2-analytics-hook-throws', 'analytics'],
+      ['105-v2-notify-hook-rejects', 'notify'],
+    ];
+    for (const [name, hookFails] of hookCases) {
+      step(
+        name,
+        { path: 'v2', referral: 'kept', hook: `${hookFails} fails` },
+        () =>
+          answer(
+            build({ journal: true, notify: true, hookFails, bonus: true }),
+            input({ referral_id: IDS.kept.toHexString() }),
+          ),
+        seedInviter,
+      );
+    }
+
+    // A `referred_by` on the user payload is not an invite. With no inviter
+    // resolved, the journal path saves none.
+    step(
+      '106-v2-payload-referred-by-is-not-saved',
+      { path: 'v2', referred_by: 'payload' },
+      () =>
+        answer(
+          build({ journal: true, notify: true }),
+          input({ user: { referred_by: IDS.stranger.toHexString() } }),
+        ),
+    );
+
+    // An account found again is held to the evidence stored on it. Step 22
+    // has none of the three fields. Each row here is wrong in one alone.
+    const storedEvidence: Array<
+      [string, (stored: Record<string, unknown>) => void]
+    > = [
+      [
+        '107-legacy-existing-user-without-a-terms-version',
+        (stored) => {
+          delete stored.terms_version_accepted;
+        },
+      ],
+      [
+        '108-legacy-existing-user-with-a-malformed-terms-sha',
+        (stored) => {
+          stored.terms_content_sha256_accepted = 'zz';
+        },
+      ],
+      [
+        '109-legacy-existing-user-without-a-terms-date',
+        (stored) => {
+          delete stored.terms_accepted_at;
+        },
+      ],
+    ];
+    for (const [name, spoil] of storedEvidence) {
+      step(
+        name,
+        { path: 'legacy', found: name },
+        () => answer(build(), input()),
+        async () => {
+          const stored = userDocument(IDS.other, 'firebase-new', {
+            email: 'stored@example.com',
+          });
+          spoil(stored);
+          await connection.collection(USERS).insertOne(stored);
+        },
+      );
+    }
+
+    // The version is two or three runs of digits with dots between, and
+    // nothing before or after.
+    const versionCases: Array<[string, string]> = [
+      ['110-terms-version-with-a-patch-number', '12.10.11'],
+      ['111-terms-version-with-a-prefix', 'v2.2'],
+      ['112-terms-version-with-a-suffix', '2.2-rc1'],
+      ['113-terms-version-with-another-separator', '2-2'],
+    ];
+    for (const [name, version] of versionCases) {
+      step(name, { case: name, version }, () =>
+        answer(build(), input({ user: { terms_version_accepted: version } })),
+      );
+    }
+
+    // Evidence that only reads as valid once it is turned into text is not
+    // evidence. A one-item array reads as its item, and a date that is no
+    // date is still a Date.
+    const shapeCases: Array<[string, Record<string, unknown>]> = [
+      ['134-terms-version-in-an-array', { terms_version_accepted: ['2.2'] }],
+      ['135-terms-sha-in-an-array', { terms_content_sha256_accepted: [SHA] }],
+      [
+        '136-terms-date-that-is-no-date',
+        { terms_accepted_at: new Date('no date') },
+      ],
+    ];
+    for (const [name, evidence] of shapeCases) {
+      step(name, { case: name }, () =>
+        answer(build(), input({ user: evidence })),
+      );
+    }
+
+    // 'undefined' and 'null' are a missing invite that a client turned into
+    // text, never a code. Each step stores the owner of the code that the
+    // text would fold into, so reading it as a code would find an inviter.
+    const literalCases: Array<[string, string, string]> = [
+      [
+        '114-legacy-inviter-literal-undefined-beside-its-code',
+        'undefined',
+        'UNDEF1NED',
+      ],
+      ['115-legacy-inviter-literal-null-beside-its-code', 'null', 'NU11'],
+    ];
+    for (const [name, literal, code] of literalCases) {
+      step(
+        name,
+        { path: 'legacy', referral: literal, code },
+        () => answer(build({ notify: true }), input({ referral_id: literal })),
+        async () => {
+          await connection.collection(USERS).insertOne(
+            userDocument(IDS.kept, 'kept-firebase', {
+              email: 'kept@example.com',
+              referral_code: code,
+            }),
+          );
+        },
+      );
+    }
+
+    // The same rule on the other paths: the evidence is the stored account's
+    // own, never the caller's. The caller's is valid in all three steps, and
+    // the account found has none, as in step 22.
+    const bare = (): Record<string, unknown> => ({
+      _id: IDS.other,
+      id_firebase: 'firebase-new',
+    });
+    step(
+      '116-v2-existing-user-without-terms',
+      { path: 'v2', found: 'no-terms' },
+      () => answer(build({ journal: true }), input()),
+      async () => {
+        await connection.collection(USERS).insertOne(bare());
+      },
+    );
+    step(
+      '117-compensating-existing-user-without-terms',
+      { path: 'compensating', found: 'no-terms' },
+      () => answer(build({ connection: unsupportedConnection() }), input()),
+      async () => {
+        await connection.collection(USERS).insertOne(bare());
+      },
+    );
+    step(
+      '118-compensating-winner-without-terms',
+      { path: 'compensating', unique: 'id_firebase', winner: 'no-terms' },
+      () =>
+        answer(
+          build({
+            connection: unsupportedConnection(),
+            userModel: duplicateFirebaseOnCreate(bare()),
+          }),
+          input(),
+        ),
+    );
+
+    // A read inside the transaction sees the rows as they stood at the
+    // transaction's first read, whatever another request commits afterwards.
+    // In each step below that other request lands in the middle of the call,
+    // so the same read made outside the session would answer differently.
+    step(
+      '119-v2-same-firebase-lands-after-the-read',
+      { path: 'v2', unique: 'id_firebase-after-read' },
+      () =>
+        answer(
+          build({ journal: true, userModel: duplicateFirebaseOnCreate() }),
+          input(),
+        ),
+    );
+    step(
+      '120-legacy-same-firebase-lands-after-the-read',
+      { path: 'legacy', unique: 'id_firebase-after-read' },
+      () =>
+        answer(
+          build({
+            userModel: arrivingBefore('findOneAndUpdate', () =>
+              insertCompetingAccount(),
+            ),
+          }),
+          input(),
+        ),
+    );
+    const removeInviter = async (): Promise<void> => {
+      await connection.collection(USERS).deleteOne({ _id: IDS.kept });
+    };
+    step(
+      '121-v2-inviter-removed-after-the-read-still-counts',
+      { path: 'v2', referral: 'id', inviter: 'removed mid-call' },
+      () =>
+        answer(
+          build({
+            journal: true,
+            userModel: arrivingBefore('findById', removeInviter),
+          }),
+          input({ referral_id: IDS.kept.toHexString() }),
+        ),
+      seedInviter,
+    );
+    step(
+      '122-legacy-inviter-removed-after-the-read-still-counts',
+      { path: 'legacy', referral: 'id', inviter: 'removed mid-call' },
+      () =>
+        answer(
+          build({ userModel: arrivingBefore('findById', removeInviter) }),
+          input({ referral_id: IDS.kept.toHexString() }),
+        ),
+      seedInviter,
+    );
+    step(
+      '123-legacy-code-owner-removed-after-the-read-still-counts',
+      { path: 'legacy', referral: 'code', inviter: 'removed mid-call' },
+      () =>
+        answer(
+          build({
+            // The read by code, not the registration's own read by firebase id.
+            userModel: arrivingBefore(
+              'findOne',
+              removeInviter,
+              (_nth, [filter]) => 'referral_code' in (filter as object),
+            ),
+          }),
+          input({ referral_id: 'k7m2qx' }),
+        ),
+      async () => {
+        await connection.collection(USERS).insertOne(
+          userDocument(IDS.kept, 'kept-firebase', {
+            email: 'kept@example.com',
+            referral_code: 'K7M2QX',
+          }),
+        );
+      },
+    );
+    step(
+      '124-v2-merged-inviter-kept-account-removed-after-the-read',
+      { path: 'v2', referral: 'merged', inviter: 'kept removed mid-call' },
+      () =>
+        answer(
+          build({
+            journal: true,
+            // The first read by id is the closed account. The second follows
+            // its merge link to the kept one.
+            userModel: arrivingBefore(
+              'findById',
+              removeInviter,
+              (nth) => nth === 2,
+            ),
+          }),
+          input({ referral_id: IDS.closed.toHexString() }),
+        ),
+      async () => {
+        await seedInviter();
+        await connection.collection(USERS).insertOne({
+          _id: IDS.closed,
+          id_firebase: 'closed-firebase',
+          email: 'closed@example.com',
+          merged_into_user_id: IDS.kept,
+        });
+      },
+    );
+
+    // The acceptance of an account found again is written in the transaction,
+    // and nothing follows it there. The first commit fails, the driver runs
+    // the callback again, and that run's read fails for good. Written inside
+    // the session, the first run's acceptance row is gone.
+    const foundAgainCases: Array<[string, boolean]> = [
+      ['125-v2-existing-user-commit-fails-then-the-read-fails', true],
+      ['126-legacy-existing-user-commit-fails-then-the-read-fails', false],
+    ];
+    for (const [name, journal] of foundAgainCases) {
+      step(
+        name,
+        {
+          path: journal ? 'v2' : 'legacy',
+          found: true,
+          fail: 'first-commit, then the read',
+        },
+        () =>
+          answer(
+            build({
+              journal,
+              connection: firstCommitFails(),
+              userModel: failingCalls(
+                users,
+                usersDown,
+                'findOne',
+                (nth) => nth === 2,
+              ),
+            }),
+            input(),
+          ),
+        async () => {
+          await connection.collection(USERS).insertOne(
+            userDocument(IDS.other, 'firebase-new', {
+              email: 'stored@example.com',
+            }),
+          );
+        },
+      );
+    }
+
+    // Two refusals at once, and the earlier one answers. The chain is terms
+    // evidence, source, availability, firebase id, journal. Each step breaks
+    // two neighbours, so a later check moved ahead of an earlier one changes
+    // the answer.
+    const noFirebaseId = (): VerifiedRegistrationInput =>
+      input({ user: { id_firebase: undefined as never } });
+    const down = (what: string): Error => new Error(`${what} down`);
+    step(
+      '127-invalid-terms-and-a-disabled-source',
+      { first: 'terms', second: 'source' },
+      () =>
+        answer(
+          build(),
+          input({
+            source: 'email_otp',
+            user: { terms_version_accepted: 'v2' },
+          }),
+        ),
+    );
+    step(
+      '128-disabled-source-and-availability-down',
+      { first: 'source', second: 'availability' },
+      () =>
+        answer(
+          build({ availability: down('availability') }),
+          input({ source: 'email_otp' }),
+        ),
+    );
+    step(
+      '129-availability-down-and-no-firebase-id',
+      { first: 'availability', second: 'firebase id' },
+      () =>
+        answer(build({ availability: down('availability') }), noFirebaseId()),
+    );
+    step(
+      '130-no-firebase-id-and-journal-read-down',
+      { first: 'firebase id', second: 'journal' },
+      () => answer(build({ journalFails: down('journal') }), noFirebaseId()),
+    );
+
+    // The journal read and the fence fail alone, and readiness is asked only
+    // when the journal is required.
+    step('131-journal-read-fails', { case: 'journal' }, () =>
+      answer(build({ journalFails: down('journal') }), input()),
+    );
+    step(
+      '132-legacy-does-not-ask-for-readiness',
+      { path: 'legacy', ready: 'down' },
+      () => answer(build({ ready: down('readiness') }), input()),
+    );
+    step('133-v2-fence-fails', { path: 'v2', fail: 'fence' }, () =>
+      answer(build({ journal: true, fenceFails: down('fence') }), input()),
     );
 
     it('seeds ids in the type the schema declares', async () => {

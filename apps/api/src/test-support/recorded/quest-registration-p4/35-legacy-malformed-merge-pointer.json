@@ -269,15 +269,15 @@
             "_id": {
               "$oid": "generated-1"
             },
-            "version": "2.2",
-            "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "user_id": {
-              "$oid": "6403000000000000000000a1"
-            },
             "accepted_at": {
               "$date": "2026-08-02T00:00:00.000Z"
             },
-            "source": "registration"
+            "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "source": "registration",
+            "user_id": {
+              "$oid": "6403000000000000000000a1"
+            },
+            "version": "2.2"
           }
         }
       ],
