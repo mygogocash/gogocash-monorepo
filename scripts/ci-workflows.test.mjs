@@ -6292,8 +6292,9 @@ test('no workflow or composite uses a combined cache (actions/cache or a setup a
 // the same way.
 const SETUP_USES = './.depot/actions/setup-node-monorepo';
 const usesSetup = (step) => usesOf(step) === SETUP_USES;
-// A step's `with:` inputs, unquoted. Only one-line values: a block value fails.
-const stepInputs = (step) => {
+// A setup step's `with:` inputs, as one object of unquoted values. Only
+// one-line values: a block value fails.
+const setupStepInputs = (step) => {
   const lines = step.split('\n');
   const at = lines.findIndex((line) => /^\s*with:\s*$/.test(line));
   if (at === -1) return {};
@@ -6324,9 +6325,9 @@ test('every ci.yml job installs from a clean tree on a pull request, exactly as 
 
   // The one caller that opts in is perf-budgets.yml, which no release gate
   // reads. The line sweep catches a shape the step sweep cannot read.
-  const optIns = activeSteps().filter(({ step }) => usesSetup(step) && stepInputs(step)['cache-restore'] !== undefined);
+  const optIns = activeSteps().filter(({ step }) => usesSetup(step) && setupStepInputs(step)['cache-restore'] !== undefined);
   assert.deepEqual(
-    optIns.map((place) => `${placeOf(place)} -> ${stepInputs(place.step)['cache-restore']}`).sort(),
+    optIns.map((place) => `${placeOf(place)} -> ${setupStepInputs(place.step)['cache-restore']}`).sort(),
     [`${PERF_BUDGETS} admin: ${SETUP_USES} -> true`, `${PERF_BUDGETS} web: ${SETUP_USES} -> true`],
   );
   for (const file of activeFiles().filter((name) => name !== SETUP)) {
@@ -6345,7 +6346,7 @@ test('every ci.yml job installs from a clean tree on a pull request, exactly as 
   const installers = [];
   for (const job of workflowJobIds(ci)) {
     for (const step of jobSteps(jobBlock(ci, job)).filter(usesSetup)) {
-      const inputs = stepInputs(step);
+      const inputs = setupStepInputs(step);
       const given = { cacheWrite: inputs['cache-write'] ?? 'false', cacheRestore: inputs['cache-restore'] ?? 'false' };
       const onPullRequest = simulateSetup({ event: 'pull_request', ...given, hits: everyKey });
       const onPush = simulateSetup({ event: 'push', ...given, hits: everyKey });
