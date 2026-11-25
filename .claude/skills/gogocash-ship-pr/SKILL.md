@@ -167,18 +167,18 @@ The pre-commit hook refuses staged markers, and CI refuses markers in the lines
 a PR adds, which also catches a rebase or a `--no-verify` commit
 (`scripts/check-conflict-markers.mjs`).
 
-**Generated inventories.** The call-site lists are per-module rows
-(`docs/migration/call-sites.rows.jsonl` and `stage-1-modules.rows.jsonl`) and
-the Mongo feature inventory is per-file rows
-(`docs/migration/mongo-feature-inventory.rows.jsonl`), so two PRs that touch
-different modules or files merge without a conflict (#6667). A new file's row
-that lands directly before a row another PR changed still conflicts:
-regenerate, as below. Never
-merge a generated list by hand. After EVERY merge of `main`, conflict or not,
-regenerate from the merged code and check: two PRs that each move a call in the
-same module can merge cleanly into a row that is wrong by one, and only the
-regeneration (or the guard spec in CI) shows it. On a conflict, take either
-side first.
+**Generated inventories.** The call-site lists are per-file shards under
+`docs/migration/call-sites/` (#6982), so two PRs that touch different source
+files merge without a conflict. Two PRs that edit the same source file
+conflict on that file's shard, or merge cleanly into a shard that is wrong by
+one, which `every shard matches the scan` fails. The rows files
+(`call-sites.rows.jsonl` and `stage-1-modules.rows.jsonl`) are `--totals` only
+and are not what a Part commits. The Mongo feature inventory is still per-file
+rows in one file (`docs/migration/mongo-feature-inventory.rows.jsonl`): two
+PRs on different files merge cleanly, but a new file's row that lands directly
+before a row another PR changed still conflicts. Never merge a generated shard
+or list by hand. After EVERY merge of `main`, conflict or not, regenerate from
+the merged code and check `git status`. On a conflict, take either side first.
 
 ```bash
 npm run audit:call-sites -w gogocash-api

@@ -1,0 +1,15 @@
+{
+  "file": "product-access/product-access.service.ts",
+  "module": "product-access",
+  "calls": 4,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "User",
+      "calls": 4,
+      "passingSession": 0
+    }
+  ]
+}

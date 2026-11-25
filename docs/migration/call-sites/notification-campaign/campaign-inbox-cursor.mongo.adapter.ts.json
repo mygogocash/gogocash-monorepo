@@ -1,0 +1,15 @@
+{
+  "file": "notification-campaign/campaign-inbox-cursor.mongo.adapter.ts",
+  "module": "notification-campaign",
+  "calls": 4,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "CampaignInboxCursor",
+      "calls": 4,
+      "passingSession": 0
+    }
+  ]
+}

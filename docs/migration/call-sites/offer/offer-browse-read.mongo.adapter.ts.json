@@ -1,0 +1,15 @@
+{
+  "file": "offer/offer-browse-read.mongo.adapter.ts",
+  "module": "offer",
+  "calls": 6,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 6,
+      "passingSession": 0
+    }
+  ]
+}

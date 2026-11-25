@@ -1,0 +1,15 @@
+{
+  "file": "partner/partner-ingest.service.ts",
+  "module": "partner",
+  "calls": 3,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "PartnerEventReceipt",
+      "calls": 3,
+      "passingSession": 0
+    }
+  ]
+}
