@@ -183,6 +183,8 @@ jobs:
               - 'scripts/ops/tiktok-shop-1525*'
               # The card-delivery skill's scripts: tests/run-all.sh runs in the delivery job.
               - '.claude/skills/gogocash-card-delivery/**'
+              # The preview-check skill: its node:test suite runs in the delivery job (#5795).
+              - '.claude/skills/gogocash-preview-check/**'
               # scripts/perf-budgets.test.mjs reads these (#3359): the budget
               # file, the #3346 table its baselines are traced to, and the
               # Brotli settings production serves.
@@ -559,6 +561,12 @@ jobs:
       # workflows: offline tests with throwaway repos and a stub gh (git, jq, python3, node;
       # the zsh passes are skipped when the runner has no zsh).
       - run: bash .claude/skills/gogocash-card-delivery/scripts/tests/run-all.sh
+      # The preview-check skill's suite (#5795): its masking rules, network and write
+      # guards, theme check and CLI. The browser tests need Google Chrome (channel
+      # "chrome") and this job installs none: without it the two browser suites print
+      # as skipped ("Chrome is not available") and the pure tests still run.
+      - name: Preview-check skill tests (browser tests skip without Google Chrome)
+        run: node --test .claude/skills/gogocash-preview-check/scripts/
 
   # The api test shard contract (scripts/ci/api-test-shards.test.mjs) runs jest
   # for real: four --listTests calls and a shard run that builds coverage for

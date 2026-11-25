@@ -2029,6 +2029,69 @@ test("api · tests: the shard contract tests run jest, so they run alone in thei
   );
 });
 
+// #5795: the preview-check skill's suite (its masking rules, production and
+// write guards, theme check and CLI) ran only when an agent ran it by hand, so
+// a test went red on main and nothing caught it. As for the card-delivery
+// skill, the skill folder is on the delivery filter, the delivery job runs the
+// suite, and CI gate needs that job, so a failing test turns the gate red. The
+// browser tests need Google Chrome (channel "chrome") and skip without it; the
+// step's name says so.
+test('a pull request that touches the preview-check skill runs its suite in the delivery job, and CI gate needs that job (#5795)', () => {
+  const SKILL = '.claude/skills/gogocash-preview-check';
+  const FILTER = `${SKILL}/**`;
+
+  // The filter. Depot reads it from ci.yml, the pre-push gate from the shared
+  // manifest. A change to any one file of the skill, and nothing else, lights it.
+  const filters = parseCiYmlFilters(read(CI));
+  assert.ok(filters.delivery.includes(FILTER), `the Depot delivery filter must list ${FILTER}`);
+  const area = loadAreasManifest().areas.find(({ id }) => id === 'delivery');
+  assert.ok(area.paths.includes(FILTER), `the delivery area of scripts/ci/areas.json must list ${FILTER}`);
+  assert.ok(area.ciJobs.includes('delivery'));
+  const skillDir = resolve(repoRoot, SKILL);
+  const files = readdirSync(skillDir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => `${SKILL}${entry.parentPath.slice(skillDir.length)}/${entry.name}`);
+  for (const file of ['scripts/preview-check.test.mjs', 'scripts/preview-check-browser.test.mjs']) {
+    assert.ok(files.includes(`${SKILL}/${file}`), `the suite folder must hold ${file}`);
+  }
+  for (const file of files) {
+    assert.ok(areaMatches(file, { paths: filters.delivery }), `${file} must start the delivery job`);
+  }
+
+  // The job runs on that filter and runs the whole suite in one plain step,
+  // after the install: the pure tests load the repo's Playwright package.
+  const ci = read(CI);
+  assert.match(
+    jobBlock(ci, 'changes'),
+    /^ {6}delivery: \$\{\{ steps\.filter\.outputs\.delivery \}\}$/m,
+    'changes must expose the delivery filter as its delivery output',
+  );
+  const job = jobBlock(ci, 'delivery');
+  assert.equal(
+    /^ {4}if:\s*(.+?)\s*$/m.exec(job)?.[1],
+    "needs.changes.outputs.delivery == 'true'",
+    'the delivery job must start on the delivery filter',
+  );
+  assert.doesNotMatch(job, /continue-on-error|\|\| true|set \+e/, 'a failing test must fail the job');
+  const steps = jobSteps(job);
+  const suite = steps.filter((step) => step.includes(`${SKILL}/`));
+  assert.equal(suite.length, 1, 'exactly one delivery step must run the preview-check suite');
+  assert.deepEqual(runLines(suite[0]), [`node --test ${SKILL}/scripts/`], 'the step must run the whole suite folder');
+  assert.doesNotMatch(suite[0], /^\s+(?:- )?(?:if|continue-on-error):/m, 'nothing may skip or soften the suite step');
+  assert.match(
+    suite[0],
+    /^\s+(?:- )?name: .*browser tests skip without Google Chrome/m,
+    'the step name must say that the browser tests skip without Google Chrome',
+  );
+  const setup = steps.findIndex((step) => /^ {6}- uses: \.\/\.depot\/actions\/setup-node-monorepo\s*$/m.test(step));
+  assert.ok(setup >= 0 && steps.indexOf(suite[0]) > setup, 'the suite must run after the install');
+
+  // CI gate needs the job and reads its result.
+  const gate = jobBlock(ci, 'ci-gate');
+  assert.ok(gateDependencies(gate).includes('delivery'), 'ci-gate must need delivery');
+  assert.ok(gateResultReferences(gate).includes('delivery'), 'ci-gate must inspect the delivery result');
+});
+
 test('the knowledge suite runs with plain node and no install, importing only built-ins and repo files', () => {
   const knowledge = jobBlock(read(CI), 'knowledge');
   assert.doesNotMatch(knowledge, /setup-node-monorepo/, 'knowledge must not install node_modules');
