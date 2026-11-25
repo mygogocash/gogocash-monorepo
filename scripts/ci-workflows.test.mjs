@@ -66,6 +66,15 @@ import {
   SHARD_ARTIFACT,
 } from './ci/api-test-shards.mjs';
 import {
+  DEPOT_APP as REUSE_DEPOT_APP,
+  githubGetJson as reuseGetJson,
+  LookupError as ReuseLookupError,
+  lookup as reuseLookup,
+  main as reuseMain,
+  parseTestedCommit,
+  testedCommitLine,
+} from './ci/main-push-reuse.mjs';
+import {
   classifyAccounts as classifyReviewerAccounts,
   loadTable as loadReviewerTable,
   selectAccount as selectReviewerAccount,
@@ -112,7 +121,8 @@ const workflowStepScript = (body, stepName) => {
   assert.equal(lines[runAt], '        run: |', `${stepName} must be a shell run step`);
   const script = [];
   for (const line of lines.slice(runAt + 1)) {
-    if (line.startsWith('      - name: ') || /^  [a-zA-Z0-9_-]+:$/.test(line)) break;
+    // The next step, its comment lines, or the next job ends the script.
+    if (/^ {6}(- |#)/.test(line) || /^  [a-zA-Z0-9_-]+:$/.test(line)) break;
     assert.ok(line === '' || line.startsWith('          '), `unexpected ${stepName} indentation`);
     script.push(line.slice(10));
   }
@@ -197,6 +207,10 @@ const API_SHARDS = 3;
 const apiShardJobs = () => Array.from({ length: API_SHARDS }, (_, i) => `${SHARD_ARTIFACT}${i + 1}`);
 const API_TESTS_IF =
   "needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'";
+// Every ci.yml job but changes, the cache writer and CI gate skips when an
+// identical-tree push to main reuses its pull request's CI result (#7020 cut
+// 2). Each one carries this as a top-level conjunct, so it can only skip a job.
+const REUSE_SKIP = "needs.changes.outputs.reuse != 'true'";
 /** The flags a shard adds to `npm run test:ci -w gogocash-api --`, and no others. */
 const apiShardFlags = (index) => [
   `--shard=${index}/${API_SHARDS}`,
@@ -1214,7 +1228,7 @@ test('ci.yml mutation job is advisory: in-scope pull requests only, reports, nev
   assert.ok(condition, 'mutation must have an if');
   assert.equal(
     condition.trim(),
-    "github.event_name == 'pull_request' && needs.changes.outputs.mutation == 'true' && vars.MUTATION_REPORT != 'off'",
+    `${REUSE_SKIP} && github.event_name == 'pull_request' && needs.changes.outputs.mutation == 'true' && vars.MUTATION_REPORT != 'off'`,
     'mutation runs on pull requests that light the mutation filter, unless the MUTATION_REPORT variable turns it off',
   );
   assert.match(
@@ -1605,7 +1619,7 @@ test('api · tests: the join needs every shard and fails unless each one succeed
   assert.deepEqual(gateDependencies(join), ['changes', ...apiShardJobs()], 'the join must need every shard');
   // always(): a failed shard fails the join instead of skipping it. The rest
   // is the shards' condition, so the join is skipped exactly when they are.
-  assert.equal(/^ {4}if:\s*(.+?)\s*$/m.exec(join)?.[1], `always() && (${API_TESTS_IF})`);
+  assert.equal(/^ {4}if:\s*(.+?)\s*$/m.exec(join)?.[1], `always() && ${REUSE_SKIP} && (${API_TESTS_IF})`);
   assert.doesNotMatch(join, /continue-on-error/);
   assert.doesNotMatch(join, /^ {8}if:/m, 'no step of the join may be skipped');
 
@@ -1700,7 +1714,7 @@ test('api · tests: each shard job is the old api-test job plus the shard flags,
     const index = i + 1;
     const block = jobBlock(ci, job);
     assert.match(block, /^ {4}needs: changes$/m);
-    assert.equal(/^ {4}if:\s*(.+?)\s*$/m.exec(block)?.[1], API_TESTS_IF, `${job} keeps the old api-test paths condition`);
+    assert.equal(/^ {4}if:\s*(.+?)\s*$/m.exec(block)?.[1], `${REUSE_SKIP} && (${API_TESTS_IF})`, `${job} keeps the old api-test paths condition`);
     assert.match(block, /^ {4}timeout-minutes: 20$/m);
     assert.doesNotMatch(block, /continue-on-error|\|\| true|set \+e/, `${job} must fail when its tests fail`);
     assert.doesNotMatch(block, /^ {8}if:/m, `no step of ${job} may be skipped`);
@@ -2077,7 +2091,7 @@ test("api · tests: the shard contract tests run jest, so they run alone in thei
   const condition = (block) => /^ {4}if:\s*(.+?)\s*$/m.exec(block)?.[1];
   assert.match(job, /^ {4}name: delivery scripts · api test shards$/m);
   assert.match(job, /^ {4}needs: changes$/m);
-  assert.equal(condition(job), "needs.changes.outputs.delivery == 'true'");
+  assert.equal(condition(job), `${REUSE_SKIP} && needs.changes.outputs.delivery == 'true'`);
   assert.equal(condition(job), condition(delivery), 'it runs exactly when the delivery job runs');
   assert.match(job, /^ {4}runs-on: depot-ubuntu-24\.04-4$/m);
   assert.match(job, /^ {4}timeout-minutes: 10$/m);
@@ -2158,7 +2172,7 @@ test('a pull request that touches the preview-check skill runs its suite in the 
   const job = jobBlock(ci, 'delivery');
   assert.equal(
     /^ {4}if:\s*(.+?)\s*$/m.exec(job)?.[1],
-    "needs.changes.outputs.delivery == 'true'",
+    `${REUSE_SKIP} && needs.changes.outputs.delivery == 'true'`,
     'the delivery job must start on the delivery filter',
   );
   assert.doesNotMatch(job, /continue-on-error|\|\| true|set \+e/, 'a failing test must fail the job');
@@ -4958,6 +4972,59 @@ test('images.yml keeps Candidate · scan · promote digest fail-closed (not advi
   );
 });
 
+// #7011, the interim fix for #7026's open item O1: Depot CI injects a job
+// token into every job, and a pull-request job has built in project
+// 8jr212srbj with one. Any build in a project can write its cache, so the
+// release images reuse no build-step layer from it. At the pin,
+// depot/bake-action v1.13.0 turns `no-cache: true` into
+// `depot bake --no-cache`, "Do not use cache when building the image": every
+// RUN, and every later step in its stage, re-runs. Each stage's base image,
+// a `# syntax` frontend image and the WORKDIR before the stage's first RUN
+// can still come from the cache, and that build still writes its own layers
+// there. So this stops the release images reusing a planted build-step
+// layer, and stops no one writing to the cache. Only keeping pull-request
+// jobs from building there, a Depot-side control, closes both.
+// The inputs a step passes in its `with:` block, as [key, value] pairs, read
+// two spaces deeper than `with:`. A deeper line continues a value; any other
+// line there fails instead of reading as no input.
+const stepInputs = (step) => {
+  const lines = step.split('\n');
+  const at = lines.findIndex((line) => /^ {8}with:\s*$/.test(line));
+  if (at === -1) return [];
+  const inputs = [];
+  for (const line of lines.slice(at + 1)) {
+    if (line.trim() === '' || line.startsWith('           ')) continue;
+    if (!line.startsWith('          ')) break;
+    const input = /^ {10}([A-Za-z0-9_-]+):[ \t]*(.*?)\s*$/.exec(line);
+    assert.ok(input, `unreadable line under with: ${line.trim()}`);
+    inputs.push([input[1], input[2]]);
+  }
+  return inputs;
+};
+
+test('images.yml builds every image with no-cache, so a release image reuses no build-step layer a pull-request job could have written (#7011, #7026 O1)', () => {
+  const builds = activeSteps().filter(({ file, step }) => file === IMAGES && buildsWithDepot(step));
+  assert.ok(builds.length > 0, 'images.yml must hold a Depot build for this test to read');
+  for (const place of builds) {
+    if (/^depot\/(bake|build-push)-action@/.test(actionOf(place.step))) {
+      assert.deepEqual(
+        stepInputs(place.step).filter(([key]) => key === 'no-cache'),
+        [['no-cache', 'true']],
+        `${placeOf(place)} must pass no-cache: true, once, in its with: block`,
+      );
+      // Nothing else in the step may name it, such as a `set:` override:
+      // Depot's docs do not say which of the two would win.
+      assert.equal(place.step.match(/no-cache/gi).length, 1, `${placeOf(place)}: no-cache set twice`);
+      continue;
+    }
+    // A run step: each depot build or bake command in it passes --no-cache.
+    const commands = place.step.replace(/\\\n/g, ' ').split(/\n|&&|;|\|/);
+    for (const command of commands.filter((text) => /\bdepot[ \t]+(bake|build)\b/.test(text))) {
+      assert.match(command, /(^|\s)--no-cache(?=\s|$)/, `${placeOf(place)}: ${command.trim()} must pass --no-cache`);
+    }
+  }
+});
+
 test('image publication cannot bypass the fast-forward promotion chain', () => {
   const w = stripComments(read(IMAGES));
   assert.match(w, /fetch-depth:\s*0/, 'image provenance must fetch the upstream promotion branch');
@@ -6099,10 +6166,16 @@ const activeSteps = () =>
   });
 const placeOf = ({ file, job, step }) => `${file}${job ? ` ${job}` : ''}: ${stepTitle(step)}`;
 // The composite's steps that run for one caller. `hits` names the cache
-// steps (by id) that find an entry under their exact key.
-const simulateSetup = ({ event, cacheWrite, hits = [] }) => {
+// steps (by id) that find an entry under their exact key. `cacheRestore` is
+// the caller's cache-restore input: "false", the default, unless it passes
+// one (#7020 cut 2).
+const simulateSetup = ({ event, cacheWrite, cacheRestore = 'false', hits = [] }) => {
   const steps = compositeSteps(read(SETUP));
-  const values = { 'github.event_name': event, 'inputs.cache-write': cacheWrite };
+  const values = {
+    'github.event_name': event,
+    'inputs.cache-write': cacheWrite,
+    'inputs.cache-restore': cacheRestore,
+  };
   for (const step of steps) if (stepId(step)) values[`steps.${stepId(step)}.outputs.cache-hit`] = '';
   const ran = [];
   for (const step of steps) {
@@ -6124,17 +6197,22 @@ test('only a pull request run restores a cache: every restore under .depot and i
   const everyKey = ['nm-cache', 'npm-store', 'nm-lookup', 'npm-store-lookup'];
   for (const event of ['push', 'schedule', 'workflow_dispatch', 'api', 'merge_group', 'pull_request_target']) {
     for (const cacheWrite of ['false', 'true']) {
-      const ran = simulateSetup({ event, cacheWrite, hits: everyKey });
-      assert.deepEqual(ran.filter(unpacksCache).map(stepTitle), [], `${event}, cache-write ${cacheWrite}: no entry unpacked`);
-      assert.ok(ran.map(stepTitle).includes(INSTALL), `${event}, cache-write ${cacheWrite}: npm ci from a clean tree`);
+      for (const cacheRestore of ['false', 'true']) {
+        const ran = simulateSetup({ event, cacheWrite, cacheRestore, hits: everyKey });
+        const label = `${event}, cache-write ${cacheWrite}, cache-restore ${cacheRestore}`;
+        assert.deepEqual(ran.filter(unpacksCache).map(stepTitle), [], `${label}: no entry unpacked`);
+        assert.ok(ran.map(stepTitle).includes(INSTALL), `${label}: npm ci from a clean tree`);
+      }
     }
   }
-  // Pull request runs still restore all three.
-  assert.deepEqual(simulateSetup({ event: 'pull_request', cacheWrite: 'false' }).filter(unpacksCache).map(stepTitle), [
-    'Restore node_modules',
-    'Restore npm download store',
-    'Restore turbo cache',
-  ]);
+  // A pull request run restores all three only for a caller that opts in
+  // (perf-budgets.yml); every other caller, every ci.yml job included,
+  // restores nothing there either (#7020 cut 2).
+  assert.deepEqual(
+    simulateSetup({ event: 'pull_request', cacheWrite: 'false', cacheRestore: 'true' }).filter(unpacksCache).map(stepTitle),
+    ['Restore node_modules', 'Restore npm download store', 'Restore turbo cache'],
+  );
+  assert.deepEqual(simulateSetup({ event: 'pull_request', cacheWrite: 'false' }).filter(unpacksCache).map(stepTitle), []);
 
   // Every restore names the one event that may restore, in its own if or in
   // its job's. Its workflow's triggers do not count: a trigger added later
@@ -6257,6 +6335,656 @@ test('no workflow or composite uses a combined cache (actions/cache or a setup a
     ].sort(),
     'a new cache save needs its own scan-and-scope test first',
   );
+});
+
+// #7020 cut 2, commit A: every ci.yml job installs on a pull request the way a
+// push has since #7017, with npm ci from a clean tree and an empty .turbo,
+// restoring nothing that any job could have written. An identical-tree push to
+// main reuses a pull request's CI result (commit B), and that result is only
+// as strong as the main run it replaces when the pull request run installed
+// the same way.
+const SETUP_USES = './.depot/actions/setup-node-monorepo';
+const usesSetup = (step) => usesOf(step) === SETUP_USES;
+// A setup step's `with:` inputs, as one object of unquoted values. Only
+// one-line values: a block value fails.
+const setupStepInputs = (step) => {
+  const lines = step.split('\n');
+  const at = lines.findIndex((line) => /^\s*with:\s*$/.test(line));
+  if (at === -1) return {};
+  const indent = lines[at].search(/\S/);
+  const inputs = {};
+  for (const line of lines.slice(at + 1)) {
+    if (line.trim() === '') continue;
+    if (line.search(/\S/) <= indent) break;
+    const match = /^\s*([\w-]+):[ \t]*(\S.*?)\s*$/.exec(line);
+    assert.ok(match, `unreadable with: line: ${line.trim()}`);
+    inputs[match[1]] = match[2].replace(/^(['"])(.*)\1$/, '$2');
+  }
+  return inputs;
+};
+
+test('every ci.yml job installs from a clean tree on a pull request, exactly as a push does, and restores nothing a job could have written (#7020 cut 2)', () => {
+  const raw = read(SETUP);
+  const input = /^ {2}cache-restore:\n((?: {4}.+\n)+)/m.exec(raw)?.[1] ?? '';
+  assert.match(input, /^ {4}default:\s*"false"\s*$/m, 'cache-restore must default to "false": a caller restores only when it opts in');
+  // Each composite restore needs both a pull request run and the opt-in.
+  const restores = compositeSteps(raw).filter(unpacksCache);
+  assert.deepEqual(restores.map(stepTitle), ['Restore node_modules', 'Restore npm download store', 'Restore turbo cache']);
+  for (const step of restores) {
+    const parts = conjuncts(stepCondition(step));
+    assert.ok(parts.includes("github.event_name == 'pull_request'"), `${stepTitle(step)}: pull request runs only`);
+    assert.ok(parts.includes("inputs.cache-restore == 'true'"), `${stepTitle(step)}: only a caller that opts in`);
+  }
+
+  // The one caller that opts in is perf-budgets.yml, which no release gate
+  // reads. The line sweep catches a shape the step sweep cannot read.
+  const optIns = activeSteps().filter(({ step }) => usesSetup(step) && setupStepInputs(step)['cache-restore'] !== undefined);
+  assert.deepEqual(
+    optIns.map((place) => `${placeOf(place)} -> ${setupStepInputs(place.step)['cache-restore']}`).sort(),
+    [`${PERF_BUDGETS} admin: ${SETUP_USES} -> true`, `${PERF_BUDGETS} web: ${SETUP_USES} -> true`],
+  );
+  for (const file of activeFiles().filter((name) => name !== SETUP)) {
+    for (const line of stripComments(read(file)).split('\n')) {
+      if (!/cache-restore/.test(line)) continue;
+      assert.equal(file, PERF_BUDGETS, `${file}: only perf-budgets.yml passes cache-restore (${line.trim()})`);
+      assert.match(line, /^ {10}cache-restore: "true"$/);
+    }
+  }
+
+  // Every ci.yml job that installs, with the inputs it passes: in a pull
+  // request run no step unpacks an entry, even when every key has one, npm ci
+  // runs, and the composite runs exactly the steps it runs on a push.
+  const everyKey = ['nm-cache', 'npm-store', 'nm-lookup', 'npm-store-lookup'];
+  const ci = read(CI);
+  const installers = [];
+  for (const job of workflowJobIds(ci)) {
+    for (const step of jobSteps(jobBlock(ci, job)).filter(usesSetup)) {
+      const inputs = setupStepInputs(step);
+      const given = { cacheWrite: inputs['cache-write'] ?? 'false', cacheRestore: inputs['cache-restore'] ?? 'false' };
+      const onPullRequest = simulateSetup({ event: 'pull_request', ...given, hits: everyKey });
+      const onPush = simulateSetup({ event: 'push', ...given, hits: everyKey });
+      assert.deepEqual(onPullRequest.filter(unpacksCache).map(stepTitle), [], `${job}: a pull request run unpacks no cache entry`);
+      assert.ok(onPullRequest.map(stepTitle).includes(INSTALL), `${job}: npm ci from a clean tree`);
+      assert.deepEqual(onPullRequest.map(stepTitle), onPush.map(stepTitle), `${job}: a pull request run installs exactly as a push does`);
+      installers.push(job);
+    }
+  }
+  assert.ok(installers.length >= 15, `the sweep read only ${installers.length} installing ci.yml jobs`);
+  for (const job of gateDependencies(jobBlock(ci, 'ci-gate'))) {
+    if (jobSteps(jobBlock(ci, job)).some((step) => /setup-node-monorepo/.test(step))) {
+      assert.ok(installers.includes(job), `${job} feeds CI gate and installs, so the sweep must read it`);
+    }
+  }
+
+  // The one ci.yml step left that unpacks an entry in a pull request run is
+  // the advisory mutation job's restore of its own incremental results, after
+  // its clean install. CI gate does not need that job, so no gate verdict and
+  // no reused result rests on it.
+  assert.deepEqual(
+    activeSteps().filter(({ file, step }) => file === CI && unpacksCache(step)).map(placeOf),
+    [`${CI} mutation: Restore this pull request's incremental mutation results`],
+  );
+  assert.ok(!gateDependencies(jobBlock(ci, 'ci-gate')).includes('mutation'));
+});
+
+// #7020 cut 2, commit B: an identical-tree push to main reuses its pull
+// request's CI result. The lookup (scripts/ci/main-push-reuse.mjs) runs last in
+// `Detect changed areas`, on a push to main only, and reuses only when all of
+// these hold. GitHub's commit-to-pull-request association names exactly one
+// pull request, merged into main as this commit. The newest CI check run that
+// Depot's app posted on that pull request's head is a passing CI gate, from one
+// Depot workflow, whose summary names the merge commit it tested after a clean
+// install. That merge commit merges the pull request's head into this commit's
+// first parent (main had not moved) and has this commit's tree. This push
+// added exactly that one commit. Any other answer runs every job.
+const RS = '5'.repeat(40); // the pushed commit
+const RP = '4'.repeat(40); // its first parent: main before the push
+const RH = '6'.repeat(40); // the pull request's head
+const RM = '7'.repeat(40); // the merge commit the pull request's CI run tested
+const RT = '8'.repeat(40); // the tree both commits have
+const ROTHER = '3'.repeat(40);
+const R_REPO = 'mygogocash/gogocash-monorepo';
+const R_WORKFLOW_URL = 'https://depot.dev/orgs/rf185j2sr5/workflows/ss3gmhclrx?job=4gbkmhvhbb&repo=mygogocash%2Fgogocash-monorepo';
+const R_TRIAL_URL = 'https://depot.dev/orgs/rf185j2sr5/workflows/jhq06dg812?job=gp2rvq3rtk&repo=mygogocash%2Fgogocash-monorepo';
+const R_GITHUB_ACTIONS = { id: 15368, slug: 'github-actions' };
+// When the pull request's CI run started (Depot sets started_at on each of its
+// check runs), and when the main push's lookup runs: shortly after the merge.
+const R_STARTED_AT = '2026-11-25T13:10:00Z';
+const R_NOW = Date.parse('2026-11-25T13:35:00Z');
+const reuseEnv = (over = {}) => ({ EVENT: 'push', REF: 'refs/heads/main', REPO: R_REPO, SHA: RS, BEFORE: RP, ...over });
+const reuseLocal = (over = {}) => ({ head: RS, parents: [RP], tree: RT, ...over });
+const reusePr = (over = {}) => ({
+  number: 7001,
+  state: 'closed',
+  merged_at: '2026-11-25T13:33:40Z',
+  merge_commit_sha: RS,
+  base: { ref: 'main', repo: { full_name: R_REPO } },
+  head: { sha: RH },
+  ...over,
+});
+let reuseRunId = 139_210_000_000;
+// A check run as Depot's app posts it on the pull request's head. GitHub
+// numbers check runs in the order they are made.
+const ciRun = (job, over = {}) => {
+  reuseRunId += 1;
+  return {
+    id: reuseRunId,
+    name: `CI / ${job}`,
+    head_sha: RH,
+    status: 'completed',
+    conclusion: 'success',
+    started_at: R_STARTED_AT,
+    app: { ...REUSE_DEPOT_APP },
+    details_url: R_WORKFLOW_URL,
+    html_url: `https://github.com/${R_REPO}/runs/${reuseRunId}`,
+    output: { summary: `[View job on Depot](${R_WORKFLOW_URL})` },
+    ...over,
+  };
+};
+// Depot's CI gate summary: the job's own summary, then the link it adds.
+const gateSummary = (sha = RM) => `${testedCommitLine(sha)}\n\n[View job on Depot](${R_WORKFLOW_URL})`;
+const gateRun = (over = {}) => ciRun('CI gate', { output: { summary: gateSummary() }, ...over });
+// A pull request's CI run: the skipped and early jobs first, CI gate last.
+const passingRun = () => [
+  ciRun('cache writer (main only)', { conclusion: 'skipped' }),
+  ciRun('Detect changed areas'),
+  ciRun('api · typecheck', { conclusion: 'skipped' }),
+  ciRun('repo-wide · knip + hygiene + links'),
+  ciRun('secret scan · gitleaks (clean tree)'),
+  gateRun(),
+];
+const mergeCommitOf = (over = {}) => ({ sha: RM, tree: { sha: RT }, parents: [{ sha: RP }, { sha: RH }], ...over });
+// GitHub as the lookup reads it. `fail` maps a path prefix to the error that
+// request throws, `replies` to the reply it gets instead; `totals` is the
+// total_count each check run page claims.
+const fakeGitHub = ({ pulls = [reusePr()], runs = passingRun(), merge = mergeCommitOf(), fail = {}, replies = {}, totals } = {}) => {
+  const calls = [];
+  const getJson = async (path) => {
+    calls.push(path);
+    for (const [prefix, error] of Object.entries(fail)) if (path.startsWith(prefix)) throw error;
+    for (const [prefix, reply] of Object.entries(replies)) if (path.startsWith(prefix)) return reply;
+    if (path === `repos/${R_REPO}/commits/${RS}/pulls?per_page=100`) return pulls;
+    const page = new RegExp(`^repos/${escapeRegExp(R_REPO)}/commits/${RH}/check-runs\\?filter=all&per_page=100&page=(\\d+)$`).exec(path);
+    if (page) {
+      const n = Number(page[1]);
+      return { total_count: totals?.[n - 1] ?? runs.length, check_runs: runs.slice((n - 1) * 100, n * 100) };
+    }
+    if (path === `repos/${R_REPO}/git/commits/${RM}`) return merge;
+    throw new ReuseLookupError(`GitHub answered 404 for ${path}`);
+  };
+  return { getJson, calls };
+};
+// git in the checkout. `log` answers with a subject naming another pull
+// request: the lookup must never read it.
+const fakeGit = (local = reuseLocal()) => (args) => {
+  if (!local) throw new Error('not a git repository');
+  if (args.join(' ') === 'rev-list --parents -n 1 HEAD') return [local.head, ...local.parents].join(' ');
+  if (args.join(' ') === 'rev-parse HEAD^{tree}') return local.tree;
+  if (args[0] === 'log') return 'ci: another change (#9999)';
+  throw new Error(`unexpected git ${args.join(' ')}`);
+};
+const runReuse = async ({ env = reuseEnv(), local = reuseLocal(), now = R_NOW, ...github } = {}) => {
+  const { getJson, calls } = fakeGitHub(github);
+  const result = await reuseLookup({ env, git: fakeGit(local), getJson, now });
+  return { result, calls };
+};
+
+test('an identical-tree push to main reuses its pull request\'s last passing CI run, which it finds through GitHub\'s association and binds to the merge commit CI gate names (#7020 cut 2)', async () => {
+  const runs = passingRun();
+  const { result, calls } = await runReuse({ runs });
+  assert.deepEqual(result, {
+    reuse: true,
+    pr: 7001,
+    checkRun: runs.at(-1).html_url,
+    mergeCommit: RM,
+    tree: RT,
+    parent: RP,
+  });
+  // The pull request comes from GitHub's association, never from the commit
+  // subject (fakeGit's subject names #9999, which GitHub would answer 404 for).
+  assert.deepEqual(calls, [
+    `repos/${R_REPO}/commits/${RS}/pulls?per_page=100`,
+    `repos/${R_REPO}/commits/${RH}/check-runs?filter=all&per_page=100&page=1`,
+    `repos/${R_REPO}/git/commits/${RM}`,
+  ]);
+  assert.equal(parseTestedCommit(gateSummary()), RM, 'the CI gate line names the merge commit');
+
+  // A head with more check runs than a page: every page is read.
+  const many = [...Array.from({ length: 150 }, (_, i) => ciRun(`job ${i}`)), gateRun()];
+  const paged = await runReuse({ runs: many });
+  assert.equal(paged.result.reuse, true);
+  assert.deepEqual(paged.calls.filter((path) => path.includes('/check-runs?')).map((path) => path.slice(-6)), ['page=1', 'page=2']);
+  // Check runs of the other workflows on the head (DevSecOps, Perf budgets)
+  // and other apps' check runs that are not CI are not part of the CI run.
+  const mixed = [
+    ...passingRun().slice(0, -1),
+    ciRun('x', { name: 'DevSecOps / semgrep · JS/TS', details_url: R_TRIAL_URL }),
+    gateRun(),
+    ciRun('y', { name: 'Perf budgets / Perf budgets · admin', details_url: R_TRIAL_URL }),
+    ciRun('z', { name: 'Automerge / Merge labeled PRs when checks pass', app: R_GITHUB_ACTIONS }),
+  ];
+  assert.equal((await runReuse({ runs: mixed })).result.reuse, true);
+});
+
+test('the main push reuse fails closed: every other answer, an API error or a timeout runs every job (#7020 cut 2)', async () => {
+  const failedRun = () => [...passingRun().slice(0, -1), gateRun({ conclusion: 'failure' })];
+  const apiError = (path) => ({ [path]: new ReuseLookupError(`GitHub answered 500 for ${path}`) });
+  const cases = [
+    // The event, the ref and the checkout.
+    ['a pull request run', { env: reuseEnv({ EVENT: 'pull_request', REF: 'refs/pull/7001/merge' }) }, /not a push/],
+    ['a push to preview', { env: reuseEnv({ REF: 'refs/heads/preview' }) }, /not main/],
+    ['a push to production', { env: reuseEnv({ REF: 'refs/heads/production' }) }, /not main/],
+    ['a schedule on main', { env: reuseEnv({ EVENT: 'schedule' }) }, /not a push/],
+    ['a manual run on main', { env: reuseEnv({ EVENT: 'workflow_dispatch' }) }, /not a push/],
+    ['a depot ci run trial (event api)', { env: reuseEnv({ EVENT: 'api' }) }, /not a push/],
+    ['a checkout that is not the pushed commit', { local: reuseLocal({ head: ROTHER }) }, /checkout is not the pushed commit/],
+    ['a push of more than one commit', { env: reuseEnv({ BEFORE: ROTHER }) }, /exactly one commit/],
+    ['a push that created main (before is zeros)', { env: reuseEnv({ BEFORE: '0'.repeat(40) }) }, /exactly one commit/],
+    ['a push with no before', { env: reuseEnv({ BEFORE: '' }) }, /exactly one commit/],
+    ['a checkout git cannot read', { local: null }, /git could not read the checkout/],
+    // The pull request.
+    ['no pull request', { pulls: [] }, /no pull request introduced this commit/],
+    ['two pull requests', { pulls: [reusePr(), reusePr({ number: 7002 })] }, /2 pull requests/],
+    ['an open pull request', { pulls: [reusePr({ state: 'open', merged_at: null })] }, /not merged/],
+    ['a closed, unmerged pull request', { pulls: [reusePr({ merged_at: null })] }, /not merged/],
+    ['a pull request that merged as another commit', { pulls: [reusePr({ merge_commit_sha: ROTHER })] }, /did not merge as this commit/],
+    ['a pull request into another branch', { pulls: [reusePr({ base: { ref: 'preview', repo: { full_name: R_REPO } } })] }, /main/],
+    ['a pull request into another repository', { pulls: [reusePr({ base: { ref: 'main', repo: { full_name: 'someone/fork' } } })] }, /main/],
+    ['a reply that is not a list', { pulls: { message: 'Not Found' } }, /no pull request list/],
+    // Its last CI run.
+    ['no CI run on the head', { runs: [] }, /no CI check run/],
+    ['a CI gate from another app only', { runs: [gateRun({ app: R_GITHUB_ACTIONS })] }, /no CI check run/],
+    ['a failed CI gate, then a passing one from another app', { runs: [...failedRun(), gateRun({ app: R_GITHUB_ACTIONS })] }, /concluded "failure"/],
+    ['a failed CI gate', { runs: failedRun() }, /concluded "failure"/],
+    ['a cancelled CI gate', { runs: [...passingRun().slice(0, -1), gateRun({ conclusion: 'cancelled' })] }, /concluded "cancelled"/],
+    ['a CI gate still running', { runs: [...passingRun().slice(0, -1), gateRun({ status: 'in_progress', conclusion: null })] }, /not completed/],
+    ['a newer CI run that has not reached CI gate', { runs: [...passingRun(), ciRun('Detect changed areas', { status: 'in_progress', conclusion: null })] }, /newest CI check run is "CI \/ Detect changed areas"/],
+    ['a passing CI gate from a second Depot workflow named CI (a depot ci run trial)', { runs: [...failedRun(), gateRun({ details_url: R_TRIAL_URL })] }, /2 Depot workflows/],
+    ['a CI check run with no Depot workflow link', { runs: [ciRun('Detect changed areas', { details_url: 'https://example.com/x' }), gateRun()] }, /names no Depot workflow/],
+    ['a CI gate that names no tested commit (a run from before this change)', { runs: [...passingRun().slice(0, -1), gateRun({ output: { summary: `[View job on Depot](${R_WORKFLOW_URL})` } })] }, /names no merge commit tested after a clean install/],
+    ['a CI gate line that does not say clean install (a restored install)', { runs: [...passingRun().slice(0, -1), gateRun({ output: { summary: `Tested commit ${RM}, installed from a restored cache.` } })] }, /names no merge commit tested after a clean install/],
+    ['a CI gate that names two commits', { runs: [...passingRun().slice(0, -1), gateRun({ output: { summary: `${testedCommitLine(RM)}\n${testedCommitLine(ROTHER)}` } })] }, /names no merge commit/],
+    ['a CI check run for another commit', { runs: [...passingRun().slice(0, -1), gateRun({ head_sha: ROTHER })] }, /for another commit/],
+    ['a CI gate with no check run link', { runs: [...passingRun().slice(0, -1), gateRun({ html_url: 'https://example.com/runs/1' })] }, /no readable check run link/],
+    ['more check runs than the lookup reads', { runs: [...Array.from({ length: 1000 }, (_, i) => ciRun(`job ${i}`)), gateRun()] }, /more check runs than the lookup reads/],
+    ['check runs that changed while they were read', { runs: Array.from({ length: 150 }, (_, i) => ciRun(`job ${i}`)), totals: [150, 151] }, /changed while they were read/],
+    ['fewer check runs than GitHub counted', { totals: [10, 10] }, /fewer check runs than it counted/],
+    ['an unreadable check run page', { replies: { [`repos/${R_REPO}/commits/${RH}/check-runs`]: { message: 'x' } } }, /unreadable check run page/],
+    // The merge commit it tested.
+    ['another tree', { merge: mergeCommitOf({ tree: { sha: ROTHER } }) }, /another tree/],
+    ['main moved (another first parent)', { merge: mergeCommitOf({ parents: [{ sha: ROTHER }, { sha: RH }] }) }, /main moved/],
+    ['a merge of another head', { merge: mergeCommitOf({ parents: [{ sha: RP }, { sha: ROTHER }] }) }, /does not merge the pull request's head/],
+    ['a commit that is not a merge', { merge: mergeCommitOf({ parents: [{ sha: RP }] }) }, /not a merge of two commits/],
+    ['another commit than the one named', { merge: mergeCommitOf({ sha: ROTHER }) }, /another commit for the merge commit/],
+    // GitHub failing.
+    ['an API error on the association', { fail: apiError(`repos/${R_REPO}/commits/${RS}/pulls`) }, /lookup failed: GitHub answered 500/],
+    ['an API error on the check runs', { fail: apiError(`repos/${R_REPO}/commits/${RH}/check-runs`) }, /lookup failed: GitHub answered 500/],
+    ['an API error on the merge commit', { fail: apiError(`repos/${R_REPO}/git/commits/`) }, /lookup failed: GitHub answered 500/],
+    ['a timeout', { fail: { [`repos/${R_REPO}/commits/${RS}/pulls`]: new ReuseLookupError('no answer from GitHub for x (network error or timeout)') } }, /lookup failed: no answer/],
+    ['an unexpected error', { fail: { [`repos/${R_REPO}/git/commits/`]: new TypeError('boom') } }, /lookup failed: an unexpected error/],
+  ];
+  for (const [label, given, reason] of cases) {
+    const { result, calls } = await runReuse(given);
+    assert.equal(result.reuse, false, `${label}: must run every job`);
+    assert.match(result.reason, reason, `${label}: ${result.reason}`);
+    assert.deepEqual(Object.keys(result).sort(), ['reason', 'reuse'], `${label}: no detail leaves a refused lookup`);
+    if (/not a push|not main|exactly one commit|checkout/.test(result.reason)) {
+      assert.deepEqual(calls, [], `${label}: refused before any API call`);
+    }
+  }
+});
+
+// Fix round 1 (#7040 binding review, L2): the reused run must be recent, as
+// in #7020 cut 4's rule 4. The run started when its first CI check run did
+// (the earliest started_at Depot set on them), and that must be at most 24
+// hours before the lookup. An older run, or a start that cannot be read, runs
+// every job.
+test('the main push reuses only a pull request CI run that started at most 24 hours before the lookup; an older run, or an unreadable start, runs every job (#7020 cut 2, fix round 1)', async () => {
+  const HOUR = 3_600_000;
+  const DAY = 24 * HOUR;
+  const before = (ms) => new Date(R_NOW - ms).toISOString();
+  // A passing run whose CI check runs started `first` ms before the lookup, and its CI gate `gate` ms before.
+  const runStarted = (first, gate = first) =>
+    passingRun().map((run) => ({ ...run, started_at: before(run.name === 'CI / CI gate' ? gate : first) }));
+  const refused = async (label, given, reason) => {
+    const { result } = await runReuse(given);
+    assert.equal(result.reuse, false, `${label}: must run every job`);
+    assert.match(result.reason, reason, `${label}: ${result.reason}`);
+    assert.deepEqual(Object.keys(result).sort(), ['reason', 'reuse'], `${label}: no detail leaves a refused lookup`);
+  };
+
+  assert.equal((await runReuse({ runs: runStarted(DAY) })).result.reuse, true, 'a run that started exactly 24 hours before the lookup is recent');
+  await refused(
+    'a run that started 24 hours and 1 second before the lookup',
+    { runs: runStarted(DAY + 1000) },
+    /^pull request #7001: the CI run started at 2026-11-24T13:34:59\.000Z, more than 24 hours before the lookup$/,
+  );
+  // The run's start is its first CI check run's, not CI gate's.
+  await refused('a run whose jobs started 25 hours before the lookup and whose CI gate started 1 hour before', { runs: runStarted(DAY + HOUR, HOUR) }, /more than 24 hours before the lookup/);
+  for (const startedAt of [null, undefined, '', 'yesterday']) {
+    await refused(
+      `a CI check run whose start is ${JSON.stringify(startedAt) ?? 'missing'}`,
+      { runs: [ciRun('Detect changed areas', { started_at: startedAt }), gateRun()] },
+      /a CI check run has no readable start time/,
+    );
+  }
+  // Only this run's own CI check runs count: an old check run of another
+  // workflow or another app on the same head is not when this run started.
+  const others = [
+    ...passingRun().slice(0, -1),
+    ciRun('x', { name: 'DevSecOps / semgrep · JS/TS', details_url: R_TRIAL_URL, started_at: before(2 * DAY) }),
+    ciRun('z', { name: 'Automerge / Merge labeled PRs when checks pass', app: R_GITHUB_ACTIONS, started_at: before(2 * DAY) }),
+    gateRun(),
+  ];
+  assert.equal((await runReuse({ runs: others })).result.reuse, true, "other workflows' check runs are not this run's start");
+});
+
+test('the reuse lookup\'s GitHub client fails closed on a timeout, an HTTP error, unreadable JSON, a redirect and a non-https address, and never names the token (#7020 cut 2)', async () => {
+  const token = 'ghs_reuseLookupTestToken0123456789';
+  const hang = (_url, { signal }) =>
+    new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  const rejectsWith = async (promise, pattern) => {
+    await assert.rejects(promise, (error) => {
+      assert.ok(error instanceof ReuseLookupError, String(error));
+      assert.match(error.message, pattern);
+      assert.ok(!error.message.includes(token), 'an error never names the token');
+      return true;
+    });
+  };
+  await rejectsWith(reuseGetJson({ token, fetchImpl: hang, deadline: AbortSignal.timeout(20) })('repos/o/r/commits/x/pulls?per_page=100'), /^no answer from GitHub for repos\/o\/r\/commits\/x\/pulls \(network error or timeout\)$/);
+  await rejectsWith(reuseGetJson({ token, fetchImpl: async () => new Response('', { status: 502 }) })('repos/o/r/git/commits/y'), /^GitHub answered 502 for repos\/o\/r\/git\/commits\/y$/);
+  await rejectsWith(reuseGetJson({ token, fetchImpl: async () => new Response('not json', { status: 200 }) })('p'), /^GitHub sent unreadable JSON for p$/);
+  await rejectsWith(reuseGetJson({ token, fetchImpl: async () => { throw new TypeError(`fetch failed for ${token}`); } })('p'), /^no answer from GitHub for p/);
+  // The request: the token as a bearer header, GitHub's JSON, no redirect followed.
+  let seen;
+  await reuseGetJson({ token, fetchImpl: async (url, init) => { seen = { url, init }; return new Response('[]', { status: 200 }); } })('repos/o/r/commits/x/pulls?per_page=100');
+  assert.equal(seen.url, 'https://api.github.com/repos/o/r/commits/x/pulls?per_page=100');
+  assert.equal(seen.init.headers.Authorization, `Bearer ${token}`);
+  assert.equal(seen.init.headers.Accept, 'application/vnd.github+json');
+  assert.equal(seen.init.redirect, 'error');
+  assert.throws(() => reuseGetJson({ token, apiUrl: 'http://api.github.com' }), /not https/);
+  assert.throws(() => reuseGetJson({ token: '' }), /no GitHub token/);
+});
+
+test('the reuse step writes reuse=true last, after the details CI gate names, or reuse=false, and never the token (#7020 cut 2)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'main-push-reuse-'));
+  try {
+    const token = 'ghs_reuseStepTestToken0123456789';
+    const file = (name) => {
+      const path = join(dir, name);
+      writeFileSync(path, '');
+      return path;
+    };
+    const logs = [];
+    const runs = passingRun();
+    const { getJson } = fakeGitHub({ runs });
+    const fetchImpl = async (url, init) => {
+      assert.equal(init.headers.Authorization, `Bearer ${token}`);
+      try {
+        return new Response(JSON.stringify(await getJson(url.replace('https://api.github.com/', ''))), { status: 200 });
+      } catch {
+        return new Response('{"message":"Not Found"}', { status: 404 });
+      }
+    };
+    const env = { ...reuseEnv(), GH_TOKEN: token, GITHUB_OUTPUT: file('out'), GITHUB_STEP_SUMMARY: file('summary') };
+    assert.equal((await reuseMain(env, { fetchImpl, git: fakeGit(), log: (line) => logs.push(line), now: R_NOW })).reuse, true);
+    assert.deepEqual(readFileSync(env.GITHUB_OUTPUT, 'utf8').split('\n'), [
+      'pr=7001',
+      `check-run=${runs.at(-1).html_url}`,
+      `merge-commit=${RM}`,
+      `tree=${RT}`,
+      `parent=${RP}`,
+      'reuse=true',
+      '',
+    ]);
+    const summary = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8');
+    assert.match(summary, /^### Reused pull request #7001's CI result$/m);
+    assert.ok(summary.includes(RM) && summary.includes(RT) && summary.includes(RP) && summary.includes(runs.at(-1).html_url));
+
+    const refused = { ...reuseEnv(), GH_TOKEN: token, GITHUB_OUTPUT: file('out2'), GITHUB_STEP_SUMMARY: file('summary2') };
+    const failing = async () => new Response('', { status: 500 });
+    assert.equal((await reuseMain(refused, { fetchImpl: failing, git: fakeGit(), log: (line) => logs.push(line) })).reuse, false);
+    assert.equal(readFileSync(refused.GITHUB_OUTPUT, 'utf8'), 'reuse=false\n');
+    assert.match(readFileSync(refused.GITHUB_STEP_SUMMARY, 'utf8'), /^No reuse: the lookup failed: GitHub answered 500 for repos\/mygogocash\/gogocash-monorepo\/commits\/5{40}\/pulls\.$/m);
+    for (const text of [...logs, ...['out', 'summary', 'out2', 'summary2'].map((name) => readFileSync(join(dir, name), 'utf8'))]) {
+      assert.ok(!text.includes(token), 'the token is never printed or written');
+    }
+
+    // Run as ci.yml runs it: a plain node command, which exits 0 and writes
+    // reuse=false when it cannot look anything up (here: no token).
+    const out = file('out3');
+    const { NODE_TEST_CONTEXT: _context, ...parentEnv } = scrubGitEnv(process.env);
+    const direct = spawnSync(process.execPath, [resolve(repoRoot, 'scripts/ci/main-push-reuse.mjs')], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...parentEnv, ...reuseEnv(), GH_TOKEN: '', GITHUB_OUTPUT: out, GITHUB_STEP_SUMMARY: file('summary3') },
+    });
+    assert.equal(direct.status, 0, direct.stderr);
+    assert.equal(readFileSync(out, 'utf8'), 'reuse=false\n');
+    assert.match(direct.stdout, /^no reuse: the lookup failed: no GitHub token$/m);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// The top-level conjuncts of a condition, splitting only outside parentheses;
+// null when it has a top-level ||.
+const topConjuncts = (condition) => {
+  const source = (condition ?? '').trim();
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < source.length; i += 1) {
+    if (source[i] === '(') depth += 1;
+    if (source[i] === ')') depth -= 1;
+    if (depth === 0 && source.startsWith('||', i)) return null;
+    if (depth === 0 && source.startsWith('&&', i)) {
+      parts.push(source.slice(start, i).trim());
+      start = i + 2;
+    }
+  }
+  parts.push(source.slice(start).trim());
+  return parts.filter(Boolean);
+};
+// Whether a job runs, for the expressions ci.yml job conditions use. always()
+// stands for itself; the simulated run has every needed job succeed.
+const ciJobRuns = (condition, values) => {
+  if (condition === undefined) return true;
+  const rest = topConjuncts(condition);
+  const parts = rest ? rest.filter((part) => part !== 'always()') : [condition];
+  return parts.length === 0 || evalCondition(parts.join(' && '), values);
+};
+const ciJobIf = (body, job) => /^ {4}if:\s*(.+?)\s*$/m.exec(jobBlock(body, job))?.[1];
+// A job step's env block, unquoted values as written.
+const ciStepEnv = (step) => {
+  const lines = step.split('\n');
+  const at = lines.findIndex((line) => /^ {8}env:\s*$/.test(line));
+  if (at === -1) return {};
+  const env = {};
+  for (const line of lines.slice(at + 1)) {
+    if (!/^ {10}\S/.test(line)) break;
+    const match = /^ {10}([A-Z_]+):\s*(.*?)\s*$/.exec(line);
+    assert.ok(match, `unreadable env line: ${line.trim()}`);
+    env[match[1]] = match[2];
+  }
+  return env;
+};
+// The `run: |` script of a named step in a job, from the raw file: comment
+// stripping would cut a script at " #".
+const ciStepScript = (body, job, stepName) => {
+  const lines = body.split('\n');
+  const jobAt = lines.indexOf(`  ${job}:`);
+  assert.notEqual(jobAt, -1, `missing job ${job}`);
+  const at = lines.indexOf(`      - name: ${stepName}`, jobAt);
+  assert.notEqual(at, -1, `missing step ${stepName}`);
+  const runAt = lines.indexOf('        run: |', at);
+  assert.ok(runAt > at && !lines.slice(at + 1, runAt).some((line) => line.startsWith('      - ')), `${stepName} must be a run: | step`);
+  const script = [];
+  for (const line of lines.slice(runAt + 1)) {
+    if (line !== '' && !line.startsWith('          ')) break;
+    script.push(line.slice(10));
+  }
+  return script.join('\n');
+};
+const CI_FILTERS = ['api', 'app', 'admin', 'packages', 'mcp', 'gototrack', 'mutation', 'knowledge', 'delivery', 'workflows', 'root'];
+const REUSE_STEP = "Reuse the pull request's CI result (identical-tree push to main only)";
+
+test('the main push reuse lookup runs last in Detect changed areas, on a push to main only, with read-only grants, and never fails the job (#7020 cut 2)', () => {
+  const ci = read(CI);
+  const permissions = /^permissions:\n((?:[ \t].*\n|\n)*)/m.exec(stripComments(ci))?.[1] ?? '';
+  assert.deepEqual(
+    permissions.split('\n').map((line) => line.trim()).filter(Boolean).sort(),
+    ['checks: read', 'contents: read', 'pull-requests: read'],
+    'the lookup reads the pull request and its check runs; nothing in ci.yml may write',
+  );
+  const changes = jobBlock(ci, 'changes');
+  assert.equal(ciJobIf(ci, 'changes'), undefined, 'changes runs on every ci.yml run');
+  const steps = jobSteps(changes);
+  const lookup = steps.at(-1);
+  assert.equal(stepTitle(lookup), REUSE_STEP, 'the lookup is the last step');
+  assert.equal(stepId(lookup), 'reuse');
+  assert.equal(stepCondition(lookup), "github.event_name == 'push' && github.ref == 'refs/heads/main'");
+  for (const [event, ref, runs] of [
+    ['push', 'refs/heads/main', true],
+    ['push', 'refs/heads/preview', false],
+    ['push', 'refs/heads/production', false],
+    ['pull_request', 'refs/pull/7001/merge', false],
+    ['schedule', 'refs/heads/main', false],
+    ['workflow_dispatch', 'refs/heads/main', false],
+    ['api', 'refs/heads/main', false],
+  ]) {
+    assert.equal(evalCondition(stepCondition(lookup), { 'github.event_name': event, 'github.ref': ref }), runs, `${event} ${ref}`);
+  }
+  assert.match(lookup, /^ {8}continue-on-error: true$/m, 'a failed lookup must run every job, never fail Detect changed areas');
+  assert.deepEqual(ciStepEnv(lookup), {
+    GH_TOKEN: '${{ github.token }}',
+    REPO: '${{ github.repository }}',
+    EVENT: '${{ github.event_name }}',
+    REF: '${{ github.ref }}',
+    SHA: '${{ github.sha }}',
+    BEFORE: '${{ github.event.before }}',
+  });
+  assert.deepEqual(runLines(lookup), ['node scripts/ci/main-push-reuse.mjs']);
+  assert.doesNotMatch(changes, /secrets\./, 'the lookup uses the job token only');
+  // Repository code runs only after the hidden-code scan, as in every job.
+  const scanAt = steps.findIndex((step) => runLines(step).includes('node scripts/check-hidden-code.mjs'));
+  assert.ok(scanAt >= 0 && scanAt < steps.length - 1, 'the hidden-code scan runs before the lookup');
+  // The checkout the lookup reads the pushed commit's tree and parent from.
+  assert.match(steps[0], /^ {10}fetch-depth: 2$/m);
+  for (const [output, from] of [
+    ['reuse', 'reuse'],
+    ['reuse-pr', 'pr'],
+    ['reuse-check-run', 'check-run'],
+    ['reuse-merge-commit', 'merge-commit'],
+    ['reuse-tree', 'tree'],
+    ['reuse-parent', 'parent'],
+  ]) {
+    assert.match(changes, new RegExp(`^ {6}${escapeRegExp(output)}: \\$\\{\\{ steps\\.reuse\\.outputs\\.${escapeRegExp(from)} \\}\\}$`, 'm'));
+  }
+});
+
+test('on an identical-tree push to main every ci.yml job but Detect changed areas, the cache writer and CI gate skips; on every other run each job runs exactly as before (#7020 cut 2)', () => {
+  const ci = read(CI);
+  const jobs = workflowJobIds(ci);
+  const kept = ['changes', 'cache-writer', 'ci-gate'];
+  for (const job of jobs) {
+    const condition = ciJobIf(ci, job);
+    if (kept.includes(job)) {
+      assert.doesNotMatch(condition ?? '', /reuse/, `${job} must not depend on the reuse`);
+      continue;
+    }
+    assert.ok(topConjuncts(condition)?.includes(REUSE_SKIP), `${job} must carry ${REUSE_SKIP} as a top-level conjunct, so the reuse can only skip it`);
+  }
+  assert.equal(ciJobIf(ci, 'cache-writer'), CACHE_WRITER_IF, 'the cache writer runs on every push to main');
+  assert.equal(ciJobIf(ci, 'ci-gate'), 'always()');
+
+  for (const [event, ref] of [
+    ['push', 'refs/heads/main'],
+    ['pull_request', 'refs/pull/7001/merge'],
+  ]) {
+    for (const lit of ['true', 'false']) {
+      for (const reuse of ['true', 'false', '']) {
+        const values = { 'github.event_name': event, 'github.ref': ref, 'vars.MUTATION_REPORT': '', 'needs.changes.outputs.reuse': reuse };
+        for (const filter of CI_FILTERS) values[`needs.changes.outputs.${filter}`] = lit;
+        const ran = jobs.filter((job) => ciJobRuns(ciJobIf(ci, job), values));
+        const label = `${event}, every filter ${lit}, reuse '${reuse}'`;
+        if (reuse === 'true') {
+          assert.deepEqual(ran, event === 'push' ? kept : ['changes', 'ci-gate'], `${label}: only these run`);
+          continue;
+        }
+        // No reuse: each job runs exactly when its condition without the
+        // reuse conjunct says so.
+        for (const job of jobs) {
+          const condition = ciJobIf(ci, job);
+          const before = condition === REUSE_SKIP ? undefined : condition?.replace(`${REUSE_SKIP} && `, '');
+          assert.equal(ran.includes(job), ciJobRuns(before, values), `${label}: ${job}`);
+        }
+      }
+    }
+  }
+});
+
+test('CI gate names the merge commit a pull request run tested, and the pull request run an identical-tree push reused (#7020 cut 2)', () => {
+  const ci = read(CI);
+  const gate = jobBlock(ci, 'ci-gate');
+  const steps = jobSteps(gate);
+  assert.deepEqual(steps.map(stepTitle), [
+    'Require every gate job to have passed (or been skipped)',
+    'Record the tested merge commit (pull request runs)',
+    'Name the reused pull request run (identical-tree push to main)',
+  ]);
+  // Only the first step reads a job result; both new steps run only after it passed.
+  assert.deepEqual(gateResultReferences(steps.slice(1).join('\n')), []);
+  assert.equal(stepCondition(steps[1]), "github.event_name == 'pull_request'");
+  assert.deepEqual(ciStepEnv(steps[1]), { TESTED: '${{ github.sha }}' });
+  assert.equal(stepCondition(steps[2]), "needs.changes.outputs.reuse == 'true'");
+  assert.deepEqual(ciStepEnv(steps[2]), {
+    PR: '${{ needs.changes.outputs.reuse-pr }}',
+    CHECK_RUN: '${{ needs.changes.outputs.reuse-check-run }}',
+    MERGE_COMMIT: '${{ needs.changes.outputs.reuse-merge-commit }}',
+    TREE: '${{ needs.changes.outputs.reuse-tree }}',
+    PARENT: '${{ needs.changes.outputs.reuse-parent }}',
+  });
+
+  const dir = mkdtempSync(join(tmpdir(), 'ci-gate-reuse-'));
+  try {
+    const run = (stepName, env) => {
+      const summary = join(dir, `summary-${Math.random().toString(16).slice(2)}`);
+      writeFileSync(summary, '');
+      const result = spawnSync('bash', ['-c', ciStepScript(ci, 'ci-gate', stepName)], {
+        encoding: 'utf8',
+        env: { ...scrubGitEnv(), GITHUB_STEP_SUMMARY: summary, ...env },
+      });
+      return { status: result.status, summary: readFileSync(summary, 'utf8'), out: `${result.stdout}${result.stderr}` };
+    };
+    // A pull request run writes the line the lookup reads, and nothing else.
+    const recorded = run('Record the tested merge commit (pull request runs)', { TESTED: RM });
+    assert.equal(recorded.status, 0, recorded.out);
+    assert.equal(recorded.summary, `${testedCommitLine(RM)}\n`);
+    assert.equal(parseTestedCommit(recorded.summary), RM);
+    const odd = run('Record the tested merge commit (pull request runs)', { TESTED: 'refs/pull/7001/merge' });
+    assert.equal(odd.status, 0, 'an unreadable sha never fails a pull request gate');
+    assert.equal(odd.summary, '', 'and is never recorded, so that run is never reused');
+
+    // An identical-tree push names the reused run, or fails if it cannot.
+    const named = {
+      PR: '7001',
+      CHECK_RUN: `https://github.com/${R_REPO}/runs/139214701528`,
+      MERGE_COMMIT: RM,
+      TREE: RT,
+      PARENT: RP,
+    };
+    const reused = run('Name the reused pull request run (identical-tree push to main)', named);
+    assert.equal(reused.status, 0, reused.out);
+    assert.match(reused.summary, /^### CI gate reused pull request #7001's CI result$/m);
+    for (const value of [named.CHECK_RUN, RM, RT, RP]) assert.ok(reused.summary.includes(value), value);
+    for (const key of Object.keys(named)) {
+      const missing = run('Name the reused pull request run (identical-tree push to main)', { ...named, [key]: '' });
+      assert.equal(missing.status, 1, `CI gate must fail when the lookup hands over no ${key}`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // #7011 item 3: images.yml builds the preview and production images in Depot
@@ -8245,16 +8973,27 @@ const CI_REVIEWER_POST_STEPS = [
   CI_REVIEWER_CHECKOUT,
   'name: Download the verdict',
   'name: Check the verdict again and post it',
-  'name: Post the bare line of a review that left no word',
+  'name: Post the bare line of a review with no ledger line',
 ];
 const CI_REVIEWER_POST_STEP = 'Check the verdict again and post it';
-// Round 3, item B4 of the orchestrator's addendum: a review job that left no
-// word (a cancelled run, a job at its time limit, a lost machine) still gets
-// one line in the spend ledger, from this step of the post job.
-const CI_REVIEWER_BARE_STEP = 'Post the bare line of a review that left no word';
+// Round 3, item B4 of the orchestrator's addendum, and R3-1 of the scripts
+// review at bbbbd77: a review that may have been paid for gets one line in
+// the spend ledger whatever happened. The post step leaves a mark after each
+// comment it posts. This last step posts the bare line when the mark is
+// missing, for any word but skip: the review job left no word (a cancelled
+// run, a job at its time limit, a lost machine), or the run was cancelled,
+// or a step failed, before the post step had posted.
+const CI_REVIEWER_BARE_STEP = 'Post the bare line of a review with no ledger line';
+const CI_REVIEWER_POSTED_MARK = 'ci-reviewer-posted';
+// The run and its attempt, as the runner hands them to every step, and the
+// mark the post step leaves for them.
+const CI_REVIEWER_RUN = { GITHUB_RUN_ID: '4242', GITHUB_RUN_ATTEMPT: '1' };
+const CI_REVIEWER_MARK_TEXT = 'posted 4242-1\n';
 const CI_REVIEWER_POST_STEP_IF = "if: needs.review.outputs.comment == 'post' || needs.review.outputs.comment == 'redacted'";
 const CI_REVIEWER_BARE_STEP_IF =
-  "if: always() && needs.review.outputs.comment != 'post' && needs.review.outputs.comment != 'redacted' && needs.review.outputs.comment != 'skip'";
+  "if: always() && needs.gate.outputs.inputs_ok == 'yes' && needs.gate.outputs.paid == 'on' && needs.review.outputs.comment != 'skip'";
+const CI_REVIEWER_DOWNLOAD_STEP_IF =
+  "if: needs.review.result == 'success' && needs.review.outputs.comment != 'skip' && needs.review.outputs.verdict_artifact_id != ''";
 const CI_REVIEWER_GATE_IF = "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'";
 const CI_REVIEWER_REVIEW_IF =
   "if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.gate.result == 'success' && needs.gate.outputs.inputs_ok == 'yes' && needs.gate.outputs.paid == 'on'";
@@ -8268,7 +9007,7 @@ const CI_REVIEWER_POST_IF =
 // pull request, after the edit has been read against the named tests.
 //
 // sha256 of the whole workflow file: `shasum -a 256 .depot/workflows/ci-reviewer.yml`.
-const CI_REVIEWER_WORKFLOW_SHA256 = 'f019e8b6775531664b97e6c7d5c6aea0d89cf44484462258e90b41e00039e7cb';
+const CI_REVIEWER_WORKFLOW_SHA256 = '4e41b5fc2df2aab60098c8c18d4c1330a4595030aae849345eaa5f4a33cb2fb9';
 // sha256 of the review job, from its `review:` line to the line before
 // `post:`. Every line of that job runs with the token request credential in
 // its environment.
@@ -8281,7 +9020,7 @@ const CI_REVIEWER_REVIEW_JOB_SHA256 = '45485c652e4070aecf536ffca8e4ee8e16b4f0a3d
 const CI_REVIEWER_LEDGER_STEP_SHA256 = '6a40cdbc811d05a038db166ec99c5f800c59aa93d7deb32372b1f706816e7892';
 // sha256 of the post job, from its `post:` line to the end of the file. It is
 // the one job whose token can write to the pull request.
-const CI_REVIEWER_POST_JOB_SHA256 = '3e0e5a0a5334ba5c2c45a7b32d7edd13613a9c5271c2545439bd7965f8c96b63';
+const CI_REVIEWER_POST_JOB_SHA256 = 'fb0a2fb694e1a75555a078e1bdbebaa08e875e53e2768f81be3624a144500b2a';
 
 // The lines of a job's own `permissions:` block, or null when it has none.
 const jobPermissions = (rawJob) => {
@@ -8775,12 +9514,13 @@ test('CI reviewer v2: the paid switch is on only for the exact word on, and the 
     'CI_REVIEWER_PAID',
     'CI_REVIEWER_PAID',
   ]);
-  // The gate's answer is read in three places: it is one clause of the review
-  // job's `if:` and of the post job's, and main's runner gets it again and
-  // checks it itself.
+  // The gate's answer is read in four places: it is one clause of the review
+  // job's `if:`, of the post job's, and of the post job's last step's (R3-1 of
+  // the scripts review at bbbbd77: that step runs under always() and the
+  // gate's two conditions), and main's runner gets it again and checks it itself.
   assert.deepEqual(
     w.split('\n').filter((line) => line.includes('needs.gate.outputs.paid')).map((line) => line.trim()),
-    [CI_REVIEWER_REVIEW_IF, 'CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}', CI_REVIEWER_POST_IF],
+    [CI_REVIEWER_REVIEW_IF, 'CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}', CI_REVIEWER_POST_IF, CI_REVIEWER_BARE_STEP_IF],
   );
 
   // The whole output file is compared, so a second line cannot override it.
@@ -8873,7 +9613,7 @@ test('CI reviewer v2: the workflow names no key, no secret and no token variable
   assert.doesNotMatch(w, /set -[a-zA-Z]*x|xtrace|::add-mask::|ACTIONS_STEP_DEBUG|ACTIONS_RUNNER_DEBUG/);
   // The job token is named in five places, each a step that calls GitHub: the
   // ledger read, the runner's read of the pull request, the post step, and
-  // the bare line of a review that left no word.
+  // the bare line of a review with no ledger line.
   assert.deepEqual(
     w.split('\n').filter((line) => line.includes('github.token')).map((line) => line.trim()),
     [
@@ -9712,9 +10452,13 @@ test('CI reviewer v2: the post job runs main\'s re-check from a checkout of main
   // folder of its own outside the checkout.
   assert.equal((w.match(/actions\/upload-artifact@/g) ?? []).length, 1);
   assert.equal((w.match(/actions\/download-artifact@/g) ?? []).length, 1);
+  // A redacted review's artifact is taken too (R3-2 of the scripts review at
+  // bbbbd77): the re-check reads its cost record, and nothing else of it.
   assert.deepEqual(stepBlock(rawPost, 'Download the verdict').split('\n').map((line) => line.trim()), [
     '- name: Download the verdict',
-    "if: needs.review.result == 'success' && needs.review.outputs.comment == 'post' && needs.review.outputs.verdict_artifact_id != ''",
+    '# The artifact of a redacted review is taken too: the re-check reads',
+    '# its cost record, and nothing else of it.',
+    CI_REVIEWER_DOWNLOAD_STEP_IF,
     'uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2',
     'with:',
     'artifact-ids: ${{ needs.review.outputs.verdict_artifact_id }}',
@@ -9724,7 +10468,9 @@ test('CI reviewer v2: the post job runs main\'s re-check from a checkout of main
     '# this step posts that file and no other. A comment that cannot be',
     '# posted is tried three times. Then the bare line is posted instead,',
     '# which the ledger counts at the most one review can cost, and the',
-    '# job is red.',
+    '# job is red. After each comment it posted, the step leaves the mark',
+    '# RUNNER_TEMP/ci-reviewer-posted, which names this run and its attempt.',
+    '# The last step reads it.',
   ]);
 
   const step = stepBlock(rawPost, CI_REVIEWER_POST_STEP);
@@ -9744,19 +10490,30 @@ test('CI reviewer v2: the post job runs main\'s re-check from a checkout of main
   // The whole script. The folder that is posted from is never the artifact's.
   assert.deepEqual(namedStepScript(w, CI_REVIEWER_POST_STEP).split('\n'), CI_REVIEWER_SCRIPTS[CI_REVIEWER_POST_STEP]);
 
-  // The bare line of a review that left no word. It runs after a cancel too,
-  // reads nothing of the review, and is handed the pull request, the head and
-  // the token to post with.
+  // The bare line of a review with no ledger line. It is the last step and
+  // runs whenever the job runs, after a cancel and after a failed step too.
+  // It needs no checkout and no node, reads nothing of the review, and is
+  // handed the pull request, the head and the token to post with.
   const bare = stepBlock(rawPost, CI_REVIEWER_BARE_STEP);
   assert.doesNotMatch(bare, /^ {8}(?:id|uses|with|continue-on-error|working-directory|shell):/m);
   assert.deepEqual(bare.split('\n').filter((line) => /^ {8}if: /.test(line)).map((line) => line.trim()), [CI_REVIEWER_BARE_STEP_IF]);
+  assert.equal(CI_REVIEWER_BARE_STEP_IF, CI_REVIEWER_POST_IF);
   assert.deepEqual(stepEnvLines(bare), [
     'GH_TOKEN: ${{ github.token }}',
     'GH_REPO: ${{ github.repository }}',
     'CI_REVIEWER_PR: ${{ inputs.pr }}',
     'CI_REVIEWER_HEAD: ${{ inputs.head }}',
   ]);
-  assert.deepEqual(namedStepScript(w, CI_REVIEWER_BARE_STEP).split('\n'), CI_REVIEWER_SCRIPTS[CI_REVIEWER_BARE_STEP]);
+  const bareScript = namedStepScript(w, CI_REVIEWER_BARE_STEP);
+  assert.deepEqual(bareScript.split('\n'), CI_REVIEWER_SCRIPTS[CI_REVIEWER_BARE_STEP]);
+  assert.doesNotMatch(bareScript, /\bnode\b|scripts\/|CI_REVIEWER_(?:OUT|POST_OUT|COMMENT)|ci-reviewer-verdict/);
+  assert.equal(jobStepIds(rawPost).at(-1), `name: ${CI_REVIEWER_BARE_STEP}`);
+  // The mark: the post step writes it after each comment that was posted,
+  // and only the last step reads it. No other step names it.
+  const postScript = namedStepScript(w, CI_REVIEWER_POST_STEP);
+  assert.equal(postScript.split('\n').filter((line) => line.includes(CI_REVIEWER_POSTED_MARK)).length, 2);
+  assert.equal(bareScript.split('\n').filter((line) => line.includes(CI_REVIEWER_POSTED_MARK)).length, 1);
+  assert.equal((stripComments(w).match(new RegExp(CI_REVIEWER_POSTED_MARK, 'g')) ?? []).length, 3);
   assert.ok(rawPost.indexOf(`- name: ${CI_REVIEWER_POST_STEP}`) < rawPost.indexOf(`- name: ${CI_REVIEWER_BARE_STEP}`));
   assert.doesNotMatch(postJob, /\b(?:npx|npm|yarn|pnpm|bun|deno|corepack|python3?|curl|wget|eval|source|sudo|make)\b/);
   assert.doesNotMatch(postJob, /GITHUB_(?:OUTPUT|ENV|PATH|STEP_SUMMARY)/);
@@ -9801,6 +10558,7 @@ const runCiReviewerPostStep = ({ module, env = {}, arrange }) => {
         CI_REVIEWER_HEAD: 'a'.repeat(40),
         CI_REVIEWER_OUT: out,
         CI_REVIEWER_POST_OUT: postOut,
+        ...CI_REVIEWER_RUN,
         GH_STUB_LOG: ghLog,
         GH_STUB_BODY: ghBody,
         GH_STUB_POSTED: ghPosted,
@@ -9818,12 +10576,16 @@ const runCiReviewerPostStep = ({ module, env = {}, arrange }) => {
       // The first line of each comment that was posted, and each pause.
       postedLines: (text(ghPosted) ?? '').split('\n').filter(Boolean),
       sleeps: (text(sleepLog) ?? '').split('\n').filter(Boolean),
+      // The mark the step leaves for the last step, or null.
+      mark: text(join(runnerTemp, CI_REVIEWER_POSTED_MARK)),
       postOut,
     };
   });
 };
 // Run the bare-line step's own script, with a stand-in `gh` and `sleep`.
-const runCiReviewerBareStep = ({ env = {} } = {}) => {
+// `marked` leaves a mark in RUNNER_TEMP first: true for the post step's mark
+// of this run, or the text of a mark another job left.
+const runCiReviewerBareStep = ({ env = {}, marked = false } = {}) => {
   const script = namedStepScript(read(CI_REVIEWER), CI_REVIEWER_BARE_STEP);
   return withCiReviewerScratch({ 'scripts/keep.txt': 'x\n' }, ({ dir, work, runnerTemp, bin, text }) => {
     const ghLog = join(dir, 'gh-args.log');
@@ -9832,6 +10594,7 @@ const runCiReviewerBareStep = ({ env = {} } = {}) => {
     const sleepLog = join(dir, 'sleep.log');
     writeCiReviewerGhStub(bin);
     writeCiReviewerSleepStub(bin);
+    if (marked !== false) writeFileSync(join(runnerTemp, CI_REVIEWER_POSTED_MARK), marked === true ? CI_REVIEWER_MARK_TEXT : marked);
     const run = runCiReviewerScript(script, {
       cwd: work,
       env: {
@@ -9843,6 +10606,7 @@ const runCiReviewerBareStep = ({ env = {} } = {}) => {
         GH_REPO: 'o/r',
         CI_REVIEWER_PR: '7',
         CI_REVIEWER_HEAD: 'a'.repeat(40),
+        ...CI_REVIEWER_RUN,
         GH_STUB_LOG: ghLog,
         GH_STUB_BODY: ghBody,
         GH_STUB_POSTED: ghPosted,
@@ -9891,23 +10655,93 @@ const CI_REVIEWER_STUB_POST_CHECK = [
   "process.exit(Number(process.env.STUB_CODE ?? '0'));",
   '',
 ].join('\n');
+// The post job for one way the review job ended. The `if:` of the job and of
+// each step is read from the file, with ciReviewerIfHolds's reading of
+// GitHub's rules. `context` also says whether the run was cancelled, and
+// whether a step before the post step failed (setup-node, the checkout or the
+// download itself). When the download step's `if:` holds, `download` puts the
+// review job's artifact in place, as actions/download-artifact would. The
+// post step and the last step then run their own scripts, in order, in one
+// RUNNER_TEMP, with `module` as main's re-check and stand-ins for `gh` and
+// `sleep`. It returns each step that ran (with its exit code), the first
+// line of each comment that was posted, and the last comment whole.
+const runCiReviewerPostJob = ({ context, module = CI_REVIEWER_STUB_POST_CHECK, download = () => {}, env = {} }) => {
+  const w = read(CI_REVIEWER);
+  const rawPost = rawJobBlock(w, 'post');
+  const ifOf = (step) => stepBlock(rawPost, step).split('\n').find((line) => /^ {8}if: /.test(line)).trim().slice('if: '.length);
+  const jobIf = rawPost.split('\n').find((line) => /^ {4}if: /.test(line)).trim().slice('if: '.length);
+  if (!ciReviewerIfHolds(jobIf, context)) return { steps: [], postedLines: [], posted: null, calls: 0 };
+  return withCiReviewerScratch({ 'scripts/ci-reviewer/post-check.mjs': module }, ({ dir, work, runnerTemp, bin, text }) => {
+    const ghLog = join(dir, 'gh-args.log');
+    const ghBody = join(dir, 'gh-body.txt');
+    const ghPosted = join(dir, 'gh-posted.log');
+    const out = join(runnerTemp, 'ci-reviewer-verdict');
+    writeCiReviewerGhStub(bin);
+    writeCiReviewerSleepStub(bin);
+    const steps = [];
+    let failed = Boolean(context.failed);
+    if (ciReviewerIfHolds(ifOf('Download the verdict'), { ...context, failed })) {
+      download(out);
+      steps.push('Download the verdict');
+    }
+    for (const step of [CI_REVIEWER_POST_STEP, CI_REVIEWER_BARE_STEP]) {
+      if (!ciReviewerIfHolds(ifOf(step), { ...context, failed })) continue;
+      const run = runCiReviewerScript(namedStepScript(w, step), {
+        cwd: work,
+        env: {
+          PATH: `${bin}:${dirname(process.execPath)}:${process.env.PATH}`,
+          HOME: dir,
+          TMPDIR: dir,
+          RUNNER_TEMP: runnerTemp,
+          GH_TOKEN: CI_REVIEWER_CANARY,
+          GH_REPO: 'o/r',
+          GITHUB_REPOSITORY: 'o/r',
+          CI_REVIEWER_GITHUB_TOKEN: CI_REVIEWER_CANARY,
+          CI_REVIEWER_COMMENT: String(context['needs.review.outputs.comment'] ?? ''),
+          CI_REVIEWER_PR: '7',
+          CI_REVIEWER_HEAD: 'a'.repeat(40),
+          CI_REVIEWER_OUT: out,
+          CI_REVIEWER_POST_OUT: join(runnerTemp, 'ci-reviewer-post'),
+          ...CI_REVIEWER_RUN,
+          GH_STUB_LOG: ghLog,
+          GH_STUB_BODY: ghBody,
+          GH_STUB_POSTED: ghPosted,
+          GH_STUB_CALLS: join(dir, 'gh-calls.txt'),
+          SLEEP_STUB_LOG: join(dir, 'sleep.log'),
+          ...env,
+        },
+      });
+      steps.push(`${step}: ${run.status}`);
+      if (run.status !== 0) failed = true;
+    }
+    return {
+      steps,
+      postedLines: (text(ghPosted) ?? '').split('\n').filter(Boolean),
+      posted: text(ghBody),
+      calls: (text(ghLog) ?? '').split('pr\ncomment\n').length - 1,
+    };
+  });
+};
 
 test('CI reviewer v2: the post step posts what the re-check wrote, posts nothing when it wrote nothing, and ends with its code', () => {
   const ghCall = (postOut) => `pr\ncomment\n7\n--body-file\n${join(postOut, 'comment.txt')}\n`;
-  // A text to post, and a clean end.
+  // A text to post, and a clean end. The mark tells the last step that a line was posted.
   const posted = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { STUB_COMMENT: 'built by main\n', STUB_CODE: '0' } });
   assert.equal(posted.status, 0, posted.stderr);
   assert.equal(posted.ghArgs, ghCall(posted.postOut));
   assert.equal(posted.posted, 'built by main\n');
+  assert.equal(posted.mark, CI_REVIEWER_MARK_TEXT);
   // The fixed redacted line: posted, and the job is red.
   const redacted = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { STUB_COMMENT: 'redacted line\n', STUB_CODE: '1' } });
   assert.equal(redacted.status, 1);
   assert.equal(redacted.ghArgs, ghCall(redacted.postOut));
   assert.equal(redacted.posted, 'redacted line\n');
-  // A failed check: nothing is posted, and the job is red.
+  assert.equal(redacted.mark, CI_REVIEWER_MARK_TEXT);
+  // A failed check: nothing is posted, and the job is red. No mark: the last step posts the bare line.
   const refused = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { STUB_CODE: '1' } });
   assert.equal(refused.status, 1);
   assert.equal(refused.ghArgs, null, 'gh was called for a failed check');
+  assert.equal(refused.mark, null);
   // The artifact's own comment is never the file that is posted, and a file
   // left in the job's folder is not posted when the re-check wrote none.
   const planted = ({ out, postOut }) => {
@@ -9930,59 +10764,147 @@ test('CI reviewer v2: the post step posts what the re-check wrote, posts nothing
   // is not in the ledger, and a green job would hide it.
   const ghDown = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { STUB_COMMENT: 'built by main\n', STUB_CODE: '0', GH_STUB_EXIT: '4' } });
   assert.equal(ghDown.status, 4);
+  // Nothing was posted, so no mark is left.
+  for (const result of [leftover, missing, broken, ghDown]) assert.equal(result.mark, null);
   // The token is printed nowhere.
   for (const result of [posted, redacted, refused, leftover, missing, broken, ghDown]) {
     assert.equal(`${result.stdout}${result.stderr}${result.ghArgs ?? ''}`.includes(CI_REVIEWER_CANARY), false);
   }
 });
 
-// Round 3, item B4 of the orchestrator's addendum.
-test('CI reviewer v2: a paid review leaves exactly one ledger line when the run is cancelled, the job times out, the runner is lost, or a comment fails', () => {
+// Round 3, item B4 of the orchestrator's addendum, and R3-1 of the scripts
+// review at bbbbd77. B4's test held a cancel only while the review job had
+// handed on no word, and a review that handed on post or redacted got no
+// line after a cancel or a failed step of the post job. Every word is now
+// held against both.
+test('CI reviewer v2: a paid review leaves exactly one ledger line for every word the review job hands on, after a cancel, a failed step of the post job, a job at its time limit, a lost runner, or a failed comment', () => {
   const w = read(CI_REVIEWER);
   const rawPost = rawJobBlock(w, 'post');
   const ifOf = (step) => stepBlock(rawPost, step).split('\n').find((line) => /^ {8}if: /.test(line)).trim().slice('if: '.length);
-  // The job's own `if:`, as the file holds it.
+  // The last step's `if:` is the job's own: it runs whenever the job runs.
   const postIf = rawPost.split('\n').find((line) => /^ {4}if: /.test(line)).trim().slice('if: '.length);
-  // The steps of the post job that post a comment, for one way the review job ended.
-  const posting = (context) => {
-    if (!ciReviewerIfHolds(postIf, context)) return [];
-    return [CI_REVIEWER_POST_STEP, CI_REVIEWER_BARE_STEP].filter((step) => ciReviewerIfHolds(ifOf(step), context));
-  };
+  assert.equal(ifOf(CI_REVIEWER_BARE_STEP), postIf);
   const paid = { 'needs.gate.outputs.inputs_ok': 'yes', 'needs.gate.outputs.paid': 'on' };
   const ended = (result, comment, extra = {}) => ({ ...paid, 'needs.review.result': result, 'needs.review.outputs.comment': comment, ...extra });
-  // Each way a paid review ends, and the one step that posts its line.
-  const cases = [
-    ['a decision to post', ended('success', 'post'), CI_REVIEWER_POST_STEP],
-    ['a redacted decision', ended('success', 'redacted'), CI_REVIEWER_POST_STEP],
-    // The runner process is lost after call-started and its step lives on: the
-    // Review step hands on redacted (the test of the Review step shows it).
-    ['a runner lost after call-started', ended('success', 'redacted'), CI_REVIEWER_POST_STEP],
-    // The run is cancelled during the model call. The review job ends with no
-    // word, and in the post job every step that needs success is skipped.
-    ['a run cancelled during the call', ended('cancelled', '', { cancelled: true }), CI_REVIEWER_BARE_STEP],
-    ['a review job at its time limit', ended('failure', ''), CI_REVIEWER_BARE_STEP],
-    ['a review job cancelled at its time limit', ended('cancelled', ''), CI_REVIEWER_BARE_STEP],
-    ['a review job whose machine was lost', ended('failure', ''), CI_REVIEWER_BARE_STEP],
-    ['a review job whose setup failed in the post job too', ended('failure', '', { failed: true }), CI_REVIEWER_BARE_STEP],
+  const bareLine = 'CI review NO VERDICT (review lost) at aaaaaaa';
+  // Each word the review job can hand on, against each trouble, for each way
+  // the review job itself can have ended with that word. main's own re-check
+  // runs, on the artifact the review job uploaded when the download step
+  // runs, and on none when it does not. The ledger then counts what was posted.
+  const head = reviewerGuide().head;
+  const head7 = head.slice(0, 7);
+  const table = loadReviewerTable();
+  const redactedRecord = reviewerSummaryLine({
+    label: table.accounts[0].label,
+    credit: table.accounts[0].credits[0].name,
+    model: 'claude-opus-5-5',
+    costCents: 984,
+    verdict: 'NO VERDICT (redacted)',
+  });
+  const uploaded = {
+    post: (out) => writeCiReviewerArtifact(out, head),
+    redacted: (out) => {
+      mkdirSync(out, { recursive: true });
+      writeFileSync(join(out, 'post.txt'), 'redacted\n');
+      writeFileSync(join(out, 'summary.txt'), `${redactedRecord}\n`);
+    },
+  };
+  // What main's re-check posts, and what the ledger counts for it, with the artifact and without it.
+  const ownLine = {
+    post: { downloaded: [`CI review VERDICT: PASS at ${head7}`, 125], missing: [`CI review NO VERDICT (post check) at ${head7}`, 500] },
+    redacted: { downloaded: [`CI review NO VERDICT (redacted) at ${head7}`, 984], missing: [`CI review NO VERDICT (redacted) at ${head7}`, 500] },
+  };
+  const troubles = [
+    ['nothing went wrong', {}],
+    ['the run was cancelled before the post step posted', { cancelled: true }],
+    ['setup-node, the checkout or the download failed', { failed: true }],
   ];
-  for (const [name, context, step] of cases) assert.deepEqual(posting(context), [step], name);
-  // No line for a run that spent nothing: a review that stopped before its call, a switch that is off, a bad input.
-  assert.deepEqual(posting(ended('success', 'skip')), []);
-  assert.deepEqual(posting(ended('skipped', '', { 'needs.gate.outputs.paid': 'off' })), []);
-  assert.deepEqual(posting(ended('skipped', '', { 'needs.gate.outputs.inputs_ok': 'no' })), []);
+  for (const word of ['post', 'redacted', '', 'skip']) {
+    for (const [trouble, facts] of troubles) {
+      for (const result of word === '' ? ['cancelled', 'failure'] : ['success', 'cancelled']) {
+        const name = `${word || 'no word'}, the review job ${result}, ${trouble}`;
+        const job = runCiReviewerPostJob({
+          context: ended(result, word, { 'needs.review.outputs.verdict_artifact_id': word === '' ? '' : '42', ...facts }),
+          module: ciReviewerRealPostCheck(),
+          download: uploaded[word],
+          env: { CI_REVIEWER_HEAD: head },
+        });
+        if (word === 'skip') {
+          // A review that stopped before its call spent nothing: the job does not start.
+          assert.deepEqual(job.steps, [], name);
+          assert.deepEqual(job.postedLines, [], name);
+          continue;
+        }
+        // One line: the post step's own, or else the bare line of the last step,
+        // which runs every time.
+        const byPostStep = word in ownLine && !facts.cancelled && !facts.failed;
+        const downloaded = job.steps.includes('Download the verdict');
+        assert.equal(downloaded, byPostStep && result === 'success', name);
+        const [line, cents] = byPostStep ? ownLine[word][downloaded ? 'downloaded' : 'missing'] : [`CI review NO VERDICT (review lost) at ${head7}`, 500];
+        assert.deepEqual(job.postedLines, [line], name);
+        assert.equal(ciReviewerLedgerOf(job.posted), cents, name);
+        assert.equal(job.steps.at(-1).startsWith(`${CI_REVIEWER_BARE_STEP}: `), true, name);
+      }
+    }
+  }
+  // What the stand-in re-check writes, for the ways the post step itself fails below.
+  const rechecked = {
+    post: { STUB_COMMENT: 'CI review VERDICT: PASS at aaaaaaa\nbuilt by main\n', STUB_CODE: '0' },
+  };
+  // No step and no line for a switch that is off or a bad input.
+  assert.deepEqual(runCiReviewerPostJob({ context: ended('skipped', '', { 'needs.gate.outputs.paid': 'off' }) }).steps, []);
+  assert.deepEqual(runCiReviewerPostJob({ context: ended('skipped', '', { 'needs.gate.outputs.inputs_ok': 'no' }) }).steps, []);
+
+  // The post step runs and posts nothing. Its re-check wrote no file (it could
+  // not start, or could not write its file): the last step posts the bare line.
+  const unwritten = runCiReviewerPostJob({ context: ended('success', 'post'), env: { STUB_CODE: '1' } });
+  assert.deepEqual(unwritten.steps, [`${CI_REVIEWER_POST_STEP}: 1`, `${CI_REVIEWER_BARE_STEP}: 1`]);
+  assert.deepEqual(unwritten.postedLines, [bareLine]);
+  // GitHub took none of the post step's four tries: the last step tries its own bare line, and it is posted.
+  const refusedFirst = runCiReviewerPostJob({ context: ended('success', 'post'), env: { ...rechecked.post, GH_STUB_FAIL_FIRST: '4' } });
+  assert.deepEqual(refusedFirst.postedLines, [bareLine]);
+  assert.equal(refusedFirst.calls, 5);
+  // The post step's own bare line was posted: its mark stops the last step.
+  const ownBare = runCiReviewerPostJob({ context: ended('success', 'post'), env: { ...rechecked.post, GH_STUB_FAIL_FIRST: '3' } });
+  assert.deepEqual(ownBare.postedLines, ['CI review NO VERDICT (comment failed) at aaaaaaa']);
+  assert.deepEqual(ownBare.steps, [`${CI_REVIEWER_POST_STEP}: 1`, `${CI_REVIEWER_BARE_STEP}: 0`]);
+  assert.equal(ownBare.calls, 4);
+  // GitHub refuses every comment: nothing can be recorded, and both steps end with the code of gh.
+  const refusedAll = runCiReviewerPostJob({ context: ended('success', 'post'), env: { ...rechecked.post, GH_STUB_EXIT: '4' } });
+  assert.deepEqual(refusedAll.postedLines, []);
+  assert.deepEqual(refusedAll.steps, [`${CI_REVIEWER_POST_STEP}: 4`, `${CI_REVIEWER_BARE_STEP}: 4`]);
+  assert.equal(refusedAll.calls, 7, 'three tries of the comment, the post step\'s bare line, and three of the last step');
 
   // The bare line: one comment, which the ledger counts at the most one review can cost.
   const lost = runCiReviewerBareStep();
   assert.equal(lost.status, 1, lost.stderr);
   assert.equal(lost.stdout.endsWith('NO VERDICT (review lost)\n'), true, lost.stdout);
-  assert.deepEqual(lost.postedLines, ['CI review NO VERDICT (review lost) at aaaaaaa']);
-  assert.equal(lost.posted, 'CI review NO VERDICT (review lost) at aaaaaaa\n');
+  assert.deepEqual(lost.postedLines, [bareLine]);
+  assert.equal(lost.posted, `${bareLine}\n`);
   assert.equal(ciReviewerLedgerOf(lost.posted), 500);
   assert.deepEqual(lost.sleeps, []);
+  // With the post step's mark the last step posts nothing, and ends green.
+  const marked = runCiReviewerBareStep({ marked: true });
+  assert.equal(marked.status, 0, marked.stderr);
+  assert.equal(marked.ghArgs, null);
+  assert.equal(marked.stdout, '');
+  // A mark another job left on the machine is not this job's: one of another
+  // run, of an earlier attempt of this run, or one that names no run. The
+  // bare line is posted.
+  for (const [left, env] of [
+    ['posted 4241-1\n', {}],
+    ['posted 4242-1\n', { GITHUB_RUN_ATTEMPT: '2' }],
+    ['posted -\n', {}],
+    ['posted\n', {}],
+  ]) {
+    const stale = runCiReviewerBareStep({ marked: left, env });
+    assert.equal(stale.status, 1, JSON.stringify(left));
+    assert.deepEqual(stale.postedLines, [bareLine], JSON.stringify(left));
+  }
   // A failed try is tried again, after 10 and 20 seconds: still one comment.
   const flaky = runCiReviewerBareStep({ env: { GH_STUB_FAIL_FIRST: '2' } });
   assert.equal(flaky.status, 1);
-  assert.deepEqual(flaky.postedLines, ['CI review NO VERDICT (review lost) at aaaaaaa']);
+  assert.deepEqual(flaky.postedLines, [bareLine]);
   assert.deepEqual(flaky.sleeps, ['10', '20']);
   // Three failed tries: nothing could be recorded, and the job is red with the code of gh.
   const down = runCiReviewerBareStep({ env: { GH_STUB_EXIT: '4' } });
@@ -10002,23 +10924,60 @@ test('CI reviewer v2: a paid review leaves exactly one ledger line when the run 
   assert.deepEqual(retried.postedLines, ['CI review VERDICT: PASS at aaaaaaa']);
   assert.equal(retried.posted, built.STUB_COMMENT);
   assert.deepEqual(retried.sleeps, ['10', '20']);
-  // After three failed tries the bare line is posted instead, and the job is red.
+  assert.equal(retried.mark, CI_REVIEWER_MARK_TEXT);
+  // After three failed tries the bare line is posted instead, and the job is red. It leaves the mark too.
   const fallback = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { ...built, GH_STUB_FAIL_FIRST: '3' } });
   assert.equal(fallback.status, 1);
   assert.deepEqual(fallback.postedLines, ['CI review NO VERDICT (comment failed) at aaaaaaa']);
   assert.equal(ciReviewerLedgerOf(fallback.posted), 500);
-  // GitHub refuses every comment: nothing can be recorded, and the job is red with the code of gh.
+  assert.equal(fallback.mark, CI_REVIEWER_MARK_TEXT);
+  // GitHub refuses every comment: the step is red with the code of gh, and leaves no mark.
   const refused = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { ...built, GH_STUB_EXIT: '4' } });
   assert.equal(refused.status, 4);
   assert.deepEqual(refused.postedLines, []);
   assert.equal(refused.ghArgs.split('pr\ncomment\n').length - 1, 4, 'three tries of the comment and one of the bare line');
+  assert.equal(refused.mark, null);
   // A redacted line keeps the red of its check when it is posted on a later try.
   const redacted = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { STUB_COMMENT: 'CI review NO VERDICT (redacted) at aaaaaaa\n', STUB_CODE: '1', GH_STUB_FAIL_FIRST: '1' } });
   assert.equal(redacted.status, 1);
   assert.deepEqual(redacted.postedLines, ['CI review NO VERDICT (redacted) at aaaaaaa']);
+  assert.equal(redacted.mark, CI_REVIEWER_MARK_TEXT);
   // The token is printed nowhere.
-  for (const result of [lost, flaky, down, retried, fallback, refused, redacted]) {
+  for (const result of [lost, marked, flaky, down, retried, fallback, refused, redacted]) {
     assert.equal(`${result.stdout}${result.stderr}${result.ghArgs ?? ''}${result.posted ?? ''}`.includes(CI_REVIEWER_CANARY), false);
+  }
+});
+
+// R2 of Mythos's round 3 verdict at bbbbd77: a review job that never ran its
+// Review step spent nothing, and the post job still posts the bare line,
+// which the ledger counts at the most one review can cost. The guide said such
+// a review "spent nothing". The guide must say what the ledger counts.
+test('CI reviewer v2: a review that never started gets the bare line, and the guide says what the ledger counts for it', () => {
+  const paid = { 'needs.gate.outputs.inputs_ok': 'yes', 'needs.gate.outputs.paid': 'on' };
+  const bareLine = 'CI review NO VERDICT (review lost) at aaaaaaa';
+  // Cancelled while it waited for the paid group (with the whole run, or the
+  // job alone), or failed in its setup before the Review step: no word, no artifact.
+  for (const [name, facts] of [
+    ['cancelled while it waited, with the run', { 'needs.review.result': 'cancelled', cancelled: true }],
+    ['cancelled while it waited, the job alone', { 'needs.review.result': 'cancelled' }],
+    ['failed in setup-node or the checkout', { 'needs.review.result': 'failure' }],
+  ]) {
+    const job = runCiReviewerPostJob({ context: { ...paid, 'needs.review.outputs.comment': '', 'needs.review.outputs.verdict_artifact_id': '', ...facts } });
+    assert.deepEqual(job.postedLines, [bareLine], name);
+  }
+  // What the ledger counts for that line.
+  const lost = runCiReviewerBareStep();
+  assert.deepEqual(lost.postedLines, [bareLine]);
+  const counted = `${(ciReviewerLedgerOf(lost.posted) / 100).toFixed(2)} USD`;
+  assert.equal(counted, '5.00 USD');
+  // Each line of the guide on a review cancelled while it waited names that
+  // line and that charge, and none says that it cost nothing.
+  const waited = read('docs/ci/ci-reviewer.md').split('\n').filter((line) => /cancelled while it wait/.test(line));
+  assert.ok(waited.length >= 2, 'the guide speaks of a review cancelled while it waited');
+  for (const line of waited) {
+    assert.equal(line.includes('`CI review NO VERDICT (review lost) at <head>`'), true, line);
+    assert.equal(line.includes(counted), true, line);
+    assert.doesNotMatch(line, /spent nothing, and must be started again/);
   }
 });
 
@@ -10172,15 +11131,40 @@ test('CI reviewer v2: the post job re-checks the artifact and the head: a head t
   assertNothing(runWith({}, { CI_REVIEWER_COMMENT: 'skip' }), 'NO VERDICT (bad input)');
   assertNothing(runWith({}, { CI_REVIEWER_PR: '7; echo x' }), 'NO VERDICT (bad input)');
 
-  // Redacted: nothing of the artifact is read. The fixed line is posted and
-  // the job is red.
+  // Redacted, with no cost record: the fixed line is posted bare, and the job is red.
   const redacted = runWith(null, { CI_REVIEWER_COMMENT: 'redacted' });
   assert.equal(redacted.stdout, 'NO VERDICT (redacted)\n');
   assert.equal(redacted.status, 1);
   assert.equal(redacted.ghArgs, ghCall(redacted));
   assert.equal(redacted.posted, `CI review NO VERDICT (redacted) at ${head.slice(0, 7)}\n`);
+  assert.equal(ciReviewerLedgerOf(redacted.posted), 500);
+  // Redacted, with the cost record the runner keeps (R3-2 of the scripts
+  // review at bbbbd77): only that record is read, and the entry carries its
+  // cost with the fixed line. The ledger counts that cost.
+  const table = loadReviewerTable();
+  const record = reviewerSummaryLine({
+    label: table.accounts[0].label,
+    credit: table.accounts[0].credits[0].name,
+    model: 'claude-opus-5-5',
+    costCents: 984,
+    verdict: 'NO VERDICT (redacted)',
+  });
+  const keptCost = runCiReviewerPostStep({
+    module: ciReviewerRealPostCheck(),
+    env: { CI_REVIEWER_HEAD: head, CI_REVIEWER_COMMENT: 'redacted' },
+    arrange: ({ out }) => {
+      mkdirSync(out, { recursive: true });
+      writeFileSync(join(out, 'post.txt'), 'redacted\n');
+      writeFileSync(join(out, 'summary.txt'), `${record}\n`);
+    },
+  });
+  assert.equal(keptCost.stdout, 'NO VERDICT (redacted)\n');
+  assert.equal(keptCost.status, 1);
+  assert.equal(keptCost.ghArgs, ghCall(keptCost));
+  assert.equal(keptCost.posted, `CI review NO VERDICT (redacted) at ${head.slice(0, 7)}\n\nNO VERDICT (redacted)\nHEAD: ${head}\n${record}\n`);
+  assert.equal(ciReviewerLedgerOf(keptCost.posted), 984);
   // No run printed the token of the job.
-  for (const result of [current, stale, staleFail, unread, redacted]) {
+  for (const result of [current, stale, staleFail, unread, redacted, keptCost]) {
     assert.equal(`${result.stdout}${result.stderr}${result.ghArgs}${result.posted}`.includes(CI_REVIEWER_CANARY), false);
   }
 });
@@ -10612,6 +11596,7 @@ const CI_REVIEWER_SCRIPTS = {
     'fi',
     'for attempt in 1 2 3; do',
     '  if gh pr comment "$CI_REVIEWER_PR" --body-file "$CI_REVIEWER_POST_OUT/comment.txt"; then',
+    '    printf \'posted %s\\n\' "${GITHUB_RUN_ID:-}-${GITHUB_RUN_ATTEMPT:-}" > "$RUNNER_TEMP/ci-reviewer-posted"',
     '    exit "$code"',
     '  fi',
     '  if [ "$attempt" -lt 3 ]; then',
@@ -10630,10 +11615,15 @@ const CI_REVIEWER_SCRIPTS = {
     'if [ "$bare" -ne 0 ]; then',
     '  exit "$bare"',
     'fi',
+    'printf \'posted %s\\n\' "${GITHUB_RUN_ID:-}-${GITHUB_RUN_ATTEMPT:-}" > "$RUNNER_TEMP/ci-reviewer-posted"',
     'exit 1',
   ],
-  'Post the bare line of a review that left no word': [
+  'Post the bare line of a review with no ledger line': [
     'set -euo pipefail',
+    'mark="$RUNNER_TEMP/ci-reviewer-posted"',
+    'if [ -f "$mark" ] && [ "$(cat "$mark")" = "posted ${GITHUB_RUN_ID:-}-${GITHUB_RUN_ATTEMPT:-}" ]; then',
+    '  exit 0',
+    'fi',
     'if ! [[ $CI_REVIEWER_PR =~ ^[1-9][0-9]{0,9}$ ]] || ! [[ $CI_REVIEWER_HEAD =~ ^[0-9a-f]{40}$ ]]; then',
     "  echo 'NO VERDICT (bad input)'",
     '  exit 1',
@@ -10724,7 +11714,7 @@ test('CI reviewer v2: every script of the workflow is the reviewed script, line 
     'post: actions/checkout': ['uses', 'with'],
     'post: Download the verdict': ['name', 'if', 'uses', 'with'],
     'post: Check the verdict again and post it': ['name', 'if', 'env', 'run'],
-    'post: Post the bare line of a review that left no word': ['name', 'if', 'env', 'run'],
+    'post: Post the bare line of a review with no ledger line': ['name', 'if', 'env', 'run'],
   });
   assert.doesNotMatch(stripComments(w), /continue-on-error|working-directory/);
 });
@@ -10754,4 +11744,116 @@ test('CI reviewer v2: the workflow, its review job, its ledger step and its post
     CI_REVIEWER_WORKFLOW_SHA256,
     'the workflow changed outside the review and post jobs. Read the change against the named tests (triggers, grants, the paid switch), then update CI_REVIEWER_WORKFLOW_SHA256',
   );
+});
+
+// The Railway drift check compares gogocash-app-preview with the digest of
+// the app image's preview lane tag on GHCR (orchestrator, 25 Nov, option a).
+// Only the drift job holds packages: read, no pull request run starts the
+// workflow, and a failed read leaves the digest empty, so the check fails
+// closed on the app (scripts/railway-config-drift.test.mjs proves that half).
+test('Railway drift: only the drift job adds packages: read, and no pull request run starts it', () => {
+  const w = read(RAILWAY_DRIFT);
+  const code = stripComments(w);
+  assert.deepEqual(workflowTriggers(w).sort(), ['schedule', 'workflow_dispatch']);
+  const beforeJobs = w.slice(0, w.search(/^jobs:\s*$/m));
+  const topLevel = /^permissions:\n((?: {2}\S.*\n)+)/m.exec(beforeJobs)?.[1] ?? '';
+  assert.deepEqual(topLevel.split('\n').map((line) => line.trim()).filter(Boolean), ['contents: read']);
+  assert.deepEqual(jobPermissions(rawJobBlock(w, 'drift')), ['contents: read', 'packages: read']);
+  assert.equal((code.match(/^\s*permissions:\s*$/gm) ?? []).length, 2, 'one block for the workflow, one for the drift job');
+  assert.equal(code.split('packages:').length - 1, 1, 'packages: read is written once, on the drift job');
+  assert.doesNotMatch(code, /write-all|read-all|:\s*write\s*$/m);
+  assert.match(jobBlock(w, 'drift'), /^\s{4}if:\s*github\.ref == 'refs\/heads\/main'\s*$/m);
+
+  // The job token goes to the GHCR read alone, which only the preview leg runs.
+  assert.deepEqual(
+    code.split('\n').filter((line) => line.includes('github.token')).map((line) => line.trim()),
+    ['GHCR_READ_TOKEN: ${{ github.token }}'],
+  );
+  const ghcrStep = stepBlock(code, 'Read the preview app image digest from GHCR');
+  assert.equal(stepCondition(ghcrStep), "matrix.environment == 'preview'");
+  assert.match(ghcrStep, /^\s{8}id:\s*ghcr\s*$/m);
+  assert.deepEqual(stepEnvLines(ghcrStep), [
+    'GHCR_READ_TOKEN: ${{ github.token }}',
+    'GHCR_READ_USER: ${{ github.actor }}',
+  ]);
+  assert.ok(
+    stepEnvLines(stepBlock(code, 'Compare deployed config with the promoted branch')).includes(
+      'RAILWAY_EXPECTED_PREVIEW_APP_IMAGE: ${{ steps.ghcr.outputs.app_image }}',
+    ),
+    'the check must receive the digest the read step found, and nothing else',
+  );
+});
+
+test('Railway drift: the GHCR read writes the lane tag digest, or an empty value and an error, and keeps the token off the command line', () => {
+  const script = stepRunScript(read(RAILWAY_DRIFT), 'Read the preview app image digest from GHCR');
+  const root = mkdtempSync(join(tmpdir(), 'drift-ghcr-'));
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, 'docker'),
+    `#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$FAKE_DOCKER_LOG"
+case "$1" in
+  login) cat > "$FAKE_DOCKER_STDIN"; exit "$FAKE_LOGIN_EXIT" ;;
+  logout) exit 0 ;;
+  buildx) [ "$FAKE_INSPECT_EXIT" = 0 ] || exit "$FAKE_INSPECT_EXIT"; printf '%s' "$FAKE_MANIFEST" ;;
+  *) exit 64 ;;
+esac
+`,
+  );
+  chmodSync(join(bin, 'docker'), 0o755);
+  const token = 'ghs_drift-canary-token-never-on-argv';
+  const digest = `sha256:${'7d'.repeat(32)}`;
+  const run = (name, { login = 0, inspect = 0, manifest = '' }) => {
+    const dir = join(root, name);
+    mkdirSync(dir);
+    const files = { log: join(dir, 'argv'), stdin: join(dir, 'stdin'), output: join(dir, 'output') };
+    writeFileSync(files.log, '');
+    writeFileSync(files.output, '');
+    const result = spawnSync('bash', ['-c', script], {
+      encoding: 'utf8',
+      env: {
+        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        GITHUB_OUTPUT: files.output,
+        GHCR_READ_TOKEN: token,
+        GHCR_READ_USER: 'drift-reader',
+        FAKE_DOCKER_LOG: files.log,
+        FAKE_DOCKER_STDIN: files.stdin,
+        FAKE_LOGIN_EXIT: String(login),
+        FAKE_INSPECT_EXIT: String(inspect),
+        FAKE_MANIFEST: manifest,
+      },
+    });
+    const argv = readFileSync(files.log, 'utf8').trim().split('\n');
+    assert.equal(result.status, 0, `${name}: the step itself never fails; the check does\n${result.stderr}`);
+    assert.equal(argv.join('\n').includes(token), false, `${name}: the token reached a command line`);
+    assert.equal(argv.at(-1), 'logout ghcr.io', `${name}: the step must log out`);
+    assert.equal(readFileSync(files.stdin, 'utf8'), token, `${name}: the token goes in on stdin`);
+    return { argv, output: readFileSync(files.output, 'utf8'), stdout: result.stdout };
+  };
+
+  try {
+    const found = run('read', { manifest: JSON.stringify({ mediaType: 'application/vnd.oci.image.index.v1+json', digest }) });
+    assert.equal(found.output, `app_image=ghcr.io/mygogocash/gogocash-app-web@${digest}\n`);
+    assert.deepEqual(found.argv, [
+      'login ghcr.io --username drift-reader --password-stdin',
+      'buildx imagetools inspect ghcr.io/mygogocash/gogocash-app-web:preview --format {{json .Manifest}}',
+      'logout ghcr.io',
+    ]);
+    assert.doesNotMatch(found.stdout, /::error::/);
+
+    for (const [name, outcome] of Object.entries({
+      denied: { login: 1 },
+      unreadable: { inspect: 1 },
+      'no-digest': { manifest: JSON.stringify({ mediaType: 'application/vnd.oci.image.index.v1+json' }) },
+      'short-digest': { manifest: JSON.stringify({ digest: 'sha256:7d2b' }) },
+      'not-json': { manifest: 'denied: requested access to the resource is denied' },
+    })) {
+      const failed = run(name, outcome);
+      assert.equal(failed.output, 'app_image=\n', `${name}: no digest it did not read`);
+      assert.match(failed.stdout, /^::error::Could not read the digest of ghcr\.io\/mygogocash\/gogocash-app-web:preview\./m, name);
+    }
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
 });
