@@ -1269,17 +1269,28 @@ test('ci.yml mutation job: a 30-minute ceiling, and each pull request keeps its 
 
   // A rebase or a push that leaves the changed lines alone reuses every
   // result: Stryker's incremental files, cached per pull request branch only.
-  const cacheAt = steps.findIndex((step) => /uses:\s*actions\/cache@/.test(step));
+  // The restore half runs before the run and the save half after it (#6768:
+  // no combined actions/cache under .depot, whose post step saves).
+  const cacheAt = steps.findIndex((step) => /uses:\s*actions\/cache\/restore@/.test(step));
+  const saveAt = steps.findIndex((step) => /uses:\s*actions\/cache\/save@/.test(step));
   assert.ok(cacheAt !== -1 && cacheAt < runAt, 'the incremental files are restored before the run');
+  assert.ok(saveAt > runAt, 'and saved after it, in a separate step');
   const cache = steps[cacheAt];
-  const pinned = /uses:\s*actions\/cache@([0-9a-f]{40})\b/.exec(cache)?.[1];
-  assert.ok(pinned, 'actions/cache must be SHA-pinned');
+  const save = steps[saveAt];
+  const pinned = /uses:\s*actions\/cache\/restore@([0-9a-f]{40})\b/.exec(cache)?.[1];
+  assert.ok(pinned, 'actions/cache/restore must be SHA-pinned');
   assert.match(read(SETUP), new RegExp(`actions/cache/restore@${pinned}\\b`), 'the same actions/cache pin as the install');
+  assert.match(save, new RegExp(`uses:\\s*actions/cache/save@${pinned}\\b`), 'the save half of the same pin');
   assert.match(cache, /path:\s*\.stryker-reports\/incremental-\*\.json\s*$/m);
+  assert.match(save, /path:\s*\.stryker-reports\/incremental-\*\.json\s*$/m);
   // Keyed on the pull request number, not the branch: a branch name can be
   // another's prefix (fix/agent-guard-lows-6503 and fix/agent-guard-lows-6503-r2).
   const key = /^\s*key:\s*(.+?)\s*$/m.exec(cache)?.[1];
   assert.equal(key, 'mutation-incremental-pr${{ github.event.pull_request.number }}-${{ github.sha }}');
+  assert.equal(/^\s*key:\s*(.+?)\s*$/m.exec(save)?.[1], key, 'saved under the same pull request key');
+  // As the combined step's post step did: an exact hit (a re-run) is not saved again.
+  assert.match(cache, /^\s{8}id:\s*mutation-cache\s*$/m);
+  assert.equal(/^\s*if:\s*(.+?)\s*$/m.exec(save)?.[1], "steps.mutation-cache.outputs.cache-hit != 'true'");
   const restore = /restore-keys:\s*\|\n((?:\s{12}.+\n?)+)/.exec(cache)?.[1] ?? '';
   const restoreKeys = restore.split('\n').map((line) => line.trim()).filter(Boolean);
   assert.deepEqual(restoreKeys, ['mutation-incremental-pr${{ github.event.pull_request.number }}-']);
@@ -2093,7 +2104,7 @@ test('the setup-node composite restores the npm store only on a node_modules mis
   const storeStep = s.slice(store, install);
   assert.match(
     storeStep,
-    /if: steps\.nm-cache\.outputs\.cache-hit != 'true'/,
+    /^\s+if: .*\bsteps\.nm-cache\.outputs\.cache-hit != 'true'\s*$/m,
     'the store restore must run only on a node_modules miss',
   );
   assert.match(storeStep, /path: ~\/\.npm/, 'the store restore must target the npm download cache');
@@ -5584,22 +5595,12 @@ test('the setup composite restores only, and saves only with cache-write: "true"
   for (const step of [saveNm, saveStore]) {
     assert.match(step, new RegExp(`uses:\\s*actions/cache/save@${CACHE_PIN}\\b`), 'save with the pinned save half');
   }
-  assert.equal(stepCondition(saveNm), "inputs.cache-write == 'true' && steps.nm-cache.outputs.cache-hit != 'true'");
-  assert.equal(
-    stepCondition(saveStore),
-    "inputs.cache-write == 'true' && steps.nm-cache.outputs.cache-hit != 'true' && steps.npm-store.outputs.cache-hit != 'true'",
-  );
+  // The writer saves only when main has no entry under that key yet: its
+  // lookups (which download nothing) decide, not a restore.
+  assert.equal(stepCondition(saveNm), "inputs.cache-write == 'true' && steps.nm-lookup.outputs.cache-hit != 'true'");
+  assert.equal(stepCondition(saveStore), "inputs.cache-write == 'true' && steps.npm-store-lookup.outputs.cache-hit != 'true'");
   assert.match(restoreNm, /^ {6}id: nm-cache\s*$/m);
   assert.match(restoreStore, /^ {6}id: npm-store\s*$/m);
-  assert.equal(cacheKey(saveNm), '${{ steps.nm-cache.outputs.cache-primary-key }}', 'saved under the key it was restored from');
-  assert.equal(cacheKey(saveStore), '${{ steps.npm-store.outputs.cache-primary-key }}', 'saved under the key it was restored from');
-  const paths = (step) =>
-    step
-      .slice(step.indexOf('path:'), step.indexOf('key:'))
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean);
-  assert.deepEqual(paths(saveNm), paths(restoreNm), 'node_modules is saved from the paths it is restored to');
   const body = stripComments(raw);
   const install = body.indexOf('run: npm ci');
   assert.ok(install > 0);
@@ -5715,10 +5716,15 @@ test('cache keys start a main namespace that no pre-#6768 entry can match (#6768
   const setupSteps = compositeSteps(read(SETUP));
   const trivySteps = jobSteps(jobBlock(read(DEVSECOPS), 'trivy-fs'));
   const writerSteps = jobSteps(jobBlock(read(CI), CACHE_WRITER));
-  const cacheSteps = [...setupSteps, ...trivySteps, ...writerSteps].filter((step) =>
+  const e2eSteps = jobSteps(jobBlock(read(E2E_PREVIEW), 'e2e'));
+  const cacheSteps = [...setupSteps, ...trivySteps, ...writerSteps, ...e2eSteps].filter((step) =>
     /uses:\s*actions\/cache\/(restore|save)@/.test(step),
   );
-  assert.equal(cacheSteps.length, 8, 'composite 3 restores + 2 saves, trivy restore + save, writer .turbo save');
+  assert.equal(
+    cacheSteps.length,
+    12,
+    'composite 3 restores + 2 writer lookups + 2 saves, trivy restore + save, writer .turbo save, Playwright restore + save',
+  );
   const asLinux = (template) =>
     template.replaceAll('${{ runner.os }}', 'Linux').replace(/\$\{\{[^}]*\}\}/g, 'x');
   const restoreIds = new Set(
@@ -5731,7 +5737,7 @@ test('cache keys start a main namespace that no pre-#6768 entry can match (#6768
       assert.ok(restoreIds.has(sameAsRestore[1]), `${key} must name a restore step checked here`);
       continue;
     }
-    assert.match(key, /^(nm|npm-store|turbo|trivy-db)-main-/, `${key} must be in the main namespace`);
+    assert.match(key, /^(nm|npm-store|turbo|trivy-db|ms-playwright)-main-/, `${key} must be in the main namespace`);
     for (const candidate of [key, ...restoreKeys(step)]) {
       for (const old of PRE_6768_KEYS) {
         assert.ok(!old.startsWith(asLinux(candidate)), `${candidate} would restore the pre-#6768 entry ${old}`);
@@ -5756,7 +5762,12 @@ test('pull request runs only read the Trivy DB; a push to main saves it after a 
   assert.equal(stepCondition(steps[scanAt]), condition);
   assert.equal(stepCondition(steps[saveAt]), condition);
   assert.match(steps[restoreAt], /^ {8}id: trivy-db\s*$/m);
-  assert.equal(cacheKey(steps[saveAt]), '${{ steps.trivy-db.outputs.cache-primary-key }}');
+  // A push restores nothing (the probe, #6768 follow-up): the DB it saves is
+  // the one it just downloaded, under the key pull request runs restore. The
+  // restore step is skipped there, so the save cannot take that step's output.
+  assert.equal(stepCondition(steps[restoreAt]), "steps.reuse.outputs.reused != 'true' && github.event_name != 'push'");
+  assert.equal(cacheKey(steps[restoreAt]), 'trivy-db-main-0.72.0-${{ steps.cache-day.outputs.utc }}');
+  assert.equal(cacheKey(steps[saveAt]), cacheKey(steps[restoreAt]), 'saved under the key pull request runs restore');
   assert.match(steps[saveAt], new RegExp(`uses:\\s*actions/cache/save@${CACHE_PIN}\\b`));
   assert.match(steps[restoreAt], new RegExp(`uses:\\s*actions/cache/restore@${CACHE_PIN}\\b`));
 });
@@ -5796,21 +5807,286 @@ test('trivy-fs pins Node 26.5.1 before its node --test step', () => {
   }
 });
 
-test('actions/cache with its post-step save stays where no main run reads what it saves (#6768)', () => {
-  // ci.yml mutation runs on pull requests only and keys on the PR number; the
-  // e2e-preview job runs on main and preview only; the macOS lane is a manual
-  // GitHub Actions run (#6768 notes it as a follow-up).
-  const combined = {};
-  for (const file of [...activeWorkflowFiles(), SETUP]) {
-    const count = (stripComments(read(file)).match(/uses:\s*actions\/cache@/g) ?? []).length;
-    if (count > 0) combined[file] = count;
+// #6768 follow-up (25 Nov 2026): main restores no cache entry a pull request
+// could have written. Probe pull request #7012: its own pull_request job
+// (Depot run jc4pxdzsr0) saved probe-cache-scope-20261125, and a main-ref run
+// (6llv8gh4mz, ref refs/heads/main) restored the same bytes. Pull request runs
+// also run the workflow files they edit (#6994's run rxxgq1kcqn ran the shard
+// jobs it added), so a pull request can plant any key a main run restores, and
+// actions/cache unpacks with tar -P, which writes outside the step's path. So
+// a push restores nothing, and the cache writer installs from a clean tree
+// and saves only what it built.
+
+// Evaluates the `if:` expressions these simulations use: string comparisons
+// joined by && and ||, with parentheses. Any other form (a function call, a
+// bare value) or a name with no given value throws, so a new kind of
+// condition fails loudly instead of being guessed.
+const evalCondition = (raw, values) => {
+  const source = raw.trim().replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/, '$1');
+  const tokens = source.match(/'[^']*'|&&|\|\||==|!=|[()]|[\w.-]+|\S/g) ?? [];
+  let at = 0;
+  const value = (token) => {
+    if (token?.startsWith("'")) return token.slice(1, -1);
+    assert.ok(Object.hasOwn(values, token ?? ''), `no value for ${token} in: ${raw}`);
+    return values[token];
+  };
+  const comparison = () => {
+    if (tokens[at] === '(') {
+      at += 1;
+      const inner = either();
+      assert.equal(tokens[at++], ')', `unbalanced parentheses in: ${raw}`);
+      return inner;
+    }
+    const left = value(tokens[at++]);
+    const operator = tokens[at++];
+    assert.ok(operator === '==' || operator === '!=', `unsupported condition: ${raw}`);
+    const right = value(tokens[at++]);
+    return operator === '==' ? left === right : left !== right;
+  };
+  const both = () => {
+    let result = comparison();
+    while (tokens[at] === '&&') {
+      at += 1;
+      result = comparison() && result;
+    }
+    return result;
+  };
+  const either = () => {
+    let result = both();
+    while (tokens[at] === '||') {
+      at += 1;
+      result = both() || result;
+    }
+    return result;
+  };
+  const result = either();
+  assert.equal(at, tokens.length, `unsupported condition: ${raw}`);
+  return result;
+};
+const stepTitle = (step) => /^\s*-?\s*name:\s*(.+?)\s*$/m.exec(step)?.[1] ?? /uses:\s*(\S+)/.exec(step)?.[1];
+const stepId = (step) => /^\s*id:\s*(\S+)\s*$/m.exec(step)?.[1];
+// A restore that unpacks an entry. A lookup-only restore downloads nothing.
+const unpacksCache = (step) =>
+  /uses:\s*actions\/cache\/restore@/.test(step) && !/^\s*lookup-only:\s*true\s*$/m.test(step);
+const savesCache = (step) => /uses:\s*actions\/cache\/save@/.test(step);
+const stepPaths = (step) =>
+  step
+    .slice(step.indexOf('path:'), step.indexOf('key:'))
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+// A workflow's trigger names, from `on: push`, `on: [push, pull_request]` or
+// an `on:` block. Callers assert the list is not empty, so a form this does
+// not read fails loudly instead of reading as "no push".
+const workflowTriggers = (body) => {
+  const source = stripComments(body);
+  const inline = /^on:[ \t]*(\S.*?)[ \t]*$/m.exec(source)?.[1];
+  if (inline) return inline.replace(/^\[|\]$/g, '').split(',').map((name) => name.trim()).filter(Boolean);
+  return [...(/^on:[ \t]*\n((?:[ \t]+.*\n|\n)*)/m.exec(source)?.[1] ?? '').matchAll(/^ {2}([A-Za-z_]+):/gm)].map((m) => m[1]);
+};
+const workflowJobIds = (body) => {
+  const source = stripComments(body);
+  const at = source.search(/^jobs:\s*$/m);
+  return at === -1 ? [] : [...source.slice(at).matchAll(/^ {2}([a-zA-Z0-9_-]+):\s*$/gm)].map((m) => m[1]);
+};
+// The top-level conjuncts of a condition; none when it has an || anywhere.
+const conjuncts = (condition) => {
+  const source = (condition ?? '').trim().replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/, '$1');
+  return source === '' || source.includes('||') ? [] : source.split('&&').map((part) => part.trim());
+};
+// Every step under .depot: the composite action's, and each workflow job's.
+const depotSteps = () => {
+  const found = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(resolve(repoRoot, dir), { withFileTypes: true })) {
+      const file = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) {
+        walk(file);
+      } else if (/\.ya?ml$/.test(entry.name)) {
+        const body = read(file);
+        if (/^runs:/m.test(body)) for (const step of compositeSteps(body)) found.push({ file, job: '', step });
+        for (const job of workflowJobIds(body)) {
+          for (const step of jobSteps(jobBlock(body, job))) found.push({ file, job, step });
+        }
+      }
+    }
+  };
+  walk('.depot');
+  return found;
+};
+const placeOf = ({ file, job, step }) => `${file}${job ? ` ${job}` : ''}: ${stepTitle(step)}`;
+// The composite's steps that run for one caller. `hits` names the cache
+// steps (by id) that find an entry under their exact key.
+const simulateSetup = ({ event, cacheWrite, hits = [] }) => {
+  const steps = compositeSteps(read(SETUP));
+  const values = { 'github.event_name': event, 'inputs.cache-write': cacheWrite };
+  for (const step of steps) if (stepId(step)) values[`steps.${stepId(step)}.outputs.cache-hit`] = '';
+  const ran = [];
+  for (const step of steps) {
+    const condition = stepCondition(step);
+    if (condition !== undefined && !evalCondition(condition, values)) continue;
+    ran.push(step);
+    if (stepId(step) && /uses:\s*actions\/cache\/restore@/.test(step)) {
+      values[`steps.${stepId(step)}.outputs.cache-hit`] = hits.includes(stepId(step)) ? 'true' : 'false';
+    }
   }
-  assert.deepEqual(combined, { [CI]: 1, [E2E_PREVIEW]: 1, [GH_MACOS_IOS]: 1 });
-  assert.match(jobBlock(read(CI), 'mutation'), /uses:\s*actions\/cache@/);
-  assert.match(jobBlock(read(CI), 'mutation'), /^ {4}if: github\.event_name == 'pull_request' && /m);
-  const e2e = jobBlock(read(E2E_PREVIEW), 'e2e');
-  assert.match(e2e, /uses:\s*actions\/cache@/);
-  assert.match(e2e, /^ {4}if: .*\(github\.ref == 'refs\/heads\/preview' \|\| github\.ref == 'refs\/heads\/main'\)\s*$/m);
+  return ran;
+};
+const INSTALL = 'Install (root, workspace-aware)';
+
+test('a push restores no cache entry: every restore under .depot is skipped on a push, or downloads nothing (#6768)', () => {
+  // The composite, as ci.yml and perf-budgets run it on a push, even when
+  // every key has an entry.
+  const everyKey = ['nm-cache', 'npm-store', 'nm-lookup', 'npm-store-lookup'];
+  for (const cacheWrite of ['false', 'true']) {
+    const ran = simulateSetup({ event: 'push', cacheWrite, hits: everyKey });
+    assert.deepEqual(ran.filter(unpacksCache).map(stepTitle), [], `cache-write ${cacheWrite}: a push unpacks no entry`);
+    assert.ok(ran.map(stepTitle).includes(INSTALL), `cache-write ${cacheWrite}: a push installs with npm ci`);
+  }
+  // Pull request runs still restore all three.
+  assert.deepEqual(simulateSetup({ event: 'pull_request', cacheWrite: 'false' }).filter(unpacksCache).map(stepTitle), [
+    'Restore node_modules',
+    'Restore npm download store',
+    'Restore turbo cache',
+  ]);
+
+  // Every restore under .depot: in a workflow that no push starts, in a job
+  // that only a pull request starts, or skipped on a push by its own if.
+  for (const file of activeWorkflowFiles().filter((f) => f.startsWith('.depot/'))) {
+    assert.ok(workflowTriggers(read(file)).length > 0, `${file}: no trigger read; teach workflowTriggers its on: form`);
+  }
+  const restores = depotSteps().filter(({ step }) => unpacksCache(step));
+  for (const place of restores) {
+    const { file, job, step } = place;
+    const pushStartsIt = !job || workflowTriggers(read(file)).includes('push');
+    const jobIf = job ? /^ {4}if:\s*(.+?)\s*$/m.exec(jobBlock(read(file), job))?.[1] : undefined;
+    assert.ok(
+      !pushStartsIt ||
+        conjuncts(jobIf).includes("github.event_name == 'pull_request'") ||
+        conjuncts(stepCondition(step)).includes("github.event_name != 'push'"),
+      `${placeOf(place)} can unpack a cache entry on a push`,
+    );
+  }
+  assert.deepEqual(
+    restores.map(placeOf).sort(),
+    [
+      `${SETUP}: Restore node_modules`,
+      `${SETUP}: Restore npm download store`,
+      `${SETUP}: Restore turbo cache`,
+      `${CI} mutation: Restore this pull request's incremental mutation results`,
+      `${DEVSECOPS} trivy-fs: Restore Trivy DB cache`,
+      `${E2E_PREVIEW} e2e: Restore Playwright browsers`,
+    ].sort(),
+    'the sweep must reach every restore under .depot',
+  );
+});
+
+test('the cache writer installs from a clean tree and saves only what it built, never a restored entry (#6768)', () => {
+  // Main has no entry yet: nothing unpacked, npm ci, and both saved.
+  const fresh = simulateSetup({ event: 'push', cacheWrite: 'true' });
+  assert.deepEqual(fresh.filter(unpacksCache).map(stepTitle), [], 'the writer unpacks no cache entry');
+  assert.ok(fresh.map(stepTitle).includes(INSTALL), 'the writer always runs npm ci');
+  assert.deepEqual(fresh.filter(savesCache).map(stepTitle), ['Save node_modules', 'Save npm download store']);
+  // Main already has both: still npm ci, and nothing saved again.
+  const existing = simulateSetup({ event: 'push', cacheWrite: 'true', hits: ['nm-lookup', 'npm-store-lookup'] });
+  assert.ok(existing.map(stepTitle).includes(INSTALL));
+  assert.deepEqual(existing.filter(savesCache).map(stepTitle), [], 'an existing entry is not saved again');
+  // cache-write alone keeps every restore off, whatever the event.
+  assert.deepEqual(simulateSetup({ event: 'pull_request', cacheWrite: 'true' }).filter(unpacksCache).map(stepTitle), []);
+  // Readers never save.
+  for (const event of ['push', 'pull_request']) {
+    assert.deepEqual(simulateSetup({ event, cacheWrite: 'false' }).filter(savesCache).map(stepTitle), [], `${event} reader`);
+  }
+
+  // The writer's lookups download nothing and look up what readers restore.
+  const steps = compositeSteps(read(SETUP));
+  for (const [restoreName, lookupId, saveName] of [
+    ['Restore node_modules', 'nm-lookup', 'Save node_modules'],
+    ['Restore npm download store', 'npm-store-lookup', 'Save npm download store'],
+  ]) {
+    const restore = namedStep(steps, restoreName);
+    const lookup = steps.find((step) => stepId(step) === lookupId);
+    const save = namedStep(steps, saveName);
+    assert.ok(lookup, `missing lookup step ${lookupId}`);
+    assert.match(lookup, /^ {8}lookup-only:\s*true\s*$/m, `${lookupId} must download nothing`);
+    assert.match(lookup, new RegExp(`uses:\\s*actions/cache/restore@${CACHE_PIN}\\b`));
+    assert.equal(stepCondition(lookup), "inputs.cache-write == 'true'", 'only the writer looks up');
+    assert.equal(cacheKey(lookup), cacheKey(restore), 'the writer looks up the key readers restore');
+    assert.deepEqual(stepPaths(lookup), stepPaths(restore));
+    assert.deepEqual(stepPaths(save), stepPaths(restore), 'saved from the paths readers restore to');
+    assert.equal(cacheKey(save), `\${{ steps.${lookupId}.outputs.cache-primary-key }}`);
+  }
+
+  // The ci.yml job restores nothing itself, and saves the .turbo its own
+  // turbo run wrote.
+  const writer = jobSteps(jobBlock(read(CI), CACHE_WRITER));
+  assert.deepEqual(writer.filter((step) => /uses:\s*actions\/cache(\/restore)?@/.test(step)), []);
+  const turboAt = writer.findIndex((step) => step.includes('npx turbo run typecheck --filter=gogocash-admin'));
+  const saveAt = writer.findIndex(savesCache);
+  assert.ok(turboAt > 0 && turboAt < saveAt, 'the .turbo save comes after the turbo run of the writer itself');
+});
+
+test('no step under .depot uses a combined cache (actions/cache or a setup action cache), and every cache save is one of six named steps (#6768, #7011)', () => {
+  // The combined step saves in a post step, in every run that reaches it.
+  const steps = depotSteps();
+  assert.deepEqual(steps.filter(({ step }) => /uses:\s*actions\/cache@/.test(step)).map(placeOf), []);
+  // setup-node's own npm cache is the same kind of step: it restores ~/.npm
+  // when it runs, saves it in a post step, and turns itself on because
+  // package.json names npm. Pre-push review: pre-deploy-verify, the images
+  // repin job and railway-config-drift restored it before installing the
+  // Railway CLI, with Railway tokens in later steps. No setup action caches.
+  const caching = steps.filter(
+    ({ step }) =>
+      /uses:\s*actions\/setup-[a-z]+@/.test(step) &&
+      (/^\s*cache:/m.test(step) ||
+        (/uses:\s*actions\/setup-node@/.test(step) && !/^\s*package-manager-cache:\s*false\s*$/m.test(step))),
+  );
+  assert.deepEqual(caching.map(placeOf), [], 'a setup action that caches restores and saves like the combined actions/cache');
+  assert.deepEqual(
+    steps.filter(({ step }) => savesCache(step)).map(placeOf).sort(),
+    [
+      `${SETUP}: Save node_modules`,
+      `${SETUP}: Save npm download store`,
+      `${CI} cache-writer: Save the turbo cache`,
+      `${CI} mutation: Save this pull request's incremental mutation results`,
+      `${DEVSECOPS} trivy-fs: Save Trivy DB cache (push to main only)`,
+      `${E2E_PREVIEW} e2e: Save Playwright browsers (main only, after the hidden-code scan)`,
+    ].sort(),
+    'a new cache save needs its own scan-and-scope test first',
+  );
+  // The one combined step left is the manual macOS lane on GitHub Actions,
+  // whose cache GitHub scopes by branch (#7011).
+  const github = activeWorkflowFiles().filter(
+    (file) => !file.startsWith('.depot/') && /uses:\s*actions\/cache@/.test(stripComments(read(file))),
+  );
+  assert.deepEqual(github, [GH_MACOS_IOS]);
+});
+
+test('e2e-preview keeps the Playwright browsers under a main- key, and saves them only on main after a hidden-code scan (#7011)', () => {
+  const steps = jobSteps(jobBlock(read(E2E_PREVIEW), 'e2e'));
+  const restoreAt = steps.findIndex(unpacksCache);
+  const installAt = steps.findIndex((step) => /playwright install --with-deps/.test(step));
+  const scanAt = steps.findIndex((step) => step.includes(HIDDEN_CODE_AT_SHA));
+  const saveAt = steps.findIndex(savesCache);
+  const secretsAt = steps.findIndex((step) => /\$\{\{\s*secrets\./.test(step));
+  assert.ok(restoreAt >= 0 && restoreAt < installAt, 'restore, then the install fills in a miss');
+  assert.ok(installAt < scanAt && scanAt === saveAt - 1, 'the scan runs right before the save, after the install');
+  assert.ok(saveAt < secretsAt, 'the browsers are saved before any secret enters the job');
+  const [restore, scan, save] = [steps[restoreAt], steps[scanAt], steps[saveAt]];
+  assert.match(restore, new RegExp(`uses:\\s*actions/cache/restore@${CACHE_PIN}\\b`));
+  assert.match(save, new RegExp(`uses:\\s*actions/cache/save@${CACHE_PIN}\\b`));
+  assert.equal(stepId(restore), 'playwright-cache');
+  assert.equal(cacheKey(restore), "ms-playwright-main-${{ runner.os }}-${{ hashFiles('package-lock.json') }}");
+  assert.deepEqual(restoreKeys(restore), [], 'an exact key, no prefix fallback');
+  assert.deepEqual(stepPaths(restore), ['path: ~/.cache/ms-playwright']);
+  assert.deepEqual(stepPaths(save), stepPaths(restore));
+  assert.equal(cacheKey(save), '${{ steps.playwright-cache.outputs.cache-primary-key }}');
+  assert.equal(stepCondition(scan), stepCondition(save), 'the scan and the save run together');
+  const saves = (ref, hit) =>
+    evalCondition(stepCondition(save), { 'github.ref': ref, 'steps.playwright-cache.outputs.cache-hit': hit });
+  assert.equal(saves('refs/heads/main', 'false'), true, 'a main run saves what it installed');
+  assert.equal(saves('refs/heads/main', 'true'), false, 'an exact hit is not saved again');
+  assert.equal(saves('refs/heads/preview', 'false'), false, 'a preview-ref run writes no main- key');
 });
 
 // #6768 item 1, step (a): the real-MongoDB specs in shard jobs, on demand only.
