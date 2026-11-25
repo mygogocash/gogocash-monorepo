@@ -5689,6 +5689,494 @@ test('DevSecOps lane reuse fails toward a full scan', () => {
   assert.equal(run('', true), 'reused=false', 'an API error must scan');
 });
 
+// #7020 cut 4 (25 Nov 2026): a push to main may reuse the pull request's
+// `semgrep · JS/TS` result instead of rescanning, only when GitHub's own
+// records prove it is the same scan of the same tree. Depot posts a pull
+// request run's check runs on the head commit, not on the merge-ref commit it
+// scanned, and GitHub deletes refs/pull/<n>/merge at merge (#7031: run
+// 83t9xnm9vs scanned 94cc8ac4, which has no check runs), so the step proves
+// that tree through the head H. Reuse needs all of:
+//   1. commits/<sha>/pulls answers exactly one pull request, merged into main,
+//      whose merge_commit_sha is the pushed commit. Never the commit subject:
+//      a title is author-controlled and can carry a false (#N).
+//   2. One non-forced commit: one parent P, and event.before is P.
+//   3. P is an ancestor of H (compare P...H: behind_by 0), and H's tree is the
+//      pushed commit's tree.
+//   4. Every DevSecOps / semgrep · JS/TS check run on H completed success, from
+//      depot-code-access, and the latest started at most 24 hours ago.
+//   5. Main had no force push and no deletion in the past week.
+// Anything else, an API error or a timeout scans as before. Gitleaks, trivy
+// (live vulnerability data), hidden code and provenance never reuse on main.
+const LANE_REUSE_STEP = 'Reuse the main scan of this exact commit (lane pushes only)';
+const LANE_REUSE_IF =
+  "github.event_name == 'push' && (github.ref == 'refs/heads/preview' || github.ref == 'refs/heads/production')";
+const PR_REUSE_STEP = 'Reuse the pull request scan of this exact tree (main pushes only)';
+const PR_REUSE_IF = "github.event_name == 'push' && github.ref == 'refs/heads/main'";
+const PR_REUSE_SCAN_IF = "steps.reuse.outputs.reused != 'true' && steps.pr-reuse.outputs.reused != 'true'";
+
+test('a main push may reuse a pull request scan for semgrep only, with github.token (#7020 cut 4)', () => {
+  const w = stripComments(read(DEVSECOPS));
+  const semgrep = jobBlock(w, 'semgrep');
+  const steps = jobSteps(semgrep);
+  assert.deepEqual(
+    steps.map(stepTitle),
+    [
+      LANE_REUSE_STEP,
+      PR_REUSE_STEP,
+      'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+      'Run Semgrep (owasp + typescript)',
+    ],
+    'semgrep runs the lane reuse, then the pull request reuse, then checkout and the scan',
+  );
+  const step = steps[1];
+  assert.equal(stepCondition(step), PR_REUSE_IF, 'the pull request reuse runs on a push to main only');
+  assert.match(step, /^ {8}id: pr-reuse\s*$/m);
+  const lines = step.split('\n');
+  const envAt = lines.indexOf('        env:');
+  const runAt = lines.indexOf('        run: |');
+  assert.ok(envAt > 0 && runAt > envAt, 'every input arrives through env, before the script');
+  assert.deepEqual(
+    lines.slice(envAt + 1, runAt).map((line) => line.trim()),
+    [
+      'GH_TOKEN: ${{ github.token }}',
+      'REPO: ${{ github.repository }}',
+      'SHA: ${{ github.sha }}',
+      'BEFORE: ${{ github.event.before }}',
+      'FORCED: ${{ github.event.forced }}',
+      'EVENT: ${{ github.event_name }}',
+      'REF: ${{ github.ref }}',
+      'CHECK_NAME: "semgrep · JS/TS"',
+      'CHECK_APP: depot-code-access',
+      'MAX_AGE_SECONDS: "86400"',
+    ],
+    'github.token is the only credential, and every input arrives through env',
+  );
+  assert.doesNotMatch(step, /uses:|secrets\./, 'the lookup runs no action and reads no secret');
+  const script = stepRunScript(semgrep, PR_REUSE_STEP);
+  assert.doesNotMatch(script, /\$\{\{/, 'no workflow expression is interpolated into the shell');
+  assert.match(script, /curl -fsS --max-time 20 /, 'every lookup is bounded');
+  assert.match(
+    script,
+    /"commits\/\$\{SHA\}\/pulls\?per_page=100"/,
+    "the pull request comes from GitHub's commit association",
+  );
+  assert.doesNotMatch(script, /message|subject|head_commit|\(#|search\//, 'never from the commit subject or a search');
+  assert.equal(script.split('reused=true').length, 2, 'one path writes reused=true');
+  for (const scanStep of steps.slice(2)) {
+    assert.equal(
+      stepCondition(scanStep),
+      PR_REUSE_SCAN_IF,
+      `${stepTitle(scanStep)} skips only on one of the two reuse answers`,
+    );
+  }
+  // Only semgrep: every other DevSecOps job scans on every main push.
+  for (const job of ['gitleaks', 'semgrep', 'trivy-fs']) {
+    const lane = jobSteps(jobBlock(w, job))[0];
+    assert.equal(stepTitle(lane), LANE_REUSE_STEP, `${job} keeps the lane reuse first`);
+    assert.equal(stepCondition(lane), LANE_REUSE_IF, `${job}: the lane reuse stays preview and production only`);
+  }
+  for (const job of ['gitleaks', 'trivy-fs', 'hidden-code', 'provenance', 'devsecops-gate']) {
+    assert.doesNotMatch(
+      jobBlock(w, job),
+      /pr-reuse|\/pulls\b|activity\?|compare\//,
+      `${job} must not reuse a pull request scan on main`,
+    );
+  }
+  for (const job of ['hidden-code', 'provenance']) {
+    for (const each of jobSteps(jobBlock(w, job))) {
+      assert.equal(stepCondition(each), undefined, `${job} runs every step on every event`);
+    }
+  }
+});
+
+const PR_REUSE = {
+  api: 'https://api.example.test',
+  sha: 'a'.repeat(40),
+  parent: 'b'.repeat(40),
+  head: 'c'.repeat(40),
+  tree: 'd'.repeat(40),
+  check: 'DevSecOps / semgrep · JS/TS',
+};
+const isoSecondsAgo = (seconds) =>
+  new Date(Date.now() - seconds * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+const semgrepRun = (fields = {}) => ({
+  id: 41,
+  name: PR_REUSE.check,
+  status: 'completed',
+  conclusion: 'success',
+  started_at: isoSecondsAgo(3600),
+  app: { slug: 'depot-code-access' },
+  details_url: 'https://depot.dev/orgs/o/workflows/w?job=j',
+  ...fields,
+});
+// The seven reads of a reuse, in order: the path each one asks for. The
+// activity log's period is the shortest that covers the pull request's age.
+const prReusePaths = (period = 'week') => {
+  const { sha, parent, head, check } = PR_REUSE;
+  return {
+    pulls: `commits/${sha}/pulls?per_page=100`,
+    commit: `git/commits/${sha}`,
+    compare: `compare/${parent}...${head}?per_page=1`,
+    head: `git/commits/${head}`,
+    checks: `commits/${head}/check-runs?check_name=${encodeURIComponent(check)}&filter=all&per_page=100`,
+    forcePushes: `activity?ref=refs/heads/main&time_period=${period}&activity_type=force_push&per_page=100`,
+    deletions: `activity?ref=refs/heads/main&time_period=${period}&activity_type=branch_deletion&per_page=100`,
+  };
+};
+// GitHub's answers for a pull request that may be reused, opened two days
+// ago. The pushed commit's title names another pull request (#999): the
+// reuse must never read it.
+const prReuseAnswers = () => {
+  const { sha, parent, head, tree } = PR_REUSE;
+  return {
+    pulls: [
+      {
+        number: 7,
+        created_at: isoSecondsAgo(2 * 86400),
+        merged_at: isoSecondsAgo(60),
+        merge_commit_sha: sha,
+        base: { ref: 'main' },
+        head: { sha: head },
+      },
+    ],
+    commit: {
+      sha,
+      tree: { sha: tree },
+      parents: [{ sha: parent }],
+      message: 'ci: a title that names another pull request (#999)',
+    },
+    compare: { status: 'ahead', ahead_by: 2, behind_by: 0 },
+    head: { sha: head, tree: { sha: tree }, parents: [{ sha: parent }], committer: { date: isoSecondsAgo(3 * 86400) } },
+    checks: { total_count: 1, check_runs: [semgrepRun()] },
+    forcePushes: [],
+    deletions: [],
+  };
+};
+const curlExit = (code) => ({ curlExit: code });
+// A fake curl: the last argument is the URL. It answers only the exact URLs it
+// was given, and any other URL gets exit 22 (an HTTP error), so a changed
+// query string cannot pass unseen.
+const ROUTED_CURL = [
+  '#!/usr/bin/env bash',
+  'url="${@: -1}"',
+  'printf "%s\\n" "$url" >> "$FAKE_DIR/calls"',
+  'for want in "$FAKE_DIR"/routes/*.url; do',
+  '  [ "$(cat "$want")" = "$url" ] || continue',
+  '  code="$(cat "${want%.url}.code")"',
+  '  [ "$code" = 0 ] || exit "$code"',
+  '  cat "${want%.url}.body"',
+  '  exit 0',
+  'done',
+  'exit 22',
+  '',
+].join('\n');
+// A fake clock: FAKE_NOW pins `date -u +%s`, FAKE_DATE_FAIL makes it fail.
+const FAKE_DATE = [
+  '#!/usr/bin/env bash',
+  'if [ -n "${FAKE_DATE_FAIL:-}" ]; then exit 1; fi',
+  'if [ -n "${FAKE_NOW:-}" ]; then echo "$FAKE_NOW"; exit 0; fi',
+  'exec /bin/date "$@"',
+  '',
+].join('\n');
+const isoAt = (seconds) => new Date(seconds * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+const prReuseRunner = () => {
+  const script = stepRunScript(jobBlock(read(DEVSECOPS), 'semgrep'), PR_REUSE_STEP);
+  const root = mkdtempSync(join(tmpdir(), 'devsecops-pr-reuse-'));
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'curl'), ROUTED_CURL);
+  writeFileSync(join(bin, 'date'), FAKE_DATE);
+  chmodSync(join(bin, 'curl'), 0o755);
+  chmodSync(join(bin, 'date'), 0o755);
+  let cases = 0;
+  return (answers = {}, env = {}, { period = 'week' } = {}) => {
+    const dir = join(root, `case-${cases++}`);
+    mkdirSync(join(dir, 'routes'), { recursive: true });
+    const merged = { ...prReuseAnswers(), ...answers };
+    for (const [route, path] of Object.entries(prReusePaths(period))) {
+      const answer = merged[route];
+      const base = join(dir, 'routes', route);
+      const failed = answer !== null && typeof answer === 'object' && 'curlExit' in answer;
+      writeFileSync(`${base}.url`, `${PR_REUSE.api}/repos/o/r/${path}`);
+      writeFileSync(`${base}.code`, failed ? String(answer.curlExit) : '0');
+      writeFileSync(`${base}.body`, failed ? '' : typeof answer === 'string' ? answer : JSON.stringify(answer));
+    }
+    const output = join(dir, 'output');
+    const summary = join(dir, 'summary');
+    writeFileSync(output, '');
+    // bash -e, as the runner starts a run step with no shell: set.
+    const result = spawnSync('bash', ['-e', '-c', script], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        FAKE_DIR: dir,
+        GITHUB_API_URL: PR_REUSE.api,
+        GITHUB_OUTPUT: output,
+        GITHUB_STEP_SUMMARY: summary,
+        GH_TOKEN: 'x',
+        REPO: 'o/r',
+        SHA: PR_REUSE.sha,
+        BEFORE: PR_REUSE.parent,
+        FORCED: 'false',
+        EVENT: 'push',
+        REF: 'refs/heads/main',
+        CHECK_NAME: 'semgrep · JS/TS',
+        CHECK_APP: 'depot-code-access',
+        MAX_AGE_SECONDS: '86400',
+        FAKE_NOW: '',
+        FAKE_DATE_FAIL: '',
+        ...env,
+      },
+    });
+    assert.equal(result.status, 0, `the lookup must never fail the job\n${result.stdout}\n${result.stderr}`);
+    const text = (file) => (existsSync(file) ? readFileSync(file, 'utf8').trim() : '');
+    return {
+      output: text(output),
+      summary: text(summary),
+      calls: text(join(dir, 'calls')).split('\n').filter(Boolean),
+    };
+  };
+};
+
+test('main-push reuse: one merged pull request with this tree and a recent passing scan is reused (#7020 cut 4)', () => {
+  const run = prReuseRunner();
+  const { api, sha, parent, head, tree } = PR_REUSE;
+  const reused = run();
+  assert.equal(reused.output, 'reused=true');
+  assert.deepEqual(
+    reused.calls,
+    Object.values(prReusePaths()).map((path) => `${api}/repos/o/r/${path}`),
+    'the seven reads, in order, and nothing else',
+  );
+  assert.match(reused.summary, /reused the scan of pull request 7\b/);
+  for (const named of [sha, parent, head, tree, 'check run 41', 'https://depot.dev/orgs/o/workflows/w?job=j']) {
+    assert.ok(reused.summary.includes(named), `the summary names ${named}`);
+  }
+  assert.doesNotMatch(
+    `${reused.summary}\n${reused.calls.join('\n')}`,
+    /999/,
+    'the commit subject never names the pull request',
+  );
+  // An older passing run does not block reuse while the latest is recent.
+  const older = semgrepRun({ id: 40, started_at: isoSecondsAgo(30 * 3600) });
+  assert.equal(run({ checks: { total_count: 2, check_runs: [older, semgrepRun()] } }).output, 'reused=true');
+});
+
+// Each refusal must scan, and must come from the rule the case is about: the
+// summary names the reason, so a case cannot pass by failing somewhere else.
+const prReuseRefuses = (run, label, answers, env, reason, options) => {
+  const { output, summary } = run(answers, env, options);
+  assert.equal(output, 'reused=false', `${label} must scan`);
+  assert.match(summary, /^Scanning in full: /, `${label} must say why it scans`);
+  assert.match(summary, reason, `${label} must be refused for its own reason, not: ${summary}`);
+};
+
+test('main-push reuse rule 1: exactly one pull request, merged into main, whose merge commit is this push', () => {
+  const run = prReuseRunner();
+  const [pull] = prReuseAnswers().pulls;
+  const scans = (label, pulls, reason = /exactly one pull request merged into main as this commit/) =>
+    prReuseRefuses(run, label, { pulls }, {}, reason);
+  scans('no pull request', []);
+  scans('two pull requests', [pull, { ...pull, number: 8 }]);
+  scans('an unmerged pull request', [{ ...pull, merged_at: null }]);
+  scans('a pull request into another branch', [{ ...pull, base: { ref: 'preview' } }]);
+  scans('another merge commit', [{ ...pull, merge_commit_sha: 'e'.repeat(40) }]);
+  scans('a merged_at that is not a time', [{ ...pull, merged_at: false }]);
+  scans('an empty merged_at', [{ ...pull, merged_at: '' }]);
+  scans('an unreadable number', [{ ...pull, number: '7x' }], /names no head commit/);
+  scans('a number with a leading zero', [{ ...pull, number: '07' }], /names no head commit/);
+  scans('an opening time before 1970', [{ ...pull, created_at: '1969-12-31T00:00:00Z' }], /no readable opening time/);
+  scans('an error object', { message: 'Not Found' });
+  scans('an unreadable head', [{ ...pull, head: { sha: 'not-a-sha' } }], /names no head commit/);
+  scans('no opening time', [{ ...pull, created_at: null }], /no readable opening time/);
+});
+
+test('main-push reuse rule 2: one non-forced commit, and the push moved main from its parent', () => {
+  const run = prReuseRunner();
+  const { commit } = prReuseAnswers();
+  const scans = (label, answers, env, reason) => prReuseRefuses(run, label, answers, env, reason);
+  scans('a forced push', {}, { FORCED: 'true' }, /the push was forced/);
+  scans('a push that does not say whether it was forced', {}, { FORCED: '' }, /the push was forced, or did not say/);
+  scans('a push of more than one commit', {}, { BEFORE: 'e'.repeat(40) }, /did not move main from the parent/);
+  scans('a push that names no earlier tip', {}, { BEFORE: '' }, /names no earlier tip/);
+  scans('a push that names no commit', {}, { SHA: '' }, /names no commit/);
+  const twoParents = { ...commit, parents: [{ sha: PR_REUSE.parent }, { sha: 'f'.repeat(40) }] };
+  scans('a merge commit', { commit: twoParents }, {}, /exactly one parent/);
+  scans('a root commit', { commit: { ...commit, parents: [] } }, {}, /exactly one parent/);
+});
+
+test('main-push reuse rule 3: the pull request head contains main and has this commit tree', () => {
+  const run = prReuseRunner();
+  const { commit } = prReuseAnswers();
+  const scans = (label, answers, reason) => prReuseRefuses(run, label, answers, {}, reason);
+  scans(
+    'a behind_by that is a string',
+    { compare: { status: 'ahead', ahead_by: 2, behind_by: '0' } },
+    /main moved after the pull request head was made/,
+  );
+  scans(
+    'two equal trees that are not tree ids',
+    { commit: { ...commit, tree: { sha: 'not-a-tree' } }, head: { sha: PR_REUSE.head, tree: { sha: 'not-a-tree' } } },
+    /no readable tree/,
+  );
+  scans(
+    'main moved after the head was made',
+    { compare: { status: 'diverged', ahead_by: 2, behind_by: 3 } },
+    /main moved after the pull request head was made/,
+  );
+  scans('a compare with no behind_by', { compare: { status: 'ahead', ahead_by: 2 } }, /gave no behind_by/);
+  scans(
+    'a head with another tree',
+    { head: { sha: PR_REUSE.head, tree: { sha: 'f'.repeat(40) } } },
+    /head has a different tree/,
+  );
+  scans('a pushed commit with no tree', { commit: { ...prReuseAnswers().commit, tree: {} } }, /no readable tree/);
+  const { head } = prReuseAnswers();
+  scans('a head with no date', { head: { ...head, committer: {} } }, /head commit has no readable date/);
+  scans(
+    'a head dated before 1970',
+    { head: { ...head, committer: { date: '1969-12-31T00:00:00Z' } } },
+    /head commit has no readable date/,
+  );
+});
+
+test('main-push reuse rule 4: every semgrep run on the head passed, from Depot, the latest within 24 hours', () => {
+  const run = prReuseRunner();
+  const runs = (...checkRuns) => ({ total_count: checkRuns.length, check_runs: checkRuns });
+  const scans = (label, checks) =>
+    prReuseRefuses(run, label, { checks }, {}, /not every semgrep · JS\/TS run on the pull request head passed/);
+  scans('a failed run', runs(semgrepRun({ conclusion: 'failure' })));
+  // A passing run cannot hide a failed one, whoever posted it: every run counts.
+  scans(
+    'a passing run beside a failed one',
+    runs(semgrepRun({ id: 40, conclusion: 'failure', started_at: isoSecondsAgo(7200) }), semgrepRun()),
+  );
+  scans('a cancelled run', runs(semgrepRun({ conclusion: 'cancelled' })));
+  scans('a run still in progress', runs(semgrepRun({ status: 'in_progress', conclusion: null })));
+  scans('a success that is not completed', runs(semgrepRun({ status: 'in_progress' })));
+  scans('a run from another app', runs(semgrepRun({ app: { slug: 'github-actions' } })));
+  scans('another check', runs(semgrepRun({ name: 'DevSecOps / trivy · filesystem' })));
+  scans('no run', runs());
+  scans('a page that does not hold every run', { total_count: 101, check_runs: [semgrepRun()] });
+  scans('a latest run older than 24 hours', runs(semgrepRun({ started_at: isoSecondsAgo(25 * 3600) })));
+  scans('an unreadable start time', runs(semgrepRun({ started_at: 'yesterday' })));
+});
+
+test('main-push reuse rule 5: main had no force push and no deletion in the past week', () => {
+  const run = prReuseRunner();
+  const logged = (activity_type) => [
+    { id: 1, ref: 'refs/heads/main', activity_type, before: PR_REUSE.parent, after: 'e'.repeat(40) },
+  ];
+  prReuseRefuses(run, 'a force push of main', { forcePushes: logged('force_push') }, {}, /a force_push of main/);
+  prReuseRefuses(run, 'a deletion of main', { deletions: logged('branch_deletion') }, {}, /a branch_deletion of main/);
+  prReuseRefuses(
+    run,
+    'an error object',
+    { deletions: { message: 'Resource not accessible by integration' } },
+    {},
+    /a branch_deletion of main in the past week, or is unreadable/,
+  );
+});
+
+// A re-run keeps the merge its first run built, and H may be the head of more
+// than one pull request. Every build of H came after H was made, so the window
+// for rule 5 starts when H was made or the pull request was opened, whichever
+// is earlier, and is never shorter than a week.
+test('main-push reuse rule 5: the activity log covers the time since the head was made or the pull request opened (#7020 cut 4)', () => {
+  const run = prReuseRunner();
+  const now = 1_800_000_000;
+  const day = 86400;
+  const clock = { FAKE_NOW: String(now) };
+  const { pulls: [pull], head } = prReuseAnswers();
+  // The pull request opened `opened` seconds ago; its head was made `made` seconds ago.
+  const aged = (opened, made = opened - 3600) => ({
+    pulls: [{ ...pull, created_at: isoAt(now - opened) }],
+    head: { ...head, committer: { date: isoAt(now - made) } },
+    checks: { total_count: 1, check_runs: [semgrepRun({ started_at: isoAt(now - 3600) })] },
+  });
+  for (const [age, period] of [
+    [6 * day, 'week'],
+    [6 * day + 1, 'month'],
+    [27 * day, 'month'],
+    [27 * day + 1, 'quarter'],
+    [88 * day, 'quarter'],
+    [88 * day + 1, 'year'],
+    [360 * day, 'year'],
+  ]) {
+    const reused = run(aged(age), clock, { period });
+    assert.equal(reused.output, 'reused=true', `a pull request opened ${age} s ago is checked over the past ${period}`);
+    assert.match(reused.summary, new RegExp(`in the past ${period}, which covers the time since the head was made`));
+  }
+  // A head made before its pull request was opened, as when it heads an older pull request too.
+  assert.equal(run(aged(2 * day, 20 * day), clock, { period: 'month' }).output, 'reused=true');
+  // With only a week of the log on offer, that head must still ask for the month.
+  prReuseRefuses(run, 'a 20-day-old head checked over a week only', aged(2 * day, 20 * day), clock, /lookup failed/);
+  prReuseRefuses(run, 'a pull request opened more than 360 days ago', aged(360 * day + 1), clock, /older than the activity log covers/);
+  prReuseRefuses(run, 'a head made more than 360 days ago', aged(2 * day, 360 * day + 1), clock, /older than the activity log covers/);
+  const forcePushes = [
+    { id: 1, ref: 'refs/heads/main', activity_type: 'force_push', before: PR_REUSE.parent, after: 'e'.repeat(40) },
+  ];
+  prReuseRefuses(
+    run,
+    'a force push of main within the month a 20-day-old pull request needs',
+    { ...aged(20 * day), forcePushes },
+    clock,
+    /a force_push of main in the past month/,
+    { period: 'month' },
+  );
+  prReuseRefuses(
+    run,
+    'a force push of main within the month a 20-day-old head needs',
+    { ...aged(2 * day, 20 * day), forcePushes },
+    clock,
+    /a force_push of main in the past month/,
+    { period: 'month' },
+  );
+});
+
+test('main-push reuse: the 24-hour limit is inclusive, and a clock that cannot be read scans (#7020 cut 4)', () => {
+  const run = prReuseRunner();
+  const now = 1_800_000_000;
+  const clock = { FAKE_NOW: String(now) };
+  const { pulls: [pull], head } = prReuseAnswers();
+  const startedAt = (seconds) => ({
+    pulls: [{ ...pull, created_at: isoAt(now - 2 * 86400) }],
+    head: { ...head, committer: { date: isoAt(now - 3 * 86400) } },
+    checks: { total_count: 1, check_runs: [semgrepRun({ started_at: isoAt(seconds) })] },
+  });
+  assert.equal(run(startedAt(now - 86400), clock).output, 'reused=true', 'a run exactly 24 hours old is reused');
+  prReuseRefuses(run, 'a run 24 hours and 1 second old', startedAt(now - 86401), clock, /not every semgrep/);
+  prReuseRefuses(run, 'a clock that fails', {}, { FAKE_DATE_FAIL: '1' }, /the clock could not be read/);
+  prReuseRefuses(run, 'a clock that prints no number', {}, { FAKE_NOW: 'soon' }, /the clock could not be read/);
+  // Bash reads a leading zero as octal; such a number must scan, never abort the step.
+  prReuseRefuses(run, 'a clock with a leading zero', {}, { FAKE_NOW: '0850' }, /the clock could not be read/);
+});
+
+test('main-push reuse fails closed: only a push to main, and any error, timeout or unreadable answer scans', () => {
+  const run = prReuseRunner();
+  for (const EVENT of ['pull_request', 'schedule', 'workflow_dispatch']) {
+    prReuseRefuses(run, `a ${EVENT} run`, {}, { EVENT }, /not a push to main/);
+  }
+  prReuseRefuses(run, 'a lane push', {}, { REF: 'refs/heads/preview' }, /not a push to main/);
+  // Per read: the reason for an HTTP error or a timeout, then for an unreadable answer.
+  const reasons = {
+    pulls: [/pull request lookup failed/, /exactly one pull request/],
+    commit: [/the commit lookup failed/, /exactly one parent/],
+    compare: [/compare lookup failed/, /compare lookup failed/],
+    head: [/head commit lookup failed/, /head commit lookup failed/],
+    checks: [/check-run lookup failed/, /not every semgrep/],
+    forcePushes: [/activity log lookup failed/, /force_push of main in the past week, or is unreadable/],
+    deletions: [/activity log lookup failed/, /branch_deletion of main in the past week, or is unreadable/],
+  };
+  assert.deepEqual(Object.keys(reasons), Object.keys(prReusePaths()), 'every read is covered');
+  for (const [route, [failed, unreadable]] of Object.entries(reasons)) {
+    prReuseRefuses(run, `an HTTP error from ${route}`, { [route]: curlExit(22) }, {}, failed);
+    prReuseRefuses(run, `a timeout from ${route}`, { [route]: curlExit(28) }, {}, failed);
+    prReuseRefuses(run, `an unreadable ${route} answer`, { [route]: 'not json' }, {}, unreadable);
+  }
+});
+
 // #6768 item 2: pull request runs only read caches, and one main-only job
 // writes them. Depot Cache scopes entries by repository, not by branch. Main
 // push run 8l78fvb12r restored turbo-Linux-45a69b050b..., which pull request
