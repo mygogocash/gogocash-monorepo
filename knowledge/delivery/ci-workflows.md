@@ -61,8 +61,8 @@ bootstrap. Aggregate gates enumerate each `needs.<job>.result` explicitly:
 native Depot does not reliably expand `needs.*.result`, and an empty expansion
 can otherwise make a failed workflow look green.
 
-Third-party actions are pinned to immutable commit SHAs. Gitleaks, Trivy, and
-sccache archives are verified against their official release SHA-256 values
+Third-party actions are pinned to immutable commit SHAs. Gitleaks and Trivy
+archives are verified against their official release SHA-256 values
 before extraction, while npm-distributed CI CLIs respect the seven-day
 release-age policy.
 

@@ -2,9 +2,16 @@ name: Docker cache (Depot)
 
 # Warm Depot's persistent NVMe Docker layer cache for every Railway Dockerfile.
 # Does NOT deploy and does NOT live inside ci.yml (that gate stays lean — no
-# docker build / next build / expo export). Auth via OIDC trust on project
-# 8jr212srbj — add a GitHub trust relationship in Depot project settings if
-# the bake job fails with auth errors.
+# docker build / next build / expo export).
+#
+# Auth: Depot CI injects a DEPOT_TOKEN into every job of this repository's
+# runs, pull-request jobs included, and depot/bake-action v1.13.0 uses it
+# before it tries OIDC (src/depot.ts). So the bake authenticates with that job
+# token, not with an OIDC trust on project 8jr212srbj, and Depot documents the
+# token for container builds. The bake's guard below keeps this workflow's own
+# build off pull requests; it cannot keep code a pull request runs out of the
+# project. That needs a Depot-side control on the job token (#7026 review L1
+# and O1).
 
 on:
   pull_request:
@@ -68,8 +75,11 @@ jobs:
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      # PR-controlled JavaScript runs here, isolated from the OIDC authority
-      # required by the downstream Depot bake.
+      # PR-controlled JavaScript runs here, with no id-token grant. It still
+      # holds the job token Depot CI injects into every job as DEPOT_TOKEN,
+      # the kind of token the bake authenticates with. Whether a job without
+      # id-token: write can start a build with it is not measured (#7026
+      # review O1).
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -95,6 +105,8 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+      # Unused on Depot CI: bake-action exchanges OIDC only when DEPOT_TOKEN is
+      # empty, and setup-action only with `oidc: true`.
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
