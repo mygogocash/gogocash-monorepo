@@ -80,7 +80,7 @@ import {
   needsReplay as reviewerNeedsReplay,
 } from './ci-reviewer/eligibility.mjs';
 import { guide as reviewerGuide } from './ci-reviewer/github-fixture.mjs';
-import { buildSdkOptions as buildReviewerSdkOptions } from './ci-reviewer/sdk-options.mjs';
+import { buildSdkOptions as buildReviewerSdkOptions, modelCaps as reviewerModelCaps } from './ci-reviewer/sdk-options.mjs';
 import { formatComment as formatReviewerComment, renderVerdict as renderReviewerVerdict } from './ci-reviewer/verdict.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -10251,6 +10251,145 @@ test('CI reviewer v2: a review that never started gets the bare line, and the gu
     assert.equal(line.includes(counted), true, line);
     assert.doesNotMatch(line, /spent nothing, and must be started again/);
   }
+});
+
+// L-1 of the binding review of #7030 at 86f160a. The post step writes its mark
+// just after a comment GitHub took. A cancel in that moment can leave two
+// lines, and so can a mark that cannot be written: the step ends red with no
+// mark, and the last step posts the bare line too, when it can still write its
+// own file. The guide named only the cancel.
+test('CI reviewer v2: a mark that cannot be written after a posted comment can leave two lines, the second at 5.00 USD, and the guide names it beside the cancel', () => {
+  const paid = { 'needs.gate.outputs.inputs_ok': 'yes', 'needs.gate.outputs.paid': 'on' };
+  const head = reviewerGuide().head;
+  const head7 = head.slice(0, 7);
+  const table = loadReviewerTable();
+  const record = reviewerSummaryLine({
+    label: table.accounts[0].label,
+    credit: table.accounts[0].credits[0].name,
+    model: 'claude-opus-5-5',
+    costCents: 984,
+    verdict: 'NO VERDICT (redacted)',
+  });
+  const uploaded = {
+    post: (out) => writeCiReviewerArtifact(out, head),
+    redacted: (out) => {
+      mkdirSync(out, { recursive: true });
+      writeFileSync(join(out, 'post.txt'), 'redacted\n');
+      writeFileSync(join(out, 'summary.txt'), `${record}\n`);
+    },
+  };
+  const bareLine = `CI review NO VERDICT (review lost) at ${head7}`;
+  // Each place the post step writes its mark: after the comment main's
+  // re-check built, for post and for redacted, and after the post step's own
+  // bare line. Each with what the ledger counts for that one line.
+  for (const [name, word, env, first, cents] of [
+    ['the verdict', 'post', {}, `CI review VERDICT: PASS at ${head7}`, 125],
+    ['the redacted line', 'redacted', {}, `CI review NO VERDICT (redacted) at ${head7}`, 984],
+    ["the post step's own bare line", 'post', { GH_STUB_FAIL_FIRST: '3' }, `CI review NO VERDICT (comment failed) at ${head7}`, 500],
+  ]) {
+    const job = (download) =>
+      runCiReviewerPostJob({
+        context: { ...paid, 'needs.review.result': 'success', 'needs.review.outputs.comment': word, 'needs.review.outputs.verdict_artifact_id': '42' },
+        module: ciReviewerRealPostCheck(),
+        download,
+        env: { CI_REVIEWER_HEAD: head, ...env },
+      });
+    // The control: the mark is written, and the last step posts nothing. One line.
+    const marked = job(uploaded[word]);
+    assert.deepEqual(marked.postedLines, [first], name);
+    assert.equal(marked.steps.at(-1), `${CI_REVIEWER_BARE_STEP}: 0`, name);
+    assert.equal(ciReviewerLedgerOf(marked.posted), cents, name);
+    // A folder where the mark goes: GitHub takes the comment and the mark
+    // cannot be written, while the last step can still write its own file.
+    const unmarked = job((out) => {
+      uploaded[word](out);
+      mkdirSync(join(dirname(out), CI_REVIEWER_POSTED_MARK));
+    });
+    assert.deepEqual(unmarked.steps, ['Download the verdict', `${CI_REVIEWER_POST_STEP}: 1`, `${CI_REVIEWER_BARE_STEP}: 1`], name);
+    assert.deepEqual(unmarked.postedLines, [first, bareLine], name);
+    // The second line adds 5.00 USD to what the one line counted.
+    assert.equal(ciReviewerLedgerOf(unmarked.posted), 500, name);
+  }
+  // Each line of the guide on that moment names both ways it can end with two
+  // lines, and what the second line adds.
+  const moment = read('docs/ci/ci-reviewer.md').split('\n').filter((line) => /between a posted comment and its mark/.test(line));
+  assert.ok(moment.length >= 1, 'the guide speaks of the moment between a posted comment and its mark');
+  for (const line of moment) {
+    assert.equal(line.includes('cancel, or a mark that cannot be written, in the moment between a posted comment and its mark can leave two lines, and the second line adds 5.00 USD'), true, line);
+  }
+});
+
+// L-2 of the binding review of #7030 at 86f160a. A bare line counts the most
+// one review can cost, whatever the runner knew. The runner bills each request
+// that broke off on top of the cost the CLI reports, so a review can cost more
+// than its bare line counts. The guide said such a line "never hides spend".
+test('CI reviewer v2: a bare line counts 5.00 USD whatever the runner knew, and the guide says it leaves out the requests the runner knew were lost', () => {
+  const paid = { 'needs.gate.outputs.inputs_ok': 'yes', 'needs.gate.outputs.paid': 'on' };
+  const head = reviewerGuide().head;
+  const head7 = head.slice(0, 7);
+  const table = loadReviewerTable();
+  // The worst case of one later request on each model: the most a request
+  // that broke off can cost. That the runner bills each lost request at it is
+  // pinned in scripts/ci-reviewer/runner.test.mjs, by "a request that broke
+  // off with no answer is billed at the worst case of one request" and "a run
+  // that ends before its cost is known bills the requests lost so far".
+  const later = reviewerModelCaps('claude-opus-5-5').laterRequestCents;
+  const laterSonnet = reviewerModelCaps('claude-sonnet-5-5').laterRequestCents;
+  // The record of a review on Opus: 4.40 USD the CLI reported, and two
+  // requests that broke off. The runner's own record of such a run is pinned
+  // in runner.test.mjs by "a redaction keeps the cost the runner knew".
+  const knew = 440 + 2 * later;
+  const record = reviewerSummaryLine({
+    label: table.accounts[0].label,
+    credit: table.accounts[0].credits[0].name,
+    model: 'claude-opus-5-5',
+    costCents: knew,
+    verdict: 'NO VERDICT (redacted)',
+  });
+  const upload = (out) => {
+    mkdirSync(out, { recursive: true });
+    writeFileSync(join(out, 'post.txt'), 'redacted\n');
+    writeFileSync(join(out, 'summary.txt'), `${record}\n`);
+  };
+  const run = (facts) =>
+    runCiReviewerPostJob({
+      context: { ...paid, 'needs.review.result': 'success', 'needs.review.outputs.comment': 'redacted', 'needs.review.outputs.verdict_artifact_id': '42', ...facts },
+      module: ciReviewerRealPostCheck(),
+      download: upload,
+      env: { CI_REVIEWER_HEAD: head },
+    });
+  // Posted by the post step, the record carries what the runner knew.
+  const kept = run({});
+  assert.deepEqual(kept.postedLines, [`CI review NO VERDICT (redacted) at ${head7}`]);
+  assert.equal(ciReviewerLedgerOf(kept.posted), knew);
+  // Cancelled before the post step posted, the same review gets the bare line
+  // at 5.00 USD: what is left out is part of the requests that broke off.
+  const bare = run({ cancelled: true });
+  assert.deepEqual(bare.postedLines, [`CI review NO VERDICT (review lost) at ${head7}`]);
+  assert.equal(ciReviewerLedgerOf(bare.posted), 500);
+  assert.ok(knew > 500 && knew - 500 <= 2 * later, `${knew - 500} cents left out`);
+  // The guide says what a bare line leaves out, at the most a lost request can
+  // cost on each model, and nowhere that a line never hides or misses spend.
+  const usd = (cents) => `${(cents / 100).toFixed(2)} USD`;
+  const leftOut = `bare line counts 5.00 USD whatever the runner knew, so the requests the runner knew were lost, up to ${usd(later)} each on Opus and ${usd(laterSonnet)} on Sonnet, are not counted`;
+  const guide = read('docs/ci/ci-reviewer.md');
+  assert.doesNotMatch(guide, /never (?:hides|misses) (?:any )?spend/);
+  // Each line that says a line over-counts, under-counts, understates, hides
+  // or misses spend, or counts less names what a bare line leaves out.
+  const lines = guide.split('\n');
+  const spoken = lines.filter((line) => /over[- ]?counts?|under[- ]?counts?|understates?|(?:hides?|misses?) (?:no |any )?spend|counts? less/.test(line));
+  assert.ok(spoken.length >= 2, 'the guide says where a bare line over-counts');
+  for (const line of spoken) assert.equal(line.includes(leftOut), true, line);
+  // Both items that count a bare line at 5.00 USD are among them.
+  const reviewLost = '  - when no comment was posted for a review that may have been paid for';
+  for (const start of [reviewLost, '- **A cost that cannot be read is the maximum.**']) {
+    const item = lines.filter((line) => line.startsWith(start));
+    assert.equal(item.length, 1, start);
+    assert.equal(item[0].includes(leftOut), true, start);
+  }
+  // A review that never ran spent nothing: that is why its bare line only over-counts.
+  const [lostItem] = lines.filter((line) => line.startsWith(reviewLost));
+  assert.equal(lostItem.includes('before its Review step, get the bare line `CI review NO VERDICT (review lost) at <head>` too, counted at 5.00 USD: nothing was spent, so that over-counts.'), true, lostItem);
 });
 
 // main's real post-check.mjs, started by the post step's own script. Only the
