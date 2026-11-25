@@ -1,0 +1,138 @@
+{
+  "about": [
+    "Recorded inputs for scripts/railway-config-drift.test.mjs. Neither is the railway status payload the check reads; the test rebuilds that payload from them.",
+    "report: the preview drift report of the scheduled run jl9ww9p9gv (25 Nov 2026, 02:30 Asia/Bangkok), verbatim. It compared each service with railway.json.",
+    "serviceSettings: the settings of the three preview services, read 25 Nov 2026 09:1x Asia/Bangkok with Railway get-service-config (read-only). Variable names, registry credentials and networking removed."
+  ],
+  "report": {
+    "schema_version": 1,
+    "environment": "preview",
+    "config_ref": "origin/preview",
+    "result": "drift",
+    "services": [
+      {
+        "service": "gogocash-api-preview",
+        "kind": "always-on",
+        "status": "SLEEPING",
+        "result": "drift",
+        "errors": [
+          "availability:sleepApplication",
+          "config:build.watchPatterns",
+          "config:deploy.sleepApplication",
+          "deployment:status:SLEEPING"
+        ]
+      },
+      {
+        "service": "gogocash-admin-preview",
+        "kind": "always-on",
+        "status": "SLEEPING",
+        "result": "drift",
+        "errors": [
+          "availability:sleepApplication",
+          "config:build.watchPatterns",
+          "config:deploy.sleepApplication",
+          "deployment:status:SLEEPING"
+        ]
+      },
+      {
+        "service": "gogocash-app-preview",
+        "kind": "always-on",
+        "status": "SLEEPING",
+        "result": "drift",
+        "errors": [
+          "availability:sleepApplication",
+          "config:build.builder",
+          "config:build.dockerfilePath",
+          "config:build.watchPatterns",
+          "config:deploy.drainingSeconds",
+          "config:deploy.healthcheckTimeout",
+          "config:deploy.restartPolicyMaxRetries",
+          "config:deploy.sleepApplication",
+          "deployment:status:SLEEPING"
+        ]
+      }
+    ]
+  },
+  "serviceSettings": {
+    "gogocash-api-preview": {
+      "build": {
+        "buildEnvironment": "V3",
+        "builder": "DOCKERFILE",
+        "dockerfilePath": "apps/api/Dockerfile",
+        "watchPatterns": [
+          "apps/api/**",
+          "packages/**",
+          "package.json",
+          "package-lock.json",
+          ".npmrc",
+          "apps/api/railway.json"
+        ]
+      },
+      "configFile": "apps/api/railway.preview.json",
+      "deploy": {
+        "healthcheckPath": "/health",
+        "healthcheckTimeout": 120,
+        "ipv6EgressEnabled": false,
+        "multiRegionConfig": {
+          "asia-southeast1-eqsg3a": {
+            "numReplicas": 1
+          }
+        },
+        "restartPolicyMaxRetries": 3,
+        "runtime": "V2",
+        "startCommand": "node -r /app/apps/api/dist/analytics/tracing.bootstrap.js /app/apps/api/dist/main",
+        "useLegacyStacker": false
+      },
+      "source": {
+        "branch": "preview",
+        "checkSuites": false,
+        "repo": "mygogocash/gogocash-monorepo"
+      }
+    },
+    "gogocash-admin-preview": {
+      "build": {
+        "buildEnvironment": "V3",
+        "builder": "RAILPACK"
+      },
+      "configFile": "apps/admin/railway.preview.json",
+      "deploy": {
+        "ipv6EgressEnabled": false,
+        "multiRegionConfig": {
+          "asia-southeast1-eqsg3a": {
+            "numReplicas": 1
+          }
+        },
+        "runtime": "V2",
+        "sleepApplication": true,
+        "useLegacyStacker": false
+      },
+      "source": {
+        "branch": "preview",
+        "checkSuites": false,
+        "repo": "mygogocash/gogocash-monorepo"
+      }
+    },
+    "gogocash-app-preview": {
+      "build": {
+        "buildEnvironment": "V3",
+        "builder": "RAILPACK"
+      },
+      "configFile": "apps/app/railway.preview.json",
+      "deploy": {
+        "healthcheckPath": "/",
+        "ipv6EgressEnabled": false,
+        "multiRegionConfig": {
+          "asia-southeast1-eqsg3a": {
+            "numReplicas": 1
+          }
+        },
+        "runtime": "V2",
+        "sleepApplication": true,
+        "useLegacyStacker": false
+      },
+      "source": {
+        "image": "ghcr.io/mygogocash/gogocash-app-web@sha256:7d2b73b6107d572c29a74524594bd22dc581de0c473dcc2759facbf64235443b"
+      }
+    }
+  }
+}
