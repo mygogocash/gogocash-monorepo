@@ -1,0 +1,15 @@
+{
+  "file": "notification-campaign/campaign-updates.service.ts",
+  "module": "notification-campaign",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

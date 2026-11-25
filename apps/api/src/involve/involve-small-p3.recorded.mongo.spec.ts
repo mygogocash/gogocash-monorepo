@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { getModelToken } from '@nestjs/mongoose';
 import { MongooseModule } from '@nestjs/mongoose';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 import path from 'node:path';
@@ -55,8 +56,11 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 
+import { MongoInvolveMintQuotaAdapter } from './involve-mint-quota.mongo.adapter';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
+import { MongoMintLedgerRetentionAdapter } from './mint-ledger-retention.mongo.adapter';
 import { MintLedgerRetentionService } from './mint-ledger-retention.service';
+import { MongoRejectionReasonAdapter } from './rejection-reason.mongo.adapter';
 import {
   RejectionNoteMapError,
   RejectionReasonService,
@@ -328,8 +332,29 @@ const opsAlertStub = {
   ],
   controllers: [RejectionReasonsAdminController, InvolveQuotaAdminController],
   providers: [
-    RejectionReasonService,
-    InvolveMintQuotaService,
+    {
+      provide: RejectionReasonService,
+      useFactory: (
+        unmapped: Model<UnmappedRejectionNote>,
+        maps: Model<RejectionReasonNoteMap>,
+      ) =>
+        new RejectionReasonService(
+          new MongoRejectionReasonAdapter(unmapped as never, maps as never),
+        ),
+      inject: [
+        getModelToken(UnmappedRejectionNote.name),
+        getModelToken(RejectionReasonNoteMap.name),
+      ],
+    },
+    {
+      provide: InvolveMintQuotaService,
+      useFactory: (deeplink: Model<Deeplink>) =>
+        new InvolveMintQuotaService(
+          new MongoInvolveMintQuotaAdapter(deeplink),
+          opsAlertStub as never,
+        ),
+      inject: [getModelToken(Deeplink.name)],
+    },
     { provide: OpsAlertService, useValue: opsAlertStub },
     RolesGuard,
   ],
@@ -453,14 +478,21 @@ describeLocalMongo(
       // that `listMapped` resolves by picking the highest `sightings`.
       await maps.createIndexes();
 
-      rejection = new RejectionReasonService(unmapped as never, maps as never);
-      retention = new MintLedgerRetentionService(
-        reservations,
-        conversions,
-        users,
-        offers,
+      rejection = new RejectionReasonService(
+        new MongoRejectionReasonAdapter(unmapped as never, maps as never),
       );
-      quota = new InvolveMintQuotaService(deeplinks, opsAlertStub as never);
+      retention = new MintLedgerRetentionService(
+        new MongoMintLedgerRetentionAdapter(
+          reservations as never,
+          conversions as never,
+          users as never,
+          offers as never,
+        ),
+      );
+      quota = new InvolveMintQuotaService(
+        new MongoInvolveMintQuotaAdapter(deeplinks as never),
+        opsAlertStub as never,
+      );
     });
 
     afterAll(async () => {
@@ -482,7 +514,9 @@ describeLocalMongo(
       delete process.env.INVOLVE_MINT_QUOTA_CAP;
       delete process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT;
       opsAlertStub.dispatch.mockClear();
-      rejection = new RejectionReasonService(unmapped as never, maps as never);
+      rejection = new RejectionReasonService(
+        new MongoRejectionReasonAdapter(unmapped as never, maps as never),
+      );
     });
 
     afterEach(() => {
@@ -615,8 +649,7 @@ describeLocalMongo(
         async () => {
           const spy = failingMapFind(maps as never);
           const svc = new RejectionReasonService(
-            unmapped as never,
-            maps as never,
+            new MongoRejectionReasonAdapter(unmapped as never, maps as never),
           );
           const conversion: Row = {
             conversion_status: 'cancelled',

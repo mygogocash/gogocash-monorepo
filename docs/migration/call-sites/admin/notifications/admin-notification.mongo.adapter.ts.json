@@ -1,0 +1,40 @@
+{
+  "file": "admin/notifications/admin-notification.mongo.adapter.ts",
+  "module": "admin/notifications",
+  "calls": 8,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "AdminNotificationRead",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "Conversion",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "MissionOrder",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Offer",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Withdraw",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "file": "user/referral-chain.ts",
+  "module": "user",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": true,
+  "models": [
+    {
+      "model": "userModel",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

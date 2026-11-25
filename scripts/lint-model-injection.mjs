@@ -186,6 +186,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'impact',
   // #6399 Part 0c: member lookup's only model was User, and that read is on the port.
   'admin/member-lookup',
+  // #6398 Part 3: the three small Involve services inject ports only.
+  'involve/rejection-reason.service.ts',
+  'involve/mint-ledger-retention.service.ts',
+  'involve/involve-mint-quota.service.ts',
   // #6398 Part 4
   'accesstrade',
   // #6397 Part 5, the last Part of the catalogue modules for sponsor. Every

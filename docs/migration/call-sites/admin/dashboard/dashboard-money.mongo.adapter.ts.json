@@ -1,0 +1,25 @@
+{
+  "file": "admin/dashboard/dashboard-money.mongo.adapter.ts",
+  "module": "admin/dashboard",
+  "calls": 6,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Conversion",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "Withdraw",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "FeeRate",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}
