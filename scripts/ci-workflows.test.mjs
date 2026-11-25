@@ -2175,6 +2175,19 @@ test('a pull request that touches the preview-check skill runs its suite in the 
     /^\s+(?:- )?name: .*browser tests skip without Google Chrome/m,
     'the step name must say that the browser tests skip without Google Chrome',
   );
+  // The whole step, not only its run line: runLines reads the first line of a
+  // run value, and YAML folds an indented next line into the same command (a
+  // `& wait` there hides an empty glob and a failing test alike). A shell, env,
+  // working-directory or quoted "if" key would change how the line runs
+  // (#7016 fix round 1, pre-push review).
+  assert.deepEqual(
+    suite[0].split('\n').map((line) => line.trimEnd()).filter(Boolean),
+    [
+      '      - name: Preview-check skill tests (browser tests skip without Google Chrome)',
+      `        run: shopt -s failglob; node --test ${GLOB}`,
+    ],
+    'the suite step must hold only its name line and its run line',
+  );
   const setup = steps.findIndex((step) => /^ {6}- uses: \.\/\.depot\/actions\/setup-node-monorepo\s*$/m.test(step));
   assert.ok(setup >= 0 && steps.indexOf(suite[0]) > setup, 'the suite must run after the install');
 
