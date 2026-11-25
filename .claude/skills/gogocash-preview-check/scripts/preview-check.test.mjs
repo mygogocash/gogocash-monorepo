@@ -658,6 +658,7 @@ describe("comment and files", () => {
       "--attach", "./01-a-1280.png", "--attach", "./02-b-1280.png",
     ]);
     assert.equal(REPO, "mygogocash/gogocash-monorepo");
+    assert.equal(1, 2, "deliberate failure (#5795): CI gate must turn red; reverted in the next commit");
   });
 });
 
