@@ -80,9 +80,10 @@ Image publish: set `GHCR_TOKEN` (PAT with `write:packages`) if the default
 `GITHUB_TOKEN` cannot publish to the `mygogocash` GHCR namespace.
 
 Native Android (`native-android.yml`): set `EXPO_TOKEN` (EAS access token) so
-`eas build --local` can fetch signing credentials. Optional `DEPOT_TOKEN` enables
-Gradle remote cache via `apps/app/plugins/withDepotBuildCache.js`, for the
-`preview` profile only (#7011 item 4). Never name a
+`eas build --local` can fetch signing credentials. No profile reads Depot
+Cache: the build step's `DEPOT_TOKEN` is blank, `org.gradle.caching=false` is
+set in `GRADLE_USER_HOME`, and no Depot secret is needed (#7011 item 4, #7026
+review O4). Never name a
 client env `EXPO_PUBLIC_DEPOT_*` — that prefix is inlined into the JS bundle.
 
 PostHog control plane: create Depot environments named `posthog-preview-plan`,

@@ -6316,7 +6316,7 @@ const workflowTriggers = (body) => {
 };
 const jobCondition = (body, job) => /^ {4}if:\s*(.+?)\s*$/m.exec(jobBlock(body, job))?.[1];
 
-test('no run a pull request starts builds in Depot, the project images.yml builds release images in (#7011 item 3)', () => {
+test('no workflow step a pull-request run reaches builds in Depot (written forms; #7011 item 3)', () => {
   const builds = activeSteps().filter(({ step }) => buildsWithDepot(step) || opensDepotBuilds(step));
   assert.deepEqual(
     builds.map((place) => placeOf(place).replace(/@[0-9a-f]{40}$/, '')).sort(),
