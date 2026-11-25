@@ -47,7 +47,9 @@ permissions:
 
 # Turbo never writes its remote cache from these jobs (#6768): Depot Cache is
 # not scoped by branch, so an artifact a pull request uploaded would be restored
-# on main. Only cache-writer, on a push to main, writes caches.
+# on main. Only cache-writer, on a push to main, writes the caches that other
+# runs read; the mutation job saves only its own pull request's results. A
+# push restores no cache entry at all (the setup composite).
 # setup-node-monorepo also blanks the turbo token in every other job, so those
 # jobs do not read the remote cache either.
 env:
@@ -733,9 +735,11 @@ jobs:
       # name can be the prefix of another): a push that leaves the changed
       # lines alone (a rebase, a doc fix) reuses those results. Each set of
       # line ranges has its own file, because Stryker carries a report's
-      # mutants outside the current range into its score.
+      # mutants outside the current range into its score. Restore and save are
+      # separate steps (#6768): no combined actions/cache under .depot.
       - name: Restore this pull request's incremental mutation results
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: mutation-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .stryker-reports/incremental-*.json
           key: mutation-incremental-pr${{ github.event.pull_request.number }}-${{ github.sha }}
@@ -745,6 +749,15 @@ jobs:
         id: mutation
         continue-on-error: true
         run: npm run mutation:changed -- --concurrency 100% --budget-minutes 30 --summary "$GITHUB_STEP_SUMMARY"
+      # For this pull request's next run, under the same pull request key. As
+      # the combined step's post step did, an exact hit (a re-run) is not saved
+      # again.
+      - name: Save this pull request's incremental mutation results
+        if: steps.mutation-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .stryker-reports/incremental-*.json
+          key: mutation-incremental-pr${{ github.event.pull_request.number }}-${{ github.sha }}
       - name: Flag a run that did not finish
         if: ${{ always() && steps.mutation.outcome == 'failure' }}
         run: echo "::warning::The mutation run did not finish (advisory, not part of CI gate). The job summary says why."
@@ -766,7 +779,9 @@ jobs:
   # "false"). This job runs on a push to main and nowhere else: a pull request
   # never matches, and neither does `depot ci run`, whose ref is main but whose
   # event is not a push. It scans the exact commit for hidden code before it
-  # installs, runs or saves anything. Outside CI gate: a failed save makes the
+  # installs, runs or saves anything. It restores nothing (#6768 follow-up): a
+  # pull request job can save under any key, so every entry it saves is built
+  # here, from the scanned commit. Outside CI gate: a failed save makes the
   # next runs slower, not main wrong.
   cache-writer:
     name: cache writer (main only)
@@ -782,13 +797,15 @@ jobs:
           package-manager-cache: false
       - name: Hidden code in this exact commit (before anything is saved)
         run: node scripts/check-hidden-code.mjs --ref "$GITHUB_SHA"
-      # Restores, installs on a miss, then saves node_modules and the npm store.
+      # Restores nothing: npm ci from a clean tree, then saves node_modules and
+      # the npm store when main has no entry for this lockfile yet.
       - uses: ./.depot/actions/setup-node-monorepo
         with:
           cache-write: "true"
       # The turbo task CI runs (admin-typecheck), so the entry saved below holds
-      # its artifacts. It writes turbo's remote cache and does not read it:
-      # before #6768 every pull request job uploaded there.
+      # its artifacts. .turbo starts empty here, and turbo writes its remote
+      # cache without reading it: before #6768 every pull request job uploaded
+      # there.
       - name: Run the CI turbo task, writing the remote cache
         env:
           TURBO_CACHE: "local:rw,remote:w"
