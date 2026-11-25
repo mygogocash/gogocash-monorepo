@@ -6210,6 +6210,270 @@ test('no workflow or composite uses a combined cache (actions/cache or a setup a
   );
 });
 
+// #7011 item 3: images.yml builds the preview and production images in Depot
+// project 8jr212srbj, where docker-cache.yml bakes. Any build in a project can
+// write that project's cache: "Anyone with access to build a project can
+// access that project's build cache files and potentially add, edit, or
+// remove cache entries" (depot.dev/docs/security). depot/bake-action v1.13.0
+// has no input that keeps a build from writing it: `no-cache` is documented
+// only as "Do not use cache when building the image". So no run a pull
+// request starts may build in Depot at all.
+const buildsWithDepot = (step) =>
+  /^depot\/(bake|build-push)-action@/.test(actionOf(step)) || /\bdepot[ \t]+(bake|build)\b/.test(step);
+// A workflow's triggers: the keys two spaces deep under its `on:` block. Any
+// other shape fails here instead of reading as no trigger.
+const workflowTriggers = (body) => {
+  const block = /^on:[ \t]*\n((?:[ \t]+.*\n|\n)*)/m.exec(stripComments(body))?.[1] ?? '';
+  const triggers = [...block.matchAll(/^ {2}([a-z_]+):/gm)].map((match) => match[1]);
+  assert.ok(triggers.length > 0, 'on: must be a block with its triggers two spaces deep');
+  return triggers;
+};
+const jobCondition = (body, job) => /^ {4}if:\s*(.+?)\s*$/m.exec(jobBlock(body, job))?.[1];
+
+test('no run a pull request starts builds in Depot, the project images.yml builds release images in (#7011 item 3)', () => {
+  const builds = activeSteps().filter(({ step }) => buildsWithDepot(step));
+  assert.deepEqual(
+    builds.map(placeOf).sort(),
+    [`${DOCKER_CACHE} bake: Bake cache-warm group`, `${IMAGES} publish: Bake immutable candidates`].sort(),
+    'a new Depot build needs its own pull-request scope test first',
+  );
+  for (const place of builds) {
+    const body = read(place.file);
+    for (const event of workflowTriggers(body).filter((trigger) => trigger.startsWith('pull_request'))) {
+      const values = { 'github.event_name': event, 'github.ref': 'refs/pull/1/merge' };
+      const conditions = [jobCondition(body, place.job), stepCondition(place.step)].filter(Boolean);
+      assert.ok(
+        conditions.some((condition) => !evalCondition(condition, values)),
+        `${placeOf(place)} builds in Depot in a ${event} run`,
+      );
+    }
+  }
+});
+
+test('the docker-cache bake runs on a push to main only, so a pull request, a manual run and a depot ci run bake nothing (#7011 item 3)', () => {
+  const body = read(DOCKER_CACHE);
+  const condition = jobCondition(body, 'bake');
+  assert.ok(condition, 'without an if:, every trigger of docker-cache.yml bakes');
+  // `api` is a depot ci run: ref main, with an unpushed patch applied after
+  // checkout, which the scan of $GITHUB_SHA never reads.
+  for (const event of ['push', 'pull_request', 'pull_request_target', 'workflow_dispatch', 'schedule', 'api', 'merge_group']) {
+    for (const ref of ['refs/heads/main', 'refs/pull/1/merge', 'refs/heads/preview', 'refs/heads/topic']) {
+      assert.equal(
+        evalCondition(condition, { 'github.event_name': event, 'github.ref': ref }),
+        event === 'push' && ref === 'refs/heads/main',
+        `${event} on ${ref}`,
+      );
+    }
+  }
+  // Pull requests keep the image-input validation, which holds no OIDC.
+  assert.ok(workflowTriggers(body).includes('pull_request'));
+  assert.equal(jobCondition(body, 'validate-assets'), undefined, 'every pull request still validates the image inputs');
+});
+
+test('the docker-cache bake scans the exact commit for hidden code before it bakes, as the cache writer does (#7011 item 3)', () => {
+  const steps = jobSteps(jobBlock(read(DOCKER_CACHE), 'bake'));
+  const scanAt = steps.findIndex((step) => step.includes(HIDDEN_CODE_AT_SHA));
+  assert.ok(scanAt > 0, 'the bake job scans the exact commit it bakes');
+  for (const step of steps.slice(0, scanAt)) {
+    assert.match(step, /^ {6}- uses:\s*actions\/(checkout|setup-node)@/, 'only checkout and setup-node run before the scan');
+  }
+  const bakeAt = steps.findIndex(buildsWithDepot);
+  assert.ok(scanAt < bakeAt, 'the scan passes before the bake starts');
+  // A condition such as always() would run the bake after a failed scan.
+  for (const step of steps.slice(scanAt, bakeAt + 1)) {
+    assert.equal(stepCondition(step), undefined, `${stepTitle(step)} must run only when every step before it passed`);
+    assert.doesNotMatch(step, /continue-on-error/, `${stepTitle(step)}: a failed scan must stop the bake`);
+  }
+});
+
+// #7011 item 4: native-android builds the store binaries, with EXPO_TOKEN in
+// its build step. Depot sets SCCACHE_WEBDAV_ENDPOINT and SCCACHE_WEBDAV_TOKEN in
+// every job, and its ~/.gradle/init.gradle points Gradle at Depot Cache
+// whenever org.gradle.caching is true, which withDepotBuildCache always sets
+// (depot.dev/docs/cache/integrations/gradle). Any job can write Depot Cache,
+// pull requests included, so a release profile uses neither. Only preview,
+// the internal-distribution profile, may.
+
+// Evaluates a GitHub expression with the runner's operand semantics: `a && b`
+// is a when a is falsy and b otherwise, `a || b` is a when a is truthy, so
+// `cond && 'x' || ''` picks a value. Strings compare without case. Literals,
+// names from `values`, ==, !=, &&, ||, parentheses and always() only; any
+// other form, or a name with no given value, throws.
+const expressionTruthy = (value) => value !== false && value !== '' && value !== 0 && value !== null;
+const evalExpression = (raw, values) => {
+  const source = raw.trim().replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/, '$1');
+  const tokens = source.match(/'[^']*'|&&|\|\||==|!=|always\(\)|[()]|[\w.-]+|\S/g) ?? [];
+  let at = 0;
+  const operand = () => {
+    const token = tokens[at++];
+    if (token === '(') {
+      const inner = either();
+      assert.equal(tokens[at++], ')', `unbalanced parentheses in: ${raw}`);
+      return inner;
+    }
+    if (token === 'always()') return true;
+    if (token?.startsWith("'")) return token.slice(1, -1);
+    assert.ok(Object.hasOwn(values, token ?? ''), `no value for ${token} in: ${raw}`);
+    return values[token];
+  };
+  const comparison = () => {
+    const left = operand();
+    if (tokens[at] !== '==' && tokens[at] !== '!=') return left;
+    const equal = tokens[at++] === '==';
+    const right = operand();
+    assert.ok(typeof left === 'string' && typeof right === 'string', `compares strings only: ${raw}`);
+    return (left.toLowerCase() === right.toLowerCase()) === equal;
+  };
+  const both = () => {
+    let result = comparison();
+    while (tokens[at] === '&&') {
+      at += 1;
+      const next = comparison();
+      result = expressionTruthy(result) ? next : result;
+    }
+    return result;
+  };
+  const either = () => {
+    let result = both();
+    while (tokens[at] === '||') {
+      at += 1;
+      const next = both();
+      result = expressionTruthy(result) ? result : next;
+    }
+    return result;
+  };
+  const result = either();
+  assert.equal(at, tokens.length, `unsupported expression: ${raw}`);
+  return result;
+};
+// The `env:` lines of one workflow step, values as written.
+const workflowStepEnv = (step) => {
+  const lines = step.split('\n');
+  const at = lines.findIndex((line) => /^ {8}env:\s*$/.test(line));
+  const env = {};
+  if (at === -1) return env;
+  for (const line of lines.slice(at + 1)) {
+    if (line.trim() === '') continue;
+    const entry = /^ {10}([A-Za-z_][\w.-]*):[ \t]*(.*?)\s*$/.exec(line);
+    if (!entry) break;
+    env[entry[1]] = entry[2];
+  }
+  return env;
+};
+const nativeAndroidProfiles = () => {
+  const options = /^ {6}profile:\n(?: {8}.*\n)*? {8}options:\n((?: {10}- .*\n)+)/m.exec(read(NATIVE_ANDROID))?.[1] ?? '';
+  const profiles = options.split('\n').filter(Boolean).map((line) => line.replace(/^ {10}- /, '').trim());
+  assert.ok(profiles.includes('preview') && profiles.includes('production'), 'native-android must offer preview and production');
+  return profiles;
+};
+// One dispatch of the android job: the steps that run, the build step's env
+// as the runner resolves it, and the org.gradle.caching value in
+// GRADLE_USER_HOME after every step before the build has run (a later key in
+// a properties file wins).
+const simulateNativeAndroid = ({ profile, sccache }) => {
+  const values = {
+    'inputs.profile': profile,
+    'inputs.enable_sccache': sccache,
+    'secrets.DEPOT_TOKEN': 'the-depot-secret',
+  };
+  const steps = jobSteps(jobBlock(read(NATIVE_ANDROID), 'android'));
+  const ran = steps.filter((step) => {
+    const condition = stepCondition(step);
+    return condition === undefined || expressionTruthy(evalExpression(condition, values));
+  });
+  const build = ran.find((step) => step.includes('eas build --local'));
+  assert.ok(build, `${profile}: the eas build step must run`);
+  const env = {};
+  for (const [name, raw] of Object.entries(workflowStepEnv(build))) {
+    if (['DEPOT_TOKEN', 'EAS_RESTORE_CACHE', 'EAS_SAVE_CACHE'].includes(name)) {
+      env[name] = /^\$\{\{[\s\S]*\}\}$/.test(raw) ? evalExpression(raw, values) : raw.replace(/^(['"])(.*)\1$/, '$2');
+    }
+  }
+  const home = mkdtempSync(join(tmpdir(), 'native-android-home-'));
+  try {
+    for (const step of ran.slice(0, ran.indexOf(build))) {
+      if (!step.includes('.gradle/gradle.properties')) continue;
+      const lines = step.split('\n');
+      const at = lines.findIndex((line) => /^ {8}run: \|\s*$/.test(line));
+      assert.notEqual(at, -1, `${stepTitle(step)} must be a run: | step`);
+      const script = lines.slice(at + 1).map((line) => line.slice(10)).join('\n');
+      const result = spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } });
+      assert.equal(result.status, 0, `${stepTitle(step)}: ${result.stderr}`);
+    }
+    const properties = join(home, '.gradle', 'gradle.properties');
+    const caching = existsSync(properties)
+      ? readFileSync(properties, 'utf8').match(/^org\.gradle\.caching=(.*)$/gm)?.at(-1)?.split('=')[1]
+      : undefined;
+    return { ran, env, caching };
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+};
+const releaseProfiles = () => nativeAndroidProfiles().filter((profile) => profile !== 'preview');
+
+test('a release native-android build runs no sccache, so it compiles nothing from Depot Cache (#7011 item 4)', () => {
+  for (const profile of releaseProfiles()) {
+    for (const sccache of [true, false]) {
+      const { ran } = simulateNativeAndroid({ profile, sccache });
+      assert.deepEqual(ran.filter((step) => /sccache/i.test(step)).map(stepTitle), [], `${profile}: no step runs sccache`);
+    }
+  }
+  // Only the install step sets a compiler launcher, so no job or workflow env
+  // can route a release build through sccache.
+  const body = stripComments(read(NATIVE_ANDROID));
+  const install = jobSteps(jobBlock(body, 'android')).find((step) => /Install sccache/.test(stepTitle(step)));
+  const launchers = (text) => (text.match(/COMPILER_LAUNCHER|RUSTC_WRAPPER/g) ?? []).length;
+  assert.ok(launchers(install) > 0 && launchers(body) === launchers(install), 'the launcher is set in the install step only');
+  // Preview still runs the spike when asked.
+  const preview = simulateNativeAndroid({ profile: 'preview', sccache: true }).ran.map(stepTitle);
+  assert.ok(preview.some((title) => /Install sccache/.test(title)), 'preview keeps the sccache spike');
+});
+
+test('a release native-android build has the Gradle build cache off in GRADLE_USER_HOME and no Depot token (#7011 item 4)', () => {
+  for (const profile of releaseProfiles()) {
+    const { env, caching } = simulateNativeAndroid({ profile, sccache: true });
+    // GRADLE_USER_HOME's gradle.properties outranks the project's file, where
+    // withDepotBuildCache writes org.gradle.caching=true; only a -D or
+    // --build-cache on the command line outranks it.
+    assert.equal(caching, 'false', `${profile}: the build cache must be off before eas build runs`);
+    // withDepotBuildCache turns its own remote cache on only when DEPOT_TOKEN
+    // is not empty, and a step env replaces a token Depot injects (measured
+    // for TURBO_TOKEN, #6768).
+    assert.equal(env.DEPOT_TOKEN, '', `${profile}: no Depot token in the build step`);
+  }
+  const preview = simulateNativeAndroid({ profile: 'preview', sccache: true });
+  assert.equal(preview.caching, undefined, 'preview keeps the build cache');
+  assert.equal(preview.env.DEPOT_TOKEN, 'the-depot-secret', 'preview keeps the Depot Gradle cache');
+  assert.doesNotMatch(
+    stripComments(read(NATIVE_ANDROID)),
+    /--build-cache|-Dorg\.gradle\.caching|org\.gradle\.caching=true/,
+    'nothing in the workflow may turn the build cache back on',
+  );
+});
+
+test('a release native-android build neither restores nor saves an EAS cache (#7011 item 4)', () => {
+  for (const profile of releaseProfiles()) {
+    const { env } = simulateNativeAndroid({ profile, sccache: true });
+    // Expo documents both as overriding EAS_USE_CACHE.
+    assert.equal(env.EAS_RESTORE_CACHE, '0', `${profile}: no EAS cache restore`);
+    assert.equal(env.EAS_SAVE_CACHE, '0', `${profile}: no EAS cache save`);
+  }
+  const preview = simulateNativeAndroid({ profile: 'preview', sccache: true });
+  assert.equal(preview.env.EAS_RESTORE_CACHE, '', 'preview: EAS_USE_CACHE decides');
+  assert.equal(preview.env.EAS_SAVE_CACHE, '', 'preview: EAS_USE_CACHE decides');
+  // eas.json's profile env outranks the step env (eas-cli 21.2.0,
+  // build-tools context.ts), so it must not set either one for a release
+  // profile to anything but "0".
+  const build = JSON.parse(read('apps/app/eas.json')).build;
+  const profileEnv = (name) => ({ ...(build[name].extends ? profileEnv(build[name].extends) : {}), ...build[name].env });
+  for (const profile of releaseProfiles()) {
+    for (const name of ['EAS_RESTORE_CACHE', 'EAS_SAVE_CACHE']) {
+      const value = profileEnv(profile)[name];
+      assert.ok(value === undefined || value === '0', `eas.json ${profile} sets ${name}=${value}, which outranks the workflow`);
+    }
+  }
+});
+
 // #6768 item 1, step (a): the real-MongoDB specs in shard jobs, on demand only.
 // The planner (scripts/ci/mongo-specs.mjs) has no dependency, so its tests live
 // here, in the one file the install-free workflows job runs. MONGO_SPECS is
