@@ -6,9 +6,9 @@
   "response": {
     "status": 200,
     "headers": {
-      "content-length": "829",
+      "content-length": "1089",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"33d-2FcieshIXtGuRKc7zLB1EJvBKoE\"",
+      "etag": "W/\"441-78MNTl3ah5t0l+gCKcfa/pJ/07k\"",
       "x-powered-by": "Express"
     },
     "body": [
@@ -61,6 +61,24 @@
         "affiliate_network": "involve",
         "supported_platforms": [
           "android"
+        ],
+        "enabled": true
+      },
+      {
+        "merchant_id": "offer-involve-5046",
+        "merchant_name": "TH Direct",
+        "brand_slug": "th-direct",
+        "android_packages": [],
+        "domains": [
+          "thdirect.co.th"
+        ],
+        "cashback_rate": "8%",
+        "affiliate_network": "involve",
+        "supported_platforms": [
+          "android",
+          "ios",
+          "web",
+          "line"
         ],
         "enabled": true
       }

@@ -238,7 +238,7 @@
         "collection": "gogosense_activation_events",
         "filter": {
           "_id": {
-            "$oid": "f448a6d00401050902000003"
+            "$oid": "f448a6d00401050902000002"
           }
         },
         "limit": 1
@@ -256,7 +256,7 @@
             "offerId": 5031,
             "merchantId": 103877,
             "startedAtMs": 4098402000000,
-            "tapId": "f448a6d00401050902000002"
+            "tapId": "f448a6d00401050902000001"
           },
           {
             "response": {

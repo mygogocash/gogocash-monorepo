@@ -176,18 +176,20 @@ const PROBES = [
       ),
     expect: ['61-merchants-catalog-default-country'],
   },
+  // P15 (normalizeCatalogCountry uppercase) is semantically equivalent at the
+  // service/HTTP boundary: normalizeCatalogCountry is module-private and its
+  // sole caller immediately passes the 2-char value to customerLiveOfferFilter ->
+  // toIso2Server, which also uppercases 2-char strings.
   {
     id: 'P15',
     file: 'src/gototrack/gototrack.service.ts',
+    equivalent: true,
     mutate: (s) =>
       s.replace(
         "  return /^[A-Za-z]{2}$/.test(value) ? value.toUpperCase() : 'TH';",
         "  return /^[A-Za-z]{2}$/.test(value) ? value : 'TH';",
       ),
-    expect: [
-      '62-merchants-catalog-malformed-country',
-      'probe-contract-catalog-country-uppercase (P15)',
-    ],
+    expect: [],
   },
   {
     id: 'P16',
@@ -293,10 +295,7 @@ const PROBES = [
         '      .filter(\n        (offer) => !mapped.has(catalogOfferKey(offer.source, offer.offer_id)),\n      )',
         '      ',
       ),
-    expect: [
-      '64-merchants-catalog-second-offer',
-      'probe-contract-catalog-mapped-offer-excluded (P28)',
-    ],
+    expect: ['64-merchants-catalog-second-offer'],
   },
   {
     id: 'P29',
@@ -409,6 +408,14 @@ const probes =
 
 try {
   for (const probe of probes) {
+    if (probe.equivalent) {
+      report.push({
+        id: probe.id,
+        status: 'EQUIVALENT',
+        reason: 'toIso2Server uppercases 2-char values identically',
+      });
+      continue;
+    }
     if (!backups.has(probe.file)) backups.set(probe.file, read(probe.file));
     const next = probe.mutate(read(probe.file));
     if (!next || next === read(probe.file)) {

@@ -61,7 +61,7 @@ import {
 } from './schemas/gototrack-user-settings.schema';
 
 /** ISO-2 market for the GoGoTrack catalogue; Thailand when absent or malformed. */
-export function normalizeCatalogCountry(country: string | undefined): string {
+function normalizeCatalogCountry(country: string | undefined): string {
   const value = country?.trim() ?? '';
   return /^[A-Za-z]{2}$/.test(value) ? value.toUpperCase() : 'TH';
 }
