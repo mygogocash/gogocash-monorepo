@@ -274,7 +274,8 @@
         "scripts/e2e-run-tests.sh",
         "docker-bake.hcl",
         "apps/app/Dockerfile.web.depot",
-        "apps/app/Dockerfile.web.railway"
+        "apps/app/Dockerfile.web.railway",
+        ".claude/skills/gogocash-preview-check/**"
       ],
       "localCommands": [
         {

@@ -2128,6 +2128,14 @@ test('a pull request that touches the preview-check skill runs its suite in the 
   for (const file of files) {
     assert.ok(areaMatches(file, { paths: filters.delivery }), `${file} must start the delivery job`);
   }
+  // This test reads the skill folder (the two files above, and every
+  // *.test.mjs the step must reach below), so a change to that folder alone
+  // must also start the workflows job, which runs this file. Without it a
+  // skill-only PR that moves or adds a test file merges green, and this test
+  // turns red on a later, unrelated PR (#7016 fix round 1, F2).
+  const contract = loadAreasManifest().areas.find(({ id }) => id === 'workflows');
+  assert.ok(filters.workflows.includes(FILTER), `the Depot workflows filter must list ${FILTER}`);
+  assert.ok(contract.paths.includes(FILTER), `the workflows area of scripts/ci/areas.json must list ${FILTER}`);
 
   // The job runs on that filter and runs the whole suite in one plain step,
   // after the install: the pure tests load the repo's Playwright package.
@@ -2148,9 +2156,16 @@ test('a pull request that touches the preview-check skill runs its suite in the 
   const suite = steps.filter((step) => step.includes(`${SKILL}/`));
   assert.equal(suite.length, 1, 'exactly one delivery step must run the preview-check suite');
   // The test files, not the folder: Node 26.5.1 (CI) loads a folder argument
-  // as a module and runs no test (#7016's first run).
+  // as a module and runs no test (#7016's first run). failglob fails the step
+  // when the glob matches no file. Without it bash hands node the pattern, and
+  // node runs no test and exits 0, so a PR that moves or renames the test
+  // files, or runs the step from another folder, passes (#7016 fix round 1, F1).
   const GLOB = `${SKILL}/scripts/*.test.mjs`;
-  assert.deepEqual(runLines(suite[0]), [`node --test ${GLOB}`], "the step must pass the suite's test files");
+  assert.deepEqual(
+    runLines(suite[0]),
+    [`shopt -s failglob; node --test ${GLOB}`],
+    "the step must pass the suite's test files and fail when the glob matches none (shopt -s failglob)",
+  );
   for (const file of files.filter((name) => name.endsWith('.test.mjs'))) {
     assert.ok(areaMatches(file, { paths: [GLOB] }), `${file} must be one of the files the suite step runs`);
   }

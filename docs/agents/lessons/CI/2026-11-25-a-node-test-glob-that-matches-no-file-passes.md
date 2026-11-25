@@ -1,0 +1,5 @@
+# A `node --test` glob that matches no file passes the CI step
+
+- Lesson: In a CI step that runs `node --test dir/*.test.mjs`, put `shopt -s failglob;` before the command on the same `run:` line, and pin that exact line in the contract test. Without it bash hands the unmatched pattern to node, which reads it as its own glob, runs no test and exits 0; only a path with no glob characters fails ("Could not find"). With it bash stops with `no match: <pattern>` and exit 1 before node starts, so the result no longer depends on the Node version.
+- Why: #7016's step passed with 0 tests when both suite files were moved to `scripts/tests/`, and when the step ran from another folder (`working-directory`). The contract test that pins the files ran only in the `workflows` job, which a skill-only pull request did not start, so such a PR would merge green. Checked with bash 3.2.57: Node 26.13.0 and 22.23.4 exit 0 on the empty match, Node 20.20.2 exits 1, and `shopt -s failglob;` makes all three exit 1.
+- Source: #7016
