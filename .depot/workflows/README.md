@@ -62,9 +62,13 @@ release-age window.
   the newest main commit that already passes strict readiness. It never waits on
   CI, so it cannot stall on a superseded commit. Preview can lag main by up to
   about an hour.
-- **npm cache:** the setup composite restores caches only in a pull request
-  run (#7011 item 5), and the npm download store only on a `node_modules`
-  cache miss. Jobs that install nothing set `package-manager-cache: false`.
+- **npm cache:** no `ci.yml` job restores a cache entry: every job, on a pull
+  request and on a push, runs `npm ci` from a clean tree with an empty `.turbo`
+  (#7020 cut 2), so a pull request run is the same check a push runs. The setup
+  composite restores only for a caller that passes `cache-restore: "true"`
+  (`perf-budgets.yml` alone), only in a pull request run (#7011 item 5), and
+  the npm download store only on a `node_modules` cache miss. Jobs that install
+  nothing set `package-manager-cache: false`.
 
 ## Secrets (Depot CI settings)
 

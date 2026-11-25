@@ -6099,10 +6099,16 @@ const activeSteps = () =>
   });
 const placeOf = ({ file, job, step }) => `${file}${job ? ` ${job}` : ''}: ${stepTitle(step)}`;
 // The composite's steps that run for one caller. `hits` names the cache
-// steps (by id) that find an entry under their exact key.
-const simulateSetup = ({ event, cacheWrite, hits = [] }) => {
+// steps (by id) that find an entry under their exact key. `cacheRestore` is
+// the caller's cache-restore input: "false", the default, unless it passes
+// one (#7020 cut 2).
+const simulateSetup = ({ event, cacheWrite, cacheRestore = 'false', hits = [] }) => {
   const steps = compositeSteps(read(SETUP));
-  const values = { 'github.event_name': event, 'inputs.cache-write': cacheWrite };
+  const values = {
+    'github.event_name': event,
+    'inputs.cache-write': cacheWrite,
+    'inputs.cache-restore': cacheRestore,
+  };
   for (const step of steps) if (stepId(step)) values[`steps.${stepId(step)}.outputs.cache-hit`] = '';
   const ran = [];
   for (const step of steps) {
@@ -6124,17 +6130,22 @@ test('only a pull request run restores a cache: every restore under .depot and i
   const everyKey = ['nm-cache', 'npm-store', 'nm-lookup', 'npm-store-lookup'];
   for (const event of ['push', 'schedule', 'workflow_dispatch', 'api', 'merge_group', 'pull_request_target']) {
     for (const cacheWrite of ['false', 'true']) {
-      const ran = simulateSetup({ event, cacheWrite, hits: everyKey });
-      assert.deepEqual(ran.filter(unpacksCache).map(stepTitle), [], `${event}, cache-write ${cacheWrite}: no entry unpacked`);
-      assert.ok(ran.map(stepTitle).includes(INSTALL), `${event}, cache-write ${cacheWrite}: npm ci from a clean tree`);
+      for (const cacheRestore of ['false', 'true']) {
+        const ran = simulateSetup({ event, cacheWrite, cacheRestore, hits: everyKey });
+        const label = `${event}, cache-write ${cacheWrite}, cache-restore ${cacheRestore}`;
+        assert.deepEqual(ran.filter(unpacksCache).map(stepTitle), [], `${label}: no entry unpacked`);
+        assert.ok(ran.map(stepTitle).includes(INSTALL), `${label}: npm ci from a clean tree`);
+      }
     }
   }
-  // Pull request runs still restore all three.
-  assert.deepEqual(simulateSetup({ event: 'pull_request', cacheWrite: 'false' }).filter(unpacksCache).map(stepTitle), [
-    'Restore node_modules',
-    'Restore npm download store',
-    'Restore turbo cache',
-  ]);
+  // A pull request run restores all three only for a caller that opts in
+  // (perf-budgets.yml); every other caller, every ci.yml job included,
+  // restores nothing there either (#7020 cut 2).
+  assert.deepEqual(
+    simulateSetup({ event: 'pull_request', cacheWrite: 'false', cacheRestore: 'true' }).filter(unpacksCache).map(stepTitle),
+    ['Restore node_modules', 'Restore npm download store', 'Restore turbo cache'],
+  );
+  assert.deepEqual(simulateSetup({ event: 'pull_request', cacheWrite: 'false' }).filter(unpacksCache).map(stepTitle), []);
 
   // Every restore names the one event that may restore, in its own if or in
   // its job's. Its workflow's triggers do not count: a trigger added later
@@ -6257,6 +6268,95 @@ test('no workflow or composite uses a combined cache (actions/cache or a setup a
     ].sort(),
     'a new cache save needs its own scan-and-scope test first',
   );
+});
+
+// #7020 cut 2, commit A: every ci.yml job installs on a pull request the way a
+// push has since #7017, with npm ci from a clean tree and an empty .turbo,
+// restoring nothing that any job could have written. An identical-tree push to
+// main reuses a pull request's CI result (commit B), and that result is only
+// as strong as the main run it replaces when the pull request run installed
+// the same way.
+const SETUP_USES = './.depot/actions/setup-node-monorepo';
+const usesSetup = (step) => usesOf(step) === SETUP_USES;
+// A step's `with:` inputs, unquoted. Only one-line values: a block value fails.
+const stepInputs = (step) => {
+  const lines = step.split('\n');
+  const at = lines.findIndex((line) => /^\s*with:\s*$/.test(line));
+  if (at === -1) return {};
+  const indent = lines[at].search(/\S/);
+  const inputs = {};
+  for (const line of lines.slice(at + 1)) {
+    if (line.trim() === '') continue;
+    if (line.search(/\S/) <= indent) break;
+    const match = /^\s*([\w-]+):[ \t]*(\S.*?)\s*$/.exec(line);
+    assert.ok(match, `unreadable with: line: ${line.trim()}`);
+    inputs[match[1]] = match[2].replace(/^(['"])(.*)\1$/, '$2');
+  }
+  return inputs;
+};
+
+test('every ci.yml job installs from a clean tree on a pull request, exactly as a push does, and restores nothing a job could have written (#7020 cut 2)', () => {
+  const raw = read(SETUP);
+  const input = /^ {2}cache-restore:\n((?: {4}.+\n)+)/m.exec(raw)?.[1] ?? '';
+  assert.match(input, /^ {4}default:\s*"false"\s*$/m, 'cache-restore must default to "false": a caller restores only when it opts in');
+  // Each composite restore needs both a pull request run and the opt-in.
+  const restores = compositeSteps(raw).filter(unpacksCache);
+  assert.deepEqual(restores.map(stepTitle), ['Restore node_modules', 'Restore npm download store', 'Restore turbo cache']);
+  for (const step of restores) {
+    const parts = conjuncts(stepCondition(step));
+    assert.ok(parts.includes("github.event_name == 'pull_request'"), `${stepTitle(step)}: pull request runs only`);
+    assert.ok(parts.includes("inputs.cache-restore == 'true'"), `${stepTitle(step)}: only a caller that opts in`);
+  }
+
+  // The one caller that opts in is perf-budgets.yml, which no release gate
+  // reads. The line sweep catches a shape the step sweep cannot read.
+  const optIns = activeSteps().filter(({ step }) => usesSetup(step) && stepInputs(step)['cache-restore'] !== undefined);
+  assert.deepEqual(
+    optIns.map((place) => `${placeOf(place)} -> ${stepInputs(place.step)['cache-restore']}`).sort(),
+    [`${PERF_BUDGETS} admin: ${SETUP_USES} -> true`, `${PERF_BUDGETS} web: ${SETUP_USES} -> true`],
+  );
+  for (const file of activeFiles().filter((name) => name !== SETUP)) {
+    for (const line of stripComments(read(file)).split('\n')) {
+      if (!/cache-restore/.test(line)) continue;
+      assert.equal(file, PERF_BUDGETS, `${file}: only perf-budgets.yml passes cache-restore (${line.trim()})`);
+      assert.match(line, /^ {10}cache-restore: "true"$/);
+    }
+  }
+
+  // Every ci.yml job that installs, with the inputs it passes: in a pull
+  // request run no step unpacks an entry, even when every key has one, npm ci
+  // runs, and the composite runs exactly the steps it runs on a push.
+  const everyKey = ['nm-cache', 'npm-store', 'nm-lookup', 'npm-store-lookup'];
+  const ci = read(CI);
+  const installers = [];
+  for (const job of workflowJobIds(ci)) {
+    for (const step of jobSteps(jobBlock(ci, job)).filter(usesSetup)) {
+      const inputs = stepInputs(step);
+      const given = { cacheWrite: inputs['cache-write'] ?? 'false', cacheRestore: inputs['cache-restore'] ?? 'false' };
+      const onPullRequest = simulateSetup({ event: 'pull_request', ...given, hits: everyKey });
+      const onPush = simulateSetup({ event: 'push', ...given, hits: everyKey });
+      assert.deepEqual(onPullRequest.filter(unpacksCache).map(stepTitle), [], `${job}: a pull request run unpacks no cache entry`);
+      assert.ok(onPullRequest.map(stepTitle).includes(INSTALL), `${job}: npm ci from a clean tree`);
+      assert.deepEqual(onPullRequest.map(stepTitle), onPush.map(stepTitle), `${job}: a pull request run installs exactly as a push does`);
+      installers.push(job);
+    }
+  }
+  assert.ok(installers.length >= 15, `the sweep read only ${installers.length} installing ci.yml jobs`);
+  for (const job of gateDependencies(jobBlock(ci, 'ci-gate'))) {
+    if (jobSteps(jobBlock(ci, job)).some((step) => /setup-node-monorepo/.test(step))) {
+      assert.ok(installers.includes(job), `${job} feeds CI gate and installs, so the sweep must read it`);
+    }
+  }
+
+  // The one ci.yml step left that unpacks an entry in a pull request run is
+  // the advisory mutation job's restore of its own incremental results, after
+  // its clean install. CI gate does not need that job, so no gate verdict and
+  // no reused result rests on it.
+  assert.deepEqual(
+    activeSteps().filter(({ file, step }) => file === CI && unpacksCache(step)).map(placeOf),
+    [`${CI} mutation: Restore this pull request's incremental mutation results`],
+  );
+  assert.ok(!gateDependencies(jobBlock(ci, 'ci-gate')).includes('mutation'));
 });
 
 // #7011 item 3: images.yml builds the preview and production images in Depot
