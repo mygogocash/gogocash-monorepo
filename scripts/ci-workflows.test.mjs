@@ -5839,7 +5839,7 @@ const stepId = (step) => /^\s*id:\s*(\S+)\s*$/m.exec(step)?.[1];
 // The action a step runs, with its quotes stripped; actionOf also lower-cases
 // it, since GitHub matches owner and repository names in any case (#7017
 // review L1: `uses: Actions/Cache@<pin>` passed every test).
-const usesOf = (step) => /^\s*(?:-\s+)?uses:\s*(\S+)/m.exec(step)?.[1].replace(/^(['"])(.*)\1$/, '$2') ?? '';
+const usesOf = (step) => /^\s*(?:-\s+)?uses:[ \t]*(\S+)/m.exec(step)?.[1].replace(/^(['"])(.*)\1$/, '$2') ?? '';
 const actionOf = (step) => usesOf(step).toLowerCase();
 // A step that unpacks an entry: the restore half, unless it is lookup-only
 // (which downloads nothing), or the combined step, which also saves.
@@ -5873,8 +5873,9 @@ const conjuncts = (condition) => {
 // the GitHub Actions workflows (the macOS lane).
 const activeFiles = () => [...depotYamlFiles(), ...activeWorkflowFiles().filter((file) => !file.startsWith('.depot/'))];
 // Every step of those files: each composite's, and each workflow job's. It
-// fails on a shape it cannot read: a file with no job read, or a `uses:` line
-// outside every step read (#7017 review L1, first pass F4).
+// fails on a shape it cannot read (#7017 review L1, first pass F4): a file
+// with no job read, or a uses key outside the steps read or in another form
+// YAML allows ("uses":, uses :, a flow mapping, its value on the next line).
 const activeSteps = () =>
   activeFiles().flatMap((file) => {
     const body = read(file);
@@ -5885,8 +5886,8 @@ const activeSteps = () =>
       ...(composite ? compositeSteps(body).map((step) => ({ file, job: '', step })) : []),
       ...jobs.flatMap((job) => jobSteps(jobBlock(body, job)).map((step) => ({ file, job, step }))),
     ];
-    const uses = stripComments(body).match(/^[ \t]*(?:-[ \t]+)?uses:/gm)?.length ?? 0;
-    assert.equal(steps.filter(({ step }) => usesOf(step)).length, uses, `${file}: a uses: line outside the steps read`);
+    const keys = stripComments(body).match(/\buses\b["']?[ \t]*:/g)?.length ?? 0;
+    assert.equal(steps.filter(({ step }) => usesOf(step)).length, keys, `${file}: a uses key not read as uses: <value> in a step`);
     return steps;
   });
 const placeOf = ({ file, job, step }) => `${file}${job ? ` ${job}` : ''}: ${stepTitle(step)}`;
@@ -6020,7 +6021,7 @@ test('no workflow or composite uses a combined cache (actions/cache or a setup a
   // The same over each whole file, so a step in a shape the sweep cannot read
   // cannot hide one (#7017 first pass F4).
   for (const file of activeFiles()) {
-    assert.doesNotMatch(stripComments(read(file)), /uses:\s*["']?actions\/cache@/i, `${file}: a combined actions/cache step`);
+    assert.doesNotMatch(stripComments(read(file)), /\buses\b["']?\s*:\s*["']?actions\/cache@/i, `${file}: a combined actions/cache step`);
   }
   // setup-node's own npm cache is the same kind of step: it restores ~/.npm
   // when it runs, saves it in a post step, and turns itself on because
