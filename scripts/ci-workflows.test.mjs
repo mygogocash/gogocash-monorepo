@@ -2488,9 +2488,9 @@ test('native-android.yml runs eas build --local on 8-CPU Depot without leaking t
 
 test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () => {
   const ci = stripComments(read(CI));
-  // The api test shards are the split-out heavy leg; api-typecheck/api-lint
-  // ride -4. repo-wide and gototrack moved to -4 in the 2026-11-11 Depot cost
-  // cut (both measured ~25s on -8, mostly cached install).
+  // The api test shards are the split-out heavy leg; api-typecheck rides -4.
+  // api-lint, repo-wide and gototrack ride 2 vCPU since #7020 cut 3 (the
+  // one-size-smaller test below).
   for (const job of [...apiShardJobs(), 'app', 'admin-test']) {
     assert.match(
       jobBlock(ci, job),
@@ -2526,9 +2526,58 @@ test('install-free, poll-bound jobs ride the 2-vCPU Depot runner (cost cut 2026-
 test('short installed CI jobs ride the 4-vCPU runner (cost cut 2026-11-11)', () => {
   const ci = read(CI);
   // api-test is the join of the api test shards: an install, a download and a merge.
-  for (const job of ['repo-wide', 'gototrack', 'api-test']) {
+  // repo-wide and gototrack rode -4 here until #7020 cut 3 moved them to 2 vCPU.
+  for (const job of ['api-test']) {
     assert.match(jobBlock(ci, job), /^\s{4}runs-on:\s*depot-ubuntu-24\.04-4\s*$/m, `${job} must run on depot-ubuntu-24.04-4`);
   }
+});
+
+// #7020 cut 3, part A (25 Nov 2026): fourteen low-CPU jobs ride one size
+// smaller. Their steps are unchanged; only the sandbox is. Each fit the smaller
+// box in its 18-25 Nov CPU and memory samples (#7020, item 3). Left out on
+// memory or time: api-typecheck, mutation, delivery-api-shards, semgrep, app
+// and admin-test, and the delivery guards (next test). Moving one back up is
+// fine; do it with a reason.
+const ONE_SIZE_SMALLER_7020 = [
+  // 4 -> 2 vCPU: a cached install, then a lint, a scan or a short test run.
+  [CI, 'api-lint', 'depot-ubuntu-24.04'],
+  [CI, 'repo-wide', 'depot-ubuntu-24.04'],
+  [DEVSECOPS, 'gitleaks', 'depot-ubuntu-24.04'],
+  [DEVSECOPS, 'trivy-fs', 'depot-ubuntu-24.04'],
+  [CI, 'admin-lint', 'depot-ubuntu-24.04'],
+  [CI, 'admin-typecheck', 'depot-ubuntu-24.04'],
+  [CI, 'gototrack', 'depot-ubuntu-24.04'],
+  [CI, 'packages', 'depot-ubuntu-24.04'],
+  [CI, 'cache-writer', 'depot-ubuntu-24.04'],
+  [E2E_PREVIEW, 'e2e', 'depot-ubuntu-24.04'],
+  [CI, 'mcp', 'depot-ubuntu-24.04'],
+  // 8 -> 4 vCPU.
+  [PERF_BUDGETS, 'web', 'depot-ubuntu-24.04-4'],
+  [PERF_BUDGETS, 'admin', 'depot-ubuntu-24.04-4'],
+  [NIGHTLY, 'recorded', 'depot-ubuntu-24.04-4'],
+];
+
+test('low-CPU jobs ride one size smaller (#7020 cut 3, part A)', () => {
+  for (const [file, job, label] of ONE_SIZE_SMALLER_7020) {
+    assert.match(
+      jobBlock(read(file), job),
+      new RegExp(`^\\s{4}runs-on:\\s*${escapeRegExp(label)}\\s*$`, 'm'),
+      `${file} ${job} must run on ${label}`,
+    );
+  }
+});
+
+test('the delivery guards stay on 4 vCPU: one fewer core runs their test files one at a time (#7020 cut 3 trial)', () => {
+  // `node --test` runs os.availableParallelism() - 1 files at once: three on
+  // 4 vCPU, one on 2. In #7020's trial (Depot attempt cs99vc493b, 25 Nov) the
+  // job took 538.6 s on 2 vCPU against a 448.8 s median on 4, and its
+  // 10-minute timeout leaves no room for that on a main push, which installs
+  // from a clean tree (#7017).
+  assert.match(
+    jobBlock(read(CI), 'delivery'),
+    /^\s{4}runs-on:\s*depot-ubuntu-24\.04-4\s*$/m,
+    'delivery must run on depot-ubuntu-24.04-4',
+  );
 });
 
 test('setup-node composite pins Node 26.5.1 and installs with npm ci', () => {
@@ -4166,7 +4215,7 @@ test('real-MongoDB recorded specs run nightly and never gate a pull request (#66
     /^concurrency:\n {2}group: mongo-recorded-nightly-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: true$/m,
     "one group per ref, so a hand run on another branch cannot cancel main's night; cancel-in-progress stays true",
   );
-  assert.match(w, /runs-on:\s*depot-ubuntu-24\.04-8/);
+  assert.match(w, /runs-on:\s*depot-ubuntu-24\.04-4\s*$/m);
   assert.match(w, /timeout-minutes:\s*90\s*$/m);
   // A failing night must be red: the step's exit code is npm's, through the pipe to tee
   // (#6699 review, L1).

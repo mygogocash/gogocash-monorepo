@@ -23,7 +23,7 @@ name: Real-MongoDB recorded specs
 # does not survive the job.
 #
 # Timeout is the local full run of this command, plus headroom for a cold
-# mongod download on this 8-vCPU runner. Jest runs two workers: apps/api's
+# mongod download on this 4-vCPU runner. Jest runs two workers: apps/api's
 # own test script sets --maxWorkers=2 for the src specs, and the runner adds
 # --maxWorkers=2 only for the e2e specs under test.
 #
@@ -46,7 +46,7 @@ concurrency:
 jobs:
   recorded:
     name: Real-MongoDB recorded specs
-    runs-on: depot-ubuntu-24.04-8
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
