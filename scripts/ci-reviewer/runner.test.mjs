@@ -1231,12 +1231,14 @@ test('a verdict that holds a secret shape or one of the run\'s own credentials i
     const fx = guide();
     return review(fx, { ...extra, deps: { query: () => stream(success(passText(fx.head, `Low: ${finding}`))), ...extra.deps } });
   };
-  const redacted = (result) => {
+  // The model's text is removed. The cost record holds none of it, so it stays
+  // (R3-2 of the scripts review at bbbbd77), with the fixed line of a redaction.
+  const redacted = (result, record = `${BH1}, cost_usd 1.25, NO VERDICT (redacted)\n`) => {
     assert.equal(result.code, 1);
     assert.equal(result.stdout, 'NO VERDICT (redacted)\n');
     assert.equal(result.files['post.txt'], 'redacted\n');
     assert.equal(result.files['verdict.txt'], null);
-    assert.equal(result.files['summary.txt'], null);
+    assert.equal(result.files['summary.txt'], record);
     assert.equal(result.files['comment.txt'], null);
   };
   redacted(await run(KEY_SHAPE));
@@ -1249,8 +1251,9 @@ test('a verdict that holds a secret shape or one of the run\'s own credentials i
   // The identity token in the credential folder, read before the folder is removed.
   redacted(await run('not-a-key'));
   // A value of the job in the account line itself. The paid line written before the answer is read
-  // is redacted too, and prints no line of its own (round 3): the run prints one line.
-  redacted(await run('a note', { env: { DEPOT_TOKEN: 'API credit (Team)' } }));
+  // is redacted too, and prints no line of its own (round 3): the run prints one line. The cost
+  // record holds that value as well, so it is not kept: the post job posts the bare line.
+  redacted(await run('a note', { env: { DEPOT_TOKEN: 'API credit (Team)' } }), null);
   // A word that only names a credential is not one.
   const named = await run('The oauth_token field and CI_REVIEWER_GITHUB_TOKEN are read here.');
   assert.equal(named.code, 0);
@@ -1754,13 +1757,14 @@ test('the mark of a started call: it is written before the model is asked, and r
   assert.equal(refused.files['post.txt'], 'skip\n');
   assert.equal(refused.spy.cleanups, 1);
 
-  // A redacted decision removes the mark as well: the bare line stands for the review.
+  // A redacted decision removes the mark as well: the cost record it keeps stands for the review.
   const leaking = guide();
   const redacted = await review(leaking, {
     deps: { query: () => stream(success(passText(leaking.head, `Low: the token is ${TOKEN_SHAPE}`))) },
   });
   assert.equal(redacted.stdout, 'NO VERDICT (redacted)\n');
   assert.equal(redacted.files['post.txt'], 'redacted\n');
+  assert.equal(redacted.files['summary.txt'], `${BH1}, cost_usd 1.25, NO VERDICT (redacted)\n`);
   assert.equal(redacted.files['call-started'], null);
 });
 
@@ -2018,6 +2022,82 @@ test('the cost of a run is in its artifact, alone in its file: when the post job
   assert.equal(noRecord.after.code, 1);
   assert.equal(noRecord.after.posted, `CI review NO VERDICT (post check) at ${blank.head.slice(0, 7)}\n`);
   assert.equal(tally(noRecord.after.posted).globalDaily, 500);
+});
+
+// R3-2 of the scripts review at bbbbd77: a redaction removed the cost record
+// with the verdict, so the post job posted the bare line, and the ledger
+// counted 5.00 USD whatever the runner knew, the requests it lost among it.
+// The record holds no text of the model, so a redaction now keeps it.
+test('a redaction keeps the cost the runner knew: the post job posts that cost with the requests that were lost, and no word of the verdict', async () => {
+  const postJob = (fx) => async (root, env) => {
+    const out = path.join(root, 'out');
+    const chunks = [];
+    const code = await runPostCheck({
+      env: {
+        GITHUB_REPOSITORY: env.GITHUB_REPOSITORY,
+        CI_REVIEWER_PR: env.CI_REVIEWER_PR,
+        CI_REVIEWER_HEAD: env.CI_REVIEWER_HEAD,
+        // The word the Review step hands on: the one the runner wrote.
+        CI_REVIEWER_COMMENT: fs.readFileSync(path.join(out, 'post.txt'), 'utf8').trim(),
+        CI_REVIEWER_OUT: out,
+        CI_REVIEWER_POST_OUT: path.join(root, 'post'),
+        CI_REVIEWER_GITHUB_TOKEN: 'post-job-write-token-value',
+      },
+      stdout: { write: (text) => chunks.push(text) },
+      fetch: fx.fetch,
+      table: fundedTable(),
+    });
+    const file = path.join(root, 'post', 'comment.txt');
+    return { code, stdout: chunks.join(''), posted: fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null };
+  };
+  const tally = (body) => tallyLedger({
+    comments: [botComment(body)],
+    rows: classifyAccounts(fundedTable().accounts),
+    ledgerSince: '2026-11-24T00:00:00Z',
+    now: NOW,
+  });
+  const brokeOff = { type: 'system', subtype: 'api_retry' };
+
+  // Two requests broke off with no answer. Then the answer came, at 4.40 USD, and printed a token shape.
+  const fx = guide();
+  const leaked = await review(fx, {
+    deps: { query: () => stream(brokeOff, brokeOff, success(passText(fx.head, `Low: the token is ${TOKEN_SHAPE}`), { total_cost_usd: 4.4 })) },
+    after: postJob(fx),
+  });
+  assert.equal(leaked.stdout, 'NO VERDICT (redacted)\n');
+  assert.equal(leaked.files['post.txt'], 'redacted\n');
+  // The text of the model is gone. The record stays: 4.40, and 2.72 for each request that broke off.
+  assert.equal(leaked.files['verdict.txt'], null);
+  assert.equal(leaked.files['comment.txt'], null);
+  assert.equal(leaked.files['summary.txt'], `${BH1}, cost_usd 9.84, NO VERDICT (redacted)\n`);
+  // The paid line with the cost first, then the redaction: the record before the flag. A run
+  // stopped between the two leaves the flag post with a record the post job can still read.
+  assert.deepEqual(leaked.writes, ['call-started', ...DECISION_FILES, 'summary.txt', 'post.txt']);
+  // The post job posts that cost with the fixed line, and no word of the verdict.
+  assert.equal(leaked.after.stdout, 'NO VERDICT (redacted)\n');
+  assert.equal(leaked.after.code, 1);
+  assert.equal(
+    leaked.after.posted,
+    `CI review NO VERDICT (redacted) at ${fx.head.slice(0, 7)}\n\nNO VERDICT (redacted)\nHEAD: ${fx.head}\n${BH1}, cost_usd 9.84, NO VERDICT (redacted)\n`,
+  );
+  for (const word of [TOKEN_SHAPE, 'VERDICT: PASS', 'BASE:']) assert.equal(leaked.after.posted.includes(word), false, word);
+  // The ledger counts 984 cents on the account that paid, not the 500 of the bare line.
+  const counted = tally(leaked.after.posted);
+  assert.equal(counted.globalDaily, 984);
+  assert.deepEqual(counted.accounts.get('BH1'), { daily: 984, total: 984 });
+  assert.deepEqual(counted.accounts.get('BH2'), { daily: 0, total: 0 });
+
+  // A record that holds a value of the job is not kept: the post job posts the bare line, counted at the most one review can cost.
+  const held = guide();
+  const valued = await review(held, {
+    env: { DEPOT_TOKEN: 'API credit (Team)' },
+    deps: { query: () => stream(success(passText(held.head, `Low: the token is ${TOKEN_SHAPE}`), { total_cost_usd: 4.4 })) },
+    after: postJob(held),
+  });
+  assert.equal(valued.files['post.txt'], 'redacted\n');
+  assert.equal(valued.files['summary.txt'], null);
+  assert.equal(valued.after.posted, `CI review NO VERDICT (redacted) at ${held.head.slice(0, 7)}\n`);
+  assert.equal(tally(valued.after.posted).globalDaily, 500);
 });
 
 // Round 3 (N1 of the review at 43e4a18): one line of the answer kept the

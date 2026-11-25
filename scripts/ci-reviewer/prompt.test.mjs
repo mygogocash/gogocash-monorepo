@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { BRIEF_CAP, buildPrompt, diffInPrompt, newBoundary, renderBrief } from './prompt.mjs';
+import { parseModelVerdict } from './verdict.mjs';
 
 const WORD = '0123456789abcdef0123456789abcdef';
 const OTHER = 'f'.repeat(32);
@@ -269,4 +270,17 @@ test('the brief is at most 8 KB: a longer one is not sent', () => {
   // The brief of the reviewer is well under the cap.
   const template = fs.readFileSync(new URL('./brief-template.md', import.meta.url), 'utf8');
   assert.ok(Buffer.byteLength(renderBrief(template, values), 'utf8') < BRIEF_CAP / 2);
+});
+
+// The nit of the scripts review at bbbbd77: the parser refuses an answer with a
+// line over 2,000 characters (round 3), and that ends a paid review in
+// NO VERDICT (format). The brief asks for shorter lines, and the parser reads them.
+test('the brief asks for finding lines under a length the parser reads, with room to spare', () => {
+  const limit = /Keep every line under ([0-9]),([0-9]{3}) characters\./.exec(TEMPLATE);
+  assert.ok(limit, 'the brief names a length for a line');
+  const characters = Number(`${limit[1]}${limit[2]}`);
+  assert.ok(characters <= 1500, `${characters}`);
+  const longest = `Low: ${'x'.repeat(characters - 1 - 'Low: '.length)}`;
+  assert.equal(longest.length, characters - 1);
+  assert.equal(parseModelVerdict(`VERDICT: PASS\nHEAD: ${HEAD}\n${longest}\n`, HEAD).ok, true);
 });
