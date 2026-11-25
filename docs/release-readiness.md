@@ -22,7 +22,11 @@ count. Non-admin authors still fail closed on red/missing checks.
 Both required workflows run on the PR and again after merge to `main`. The
 post-merge run is load-bearing: GitHub attaches PR checks to a different SHA,
 while promotion deliberately verifies the exact commit that will reach
-`preview` and `production`.
+`preview` and `production`. When the merged commit has the same tree and first
+parent as the merge commit the PR's last passing `ci.yml` run tested, that
+post-merge `ci.yml` run reuses the PR's result instead of running every job
+again: `CI gate` still runs and passes on the exact commit, and its summary
+names the reused run (#7020 cut 2). Promotion reads that `CI gate` as before.
 
 The GitHub review object is the review receipt when an admin Approves. Admin
 permission is resolved via the collaborators permission API. If any GitHub
