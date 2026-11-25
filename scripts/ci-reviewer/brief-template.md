@@ -25,6 +25,6 @@ Look for defects the diff adds: wrong logic, a broken contract, a missing check 
 ## Verdict
 The first line is `VERDICT: PASS` or `VERDICT: FAIL`.
 The second line is `HEAD: {{HEAD}}`.
-Then the findings, one per line. Start each line with its severity word and a colon, with nothing in front: `High: the guard is missing`. The words are Critical, High, Medium and Low.
+Then the findings, one per line. Keep every line under 1,500 characters. Start each line with its severity word and a colon, with nothing in front: `High: the guard is missing`. The words are Critical, High, Medium and Low.
 Any Critical, High or Medium finding means FAIL.
 Write nothing else: no greeting, no heading and no closing summary.

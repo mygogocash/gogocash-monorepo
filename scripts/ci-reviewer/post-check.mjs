@@ -12,6 +12,8 @@
  *   the cost of the review. A cost that is missing or cannot be read is not
  *   read as zero: the line then has no account line, and the ledger counts it
  *   at the most one review can cost.
+ * - A review the review job redacted is read for its cost record alone, and
+ *   gets the same kind of line, NO VERDICT (redacted), with that cost.
  * - This module only reads. It writes the text to post to a file, and the
  *   job's own step posts that file.
  */
@@ -47,6 +49,8 @@ const FLAG_BYTES = 16;
 const SUMMARY_BYTES = 1024;
 /** The line of a review whose verdict is not posted because a check of this job failed. */
 const POST_CHECK_LINE = 'NO VERDICT (post check)';
+/** The line of a review whose verdict the review job redacted. Its cost record keeps this line too. */
+const REDACTED_LINE = 'NO VERDICT (redacted)';
 
 class Refused extends Error {
   constructor(reason) {
@@ -182,28 +186,29 @@ function readCostRecord(dir, table) {
   const text = asText(readArtifact(dir, 'summary.txt', SUMMARY_BYTES));
   // The runner writes one line and its line end. A second line fails the checks below.
   const line = text.endsWith('\n') ? text.slice(0, -1) : text;
-  // The verdict line ends the record. It must be one of the lines the runner posts.
+  // The verdict line ends the record. It must be one of the lines the runner
+  // posts, or the fixed line of the record a redaction keeps.
   const at = Math.max(line.lastIndexOf(', VERDICT: '), line.lastIndexOf(', NO VERDICT ('));
   const verdictLine = line.slice(at + 2);
-  if (!VERDICT.test(verdictLine)) return refuse('artifact: account');
+  if (!VERDICT.test(verdictLine) && verdictLine !== REDACTED_LINE) return refuse('artifact: account');
   return readAccountLine(line, verdictLine, table);
 }
 
 /**
- * The ledger entry of a review whose verdict is not posted because a check
- * failed. It holds main's own words and the cost, and nothing else of the
- * artifact: no verdict, no finding, no base. Without a readable cost it is
- * the bare line, which the ledger counts at the most one review can cost, on
- * every account.
+ * The ledger entry of a review whose verdict is not posted: a check failed,
+ * or the review job redacted it. It holds main's own words, `verdictLine`
+ * and the cost, and nothing else of the artifact: no verdict, no finding, no
+ * base. Without a readable cost it is the bare line, which the ledger counts
+ * at the most one review can cost, on every account.
  */
-function ledgerEntry(dir, head, env, table) {
-  const bare = `CI review ${POST_CHECK_LINE} at ${head.slice(0, 7)}\n`;
+function ledgerEntry(dir, head, env, table, verdictLine = POST_CHECK_LINE) {
+  const bare = `CI review ${verdictLine} at ${head.slice(0, 7)}\n`;
   try {
     const named = readCostRecord(dir, table);
     const entry = formatComment({
-      verdictLine: POST_CHECK_LINE,
+      verdictLine,
       head,
-      accountLine: summaryLine({ ...named, verdict: POST_CHECK_LINE }),
+      accountLine: summaryLine({ ...named, verdict: verdictLine }),
       findings: '',
     });
     // Words of main's table and a number. It is scanned like any text this job posts.
@@ -227,8 +232,14 @@ async function recheck(input, deps = {}) {
     const number = String(pr ?? '');
     if (typeof head !== 'string' || !HEX.test(head) || !PULL.test(number)) refuse('bad input');
     if (mode === 'redacted') {
-      // The review job found a secret shape in its own verdict. Nothing of the artifact is read.
-      return { line: 'NO VERDICT (redacted)', comment: `CI review NO VERDICT (redacted) at ${head.slice(0, 7)}\n`, exitCode: 1 };
+      // The review job found a secret shape in its own verdict. Only the cost
+      // record is read, by the same rules as for a failed check: the entry is
+      // the redacted line with that cost, or the bare redacted line.
+      return {
+        line: REDACTED_LINE,
+        comment: ledgerEntry(dir, head, env, deps.table ?? loadTable(), REDACTED_LINE),
+        exitCode: 1,
+      };
     }
     if (mode !== 'post') refuse('bad input');
     paid = true;
