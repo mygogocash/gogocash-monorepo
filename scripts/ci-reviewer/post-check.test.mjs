@@ -562,17 +562,72 @@ test('the ledger entry is scanned like any text this job posts: an entry that ho
   assertNoVerdict(await check(guide(), { comment: 'not the comment main builds' }), 'artifact: comment');
 });
 
-test('redacted: the fixed line is posted, nothing of the artifact is read, and the job is red', async () => {
+// R3-2 of the scripts review at bbbbd77: a redacted review was counted at
+// 5.00 USD whatever its cost. The runner now keeps its cost record through a
+// redaction, and this job reads that record and nothing else of the artifact.
+test('redacted: only the cost record is read; the entry holds that cost and the fixed line, or is bare without one; the job is red', async () => {
+  const redactedEntry = (head, cost, account = BH1) =>
+    `CI review NO VERDICT (redacted) at ${head.slice(0, 7)}\n\nNO VERDICT (redacted)\nHEAD: ${head}\n${account}, cost_usd ${cost}, NO VERDICT (redacted)\n`;
+  const bare = (head) => `CI review NO VERDICT (redacted) at ${head.slice(0, 7)}\n`;
+  const redactedEnv = { env: { CI_REVIEWER_COMMENT: 'redacted' } };
+  // What the runner leaves after a redaction: the flag, and the record of the cost with the fixed line.
+  const kept = { verdict: null, comment: null, post: 'redacted\n', summary: `${BH1}, cost_usd 9.84, NO VERDICT (redacted)\n` };
+
   const fx = guide();
-  const result = await check(fx, {}, { env: { CI_REVIEWER_COMMENT: 'redacted' }, noArtifact: true });
+  const result = await check(fx, kept, redactedEnv);
   assert.equal(result.stdout, 'NO VERDICT (redacted)\n');
   assert.equal(result.code, 1);
-  assert.equal(result.posted, `CI review NO VERDICT (redacted) at ${fx.head.slice(0, 7)}\n`);
+  assert.equal(result.posted, redactedEntry(fx.head, '9.84'));
+  // The ledger counts that cost on its account, not the 5.00 USD of the bare line on every account.
+  const tally = tallyOf(result.posted);
+  assert.equal(tally.globalDaily, 984);
+  assert.deepEqual(tally.accounts.get('BH1'), { daily: 984, total: 984 });
+  assert.deepEqual(tally.accounts.get('BH2'), { daily: 0, total: 0 });
+  // The head is not read for a redacted review.
   assert.equal(fx.calls.length, 0);
-  // Even with an artifact that says PASS: it is not read.
-  const withFiles = await check(guide(), {}, { env: { CI_REVIEWER_COMMENT: 'redacted' } });
-  assert.equal(withFiles.posted.includes('VERDICT: PASS'), false);
+
+  // Nothing else of the artifact is read: an artifact that says PASS posts its cost and no word of its verdict.
+  const withFiles = await check(guide(), {}, redactedEnv);
   assert.equal(withFiles.code, 1);
+  assert.equal(withFiles.posted, redactedEntry(withFiles.head, '1.25'));
+  for (const word of ['VERDICT: PASS', 'a typo in the guide', 'BASE:']) {
+    assert.equal(withFiles.posted.includes(word), false, word);
+  }
+
+  // The runner left no cost (its process was gone, and the Review step removed its files), or there is
+  // no artifact at all: the bare line, which the ledger counts at the most one review can cost.
+  const noRecord = await check(guide(), { ...kept, summary: null }, redactedEnv);
+  assert.equal(noRecord.stdout, 'NO VERDICT (redacted)\n');
+  assert.equal(noRecord.code, 1);
+  assert.equal(noRecord.posted, bare(noRecord.head));
+  assert.equal(tallyOf(noRecord.posted).globalDaily, 500);
+  const none = await check(guide(), {}, { ...redactedEnv, noArtifact: true });
+  assert.equal(none.posted, bare(none.head));
+  const noFolder = await check(guide(), {}, { env: { CI_REVIEWER_COMMENT: 'redacted', CI_REVIEWER_OUT: undefined }, noArtifact: true });
+  assert.equal(noFolder.stdout, 'NO VERDICT (redacted)\n');
+  assert.equal(noFolder.posted, bare(noFolder.head));
+
+  // A record main could not have written is not read as a number.
+  for (const summary of [
+    `${BH1}, cost_usd 9.84 and a note, NO VERDICT (redacted)\n`,
+    `${BH1}, cost_usd 9.84, NO VERDICT (redacted) now\n`,
+    `${BH1}, cost_usd 9.84, NO VERDICT (stale head)\n`,
+    'account XX9, credit API credit (Team), model claude-opus-5-5, cost_usd 0, NO VERDICT (redacted)\n',
+  ]) {
+    const odd = await check(guide(), { ...kept, summary }, redactedEnv);
+    assert.equal(odd.posted, bare(odd.head), summary);
+  }
+  // The entry is scanned like any text this job posts: one that holds a value of the job is posted bare.
+  const valued = await check(guide(), kept, { env: { CI_REVIEWER_COMMENT: 'redacted', SOME_TOKEN: 'API credit (Team)' } });
+  assert.equal(valued.posted, bare(valued.head));
+});
+
+test('a record that a redaction kept is read like any record when the flag still says post', async () => {
+  // The runner writes the record before the flag. A run stopped between the
+  // two leaves the flag of the paid line written before it: post. Its check
+  // fails, and the entry carries the cost of the record.
+  const result = await check(guide(), { verdict: null, comment: null, summary: `${BH1}, cost_usd 9.84, NO VERDICT (redacted)\n` });
+  assertNoVerdict(result, 'artifact: missing file', '9.84');
 });
 
 test('a bad input posts nothing', async () => {
