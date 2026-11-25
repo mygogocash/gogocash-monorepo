@@ -1,0 +1,5 @@
+# The release image bake reads no layer from the shared Depot cache
+
+- Lesson: When other jobs can build in the Depot project that builds the release images, give the release bake `no-cache: true`; depot/bake-action v1.13.0 passes it as `depot bake --no-cache`. It is the reader's control only. The bake still writes its own layers, so it never replaces keeping untrusted jobs from building in that project (the 2026-11-25 lesson on pull-request builds). `scripts/ci-workflows.test.mjs` pins it on every Depot build in images.yml. A cold images.yml run took about 19 to 26 s longer than the last two warm runs (3 min 04 s against 2 min 45 s and 2 min 38 s).
+- Why: Anyone who can build in a Depot project can add, edit or remove its cache entries (depot.dev/docs/security). Depot CI injects a job token into every job, and a pull-request job built in project 8jr212srbj with one, with no OIDC exchange (#7026 open item O1). A guard on workflow steps cannot keep pull-request code out of that cache, because a pull request can edit its own workflow.
+- Source: #7011, the interim fix for #7026's open item O1 (25 Nov 2026)

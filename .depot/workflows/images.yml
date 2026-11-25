@@ -195,6 +195,12 @@ jobs:
           project: 8jr212srbj
           files: docker-bake.hcl
           targets: ${{ steps.lane.outputs.group }}
+          # Any build in project 8jr212srbj can write its layer cache. Depot CI
+          # injects a job token into every job, and a pull-request job has
+          # built here with one (#7026 open item O1). So the release images
+          # reuse no cached layer: this runs `depot bake --no-cache`. The bake
+          # still writes its own layers to the cache (#7011).
+          no-cache: true
           save: true
           push: true
           lint: true

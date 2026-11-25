@@ -4909,6 +4909,55 @@ test('images.yml keeps Candidate · scan · promote digest fail-closed (not advi
   );
 });
 
+// #7011, the interim fix for #7026's open item O1: Depot CI injects a job
+// token into every job, and a pull-request job has built in project
+// 8jr212srbj with one. Any build in a project can write its cache, so the
+// release images reuse none of it. At the pin, depot/bake-action v1.13.0
+// turns `no-cache: true` into `depot bake --no-cache`, "Do not use cache when
+// building the image". That build still writes its own layers to the cache:
+// this stops the release images reading a planted layer, not anyone writing
+// one. Keeping pull-request jobs from building there is a Depot-side control.
+// The inputs a step passes in its `with:` block, as [key, value] pairs, read
+// two spaces deeper than `with:`. A deeper line continues a value; any other
+// line there fails instead of reading as no input.
+const stepInputs = (step) => {
+  const lines = step.split('\n');
+  const at = lines.findIndex((line) => /^ {8}with:\s*$/.test(line));
+  if (at === -1) return [];
+  const inputs = [];
+  for (const line of lines.slice(at + 1)) {
+    if (line.trim() === '' || line.startsWith('           ')) continue;
+    if (!line.startsWith('          ')) break;
+    const input = /^ {10}([A-Za-z0-9_-]+):[ \t]*(.*?)\s*$/.exec(line);
+    assert.ok(input, `unreadable line under with: ${line.trim()}`);
+    inputs.push([input[1], input[2]]);
+  }
+  return inputs;
+};
+
+test('images.yml builds every image with no-cache, so a release image reuses no layer a pull-request job could have written (#7011, #7026 O1)', () => {
+  const builds = activeSteps().filter(({ file, step }) => file === IMAGES && buildsWithDepot(step));
+  assert.ok(builds.length > 0, 'images.yml must hold a Depot build for this test to read');
+  for (const place of builds) {
+    if (/^depot\/(bake|build-push)-action@/.test(actionOf(place.step))) {
+      assert.deepEqual(
+        stepInputs(place.step).filter(([key]) => key === 'no-cache'),
+        [['no-cache', 'true']],
+        `${placeOf(place)} must pass no-cache: true, once, in its with: block`,
+      );
+      // Nothing else in the step may name it, such as a `set:` override:
+      // Depot's docs do not say which of the two would win.
+      assert.equal(place.step.match(/no-cache/gi).length, 1, `${placeOf(place)}: no-cache set twice`);
+      continue;
+    }
+    // A run step: each depot build or bake command in it passes --no-cache.
+    const commands = place.step.replace(/\\\n/g, ' ').split(/\n|&&|;|\|/);
+    for (const command of commands.filter((text) => /\bdepot[ \t]+(bake|build)\b/.test(text))) {
+      assert.match(command, /(^|\s)--no-cache(?=\s|$)/, `${placeOf(place)}: ${command.trim()} must pass --no-cache`);
+    }
+  }
+});
+
 test('image publication cannot bypass the fast-forward promotion chain', () => {
   const w = stripComments(read(IMAGES));
   assert.match(w, /fetch-depth:\s*0/, 'image provenance must fetch the upstream promotion branch');
