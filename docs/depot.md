@@ -55,8 +55,8 @@ workaround is already shipped.
 
 | Job class | Label | Why |
 | --- | --- | --- |
-| Heavy (api test shards / app typecheck + test shards / admin-test / mutation, advisory) | `depot-ubuntu-24.04-8` | CPU-bound Jest, Vitest, tsc and Stryker |
-| Medium (api and admin typecheck + lint / api tests join / mcp / packages / delivery + delivery-api-shards / repo-wide / gototrack / bake / scans) | `depot-ubuntu-24.04-4` | Cached install plus a short scan or lint |
+| Heavy (app typecheck + test shards / admin-test / mutation, advisory) | `depot-ubuntu-24.04-8` | CPU-bound Jest, Vitest, tsc and Stryker |
+| Medium (api and admin typecheck + lint / api test shards + join / mcp / packages / delivery + delivery-api-shards / repo-wide / gototrack / bake / scans) | `depot-ubuntu-24.04-4` | Cached install plus a short scan or lint, or the api test shards (#7020 cut 1) |
 | Light (changes / workflows / ci-gate / knowledge / secrets; pre-deploy verify, smokes, Railway drift) | `depot-ubuntu-24.04` | Install-free or poll-bound |
 
 ## Auth

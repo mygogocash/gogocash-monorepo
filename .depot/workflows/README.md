@@ -36,8 +36,8 @@ release-age window.
 
 | Job class                                                    | Label                  |
 | ------------------------------------------------------------ | ---------------------- |
-| Heavy (api test shards / app typecheck + test shards / admin-test / mutation, advisory / real-Mongo recorded nightly / real-Mongo spec shards) | `depot-ubuntu-24.04-8` |
-| Medium (api and admin typecheck + lint / api tests join / mcp / delivery + delivery-api-shards / repo-wide / gototrack / bake / scans) | `depot-ubuntu-24.04-4` |
+| Heavy (app typecheck + test shards / admin-test / mutation, advisory / real-Mongo recorded nightly / real-Mongo spec shards) | `depot-ubuntu-24.04-8` |
+| Medium (api and admin typecheck + lint / api test shards + join / mcp / delivery + delivery-api-shards / repo-wide / gototrack / bake / scans) | `depot-ubuntu-24.04-4` |
 | Light (changes / workflows / ci-gate / knowledge / secrets; pre-deploy verify, smokes, Railway drift; real-Mongo spec plan and summary) | `depot-ubuntu-24.04`   |
 
 ## CI gate speedups
@@ -46,7 +46,7 @@ release-age window.
   `VITEST_COVERAGE_SHARD=1` and `--shard`, which skips the coverage thresholds. The merge step
   (`--merge-reports`, no shard env) enforces the same floors as pre-push. The
   `tsc` runs in the same job, before the shards.
-- **API tests** run as three shard jobs on `-8` runners, each `npm run test:ci` (4 workers)
+- **API tests** run as three shard jobs on `-4` runners, each `npm run test:ci` (4 workers)
   with jest's `--shard=<i>/3`, which skips only the coverage thresholds. The join job keeps the
   `api · tests` name: it fails unless every shard passed, checks that every spec file jest lists
   ran exactly once, and enforces the thresholds on the merged coverage
