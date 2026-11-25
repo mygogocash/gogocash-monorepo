@@ -44,12 +44,18 @@ permissions:
   # dorny/paths-filter reads the PR's changed files via the GitHub API; the explicit
   # block above sets every unlisted scope to none, so it needs this or it 403s.
   pull-requests: read
+  # An identical-tree push to main reads its pull request (pull-requests) and
+  # the check runs on that pull request's head (checks) to reuse its CI result
+  # (#7020 cut 2).
+  checks: read
 
 # Turbo never writes its remote cache from these jobs (#6768): Depot Cache is
 # not scoped by branch, so an artifact a pull request uploaded would be restored
-# on main. Only cache-writer, on a push to main, writes the caches that other
-# runs read; the mutation job saves only its own pull request's results. A
-# push restores no cache entry at all (the setup composite).
+# on main. Only cache-writer, on a push to main, writes the caches the setup
+# composite can restore; the mutation job saves only its own pull request's
+# results. No job here restores what the setup composite caches, on a pull
+# request or a push (#7020 cut 2): each runs npm ci from a clean tree with an
+# empty .turbo, so a pull request run is the same check a push runs.
 # setup-node-monorepo also blanks the turbo token in every other job, so those
 # jobs do not read the remote cache either.
 env:
@@ -71,6 +77,15 @@ jobs:
       delivery: ${{ steps.filter.outputs.delivery }}
       workflows: ${{ steps.filter.outputs.workflows }}
       root: ${{ steps.filter.outputs.root }}
+      # The identical-tree reuse (#7020 cut 2): 'true' only on a push to main
+      # that the last step matched to its pull request's passing CI run, with
+      # the details CI gate names. Empty on every other run, so jobs run.
+      reuse: ${{ steps.reuse.outputs.reuse }}
+      reuse-pr: ${{ steps.reuse.outputs.pr }}
+      reuse-check-run: ${{ steps.reuse.outputs.check-run }}
+      reuse-merge-commit: ${{ steps.reuse.outputs.merge-commit }}
+      reuse-tree: ${{ steps.reuse.outputs.tree }}
+      reuse-parent: ${{ steps.reuse.outputs.parent }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -219,13 +234,38 @@ jobs:
               # The #5795 contract test reads the preview-check skill folder (its
               # suite files and every test file the delivery step must reach).
               - '.claude/skills/gogocash-preview-check/**'
+      # #7020 cut 2: an identical-tree push to main reuses its pull request's
+      # CI result instead of running every job again. GitHub's own
+      # commit-to-pull-request association names the pull request (never the
+      # commit subject, which its author writes); the check runs Depot posted
+      # on its head say whether its last CI run passed CI gate, and that CI
+      # gate names the merge commit it tested. The reuse holds only when that
+      # merge commit has this commit's tree and first parent, the run
+      # installed from a clean tree, and it started at most 24 hours before
+      # the lookup. Then every other job but the cache writer skips, and CI
+      # gate names the reused run. Any other answer, an API
+      # error or a timeout included, leaves reuse unset and every job runs.
+      # continue-on-error: a failure here runs everything; it never fails this
+      # job. The rules: scripts/ci/main-push-reuse.mjs.
+      - name: Reuse the pull request's CI result (identical-tree push to main only)
+        id: reuse
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: node scripts/ci/main-push-reuse.mjs
 
   # The api gates run as three parallel jobs: serialized they were the
   # longest job in CI (~118s); split, wall clock tracks the slowest leg.
   api-typecheck:
     name: api · typecheck
     needs: changes
-    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    if: needs.changes.outputs.reuse != 'true' && (needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true')
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     steps:
@@ -237,7 +277,7 @@ jobs:
   api-lint:
     name: api · lint
     needs: changes
-    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    if: needs.changes.outputs.reuse != 'true' && (needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true')
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -258,7 +298,7 @@ jobs:
   api-test-shard-1:
     name: api · tests (shard 1/3)
     needs: changes
-    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    if: needs.changes.outputs.reuse != 'true' && (needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true')
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
     steps:
@@ -290,7 +330,7 @@ jobs:
   api-test-shard-2:
     name: api · tests (shard 2/3)
     needs: changes
-    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    if: needs.changes.outputs.reuse != 'true' && (needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true')
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
     steps:
@@ -322,7 +362,7 @@ jobs:
   api-test-shard-3:
     name: api · tests (shard 3/3)
     needs: changes
-    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    if: needs.changes.outputs.reuse != 'true' && (needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true')
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
     steps:
@@ -358,7 +398,7 @@ jobs:
     needs: [changes, api-test-shard-1, api-test-shard-2, api-test-shard-3]
     # always(), so a failed shard fails this job instead of skipping it. The
     # rest is the shards' own condition: it is skipped exactly when they are.
-    if: always() && (needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true')
+    if: always() && needs.changes.outputs.reuse != 'true' && (needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true')
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     steps:
@@ -398,7 +438,7 @@ jobs:
   app:
     name: app · typecheck + tests (3 shards + merge)
     needs: changes
-    if: needs.changes.outputs.app == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    if: needs.changes.outputs.reuse != 'true' && (needs.changes.outputs.app == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true')
     runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 20
     steps:
@@ -447,7 +487,7 @@ jobs:
   admin-typecheck:
     name: admin · typecheck
     needs: changes
-    if: needs.changes.outputs.admin == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    if: needs.changes.outputs.reuse != 'true' && (needs.changes.outputs.admin == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true')
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -458,7 +498,7 @@ jobs:
   admin-lint:
     name: admin · lint:ci
     needs: changes
-    if: needs.changes.outputs.admin == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    if: needs.changes.outputs.reuse != 'true' && (needs.changes.outputs.admin == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true')
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -469,7 +509,7 @@ jobs:
   admin-test:
     name: admin · tests
     needs: changes
-    if: needs.changes.outputs.admin == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    if: needs.changes.outputs.reuse != 'true' && (needs.changes.outputs.admin == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true')
     runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 20
     steps:
@@ -481,7 +521,7 @@ jobs:
   mcp:
     name: mcp · tests
     needs: changes
-    if: needs.changes.outputs.mcp == 'true'
+    if: needs.changes.outputs.reuse != 'true' && needs.changes.outputs.mcp == 'true'
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -503,7 +543,7 @@ jobs:
   packages:
     name: packages · typecheck + tests
     needs: changes
-    if: needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    if: needs.changes.outputs.reuse != 'true' && (needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true')
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -521,10 +561,10 @@ jobs:
   gototrack:
     name: gototrack · targeted suites
     needs: changes
-    if: needs.changes.outputs.gototrack == 'true' || needs.changes.outputs.root == 'true'
+    if: needs.changes.outputs.reuse != 'true' && (needs.changes.outputs.gototrack == 'true' || needs.changes.outputs.root == 'true')
     # Depot cost cuts: 8 -> 4 vCPU on 2026-11-11 (measured ~25s on -8, preview
-    # tip 08fd5864), then 4 -> 2 vCPU in #7020 cut 3 (2026-11-25). Mostly
-    # cached install, far inside the timeout.
+    # tip 08fd5864), then 4 -> 2 vCPU in #7020 cut 3 (2026-11-25). A clean
+    # npm ci install since #7020 cut 2, still far inside the timeout.
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -536,7 +576,7 @@ jobs:
   knowledge:
     name: knowledge · drift guard
     needs: changes
-    if: needs.changes.outputs.knowledge == 'true' || needs.changes.outputs.root == 'true'
+    if: needs.changes.outputs.reuse != 'true' && (needs.changes.outputs.knowledge == 'true' || needs.changes.outputs.root == 'true')
     # Depot cost cut (2026-11-11): 2 vCPU. No monorepo install; this job is
     # network/poll bound or a short tree scan, so more CPUs only cost more.
     runs-on: depot-ubuntu-24.04
@@ -557,7 +597,7 @@ jobs:
   delivery:
     name: delivery scripts · guards
     needs: changes
-    if: needs.changes.outputs.delivery == 'true'
+    if: needs.changes.outputs.reuse != 'true' && needs.changes.outputs.delivery == 'true'
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10
     steps:
@@ -590,7 +630,7 @@ jobs:
   delivery-api-shards:
     name: delivery scripts · api test shards
     needs: changes
-    if: needs.changes.outputs.delivery == 'true'
+    if: needs.changes.outputs.reuse != 'true' && needs.changes.outputs.delivery == 'true'
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10
     steps:
@@ -601,7 +641,7 @@ jobs:
   workflows:
     name: workflow contract · drift guard
     needs: changes
-    if: needs.changes.outputs.workflows == 'true'
+    if: needs.changes.outputs.reuse != 'true' && needs.changes.outputs.workflows == 'true'
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -616,9 +656,10 @@ jobs:
   repo-wide:
     name: repo-wide · knip + hygiene + links
     needs: changes
+    if: needs.changes.outputs.reuse != 'true'
     # Depot cost cuts: 8 -> 4 vCPU on 2026-11-11 (measured ~25s on -8, preview
-    # tip 08fd5864), then 4 -> 2 vCPU in #7020 cut 3 (2026-11-25). Mostly
-    # cached install, far inside the timeout.
+    # tip 08fd5864), then 4 -> 2 vCPU in #7020 cut 3 (2026-11-25). A clean
+    # npm ci install since #7020 cut 2, still far inside the timeout.
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -634,6 +675,7 @@ jobs:
   secrets:
     name: secret scan · gitleaks (clean tree)
     needs: changes
+    if: needs.changes.outputs.reuse != 'true'
     # Depot cost cut (2026-11-11): 2 vCPU. No monorepo install; this job is
     # network/poll bound or a short tree scan, so more CPUs only cost more.
     runs-on: depot-ubuntu-24.04
@@ -674,6 +716,7 @@ jobs:
   risk-tier:
     name: risk-tier · advisory
     needs: changes
+    if: needs.changes.outputs.reuse != 'true'
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -722,7 +765,7 @@ jobs:
     # Kill switch, no PR needed: `depot ci vars add MUTATION_REPORT --repo
     # mygogocash/gogocash-monorepo --value off` stops it on the next run, and
     # removing the variable turns it back on (knowledge/testing/mutation.md).
-    if: github.event_name == 'pull_request' && needs.changes.outputs.mutation == 'true' && vars.MUTATION_REPORT != 'off'
+    if: needs.changes.outputs.reuse != 'true' && github.event_name == 'pull_request' && needs.changes.outputs.mutation == 'true' && vars.MUTATION_REPORT != 'off'
     # CPU-bound like the api test shards: every core runs a Stryker test runner.
     runs-on: depot-ubuntu-24.04-8
     # The wrapper mutates only the lines the pull request added, and first counts
@@ -782,9 +825,10 @@ jobs:
           retention-days: 14
 
   # The only job that saves caches (#6768). Depot Cache scopes entries by
-  # repository, not by branch, so main restores whatever any run saved; every
-  # other job restores only (setup-node-monorepo cache-write defaults to
-  # "false"). This job runs on a push to main and nowhere else: a pull request
+  # repository, not by branch, so main restores whatever any run saved; no
+  # other job here saves or restores what the setup composite caches
+  # (cache-write and cache-restore default to "false"; #7020 cut 2). This job
+  # runs on a push to main and nowhere else: a pull request
   # never matches, and neither does `depot ci run`, whose ref is main but whose
   # event is not a push. It scans the exact commit for hidden code before it
   # installs, runs or saves anything. It restores nothing (#6768 follow-up): a
@@ -886,3 +930,48 @@ jobs:
             esac
           done
           echo "All required gate jobs passed."
+      # A pull request run names the merge commit it tested (github.sha) in
+      # this job's summary, which Depot posts as the output of the CI gate
+      # check run on the pull request's head. Every job of the run installed
+      # from a clean tree (#7020 cut 2, commit A), and the line says so. An
+      # identical-tree push to main reads this line to reuse the result
+      # (scripts/ci/main-push-reuse.mjs); a run without it is never reused.
+      # It runs only after the step above passed.
+      - name: Record the tested merge commit (pull request runs)
+        if: github.event_name == 'pull_request'
+        env:
+          TESTED: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$TESTED" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Tested commit ${TESTED}, installed from a clean tree." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::github.sha is not a commit id, so no main push can reuse this run."
+          fi
+      # An identical-tree push to main: every other job skipped because
+      # Detect changed areas matched this commit to its pull request's last CI
+      # run, which passed CI gate on a merge commit with this commit's tree and
+      # first parent. This names that run in this commit's CI gate check run,
+      # and fails the gate if the lookup did not hand over every detail.
+      - name: Name the reused pull request run (identical-tree push to main)
+        if: needs.changes.outputs.reuse == 'true'
+        env:
+          PR: ${{ needs.changes.outputs.reuse-pr }}
+          CHECK_RUN: ${{ needs.changes.outputs.reuse-check-run }}
+          MERGE_COMMIT: ${{ needs.changes.outputs.reuse-merge-commit }}
+          TREE: ${{ needs.changes.outputs.reuse-tree }}
+          PARENT: ${{ needs.changes.outputs.reuse-parent }}
+        run: |
+          set -euo pipefail
+          sha='^[0-9a-f]{40}$'
+          run_url='^https://github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/runs/[0-9]+$'
+          if ! [[ "$PR" =~ ^[0-9]+$ && "$MERGE_COMMIT" =~ $sha && "$TREE" =~ $sha && "$PARENT" =~ $sha && "$CHECK_RUN" =~ $run_url ]]; then
+            echo "::error::The reuse lookup matched a pull request run but did not name it, so CI gate cannot pass on it."
+            exit 1
+          fi
+          {
+            echo "### CI gate reused pull request #${PR}'s CI result"
+            echo ""
+            echo "Its last CI run passed CI gate on merge commit ${MERGE_COMMIT}: ${CHECK_RUN}"
+            echo "That merge commit has this commit's tree ${TREE} and first parent ${PARENT}, and every job of that run installed from a clean tree. So it tested exactly this tree on exactly this base, and every other job skipped here."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
