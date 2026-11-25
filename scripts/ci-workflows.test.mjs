@@ -7,6 +7,7 @@
 // sole active scheduler. Wired into .githooks/pre-push. Zero npm deps.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { scrubGitEnv } from './lib/scrub-git-env.mjs';
 import {
   chmodSync,
@@ -15,12 +16,13 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import {
   areaMatches,
@@ -63,6 +65,23 @@ import {
   reportErrors,
   SHARD_ARTIFACT,
 } from './ci/api-test-shards.mjs';
+import {
+  classifyAccounts as classifyReviewerAccounts,
+  loadTable as loadReviewerTable,
+  selectAccount as selectReviewerAccount,
+  summaryLine as reviewerSummaryLine,
+  tallyLedger as tallyReviewerLedger,
+} from './ci-reviewer/accounts.mjs';
+import {
+  MAIN_TOOLS as reviewerMainTools,
+  decidePaths as decideReviewerPaths,
+  isProtectedPath as isReviewerProtectedPath,
+  loadMainTools as loadReviewerMainTools,
+  needsReplay as reviewerNeedsReplay,
+} from './ci-reviewer/eligibility.mjs';
+import { guide as reviewerGuide } from './ci-reviewer/github-fixture.mjs';
+import { buildSdkOptions as buildReviewerSdkOptions } from './ci-reviewer/sdk-options.mjs';
+import { formatComment as formatReviewerComment, renderVerdict as renderReviewerVerdict } from './ci-reviewer/verdict.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => readFileSync(resolve(repoRoot, rel), 'utf8');
@@ -222,6 +241,7 @@ const BRANCH_SCAN = '.depot/workflows/branch-hidden-code-scan.yml';
 const E2E_PREVIEW = '.depot/workflows/e2e-preview.yml';
 const PERF_BUDGETS = '.depot/workflows/perf-budgets.yml';
 const MONGO_SPECS = '.depot/workflows/mongo-specs.yml';
+const CI_REVIEWER = '.depot/workflows/ci-reviewer.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
 const GH_WORKFLOWS_DIR = '.github/workflows';
@@ -252,6 +272,7 @@ const ACTIVE_DEPOT = [
   E2E_PREVIEW,
   PERF_BUDGETS,
   MONGO_SPECS,
+  CI_REVIEWER,
 ];
 
 test('all native Depot workflow files exist', () => {
@@ -7768,4 +7789,2543 @@ test('mongo-specs summary: nothing selected passes; a failed plan fails (#6768)'
   }
   assert.match(writes.join(''), /No spec was selected, so no shard ran\./);
   assert.match(writes.join(''), /PROBLEM the plan job ended failure/);
+});
+
+// CI reviewer, version 2. The workflow file is the security boundary, so this
+// contract locks it here.
+//
+// One run, three jobs, and every job runs main's code only. The pull request
+// is data: main's runner reads it through the API. So the tests below pin
+// three things. No job checks out or starts anything of a pull request. The
+// one job with `id-token: write` has no write to GitHub, and the one job that
+// can write to the pull request has no id-token and posts only what main's
+// own re-check wrote. And the model gets no tool.
+//
+// Keyless. The workflow names no secret. Depot hands the token request
+// credential to every step of the review job, so that job is pinned whole:
+// which steps it has and what each one is given.
+const CI_REVIEWER_RETIRED_KEY_NAMES = [
+  'ANTHROPIC_API_KEY_CI_REVIEW_BH1',
+  'ANTHROPIC_API_KEY_CI_REVIEW_BH2',
+  'ANTHROPIC_API_KEY_CI_REVIEW_GOGOCASH',
+  'ANTHROPIC_API_KEY_CI_REVIEW_EXTRA1',
+  'ANTHROPIC_API_KEY_CI_REVIEW_EXTRA2',
+];
+const CI_REVIEWER_JOBS = ['gate', 'review', 'post'];
+const CI_REVIEWER_SETUP_NODE = 'uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0';
+const CI_REVIEWER_CHECKOUT = 'uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1';
+const CI_REVIEWER_GATE_STEPS = [
+  'name: Check the dispatch inputs',
+  'name: Refuse a bad dispatch input',
+  'name: Read the paid switch',
+];
+const CI_REVIEWER_REVIEW_STEPS = [
+  CI_REVIEWER_SETUP_NODE,
+  CI_REVIEWER_CHECKOUT,
+  'name: Read the verdict ledger',
+  'name: Review',
+  'name: Upload the verdict',
+  'name: Remove the token folder',
+];
+const CI_REVIEWER_POST_STEPS = [
+  CI_REVIEWER_SETUP_NODE,
+  CI_REVIEWER_CHECKOUT,
+  'name: Download the verdict',
+  'name: Check the verdict again and post it',
+  'name: Post the bare line of a review that left no word',
+];
+const CI_REVIEWER_POST_STEP = 'Check the verdict again and post it';
+// Round 3, item B4 of the orchestrator's addendum: a review job that left no
+// word (a cancelled run, a job at its time limit, a lost machine) still gets
+// one line in the spend ledger, from this step of the post job.
+const CI_REVIEWER_BARE_STEP = 'Post the bare line of a review that left no word';
+const CI_REVIEWER_POST_STEP_IF = "if: needs.review.outputs.comment == 'post' || needs.review.outputs.comment == 'redacted'";
+const CI_REVIEWER_BARE_STEP_IF =
+  "if: always() && needs.review.outputs.comment != 'post' && needs.review.outputs.comment != 'redacted' && needs.review.outputs.comment != 'skip'";
+const CI_REVIEWER_GATE_IF = "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'";
+const CI_REVIEWER_REVIEW_IF =
+  "if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.gate.result == 'success' && needs.gate.outputs.inputs_ok == 'yes' && needs.gate.outputs.paid == 'on'";
+const CI_REVIEWER_POST_IF =
+  "if: always() && needs.gate.outputs.inputs_ok == 'yes' && needs.gate.outputs.paid == 'on' && needs.review.outputs.comment != 'skip'";
+// Four digests, widest first. The named tests below say what must hold and
+// why. They read the file line by line, and a line check cannot cover every
+// way to break a rule: one added `env` line prints the token request
+// credential, and a second `paid=on` line overrides the off switch. So the
+// file is also pinned as text. Any edit must change these values, in the same
+// pull request, after the edit has been read against the named tests.
+//
+// sha256 of the whole workflow file: `shasum -a 256 .depot/workflows/ci-reviewer.yml`.
+const CI_REVIEWER_WORKFLOW_SHA256 = 'f019e8b6775531664b97e6c7d5c6aea0d89cf44484462258e90b41e00039e7cb';
+// sha256 of the review job, from its `review:` line to the line before
+// `post:`. Every line of that job runs with the token request credential in
+// its environment.
+const CI_REVIEWER_REVIEW_JOB_SHA256 = '45485c652e4070aecf536ffca8e4ee8e16b4f0a3d01a72b95413f8145a5dd7ab';
+// sha256 of the `Read the verdict ledger` step, name to last line. It is the
+// only step of the review job besides Review that reads text people wrote
+// (the comment list). Change this value only together with a review of the
+// step against the test 'CI reviewer v2: the ledger step runs fixed commands
+// on fixed paths'.
+const CI_REVIEWER_LEDGER_STEP_SHA256 = '6a40cdbc811d05a038db166ec99c5f800c59aa93d7deb32372b1f706816e7892';
+// sha256 of the post job, from its `post:` line to the end of the file. It is
+// the one job whose token can write to the pull request.
+const CI_REVIEWER_POST_JOB_SHA256 = '3e0e5a0a5334ba5c2c45a7b32d7edd13613a9c5271c2545439bd7965f8c96b63';
+
+// The lines of a job's own `permissions:` block, or null when it has none.
+const jobPermissions = (rawJob) => {
+  const block = /^ {4}permissions:\n((?: {6}\S.*\n)+)/m.exec(rawJob)?.[1];
+  if (block === undefined) return null;
+  return block.split('\n').map((line) => line.trim()).filter(Boolean);
+};
+// A job's steps in order: each `uses:` line, or the step's name.
+const jobStepIds = (rawJob) => rawJob
+  .split('\n')
+  .filter((line) => /^ {6}- /.test(line))
+  .map((line) => line.slice(8));
+// The `env:` entries of one step, as written.
+const stepEnvLines = (step) => {
+  const lines = step.split('\n');
+  const at = lines.indexOf('        env:');
+  if (at === -1) return [];
+  const out = [];
+  for (const line of lines.slice(at + 1)) {
+    if (!line.startsWith('          ')) break;
+    out.push(line.trim());
+  }
+  return out;
+};
+// A job as written, comments included: from its name to the next job.
+const rawJobBlock = (body, job) => {
+  const startPattern = new RegExp(`^  ${escapeRegExp(job)}:\\s*$`, 'm');
+  const start = body.search(startPattern);
+  assert.notEqual(start, -1, `missing raw job block: ${job}`);
+  const rest = body.slice(start + 1);
+  const next = rest.search(/^  [a-zA-Z0-9_-]+:\s*$/m);
+  return body.slice(start, next === -1 ? undefined : start + 1 + next);
+};
+// One `uses:` step of a job with no name: its `uses:` line and what follows, up to the next step.
+const ciReviewerUsesStep = (rawJob, marker) => {
+  const lines = rawJob.split('\n');
+  const starts = lines.flatMap((line, index) => (line.includes(marker) ? [index] : []));
+  assert.equal(starts.length, 1, `one step with ${marker}`);
+  const end = lines.findIndex((line, index) => index > starts[0] && /^ {6}(?:- |#)/.test(line));
+  return lines.slice(starts[0], end === -1 ? undefined : end).filter((line) => line.trim() !== '');
+};
+// The `if:` of a job, as its ` && ` clauses. No `||` and no bracket may be in
+// one, so no clause is one side of a choice.
+const ciReviewerClauses = (rawJob, expected) => {
+  const ifLines = rawJob.split('\n').filter((line) => /^ {4}if: /.test(line));
+  assert.deepEqual(ifLines.map((line) => line.trim()), [expected]);
+  return ifLines[0].slice('    if: '.length).split(' && ');
+};
+// Whether a job whose `if:` is these clauses starts. An expression compares
+// text without regard to case, so this reader does too.
+const ciReviewerStarts = (clauses, context) => clauses.every((clause) => {
+  if (clause === 'always()' || clause === '!cancelled()') return true;
+  const match = /^([a-z_.]+) == '([^']*)'$/.exec(clause);
+  assert.ok(match, `a clause this test cannot read: ${clause}`);
+  return String(context[match[1]] ?? '').toLowerCase() === match[2].toLowerCase();
+});
+// Whether a job or a step with this `if:` runs. `context` holds the values,
+// and two facts of the run: `cancelled` (the run was cancelled) and `failed`
+// (an earlier step of the job failed). `&&` binds before `||`, and no other
+// bracket is read. An expression with no status function runs only after
+// success: GitHub puts `success() &&` in front of it.
+const ciReviewerIfHolds = (expression, context) => {
+  assert.equal(expression.replace(/always\(\)|cancelled\(\)/g, '').includes('('), false, `a bracket this test cannot read: ${expression}`);
+  const holds = expression.split(' || ').some((side) => side.split(' && ').every((clause) => {
+    if (clause === 'always()') return true;
+    if (clause === '!cancelled()') return !context.cancelled;
+    const match = /^([a-z_.]+) (==|!=) '([^']*)'$/.exec(clause);
+    assert.ok(match, `a clause this test cannot read: ${clause}`);
+    const same = String(context[match[1]] ?? '').toLowerCase() === match[3].toLowerCase();
+    return match[2] === '==' ? same : !same;
+  }));
+  if (/\b(?:always|success|failure|cancelled)\(\)/.test(expression)) return holds;
+  return holds && !context.cancelled && !context.failed;
+};
+// A scratch folder for one run of a step's own script. `files` are written
+// under `work`, the folder the step runs in, where the checkout of main is.
+const withCiReviewerScratch = (files, run) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ci-reviewer-step-')));
+  try {
+    const work = join(dir, 'work');
+    const runnerTemp = join(dir, 'runner');
+    const bin = join(dir, 'bin');
+    const fileCommands = join(dir, 'file-commands');
+    for (const folder of [work, runnerTemp, bin, fileCommands]) mkdirSync(folder);
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(work, name)), { recursive: true });
+      writeFileSync(join(work, name), text);
+    }
+    const commands = {};
+    for (const name of ['GITHUB_OUTPUT', 'GITHUB_ENV', 'GITHUB_PATH', 'GITHUB_STEP_SUMMARY']) {
+      commands[name] = join(fileCommands, name);
+      writeFileSync(commands[name], '');
+    }
+    const text = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : null);
+    return run({ dir, work, runnerTemp, bin, commands, text });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+// A stand-in `gh`. It records its arguments and, for `--body-file`, the text
+// of that file as it is at the moment of the call.
+const writeCiReviewerGhStub = (bin) => {
+  writeFileSync(
+    join(bin, 'gh'),
+    [
+      '#!/bin/sh',
+      'printf \'%s\\n\' "$@" >> "$GH_STUB_LOG"',
+      'if [ "${GH_STUB_EXIT:-0}" != 0 ]; then',
+      '  echo "stub gh failed" >&2',
+      '  exit "$GH_STUB_EXIT"',
+      'fi',
+      // With GH_STUB_FAIL_FIRST=n, the first n calls fail and the later ones work.
+      'if [ -n "${GH_STUB_FAIL_FIRST:-}" ]; then',
+      '  calls=$(($(cat "$GH_STUB_CALLS" 2>/dev/null || echo 0) + 1))',
+      '  echo "$calls" > "$GH_STUB_CALLS"',
+      '  if [ "$calls" -le "$GH_STUB_FAIL_FIRST" ]; then',
+      '    echo "stub gh failed" >&2',
+      '    exit 1',
+      '  fi',
+      'fi',
+      'if [ -n "${GH_STUB_PAYLOAD:-}" ]; then',
+      '  cat "$GH_STUB_PAYLOAD"',
+      'fi',
+      'previous=',
+      'for argument in "$@"; do',
+      '  if [ "$previous" = --body-file ]; then',
+      '    cat "$argument" > "$GH_STUB_BODY"',
+      // One line for each comment that was posted: its first line.
+      '    if [ -n "${GH_STUB_POSTED:-}" ]; then',
+      '      head -n 1 "$argument" >> "$GH_STUB_POSTED"',
+      '    fi',
+      '  fi',
+      '  previous="$argument"',
+      'done',
+      '',
+    ].join('\n'),
+  );
+  chmodSync(join(bin, 'gh'), 0o755);
+};
+// A stand-in `sleep` that records each pause and does not wait.
+const writeCiReviewerSleepStub = (bin) => {
+  writeFileSync(join(bin, 'sleep'), ['#!/bin/sh', 'printf \'%s\\n\' "$1" >> "$SLEEP_STUB_LOG"', ''].join('\n'));
+  chmodSync(join(bin, 'sleep'), 0o755);
+};
+// A step's script, run as Depot runs it: `bash -e`. No GIT_* variable and
+// none of the test runner's own variables reach it.
+const runCiReviewerScript = (script, { cwd, env }) => spawnSync('bash', ['-e', '-c', script], { cwd, encoding: 'utf8', env });
+const CI_REVIEWER_CANARY = `canary-${'k'.repeat(24)}`;
+
+test('CI reviewer v2: the only trigger is a dispatch, the gate and the review job start from main only, and no job is named prepare', () => {
+  // The federation rule matches `ci-reviewer.yml@refs/heads/main`: the base
+  // name only. A second file with that name, in any workflow folder, would
+  // match the rule too.
+  assert.equal(CI_REVIEWER, '.depot/workflows/ci-reviewer.yml');
+  const sameName = [];
+  const walk = (rel) => {
+    for (const entry of readdirSync(resolve(repoRoot, rel), { withFileTypes: true })) {
+      const child = `${rel}/${entry.name}`;
+      if (entry.isDirectory()) walk(child);
+      else if (/^ci-reviewer\.ya?ml$/i.test(entry.name)) sameName.push(child);
+    }
+  };
+  for (const root of ['.depot', '.github']) {
+    if (exists(root)) walk(root);
+  }
+  assert.deepEqual(sameName, [CI_REVIEWER]);
+
+  const w = read(CI_REVIEWER);
+  const code = stripComments(w);
+  assert.match(w, /^name: CI reviewer\s*$/m);
+  const onBlock = /^on:[ \t]*\n((?:[ \t]+.*\n|\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    [...onBlock.matchAll(/^ {2}([A-Za-z_]+):/gm)].map((m) => m[1]),
+    ['workflow_dispatch'],
+    'no run starts in the context of a pull request',
+  );
+  // The parsed key list reads keys two spaces deep only. These pins read the
+  // whole text, comments included, so a trigger written another way is seen.
+  assert.equal(w.includes('pull_request'), false, 'the workflow must not name a pull request event, in any spelling');
+  assert.doesNotMatch(
+    code,
+    /^\s*(?:- )?(?:workflow_run|workflow_call|repository_dispatch|schedule|cron|push|merge_group|issue_comment)\s*:/m,
+    'another trigger, written as a key at any depth',
+  );
+  // The block itself, whole: `on:` with nothing after it, one trigger, two inputs.
+  assert.deepEqual(/^on:(.*)\n((?:[ \t]+.*\n|\n)*)/m.exec(w)?.slice(1, 3).join('\n').split('\n').filter(Boolean), [
+    '  workflow_dispatch:',
+    '    inputs:',
+    '      pr:',
+    '        description: Pull request number',
+    '        required: true',
+    '        type: string',
+    '      head:',
+    '        description: Exact 40-hex head the review must match',
+    '        required: true',
+    '        type: string',
+  ]);
+  assert.equal((code.match(/\bworkflow_dispatch\b/g) ?? []).length, 3, 'the trigger, and the event check of the gate and of the review job');
+  for (const input of ['pr', 'head']) {
+    assert.deepEqual(dispatchInput(w, input).filter((line) => !line.startsWith('description:')), [
+      'required: true',
+      'type: string',
+    ]);
+  }
+  assert.deepEqual(
+    [...onBlock.matchAll(/^ {6}([A-Za-z_]+):/gm)].map((m) => m[1]),
+    ['pr', 'head'],
+    'the two inputs, and no other',
+  );
+
+  // Three jobs. Version 1's prepare job ran in the context of a pull request.
+  const jobsAt = w.search(/^jobs:\s*$/m);
+  assert.notEqual(jobsAt, -1, 'workflow must declare jobs');
+  assert.deepEqual(
+    [...w.slice(jobsAt).matchAll(/^ {2}([a-zA-Z0-9_-]+):\s*$/gm)].map((m) => m[1]),
+    CI_REVIEWER_JOBS,
+  );
+  assert.equal(code.includes('prepare'), false);
+  assert.deepEqual([...w.matchAll(/^ {4}needs: \[([^\]]*)\]$/gm)].map((m) => m[1]), ['gate', 'gate, review']);
+
+  // The gate starts on a dispatch from main, and the review job on the same
+  // two clauses again, after the gate.
+  const rawGate = rawJobBlock(w, 'gate');
+  assert.deepEqual(
+    rawGate.split('\n').filter((line) => /^ {4}if: /.test(line)).map((line) => line.trim()),
+    [CI_REVIEWER_GATE_IF],
+  );
+  assert.doesNotMatch(rawGate, /always\(\)/);
+  const clauses = ciReviewerClauses(rawJobBlock(w, 'review'), CI_REVIEWER_REVIEW_IF);
+  const paidDispatch = {
+    'github.event_name': 'workflow_dispatch',
+    'github.ref': 'refs/heads/main',
+    'needs.gate.result': 'success',
+    'needs.gate.outputs.inputs_ok': 'yes',
+    'needs.gate.outputs.paid': 'on',
+  };
+  assert.equal(ciReviewerStarts(clauses, paidDispatch), true);
+  for (const [key, other] of [
+    ['github.event_name', 'pull_request'],
+    ['github.event_name', 'push'],
+    ['github.event_name', 'api'],
+    ['github.ref', 'refs/heads/ci/ci-reviewer-v2'],
+    ['github.ref', 'refs/pull/7/merge'],
+    ['github.ref', 'refs/tags/main'],
+    ['needs.gate.result', 'failure'],
+    ['needs.gate.result', 'skipped'],
+    ['needs.gate.outputs.inputs_ok', 'no'],
+  ]) {
+    assert.equal(ciReviewerStarts(clauses, { ...paidDispatch, [key]: other }), false, `${key} = ${other}`);
+  }
+
+  // Not part of CI gate, and CI starts nothing of it.
+  assert.doesNotMatch(read(CI), /ci-reviewer\.yml/);
+  assert.doesNotMatch(jobBlock(read(CI), 'ci-gate'), /ci-reviewer/);
+  assert.doesNotMatch(jobBlock(read(CI), 'workflows'), /ci-reviewer/);
+});
+
+test('CI reviewer v2: each job has its own grants, and no job holds both id-token: write and a write to the pull request', () => {
+  const w = read(CI_REVIEWER);
+  const code = stripComments(w);
+  const beforeJobs = w.slice(0, w.search(/^jobs:\s*$/m));
+  const topLevel = /^permissions:\n((?: {2}\S.*\n)+)/m.exec(beforeJobs)?.[1] ?? '';
+  assert.deepEqual(topLevel.split('\n').map((line) => line.trim()).filter(Boolean), ['contents: read']);
+  const grants = {
+    // The gate takes the workflow level: it reads no file and no pull request.
+    gate: jobPermissions(rawJobBlock(w, 'gate')),
+    review: jobPermissions(rawJobBlock(w, 'review')),
+    post: jobPermissions(rawJobBlock(w, 'post')),
+  };
+  assert.deepEqual(grants, {
+    gate: null,
+    review: ['contents: read', 'id-token: write', 'issues: read', 'pull-requests: read'],
+    post: ['contents: read', 'pull-requests: write'],
+  });
+
+  // The rule itself, read from the grants and not from the lists above: the
+  // job that can mint a token writes nothing, and no job that writes can mint.
+  for (const [job, lines] of Object.entries(grants)) {
+    const own = lines ?? ['contents: read'];
+    const mints = own.includes('id-token: write');
+    const writes = own.filter((line) => /:\s*write$/.test(line) && !line.startsWith('id-token:'));
+    assert.equal(mints && writes.length > 0, false, `${job} holds id-token: write and ${writes.join(', ')}`);
+    if (mints) assert.deepEqual(writes, [], `${job} mints a token, so it must hold no write`);
+  }
+  // Two writes in the whole file, each in its own job.
+  assert.deepEqual(
+    code.split('\n').filter((line) => /:\s*write\s*$/.test(line)).map((line) => line.trim()),
+    ['id-token: write', 'pull-requests: write'],
+  );
+
+  // No other spelling of a grant: one block for the workflow, one for each of
+  // two jobs, and each grant word written once.
+  assert.equal((code.match(/^\s*permissions:\s*$/gm) ?? []).length, 3);
+  assert.equal(code.split('permissions').length - 1, 3);
+  assert.equal(code.split('id-token').length - 1, 1);
+  assert.equal(code.split('pull-requests').length - 1, 2);
+  assert.doesNotMatch(code, /write-all|read-all/);
+  assert.doesNotMatch(w, /setup-node-monorepo/);
+  assert.doesNotMatch(w, /uses:\s+\.\//);
+});
+
+test('CI reviewer v2: no job checks out a pull request: both checkouts take the commit of main, and no step fetches or names another ref', () => {
+  const w = read(CI_REVIEWER);
+  const code = stripComments(w);
+  // The checkout action takes the commit the run started on when it is given
+  // no ref, and the review job starts on refs/heads/main only. So each
+  // checkout has exactly one input, and it is not a ref.
+  for (const job of ['review', 'post']) {
+    assert.deepEqual(
+      ciReviewerUsesStep(rawJobBlock(w, job), 'actions/checkout@'),
+      [`      - ${CI_REVIEWER_CHECKOUT}`, '        with:', '          persist-credentials: false'],
+      `${job}: the checkout is the pinned action with no ref, no repository, no depth and no kept token`,
+    );
+  }
+  assert.equal((w.match(/actions\/checkout@/g) ?? []).length, 2);
+  assert.doesNotMatch(rawJobBlock(w, 'gate'), /checkout/);
+  assert.doesNotMatch(
+    code,
+    /^\s*(?:- )?(?:ref|repository|fetch-depth|fetch-tags|sparse-checkout|sparse-checkout-cone-mode|lfs|submodules|token|ssh-key|ssh-known-hosts|filter|clean|github-server-url):/m,
+    'an input of the checkout action that names what to fetch, or how',
+  );
+  assert.deepEqual(
+    code.split('\n').filter((line) => /^\s*path:/.test(line)).map((line) => line.trim()),
+    ['path: ${{ runner.temp }}/ci-reviewer-out', 'path: ${{ runner.temp }}/ci-reviewer-verdict'],
+    'the two paths are the artifact folders, never a checkout folder',
+  );
+
+  // No git command at all, and no other way to bring a ref to the disk.
+  assert.deepEqual(code.split('\n').filter((line) => /(?:^|[^A-Za-z0-9_.-])git(?:\s|$)/.test(line)), []);
+  assert.doesNotMatch(code, /refs\/pull|refs\/remotes|FETCH_HEAD|ORIG_HEAD|MERGE_HEAD|head_ref|base_ref|\.patch\b|\.diff\b/);
+  assert.deepEqual(
+    code.split('\n').filter((line) => /\bgh\b/.test(line)).map((line) => line.trim()),
+    [
+      'body="$(gh api --paginate --slurp "/repos/${GITHUB_REPOSITORY}/issues/comments?since=${since}&per_page=100" 2>/dev/null | head -c 33554432)"',
+      'if gh pr comment "$CI_REVIEWER_PR" --body-file "$CI_REVIEWER_POST_OUT/comment.txt"; then',
+      'gh pr comment "$CI_REVIEWER_PR" --body-file "$CI_REVIEWER_POST_OUT/bare.txt"',
+      'gh pr comment "$CI_REVIEWER_PR" --body-file "$body"',
+    ],
+    'gh reads the comment list for the ledger and posts comments; it never checks a pull request out',
+  );
+  assert.doesNotMatch(code, /\b(?:curl|wget|tar|unzip|svn|hg|rsync|scp)\b/);
+
+  // The pull request is named by the two dispatch inputs only, and they reach
+  // main's code as environment values: the gate's check, the runner, the
+  // post check and the bare line. Neither is an input of an action.
+  assert.deepEqual(
+    w.split('\n').filter((line) => /(?<![\w.])inputs\./.test(line)).map((line) => line.trim()),
+    [
+      'CI_REVIEWER_HEAD: ${{ inputs.head }}',
+      'CI_REVIEWER_PR: ${{ inputs.pr }}',
+      'CI_REVIEWER_PR: ${{ inputs.pr }}',
+      'CI_REVIEWER_HEAD: ${{ inputs.head }}',
+      'CI_REVIEWER_PR: ${{ inputs.pr }}',
+      'CI_REVIEWER_HEAD: ${{ inputs.head }}',
+      'CI_REVIEWER_PR: ${{ inputs.pr }}',
+      'CI_REVIEWER_HEAD: ${{ inputs.head }}',
+    ],
+  );
+  // Every value a job reads from the run, in an expression or in an `if:`.
+  // Nothing here is text of a pull request: no event payload, no branch name
+  // of a head, no actor.
+  assert.deepEqual(
+    [...new Set([...code.matchAll(/(?<![\w/.-])(?:github|inputs|needs|steps|runner|vars|env|secrets|matrix|job|strategy|event)\.[A-Za-z0-9_.-]+/g)].map((m) => m[0]))].sort(),
+    [
+      'github.event_name',
+      'github.ref',
+      'github.repository',
+      'github.token',
+      'inputs.head',
+      'inputs.pr',
+      'needs.gate.outputs.inputs_ok',
+      'needs.gate.outputs.paid',
+      'needs.gate.result',
+      'needs.review.outputs.comment',
+      'needs.review.outputs.verdict_artifact_id',
+      'needs.review.result',
+      'runner.temp',
+      'steps.inputs.outputs.inputs_ok',
+      'steps.paid.outputs.paid',
+      'steps.review.outputs.comment',
+      'steps.upload.outputs.artifact-id',
+      'vars.CI_REVIEWER_PAID',
+    ],
+  );
+  // No expression is pasted into a script: a script reads its values from the
+  // environment, so no value can become script text.
+  assert.deepEqual(
+    code.split('\n').filter((line) => /^\s+(?:- )?run:/.test(line)).map((line) => line.trim()),
+    Array(8).fill('run: |'),
+    'three gate steps, the ledger, Review, the token folder, the post step and the bare line',
+  );
+  for (const step of [...CI_REVIEWER_GATE_STEPS, ...CI_REVIEWER_REVIEW_STEPS, ...CI_REVIEWER_POST_STEPS]) {
+    if (!step.startsWith('name: ') || step === 'name: Upload the verdict' || step === 'name: Download the verdict') continue;
+    assert.equal(namedStepScript(w, step.slice('name: '.length)).includes('${{'), false, `${step}: an expression in the script`);
+  }
+});
+
+test('CI reviewer v2: the gate checks the two inputs whole, reads the paid switch, and has no access to the pull request', () => {
+  const w = read(CI_REVIEWER);
+  const rawGate = rawJobBlock(w, 'gate');
+  // The gate reads the dispatch inputs and the paid switch, and nothing else:
+  // no token, no checkout and no account table. Main's runner reads the table.
+  assert.deepEqual(jobStepIds(rawGate), CI_REVIEWER_GATE_STEPS);
+  assert.doesNotMatch(rawGate, /uses:/);
+  assert.doesNotMatch(rawGate, /github\.token|GH_TOKEN|GITHUB_TOKEN|\bgh\b|\bnode\b/);
+  assert.doesNotMatch(rawGate, /concurrency:/);
+  assert.match(rawGate, /^ {4}runs-on: depot-ubuntu-24\.04\n {4}timeout-minutes: 5\n/m);
+  assert.deepEqual(
+    [...rawGate.matchAll(/^ {6}([a-z_]+): \$\{\{ steps\.([a-z]+)\.outputs\.([a-z_]+) \}\}$/gm)].map((m) => m.slice(1, 4).join(' ')),
+    ['paid paid paid', 'inputs_ok inputs inputs_ok'],
+  );
+  assert.deepEqual(stepEnvLines(stepBlock(rawGate, 'Check the dispatch inputs')), [
+    'CI_REVIEWER_HEAD: ${{ inputs.head }}',
+    'CI_REVIEWER_PR: ${{ inputs.pr }}',
+  ]);
+  assert.match(stepBlock(rawGate, 'Refuse a bad dispatch input'), /^ {8}if: steps\.inputs\.outputs\.inputs_ok != 'yes'$/m);
+  assert.match(namedStepScript(w, 'Refuse a bad dispatch input'), /NO VERDICT \(bad input\)/);
+
+  const checkInputs = namedStepScript(w, 'Check the dispatch inputs');
+  assert.match(checkInputs, /\[\[ \$CI_REVIEWER_HEAD =~ \^\[0-9a-f\]\{40\}\$ \]\]/);
+  assert.match(checkInputs, /\[\[ \$CI_REVIEWER_PR =~ \^\[0-9\]\+\$ \]\]/);
+  assert.doesNotMatch(checkInputs, /grep -Eq/);
+  const answer = (head, pr) => {
+    const dir = mkdtempSync(join(tmpdir(), 'ci-reviewer-inputs-'));
+    try {
+      const output = join(dir, 'output');
+      writeFileSync(output, '');
+      const result = runCiReviewerScript(checkInputs, {
+        cwd: dir,
+        env: { PATH: process.env.PATH, GITHUB_OUTPUT: output, CI_REVIEWER_HEAD: head, CI_REVIEWER_PR: pr },
+      });
+      assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+      return readFileSync(output, 'utf8');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const goodHead = 'a'.repeat(40);
+  assert.equal(answer(goodHead, '6969'), 'inputs_ok=yes\n');
+  for (const [head, pr] of [
+    [`${goodHead}\nmain`, '6969'],
+    [goodHead, '6969\nx'],
+    ['A'.repeat(40), '6969'],
+    ['a'.repeat(39), '6969'],
+    ['a'.repeat(41), '6969'],
+    [goodHead, '69a'],
+    [goodHead, ''],
+    [goodHead, '-1'],
+    ['main', '6969'],
+    ['refs/pull/6969/head', '6969'],
+    ['', '6969'],
+  ]) {
+    assert.equal(answer(head, pr), 'inputs_ok=no\n', `head ${JSON.stringify(head)}, pr ${JSON.stringify(pr)}`);
+  }
+  // Both later jobs wait for the gate's answer about the inputs.
+  assert.match(rawJobBlock(w, 'review'), /needs\.gate\.outputs\.inputs_ok == 'yes'/);
+  assert.match(rawJobBlock(w, 'post'), /needs\.gate\.outputs\.inputs_ok == 'yes'/);
+});
+
+// The gate's own paid step, run on one value of the variable. It returns the
+// whole output file.
+const ciReviewerPaidAnswer = (value) => {
+  const script = namedStepScript(read(CI_REVIEWER), 'Read the paid switch');
+  const dir = mkdtempSync(join(tmpdir(), 'ci-reviewer-paid-'));
+  try {
+    const output = join(dir, 'output');
+    writeFileSync(output, '');
+    const env = { PATH: process.env.PATH, HOME: dir, GITHUB_OUTPUT: output };
+    if (value !== undefined) env.CI_REVIEWER_PAID = value;
+    const run = runCiReviewerScript(script, { cwd: dir, env });
+    assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+    assert.equal(`${run.stdout}${run.stderr}`, '');
+    return readFileSync(output, 'utf8');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+test('CI reviewer v2: the paid switch is on only for the exact word on, and the one job with the grant starts only when it is', () => {
+  const w = read(CI_REVIEWER);
+  const rawGate = rawJobBlock(w, 'gate');
+  const rawReview = rawJobBlock(w, 'review');
+  // One variable, read in one gate step, handed on as one output.
+  assert.match(rawGate, /^ {6}paid: \$\{\{ steps\.paid\.outputs\.paid \}\}$/m);
+  const step = stepBlock(rawGate, 'Read the paid switch');
+  assert.match(step, /^ {8}id: paid$/m);
+  assert.deepEqual(stepEnvLines(step), ['CI_REVIEWER_PAID: ${{ vars.CI_REVIEWER_PAID }}']);
+  // The paid switch is the workflow's only variable: the header names it, and
+  // the gate reads it.
+  assert.deepEqual([...w.matchAll(/\bvars\.([A-Za-z0-9_]+)/g)].map((m) => m[1]), [
+    'CI_REVIEWER_PAID',
+    'CI_REVIEWER_PAID',
+  ]);
+  // The gate's answer is read in three places: it is one clause of the review
+  // job's `if:` and of the post job's, and main's runner gets it again and
+  // checks it itself.
+  assert.deepEqual(
+    w.split('\n').filter((line) => line.includes('needs.gate.outputs.paid')).map((line) => line.trim()),
+    [CI_REVIEWER_REVIEW_IF, 'CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}', CI_REVIEWER_POST_IF],
+  );
+
+  // The whole output file is compared, so a second line cannot override it.
+  assert.equal(ciReviewerPaidAnswer('on'), 'paid=on\n');
+  const offValues = [undefined, '', 'off', 'ON', 'On', 'on ', ' on', 'true', '1', 'yes', 'on\noff', 'off\non'];
+  for (const value of offValues) {
+    assert.equal(ciReviewerPaidAnswer(value), 'paid=off\n', `CI_REVIEWER_PAID=${JSON.stringify(value)}`);
+  }
+
+  // From the variable to the job. The clause list has no `||` and no bracket,
+  // so the paid check is not one side of a choice.
+  const clauses = ciReviewerClauses(rawReview, CI_REVIEWER_REVIEW_IF);
+  assert.deepEqual(clauses, [
+    'always()',
+    '!cancelled()',
+    "github.event_name == 'workflow_dispatch'",
+    "github.ref == 'refs/heads/main'",
+    "needs.gate.result == 'success'",
+    "needs.gate.outputs.inputs_ok == 'yes'",
+    "needs.gate.outputs.paid == 'on'",
+  ]);
+  assert.match(rawReview, /^ {4}needs: \[gate\]$/m);
+  const dispatch = {
+    'github.event_name': 'workflow_dispatch',
+    'github.ref': 'refs/heads/main',
+    'needs.gate.result': 'success',
+    'needs.gate.outputs.inputs_ok': 'yes',
+  };
+  const paidWord = (value) => /^paid=([a-z]+)\n$/.exec(ciReviewerPaidAnswer(value))?.[1];
+  assert.equal(ciReviewerStarts(clauses, { ...dispatch, 'needs.gate.outputs.paid': paidWord('on') }), true);
+  for (const value of offValues) {
+    assert.equal(
+      ciReviewerStarts(clauses, { ...dispatch, 'needs.gate.outputs.paid': paidWord(value) }),
+      false,
+      `the review job starts with CI_REVIEWER_PAID=${JSON.stringify(value)}`,
+    );
+  }
+  // A gate that gave no answer starts nothing either.
+  assert.equal(ciReviewerStarts(clauses, dispatch), false);
+  assert.equal(ciReviewerStarts(clauses, { ...dispatch, 'needs.gate.outputs.paid': '' }), false);
+  // No other job holds the grant, so with the switch off no job of the run does.
+  assert.equal(stripComments(w).split('id-token').length - 1, 1);
+  assert.match(rawReview, /^ {6}id-token: write$/m);
+  // The post job starts only when the gate read the switch as on. With the
+  // switch off the review job writes no word, and the post job does not
+  // start either: no line is posted for a review that never ran.
+  const rawPost = rawJobBlock(w, 'post');
+  assert.deepEqual(
+    rawPost.split('\n').filter((line) => /^ {4}if: /.test(line)).map((line) => line.trim()),
+    [CI_REVIEWER_POST_IF],
+  );
+  assert.match(rawPost, /^ {4}needs: \[gate, review\]$/m);
+  const postIf = CI_REVIEWER_POST_IF.slice('if: '.length);
+  const noWord = { 'needs.gate.outputs.inputs_ok': 'yes', 'needs.review.outputs.comment': '' };
+  assert.equal(ciReviewerIfHolds(postIf, { ...noWord, 'needs.gate.outputs.paid': paidWord('on') }), true);
+  for (const value of offValues) {
+    assert.equal(
+      ciReviewerIfHolds(postIf, { ...noWord, 'needs.gate.outputs.paid': paidWord(value) }),
+      false,
+      `the post job starts with CI_REVIEWER_PAID=${JSON.stringify(value)}`,
+    );
+  }
+  assert.equal(ciReviewerIfHolds(postIf, { ...noWord, 'needs.gate.outputs.paid': '' }), false);
+});
+
+test('CI reviewer v2: the workflow names no key, no secret and no token variable', () => {
+  const w = read(CI_REVIEWER);
+  // Not even as an empty string: a leftover key or auth token wins over
+  // federation, and so does an explicit profile.
+  for (const name of [
+    'ANTHROPIC_API_KEY',
+    'ANTHROPIC_AUTH_TOKEN',
+    'ANTHROPIC_API_KEY_CI_REVIEW_',
+    'ANTHROPIC_PROFILE',
+    'ANTHROPIC_SCOPE',
+    'ANTHROPIC_',
+    'CLAUDE_',
+    'ACTIONS_ID_TOKEN_REQUEST',
+    'ACTIONS_RUNTIME_TOKEN',
+    'DEPOT_',
+    'NODE_OPTIONS',
+    'secrets.',
+    ...CI_REVIEWER_RETIRED_KEY_NAMES,
+  ]) {
+    assert.equal(w.includes(name), false, `the workflow names ${name}`);
+  }
+  assert.doesNotMatch(stripComments(w), /\bsecrets\b/i);
+  assert.doesNotMatch(w, /mcp/i);
+  // The token must not reach a log: no shell trace and no mask command.
+  assert.doesNotMatch(w, /set -[a-zA-Z]*x|xtrace|::add-mask::|ACTIONS_STEP_DEBUG|ACTIONS_RUNNER_DEBUG/);
+  // The job token is named in five places, each a step that calls GitHub: the
+  // ledger read, the runner's read of the pull request, the post step, and
+  // the bare line of a review that left no word.
+  assert.deepEqual(
+    w.split('\n').filter((line) => line.includes('github.token')).map((line) => line.trim()),
+    [
+      'GH_TOKEN: ${{ github.token }}',
+      'CI_REVIEWER_GITHUB_TOKEN: ${{ github.token }}',
+      'GH_TOKEN: ${{ github.token }}',
+      'CI_REVIEWER_GITHUB_TOKEN: ${{ github.token }}',
+      'GH_TOKEN: ${{ github.token }}',
+    ],
+  );
+  // The account table names no key either.
+  const table = JSON.parse(read('scripts/ci-reviewer/accounts.json'));
+  for (const account of table.accounts) {
+    assert.equal('secret_name' in account, false, `${account.label} names a key`);
+    assert.equal(w.includes(account.label), false, `the workflow names the account ${account.label}`);
+  }
+
+  const readmeRows = read(DEPOT_WORKFLOWS_README).split('\n').filter((line) => line.startsWith('| `ci-reviewer.yml` |'));
+  assert.equal(readmeRows.length, 1, 'README must keep one ci-reviewer.yml row');
+  const [readmeRow] = readmeRows;
+  for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', ...CI_REVIEWER_RETIRED_KEY_NAMES]) {
+    assert.equal(readmeRow.includes(name), false, `the README row names ${name}`);
+  }
+  assert.equal(readmeRow.split(' | ')[1], 'manual from `main` only (`pr`, exact `head`)', 'the trigger cell: no pull request event');
+  assert.equal(/PR →|pull_request|dry run/.test(readmeRow), false);
+  assert.match(readmeRow, /only the `review` job has `id-token: write`/);
+  assert.match(readmeRow, /the `post` job writes the comment after `main`'s own re-check, and has no `id-token`/);
+  assert.match(readmeRow, /CI_REVIEWER_PAID/);
+  assert.match(readmeRow, /scripts\/ci-reviewer\/accounts\.json/);
+  assert.match(readmeRow, /\| none \(OIDC → Claude API, workload identity federation\) \|$/);
+});
+
+test('CI reviewer v2: every account ships disabled, with empty federation ids, so the table as merged spends nothing', () => {
+  const tableText = read('scripts/ci-reviewer/accounts.json');
+  const raw = JSON.parse(tableText);
+  assert.ok(Array.isArray(raw.accounts) && raw.accounts.length > 0);
+  const isoDate = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/;
+  assert.match(raw.ledger_since, isoDate);
+  const labels = raw.accounts.map((account) => account.label);
+  const priorities = raw.accounts.map((account) => account.priority);
+  assert.equal(new Set(labels).size, labels.length);
+  assert.equal(new Set(priorities).size, priorities.length);
+  for (const account of raw.accounts) {
+    assert.match(account.label, /^[A-Z0-9_]{2,20}$/);
+    // Merging this workflow switches nothing on. Enabling an account, and
+    // filling its four ids, is a change of its own that edits this test.
+    assert.strictEqual(account.enabled, false, `${account.label} must ship disabled`);
+    for (const id of ['federation_rule_id', 'organization_id', 'service_account_id', 'workspace_id']) {
+      assert.strictEqual(account[id], '', `${account.label}.${id} must ship empty`);
+    }
+    assert.ok(Array.isArray(account.credits));
+    for (const credit of account.credits) assert.match(credit.use_until, isoDate);
+  }
+  const walkNumbers = (value) => {
+    if (typeof value === 'number') assert.ok(value >= 0);
+    else if (value && typeof value === 'object') {
+      for (const child of Object.values(value)) walkNumbers(child);
+    }
+  };
+  walkNumbers(raw);
+  assert.doesNotMatch(tableText, /2027-04-15/);
+  assert.doesNotMatch(tableText, /Promotional/);
+  assert.doesNotMatch(tableText, /CREDIT_EXPIRES/);
+
+  // The same, as main's own code reads it: no row is one it would use, and a
+  // selection finds no account even when every credential check says yes.
+  const table = loadReviewerTable();
+  assert.equal(table.ok, true);
+  const rows = classifyReviewerAccounts(table.accounts);
+  assert.equal(rows.length, raw.accounts.length);
+  for (const row of rows) assert.notEqual(row.skip, null, `${row.account.label} would be used`);
+  for (const capCents of [150, 500]) {
+    assert.deepEqual(
+      selectReviewerAccount({
+        table,
+        tally: null,
+        now: new Date('2026-11-24T12:00:00Z'),
+        capCents,
+        hasCredential: () => true,
+        ledgerFlag: 'ok',
+      }),
+      { ok: false, reason: 'no account' },
+    );
+  }
+});
+
+test('CI reviewer v2: the model gets no tool: tools [], allowedTools [], mcpServers {}, settingSources [] and one turn, whatever the caller passes', () => {
+  const controller = new AbortController();
+  const options = buildReviewerSdkOptions({
+    cwd: '/nowhere',
+    env: { PATH: '/usr/bin' },
+    model: 'claude-opus-5-5',
+    abortController: controller,
+    maxBudgetUsd: 5,
+    systemPrompt: 'brief',
+    // What a caller might add. None of it may come through.
+    tools: ['Read', 'Bash'],
+    allowedTools: ['Read'],
+    mcpServers: { files: { command: 'x' } },
+    settingSources: ['project'],
+    maxTurns: 50,
+    permissionMode: 'bypassPermissions',
+    skills: ['a'],
+    plugins: ['b'],
+    agents: { c: {} },
+    verbatimPrompts: false,
+  });
+  // The user message holds text of the pull request. The CLI is told to send it
+  // as written: it does not read it for @ mentions or slash commands, and so
+  // copies no word of it into a message of its own, outside the marked blocks.
+  assert.strictEqual(options.verbatimPrompts, true);
+  assert.deepEqual(options.tools, []);
+  assert.deepEqual(options.allowedTools, []);
+  assert.deepEqual(options.mcpServers, {});
+  assert.deepEqual(options.settingSources, []);
+  assert.strictEqual(options.maxTurns, 1);
+  assert.strictEqual(options.strictMcpConfig, true);
+  assert.deepEqual(options.skills, []);
+  assert.deepEqual(options.plugins, []);
+  assert.deepEqual(options.agents, {});
+  assert.strictEqual(options.permissionMode, 'default');
+  for (const name of ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit', 'WebFetch', 'WebSearch', 'Agent', 'Skill', 'ToolSearch']) {
+    assert.ok(options.disallowedTools.includes(name), `${name} must be on the deny list`);
+  }
+
+  // The runner builds its one request from those options and adds none of its own.
+  const runner = read('scripts/ci-reviewer/runner.mjs');
+  assert.equal(runner.split('buildSdkOptions(').length - 1, 1);
+  assert.match(runner, /^ {6}options: buildSdkOptions\(\{$/m);
+  assert.doesNotMatch(runner, /\b(?:tools|allowedTools|disallowedTools|mcpServers|settingSources|maxTurns|permissionMode|canUseTool)\s*:/);
+  assert.doesNotMatch(runner, /\b(?:allowedTools|disallowedTools|mcpServers|settingSources|maxTurns|permissionMode|canUseTool|strictMcpConfig|verbatimPrompts)\b/);
+  assert.doesNotMatch(runner, /\brequest\s*\.\s*options\b/, 'the options are not changed after they are built');
+  // Version 1 gave the model Read, Grep and Glob behind a path guard. Both are gone.
+  assert.equal(exists('scripts/ci-reviewer/path-guard.mjs'), false);
+  assert.equal(exists('scripts/ci-reviewer/path-guard.test.mjs'), false);
+  // The workflow itself can add no tool: it names none, and it hands the
+  // runner no setting but the seven values of the Review step.
+  assert.doesNotMatch(read(CI_REVIEWER), /mcp|allowedTools|settingSources|maxTurns/i);
+});
+
+test('CI reviewer v2: the review job is the fixed step list, and its one runner step is given seven values', () => {
+  const w = read(CI_REVIEWER);
+  const rawReview = rawJobBlock(w, 'review');
+  const reviewJob = jobBlock(w, 'review');
+  // Every step here holds the token request credential, so no step can be
+  // added, dropped or moved without changing this list.
+  assert.deepEqual(jobStepIds(rawReview), CI_REVIEWER_REVIEW_STEPS);
+  assert.match(rawReview, /^ {4}runs-on: depot-ubuntu-24\.04$/m);
+  // The runner's own limits add up to 20 minutes, and it has one deadline for
+  // the whole run. The job has more than that deadline: a job that reaches its
+  // own limit writes nothing, so a paid review would leave no cost.
+  const timeout = Number(/^ {4}timeout-minutes: ([0-9]+)$/m.exec(rawReview)?.[1]);
+  assert.ok(timeout >= 25, `the review job needs 25 minutes or more, it has ${timeout}`);
+  assert.equal(timeout, 30);
+  const runnerSource = read('scripts/ci-reviewer/runner.mjs');
+  const deadline = Number(/^const OVERALL_TIMEOUT_MS = ([0-9]+) \* 60 \* 1000;$/m.exec(runnerSource)?.[1]);
+  assert.equal(deadline, 24);
+  assert.ok(deadline + 5 <= timeout, `the deadline of the runner (${deadline} minutes) must leave the job 5 minutes`);
+  // The mark the step looks for is the one the runner writes.
+  assert.match(runnerSource, /^const STARTED_MARK = 'call-started';$/m);
+  assert.equal(namedStepScript(w, 'Review').split('"$OUT/call-started"').length - 1, 2);
+
+  // What each step is given. Nothing here can add a tool, a model setting or
+  // a credential: main's runner and main's account table decide those.
+  assert.doesNotMatch(w, /^env:/m);
+  assert.doesNotMatch(rawReview, /^ {4}(?:env|container|services|defaults|strategy|environment):/m);
+  const given = Object.fromEntries(
+    CI_REVIEWER_REVIEW_STEPS
+      .filter((id) => id.startsWith('name: '))
+      .map((id) => id.slice('name: '.length))
+      .map((name) => [name, stepEnvLines(stepBlock(rawReview, name))]),
+  );
+  assert.deepEqual(given, {
+    'Read the verdict ledger': ['GH_TOKEN: ${{ github.token }}'],
+    Review: [
+      'GITHUB_TOKEN: ""',
+      'GH_TOKEN: ""',
+      'CI_REVIEWER_EVENT: ${{ github.event_name }}',
+      'CI_REVIEWER_REF: ${{ github.ref }}',
+      'CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}',
+      'CI_REVIEWER_PR: ${{ inputs.pr }}',
+      'CI_REVIEWER_HEAD: ${{ inputs.head }}',
+      'CI_REVIEWER_GITHUB_TOKEN: ${{ github.token }}',
+      'CI_REVIEWER_OUT: ${{ runner.temp }}/ci-reviewer-out',
+    ],
+    'Upload the verdict': [],
+    'Remove the token folder': [],
+  });
+  // The two actions before the scripts get one input each, and no env.
+  assert.deepEqual(ciReviewerUsesStep(rawReview, 'actions/setup-node@'), [
+    `      - ${CI_REVIEWER_SETUP_NODE}`,
+    '        with:',
+    '          node-version: "26.5.1"',
+    '          # Installs nothing, so skip the npm cache lookup (#4079).',
+    '          package-manager-cache: false',
+  ]);
+  assert.equal((rawReview.match(/^ {8}env:$/gm) ?? []).length, 2, 'the ledger step and Review, and no other step, have an env block');
+
+  const expressions = [...rawReview.matchAll(/\$\{\{ ([^}]+) \}\}/g)].map((m) => m[1]);
+  assert.equal(rawReview.split('${{').length - 1, expressions.length);
+  assert.deepEqual([...new Set(expressions)].sort(), [
+    'github.event_name',
+    'github.ref',
+    'github.token',
+    'inputs.head',
+    'inputs.pr',
+    'needs.gate.outputs.paid',
+    'runner.temp',
+    'steps.review.outputs.comment',
+    'steps.upload.outputs.artifact-id',
+  ]);
+  assert.deepEqual(
+    rawReview.split('\n').filter((line) => /^\s*if: /.test(line)).map((line) => line.trim()),
+    [CI_REVIEWER_REVIEW_IF, 'if: success()', 'if: always()'],
+  );
+
+  // Main's runner starts once, in the Review step, from the checkout of main,
+  // with no argument. The two other node calls are the ledger step's inline
+  // readers, which load no file.
+  assert.deepEqual(
+    rawReview.split('\n').filter((line) => /(?:^|\s)node(?:\s|$)/.test(line) && !/^\s*#/.test(line)).map((line) => line.trim()),
+    [
+      "node --input-type=module -e '",
+      'printf \'%s\' "$body" | node --input-type=module -e \'',
+      'node scripts/ci-reviewer/runner.mjs',
+    ],
+  );
+  assert.equal(namedStepScript(w, 'Review').split('runner.mjs').length - 1, 1);
+  assert.doesNotMatch(reviewJob, /\b(?:npx|npm|yarn|pnpm|bun|deno|corepack|python3?|curl|wget|eval|source|sudo|make)\b/);
+  assert.doesNotMatch(reviewJob, /\b(?:bash|sh) -c\b/);
+
+  // The only words this job writes for a later job are post, skip and
+  // redacted. It sets no environment and no PATH for a later step.
+  assert.doesNotMatch(rawReview, /GITHUB_ENV|GITHUB_PATH/);
+  assert.deepEqual(
+    [...new Set(rawReview.split('\n').filter((line) => line.includes('GITHUB_OUTPUT')).map((line) => line.trim()))].sort(),
+    [
+      'echo "comment=post" >> "$GITHUB_OUTPUT"',
+      'echo "comment=redacted" >> "$GITHUB_OUTPUT"',
+      'echo "comment=skip" >> "$GITHUB_OUTPUT"',
+    ],
+  );
+  assert.deepEqual(
+    [...rawReview.matchAll(/^ {6}([a-z_]+): \$\{\{ steps\.([a-z]+)\.outputs\.([a-z-]+) \}\}$/gm)].map((m) => m.slice(1, 4).join(' ')),
+    ['comment review comment', 'verdict_artifact_id upload artifact-id'],
+  );
+
+  // Depot Cache is repo-scoped and any pull request job can write to it, so
+  // the job that holds id-token reads none of it. The one line that says
+  // cache turns setup-node's lookup off. It downloads nothing either: it
+  // reads no file another job wrote.
+  assert.deepEqual(
+    reviewJob.split('\n').filter((line) => /cache/i.test(line)).map((line) => line.trim()),
+    ['package-manager-cache: false'],
+  );
+  assert.deepEqual([...reviewJob.matchAll(/uses: (\S+)/g)].map((m) => m[1]), [
+    'actions/setup-node@820762786026740c76f36085b0efc47a31fe5020',
+    'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+    'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a',
+  ]);
+  // One upload, of the verdict folder alone. The token folder is its sibling
+  // under RUNNER_TEMP, so the temp root or a wildcard must never be uploaded.
+  const upload = stepBlock(rawReview, 'Upload the verdict');
+  assert.match(upload, /^ {8}id: upload$/m);
+  assert.deepEqual(
+    upload.split('\n').filter((line) => /^ {10}\S/.test(line)).map((line) => line.trim()),
+    ['name: ci-reviewer-verdict', 'path: ${{ runner.temp }}/ci-reviewer-out', 'if-no-files-found: ignore'],
+  );
+  // One paid review at a time, and a review that has started is never cancelled by a newer one.
+  assert.match(rawReview, /^ {4}concurrency:\n {6}group: ci-reviewer-paid\n {6}cancel-in-progress: false\n/m);
+  assert.doesNotMatch(w, /cancel-in-progress: true/);
+});
+
+// A stand-in runner. It records how it was started, then does what `STUB_MODE` says.
+const CI_REVIEWER_STUB_RUNNER = [
+  "import fs from 'node:fs';",
+  "import path from 'node:path';",
+  "fs.appendFileSync(process.env.STUB_LOG, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd() }) + '\\n');",
+  'const out = process.env.CI_REVIEWER_OUT;',
+  "const write = (name, text) => fs.writeFileSync(path.join(out, name), text);",
+  'const mode = process.env.STUB_MODE;',
+  "if (mode === 'post') {",
+  "  write('verdict.txt', 'VERDICT: PASS\\n');",
+  "  write('summary.txt', 'account BH1, credit c, model m, cost_usd 1.25, VERDICT: PASS\\n');",
+  "  write('comment.txt', 'the comment\\n');",
+  "  write('post.txt', 'post\\n');",
+  "} else if (mode === 'skip') {",
+  "  write('verdict.txt', 'NO VERDICT (tier)\\n');",
+  "  write('summary.txt', 'account none, credit none, model none, cost_usd 0, NO VERDICT (tier)\\n');",
+  "  write('post.txt', 'skip\\n');",
+  "} else if (mode === 'redacted') {",
+  "  write('summary.txt', 'must never reach the summary\\n');",
+  "  write('post.txt', 'redacted\\n');",
+  '  process.exit(1);',
+  "} else if (mode === 'crash') {",
+  // Half-written files and a red exit, with no decision: post.txt is still the step's own.
+  "  write('summary.txt', 'half written\\n');",
+  "  write('comment.txt', 'left behind\\n');",
+  '  process.exit(3);',
+  "} else if (mode === 'post-then-crash') {",
+  // The whole decision was written, and then the process failed.
+  "  write('verdict.txt', 'VERDICT: PASS\\n');",
+  "  write('summary.txt', 'account BH1, credit c, model m, cost_usd 1.25, VERDICT: PASS\\n');",
+  "  write('comment.txt', 'the comment\\n');",
+  "  write('post.txt', 'post\\n');",
+  '  process.exit(3);',
+  "} else if (mode === 'killed-after-the-call') {",
+  // The model call had started, and the process is gone before it wrote a decision.
+  "  write('call-started', 'started\\n');",
+  "  write('summary.txt', 'half written\\n');",
+  "  write('comment.txt', 'left behind\\n');",
+  "  process.kill(process.pid, 'SIGKILL');",
+  "} else if (mode === 'post-with-the-mark') {",
+  "  write('call-started', 'started\\n');",
+  "  write('verdict.txt', 'VERDICT: PASS\\n');",
+  "  write('summary.txt', 'account BH1, credit c, model m, cost_usd 1.25, VERDICT: PASS\\n');",
+  "  write('comment.txt', 'the comment\\n');",
+  "  write('post.txt', 'post\\n');",
+  "} else if (mode === 'redacted-with-the-mark') {",
+  "  write('call-started', 'started\\n');",
+  "  write('post.txt', 'redacted\\n');",
+  "  process.exit(1);",
+  "} else if (mode === 'ended-after-the-call') {",
+  // The same, with a clean exit: the runner's own last line of defence wrote only its line.
+  "  write('call-started', 'started\\n');",
+  "  write('verdict.txt', 'NO VERDICT (error: runner)\\n');",
+  '}',
+  '',
+].join('\n');
+
+// Run the Review step's own script against a stand-in runner in the checkout.
+const runCiReviewerReviewStep = (mode, { withRunner = true, leftOver = null } = {}) => {
+  const script = namedStepScript(read(CI_REVIEWER), 'Review');
+  const files = withRunner ? { 'scripts/ci-reviewer/runner.mjs': CI_REVIEWER_STUB_RUNNER } : { 'scripts/keep.txt': 'x\n' };
+  return withCiReviewerScratch(files, ({ dir, work, runnerTemp, commands, text }) => {
+    const log = join(dir, 'runner.log');
+    const out = join(runnerTemp, 'ci-reviewer-out');
+    if (leftOver !== null) {
+      mkdirSync(out, { recursive: true });
+      writeFileSync(join(out, leftOver), 'left by an earlier run\n');
+    }
+    const run = runCiReviewerScript(script, {
+      cwd: work,
+      env: {
+        PATH: `${dirname(process.execPath)}:${process.env.PATH}`,
+        HOME: dir,
+        TMPDIR: dir,
+        RUNNER_TEMP: runnerTemp,
+        ...commands,
+        CI_REVIEWER_OUT: out,
+        STUB_LOG: log,
+        STUB_MODE: mode,
+      },
+    });
+    return {
+      status: run.status,
+      work,
+      log: text(log),
+      output: text(commands.GITHUB_OUTPUT),
+      summary: text(commands.GITHUB_STEP_SUMMARY),
+      otherCommands: `${text(commands.GITHUB_ENV)}${text(commands.GITHUB_PATH)}`,
+      files: existsSync(out) ? readdirSync(out).sort() : [],
+      verdict: text(join(out, 'verdict.txt')),
+      post: text(join(out, 'post.txt')),
+    };
+  });
+};
+
+test('CI reviewer v2: the Review step starts main\'s runner once, with no argument, and hands on only post, skip or redacted', () => {
+  const posted = runCiReviewerReviewStep('post');
+  assert.equal(posted.status, 0);
+  assert.equal(posted.output, 'comment=post\n');
+  // Started once, from the checkout, with no argument: the pull request is
+  // named in the environment only.
+  assert.equal(posted.log, `${JSON.stringify({ argv: [], cwd: posted.work })}\n`);
+  assert.equal(posted.summary, '### CI reviewer\naccount BH1, credit c, model m, cost_usd 1.25, VERDICT: PASS\n');
+  assert.deepEqual(posted.files, ['comment.txt', 'post.txt', 'summary.txt', 'verdict.txt']);
+  assert.equal(posted.otherCommands, '');
+
+  const skipped = runCiReviewerReviewStep('skip');
+  assert.equal(skipped.status, 0);
+  assert.equal(skipped.output, 'comment=skip\n');
+  assert.equal(skipped.post, 'skip\n');
+
+  // Redacted: the post job gets the one word, and nothing of the run reaches
+  // the job summary. The step is green: the post job needs this job's output,
+  // and it is the post job that ends red.
+  const redacted = runCiReviewerReviewStep('redacted');
+  assert.equal(redacted.status, 0);
+  assert.equal(redacted.output, 'comment=redacted\n');
+  assert.equal(redacted.summary, '');
+
+  // A runner that fails with no decision and before the model call posts
+  // nothing: its half-written files are replaced, and the comment it left is removed.
+  const crashed = runCiReviewerReviewStep('crash');
+  assert.equal(crashed.status, 0);
+  assert.equal(crashed.output, 'comment=skip\n');
+  assert.equal(crashed.verdict, 'NO VERDICT (error: review)\n');
+  assert.equal(crashed.post, 'skip\n');
+  assert.deepEqual(crashed.files, ['post.txt', 'summary.txt', 'verdict.txt']);
+  assert.equal(crashed.summary, '### CI reviewer\nNO VERDICT (error: review)\n');
+
+  // A decision the runner wrote is handed on whatever its exit code. The review
+  // was paid for, so its cost must reach the post job, which checks every file again.
+  const late = runCiReviewerReviewStep('post-then-crash');
+  assert.equal(late.status, 0);
+  assert.equal(late.output, 'comment=post\n');
+  assert.equal(late.post, 'post\n');
+  assert.equal(late.verdict, 'VERDICT: PASS\n');
+  assert.deepEqual(late.files, ['comment.txt', 'post.txt', 'summary.txt', 'verdict.txt']);
+
+  // The model call had started and the runner is gone, with no decision. The
+  // cost is not known, so the post job is told to post the bare line, which
+  // the ledger counts at the most one review can cost. No half-written file is handed on.
+  for (const mode of ['killed-after-the-call', 'ended-after-the-call']) {
+    const lost = runCiReviewerReviewStep(mode);
+    assert.equal(lost.status, 0, mode);
+    assert.equal(lost.output, 'comment=redacted\n', mode);
+    assert.equal(lost.post, 'redacted\n', mode);
+    assert.deepEqual(lost.files, ['call-started', 'post.txt'], mode);
+    assert.equal(lost.summary, '', mode);
+  }
+  // The mark counts only for this run. One left in the folder by an earlier run
+  // is removed before the runner starts: a run that spent nothing is not billed.
+  const stale = runCiReviewerReviewStep('skip', { leftOver: 'call-started' });
+  assert.equal(stale.output, 'comment=skip\n');
+  assert.equal(stale.post, 'skip\n');
+  assert.equal(stale.files.includes('call-started'), false);
+  const staleSilent = runCiReviewerReviewStep('silent', { leftOver: 'call-started' });
+  assert.equal(staleSilent.output, 'comment=skip\n');
+  // With a decision to post, a mark that is still there changes nothing: the
+  // decision carries the cost. The runner removes its mark last, so a run that
+  // stops between the two leaves both.
+  const both = runCiReviewerReviewStep('post-with-the-mark');
+  assert.equal(both.output, 'comment=post\n');
+  assert.equal(both.post, 'post\n');
+  assert.equal(both.verdict, 'VERDICT: PASS\n');
+  assert.deepEqual(both.files, ['call-started', 'comment.txt', 'post.txt', 'summary.txt', 'verdict.txt']);
+  // The runner found a secret shape after the call had started: redacted stays redacted.
+  const redactedLate = runCiReviewerReviewStep('redacted-with-the-mark');
+  assert.equal(redactedLate.output, 'comment=redacted\n');
+  assert.equal(redactedLate.status, 0);
+
+  // A runner that wrote nothing, and a checkout with no runner at all.
+  const silent = runCiReviewerReviewStep('silent');
+  assert.equal(silent.status, 0);
+  assert.equal(silent.output, 'comment=skip\n');
+  assert.equal(silent.post, 'skip\n');
+  const missing = runCiReviewerReviewStep('post', { withRunner: false });
+  assert.equal(missing.status, 0);
+  assert.equal(missing.output, 'comment=skip\n');
+  assert.equal(missing.verdict, 'NO VERDICT (error: review)\n');
+  assert.equal(missing.log, null);
+});
+
+// The values a step's `env:` block gives a script, for one run. Every entry
+// is read from the workflow itself, so a name the workflow writes and main's
+// code does not read shows up in the test that uses this.
+const ciReviewerStepEnv = (rawJob, stepName, context) => Object.fromEntries(
+  stepEnvLines(stepBlock(rawJob, stepName)).map((line) => {
+    const at = line.indexOf(': ');
+    assert.notEqual(at, -1, `an env line this test cannot read: ${line}`);
+    const written = line.slice(at + 2);
+    const value = written === '""' ? '' : written.replace(/\$\{\{ ([^}]+) \}\}/g, (_whole, name) => {
+      assert.ok(Object.hasOwn(context, name), `${stepName}: the test has no value for ${name}`);
+      return context[name];
+    });
+    return [line.slice(0, at), value];
+  }),
+);
+// Loaded into the runner's own process before anything else: every request it
+// would make is written down and then refused, so no test reaches the network.
+const CI_REVIEWER_NO_NETWORK = [
+  "import fs from 'node:fs';",
+  'globalThis.fetch = async (url, options = {}) => {',
+  "  const sent = typeof options.headers?.Authorization === 'string' ? options.headers.Authorization : '';",
+  '  fs.appendFileSync(process.env.STUB_FETCH_LOG, `${JSON.stringify({',
+  '    url: String(url),',
+  '    method: options.method,',
+  '    withJobToken: sent === `Bearer ${process.env.CI_REVIEWER_GITHUB_TOKEN}`,',
+  '  })}\\n`);',
+  "  throw new Error('no network in this test');",
+  '};',
+  '',
+].join('\n');
+
+// The Review step's own script, starting main's real runner from this
+// checkout, with the values the workflow's own env block gives it.
+const runCiReviewerRealRunner = ({ context = {}, tokenRequest = true, ledger = 'ok' }) => {
+  const w = read(CI_REVIEWER);
+  const script = namedStepScript(w, 'Review');
+  return withCiReviewerScratch({ 'no-network.mjs': CI_REVIEWER_NO_NETWORK }, ({ dir, work, runnerTemp, commands, text }) => {
+    const fetchLog = join(dir, 'fetch.log');
+    if (ledger !== null) {
+      writeFileSync(join(runnerTemp, 'ci-reviewer-ledger.ok'), `${ledger}\n`);
+      writeFileSync(join(runnerTemp, 'ci-reviewer-comments.json'), '[]\n');
+    }
+    const stepEnv = ciReviewerStepEnv(rawJobBlock(w, 'review'), 'Review', {
+      'github.event_name': 'workflow_dispatch',
+      'github.ref': 'refs/heads/main',
+      'github.token': CI_REVIEWER_CANARY,
+      'needs.gate.outputs.paid': 'on',
+      'inputs.pr': '7',
+      'inputs.head': 'a'.repeat(40),
+      'runner.temp': runnerTemp,
+      ...context,
+    });
+    const run = runCiReviewerScript(script, {
+      cwd: repoRoot,
+      env: {
+        PATH: `${dirname(process.execPath)}:${process.env.PATH}`,
+        HOME: dir,
+        TMPDIR: dir,
+        RUNNER_TEMP: runnerTemp,
+        GITHUB_REPOSITORY: 'o/r',
+        NODE_OPTIONS: `--import=${pathToFileURL(join(work, 'no-network.mjs')).href}`,
+        STUB_FETCH_LOG: fetchLog,
+        ...(tokenRequest
+          ? { ACTIONS_ID_TOKEN_REQUEST_URL: 'https://example.invalid/token', ACTIONS_ID_TOKEN_REQUEST_TOKEN: `request-${CI_REVIEWER_CANARY}` }
+          : {}),
+        ...commands,
+        ...stepEnv,
+      },
+    });
+    const out = join(runnerTemp, 'ci-reviewer-out');
+    return {
+      status: run.status,
+      log: `${run.stdout ?? ''}${run.stderr ?? ''}`,
+      line: (text(join(out, 'verdict.txt')) ?? '').split('\n')[0],
+      post: text(join(out, 'post.txt')),
+      output: text(commands.GITHUB_OUTPUT),
+      requests: (text(fetchLog) ?? '').split('\n').filter(Boolean).map((entry) => JSON.parse(entry)),
+      outFiles: existsSync(out) ? readdirSync(out).sort() : [],
+      tokenFolders: readdirSync(runnerTemp).filter((name) => name.startsWith('ci-reviewer-oidc')),
+    };
+  });
+};
+
+test('CI reviewer v2: main\'s runner reads the workflow\'s own switches: a run that is not a paid dispatch from main makes no request', () => {
+  // Each stop below comes before anything is read from GitHub and before any
+  // token is asked for. The values come from the Review step's env block.
+  const stops = [
+    ['the paid switch is off', { context: { 'needs.gate.outputs.paid': 'off' } }, 'NO VERDICT (paused)'],
+    ['the gate gave no answer', { context: { 'needs.gate.outputs.paid': '' } }, 'NO VERDICT (paused)'],
+    ['the switch is another spelling of on', { context: { 'needs.gate.outputs.paid': 'ON' } }, 'NO VERDICT (paused)'],
+    ['the event is a push', { context: { 'github.event_name': 'push' } }, 'NO VERDICT (not a dispatch from main)'],
+    ['the event is a pull request', { context: { 'github.event_name': 'pull_request' } }, 'NO VERDICT (not a dispatch from main)'],
+    ['the ref is another branch', { context: { 'github.ref': 'refs/heads/ci/ci-reviewer-v2' } }, 'NO VERDICT (not a dispatch from main)'],
+    ['the ref is a pull request', { context: { 'github.ref': 'refs/pull/7/merge' } }, 'NO VERDICT (not a dispatch from main)'],
+    ['the job has no token request', { tokenRequest: false }, 'NO VERDICT (no credentials)'],
+    ['the ledger step wrote nothing', { ledger: null }, 'NO VERDICT (error: ledger)'],
+    ['the ledger is unreadable', { ledger: 'unreadable' }, 'NO VERDICT (error: ledger)'],
+    ['the checkout has no account table', { ledger: 'missing' }, 'NO VERDICT (no account)'],
+  ];
+  for (const [label, input, line] of stops) {
+    const result = runCiReviewerRealRunner(input);
+    assert.equal(result.status, 0, `${label}: ${result.log}`);
+    assert.equal(result.line, line, label);
+    assert.equal(result.log, `${line}\n`, label);
+    assert.equal(result.output, 'comment=skip\n', label);
+    assert.equal(result.post, 'skip\n', label);
+    assert.deepEqual(result.requests, [], `${label}: a request was made`);
+    assert.deepEqual(result.outFiles, ['post.txt', 'summary.txt', 'verdict.txt'], label);
+    assert.deepEqual(result.tokenFolders, [], `${label}: a token folder was made`);
+  }
+
+  // The control: with every switch on, the first thing the runner does is one
+  // GET of the pull request, with the job's read-only token. Here it is
+  // refused, so the run ends before any token is asked for.
+  const paid = runCiReviewerRealRunner({});
+  assert.equal(paid.status, 0, paid.log);
+  assert.deepEqual(paid.requests, [
+    { url: 'https://api.github.com/repos/o/r/pulls/7', method: 'GET', withJobToken: true },
+  ]);
+  assert.equal(paid.line, 'NO VERDICT (error: github)');
+  assert.equal(paid.output, 'comment=skip\n');
+  assert.deepEqual(paid.tokenFolders, []);
+  assert.equal(paid.log.includes(CI_REVIEWER_CANARY), false);
+});
+
+// Run the ledger step's own script against a stand-in `gh`. The step holds
+// the token request credential in CI, so the canary stands in for it here.
+const runCiReviewerLedgerStep = ({ tableText, payload, ghExit = 0 }) => {
+  const script = namedStepScript(read(CI_REVIEWER), 'Read the verdict ledger');
+  const files = tableText === null ? { 'scripts/keep.txt': 'x\n' } : { 'scripts/ci-reviewer/accounts.json': tableText };
+  return withCiReviewerScratch(files, ({ dir, work, runnerTemp, bin, commands, text }) => {
+    const ghLog = join(dir, 'gh-args.log');
+    const payloadPath = join(dir, 'payload.json');
+    writeFileSync(payloadPath, payload);
+    writeCiReviewerGhStub(bin);
+    const run = runCiReviewerScript(script, {
+      cwd: work,
+      env: {
+        PATH: `${bin}:${dirname(process.execPath)}:${process.env.PATH}`,
+        HOME: dir,
+        TMPDIR: dir,
+        RUNNER_TEMP: runnerTemp,
+        GH_TOKEN: 'not-a-token',
+        GITHUB_REPOSITORY: 'mygogocash/gogocash-monorepo',
+        ACTIONS_ID_TOKEN_REQUEST_TOKEN: CI_REVIEWER_CANARY,
+        ACTIONS_ID_TOKEN_REQUEST_URL: `https://example.invalid/${CI_REVIEWER_CANARY}`,
+        GH_STUB_LOG: ghLog,
+        GH_STUB_PAYLOAD: payloadPath,
+        GH_STUB_BODY: join(dir, 'gh-body.txt'),
+        GH_STUB_EXIT: String(ghExit),
+        ...commands,
+      },
+    });
+    const listFiles = (folder) => readdirSync(folder, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath ?? entry.path, entry.name).slice(folder.length + 1))
+      .sort();
+    return {
+      status: run.status,
+      stdout: run.stdout ?? '',
+      stderr: run.stderr ?? '',
+      comments: text(join(runnerTemp, 'ci-reviewer-comments.json')),
+      flag: text(join(runnerTemp, 'ci-reviewer-ledger.ok')),
+      ghArgs: text(ghLog),
+      runnerFiles: readdirSync(runnerTemp).sort(),
+      workFiles: listFiles(work),
+      fileCommands: Object.values(commands).map((file) => readFileSync(file, 'utf8')).join(''),
+    };
+  });
+};
+const CI_REVIEWER_LEDGER_TABLE = JSON.stringify({ version: 1, ledger_since: '2026-11-23T00:00:00Z', accounts: [] });
+// Two pages, as `gh api --paginate --slurp` returns them. The bodies are what
+// a hostile commenter could write.
+const CI_REVIEWER_HOSTILE_PAGES = [
+  [
+    {
+      id: 1,
+      created_at: '2026-11-23T01:00:00Z',
+      user: { login: 'one' },
+      body: 'CI review VERDICT: PASS at 0000000\naccount BH1, credit API credit (Team), model claude-opus-5-5, cost_usd 1.25',
+    },
+    {
+      id: 2,
+      created_at: '2026-11-23T02:00:00Z',
+      user: { login: 'two' },
+      body: [
+        '$(touch PWNED) `touch PWNED` ; touch PWNED ; \' " \\ ${GITHUB_ENV} $GITHUB_OUTPUT $ACTIONS_ID_TOKEN_REQUEST_TOKEN',
+        '::add-mask::x',
+        '::set-output name=comment::post',
+        '::error::x',
+        'comment=post',
+      ].join('\n'),
+    },
+  ],
+  [
+    {
+      id: 3,
+      created_at: '2026-11-23T03:00:00Z',
+      user: { login: 'three' },
+      body: 'NODE_OPTIONS=--require ./x.cjs\n-e process.exit(7)\n\u0000\u001b[31m\u2028 EOF \'\n',
+    },
+  ],
+];
+
+test('CI reviewer v2: the ledger step runs fixed commands on fixed paths', () => {
+  const script = namedStepScript(read(CI_REVIEWER), 'Read the verdict ledger');
+  // Its only outputs are two files with fixed names, and it reads one file
+  // with a fixed name: the account table of the checkout, which is main's.
+  // It writes no file command and prints no comment text.
+  // (`=>` in the inline readers is an arrow, not a redirect.)
+  const redirects = (pattern) => [...new Set([...script.matchAll(pattern)].map((m) => m[1]))].sort();
+  assert.deepEqual(redirects(/(?<![=>])>>?\s*("[^"]*"|[^\s)"]+)/g), ['"$comments"', '"$flag"', '/dev/null']);
+  assert.deepEqual(redirects(/<\s*("[^"]*"|[^\s)"]+)/g), ['scripts/ci-reviewer/accounts.json']);
+  assert.match(script, /^comments="\$RUNNER_TEMP\/ci-reviewer-comments\.json"$/m);
+  assert.match(script, /^flag="\$RUNNER_TEMP\/ci-reviewer-ledger\.ok"$/m);
+  assert.doesNotMatch(script, /GITHUB_(?:OUTPUT|ENV|PATH|STEP_SUMMARY)/);
+  assert.doesNotMatch(script, /(?:^|[\s;|&(])(?:eval|echo|cat|tee|source|xargs)\s/m);
+  // One read of the comment list, cut at the bound before it reaches a variable.
+  assert.deepEqual(
+    script.split('\n').filter((line) => /\bgh\b/.test(line)).map((line) => line.trim()),
+    ['body="$(gh api --paginate --slurp "/repos/${GITHUB_REPOSITORY}/issues/comments?since=${since}&per_page=100" 2>/dev/null | head -c 33554432)"'],
+  );
+
+  const hostile = runCiReviewerLedgerStep({
+    tableText: CI_REVIEWER_LEDGER_TABLE,
+    payload: JSON.stringify(CI_REVIEWER_HOSTILE_PAGES),
+  });
+  assert.equal(hostile.status, 0, hostile.stderr);
+  assert.equal(hostile.stdout, '');
+  assert.equal(hostile.stderr, '');
+  assert.equal(hostile.flag, 'ok\n');
+  // The pages become one list, byte for byte. A list of pages left as it is
+  // would hold no comment the runner can read, and so would count no spend.
+  assert.equal(hostile.comments, JSON.stringify(CI_REVIEWER_HOSTILE_PAGES.flat()));
+  assert.equal(
+    hostile.ghArgs,
+    'api\n--paginate\n--slurp\n/repos/mygogocash/gogocash-monorepo/issues/comments?since=2026-11-23T00:00:00Z&per_page=100\n',
+  );
+  assert.deepEqual(hostile.runnerFiles, ['ci-reviewer-comments.json', 'ci-reviewer-ledger.ok']);
+  // Nothing is written into the checkout.
+  assert.deepEqual(hostile.workFiles, ['scripts/ci-reviewer/accounts.json']);
+  assert.equal(hostile.fileCommands, '');
+  for (const field of ['stdout', 'stderr', 'comments', 'flag', 'ghArgs', 'fileCommands']) {
+    assert.equal(hostile[field].includes(CI_REVIEWER_CANARY), false, `${field} holds the request credential`);
+  }
+
+  // Every failure says unreadable or missing and leaves an empty list. Spend
+  // that cannot be read is never read as zero spend.
+  const failures = [
+    ['gh fails', { tableText: CI_REVIEWER_LEDGER_TABLE, payload: '[]', ghExit: 1 }, 'unreadable\n', true],
+    ['the reply is not a list', { tableText: CI_REVIEWER_LEDGER_TABLE, payload: '{"message":"Not Found"}' }, 'unreadable\n', true],
+    ['the reply is not JSON', { tableText: CI_REVIEWER_LEDGER_TABLE, payload: '[[' }, 'unreadable\n', true],
+    ['the table has no ledger_since', { tableText: '{"version":1}', payload: '[]' }, 'unreadable\n', false],
+    ['the ledger_since is not a date', { tableText: '{"version":1,"ledger_since":"2026-11-23T00:00:00Z&per_page=1"}', payload: '[]' }, 'unreadable\n', false],
+    ['the table is not JSON', { tableText: '{', payload: '[]' }, 'unreadable\n', false],
+    ['the checkout has no table', { tableText: null, payload: '[]' }, 'missing\n', false],
+  ];
+  for (const [label, input, flag, ghCalled] of failures) {
+    const result = runCiReviewerLedgerStep(input);
+    assert.equal(result.status, 0, `${label}: ${result.stderr}`);
+    assert.equal(result.flag, flag, label);
+    assert.equal(result.comments, '[]\n', label);
+    assert.equal(result.ghArgs !== null, ghCalled, label);
+    assert.equal(result.stdout, '', label);
+    assert.equal(result.fileCommands, '', label);
+    assert.equal(`${result.stderr}${result.comments}`.includes(CI_REVIEWER_CANARY), false, label);
+  }
+});
+
+test('CI reviewer v2: the ledger step reads at most 32 MiB of comments, and a longer list is unreadable', () => {
+  // JSON may hold any amount of blank space, so a list of a chosen size is cheap to build.
+  const padded = (bytes) => `[[${' '.repeat(bytes - 4)}]]`;
+  const mib = 1024 * 1024;
+  const under = runCiReviewerLedgerStep({ tableText: CI_REVIEWER_LEDGER_TABLE, payload: padded(32 * mib) });
+  assert.equal(under.status, 0, under.stderr);
+  assert.equal(under.flag, 'ok\n');
+  assert.equal(under.comments, '[]');
+  // One byte more is cut, does not parse, and is never read as an empty ledger.
+  for (const bytes of [32 * mib + 1, 40 * mib]) {
+    const over = runCiReviewerLedgerStep({ tableText: CI_REVIEWER_LEDGER_TABLE, payload: padded(bytes) });
+    assert.equal(over.status, 0, over.stderr);
+    assert.equal(over.flag, 'unreadable\n', `${bytes} bytes`);
+    assert.equal(over.comments, '[]\n', `${bytes} bytes`);
+    assert.equal(over.stdout, '');
+  }
+});
+
+test('CI reviewer v2: the last review step removes the token folder and prints nothing', () => {
+  const w = read(CI_REVIEWER);
+  const rawReview = rawJobBlock(w, 'review');
+  assert.equal(jobStepIds(rawReview).at(-1), 'name: Remove the token folder');
+  const step = stepBlock(rawReview, 'Remove the token folder');
+  assert.match(step, /^ {8}if: always\(\)$/m);
+  assert.doesNotMatch(step, /continue-on-error|working-directory|shell:|uses:/);
+  const script = namedStepScript(w, 'Remove the token folder');
+  assert.doesNotMatch(script, /\b(?:echo|printf|cat|ls|find|tee)\b/);
+  assert.match(script, /^if \[ -n "\$\{RUNNER_TEMP:-\}" \]; then$/m);
+
+  const dir = mkdtempSync(join(tmpdir(), 'ci-reviewer-token-'));
+  try {
+    const runnerTemp = join(dir, 'runner');
+    const elsewhere = join(dir, 'elsewhere');
+    // The runner's folder has a random suffix. Version 1's had none.
+    const folders = ['ci-reviewer-oidc', 'ci-reviewer-oidc-0123456789abcdef'];
+    for (const base of [runnerTemp, elsewhere]) {
+      for (const folder of folders) {
+        mkdirSync(join(base, folder, 'cache'), { recursive: true });
+        mkdirSync(join(base, folder, 'home', '.config'), { recursive: true });
+        writeFileSync(join(base, folder, 'token'), CI_REVIEWER_CANARY);
+        writeFileSync(join(base, folder, 'cache', 'minted.json'), CI_REVIEWER_CANARY);
+      }
+      mkdirSync(join(base, 'ci-reviewer-out'));
+      writeFileSync(join(base, 'ci-reviewer-out', 'verdict.txt'), 'NO VERDICT (tier)\n');
+      writeFileSync(join(base, 'ci-reviewer-comments.json'), '[]\n');
+    }
+    const run = (env) => runCiReviewerScript(script, {
+      cwd: elsewhere,
+      env: { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, ...env },
+    });
+    const kept = ['ci-reviewer-comments.json', 'ci-reviewer-out'];
+
+    const removed = run({ RUNNER_TEMP: runnerTemp });
+    assert.equal(removed.status, 0, removed.stderr);
+    assert.equal(`${removed.stdout}${removed.stderr}`, '');
+    assert.deepEqual(readdirSync(runnerTemp).sort(), kept);
+    assert.equal(readFileSync(join(runnerTemp, 'ci-reviewer-out', 'verdict.txt'), 'utf8'), 'NO VERDICT (tier)\n');
+    // Only RUNNER_TEMP is touched: the working directory keeps its folders.
+    assert.deepEqual(readdirSync(elsewhere).sort(), [...kept, ...folders].sort());
+
+    const again = run({ RUNNER_TEMP: runnerTemp });
+    assert.equal(again.status, 0, again.stderr);
+    assert.equal(`${again.stdout}${again.stderr}`, '');
+
+    const noTemp = run({});
+    assert.equal(noTemp.status, 0, noTemp.stderr);
+    assert.equal(`${noTemp.stdout}${noTemp.stderr}`, '');
+    assert.deepEqual(readdirSync(elsewhere).sort(), [...kept, ...folders].sort());
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CI reviewer v2: the post job runs main\'s re-check from a checkout of main and posts only the file that re-check wrote', () => {
+  const w = read(CI_REVIEWER);
+  const rawPost = rawJobBlock(w, 'post');
+  const postJob = jobBlock(w, 'post');
+  assert.deepEqual(jobStepIds(rawPost), CI_REVIEWER_POST_STEPS);
+  assert.match(rawPost, /^ {4}runs-on: depot-ubuntu-24\.04\n {4}timeout-minutes: 10\n/m);
+  assert.doesNotMatch(rawPost, /^ {4}(?:env|container|services|defaults|strategy|environment|outputs):/m);
+  assert.doesNotMatch(rawPost, /ANTHROPIC|id-token/);
+  assert.deepEqual([...postJob.matchAll(/uses: (\S+)/g)].map((m) => m[1]), [
+    'actions/setup-node@820762786026740c76f36085b0efc47a31fe5020',
+    'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+    'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333',
+  ]);
+  // Node and main's files are on disk before any byte of the artifact is.
+  assert.ok(rawPost.indexOf('actions/setup-node@') < rawPost.indexOf('actions/checkout@'));
+  assert.ok(rawPost.indexOf('actions/checkout@') < rawPost.indexOf('actions/download-artifact@'));
+  assert.deepEqual(ciReviewerUsesStep(rawPost, 'actions/setup-node@'), [
+    `      - ${CI_REVIEWER_SETUP_NODE}`,
+    '        with:',
+    '          node-version: "26.5.1"',
+    '          # Installs nothing, so skip the npm cache lookup (#4079).',
+    '          package-manager-cache: false',
+  ]);
+
+  // The artifact is the review job's own upload, taken by its id, into a
+  // folder of its own outside the checkout.
+  assert.equal((w.match(/actions\/upload-artifact@/g) ?? []).length, 1);
+  assert.equal((w.match(/actions\/download-artifact@/g) ?? []).length, 1);
+  assert.deepEqual(stepBlock(rawPost, 'Download the verdict').split('\n').map((line) => line.trim()), [
+    '- name: Download the verdict',
+    "if: needs.review.result == 'success' && needs.review.outputs.comment == 'post' && needs.review.outputs.verdict_artifact_id != ''",
+    'uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2',
+    'with:',
+    'artifact-ids: ${{ needs.review.outputs.verdict_artifact_id }}',
+    'path: ${{ runner.temp }}/ci-reviewer-verdict',
+    "# Main's post-check.mjs decides what is posted. It writes comment.txt",
+    "# into this job's own folder only when there is a text to post, and",
+    '# this step posts that file and no other. A comment that cannot be',
+    '# posted is tried three times. Then the bare line is posted instead,',
+    '# which the ledger counts at the most one review can cost, and the',
+    '# job is red.',
+  ]);
+
+  const step = stepBlock(rawPost, CI_REVIEWER_POST_STEP);
+  assert.doesNotMatch(step, /^ {8}(?:id|continue-on-error|working-directory|shell):/m);
+  // It runs for the two words of the review job that stand for a decision to post.
+  assert.deepEqual(step.split('\n').filter((line) => /^ {8}if: /.test(line)).map((line) => line.trim()), [CI_REVIEWER_POST_STEP_IF]);
+  assert.deepEqual(stepEnvLines(step), [
+    'GH_TOKEN: ${{ github.token }}',
+    'GH_REPO: ${{ github.repository }}',
+    'CI_REVIEWER_GITHUB_TOKEN: ${{ github.token }}',
+    'CI_REVIEWER_COMMENT: ${{ needs.review.outputs.comment }}',
+    'CI_REVIEWER_PR: ${{ inputs.pr }}',
+    'CI_REVIEWER_HEAD: ${{ inputs.head }}',
+    'CI_REVIEWER_OUT: ${{ runner.temp }}/ci-reviewer-verdict',
+    'CI_REVIEWER_POST_OUT: ${{ runner.temp }}/ci-reviewer-post',
+  ]);
+  // The whole script. The folder that is posted from is never the artifact's.
+  assert.deepEqual(namedStepScript(w, CI_REVIEWER_POST_STEP).split('\n'), CI_REVIEWER_SCRIPTS[CI_REVIEWER_POST_STEP]);
+
+  // The bare line of a review that left no word. It runs after a cancel too,
+  // reads nothing of the review, and is handed the pull request, the head and
+  // the token to post with.
+  const bare = stepBlock(rawPost, CI_REVIEWER_BARE_STEP);
+  assert.doesNotMatch(bare, /^ {8}(?:id|uses|with|continue-on-error|working-directory|shell):/m);
+  assert.deepEqual(bare.split('\n').filter((line) => /^ {8}if: /.test(line)).map((line) => line.trim()), [CI_REVIEWER_BARE_STEP_IF]);
+  assert.deepEqual(stepEnvLines(bare), [
+    'GH_TOKEN: ${{ github.token }}',
+    'GH_REPO: ${{ github.repository }}',
+    'CI_REVIEWER_PR: ${{ inputs.pr }}',
+    'CI_REVIEWER_HEAD: ${{ inputs.head }}',
+  ]);
+  assert.deepEqual(namedStepScript(w, CI_REVIEWER_BARE_STEP).split('\n'), CI_REVIEWER_SCRIPTS[CI_REVIEWER_BARE_STEP]);
+  assert.ok(rawPost.indexOf(`- name: ${CI_REVIEWER_POST_STEP}`) < rawPost.indexOf(`- name: ${CI_REVIEWER_BARE_STEP}`));
+  assert.doesNotMatch(postJob, /\b(?:npx|npm|yarn|pnpm|bun|deno|corepack|python3?|curl|wget|eval|source|sudo|make)\b/);
+  assert.doesNotMatch(postJob, /GITHUB_(?:OUTPUT|ENV|PATH|STEP_SUMMARY)/);
+
+  // In the paid group, a newly queued review cancels a waiting post. The
+  // verdict comment is the spend ledger's only record, so it would be lost.
+  assert.doesNotMatch(rawPost, /concurrency/);
+  assert.doesNotMatch(rawPost, /ci-reviewer-paid/);
+  assert.equal((w.match(/ci-reviewer-paid/g) ?? []).length, 1);
+  assert.equal((stripComments(w).match(/^\s*concurrency:/gm) ?? []).length, 1);
+});
+
+// Run the post step's own script. `module` is the text of
+// scripts/ci-reviewer/post-check.mjs in the scratch checkout, or null for a
+// checkout that has none.
+const runCiReviewerPostStep = ({ module, env = {}, arrange }) => {
+  const script = namedStepScript(read(CI_REVIEWER), CI_REVIEWER_POST_STEP);
+  const files = module === null ? { 'scripts/keep.txt': 'x\n' } : { 'scripts/ci-reviewer/post-check.mjs': module };
+  return withCiReviewerScratch(files, ({ dir, work, runnerTemp, bin, text }) => {
+    const ghLog = join(dir, 'gh-args.log');
+    const ghBody = join(dir, 'gh-body.txt');
+    const ghPosted = join(dir, 'gh-posted.log');
+    const sleepLog = join(dir, 'sleep.log');
+    const out = join(runnerTemp, 'ci-reviewer-verdict');
+    const postOut = join(runnerTemp, 'ci-reviewer-post');
+    writeCiReviewerGhStub(bin);
+    writeCiReviewerSleepStub(bin);
+    arrange?.({ out, postOut });
+    const run = runCiReviewerScript(script, {
+      cwd: work,
+      env: {
+        PATH: `${bin}:${dirname(process.execPath)}:${process.env.PATH}`,
+        HOME: dir,
+        TMPDIR: dir,
+        RUNNER_TEMP: runnerTemp,
+        GH_TOKEN: CI_REVIEWER_CANARY,
+        GH_REPO: 'o/r',
+        GITHUB_REPOSITORY: 'o/r',
+        CI_REVIEWER_GITHUB_TOKEN: CI_REVIEWER_CANARY,
+        CI_REVIEWER_COMMENT: 'post',
+        CI_REVIEWER_PR: '7',
+        CI_REVIEWER_HEAD: 'a'.repeat(40),
+        CI_REVIEWER_OUT: out,
+        CI_REVIEWER_POST_OUT: postOut,
+        GH_STUB_LOG: ghLog,
+        GH_STUB_BODY: ghBody,
+        GH_STUB_POSTED: ghPosted,
+        GH_STUB_CALLS: join(dir, 'gh-calls.txt'),
+        SLEEP_STUB_LOG: sleepLog,
+        ...env,
+      },
+    });
+    return {
+      status: run.status,
+      stdout: run.stdout ?? '',
+      stderr: run.stderr ?? '',
+      ghArgs: text(ghLog),
+      posted: text(ghBody),
+      // The first line of each comment that was posted, and each pause.
+      postedLines: (text(ghPosted) ?? '').split('\n').filter(Boolean),
+      sleeps: (text(sleepLog) ?? '').split('\n').filter(Boolean),
+      postOut,
+    };
+  });
+};
+// Run the bare-line step's own script, with a stand-in `gh` and `sleep`.
+const runCiReviewerBareStep = ({ env = {} } = {}) => {
+  const script = namedStepScript(read(CI_REVIEWER), CI_REVIEWER_BARE_STEP);
+  return withCiReviewerScratch({ 'scripts/keep.txt': 'x\n' }, ({ dir, work, runnerTemp, bin, text }) => {
+    const ghLog = join(dir, 'gh-args.log');
+    const ghBody = join(dir, 'gh-body.txt');
+    const ghPosted = join(dir, 'gh-posted.log');
+    const sleepLog = join(dir, 'sleep.log');
+    writeCiReviewerGhStub(bin);
+    writeCiReviewerSleepStub(bin);
+    const run = runCiReviewerScript(script, {
+      cwd: work,
+      env: {
+        PATH: `${bin}:${dirname(process.execPath)}:${process.env.PATH}`,
+        HOME: dir,
+        TMPDIR: dir,
+        RUNNER_TEMP: runnerTemp,
+        GH_TOKEN: CI_REVIEWER_CANARY,
+        GH_REPO: 'o/r',
+        CI_REVIEWER_PR: '7',
+        CI_REVIEWER_HEAD: 'a'.repeat(40),
+        GH_STUB_LOG: ghLog,
+        GH_STUB_BODY: ghBody,
+        GH_STUB_POSTED: ghPosted,
+        GH_STUB_CALLS: join(dir, 'gh-calls.txt'),
+        SLEEP_STUB_LOG: sleepLog,
+        ...env,
+      },
+    });
+    return {
+      status: run.status,
+      stdout: run.stdout ?? '',
+      stderr: run.stderr ?? '',
+      ghArgs: text(ghLog),
+      posted: text(ghBody),
+      postedLines: (text(ghPosted) ?? '').split('\n').filter(Boolean),
+      sleeps: (text(sleepLog) ?? '').split('\n').filter(Boolean),
+    };
+  });
+};
+// What the spend ledger counts for one comment of the bot, in cents, today.
+const ciReviewerLedgerOf = (body) => {
+  const table = loadReviewerTable();
+  return tallyReviewerLedger({
+    comments: [{
+      body,
+      created_at: '2026-11-25T01:00:00Z',
+      user: { type: 'Bot', login: 'depot-code-access[bot]' },
+      performed_via_github_app: { slug: 'depot-code-access' },
+    }],
+    rows: classifyReviewerAccounts(table.accounts),
+    ledgerSince: table.ledger_since,
+    now: new Date('2026-11-25T12:00:00Z'),
+  }).globalDaily;
+};
+// A stand-in for main's post-check.mjs: it writes what `STUB_COMMENT` says
+// into the job's own folder, or nothing, and exits with `STUB_CODE`.
+const CI_REVIEWER_STUB_POST_CHECK = [
+  "import fs from 'node:fs';",
+  "import path from 'node:path';",
+  "if (process.argv.length !== 2) process.exit(9);",
+  'const folder = process.env.CI_REVIEWER_POST_OUT;',
+  "if (process.env.STUB_COMMENT !== undefined) {",
+  '  fs.mkdirSync(folder, { recursive: true });',
+  "  fs.writeFileSync(path.join(folder, 'comment.txt'), process.env.STUB_COMMENT);",
+  '}',
+  "process.exit(Number(process.env.STUB_CODE ?? '0'));",
+  '',
+].join('\n');
+
+test('CI reviewer v2: the post step posts what the re-check wrote, posts nothing when it wrote nothing, and ends with its code', () => {
+  const ghCall = (postOut) => `pr\ncomment\n7\n--body-file\n${join(postOut, 'comment.txt')}\n`;
+  // A text to post, and a clean end.
+  const posted = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { STUB_COMMENT: 'built by main\n', STUB_CODE: '0' } });
+  assert.equal(posted.status, 0, posted.stderr);
+  assert.equal(posted.ghArgs, ghCall(posted.postOut));
+  assert.equal(posted.posted, 'built by main\n');
+  // The fixed redacted line: posted, and the job is red.
+  const redacted = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { STUB_COMMENT: 'redacted line\n', STUB_CODE: '1' } });
+  assert.equal(redacted.status, 1);
+  assert.equal(redacted.ghArgs, ghCall(redacted.postOut));
+  assert.equal(redacted.posted, 'redacted line\n');
+  // A failed check: nothing is posted, and the job is red.
+  const refused = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { STUB_CODE: '1' } });
+  assert.equal(refused.status, 1);
+  assert.equal(refused.ghArgs, null, 'gh was called for a failed check');
+  // The artifact's own comment is never the file that is posted, and a file
+  // left in the job's folder is not posted when the re-check wrote none.
+  const planted = ({ out, postOut }) => {
+    mkdirSync(out, { recursive: true });
+    mkdirSync(postOut, { recursive: true });
+    writeFileSync(join(out, 'comment.txt'), 'the artifact says PASS\n');
+    writeFileSync(join(postOut, 'comment.txt'), 'left here before the check\n');
+  };
+  const leftover = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { STUB_CODE: '1' }, arrange: planted });
+  assert.equal(leftover.status, 1);
+  assert.equal(leftover.ghArgs, null, 'a planted comment was posted');
+  // The same when node cannot start the re-check at all.
+  const missing = runCiReviewerPostStep({ module: null, arrange: planted });
+  assert.notEqual(missing.status, 0);
+  assert.equal(missing.ghArgs, null, 'a planted comment was posted without any check');
+  const broken = runCiReviewerPostStep({ module: 'this is not JavaScript (\n', arrange: planted });
+  assert.notEqual(broken.status, 0);
+  assert.equal(broken.ghArgs, null);
+  // A comment that cannot be posted fails the job: the cost of that review
+  // is not in the ledger, and a green job would hide it.
+  const ghDown = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { STUB_COMMENT: 'built by main\n', STUB_CODE: '0', GH_STUB_EXIT: '4' } });
+  assert.equal(ghDown.status, 4);
+  // The token is printed nowhere.
+  for (const result of [posted, redacted, refused, leftover, missing, broken, ghDown]) {
+    assert.equal(`${result.stdout}${result.stderr}${result.ghArgs ?? ''}`.includes(CI_REVIEWER_CANARY), false);
+  }
+});
+
+// Round 3, item B4 of the orchestrator's addendum.
+test('CI reviewer v2: a paid review leaves exactly one ledger line when the run is cancelled, the job times out, the runner is lost, or a comment fails', () => {
+  const w = read(CI_REVIEWER);
+  const rawPost = rawJobBlock(w, 'post');
+  const ifOf = (step) => stepBlock(rawPost, step).split('\n').find((line) => /^ {8}if: /.test(line)).trim().slice('if: '.length);
+  // The job's own `if:`, as the file holds it.
+  const postIf = rawPost.split('\n').find((line) => /^ {4}if: /.test(line)).trim().slice('if: '.length);
+  // The steps of the post job that post a comment, for one way the review job ended.
+  const posting = (context) => {
+    if (!ciReviewerIfHolds(postIf, context)) return [];
+    return [CI_REVIEWER_POST_STEP, CI_REVIEWER_BARE_STEP].filter((step) => ciReviewerIfHolds(ifOf(step), context));
+  };
+  const paid = { 'needs.gate.outputs.inputs_ok': 'yes', 'needs.gate.outputs.paid': 'on' };
+  const ended = (result, comment, extra = {}) => ({ ...paid, 'needs.review.result': result, 'needs.review.outputs.comment': comment, ...extra });
+  // Each way a paid review ends, and the one step that posts its line.
+  const cases = [
+    ['a decision to post', ended('success', 'post'), CI_REVIEWER_POST_STEP],
+    ['a redacted decision', ended('success', 'redacted'), CI_REVIEWER_POST_STEP],
+    // The runner process is lost after call-started and its step lives on: the
+    // Review step hands on redacted (the test of the Review step shows it).
+    ['a runner lost after call-started', ended('success', 'redacted'), CI_REVIEWER_POST_STEP],
+    // The run is cancelled during the model call. The review job ends with no
+    // word, and in the post job every step that needs success is skipped.
+    ['a run cancelled during the call', ended('cancelled', '', { cancelled: true }), CI_REVIEWER_BARE_STEP],
+    ['a review job at its time limit', ended('failure', ''), CI_REVIEWER_BARE_STEP],
+    ['a review job cancelled at its time limit', ended('cancelled', ''), CI_REVIEWER_BARE_STEP],
+    ['a review job whose machine was lost', ended('failure', ''), CI_REVIEWER_BARE_STEP],
+    ['a review job whose setup failed in the post job too', ended('failure', '', { failed: true }), CI_REVIEWER_BARE_STEP],
+  ];
+  for (const [name, context, step] of cases) assert.deepEqual(posting(context), [step], name);
+  // No line for a run that spent nothing: a review that stopped before its call, a switch that is off, a bad input.
+  assert.deepEqual(posting(ended('success', 'skip')), []);
+  assert.deepEqual(posting(ended('skipped', '', { 'needs.gate.outputs.paid': 'off' })), []);
+  assert.deepEqual(posting(ended('skipped', '', { 'needs.gate.outputs.inputs_ok': 'no' })), []);
+
+  // The bare line: one comment, which the ledger counts at the most one review can cost.
+  const lost = runCiReviewerBareStep();
+  assert.equal(lost.status, 1, lost.stderr);
+  assert.equal(lost.stdout.endsWith('NO VERDICT (review lost)\n'), true, lost.stdout);
+  assert.deepEqual(lost.postedLines, ['CI review NO VERDICT (review lost) at aaaaaaa']);
+  assert.equal(lost.posted, 'CI review NO VERDICT (review lost) at aaaaaaa\n');
+  assert.equal(ciReviewerLedgerOf(lost.posted), 500);
+  assert.deepEqual(lost.sleeps, []);
+  // A failed try is tried again, after 10 and 20 seconds: still one comment.
+  const flaky = runCiReviewerBareStep({ env: { GH_STUB_FAIL_FIRST: '2' } });
+  assert.equal(flaky.status, 1);
+  assert.deepEqual(flaky.postedLines, ['CI review NO VERDICT (review lost) at aaaaaaa']);
+  assert.deepEqual(flaky.sleeps, ['10', '20']);
+  // Three failed tries: nothing could be recorded, and the job is red with the code of gh.
+  const down = runCiReviewerBareStep({ env: { GH_STUB_EXIT: '4' } });
+  assert.equal(down.status, 4);
+  assert.deepEqual(down.postedLines, []);
+  // An input that is not a pull request number and a head posts nothing at all.
+  for (const env of [{ CI_REVIEWER_PR: '7; echo x' }, { CI_REVIEWER_PR: '0' }, { CI_REVIEWER_HEAD: 'main' }, { CI_REVIEWER_HEAD: '' }]) {
+    const bad = runCiReviewerBareStep({ env });
+    assert.equal(bad.status, 1, JSON.stringify(env));
+    assert.equal(bad.ghArgs, null, JSON.stringify(env));
+  }
+
+  // A comment of the post step that cannot be posted is tried three times.
+  const built = { STUB_COMMENT: 'CI review VERDICT: PASS at aaaaaaa\nbuilt by main\n', STUB_CODE: '0' };
+  const retried = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { ...built, GH_STUB_FAIL_FIRST: '2' } });
+  assert.equal(retried.status, 0, retried.stderr);
+  assert.deepEqual(retried.postedLines, ['CI review VERDICT: PASS at aaaaaaa']);
+  assert.equal(retried.posted, built.STUB_COMMENT);
+  assert.deepEqual(retried.sleeps, ['10', '20']);
+  // After three failed tries the bare line is posted instead, and the job is red.
+  const fallback = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { ...built, GH_STUB_FAIL_FIRST: '3' } });
+  assert.equal(fallback.status, 1);
+  assert.deepEqual(fallback.postedLines, ['CI review NO VERDICT (comment failed) at aaaaaaa']);
+  assert.equal(ciReviewerLedgerOf(fallback.posted), 500);
+  // GitHub refuses every comment: nothing can be recorded, and the job is red with the code of gh.
+  const refused = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { ...built, GH_STUB_EXIT: '4' } });
+  assert.equal(refused.status, 4);
+  assert.deepEqual(refused.postedLines, []);
+  assert.equal(refused.ghArgs.split('pr\ncomment\n').length - 1, 4, 'three tries of the comment and one of the bare line');
+  // A redacted line keeps the red of its check when it is posted on a later try.
+  const redacted = runCiReviewerPostStep({ module: CI_REVIEWER_STUB_POST_CHECK, env: { STUB_COMMENT: 'CI review NO VERDICT (redacted) at aaaaaaa\n', STUB_CODE: '1', GH_STUB_FAIL_FIRST: '1' } });
+  assert.equal(redacted.status, 1);
+  assert.deepEqual(redacted.postedLines, ['CI review NO VERDICT (redacted) at aaaaaaa']);
+  // The token is printed nowhere.
+  for (const result of [lost, flaky, down, retried, fallback, refused, redacted]) {
+    assert.equal(`${result.stdout}${result.stderr}${result.ghArgs ?? ''}${result.posted ?? ''}`.includes(CI_REVIEWER_CANARY), false);
+  }
+});
+
+// main's real post-check.mjs, started by the post step's own script. Only the
+// network is a stand-in: the small GitHub of the reviewer's tests answers for
+// the pull request, and `STUB_CURRENT_HEAD` moves its head.
+const ciReviewerRealPostCheck = () => [
+  `import { runPostCheck } from ${JSON.stringify(pathToFileURL(resolve(repoRoot, 'scripts/ci-reviewer/post-check.mjs')).href)};`,
+  `import { guide, json } from ${JSON.stringify(pathToFileURL(resolve(repoRoot, 'scripts/ci-reviewer/github-fixture.mjs')).href)};`,
+  'const moved = process.env.STUB_CURRENT_HEAD;',
+  "const fx = guide(moved ? { pull: { head: { sha: moved, ref: 'feature' } } } : {});",
+  "const down = async () => json({ message: 'Server Error' }, 500);",
+  "process.exitCode = await runPostCheck({ env: process.env, stdout: process.stdout, fetch: process.env.STUB_GITHUB_DOWN === '1' ? down : fx.fetch });",
+  '',
+].join('\n');
+// The files the review job hands over for the guide pull request, written
+// with main's own formatters. `change` replaces a part, to make an artifact
+// main's runner would never write.
+const writeCiReviewerArtifact = (out, head, change = {}) => {
+  const table = loadReviewerTable();
+  const account = table.accounts[0];
+  const verdictLine = change.verdictLine ?? 'VERDICT: PASS';
+  const parts = {
+    verdictLine,
+    head,
+    accountLine: `${reviewerSummaryLine({
+      label: account.label,
+      credit: account.credits[0].name,
+      model: 'claude-opus-5-5',
+      costCents: 125,
+      verdict: verdictLine,
+    })}\nBASE: ${'b'.repeat(40)}`,
+    findings: change.findings ?? 'Low: a typo in the guide',
+  };
+  const record = parts.accountLine.split('\n')[0];
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, 'verdict.txt'), renderReviewerVerdict(parts));
+  writeFileSync(join(out, 'comment.txt'), change.comment ?? formatReviewerComment(parts));
+  writeFileSync(join(out, 'post.txt'), change.post ?? 'post\n');
+  // The cost record: the account line again, alone in its file.
+  if (change.record !== null) writeFileSync(join(out, 'summary.txt'), change.record ?? `${record}\n`);
+  return { parts, comment: formatReviewerComment(parts), record };
+};
+
+test('CI reviewer v2: the post job re-checks the artifact and the head: a head that moved gets no verdict, and a failed check posts only the cost', () => {
+  const head = reviewerGuide().head;
+  const moved = 'e'.repeat(40);
+  const runWith = (change, env = {}) => {
+    let artifact = null;
+    const result = runCiReviewerPostStep({
+      module: ciReviewerRealPostCheck(),
+      env: { CI_REVIEWER_HEAD: head, ...env },
+      arrange: ({ out }) => {
+        if (change !== null) artifact = writeCiReviewerArtifact(out, head, change);
+      },
+    });
+    return { ...result, artifact };
+  };
+  const ghCall = (result) => `pr\ncomment\n7\n--body-file\n${join(result.postOut, 'comment.txt')}\n`;
+  const assertNothing = (result, line) => {
+    assert.equal(result.stdout, `${line}\n`);
+    assert.equal(result.status, 1);
+    assert.equal(result.ghArgs, null, `${line}: a comment was posted`);
+  };
+  // The ledger entry of a failed check, for the head the run was started for.
+  // With the cost of the record, or bare when no cost can be read.
+  const entry = (forHead, record) => {
+    const top = `CI review NO VERDICT (post check) at ${forHead.slice(0, 7)}\n`;
+    if (record === null) return top;
+    return `${top}\nNO VERDICT (post check)\nHEAD: ${forHead}\n${record.replace(/, (?:VERDICT: [A-Z]+|NO VERDICT \([^)]*\))$/, '')}, NO VERDICT (post check)\n`;
+  };
+  // A failed check: a red job. No verdict, no finding and no other text of the
+  // artifact is posted. The one comment is the ledger entry.
+  const assertCostOnly = (result, line, { forHead = head, costRead = true } = {}) => {
+    assert.equal(result.stdout, `${line}\n`);
+    assert.equal(result.status, 1);
+    assert.equal(result.ghArgs, ghCall(result), `${line}: the cost of the review was not written down`);
+    assert.equal(result.posted, entry(forHead, costRead ? result.artifact.record : null), line);
+    for (const word of ['VERDICT: PASS', 'VERDICT: FAIL', 'a typo in the guide', 'the guard is missing', 'BASE:']) {
+      assert.equal(result.posted.includes(word), false, `${line}: ${word} was posted`);
+    }
+  };
+
+  // The reviewed head is still the head: the verdict is posted, as the text
+  // main's formatter builds, with the head and the base it covers.
+  const current = runWith({});
+  assert.equal(current.stdout, 'VERDICT: PASS\n');
+  assert.equal(current.status, 0, current.stderr);
+  assert.equal(current.ghArgs, ghCall(current));
+  assert.equal(current.posted, current.artifact.comment);
+  const postedLines = current.posted.split('\n');
+  assert.equal(postedLines[2], 'VERDICT: PASS');
+  assert.equal(postedLines[3], `HEAD: ${head}`);
+  assert.equal(postedLines[5], `BASE: ${'b'.repeat(40)}`);
+
+  // The stale-head rule. The head moved after the review: no verdict is
+  // posted, and no finding. One NO VERDICT line names the head that was
+  // reviewed and keeps the cost, so the spend ledger stays whole.
+  const stale = runWith({}, { STUB_CURRENT_HEAD: moved });
+  assert.equal(stale.stdout, 'NO VERDICT (stale head)\n');
+  assert.equal(stale.status, 0, stale.stderr);
+  assert.equal(stale.ghArgs, ghCall(stale));
+  assert.equal(stale.posted.includes('VERDICT: PASS'), false, 'a verdict was posted for a head that moved');
+  assert.equal(stale.posted.includes('a typo in the guide'), false, 'a finding was posted for a head that moved');
+  assert.equal(stale.posted.includes(moved), false);
+  assert.deepEqual(stale.posted.split('\n').slice(0, 6), [
+    `CI review NO VERDICT (stale head) at ${head.slice(0, 7)}`,
+    '',
+    'NO VERDICT (stale head)',
+    `HEAD: ${head}`,
+    `${stale.artifact.parts.accountLine.split('\n')[0].replace(/, VERDICT: PASS$/, '')}, NO VERDICT (stale head)`,
+    `BASE: ${'b'.repeat(40)}`,
+  ]);
+  // A FAIL is held back the same way.
+  const staleFail = runWith({ verdictLine: 'VERDICT: FAIL', findings: 'High: the guard is missing' }, { STUB_CURRENT_HEAD: moved });
+  assert.equal(staleFail.stdout, 'NO VERDICT (stale head)\n');
+  assert.equal(staleFail.posted.includes('VERDICT: FAIL'), false);
+  // A head that cannot be read is not confirmed, and is not posted as a pass.
+  const unread = runWith({}, { STUB_GITHUB_DOWN: '1' });
+  assert.equal(unread.stdout, 'NO VERDICT (head not confirmed)\n');
+  assert.equal(unread.status, 0);
+  assert.equal(unread.posted.includes('VERDICT: PASS'), false);
+  assert.equal(unread.posted.split('\n')[2], 'NO VERDICT (head not confirmed)');
+  // An artifact for another head than the run was started for.
+  assertCostOnly(runWith({}, { CI_REVIEWER_HEAD: moved, STUB_CURRENT_HEAD: moved }), 'NO VERDICT (artifact: head)', { forHead: moved });
+
+  // The re-check: main's parser, the token shapes and the size cap, and the
+  // comment main builds. Each failure posts no verdict and no word of the
+  // artifact, and the job is red. The review was paid for, so one line still
+  // records its cost: the comments are the spend ledger.
+  assertCostOnly(runWith({ comment: 'CI review VERDICT: PASS at 0000000\n\nVERDICT: PASS\n' }), 'NO VERDICT (artifact: comment)');
+  assertCostOnly(runWith({ findings: 'High: the guard is missing' }), 'NO VERDICT (artifact: verdict)');
+  assertCostOnly(runWith({ findings: `Low: the token is ${CI_REVIEWER_CANARY}` }), 'NO VERDICT (artifact: secret shape)');
+  assertCostOnly(runWith({ comment: 'x'.repeat(65537) }), 'NO VERDICT (artifact: size)');
+  assertCostOnly(runWith({ post: 'skip\n' }), 'NO VERDICT (artifact: flag)');
+  // A cost that is missing, or is not a line main writes, is not read as a
+  // number: the entry is bare, and the ledger counts it at the most one review
+  // can cost.
+  assertCostOnly(runWith({ findings: 'High: the guard is missing', record: null }), 'NO VERDICT (artifact: verdict)', { costRead: false });
+  assertCostOnly(
+    runWith({ findings: 'High: the guard is missing', record: 'account BH1, credit API credit (Team), model claude-opus-5-5, cost_usd 0 and a note, VERDICT: PASS\n' }),
+    'NO VERDICT (artifact: verdict)',
+    { costRead: false },
+  );
+  const noArtifact = runWith(null);
+  assert.equal(noArtifact.stdout, 'NO VERDICT (artifact: missing file)\n');
+  assert.equal(noArtifact.status, 1);
+  assert.equal(noArtifact.posted, entry(head, null));
+  // A run that does not stand for a paid review, or has no pull request to
+  // post to, posts nothing at all.
+  assertNothing(runWith({}, { CI_REVIEWER_COMMENT: 'skip' }), 'NO VERDICT (bad input)');
+  assertNothing(runWith({}, { CI_REVIEWER_PR: '7; echo x' }), 'NO VERDICT (bad input)');
+
+  // Redacted: nothing of the artifact is read. The fixed line is posted and
+  // the job is red.
+  const redacted = runWith(null, { CI_REVIEWER_COMMENT: 'redacted' });
+  assert.equal(redacted.stdout, 'NO VERDICT (redacted)\n');
+  assert.equal(redacted.status, 1);
+  assert.equal(redacted.ghArgs, ghCall(redacted));
+  assert.equal(redacted.posted, `CI review NO VERDICT (redacted) at ${head.slice(0, 7)}\n`);
+  // No run printed the token of the job.
+  for (const result of [current, stale, staleFail, unread, redacted]) {
+    assert.equal(`${result.stdout}${result.stderr}${result.ghArgs}${result.posted}`.includes(CI_REVIEWER_CANARY), false);
+  }
+});
+
+test('CI reviewer v2: every file of main that the two jobs load is a path the reviewer refuses to review', async () => {
+  const w = read(CI_REVIEWER);
+  // What the workflow starts from the checkout: two files, and no other.
+  const started = stripComments(w)
+    .split('\n')
+    .map((line) => /(?:^|\s)node (scripts\/\S+)/.exec(line)?.[1])
+    .filter(Boolean);
+  assert.deepEqual(started, ['scripts/ci-reviewer/runner.mjs', 'scripts/ci-reviewer/post-check.mjs']);
+  // What those two load: every relative import, followed to its end. main's
+  // classifier, its config and its scanner are loaded by name, and the brief
+  // and the account table are read by name, so they are added by hand.
+  const tools = reviewerMainTools.map((name) => `scripts/${name}`);
+  const loaded = new Set();
+  const pending = [...started, ...tools, 'scripts/ci-reviewer/brief-template.md', 'scripts/ci-reviewer/accounts.json'];
+  while (pending.length > 0) {
+    const file = pending.pop();
+    if (loaded.has(file)) continue;
+    assert.ok(exists(file), `${file} is loaded and does not exist`);
+    loaded.add(file);
+    if (!file.endsWith('.mjs')) continue;
+    for (const match of read(file).matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)(['"])(\.{1,2}\/[^'"]+)\1/g)) {
+      pending.push(join(dirname(file), match[2]));
+    }
+  }
+  const files = [...loaded].sort();
+  assert.ok(files.length >= 15, `the walk found ${files.length} files`);
+  for (const must of [...started, ...tools, 'scripts/ci-reviewer/eligibility.mjs', 'scripts/ci-reviewer/pr-data.mjs', 'scripts/ci-reviewer/verdict.mjs', 'scripts/ci-reviewer/credentials.mjs']) {
+    assert.ok(files.includes(must), `the walk missed ${must}`);
+  }
+  // The controls: the lists are not "everything".
+  assert.equal(isReviewerProtectedPath('docs/ci/ci-reviewer.md'), false);
+  assert.equal(isReviewerProtectedPath('scripts/check-markdown-links.mjs'), false);
+  const mainTools = await loadReviewerMainTools();
+  assert.equal(mainTools.evaluateFounderLock(['docs/ci/ci-reviewer.md']).blocked, false);
+  for (const file of [...files, CI_REVIEWER, 'scripts/ci-workflows.test.mjs']) {
+    // main's own automerge gate refuses a change to it without the founder.
+    assert.equal(mainTools.evaluateFounderLock([file]).blocked, true, `${file} runs beside a token and is not locked on main`);
+    // And the reviewer itself never reviews one: a paid review of a change
+    // to the reviewer would be the reviewer passing its own limits.
+    assert.equal(decideReviewerPaths([file], mainTools).eligible, false, `the reviewer would review a change to ${file}`);
+  }
+  for (const file of [...files, CI_REVIEWER]) {
+    assert.equal(isReviewerProtectedPath(file), true, `${file} is not on the reviewer's own list`);
+  }
+});
+
+test('CI reviewer v2: the recorded-suites rule is main\'s own list: the planner\'s recordings folder and the name every recorded suite has', () => {
+  // The folder. main's planner reads its recordings from one root, relative to
+  // apps/api. The reviewer's rule must be that folder, not a copy that drifts.
+  const planner = read('scripts/ci/mongo-specs.mjs');
+  const root = /^const RECORDED_ROOT = "([^"]+)";$/m.exec(planner)?.[1];
+  assert.equal(root, 'src/test-support/recorded/', 'the planner names its recordings root');
+  const folder = `apps/api/${root}`;
+  assert.equal(exists(folder), true);
+  assert.equal(reviewerNeedsReplay(`${folder}any-suite/01-step.json`), true);
+  // Every file main keeps there is on the list, whatever its kind.
+  const names = (rel) => readdirSync(resolve(repoRoot, rel), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => `${rel}/${relative(resolve(repoRoot, rel), join(entry.parentPath ?? entry.path, entry.name))}`);
+  const recordings = names(folder.slice(0, -1));
+  assert.ok(recordings.length > 1000, `only ${recordings.length} recordings were found`);
+  for (const file of recordings) assert.equal(reviewerNeedsReplay(file), true, `${file} is a recording and is not on the list`);
+
+  // The name. Every spec of apps/api that calls itself recorded is on the
+  // list, on MongoDB and on Postgres. A recorded suite added under a name the
+  // rule does not read would be reviewed without a replay, so it fails here.
+  const specs = [...names('apps/api/src'), ...names('apps/api/test')]
+    .filter((file) => /\.(?:spec|e2e-spec)\.ts$/.test(file) && !file.startsWith(folder));
+  const recorded = specs.filter((file) => /\.recorded\./i.test(file.slice(file.lastIndexOf('/') + 1)));
+  assert.ok(recorded.length > 100, `only ${recorded.length} recorded suites were found`);
+  for (const file of recorded) assert.equal(reviewerNeedsReplay(file), true, `${file} is a recorded suite and is not on the list`);
+  assert.ok(recorded.some((file) => file.endsWith('.recorded.mongo.spec.ts')));
+  assert.ok(recorded.some((file) => file.endsWith('.recorded.postgres.spec.ts')));
+  // The control: the list is not "every spec". Most specs of apps/api are not on it.
+  const others = specs.filter((file) => !reviewerNeedsReplay(file));
+  assert.ok(others.length > recorded.length, 'the rule would send every spec to a seat');
+  assert.equal(reviewerNeedsReplay('apps/api/src/test-support/recorded-response.ts'), false);
+  // The rule is read from the reviewer's own module, a file of main that no
+  // pull request can change without the founder.
+  assert.match(read('scripts/ci-reviewer/eligibility.mjs'), /^const RECORDINGS_ROOT = 'apps\/api\/src\/test-support\/recorded\/';$/m);
+});
+
+test('CI reviewer v2: the workflow is plain YAML, so a line check reads it as the parser does', () => {
+  const w = read(CI_REVIEWER);
+  // The tests above read this file line by line. A quoted key can spell
+  // `permissions` or `id-token` with escapes, and a merge key or a second
+  // document can add a grant or a trigger far from where a line check looks.
+  // None of those forms is needed here, so none is allowed.
+  assert.deepEqual(
+    [...w.matchAll(/^([A-Za-z_-]+):/gm)].map((m) => m[1]),
+    ['name', 'on', 'permissions', 'jobs'],
+  );
+  assert.doesNotMatch(w, /^\s*(?:- )?["'][^\n]*["']\s*:/m, 'a quoted key');
+  assert.doesNotMatch(w, /^\s*[?:](?:\s|$)/m, 'a key or value on a line of its own (`? key`, `: value`)');
+  assert.doesNotMatch(w, /:\s*(?:\[\s*)?\{(?!\{)/, 'a flow mapping');
+  assert.doesNotMatch(w, /^\s*<<\s*:/m, 'a merge key');
+  assert.doesNotMatch(w, /^(?:---|\.\.\.)\s*$/m, 'a second document');
+  assert.doesNotMatch(w, /[&*][A-Za-z_][A-Za-z0-9_-]*\s*$/m, 'an anchor or an alias');
+  assert.doesNotMatch(w, /\t/, 'a tab');
+  assert.doesNotMatch(w, /\r/, 'a carriage return');
+  assert.doesNotMatch(w, /\\\n/, 'a command split over two lines');
+  // Under `jobs:`, the only lines two spaces deep are the three job names. A
+  // job written on one line would not be in the job list the tests read.
+  assert.deepEqual(
+    w.slice(w.search(/^jobs:\s*$/m)).split('\n').filter((line) => /^ {2}\S/.test(line)),
+    CI_REVIEWER_JOBS.map((job) => `  ${job}:`),
+  );
+  // `shell:` and `defaults:` can turn on a shell trace for every script.
+  assert.doesNotMatch(stripComments(w), /^\s*(?:- )?(?:shell|defaults):/m);
+  // Each job block starts once, so a later copy cannot replace the one the
+  // tests read. The same for each named step.
+  for (const job of CI_REVIEWER_JOBS) {
+    assert.equal((w.match(new RegExp(`^ {2}${escapeRegExp(job)}:`, 'gm')) ?? []).length, 1, job);
+  }
+  const stepNames = [...w.matchAll(/^ {6}- name: (.+)$/gm)].map((m) => m[1]);
+  assert.equal(new Set(stepNames).size, stepNames.length, 'a step name is used twice');
+  assert.deepEqual(
+    [...w.matchAll(/^ {6}- (.+)$/gm)].map((m) => m[1]),
+    [...CI_REVIEWER_GATE_STEPS, ...CI_REVIEWER_REVIEW_STEPS, ...CI_REVIEWER_POST_STEPS],
+  );
+  // Node is pinned in both jobs that start main's code.
+  assert.equal((w.match(/actions\/setup-node@820762786026740c76f36085b0efc47a31fe5020/g) ?? []).length, 2);
+  assert.equal((w.match(/node-version: "26\.5\.1"/g) ?? []).length, 2);
+  assert.equal((w.match(/node-version/g) ?? []).length, 2);
+  assert.equal((w.match(/package-manager-cache: false/g) ?? []).length, 2);
+  assert.doesNotMatch(w, /depot-ubuntu-24\.04-/);
+  assert.equal((w.match(/^ {4}runs-on: depot-ubuntu-24\.04$/gm) ?? []).length, 3);
+  assert.equal((w.match(/persist-credentials: false/g) ?? []).length, 2);
+});
+
+test('CI reviewer v2: a change to a file of the reviewer runs these contracts, locally and in CI', () => {
+  const areas = loadAreasManifest();
+  const filters = parseCiYmlFilters(read(CI));
+  const workflowsArea = areas.areas.find((area) => area.id === 'workflows');
+  assert.ok(workflowsArea, 'workflows area must exist');
+  assert.deepEqual(filters.workflows, workflowsArea.paths);
+  assert.ok(filters.workflows.includes('scripts/ci-reviewer/**'));
+  // These contracts read the workflow, the README row, the account table and
+  // the reviewer's modules, and they start the reviewer's own tests. A pull
+  // request that touches only one of those files must still run this file.
+  for (const file of [
+    CI_REVIEWER,
+    DEPOT_WORKFLOWS_README,
+    'scripts/ci-reviewer/accounts.json',
+    'scripts/ci-reviewer/runner.mjs',
+    'scripts/ci-reviewer/post-check.mjs',
+    'scripts/ci-reviewer/sdk-options.mjs',
+    'scripts/ci-reviewer/brief-template.md',
+    'scripts/ci-reviewer/runner.test.mjs',
+    'scripts/ci-reviewer/github-fixture.mjs',
+  ]) {
+    assert.ok(
+      resolveTouchedAreas([file], areas).resolved.includes('workflows'),
+      `${file} must light the workflows area (scripts/ci/areas.json), which runs this file`,
+    );
+    assert.match(
+      toShellFlags(resolveTouchedAreas([file], areas).resolved, areas),
+      /^CI_WORKFLOWS=1$/m,
+      `${file} must run the workflow contract in pre-push`,
+    );
+  }
+  // The workflows job and the pre-push step both run this file.
+  assert.match(jobBlock(read(CI), 'workflows'), /^ {6}- run: node --test scripts\/ci-workflows\.test\.mjs$/m);
+  assert.ok(workflowsArea.ciJobs.includes('workflows'));
+  assert.equal(workflowsArea.localCommands.find(({ label }) => label === 'ci   · workflow contract')?.command, 'npm run test:ci-workflows');
+  assert.ok(
+    JSON.parse(read('package.json')).scripts['test:ci-workflows'].split(/\s+/).includes('scripts/ci-workflows.test.mjs'),
+    'pre-push must run this file',
+  );
+});
+
+// The reviewer's unit tests, as they stand today. A file may be added; none
+// of these may go.
+const CI_REVIEWER_UNIT_TESTS = [
+  'accounts.test.mjs',
+  'credentials.test.mjs',
+  'eligibility.test.mjs',
+  'post-check.test.mjs',
+  'pr-data.test.mjs',
+  'prompt.test.mjs',
+  'reused-exports.test.mjs',
+  'runner.test.mjs',
+  'sdk-options.test.mjs',
+  'secret-scan.test.mjs',
+  'verdict.test.mjs',
+];
+// One `node --test` run of its own. The run of this file sets
+// NODE_TEST_CONTEXT, and a nested run that inherits it reports to its parent
+// and ends with code 0 whatever its tests did. So that variable is left out,
+// and so is every GIT_* variable.
+const spawnCiReviewerTests = (files) => {
+  const { NODE_TEST_CONTEXT: _parentContext, ...env } = scrubGitEnv(process.env);
+  const run = spawnSync(process.execPath, ['--test', '--test-reporter=tap', ...files], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    env,
+    timeout: 5 * 60 * 1000,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const count = (word) => Number(new RegExp(`^# ${word} ([0-9]+)$`, 'm').exec(run.stdout ?? '')?.[1] ?? NaN);
+  return {
+    status: run.status,
+    tests: count('tests'),
+    pass: count('pass'),
+    fail: count('fail'),
+    cancelled: count('cancelled'),
+    skipped: count('skipped'),
+    log: `${run.stdout ?? ''}\n${run.stderr ?? ''}`.slice(-20000),
+  };
+};
+
+test('CI reviewer v2: the reviewer\'s own tests run with this file, and one failing test fails it', () => {
+  // The control first: a test that fails, started the same way, must end the
+  // run with code 1. Without it a nested run that can never fail looks green.
+  const planted = mkdtempSync(join(tmpdir(), 'ci-reviewer-nested-'));
+  try {
+    const plantedFile = join(planted, 'fail.test.mjs');
+    writeFileSync(
+      plantedFile,
+      "import test from 'node:test';\nimport assert from 'node:assert/strict';\ntest('passes', () => {});\ntest('fails', () => { assert.equal(1, 2); });\n",
+    );
+    const control = spawnCiReviewerTests([plantedFile]);
+    assert.equal(control.status, 1, control.log);
+    assert.deepEqual([control.tests, control.pass, control.fail], [2, 1, 1], control.log);
+  } finally {
+    rmSync(planted, { recursive: true, force: true });
+  }
+
+  const unitTests = readdirSync(resolve(repoRoot, 'scripts/ci-reviewer'))
+    .filter((name) => name.endsWith('.test.mjs'))
+    .sort();
+  for (const name of CI_REVIEWER_UNIT_TESTS) {
+    assert.ok(unitTests.includes(name), `scripts/ci-reviewer/${name} is gone`);
+  }
+  const result = spawnCiReviewerTests(unitTests.map((name) => join('scripts/ci-reviewer', name)));
+  assert.equal(result.status, 0, result.log);
+  // Every test ran and passed: none failed, was cancelled or was skipped, and
+  // there is at least one test for each file.
+  assert.equal(result.fail, 0, result.log);
+  assert.equal(result.cancelled, 0, result.log);
+  assert.equal(result.skipped, 0, result.log);
+  assert.ok(result.tests >= unitTests.length, `only ${result.tests} tests ran`);
+  assert.equal(result.pass, result.tests, result.log);
+});
+
+// Every script of the workflow, line for line. The tests above say what each
+// script must and must not do, and they run most of them. They cannot list
+// every line that could be added: a second command after the runner, a line
+// that prints a value, a file of the checkout started with `|| true`. So the
+// text of each script is also held here, where a change shows as a line
+// diff with the step's name. Change a script and this list together, after
+// the change has been read against the test of that step.
+const CI_REVIEWER_SCRIPTS = {
+  'Check the dispatch inputs': [
+    'set -euo pipefail',
+    'ok=yes',
+    'if ! [[ $CI_REVIEWER_HEAD =~ ^[0-9a-f]{40}$ ]]; then',
+    '  ok=no',
+    'fi',
+    'if ! [[ $CI_REVIEWER_PR =~ ^[0-9]+$ ]]; then',
+    '  ok=no',
+    'fi',
+    'echo "inputs_ok=$ok" >> "$GITHUB_OUTPUT"',
+  ],
+  'Refuse a bad dispatch input': [
+    'set -euo pipefail',
+    'if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then',
+    '  {',
+    '    echo \'### CI reviewer\'',
+    '    echo \'NO VERDICT (bad input)\'',
+    '  } >> "$GITHUB_STEP_SUMMARY"',
+    'fi',
+    'exit 0',
+  ],
+  'Read the paid switch': [
+    'set -euo pipefail',
+    'if [ "${CI_REVIEWER_PAID:-}" = on ]; then',
+    '  echo "paid=on" >> "$GITHUB_OUTPUT"',
+    'else',
+    '  echo "paid=off" >> "$GITHUB_OUTPUT"',
+    'fi',
+  ],
+  'Read the verdict ledger': [
+    'set -euo pipefail',
+    'comments="$RUNNER_TEMP/ci-reviewer-comments.json"',
+    'flag="$RUNNER_TEMP/ci-reviewer-ledger.ok"',
+    'printf \'%s\\n\' \'[]\' > "$comments"',
+    'if [ ! -f scripts/ci-reviewer/accounts.json ]; then',
+    '  printf \'%s\\n\' missing > "$flag"',
+    '  exit 0',
+    'fi',
+    'set +e',
+    'since="$(',
+    '  node --input-type=module -e \'',
+    '    const chunks = [];',
+    '    for await (const chunk of process.stdin) chunks.push(chunk);',
+    '    const raw = Buffer.concat(chunks).toString("utf8");',
+    '    let table;',
+    '    try { table = JSON.parse(raw); } catch { process.exit(2); }',
+    '    const since = table && table.ledger_since;',
+    '    if (typeof since !== "string" || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/.test(since)) process.exit(2);',
+    '    process.stdout.write(since);',
+    '  \' < scripts/ci-reviewer/accounts.json',
+    ')"',
+    'node_code=$?',
+    'set -e',
+    'if [ "$node_code" -ne 0 ] || [ -z "${since:-}" ]; then',
+    '  printf \'%s\\n\' unreadable > "$flag"',
+    '  exit 0',
+    'fi',
+    'if ! printf \'%s\' "$GITHUB_REPOSITORY" | grep -Eq \'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$\'; then',
+    '  printf \'%s\\n\' unreadable > "$flag"',
+    '  exit 0',
+    'fi',
+    '# At most 32 MiB of comments is read. A longer list is cut short, so',
+    '# it does not parse below and the ledger is unreadable, never zero.',
+    'set +e',
+    'body="$(gh api --paginate --slurp "/repos/${GITHUB_REPOSITORY}/issues/comments?since=${since}&per_page=100" 2>/dev/null | head -c 33554432)"',
+    'api_code=$?',
+    'set -e',
+    'if [ "$api_code" -ne 0 ]; then',
+    '  printf \'%s\\n\' \'[]\' > "$comments"',
+    '  printf \'%s\\n\' unreadable > "$flag"',
+    '  exit 0',
+    'fi',
+    'set +e',
+    'printf \'%s\' "$body" | node --input-type=module -e \'',
+    '  const chunks = [];',
+    '  for await (const chunk of process.stdin) chunks.push(chunk);',
+    '  const raw = Buffer.concat(chunks).toString("utf8");',
+    '  let value;',
+    '  try { value = JSON.parse(raw); } catch { process.exit(2); }',
+    '  if (!Array.isArray(value)) process.exit(2);',
+    '  const flat = value.every((page) => Array.isArray(page)) ? value.flat() : value;',
+    '  if (!Array.isArray(flat)) process.exit(2);',
+    '  process.stdout.write(JSON.stringify(flat));',
+    '\' > "$comments"',
+    'parse_code=$?',
+    'set -e',
+    'if [ "$parse_code" -ne 0 ]; then',
+    '  printf \'%s\\n\' \'[]\' > "$comments"',
+    '  printf \'%s\\n\' unreadable > "$flag"',
+    '  exit 0',
+    'fi',
+    'printf \'%s\\n\' ok > "$flag"',
+    'exit 0',
+  ],
+  'Review': [
+    'set -euo pipefail',
+    'OUT="$CI_REVIEWER_OUT"',
+    'mkdir -p "$OUT"',
+    'rm -f "$OUT/call-started"',
+    'printf \'%s\\n\' skip > "$OUT/post.txt"',
+    'note() {',
+    '  flag=skip',
+    '  if [ -f "$OUT/post.txt" ]; then',
+    '    flag="$(tr -d \'[:space:]\' < "$OUT/post.txt")"',
+    '  fi',
+    '  if [ "$flag" != redacted ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$OUT/summary.txt" ]; then',
+    '    {',
+    '      echo \'### CI reviewer\'',
+    '      cat "$OUT/summary.txt"',
+    '    } >> "$GITHUB_STEP_SUMMARY"',
+    '  fi',
+    '}',
+    'set +e',
+    'node scripts/ci-reviewer/runner.mjs',
+    'code=$?',
+    'set -e',
+    'flag=skip',
+    'if [ -f "$OUT/post.txt" ]; then',
+    '  flag="$(tr -d \'[:space:]\' < "$OUT/post.txt")"',
+    'fi',
+    '# The runner writes call-started before it asks the model. With that',
+    '# mark and no decision to post, the runner was stopped or failed',
+    '# after the call began, and the cost is not known. The post job',
+    '# then posts the bare line, which the ledger counts at the most',
+    '# one review can cost.',
+    'if [ "$flag" != post ] && [ "$flag" != redacted ] && [ -f "$OUT/call-started" ]; then',
+    '  rm -f "$OUT/verdict.txt" "$OUT/summary.txt" "$OUT/comment.txt"',
+    '  printf \'%s\\n\' redacted > "$OUT/post.txt"',
+    '  flag=redacted',
+    'fi',
+    '# Green on redacted: the post job needs this job\'s output, and it',
+    '# is the post job that ends red.',
+    'if [ "$flag" = redacted ]; then',
+    '  echo "comment=redacted" >> "$GITHUB_OUTPUT"',
+    '  exit 0',
+    'fi',
+    '# A decision the runner wrote is handed on whatever its exit code:',
+    '# the review was paid for, and the post job checks every file again.',
+    'if [ "$flag" = post ]; then',
+    '  echo "comment=post" >> "$GITHUB_OUTPUT"',
+    '  note',
+    '  exit 0',
+    'fi',
+    'if [ "$code" -ne 0 ]; then',
+    '  printf \'%s\\n\' \'NO VERDICT (error: review)\' > "$OUT/verdict.txt"',
+    '  printf \'%s\\n\' \'NO VERDICT (error: review)\' > "$OUT/summary.txt"',
+    '  printf \'%s\\n\' skip > "$OUT/post.txt"',
+    '  rm -f "$OUT/comment.txt"',
+    '  echo "comment=skip" >> "$GITHUB_OUTPUT"',
+    '  note',
+    '  exit 0',
+    'fi',
+    'echo "comment=skip" >> "$GITHUB_OUTPUT"',
+    'note',
+    'exit 0',
+  ],
+  'Remove the token folder': [
+    'if [ -n "${RUNNER_TEMP:-}" ]; then',
+    '  rm -rf -- "$RUNNER_TEMP"/ci-reviewer-oidc "$RUNNER_TEMP"/ci-reviewer-oidc-* >/dev/null 2>&1 || true',
+    'fi',
+    'exit 0',
+  ],
+  'Check the verdict again and post it': [
+    'set -euo pipefail',
+    'rm -f "$CI_REVIEWER_POST_OUT/comment.txt"',
+    'set +e',
+    'node scripts/ci-reviewer/post-check.mjs',
+    'code=$?',
+    'set -e',
+    'if [ ! -f "$CI_REVIEWER_POST_OUT/comment.txt" ]; then',
+    '  exit "$code"',
+    'fi',
+    'for attempt in 1 2 3; do',
+    '  if gh pr comment "$CI_REVIEWER_PR" --body-file "$CI_REVIEWER_POST_OUT/comment.txt"; then',
+    '    exit "$code"',
+    '  fi',
+    '  if [ "$attempt" -lt 3 ]; then',
+    '    sleep $((attempt * 10))',
+    '  fi',
+    'done',
+    'head7=unknown',
+    'if [[ $CI_REVIEWER_HEAD =~ ^[0-9a-f]{40}$ ]]; then',
+    '  head7="${CI_REVIEWER_HEAD:0:7}"',
+    'fi',
+    "printf 'CI review NO VERDICT (comment failed) at %s\\n' \"$head7\" > \"$CI_REVIEWER_POST_OUT/bare.txt\"",
+    'set +e',
+    'gh pr comment "$CI_REVIEWER_PR" --body-file "$CI_REVIEWER_POST_OUT/bare.txt"',
+    'bare=$?',
+    'set -e',
+    'if [ "$bare" -ne 0 ]; then',
+    '  exit "$bare"',
+    'fi',
+    'exit 1',
+  ],
+  'Post the bare line of a review that left no word': [
+    'set -euo pipefail',
+    'if ! [[ $CI_REVIEWER_PR =~ ^[1-9][0-9]{0,9}$ ]] || ! [[ $CI_REVIEWER_HEAD =~ ^[0-9a-f]{40}$ ]]; then',
+    "  echo 'NO VERDICT (bad input)'",
+    '  exit 1',
+    'fi',
+    'body="$RUNNER_TEMP/ci-reviewer-bare.txt"',
+    "printf 'CI review NO VERDICT (review lost) at %s\\n' \"${CI_REVIEWER_HEAD:0:7}\" > \"$body\"",
+    'code=1',
+    'for attempt in 1 2 3; do',
+    '  set +e',
+    '  gh pr comment "$CI_REVIEWER_PR" --body-file "$body"',
+    '  code=$?',
+    '  set -e',
+    '  if [ "$code" -eq 0 ]; then',
+    "    echo 'NO VERDICT (review lost)'",
+    '    exit 1',
+    '  fi',
+    '  if [ "$attempt" -lt 3 ]; then',
+    '    sleep $((attempt * 10))',
+    '  fi',
+    'done',
+    'exit "$code"',
+  ],
+};
+
+test('CI reviewer v2: every script of the workflow is the reviewed script, line for line, and each job and step has only its known keys', () => {
+  const w = read(CI_REVIEWER);
+  for (const [stepName, script] of Object.entries(CI_REVIEWER_SCRIPTS)) {
+    assert.deepEqual(namedStepScript(w, stepName).split('\n'), script, `the script of "${stepName}" changed`);
+  }
+  // No step with a script is missing from the list above.
+  assert.equal((stripComments(w).match(/^\s+(?:- )?run:/gm) ?? []).length, Object.keys(CI_REVIEWER_SCRIPTS).length);
+
+  // The keys of each job and of each step. A key that is not here is a way to
+  // change how a step runs without changing its script: a container, a
+  // matrix, another shell, a working directory, continue-on-error.
+  const jobKeys = {};
+  const stepKeys = {};
+  let job = null;
+  let step = null;
+  let inRun = false;
+  const lines = w.split('\n');
+  for (const line of lines.slice(lines.indexOf('jobs:') + 1)) {
+    if (/^\s*#/.test(line) || line.trim() === '') continue;
+    const jobMatch = /^ {2}([a-z]+):$/.exec(line);
+    if (jobMatch) {
+      job = jobMatch[1];
+      jobKeys[job] = [];
+      step = null;
+      inRun = false;
+      continue;
+    }
+    const jobKey = /^ {4}([A-Za-z_-]+):/.exec(line);
+    if (jobKey) {
+      jobKeys[job].push(jobKey[1]);
+      step = null;
+      inRun = false;
+      continue;
+    }
+    const first = /^ {6}- ([A-Za-z_-]+):\s*(.*)$/.exec(line);
+    if (first) {
+      step = `${job}: ${first[1] === 'name' ? first[2] : first[2].split('@')[0]}`;
+      stepKeys[step] = [first[1]];
+      inRun = false;
+      continue;
+    }
+    const key = /^ {8}([A-Za-z_-]+):/.exec(line);
+    if (key && step && !inRun) {
+      stepKeys[step].push(key[1]);
+      if (key[1] === 'run') inRun = true;
+    }
+  }
+  assert.deepEqual(jobKeys, {
+    gate: ['if', 'runs-on', 'timeout-minutes', 'outputs', 'steps'],
+    review: ['needs', 'if', 'runs-on', 'timeout-minutes', 'concurrency', 'permissions', 'outputs', 'steps'],
+    post: ['needs', 'if', 'runs-on', 'timeout-minutes', 'permissions', 'steps'],
+  });
+  assert.deepEqual(stepKeys, {
+    'gate: Check the dispatch inputs': ['name', 'id', 'env', 'run'],
+    'gate: Refuse a bad dispatch input': ['name', 'if', 'run'],
+    'gate: Read the paid switch': ['name', 'id', 'env', 'run'],
+    'review: actions/setup-node': ['uses', 'with'],
+    'review: actions/checkout': ['uses', 'with'],
+    'review: Read the verdict ledger': ['name', 'env', 'run'],
+    'review: Review': ['name', 'id', 'env', 'run'],
+    'review: Upload the verdict': ['name', 'id', 'if', 'uses', 'with'],
+    'review: Remove the token folder': ['name', 'if', 'run'],
+    'post: actions/setup-node': ['uses', 'with'],
+    'post: actions/checkout': ['uses', 'with'],
+    'post: Download the verdict': ['name', 'if', 'uses', 'with'],
+    'post: Check the verdict again and post it': ['name', 'if', 'env', 'run'],
+    'post: Post the bare line of a review that left no word': ['name', 'if', 'env', 'run'],
+  });
+  assert.doesNotMatch(stripComments(w), /continue-on-error|working-directory/);
+});
+
+test('CI reviewer v2: the workflow, its review job, its ledger step and its post job are the reviewed text', () => {
+  const w = read(CI_REVIEWER);
+  const rawReview = rawJobBlock(w, 'review');
+  const sha256 = (text) => createHash('sha256').update(text).digest('hex');
+  // Narrowest first, so the message names the smallest part that changed.
+  assert.equal(
+    sha256(stepBlock(rawReview, 'Read the verdict ledger')),
+    CI_REVIEWER_LEDGER_STEP_SHA256,
+    'the ledger step changed: it reads the comment list beside the token request credential',
+  );
+  assert.equal(
+    sha256(rawReview),
+    CI_REVIEWER_REVIEW_JOB_SHA256,
+    'the review job changed: every line of it runs with the token request credential. Read the change against the named tests, then update CI_REVIEWER_REVIEW_JOB_SHA256',
+  );
+  assert.equal(
+    sha256(rawJobBlock(w, 'post')),
+    CI_REVIEWER_POST_JOB_SHA256,
+    'the post job changed: its token can write to the pull request. Read the change against the named tests, then update CI_REVIEWER_POST_JOB_SHA256',
+  );
+  assert.equal(
+    sha256(w),
+    CI_REVIEWER_WORKFLOW_SHA256,
+    'the workflow changed outside the review and post jobs. Read the change against the named tests (triggers, grants, the paid switch), then update CI_REVIEWER_WORKFLOW_SHA256',
+  );
 });
