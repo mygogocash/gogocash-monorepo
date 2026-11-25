@@ -564,9 +564,10 @@ jobs:
       # The preview-check skill's suite (#5795): its masking rules, network and write
       # guards, theme check and CLI. The step passes the test files, not the folder:
       # Node 26.5.1 loads a folder argument as a module and runs no test. The browser
-      # tests need Google Chrome (channel "chrome") and this job installs none: without
-      # it the two browser suites print as skipped ("Chrome is not available") and the
-      # pure tests still run.
+      # tests need Google Chrome (channel "chrome"). This job installs none, but the
+      # runner image had it on 25 Nov 2026 (#7016: all 152 tests ran). Without it the
+      # two browser suites print as skipped ("Chrome is not available") and the pure
+      # tests still run.
       - name: Preview-check skill tests (browser tests skip without Google Chrome)
         run: node --test .claude/skills/gogocash-preview-check/scripts/*.test.mjs
 
