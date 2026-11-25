@@ -14,7 +14,8 @@
 # keys included: probe #7012's pull_request job saved one that a main-ref run
 # then restored. actions/cache unpacks with tar -P, so a restored entry can
 # also write outside its paths. A push therefore runs npm ci from a clean
-# tree, with an empty .turbo. Pull request runs still restore.
+# tree, with an empty .turbo. Every other event still restores: pull
+# requests, schedules, manual runs and depot ci run trials.
 name: Setup Node monorepo
 description: Setup Node 26 and install the workspace; pull request runs restore node_modules and the turbo cache, a push runs npm ci from a clean tree, and only ci.yml cache-writer saves
 

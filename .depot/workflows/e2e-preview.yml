@@ -231,8 +231,10 @@ jobs:
 
       # The browser build is pinned by @playwright/test in package-lock.json.
       # Restore and save are separate steps (#7011): the combined actions/cache
-      # saved in its post step, with no hidden-code scan. The key is in the
-      # main- namespace, which only a main-ref run of this job saves to.
+      # saved in its post step, with no hidden-code scan. Here only a main-ref
+      # run saves the main- key, but a pull request job can save any key
+      # (probe #7012), so this restore stays open until #7011 item 3 decides
+      # whether secret-holding jobs restore at all.
       - name: Restore Playwright browsers
         id: playwright-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

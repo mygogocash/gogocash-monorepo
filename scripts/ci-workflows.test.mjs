@@ -5824,7 +5824,7 @@ const evalCondition = (raw, values) => {
   assert.equal(at, tokens.length, `unsupported condition: ${raw}`);
   return result;
 };
-const stepTitle = (step) => /^\s*-?\s*name:\s*(.+?)\s*$/m.exec(step)?.[1];
+const stepTitle = (step) => /^\s*-?\s*name:\s*(.+?)\s*$/m.exec(step)?.[1] ?? /uses:\s*(\S+)/.exec(step)?.[1];
 const stepId = (step) => /^\s*id:\s*(\S+)\s*$/m.exec(step)?.[1];
 // A restore that unpacks an entry. A lookup-only restore downloads nothing.
 const unpacksCache = (step) =>
@@ -5836,8 +5836,15 @@ const stepPaths = (step) =>
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean);
-const workflowTriggers = (body) =>
-  [...(/^on:[ \t]*\n((?:[ \t]+.*\n|\n)*)/m.exec(body)?.[1] ?? '').matchAll(/^ {2}([A-Za-z_]+):/gm)].map((m) => m[1]);
+// A workflow's trigger names, from `on: push`, `on: [push, pull_request]` or
+// an `on:` block. Callers assert the list is not empty, so a form this does
+// not read fails loudly instead of reading as "no push".
+const workflowTriggers = (body) => {
+  const source = stripComments(body);
+  const inline = /^on:[ \t]*(\S.*?)[ \t]*$/m.exec(source)?.[1];
+  if (inline) return inline.replace(/^\[|\]$/g, '').split(',').map((name) => name.trim()).filter(Boolean);
+  return [...(/^on:[ \t]*\n((?:[ \t]+.*\n|\n)*)/m.exec(source)?.[1] ?? '').matchAll(/^ {2}([A-Za-z_]+):/gm)].map((m) => m[1]);
+};
 const workflowJobIds = (body) => {
   const source = stripComments(body);
   const at = source.search(/^jobs:\s*$/m);
@@ -5906,6 +5913,9 @@ test('a push restores no cache entry: every restore under .depot is skipped on a
 
   // Every restore under .depot: in a workflow that no push starts, in a job
   // that only a pull request starts, or skipped on a push by its own if.
+  for (const file of activeWorkflowFiles().filter((f) => f.startsWith('.depot/'))) {
+    assert.ok(workflowTriggers(read(file)).length > 0, `${file}: no trigger read; teach workflowTriggers its on: form`);
+  }
   const restores = depotSteps().filter(({ step }) => unpacksCache(step));
   for (const place of restores) {
     const { file, job, step } = place;
@@ -5977,10 +5987,22 @@ test('the cache writer installs from a clean tree and saves only what it built, 
   assert.ok(turboAt > 0 && turboAt < saveAt, 'the .turbo save comes after the turbo run of the writer itself');
 });
 
-test('no step under .depot uses the combined actions/cache, and every cache save is one of six named steps (#6768, #7011)', () => {
+test('no step under .depot uses a combined cache (actions/cache or a setup action cache), and every cache save is one of six named steps (#6768, #7011)', () => {
   // The combined step saves in a post step, in every run that reaches it.
   const steps = depotSteps();
   assert.deepEqual(steps.filter(({ step }) => /uses:\s*actions\/cache@/.test(step)).map(placeOf), []);
+  // setup-node's own npm cache is the same kind of step: it restores ~/.npm
+  // when it runs, saves it in a post step, and turns itself on because
+  // package.json names npm. Pre-push review: pre-deploy-verify, the images
+  // repin job and railway-config-drift restored it before installing the
+  // Railway CLI, with Railway tokens in later steps. No setup action caches.
+  const caching = steps.filter(
+    ({ step }) =>
+      /uses:\s*actions\/setup-[a-z]+@/.test(step) &&
+      (/^\s*cache:/m.test(step) ||
+        (/uses:\s*actions\/setup-node@/.test(step) && !/^\s*package-manager-cache:\s*false\s*$/m.test(step))),
+  );
+  assert.deepEqual(caching.map(placeOf), [], 'a setup action that caches restores and saves like the combined actions/cache');
   assert.deepEqual(
     steps.filter(({ step }) => savesCache(step)).map(placeOf).sort(),
     [

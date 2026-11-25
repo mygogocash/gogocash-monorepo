@@ -47,7 +47,9 @@ permissions:
 
 # Turbo never writes its remote cache from these jobs (#6768): Depot Cache is
 # not scoped by branch, so an artifact a pull request uploaded would be restored
-# on main. Only cache-writer, on a push to main, writes caches.
+# on main. Only cache-writer, on a push to main, writes the caches that other
+# runs read; the mutation job saves only its own pull request's results. A
+# push restores no cache entry at all (the setup composite).
 # setup-node-monorepo also blanks the turbo token in every other job, so those
 # jobs do not read the remote cache either.
 env:
