@@ -11070,3 +11070,115 @@ test('CI reviewer v2: the workflow, its review job, its ledger step and its post
     'the workflow changed outside the review and post jobs. Read the change against the named tests (triggers, grants, the paid switch), then update CI_REVIEWER_WORKFLOW_SHA256',
   );
 });
+
+// The Railway drift check compares gogocash-app-preview with the digest of
+// the app image's preview lane tag on GHCR (orchestrator, 25 Nov, option a).
+// Only the drift job holds packages: read, no pull request run starts the
+// workflow, and a failed read leaves the digest empty, so the check fails
+// closed on the app (scripts/railway-config-drift.test.mjs proves that half).
+test('Railway drift: only the drift job adds packages: read, and no pull request run starts it', () => {
+  const w = read(RAILWAY_DRIFT);
+  const code = stripComments(w);
+  assert.deepEqual(workflowTriggers(w).sort(), ['schedule', 'workflow_dispatch']);
+  const beforeJobs = w.slice(0, w.search(/^jobs:\s*$/m));
+  const topLevel = /^permissions:\n((?: {2}\S.*\n)+)/m.exec(beforeJobs)?.[1] ?? '';
+  assert.deepEqual(topLevel.split('\n').map((line) => line.trim()).filter(Boolean), ['contents: read']);
+  assert.deepEqual(jobPermissions(rawJobBlock(w, 'drift')), ['contents: read', 'packages: read']);
+  assert.equal((code.match(/^\s*permissions:\s*$/gm) ?? []).length, 2, 'one block for the workflow, one for the drift job');
+  assert.equal(code.split('packages:').length - 1, 1, 'packages: read is written once, on the drift job');
+  assert.doesNotMatch(code, /write-all|read-all|:\s*write\s*$/m);
+  assert.match(jobBlock(w, 'drift'), /^\s{4}if:\s*github\.ref == 'refs\/heads\/main'\s*$/m);
+
+  // The job token goes to the GHCR read alone, which only the preview leg runs.
+  assert.deepEqual(
+    code.split('\n').filter((line) => line.includes('github.token')).map((line) => line.trim()),
+    ['GHCR_READ_TOKEN: ${{ github.token }}'],
+  );
+  const ghcrStep = stepBlock(code, 'Read the preview app image digest from GHCR');
+  assert.equal(stepCondition(ghcrStep), "matrix.environment == 'preview'");
+  assert.match(ghcrStep, /^\s{8}id:\s*ghcr\s*$/m);
+  assert.deepEqual(stepEnvLines(ghcrStep), [
+    'GHCR_READ_TOKEN: ${{ github.token }}',
+    'GHCR_READ_USER: ${{ github.actor }}',
+  ]);
+  assert.ok(
+    stepEnvLines(stepBlock(code, 'Compare deployed config with the promoted branch')).includes(
+      'RAILWAY_EXPECTED_PREVIEW_APP_IMAGE: ${{ steps.ghcr.outputs.app_image }}',
+    ),
+    'the check must receive the digest the read step found, and nothing else',
+  );
+});
+
+test('Railway drift: the GHCR read writes the lane tag digest, or an empty value and an error, and keeps the token off the command line', () => {
+  const script = stepRunScript(read(RAILWAY_DRIFT), 'Read the preview app image digest from GHCR');
+  const root = mkdtempSync(join(tmpdir(), 'drift-ghcr-'));
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, 'docker'),
+    `#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$FAKE_DOCKER_LOG"
+case "$1" in
+  login) cat > "$FAKE_DOCKER_STDIN"; exit "$FAKE_LOGIN_EXIT" ;;
+  logout) exit 0 ;;
+  buildx) [ "$FAKE_INSPECT_EXIT" = 0 ] || exit "$FAKE_INSPECT_EXIT"; printf '%s' "$FAKE_MANIFEST" ;;
+  *) exit 64 ;;
+esac
+`,
+  );
+  chmodSync(join(bin, 'docker'), 0o755);
+  const token = 'ghs_drift-canary-token-never-on-argv';
+  const digest = `sha256:${'7d'.repeat(32)}`;
+  const run = (name, { login = 0, inspect = 0, manifest = '' }) => {
+    const dir = join(root, name);
+    mkdirSync(dir);
+    const files = { log: join(dir, 'argv'), stdin: join(dir, 'stdin'), output: join(dir, 'output') };
+    writeFileSync(files.log, '');
+    writeFileSync(files.output, '');
+    const result = spawnSync('bash', ['-c', script], {
+      encoding: 'utf8',
+      env: {
+        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        GITHUB_OUTPUT: files.output,
+        GHCR_READ_TOKEN: token,
+        GHCR_READ_USER: 'drift-reader',
+        FAKE_DOCKER_LOG: files.log,
+        FAKE_DOCKER_STDIN: files.stdin,
+        FAKE_LOGIN_EXIT: String(login),
+        FAKE_INSPECT_EXIT: String(inspect),
+        FAKE_MANIFEST: manifest,
+      },
+    });
+    const argv = readFileSync(files.log, 'utf8').trim().split('\n');
+    assert.equal(result.status, 0, `${name}: the step itself never fails; the check does\n${result.stderr}`);
+    assert.equal(argv.join('\n').includes(token), false, `${name}: the token reached a command line`);
+    assert.equal(argv.at(-1), 'logout ghcr.io', `${name}: the step must log out`);
+    assert.equal(readFileSync(files.stdin, 'utf8'), token, `${name}: the token goes in on stdin`);
+    return { argv, output: readFileSync(files.output, 'utf8'), stdout: result.stdout };
+  };
+
+  try {
+    const found = run('read', { manifest: JSON.stringify({ mediaType: 'application/vnd.oci.image.index.v1+json', digest }) });
+    assert.equal(found.output, `app_image=ghcr.io/mygogocash/gogocash-app-web@${digest}\n`);
+    assert.deepEqual(found.argv, [
+      'login ghcr.io --username drift-reader --password-stdin',
+      'buildx imagetools inspect ghcr.io/mygogocash/gogocash-app-web:preview --format {{json .Manifest}}',
+      'logout ghcr.io',
+    ]);
+    assert.doesNotMatch(found.stdout, /::error::/);
+
+    for (const [name, outcome] of Object.entries({
+      denied: { login: 1 },
+      unreadable: { inspect: 1 },
+      'no-digest': { manifest: JSON.stringify({ mediaType: 'application/vnd.oci.image.index.v1+json' }) },
+      'short-digest': { manifest: JSON.stringify({ digest: 'sha256:7d2b' }) },
+      'not-json': { manifest: 'denied: requested access to the resource is denied' },
+    })) {
+      const failed = run(name, outcome);
+      assert.equal(failed.output, 'app_image=\n', `${name}: no digest it did not read`);
+      assert.match(failed.stdout, /^::error::Could not read the digest of ghcr\.io\/mygogocash\/gogocash-app-web:preview\./m, name);
+    }
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
