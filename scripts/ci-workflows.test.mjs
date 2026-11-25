@@ -3005,12 +3005,14 @@ test('staging smoke is scheduled twice daily and guards against production API h
   assert.match(w, /cron:\s*["']0 2,14 \* \* \*["']/, 'staging smoke runs at 02:00 and 14:00 UTC');
   assert.match(w, /workflow_dispatch:/, 'staging smoke must support manual runs');
   assert.match(w, /railway-acceptance\.sh/, 'must reuse scripts/railway-acceptance.sh');
-  // The staging fronts are built against api-preview, and railway-acceptance.sh
-  // expects that host to match API_URL. api-staging is only an alias of it.
+  // Staging is the preview environment (Fronk, 25 Nov 2026), reached through
+  // preview's own addresses; the next test pins them exactly. The preview fronts
+  // are built against api-preview, and railway-acceptance.sh expects that host
+  // to match API_URL. api-staging is only an alias of it.
   assert.match(w, /API_URL:\s*https:\/\/api-preview\.gogocash\.co/);
   assert.doesNotMatch(w, /API_URL:\s*https:\/\/api-staging\.gogocash\.co/);
-  assert.match(w, /ADMIN_URL:\s*https:\/\/admin-staging\.gogocash\.co/);
-  assert.match(w, /APP_WEB_URL:\s*https:\/\/app-staging\.gogocash\.co/);
+  assert.match(w, /ADMIN_URL:\s*https:\/\/admin-preview\.gogocash\.co/);
+  assert.match(w, /APP_WEB_URL:\s*https:\/\/preview\.gogocash\.co/);
   assert.match(w, /FOREIGN_API_HOSTS:\s*api\.gogocash\.co/);
   assert.match(w, /gototrack\/merchants/, 'staging smoke probes the GoGoTrack merchant catalog');
   assert.match(
@@ -3029,6 +3031,79 @@ test('staging smoke is scheduled twice daily and guards against production API h
     'admin hosts are Access-enforced; staging smoke needs the service-token secret',
   );
   assert.doesNotMatch(w, /ubuntu-latest/, 'staging smoke must not use GitHub-hosted runners');
+});
+
+// Fronk, 25 Nov 2026: "ok for staging i want to use preview environment". There
+// is no separate staging: the Staging smoke tests the preview environment
+// through preview's own addresses, and app-staging and admin-staging are retired
+// from the check. ADMIN_URL is the preview admin's own custom domain, behind the
+// Cloudflare Access edge like every admin custom domain; a railway.app address
+// would go round that edge.
+const STAGING_SMOKE_ENV = {
+  API_URL: 'https://api-preview.gogocash.co',
+  ADMIN_URL: 'https://admin-preview.gogocash.co',
+  APP_WEB_URL: 'https://preview.gogocash.co',
+};
+// The smoke job's steps after its checkout, in order.
+const STAGING_SMOKE_STEP_NAMES = [
+  'API health',
+  'GoGoTrack merchant catalog (401 tolerated — route requires auth)',
+  'Admin (expect redirect or 200)',
+  'Customer web',
+  'Involve postback (token optional)',
+  'Cross-env acceptance (railway-acceptance.sh)',
+];
+// sha256 of those steps with comments, trailing spaces and blank lines dropped.
+// It is main's text from before the 25 Nov 2026 change, which moved the
+// addresses and kept every check. Before this value moves, show that the
+// changed step's pass condition is no weaker.
+const STAGING_SMOKE_STEPS_SHA256 = '751cfa9407bd40065b1d256f29458986ef4d40d353951555bc268dca4c9c4246';
+
+test('staging smoke tests the preview environment through its own addresses and keeps every step (25 Nov 2026)', () => {
+  const w = read(STAGING_SMOKE);
+  const code = stripComments(w);
+  const envBlock = code.match(/^env:\n((?:(?: {2}.*)?\n)*)/m);
+  assert.ok(envBlock, 'staging smoke must keep its top-level env block');
+  const env = Object.fromEntries(
+    envBlock[1]
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const colon = line.indexOf(':');
+        return [line.slice(0, colon), line.slice(colon + 1).trim()];
+      }),
+  );
+  for (const [name, url] of Object.entries(STAGING_SMOKE_ENV)) {
+    assert.equal(env[name], url, `${name} must be ${url}: the smoke tests preview through its own addresses`);
+    assert.equal(
+      code.match(new RegExp(`^[ \\t]*${name}:`, 'gm'))?.length,
+      1,
+      `${name} is set once, in the top-level env, so no job or step can override it`,
+    );
+  }
+  assert.doesNotMatch(code, /app-staging|admin-staging|api-staging/, 'no staging host in the smoke: preview only');
+  assert.doesNotMatch(code, /railway\.app/, 'preview through its custom domains, never a railway.app address');
+
+  const [checkout, ...steps] = jobSteps(jobBlock(w, 'smoke'));
+  assert.match(checkout, /^ {6}- uses: actions\/checkout@/, 'the smoke checks out first: the acceptance step runs a repo script');
+  assert.deepEqual(
+    steps.map((step) => step.match(/^ {6}- name: (.*)$/m)?.[1]),
+    STAGING_SMOKE_STEP_NAMES,
+    'every smoke step stays, in order',
+  );
+  const text = steps
+    .join('\n')
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .filter(Boolean)
+    .join('\n');
+  assert.equal(
+    createHash('sha256').update(text).digest('hex'),
+    STAGING_SMOKE_STEPS_SHA256,
+    'a smoke step changed: show its pass condition is no weaker, then update STAGING_SMOKE_STEPS_SHA256',
+  );
+  assert.doesNotMatch(code, /continue-on-error|^\s*if:/m, 'no job or step of the smoke may be skipped or allowed to fail');
 });
 
 // Owner-approved 2026-10-22: the customer-app Playwright suite runs against the
