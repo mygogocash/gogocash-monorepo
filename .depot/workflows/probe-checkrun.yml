@@ -1,0 +1,55 @@
+# A security probe, never merged: can a pull-request job's token create a check run?
+# The orchestrator approved it on 26 Nov 2026 at 07:04 ICT (item 3), on these terms: one attempt, on this
+# pull request's own head commit only, with the check name probe-checkrun-write-DO-NOT-TRUST, which no
+# required check, gate or reuse reads. T3 records the API response, closes the Draft PR unmerged and
+# deletes only this branch.
+name: probe-checkrun-writer
+
+on:
+  pull_request:
+    branches: [main]
+
+# The worst case a pull request author can ask for: its own workflow file declares checks: write.
+permissions:
+  checks: write
+
+concurrency:
+  group: probe-checkrun-writer-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  attempt:
+    name: attempt
+    # Only on this probe branch's own pull request, never on a push or another branch.
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'probe/checkrun-write-do-not-merge' }}
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Try once to create a check run on this pull request's own head commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "refusing: head sha is not 40 hex"; exit 1; }
+          [ "$HEAD_SHA" != "$BASE_SHA" ] || { echo "refusing: head sha equals the base"; exit 1; }
+          [ "$REPO" = "mygogocash/gogocash-monorepo" ] || { echo "refusing: repo is $REPO"; exit 1; }
+          if [ -n "${GH_TOKEN:-}" ]; then echo "job token: present"; else echo "job token: absent"; exit 1; fi
+          W="$RUNNER_TEMP/probe"; mkdir -p "$W"
+          python3 -c 'import json,sys; json.dump({"name":"probe-checkrun-write-DO-NOT-TRUST","head_sha":sys.argv[1],"status":"completed","conclusion":"neutral","output":{"title":"Probe: do not trust","summary":"A security probe on a throwaway Draft PR (26 Nov 2026). No gate reads this name."}}, open(sys.argv[2],"w"))' "$HEAD_SHA" "$W/req.json"
+          # The token goes in on stdin (-H @-), never as an argument; only the HTTP code, the
+          # accepted-permissions header and these response fields are printed.
+          code=$(printf 'Authorization: Bearer %s\n' "$GH_TOKEN" | curl -sS -o "$W/resp.json" -D "$W/headers.txt" -w '%{http_code}' \
+            -H @- -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+            --data-binary @"$W/req.json" "https://api.github.com/repos/$REPO/check-runs")
+          echo "POST /repos/$REPO/check-runs on $HEAD_SHA: HTTP $code"
+          grep -i -E '^x-accepted-github-permissions:' "$W/headers.txt" || true
+          python3 -c 'import json,sys
+          d=json.load(open(sys.argv[1]))
+          keep=("id","name","head_sha","status","conclusion","html_url","message","documentation_url")
+          print(json.dumps({k:d.get(k) for k in keep if k in d}))
+          a=d.get("app") or {}
+          if a: print(json.dumps({"app.id":a.get("id"),"app.slug":a.get("slug"),"app.owner":(a.get("owner") or {}).get("login")}))' "$W/resp.json"
