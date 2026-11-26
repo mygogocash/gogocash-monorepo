@@ -1,0 +1,22 @@
+{
+  "call": {
+    "service": "AdminActivityService",
+    "method": "actorLabelsFor",
+    "input": {
+      "entity_type": "conversion",
+      "entity_ids": [],
+      "action": "reward.converted"
+    }
+  },
+  "output": {
+    "returned": {}
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "heard": [],
+    "logs": [],
+    "failures": []
+  }
+}

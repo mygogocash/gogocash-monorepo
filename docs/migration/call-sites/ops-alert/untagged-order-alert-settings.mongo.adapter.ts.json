@@ -1,0 +1,15 @@
+{
+  "file": "ops-alert/untagged-order-alert-settings.mongo.adapter.ts",
+  "module": "ops-alert",
+  "calls": 2,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "UntaggedOrderAlertSettings",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

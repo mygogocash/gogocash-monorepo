@@ -57,6 +57,7 @@ import {
   type Around,
 } from '../brand-grouping/testing/recording-kit';
 import { BrandPagesController } from './brand-pages.controller';
+import { BRAND_PAGES_PORT_PROVIDER } from './brand-pages.mongo.adapter';
 import { BrandPagesService } from './brand-pages.service';
 
 /**
@@ -157,6 +158,8 @@ const adminServiceStandIn = {
   controllers: [BrandPagesController],
   providers: [
     BrandPagesService,
+    // #6402 Part 40a: the service reads and writes through its port.
+    BRAND_PAGES_PORT_PROVIDER,
     AdminActivityService,
     RolesGuard,
     { provide: AdminService, useValue: adminServiceStandIn },

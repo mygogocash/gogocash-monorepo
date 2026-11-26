@@ -1,0 +1,15 @@
+{
+  "file": "countries/countries.mongo.adapter.ts",
+  "module": "countries",
+  "calls": 4,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "CountryEntry",
+      "calls": 4,
+      "passingSession": 0
+    }
+  ]
+}

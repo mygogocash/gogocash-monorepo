@@ -1,0 +1,15 @@
+{
+  "file": "offer/offer-category-read.mongo.adapter.ts",
+  "module": "offer",
+  "calls": 3,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Category",
+      "calls": 3,
+      "passingSession": 0
+    }
+  ]
+}

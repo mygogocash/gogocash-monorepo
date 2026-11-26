@@ -54,7 +54,7 @@ const PAGES: readonly {
   { url: "/referral-payouts", toggles: 1, strips: 0, header: true },
   { url: "/transactions", toggles: 1, strips: 0, header: true },
   { url: "/missing-orders", toggles: 1, strips: 0, header: true },
-  { url: "/product-access", toggles: 2, strips: 0, header: true },
+  { url: "/product-access", toggles: 1, strips: 0, header: true },
   { url: "/brands/parents", toggles: 1, strips: 0, header: true },
   { url: "/referral", toggles: 1, strips: 0, header: true },
   { url: "/referral-programme", toggles: 1, strips: 0, header: true },

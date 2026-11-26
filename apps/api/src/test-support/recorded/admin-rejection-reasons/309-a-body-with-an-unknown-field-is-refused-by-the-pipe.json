@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rejection-reasons/map",
+    "body": {
+      "note": "Partner says fraud",
+      "type": "repeat",
+      "open": true
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "138",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8a-gFzVRNInA2HILyJ+xit29S77P9g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "property open should not exist",
+      "timestamp": "2099-11-15T10:09:00.000Z",
+      "path": "/admin/rejection-reasons/map"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rejection-reasons/map -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

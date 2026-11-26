@@ -1,19 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import type { MissingOrderPartnerTracking } from '@gogocash/contracts';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
-import { GototrackActivationEvent } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { XTRA_CLICK_SOURCE } from 'src/involve/schemas/deeplink.schema';
-import { Deeplink } from 'src/involve/schemas/deeplink.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import { resolveTrackingPeriod } from 'src/offer/tracking-period.util';
-import {
-  TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
-  TRACKING_TAP_RESULT_TIME_INDEX,
-  TRACKING_TAP_RETENTION_SECONDS,
-  TrackingTap,
-} from 'src/tracking-tap/schemas/tracking-tap.schema';
+import { TRACKING_TAP_RETENTION_SECONDS } from 'src/tracking-tap/schemas/tracking-tap.schema';
 
 import {
   claimTapWindow,
@@ -25,6 +16,11 @@ import {
   type ClaimTap,
   type TapOffer,
 } from './missing-order-partner-tracking';
+import {
+  MissingOrdersPort,
+  type MissingOrderFailedTapRow,
+  type MissingOrderWindow,
+} from './missing-orders.port';
 
 type OfferRow = TapOffer & {
   _id?: unknown;
@@ -43,27 +39,6 @@ interface ClaimRow {
   } | null;
 }
 
-interface DeeplinkRow {
-  source?: string;
-  offer_id?: number;
-  click_date?: Date[];
-  createdAt?: Date;
-}
-
-interface ActivationRow {
-  offer_id?: number;
-  catalog_offer_id?: number;
-  catalog_offer_source?: string;
-  createdAt?: Date;
-}
-
-interface FailedTapRow {
-  partner?: string;
-  offer_id?: number;
-  failure_code?: string;
-  occurred_at?: Date;
-}
-
 /**
  * #3096 — bounds on the failed-tap read, one per claim on the list. It is
  * pinned to the `{user_id, offer_id, occurred_at}` member index, so the
@@ -74,15 +49,13 @@ interface FailedTapRow {
  * missing-order-partner-tracer.mongo.spec.ts). The cap keeps a member with a
  * burst of failures from slowing the whole list; it applies before the
  * same-shop filter, so a read that fills the cap marks the count as a lower
- * bound (`failedTapCountCapped`).
+ * bound (`failedTapCountCapped`). The read's time box and its index hint are
+ * the adapter's (`MongoMissingOrdersAdapter.findMemberFailedTaps`); the cap is
+ * passed in, because the lower bound is read against the same number.
  */
 const FAILED_TAP_READ_LIMIT = 200;
-const FAILED_TAP_READ_MAX_TIME_MS = 2_000;
 /** One unreadable-tap-log warning a minute, like TrackingTapService. */
 const FAILED_TAP_WARN_INTERVAL_MS = 60_000;
-
-const OFFER_FIELDS =
-  '_id offer_id source offer_name offer_name_display provider_offer_id affiliate_network_id brand_id tracking_period_mode tracking_mode tracking_days validation_terms';
 
 /**
  * Finds the customer's own taps that can have tracked a claimed purchase:
@@ -108,14 +81,7 @@ const OFFER_FIELDS =
 export class MissingOrderPartnerTracer {
   private readonly logger = new Logger(MissingOrderPartnerTracer.name);
 
-  constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
-    @InjectModel(Deeplink.name) private readonly deeplinkModel: Model<Deeplink>,
-    @InjectModel(GototrackActivationEvent.name)
-    private readonly activationModel: Model<GototrackActivationEvent>,
-    @InjectModel(TrackingTap.name)
-    private readonly trackingTapModel: Model<TrackingTap>,
-  ) {}
+  constructor(private readonly store: MissingOrdersPort) {}
 
   /** When this environment's tap log starts; see tapLogStart. */
   private tapLogStartRead: Promise<Date | null> | null = null;
@@ -125,11 +91,9 @@ export class MissingOrderPartnerTracer {
   async traceClaim(claimInput: unknown): Promise<MissingOrderPartnerTracking> {
     const claim = (claimInput ?? {}) as ClaimRow;
     const claimOffer = claim.offer_id
-      ? ((await this.offerModel
-          .findById(claim.offer_id)
-          .select(OFFER_FIELDS)
-          .lean()
-          .exec()) as OfferRow | null)
+      ? ((await this.store.findOfferForTrace(
+          claim.offer_id,
+        )) as unknown as OfferRow | null)
       : null;
     const traced = await this.traceTaps(claim, claimOffer);
     return fillFromCustomerPick(
@@ -153,29 +117,13 @@ export class MissingOrderPartnerTracer {
     const inWindow = (at: Date | undefined): at is Date =>
       at instanceof Date && at >= window.from && at < window.to;
 
+    // The four reads go out together, in this order: each port method calls
+    // the store before it awaits anything of its own.
+    const memberId = userId.toHexString();
     const [deeplinks, activations, failedRows, logStart] = await Promise.all([
-      this.deeplinkModel
-        .find({
-          user_id: userId,
-          $or: [
-            {
-              click_date: { $elemMatch: { $gte: window.from, $lt: window.to } },
-            },
-            { createdAt: { $gte: window.from, $lt: window.to } },
-          ],
-        })
-        .select('source offer_id click_date createdAt')
-        .lean()
-        .exec() as Promise<DeeplinkRow[]>,
-      this.activationModel
-        .find({
-          user_id: userId.toHexString(),
-          createdAt: { $gte: window.from, $lt: window.to },
-        })
-        .select('offer_id catalog_offer_id catalog_offer_source createdAt')
-        .lean()
-        .exec() as Promise<ActivationRow[]>,
-      this.readFailedTaps(userId, window),
+      this.store.findMemberLinkTaps(memberId, window),
+      this.store.findMemberActivations(memberId, window),
+      this.readFailedTaps(memberId, window),
       this.tapLogStart(),
     ]);
 
@@ -250,13 +198,9 @@ export class MissingOrderPartnerTracer {
     }
 
     const offerIds = [...rawTaps, ...rawFailed].map((tap) => tap.offerId);
-    const offers = (await this.offerModel
-      .find({
-        offer_id: { $in: [...new Set(offerIds)] },
-      })
-      .select(OFFER_FIELDS)
-      .lean()
-      .exec()) as OfferRow[];
+    const offers = (await this.store.findOffersByProviderIds(
+      offerIds,
+    )) as unknown as OfferRow[];
     const offerFor = (source: string, offerId: number) =>
       offers.find(
         (offer) =>
@@ -295,23 +239,15 @@ export class MissingOrderPartnerTracer {
    * fails, so a slow `tracking_taps` never blocks the claim list.
    */
   private async readFailedTaps(
-    userId: Types.ObjectId,
-    window: { from: Date; to: Date },
-  ): Promise<FailedTapRow[] | null> {
+    memberId: string,
+    window: MissingOrderWindow,
+  ): Promise<readonly MissingOrderFailedTapRow[] | null> {
     try {
-      return (await this.trackingTapModel
-        .find({
-          user_id: userId,
-          result: 'failure',
-          occurred_at: { $gte: window.from, $lt: window.to },
-        })
-        .select('partner offer_id failure_code occurred_at')
-        .sort({ occurred_at: -1 })
-        .limit(FAILED_TAP_READ_LIMIT)
-        .maxTimeMS(FAILED_TAP_READ_MAX_TIME_MS)
-        .hint(TRACKING_TAP_MEMBER_OFFER_TIME_INDEX)
-        .lean()
-        .exec()) as FailedTapRow[];
+      return await this.store.findMemberFailedTaps(
+        memberId,
+        window,
+        FAILED_TAP_READ_LIMIT,
+      );
     } catch (error) {
       this.noteFailedTapReadError(error);
       return null;
@@ -344,14 +280,7 @@ export class MissingOrderPartnerTracer {
 
   private async readTapLogStart(): Promise<Date | null> {
     try {
-      const oldest = (await this.trackingTapModel
-        .findOne({ result: { $in: ['success', 'failure'] } })
-        .sort({ occurred_at: 1 })
-        .select('occurred_at')
-        .maxTimeMS(FAILED_TAP_READ_MAX_TIME_MS)
-        .hint(TRACKING_TAP_RESULT_TIME_INDEX)
-        .lean()
-        .exec()) as Pick<FailedTapRow, 'occurred_at'> | null;
+      const oldest = await this.store.findOldestTap();
       return oldest?.occurred_at instanceof Date ? oldest.occurred_at : null;
     } catch (error) {
       this.noteFailedTapReadError(error);

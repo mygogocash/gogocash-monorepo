@@ -1,0 +1,185 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/session/refresh",
+    "headers": {
+      "origin": "https://admin.gogocash.co",
+      "cookie": "admin_refresh_token=<token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a001000000000000000002\",\"typ\":\"admin_refresh\",\"session_channel\":\"web\",\"session_version\":3,\"remember\":true,\"jti\":\"13a0aaaa-0000-4000-8000-000000000006\",\"chain\":\"13a0cccc-0000-4000-8000-000000000006\",\"chain_persisted\":false,\"iat\":4098410460,\"exp\":4099015260}>"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "163",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a3-ge733OmMMXdwHvs6R3UuCAMjIJE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Admin sessions are temporarily unavailable. Please try again.",
+      "timestamp": "2099-11-15T07:21:00.000Z",
+      "path": "/admin/session/refresh"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "admin_refresh_chains",
+        "filter": {
+          "chain_id": "13a0cccc-0000-4000-8000-000000000006"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-11-15T07:21:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "admin_id": {
+              "$oid": "13a001000000000000000002"
+            },
+            "chain_id": "13a0cccc-0000-4000-8000-000000000006",
+            "session_channel": "web",
+            "current_jti": "13a0aaaa-0000-4000-8000-000000000006",
+            "revoked_at": null,
+            "expires_at": {
+              "$date": "2099-12-15T07:21:00.000Z"
+            },
+            "__v": 0,
+            "createdAt": {
+              "$date": "2099-11-15T07:21:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a001000000000000000002\"}},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true}",
+      "update admin_refresh_chains {\"update\":\"admin_refresh_chains\",\"updates\":[{\"q\":{\"chain_id\":\"13a0cccc-0000-4000-8000-000000000006\"},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T07:21:00.000Z\"}},\"$setOnInsert\":{\"admin_id\":{\"$oid\":\"13a001000000000000000002\"},\"chain_id\":\"13a0cccc-0000-4000-8000-000000000006\",\"session_channel\":\"web\",\"current_jti\":\"13a0aaaa-0000-4000-8000-000000000006\",\"revoked_at\":null,\"expires_at\":{\"$date\":\"2099-12-15T07:21:00.000Z\"},\"__v\":0,\"createdAt\":{\"$date\":\"2099-11-15T07:21:00.000Z\"}}},\"upsert\":true}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_refresh_chains": [
+        {
+          "op": "inserted",
+          "row": {
+            "admin_id": {
+              "$oid": "13a001000000000000000002"
+            },
+            "chain_id": "13a0cccc-0000-4000-8000-000000000006",
+            "createdAt": {
+              "$date": "2099-11-15T07:21:00.000Z"
+            },
+            "current_jti": "13a0aaaa-0000-4000-8000-000000000006",
+            "expires_at": {
+              "$date": "2099-12-15T07:21:00.000Z"
+            },
+            "revoked_at": null,
+            "session_channel": "web",
+            "updatedAt": {
+              "$date": "2099-11-15T07:21:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "Admin session store unavailable: Error: mongo down"
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/session/refresh -> 503: Admin sessions are temporarily unavailable. Please try again.",
+          "ServiceUnavailableException: Admin sessions are temporarily unavailable. Please try again."
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "AdminRefreshChain",
+        "method": "findOneAndUpdate",
+        "nth": 1,
+        "call": [
+          {
+            "chain_id": "13a0cccc-0000-4000-8000-000000000006",
+            "admin_id": "13a001000000000000000002",
+            "session_channel": "web",
+            "revoked_at": null
+          },
+          [
+            {
+              "$set": {
+                "current_jti": {
+                  "$cond": [
+                    {
+                      "$eq": [
+                        "$current_jti",
+                        "13a0aaaa-0000-4000-8000-000000000006"
+                      ]
+                    },
+                    "13a00000-0000-4000-8000-000000000001",
+                    "$current_jti"
+                  ]
+                },
+                "expires_at": {
+                  "$cond": [
+                    {
+                      "$eq": [
+                        "$current_jti",
+                        "13a0aaaa-0000-4000-8000-000000000006"
+                      ]
+                    },
+                    "2099-12-15T07:21:00.000Z",
+                    "$expires_at"
+                  ]
+                },
+                "revoked_at": {
+                  "$cond": [
+                    {
+                      "$eq": [
+                        "$current_jti",
+                        "13a0aaaa-0000-4000-8000-000000000006"
+                      ]
+                    },
+                    "$revoked_at",
+                    "2099-11-15T07:21:00.000Z"
+                  ]
+                }
+              }
+            }
+          ],
+          {
+            "returnDocument": "before",
+            "updatePipeline": true
+          }
+        ]
+      }
+    ],
+    "rawFailures": [],
+    "outbound": [],
+    "accessCheck": []
+  }
+}

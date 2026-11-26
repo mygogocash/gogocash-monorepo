@@ -1,0 +1,106 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/activity?limit=1",
+    "headers": {
+      "x-admin-agent": "webmcp"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "380",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"17c-MDY0OeFPad0eGlb/4IsLc+XLnzQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640202010000000000000029",
+          "occurred_at": "2026-11-01T20:20:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "campaign.updated",
+          "entity_type": "campaign",
+          "entity_id": "6402020e0000000000000026",
+          "summary": "Changed a campaign in Laos",
+          "metadata": {
+            "market": "LA"
+          },
+          "changes": []
+        }
+      ],
+      "total": 36,
+      "page": 1,
+      "limit": 1
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "admin_activity_events",
+        "pipeline": [
+          {
+            "$match": {
+              "access_kind": {
+                "$ne": "read"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {
+          "access_kind": {
+            "$ne": "read"
+          }
+        },
+        "limit": 1,
+        "sort": [
+          [
+            "occurred_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate admin_activity_events {\"aggregate\":\"admin_activity_events\",\"pipeline\":[{\"$match\":{\"access_kind\":{\"$ne\":\"read\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find admin_activity_events {\"find\":\"admin_activity_events\",\"filter\":{\"access_kind\":{\"$ne\":\"read\"}},\"sort\":{\"occurred_at\":-1},\"skip\":0,\"limit\":1}",
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": []
+  }
+}

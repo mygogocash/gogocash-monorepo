@@ -1,0 +1,27 @@
+{
+  "call": {
+    "method": "create",
+    "partner_key": "badcontract"
+  },
+  "output": {
+    "ok": false,
+    "name": "BadRequestException",
+    "message": "PartnerAction.rank_bearing=true requires verification_mode='chain_receipt'; partner_attested actions are display-only",
+    "status": 400,
+    "response": {
+      "message": "PartnerAction.rank_bearing=true requires verification_mode='chain_receipt'; partner_attested actions are display-only",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "flushAsync": null,
+    "logs": [],
+    "commands": [],
+    "partnerApps": [],
+    "partnerCredentials": [],
+    "partnerReceipts": [],
+    "breakerEvents": [],
+    "questOutbox": []
+  }
+}

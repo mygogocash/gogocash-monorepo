@@ -1,0 +1,15 @@
+{
+  "file": "offer/brand-name-lookup.mongo.adapter.ts",
+  "module": "offer",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Brand",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "call": {
+    "service": "RejectionReasonService",
+    "method": "stampAndQueue",
+    "status": "pending"
+  },
+  "output": {
+    "result": {
+      "keys": [
+        "affiliate_remarks",
+        "conversion_status"
+      ]
+    }
+  },
+  "effects": {
+    "commands": [],
+    "warnings": [],
+    "unmapped_rejection_notes": [],
+    "rejection_reason_note_maps": [],
+    "affiliate_mint_reservations": [],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
+    "opsAlertCalls": []
+  }
+}

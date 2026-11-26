@@ -1,0 +1,15 @@
+{
+  "file": "user/referral-reconcile.service.ts",
+  "module": "user",
+  "calls": 3,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": true,
+  "models": [
+    {
+      "model": "User",
+      "calls": 3,
+      "passingSession": 0
+    }
+  ]
+}

@@ -6,12 +6,15 @@ import {
 } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
   SHOP_LINK_INDEXES_NOT_READY,
   SHOP_LINK_REQUIRED_INDEXES,
 } from './shop-link-index.migration';
 import { ShopLinksXtraImportService } from './shop-links-xtra-import.service';
+import { MongoShopLinksAdapter } from './shop-links.mongo.adapter';
 
 /** What `listIndexes` returns once `migrate:shop-link-indexes` has run. */
 const READY_INDEXES = [
@@ -91,12 +94,20 @@ function makeService(
     endSession: jest.fn().mockResolvedValue(undefined),
   };
   const connection = { startSession: jest.fn().mockResolvedValue(session) };
+  // #6402 Part 30: the service reads and writes through the port's MongoDB
+  // adapter over the same stand-ins, and runs an apply in the transaction
+  // port over the connection stand-in, whose runs the spy counts.
+  const transactions = new MongoTransactionAdapter(connection as never);
+  jest.spyOn(transactions, 'run');
   const service = new ShopLinksXtraImportService(
-    shopLinkModel as never,
-    offerModel as never,
-    involveShopModel as never,
+    new MongoShopLinksAdapter(
+      shopLinkModel as never,
+      offerModel as never,
+      {} as never,
+      involveShopModel as never,
+    ),
     activity as never,
-    connection as never,
+    transactions,
   );
   return {
     service,
@@ -105,7 +116,7 @@ function makeService(
     offerModel,
     activity,
     session,
-    connection,
+    transactions,
   };
 }
 
@@ -183,10 +194,11 @@ describe('ShopLinksXtraImportService (#2835)', () => {
         xtra_valid_until: new Date('2099-12-31T00:00:00Z'),
         admin_edited_at: null,
       };
-      const { service, shopLinkModel, activity, session } = makeService({
-        sources: [xtraRow(1, 'alpha'), xtraRow(2, 'beta', 0.02)],
-        existing: [current],
-      });
+      const { service, shopLinkModel, activity, session, transactions } =
+        makeService({
+          sources: [xtraRow(1, 'alpha'), xtraRow(2, 'beta', 0.02)],
+          existing: [current],
+        });
       const { plan_hash } = await service.preview({ country: 'TH' }, HQ_ACCESS);
 
       const result = await service.apply(
@@ -243,7 +255,7 @@ describe('ShopLinksXtraImportService (#2835)', () => {
         }),
         session,
       );
-      expect(session.withTransaction).toHaveBeenCalledTimes(1);
+      expect(transactions.run).toHaveBeenCalledTimes(1);
       expect(session.endSession).toHaveBeenCalled();
     });
 
@@ -314,7 +326,7 @@ describe('ShopLinksXtraImportService (#2835)', () => {
     });
 
     it('given the unique indexes are missing > refuses before any write or audit', async () => {
-      const { service, shopLinkModel, activity, connection } = makeService({
+      const { service, shopLinkModel, activity, transactions } = makeService({
         sources: [xtraRow(1, 'alpha')],
         indexes: [{ name: '_id_', key: { _id: 1 } }],
       });
@@ -327,7 +339,7 @@ describe('ShopLinksXtraImportService (#2835)', () => {
       );
       await expect(attempt).rejects.toBeInstanceOf(ServiceUnavailableException);
       await expect(attempt).rejects.toThrow(SHOP_LINK_INDEXES_NOT_READY);
-      expect(connection.startSession).not.toHaveBeenCalled();
+      expect(transactions.run).not.toHaveBeenCalled();
       expect(shopLinkModel.bulkWrite).not.toHaveBeenCalled();
       expect(activity.appendRequired).not.toHaveBeenCalled();
     });

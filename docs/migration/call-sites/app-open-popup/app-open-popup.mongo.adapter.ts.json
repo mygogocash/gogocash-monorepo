@@ -1,0 +1,15 @@
+{
+  "file": "app-open-popup/app-open-popup.mongo.adapter.ts",
+  "module": "app-open-popup",
+  "calls": 7,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "AppOpenPopupSet",
+      "calls": 7,
+      "passingSession": 0
+    }
+  ]
+}

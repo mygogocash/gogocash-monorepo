@@ -1,0 +1,5 @@
+# Reads a service starts together reach the wire in any order, main's too
+
+- Lesson: In a Step-4 probe that opens a fresh connection per run, the reads a service starts together (`Promise.all`) are sent in a different order from run to run, because each waits for its own pooled connection. Compare those commands as a multiset, keep exact order for steps whose commands are sequential, and run main twice as a control: a moved service whose order differs only where main's own order differs between its two runs has changed nothing.
+- Why: In #6404 Part 6's probe (34 scenarios, 381 commands a run, three runs), main against main differed in order in 2 to 7 scenarios a run, always in the status and purchase-check reads; main against the moved service differed in a different handful each run. The multiset of commands, the answers, the rows and the logs were equal in all 102 comparisons, and the 8 sequential scenarios matched in exact order every time.
+- Source: #6404 Part 6 (the Step-4 probe in the PR body)

@@ -21,6 +21,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { scrubGitEnv } from "./lib/scrub-git-env.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const promoteScript = resolve(repoRoot, "scripts/promote.sh");
@@ -44,9 +45,7 @@ const ambientGitVariables = [
 ];
 
 function isolatedGitEnv(env = process.env) {
-  const isolated = { ...env };
-  for (const variable of ambientGitVariables) delete isolated[variable];
-  return isolated;
+  return scrubGitEnv(env);
 }
 
 function git(cwd, ...args) {

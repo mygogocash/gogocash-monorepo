@@ -1,0 +1,106 @@
+{
+  "call": {
+    "method": "reattributeQuarantined",
+    "credential_env": "sandbox"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "promoted": 1,
+      "awards": []
+    }
+  },
+  "effects": {
+    "flushAsync": null,
+    "logs": [
+      {
+        "level": "log",
+        "message": "Promoted 1 partner receipt(s) for provider=minipay external=0xfake00000000000000000000000000000000ab"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake00000000000000000000000000000000ab",
+          "outcome": "quarantined",
+          "quarantine_reason": "PARTNER_IDENTITY_UNLINKED",
+          "user_id": null
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "partner_apps",
+        "filter": {
+          "partner_key": "minipay"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "_id": {
+            "$oid": "6b027f7c0908070605000e7d"
+          },
+          "outcome": "quarantined",
+          "quarantine_reason": "PARTNER_IDENTITY_UNLINKED",
+          "user_id": null
+        },
+        "update": {
+          "$set": {
+            "user_id": {
+              "$oid": "66f000000000000000000001"
+            },
+            "outcome": "accepted",
+            "quarantine_reason": null,
+            "updatedAt": {
+              "$date": "2026-11-22T05:37:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      }
+    ],
+    "partnerApps": [],
+    "partnerCredentials": [],
+    "partnerReceipts": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6b027f7c0908070605000e7d"
+          },
+          "partner_key": "minipay",
+          "credential_env": "sandbox",
+          "event_id": "evt-sandbox-reattribute",
+          "action_key": "signup",
+          "outcome": "accepted",
+          "quarantine_reason": null,
+          "user_id": {
+            "$oid": "66f000000000000000000001"
+          },
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake00000000000000000000000000000000ab",
+          "occurred_at": {
+            "$date": "2026-11-22T05:00:00.000Z"
+          },
+          "config_revision": 3,
+          "updatedAt": {
+            "$date": "2026-11-22T05:37:00.000Z"
+          }
+        }
+      }
+    ],
+    "breakerEvents": [],
+    "questOutbox": []
+  }
+}

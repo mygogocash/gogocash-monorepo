@@ -1,10 +1,10 @@
 {
   "counts": {
-    "rows": 181,
+    "rows": 182,
     "apiScripts": 147,
-    "rootScripts": 34,
-    "keepAndPort": 181,
-    "keepAndPortReadOnly": 54,
+    "rootScripts": 35,
+    "keepAndPort": 182,
+    "keepAndPortReadOnly": 55,
     "keepAndPortWriting": 127,
     "keepAndPortWritingOnlyThroughImports": 56,
     "retire": 0,
@@ -1552,10 +1552,11 @@
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
+        "document",
         "package script"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: API source or test, package script."
+      "reason": "Named by: API source or test, document, package script."
     },
     {
       "file": "apps/api/scripts/minimise-usermycashbacks.ts",
@@ -2061,6 +2062,18 @@
       "callers": [],
       "verdict": "keep-and-port",
       "reason": "A test: it follows mongo-r2-backup.sh."
+    },
+    {
+      "file": "scripts/ci/mongo-specs.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [
+        "another script",
+        "workflow"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: another script, workflow."
     },
     {
       "file": "scripts/e2e-init-mongo-rs.sh",

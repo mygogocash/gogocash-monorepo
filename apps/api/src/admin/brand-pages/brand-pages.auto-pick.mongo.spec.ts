@@ -18,6 +18,7 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 
+import { MongoBrandPagesAdapter } from './brand-pages.mongo.adapter';
 import {
   BrandPagesService,
   MAIN_LINK_AUTO_PICK_ACTION,
@@ -89,14 +90,16 @@ suite('Main-link auto-pick on a real Mongo (#3883)', () => {
     };
     const lean = <T>(value: T) => ({ lean: async () => value });
     service = new BrandPagesService(
-      offerModel as never,
-      racingBrandModel as never,
-      { find: () => lean([]) } as never,
-      {
-        findOne: () => ({
-          lean: () => ({ exec: async () => ({ system: 30 }) }),
-        }),
-      } as never,
+      new MongoBrandPagesAdapter(
+        offerModel as never,
+        racingBrandModel as never,
+        { find: () => lean([]) } as never,
+        {
+          findOne: () => ({
+            lean: () => ({ exec: async () => ({ system: 30 }) }),
+          }),
+        } as never,
+      ),
       {
         // The Top Brands part of AdminService.updateOffer: the curated list
         // takes the link before the flag goes on, and lets go after it goes

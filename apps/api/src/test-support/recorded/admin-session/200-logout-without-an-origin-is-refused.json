@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/session/logout",
+    "headers": {
+      "cookie": "admin_refresh_token=<token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a001000000000000000002\",\"typ\":\"admin_refresh\",\"session_channel\":\"web\",\"session_version\":3,\"remember\":false,\"jti\":\"13a0aaaa-0000-4000-8000-000000000002\",\"chain\":\"13a0cccc-0000-4000-8000-000000000002\",\"chain_persisted\":true,\"iat\":4098414000,\"exp\":4099018800}>"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "161",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a1-lRJd7cQuqDIUcefnTa2g1XzTA3Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This endpoint may only be called from the admin application.",
+      "timestamp": "2099-11-15T08:20:00.000Z",
+      "path": "/admin/session/logout"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/session/logout -> 403: This endpoint may only be called from the admin application.",
+          "ForbiddenException: This endpoint may only be called from the admin application."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "accessCheck": []
+  }
+}

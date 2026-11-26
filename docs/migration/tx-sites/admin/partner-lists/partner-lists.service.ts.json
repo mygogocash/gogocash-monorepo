@@ -1,0 +1,23 @@
+{
+  "file": "admin/partner-lists/partner-lists.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "admin/partner-lists/partner-lists.service.ts",
+      "enclosing": "PartnerListsService.accept",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "baselines"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "PartnerListsPort.acceptRefusedList",
+        "PartnerListsPort.readBaseline",
+        "this.acceptInRun"
+      ],
+      "unresolved": false
+    }
+  ]
+}

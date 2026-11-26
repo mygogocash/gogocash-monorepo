@@ -1,0 +1,20 @@
+{
+  "file": "support-inbox/support-inbox-notes.mongo.adapter.ts",
+  "module": "support-inbox",
+  "calls": 9,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "SupportSavedReply",
+      "calls": 5,
+      "passingSession": 0
+    },
+    {
+      "model": "SupportMemberNote",
+      "calls": 4,
+      "passingSession": 0
+    }
+  ]
+}

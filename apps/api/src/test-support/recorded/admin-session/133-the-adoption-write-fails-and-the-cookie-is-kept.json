@@ -1,0 +1,92 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/session/refresh",
+    "headers": {
+      "origin": "https://admin.gogocash.co",
+      "cookie": "admin_refresh_token=<token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a001000000000000000002\",\"typ\":\"admin_refresh\",\"session_channel\":\"web\",\"session_version\":3,\"remember\":false,\"jti\":\"13a0aaaa-0000-4000-8000-000000000002\",\"chain\":\"13a0cccc-0000-4000-8000-000000000002\",\"chain_persisted\":false,\"iat\":4098409980,\"exp\":4099014780}>"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "163",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a3-HZsyFcQoXOsXJnoWYPlujI9/blI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Admin sessions are temporarily unavailable. Please try again.",
+      "timestamp": "2099-11-15T07:13:00.000Z",
+      "path": "/admin/session/refresh"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a001000000000000000002\"}},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "Admin session store unavailable: Error: mongo down"
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/session/refresh -> 503: Admin sessions are temporarily unavailable. Please try again.",
+          "ServiceUnavailableException: Admin sessions are temporarily unavailable. Please try again."
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "AdminRefreshChain",
+        "method": "updateOne",
+        "nth": 1,
+        "call": [
+          {
+            "chain_id": "13a0cccc-0000-4000-8000-000000000002"
+          },
+          {
+            "$setOnInsert": {
+              "admin_id": "13a001000000000000000002",
+              "chain_id": "13a0cccc-0000-4000-8000-000000000002",
+              "session_channel": "web",
+              "current_jti": "13a0aaaa-0000-4000-8000-000000000002",
+              "revoked_at": null,
+              "expires_at": "2099-11-22T07:13:00.000Z",
+              "__v": 0
+            }
+          },
+          {
+            "upsert": true
+          }
+        ]
+      }
+    ],
+    "rawFailures": [],
+    "outbound": [],
+    "accessCheck": []
+  }
+}

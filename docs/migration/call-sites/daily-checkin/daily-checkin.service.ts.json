@@ -1,0 +1,15 @@
+{
+  "file": "daily-checkin/daily-checkin.service.ts",
+  "module": "daily-checkin",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

@@ -7,6 +7,7 @@ import {
 import { Types } from 'mongoose';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import { MongoBrandPagesAdapter } from './brand-pages.mongo.adapter';
 import { BrandPagesService } from './brand-pages.service';
 
 /**
@@ -171,19 +172,22 @@ describe('BrandPagesService program order (#4537)', () => {
     activity = { append: jest.fn().mockResolvedValue(undefined) };
     adminService = { updateOffer: jest.fn().mockResolvedValue({}) };
     service = new BrandPagesService(
-      offerModel as never,
-      brandModel as never,
-      { find: jest.fn(() => lean([])) } as never,
-      {
-        findOne: jest.fn(() => ({
-          lean: () => ({ exec: jest.fn().mockResolvedValue({ system: 30 }) }),
-        })),
-      } as never,
+      new MongoBrandPagesAdapter(
+        offerModel as never,
+        brandModel as never,
+        { find: jest.fn(() => lean([])) } as never,
+        {
+          findOne: jest.fn(() => ({
+            lean: () => ({ exec: jest.fn().mockResolvedValue({ system: 30 }) }),
+          })),
+        } as never,
+      ),
       adminService as never,
       activity as never,
       {
         withNormalWrite: jest.fn(({ legacy }) => legacy()),
-        withIntegrityMutation: jest.fn((writer) => writer('session-1')),
+        // These cases never save Brand info, the one write in a transaction.
+        withIntegrityMutationWithTx: jest.fn(),
       } as never,
     );
   });

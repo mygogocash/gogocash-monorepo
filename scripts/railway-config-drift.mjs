@@ -1,5 +1,8 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
+
+import { scrubGitEnv } from "./lib/scrub-git-env.mjs";
+import { expectedPreviewLane } from "./railway-lane-check.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,22 +12,36 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // Preview services are dedicated (issue #1087). Shared service names across
 // environments make exact-SHA isolation impossible — see
 // docs/railway-preview-service-split.md and scripts/railway-lane-check.mjs.
+//
+// The check compares each service's latest deployment (its applied
+// meta.serviceManifest), not the service settings. Each preview service
+// deploys from its apps/*/railway.preview.json, which turns sleep on (#1979),
+// so that file is its contract, and `sleepFromConfig` lets it sleep only
+// where that file sets sleepApplication: true. Production contracts never
+// carry it: a production service that sleeps fails, whatever its file says.
 const SERVICE_CONTRACTS = {
   preview: [
     {
       name: "gogocash-api-preview",
-      configPath: "apps/api/railway.json",
+      configPath: "apps/api/railway.preview.json",
       kind: "always-on",
+      sleepFromConfig: true,
     },
     {
       name: "gogocash-admin-preview",
-      configPath: "apps/admin/railway.json",
+      configPath: "apps/admin/railway.preview.json",
       kind: "always-on",
+      sleepFromConfig: true,
     },
     {
       name: "gogocash-app-preview",
-      configPath: "apps/app/railway.json",
+      configPath: "apps/app/railway.preview.json",
       kind: "always-on",
+      sleepFromConfig: true,
+      // Image-sourced: Railway runs the exact GHCR digest the Images workflow
+      // pinned and builds nothing, so the digest is compared instead of the
+      // file's build.builder and build.dockerfilePath.
+      image: expectedPreviewLane.imageSources["gogocash-app-preview"],
     },
   ],
   production: [
@@ -84,6 +101,7 @@ function defaultConfigReader(configPath, configRef) {
     cwd: repoRoot,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
+    env: scrubGitEnv(),
   });
   return parseJson(raw, `${configRef}:${configPath}`);
 }
@@ -106,12 +124,37 @@ function sameValue(expected, actual) {
   return Object.is(expected, actual);
 }
 
-function configDrift(expected, actual, prefix, errors) {
+function configDrift(expected, actual, prefix, errors, skip = new Set()) {
   for (const [key, value] of Object.entries(expected)) {
+    if (skip.has(key)) continue;
     const path = `${prefix}.${key}`;
     if (!sameValue(value, actual?.[key])) {
       errors.push(`config:${path}`);
     }
+  }
+}
+
+// The file's build keys that say how the Images workflow builds the image.
+// An image-sourced service is compared on its digest instead.
+const IMAGE_BUILT_KEYS = new Set(["builder", "dockerfilePath"]);
+
+// Both the service's configured image and its latest deployment's image must
+// be the exact digest the lane tag pointed at. Fail closed: with no exact
+// expected digest (the GHCR read failed or returned nothing) there is nothing
+// to compare with, so the service is drift, never in sync.
+function imageDrift(instance, imageContract, expectedImage, errors) {
+  if (
+    typeof expectedImage !== "string" ||
+    !imageContract.pattern.test(expectedImage)
+  ) {
+    errors.push("image:expected:missing");
+    return;
+  }
+  if (instance.source?.image !== expectedImage) {
+    errors.push("image:configured");
+  }
+  if (instance.latestDeployment?.meta?.image !== expectedImage) {
+    errors.push("image:deployed");
   }
 }
 
@@ -126,6 +169,7 @@ export function checkRailwayConfigDrift({
   environment,
   configRef = "working-tree",
   readConfig = defaultConfigReader,
+  expectedImages = {},
 }) {
   validateEnvironment(environment);
   const liveEnvironment = findEnvironment(status, environment);
@@ -154,24 +198,48 @@ export function checkRailwayConfigDrift({
       continue;
     }
 
+    const expected = readConfig(contract.configPath, configRef);
+    // SLEEPING is the same successful deployment after Railway idled it
+    // (scripts/railway-deployment-identity.mjs). It is accepted only for a
+    // preview contract whose own file sets sleepApplication: true.
+    const sleepAllowed =
+      contract.sleepFromConfig === true &&
+      expected.deploy?.sleepApplication === true;
+
     const deployment = instance.latestDeployment;
     const deploymentStatus = deployment?.status ?? "missing";
     if (!deployment) {
       errors.push("deployment:missing");
-    } else if (deploymentStatus !== "SUCCESS") {
+    } else if (
+      deploymentStatus !== "SUCCESS" &&
+      !(sleepAllowed && deploymentStatus === "SLEEPING")
+    ) {
       errors.push(`deployment:status:${deploymentStatus}`);
     }
 
-    const expected = readConfig(contract.configPath, configRef);
     const actualManifest = deployment?.meta?.serviceManifest;
     if (!actualManifest) {
       errors.push("config:serviceManifest:missing");
     } else {
-      configDrift(expected.build ?? {}, actualManifest.build, "build", errors);
+      configDrift(
+        expected.build ?? {},
+        actualManifest.build,
+        "build",
+        errors,
+        contract.image ? IMAGE_BUILT_KEYS : undefined,
+      );
       configDrift(
         expected.deploy ?? {},
         actualManifest.deploy,
         "deploy",
+        errors,
+      );
+    }
+    if (contract.image) {
+      imageDrift(
+        instance,
+        contract.image,
+        expectedImages[contract.name],
         errors,
       );
     }
@@ -184,7 +252,9 @@ export function checkRailwayConfigDrift({
       if (actualManifest?.deploy?.numReplicas !== 1) {
         errors.push("availability:numReplicas");
       }
-      if (actualManifest?.deploy?.sleepApplication !== false) {
+      // Where sleep is allowed, config:deploy.sleepApplication above still
+      // holds the deployment to the file's true.
+      if (!sleepAllowed && actualManifest?.deploy?.sleepApplication !== false) {
         errors.push("availability:sleepApplication");
       }
     } else {
@@ -240,10 +310,21 @@ async function main() {
   let raw = "";
   for await (const chunk of process.stdin) raw += chunk;
   const status = parseJson(raw, "Railway status");
+  // An image contract names the variable that carries its expected digest.
+  // Unset or empty, the service reports image:expected:missing.
+  const expectedImages = Object.fromEntries(
+    SERVICE_CONTRACTS[args.environment]
+      .filter((contract) => contract.image)
+      .map((contract) => [
+        contract.name,
+        process.env[contract.image.expectedEnv],
+      ]),
+  );
   const report = checkRailwayConfigDrift({
     status,
     environment: args.environment,
     configRef: args["config-ref"] ?? "working-tree",
+    expectedImages,
   });
   const json = `${JSON.stringify(report, null, 2)}\n`;
 
