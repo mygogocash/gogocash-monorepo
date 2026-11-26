@@ -102,7 +102,9 @@ jest.mock('node:crypto', () => {
  * shared helpers holdThreadForWrite and markOutbound are on this path and
  * are recorded here.
  *
- * Push stays off (PUSH_ENABLED is unset), which is how the process ships.
+ * Push stays off, which is how the process ships: PUSH_ENABLED is pinned
+ * unset in the app's `env`, with the LINE and Facebook tokens, so nothing
+ * exported in the shell reaches a step. A step that needs a token sets it.
  * The wake push is the real service, so the log line is the one it writes
  * when push is off. Its preference and dispatcher stand-ins throw if a
  * step reaches them.
@@ -167,8 +169,17 @@ const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 /** 12:00 on 15/11/2026 in Bangkok: the instant useRecordedApp freezes. */
 const NOW = new Date('2026-11-15T05:00:00.000Z');
 const MINUTE_MS = 60 * 1000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
 const DEDUPE_WINDOW_MS = 2 * 60 * 1000;
 const ago = (minutes: number) => new Date(NOW.getTime() - minutes * MINUTE_MS);
+/** Messenger's reply window closes 24 hours after the last inbound message. */
+const DAY_AGO = new Date(NOW.getTime() - DAY_MS);
+const DAY_AGO_PLUS_1_MS = new Date(NOW.getTime() - DAY_MS + 1);
+/**
+ * 90 s into NOW's 2-minute bucket. NOW sits on a bucket edge, where floor,
+ * ceil and round give one bucket; 90 s in, ceil and round give the next.
+ */
+const MID_BUCKET = new Date(NOW.getTime() + 90 * 1000);
 
 const hexId = (prefix: string, n: number) =>
   `${prefix}${n.toString(16).padStart(24 - prefix.length, '0')}`;
@@ -186,6 +197,13 @@ const REPLY = 'made up reply';
 const DERIVED = 'made up derived reply';
 const FAILED_BODY = 'made up failed reply';
 const OTHER_BODY = 'made up other reply';
+const MID_BUCKET_BODY = 'made up mid-bucket derived reply';
+const TWO_BACK_BODY = 'made up derived reply two buckets back';
+/**
+ * The longest reply the DTO takes (SUPPORT_STAFF_TEXT_MAX, 5000), with no
+ * edge whitespace, so the service's clip keeps every character.
+ */
+const LONGEST_REPLY = 'made up longest reply'.padEnd(5000, '.');
 
 const KEY_NEW = '11111111-1111-4111-8111-111111111111';
 const KEY_PENDING = '22222222-2222-4222-8222-222222222222';
@@ -217,6 +235,15 @@ const KEY_HOLD_DOWN = '1d1d1d1d-1d1d-4d1d-8d1d-1d1d1d1d1d1d';
 const KEY_REREAD_DOWN = '1e1e1e1e-1e1e-4e1e-8e1e-1e1e1e1e1e1e';
 const KEY_MARK_DOWN = '1f1f1f1f-1f1f-4f1f-8f1f-1f1f1f1f1f1f';
 const KEY_HOLD_MATCH = '20202020-2020-4020-8020-202020202020';
+const KEY_DAY_EDGE = '21212121-2121-4121-8121-212121212121';
+const KEY_DAY_INSIDE = '23232323-2323-4323-8323-232323232323';
+const KEY_OLD_LINE = '24242424-2424-4424-8424-242424242424';
+const KEY_OLD_IN_APP = '25252525-2525-4525-8525-252525252525';
+const KEY_FLAG_FLIP = '26262626-2626-4626-8626-262626262626';
+const KEY_LONGEST = '27272727-2727-4727-8727-272727272727';
+const KEY_OTHER_ADMIN = '28282828-2828-4828-8828-282828282828';
+const KEY_LATER_MESSAGE = '29292929-2929-4929-8929-292929292929';
+const KEY_LINE_RACE = '2a2a2a2a-2a2a-4a2a-8a2a-2a2a2a2a2a2a';
 const LATER_RETAIN = new Date('2029-11-15T05:00:00.000Z');
 /** One process, many races. The step fails if any race stores two rows. */
 const RACE_ATTEMPTS = 60;
@@ -258,6 +285,13 @@ const PREVIOUS_FIRST_DERIVED_KEY = derivedReplyKey(
   ACTOR,
   FIRST_DERIVED,
   BUCKET - 1,
+);
+/** Older than the previous bucket, so the derived lookup must not reuse it. */
+const TWO_BUCKETS_BACK_KEY = derivedReplyKey(
+  threadId(1),
+  ACTOR,
+  TWO_BACK_BODY,
+  BUCKET - 2,
 );
 
 /**
@@ -414,6 +448,8 @@ type Step = {
   extraMessages?: Row[];
   env?: Record<string, string | undefined>;
   provider?: ProviderMode;
+  /** The clock during the request. The seed is always written at NOW. */
+  at?: Date;
 };
 
 const storeError = (what: string) => () =>
@@ -539,6 +575,9 @@ describeLocalMongo(
         env: {
           JWT_ADMIN_SECRET: 'recorded-secret',
           SUPPORT_CHAT_ENABLED: '1',
+          PUSH_ENABLED: undefined,
+          LINE_MESSAGING_CHANNEL_TOKEN: undefined,
+          FACEBOOK_PAGE_ACCESS_TOKEN: undefined,
         },
         mongo: { monitorCommands: true },
         effects: {
@@ -724,6 +763,11 @@ describeLocalMongo(
         username: 'made-up-member-nine',
         country: 'TH',
       }),
+      member(16, {
+        market: 'TH',
+        username: 'made-up-member-sixteen',
+        country: 'TH',
+      }),
     ];
 
     const legacyThread = thread(7, {
@@ -822,6 +866,40 @@ describeLocalMongo(
         updatedAt: NOW,
       }),
       legacyThread,
+      // Messenger alone has a reply window. Chat 13's last inbound message
+      // is exactly 24 hours old (closed), chat 14's one millisecond less
+      // (open). Chats 15 and 16 are two days old on LINE and in-app, which
+      // have no window.
+      thread(13, {
+        channel: 'messenger',
+        channel_user_id: `${MESSENGER_USER}-day-edge`,
+        status: 'open',
+        last_inbound_at: DAY_AGO,
+        last_message_at: DAY_AGO,
+      }),
+      thread(14, {
+        channel: 'messenger',
+        channel_user_id: `${MESSENGER_USER}-day-inside`,
+        status: 'open',
+        last_inbound_at: DAY_AGO_PLUS_1_MS,
+        last_message_at: DAY_AGO_PLUS_1_MS,
+      }),
+      thread(15, {
+        channel: 'line_oa',
+        channel_user_id: `${LINE_USER}-two-days`,
+        status: 'open',
+        last_inbound_at: ago(60 * 48),
+        last_message_at: ago(60 * 48),
+      }),
+      thread(16, {
+        channel: 'in_app',
+        channel_user_id: memberId(16),
+        gogocash_user_id: oid(memberId(16)),
+        linked_how: 'app_session',
+        status: 'open',
+        last_inbound_at: ago(60 * 48),
+        last_message_at: ago(60 * 48),
+      }),
     ];
 
     const pending = outbound(20, 1, 'in_app', KEY_PENDING, {
@@ -901,6 +979,28 @@ describeLocalMongo(
         body: REPLY,
         delivery_state: 'failed',
         delivery_kind: 'messenger_send',
+      }),
+      // The re-read after a duplicate key, on LINE. A re-read that drops
+      // `channel` finds this row, and the answer is a 409, not the winner.
+      message(32, 2, 'line_oa', {
+        provider_message_id: claimKey(1, KEY_REREAD),
+        body: 'made up line row with the re-read key',
+      }),
+      // The same derived reply two buckets back. The derived lookup reads
+      // only the previous bucket, so a send of this text is a new reply.
+      outbound(33, 1, 'in_app', 'derived-two-back-placeholder', {
+        provider_message_id: TWO_BUCKETS_BACK_KEY,
+        body: TWO_BACK_BODY,
+        delivery_state: 'sent',
+        provider_retry_key: '00000000-0000-4000-8000-000000000033',
+      }),
+      // A failed claim another admin made. The reclaim records the admin
+      // who retries it.
+      outbound(34, 1, 'in_app', KEY_OTHER_ADMIN, {
+        body: REPLY,
+        delivery_state: 'failed',
+        sent_by_admin_id: 'made-up-earlier-admin',
+        provider_retry_key: '00000000-0000-4000-8000-000000000034',
       }),
     ];
 
@@ -1028,10 +1128,10 @@ describeLocalMongo(
       }
     }
 
-    function applyEnv(step: Step): NodeJS.ProcessEnv | null {
-      if (step.env === undefined) return null;
+    function applyEnv(env: Step['env']): NodeJS.ProcessEnv | null {
+      if (env === undefined) return null;
       const before = { ...process.env };
-      for (const [key, value] of Object.entries(step.env)) {
+      for (const [key, value] of Object.entries(env)) {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;
       }
@@ -1447,6 +1547,79 @@ describeLocalMongo(
         name: '57-hold-matches-when-retain-until-is-already-later',
         request: send(12, REPLY, KEY_HOLD_MATCH),
       },
+      {
+        name: '58-messenger-chat-exactly-24-hours-old-is-403-before-a-claim',
+        request: send(13, REPLY, KEY_DAY_EDGE),
+      },
+      {
+        name: '59-messenger-chat-1-ms-under-24-hours-old-is-sent',
+        request: send(14, REPLY, KEY_DAY_INSIDE),
+        env: { FACEBOOK_PAGE_ACCESS_TOKEN: 'made-up-page-token' },
+        provider: 'ok',
+      },
+      {
+        name: '60-line-chat-48-hours-old-is-sent',
+        request: send(15, REPLY, KEY_OLD_LINE),
+        env: { LINE_MESSAGING_CHANNEL_TOKEN: 'made-up-line-token' },
+        provider: 'ok',
+      },
+      {
+        name: '61-in-app-chat-48-hours-old-is-sent',
+        request: send(16, REPLY, KEY_OLD_IN_APP),
+      },
+      {
+        name: '62-in-app-turned-off-after-the-claim-is-409-and-marks-it-failed',
+        request: send(1, REPLY, KEY_FLAG_FLIP),
+        // Pinned on here so the step saves the environment and puts the flag
+        // back afterwards: the rival below turns it off.
+        env: { SUPPORT_CHAT_ENABLED: '1' },
+        arrange: [
+          // The gate before the claim read the flag on. It goes off just
+          // before the claim insert, so only the re-check in
+          // deliverStaffReply can refuse the delivery.
+          rival(SupportMessage.name, 'create', 1, async () => {
+            delete process.env.SUPPORT_CHAT_ENABLED;
+          }),
+        ],
+      },
+      {
+        name: '63-in-app-flag-set-to-true-is-off-and-409-before-a-claim',
+        request: send(1, REPLY, KEY_NEW),
+        env: { SUPPORT_CHAT_ENABLED: 'true' },
+      },
+      {
+        name: '64-reply-of-5000-characters-is-stored-whole',
+        request: send(1, LONGEST_REPLY, KEY_LONGEST),
+      },
+      {
+        name: '65-derived-key-90-seconds-into-a-bucket-uses-that-bucket',
+        request: send(1, MID_BUCKET_BODY),
+        at: MID_BUCKET,
+      },
+      {
+        name: '66-derived-claim-two-buckets-back-is-not-reused',
+        request: send(1, TWO_BACK_BODY),
+      },
+      {
+        name: '67-failed-claim-of-another-admin-is-resent-as-the-retrying-admin',
+        request: send(1, REPLY, KEY_OTHER_ADMIN),
+      },
+      {
+        name: '68-later-last-message-time-written-before-the-send-stays',
+        request: send(1, REPLY, KEY_LATER_MESSAGE),
+        arrange: [
+          // A member message stored by an instance whose clock runs a
+          // minute ahead lands before the last-message write.
+          rival(SupportThread.name, 'updateOne', 2, (writer) =>
+            writer
+              .collection(THREADS)
+              .updateOne(
+                { _id: oid(threadId(1)) },
+                { $set: { last_message_at: ago(-1) } },
+              ),
+          ),
+        ],
+      },
     ];
 
     it.each(STEPS.map((step) => [step.name, step] as const))(
@@ -1459,9 +1632,10 @@ describeLocalMongo(
         actor.sub = ACTOR;
         actor.scope = step.scope ?? { kind: 'hq' };
         providerMode = step.provider ?? 'block';
-        const saved = applyEnv(step);
+        const saved = applyEnv(step.env);
         arrange(step);
         try {
+          if (step.at) jest.setSystemTime(step.at);
           await replay(name, step.request);
         } finally {
           for (const spy of spies) spy.mockRestore();
@@ -1475,40 +1649,92 @@ describeLocalMongo(
       },
     );
 
-    it('41-two-claims-at-once-store-one-message', async () => {
-      const path = `${INBOX_PATH}/${threadId(1)}/send`;
-      const body = { body: REPLY, client_request_id: KEY_RACE };
-      for (let attempt = 0; attempt < RACE_ATTEMPTS; attempt += 1) {
-        pinClock();
-        await storeTheWorld();
-        pinObjectIds();
-        pinUuids();
-        actor.sub = ACTOR;
-        actor.scope = { kind: 'hq' };
+    /**
+     * Two sends of one claim key at once, RACE_ATTEMPTS times in one
+     * process. Asserts only what every order keeps: both 201, one sent and
+     * one duplicate, both naming the claim key, one stored message, and the
+     * provider calls the one winner makes.
+     */
+    async function raceTwoClaims(input: {
+      threadN: number;
+      key: string;
+      provider: ProviderMode;
+      env?: Step['env'];
+      calls: Array<{ url: string; status: number; retryKey: boolean }>;
+    }): Promise<void> {
+      const path = `${INBOX_PATH}/${threadId(input.threadN)}/send`;
+      const body = { body: REPLY, client_request_id: input.key };
+      const saved = applyEnv(input.env);
+      try {
+        for (let attempt = 0; attempt < RACE_ATTEMPTS; attempt += 1) {
+          pinClock();
+          await storeTheWorld();
+          pinObjectIds();
+          pinUuids();
+          actor.sub = ACTOR;
+          actor.scope = { kind: 'hq' };
+          providerMode = input.provider;
+          providerCalls.length = 0;
+          const both = await Promise.all([
+            request(server()).post(path).send(body),
+            request(server()).post(path).send(body),
+          ]);
+          pinClock();
+          const flags = both.map(
+            (res) => (res.body as { duplicate?: boolean }).duplicate,
+          );
+          expect(both.map((res) => res.status)).toEqual([201, 201]);
+          expect(flags.slice().sort()).toEqual([false, true]);
+          const ids = both.map(
+            (res) =>
+              (res.body as { providerMessageId?: string }).providerMessageId,
+          );
+          const key = claimKey(input.threadN, input.key);
+          expect(ids).toEqual([key, key]);
+          const messages = await side
+            .collection(MESSAGES)
+            .find({ provider_message_id: key })
+            .toArray();
+          expect(messages).toHaveLength(1);
+          expect(
+            providerCalls.map(({ url, status, retryKey }) => ({
+              url,
+              status,
+              retryKey,
+            })),
+          ).toEqual(input.calls);
+        }
+      } finally {
+        restoreEnv(saved);
         providerMode = 'block';
-        providerCalls.length = 0;
-        const both = await Promise.all([
-          request(server()).post(path).send(body),
-          request(server()).post(path).send(body),
-        ]);
-        pinClock();
-        const flags = both.map(
-          (res) => (res.body as { duplicate?: boolean }).duplicate,
-        );
-        expect(both.map((res) => res.status)).toEqual([201, 201]);
-        expect(flags.slice().sort()).toEqual([false, true]);
-        const ids = both.map(
-          (res) =>
-            (res.body as { providerMessageId?: string }).providerMessageId,
-        );
-        expect(ids).toEqual([claimKey(1, KEY_RACE), claimKey(1, KEY_RACE)]);
-        const messages = await side
-          .collection(MESSAGES)
-          .find({ provider_message_id: claimKey(1, KEY_RACE) })
-          .toArray();
-        expect(messages).toHaveLength(1);
-        expect(providerCalls).toEqual([]);
       }
+    }
+
+    it('41-two-claims-at-once-store-one-message', async () => {
+      await raceTwoClaims({
+        threadN: 1,
+        key: KEY_RACE,
+        provider: 'block',
+        calls: [],
+      });
+    }, 120_000);
+
+    // In-app sends call no provider, so step 41 cannot see a second paid
+    // push. On LINE every winner pushes once, so two pushes would show.
+    it('69-two-line-claims-at-once-make-one-provider-call', async () => {
+      await raceTwoClaims({
+        threadN: 2,
+        key: KEY_LINE_RACE,
+        provider: 'ok',
+        env: { LINE_MESSAGING_CHANNEL_TOKEN: 'made-up-line-token' },
+        calls: [
+          {
+            url: 'https://api.line.me/v2/bot/message/push',
+            status: 200,
+            retryKey: true,
+          },
+        ],
+      });
     }, 120_000);
   },
 );
