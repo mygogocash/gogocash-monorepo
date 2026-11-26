@@ -1,0 +1,15 @@
+{
+  "file": "app-chrome/app-chrome.mongo.adapter.ts",
+  "module": "app-chrome",
+  "calls": 3,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "AppChromeEntry",
+      "calls": 3,
+      "passingSession": 0
+    }
+  ]
+}

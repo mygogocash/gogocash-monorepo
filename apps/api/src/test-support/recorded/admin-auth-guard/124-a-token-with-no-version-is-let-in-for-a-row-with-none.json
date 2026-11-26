@@ -1,0 +1,62 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/guard-probe/read",
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a001000000000000000003\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"email\":\"admin-2@example.invalid\",\"username\":\"Synthetic Admin 2\",\"role\":\"viewer\",\"iat\":4098409440,\"exp\":4098410340}>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "223",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"df-7E1/hr9/FuwE3Fqf/HhqWbmJLMg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "user": {
+        "sub": "13a001000000000000000003",
+        "typ": "admin_access",
+        "session_channel": "web",
+        "email": "admin-3@example.invalid",
+        "username": "Synthetic Admin 3",
+        "role": "viewer",
+        "iat": 4098409440,
+        "exp": 4098410340,
+        "session_version": 0
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a001000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a001000000000000000003\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

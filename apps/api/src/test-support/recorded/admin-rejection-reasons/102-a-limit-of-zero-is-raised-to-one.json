@@ -1,0 +1,71 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rejection-reasons/unmapped?limit=0"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "240",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f0-lF9MIi+MHQwkcjnHqX60lDEB6d0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "note_key": "shop could not find order",
+          "sample_note": "Shop could not find order",
+          "source": "involve",
+          "sightings": 0,
+          "first_seen_at": "2099-11-09T05:00:00.000Z",
+          "last_seen_at": "2099-11-11T04:00:00.000Z",
+          "example_conversion_ids": []
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "open": true
+        },
+        "limit": 1,
+        "sort": [
+          [
+            "last_seen_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find unmapped_rejection_notes {\"find\":\"unmapped_rejection_notes\",\"filter\":{\"open\":true},\"sort\":{\"last_seen_at\":-1},\"limit\":1}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

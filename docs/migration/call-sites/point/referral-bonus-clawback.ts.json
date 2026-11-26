@@ -1,0 +1,25 @@
+{
+  "file": "point/referral-bonus-clawback.ts",
+  "module": "point",
+  "calls": 11,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": true,
+  "models": [
+    {
+      "model": "Conversion",
+      "calls": 6,
+      "passingSession": 0
+    },
+    {
+      "model": "walletAdjustmentModel",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "ReferralPayout",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

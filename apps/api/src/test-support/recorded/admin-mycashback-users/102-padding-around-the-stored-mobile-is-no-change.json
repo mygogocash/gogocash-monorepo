@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/update-user/686501000000000000000006",
+    "body": {
+      "mobile": "0800000006"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "252",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"fc-f2HRwcdJz8qPYRh3PSTv0PBJlEM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "686501000000000000000006",
+      "id_firebase": "synthetic-firebase-uid-6",
+      "email": "foxtrot@example.invalid",
+      "mobile": " 0800000006 ",
+      "market": "TH",
+      "mycashback_linked_ids": [],
+      "createdAt": "2026-11-01T05:00:00.000Z",
+      "updatedAt": "2026-11-01T05:00:00.000Z"
+    }
+  },
+  "effects": {
+    "wire": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"686501000000000000000006\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "686501000000000000000006"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "userService": [],
+    "logs": [],
+    "failures": []
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/update-user/686501000000000000000008",
+    "body": {
+      "mobile": "0800000008"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "226",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e2-gMkNO8IGeASYb6Ot+902K3JQDB0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You cannot change the contact details of your own member account. Ask another admin to make the change.",
+      "timestamp": "2026-11-15T07:23:00.000Z",
+      "path": "/admin/update-user/686501000000000000000008"
+    }
+  },
+  "effects": {
+    "wire": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"686501000000000000000008\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "686501000000000000000008"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "userService": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/update-user/686501000000000000000008 -> 403: You cannot change the contact details of your own member account. Ask another admin to make the change.",
+          "ForbiddenException: You cannot change the contact details of your own member account. Ask another admin to make the change."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

@@ -21,8 +21,8 @@
  *
  * With `--replay <rev>` it also undoes the non-generated changes of that
  * commit in a clone of each layout, regenerates with the plain command, and
- * counts the changed lines of the four lists of #6344 / #6529 (the lines a
- * Part changes in generated files).
+ * counts the changed lines of the generated files of that layout (for the
+ * shard layout, `docs/migration/call-sites/`).
  *
  * The edit turns `.find(` into `.findAll(` (any counted method): the scanner
  * reads the syntax tree and does not type-check, so this lowers the count
@@ -33,6 +33,7 @@ import {
   cpSync,
   existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -41,6 +42,7 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { scrubGitEnv } from '../../../scripts/lib/scrub-git-env.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SOURCE = path.resolve(here, '../../..');
@@ -53,7 +55,7 @@ const replay = args.includes('--replay')
 
 // Modules in unlocked folders (never withdraw, point, referral, wallets,
 // payout, rewards, analytics). Far apart, and neighbours, in sorted order
-// of the rows file; checked against the rows file at run time.
+// of the module list; checked against that list at run time.
 const CASES = [
   { name: '1 far apart', a: 'countries', b: 'play-integrity' },
   { name: '2 neighbours', a: 'admin/discover', b: 'admin/find-campaign' },
@@ -69,13 +71,19 @@ function run(cmd, cmdArgs, cwd, extraEnv = {}) {
   const r = spawnSync(cmd, cmdArgs, {
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, ...extraEnv },
+    env:
+      cmd === 'git'
+        ? { ...scrubGitEnv(), ...extraEnv }
+        : { ...process.env, ...extraEnv },
     maxBuffer: 64 * 1024 * 1024,
   });
   return { code: r.status ?? 1, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
 }
 function git(cwd, ...a) {
-  const r = run('git', a, cwd);
+  const r = run('git', a, cwd, {
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: '/dev/null',
+  });
   if (r.code !== 0) throw new Error(`git ${a.join(' ')}: ${r.out}`);
   return r.out.trim();
 }
@@ -184,14 +192,31 @@ function branchEdit(dir, from, branch, module, which) {
   return site;
 }
 
+/** Module names in code-unit order. Shards win when the folder has any JSON. */
 function sortedNeighbours(dir) {
+  const root = path.join(dir, 'docs/migration/call-sites');
+  if (existsSync(root)) {
+    const names = new Set();
+    const walk = (current) => {
+      for (const entry of readdirSync(current, { withFileTypes: true })) {
+        const full = path.join(current, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name.endsWith('.json')) {
+          names.add(JSON.parse(readFileSync(full, 'utf8')).module);
+        }
+      }
+    };
+    walk(root);
+    if (names.size > 0) {
+      return [...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    }
+  }
   const file = path.join(dir, 'docs/migration/call-sites.rows.jsonl');
   if (!existsSync(file)) return null;
-  const names = readFileSync(file, 'utf8')
+  return readFileSync(file, 'utf8')
     .split('\n')
     .filter(Boolean)
     .map((l) => JSON.parse(l).module);
-  return names;
 }
 
 function proveLayout(tmp, label, rev, snapshot) {
@@ -251,7 +276,7 @@ function proveLayout(tmp, label, rev, snapshot) {
       const ia = rows.indexOf(a);
       const ib = rows.indexOf(b);
       results.push({
-        note: `neighbour check: ${a} is row ${ia}, ${b} is row ${ib} of the rows file`,
+        note: `neighbour check: ${a} is row ${ia}, ${b} is row ${ib} of the module list`,
       });
     }
   }
@@ -321,10 +346,7 @@ function main() {
         'docs/migration/stage-1-modules.json',
         'docs/migration/stage-1-modules.md',
       ];
-      const newRows = [
-        'docs/migration/call-sites.rows.jsonl',
-        'docs/migration/stage-1-modules.rows.jsonl',
-      ];
+      const newRows = ['docs/migration/call-sites'];
       const n = replayCount(tmp, 'new', 'HEAD', true, newRows);
       const o = replayCount(tmp, 'old', oldRev, false, oldRows);
       process.stdout.write(

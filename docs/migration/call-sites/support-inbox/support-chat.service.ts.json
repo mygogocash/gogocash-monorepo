@@ -1,0 +1,15 @@
+{
+  "file": "support-inbox/support-chat.service.ts",
+  "module": "support-inbox",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

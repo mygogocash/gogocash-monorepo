@@ -1,0 +1,76 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/user/account-deletion"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "116",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"74-RlzoL9ImDU3sVdV21qtqG0oO7q4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "User not found",
+      "timestamp": "2026-11-15T13:26:00.000Z",
+      "path": "/user/account-deletion"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "63990100000000000000001b"
+          },
+          "deletion_requested_at": null
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T13:26:00.000Z"
+            },
+            "deletion_scheduled_for": {
+              "$date": "2026-12-15T13:26:00.000Z"
+            },
+            "deletion_requested_at": {
+              "$date": "2026-11-15T13:26:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "sort": null,
+        "fields": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "63990100000000000000001b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /user/account-deletion -> 401: User not found",
+          "UnauthorizedException: User not found"
+        ]
+      }
+    ]
+  }
+}

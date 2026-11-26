@@ -1,0 +1,5 @@
+# Prove a wrapper's listing of a tool's directives with a neutralised control run
+
+- Lesson: To prove what a wrapper says about a tool's ignore directives, run each probe file three ways: the tool as it is, the tool on a copy with every directive word neutralised (`squawk-` to `squawk_`, the same length, so line numbers hold), and the wrapper. The findings the control run has and the plain run lacks are what the tool ignored. A probe passes only if the wrapper exits non-zero, or exits 0 and lists every ignored rule, so check the listing on its own, not only the refusal.
+- Why: After #6845 fix round 1 every refusal was sound, yet 4 of the re-check's 58 probes failed open: Squawk ignored `require-concurrent-index-creation`, named on the second line of a block comment, while the script listed only the first line and printed clean. The plain run alone (no finding) could not tell an ignored rule from nothing to report. The diff with the control run found the 4, and the same three-way runner finds none of its 79 probes failing open after fix round 2.
+- Source: #6845

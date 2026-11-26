@@ -1,0 +1,5 @@
+# A contract that names a MongoDB index option shows up in the feature inventory
+
+- Lesson: `audit:mongo-feature-inventory` counts any object property named `expireAfterSeconds` in a file that is neither a spec nor under `testing/`, and a shared `*.port.contract.ts` is such a file: an expected index written as `{ key: { expiresAt: 1 }, expireAfterSeconds: 0 }` there adds expiry-index rows for the contract itself. Give the contract's expected indexes store-neutral names (`forgetAfterSeconds`, `partialFilter`) and let each harness, in its spec file or `testing/` stand-in, translate MongoDB's option names; then the regenerated rows show only the move.
+- Why: on #6402 Part 16 the first regeneration added a row for `admin-login-lockout.port.contract.ts` with two expiry indexes and moved the expiry-index total from 41 to 43, beside the expected move of the lockout's rows to its adapter; with neutral names the total stayed 41.
+- Source: #6402 Part 16 (`admin/user-admin/admin-login-lockout.port.contract.ts`), 23 Nov 2026

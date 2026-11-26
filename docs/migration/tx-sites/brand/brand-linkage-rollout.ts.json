@@ -1,0 +1,61 @@
+{
+  "file": "brand/brand-linkage-rollout.ts",
+  "wrappers": [
+    {
+      "name": "applyBrandLinkageRollout",
+      "file": "brand/brand-linkage-rollout.ts",
+      "reach": "function"
+    },
+    {
+      "name": "transactionWithRetry",
+      "file": "brand/brand-linkage-rollout.ts",
+      "reach": "function"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper",
+      "file": "brand/brand-linkage-rollout.ts",
+      "enclosing": "transactionWithRetry",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "work (work passed in)"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "brand/brand-linkage-rollout.ts",
+      "enclosing": "applyBrandLinkageRollout",
+      "via": "transactionWithRetry",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port.ensureActiveBrand",
+        "port.linkOffer",
+        "port.listActiveBrandIntegrations",
+        "port.setRoutePriorityMode",
+        "port.upsertInitialRoute"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "brand/brand-linkage-rollout.ts",
+      "enclosing": "applyBrandLinkageRollout",
+      "via": "transactionWithRetry",
+      "ordinal": 2,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port.loadTopBrandConfig",
+        "port.saveTopBrandConfig"
+      ],
+      "unresolved": true
+    }
+  ]
+}

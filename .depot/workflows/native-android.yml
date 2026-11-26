@@ -2,13 +2,18 @@ name: Native Android (EAS local on Depot)
 
 # #1131 Phase 3 — Android compute on Depot. EAS still owns credentials,
 # versioning (appVersionSource: remote), and submit. This workflow only
-# supplies 8-vCPU Linux compute + optional Depot Cache / sccache.
+# supplies 8-vCPU Linux compute.
 #
 # Manual-first: local builds forfeit EAS cache servers, so wall-clock is a Gate 3
 # measurement — not assumed faster than Phase 1/2 cloud EAS.
 #
-# Secrets (Depot CI): EXPO_TOKEN (EAS), DEPOT_TOKEN (Gradle remote cache; optional).
-# Never EXPO_PUBLIC_DEPOT_TOKEN.
+# Secrets (Depot CI): EXPO_TOKEN (EAS). Never EXPO_PUBLIC_DEPOT_TOKEN.
+#
+# No profile uses a shared cache: no sccache, the Gradle build cache off, a
+# blank DEPOT_TOKEN and no EAS ccache (#7011 item 4). Any job can write Depot
+# Cache, pull requests included, and the build step holds EXPO_TOKEN, so a
+# planted entry would run with it. That holds for preview too: its binary
+# stays internal, but its job holds the same token (#7026 review O4).
 
 on:
   workflow_dispatch:
@@ -23,11 +28,6 @@ on:
           - closedtest
           - beta
           - production
-      enable_sccache:
-        description: Spike sccache for NDK/C++ (kill-switch if hit rate stays 0)
-        required: true
-        default: true
-        type: boolean
 
 concurrency:
   group: native-android-${{ github.ref }}-${{ inputs.profile }}
@@ -74,21 +74,6 @@ jobs:
           npm install --global eas-cli@21.2.0
           eas --version | grep -q '^eas-cli/21\.2\.0 '
 
-      - name: Install sccache (optional NDK spike)
-        if: ${{ inputs.enable_sccache }}
-        run: |
-          set -euo pipefail
-          SCCACHE_VERSION=0.16.0
-          curl -fsSL "https://github.com/mozilla/sccache/releases/download/v${SCCACHE_VERSION}/sccache-v${SCCACHE_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
-            -o /tmp/sccache.tgz
-          printf '%s  %s\n' 'aec995a83ad3dff3d14b6314e08858b7b73d35ca85a5bcf3d3a9ec07dee35588' /tmp/sccache.tgz | sha256sum -c -
-          tar -xzf /tmp/sccache.tgz -C /tmp
-          sudo install -m 755 "/tmp/sccache-v${SCCACHE_VERSION}-x86_64-unknown-linux-musl/sccache" /usr/local/bin/sccache
-          sccache --version
-          echo "CMAKE_C_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
-          echo "CMAKE_CXX_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
-          echo "SCCACHE_DIRECT=true" >> "$GITHUB_ENV"
-
       - name: Give the Gradle daemon enough heap for R8
         run: |
           set -euo pipefail
@@ -101,16 +86,47 @@ jobs:
           echo 'org.gradle.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8' >> "${HOME}/.gradle/gradle.properties"
           grep '^org\.gradle\.jvmargs=' "${HOME}/.gradle/gradle.properties"
 
+      - name: Turn the Gradle build cache off
+        # #7011 item 4, every profile. withDepotBuildCache writes
+        # org.gradle.caching=true into the project's gradle.properties, and that
+        # also turns on the remote cache Depot's ~/.gradle/init.gradle
+        # configures: both are Depot Cache. GRADLE_USER_HOME's gradle.properties
+        # outranks the project's file, and eas build passes no --build-cache, so
+        # the build uses no Gradle build cache, local or remote.
+        run: |
+          set -euo pipefail
+          mkdir -p "${HOME}/.gradle"
+          echo 'org.gradle.caching=false' >> "${HOME}/.gradle/gradle.properties"
+          test "$(grep '^org\.gradle\.caching=' "${HOME}/.gradle/gradle.properties" | tail -n 1)" = 'org.gradle.caching=false'
+
       - name: EAS build --local (Android)
         working-directory: apps/app
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-          # Optional — withDepotBuildCache disables remote cache when empty.
-          DEPOT_TOKEN: ${{ secrets.DEPOT_TOKEN }}
+          # Blank, so withDepotBuildCache keeps its own remote cache off
+          # (#7011 item 4). A step env replaces a token Depot injects (measured
+          # for TURBO_TOKEN, #6768), but Depot documents DEPOT_TOKEN as a
+          # reserved name, and its ~/.gradle/init.gradle holds a token too, so
+          # the step above turns the build cache off.
+          DEPOT_TOKEN: ""
           # Local builds do not use EAS cloud cache servers; keep Gradle/ccache
           # env aligned with eas.json Phase 1 knobs where they still apply.
           EAS_USE_CACHE: "1"
           EAS_GRADLE_CACHE: "1"
+          # #7011 item 4. EAS_RESTORE_CACHE and EAS_SAVE_CACHE override
+          # EAS_USE_CACHE for ccache only: build-tools 21.1.0, which eas-cli
+          # 21.2.0 runs, reads them for the ccache restore (and its stats
+          # printout) and the ccache save, and nowhere else. Its Gradle cache
+          # follows EAS_GRADLE_CACHE. build-tools spreads eas.json's profile
+          # env, then the job's EAS environment variables (environmentSecrets),
+          # over this env, so both outrank every knob here. A --local build at
+          # that version skips the restore and the save, so no knob here reads
+          # or writes an EAS cache today. Check again on an eas-cli bump, in
+          # eas.json and in the EAS environment variables (#7034 review N1):
+          # the EAS Gradle restore appends org.gradle.caching=true to
+          # ~/.gradle/gradle.properties, after the step above.
+          EAS_RESTORE_CACHE: "0"
+          EAS_SAVE_CACHE: "0"
           ORG_GRADLE_PROJECT_org.gradle.configuration-cache: "true"
           EAS_LOCAL_BUILD_ARTIFACTS_DIR: ${{ github.workspace }}/artifacts
         run: |
@@ -132,7 +148,3 @@ jobs:
             artifacts/*.apk
           if-no-files-found: error
           retention-days: 7
-
-      - name: sccache stats (build 2 must show hits to claim the layer)
-        if: ${{ always() && inputs.enable_sccache }}
-        run: sccache --show-stats || true

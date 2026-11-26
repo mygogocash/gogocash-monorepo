@@ -1,0 +1,57 @@
+{
+  "call": {
+    "service": "AdminLoginLockout",
+    "method": "clearAccount",
+    "email": "admin-1@example.invalid"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "delete",
+        "collection": "admin_login_failures",
+        "filter": {
+          "_id": "<account of admin-1@example.invalid>"
+        },
+        "limit": 1,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "delete admin_login_failures {\"delete\":\"admin_login_failures\",\"deletes\":[{\"q\":{\"_id\":\"<account of admin-1@example.invalid>\"},\"limit\":1}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_login_failures": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": "<account of admin-1@example.invalid>",
+            "expiresAt": {
+              "$date": "2099-11-16T07:12:00.000Z"
+            },
+            "failures": 4,
+            "lockedUntil": null
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [
+      {
+        "collection": "admin_login_failures",
+        "method": "deleteMany",
+        "nth": 1,
+        "call": [
+          {
+            "account": "<account of admin-1@example.invalid>"
+          }
+        ]
+      }
+    ],
+    "outbound": []
+  }
+}

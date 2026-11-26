@@ -27,6 +27,7 @@ import {
   MONGODB_VERSION,
   PINNED_MONGOD_SHA256,
   PINNED_SHA256,
+  REPORT_DIR_VARIABLE,
   STORAGE_VARIABLE,
   URI_VARIABLES,
   assertArchiveHash,
@@ -40,6 +41,7 @@ import {
   isMongodEntry,
   parsePublishedSha256,
   pickSpecs,
+  reportDir,
   runMongoTests,
   sha256OfFile,
   startReplicaSet,
@@ -2160,6 +2162,76 @@ test("storageMode > unset, empty, memory or disk > is read; any other value is r
       },
     );
   }
+});
+
+test("reportDir > unset or empty is null; an existing absolute folder is kept; anything else is refused (#6768)", (t) => {
+  assert.equal(REPORT_DIR_VARIABLE, "MONGO_TEST_REPORT_DIR");
+  assert.equal(reportDir({}), null);
+  assert.equal(reportDir({ [REPORT_DIR_VARIABLE]: "" }), null);
+  assert.equal(reportDir({ [REPORT_DIR_VARIABLE]: "  " }), null);
+  const dir = tempDir(t);
+  assert.equal(reportDir({ [REPORT_DIR_VARIABLE]: dir }), dir);
+  const file = path.join(dir, "a-file");
+  writeFileSync(file, "x");
+  // A typo must not quietly drop the reports a caller asked for.
+  for (const [value, why] of [
+    ["reports", /give an absolute path/],
+    ["./reports", /give an absolute path/],
+    [path.join(dir, "missing"), /no such folder; make it first/],
+    [file, /is not a folder/],
+  ]) {
+    assert.throws(
+      () => reportDir({ [REPORT_DIR_VARIABLE]: value }),
+      (error) => {
+        assert.match(error.message, /^refused: MONGO_TEST_REPORT_DIR=/);
+        assert.match(error.message, why);
+        return true;
+      },
+    );
+  }
+});
+
+test("runMongoTests > MONGO_TEST_REPORT_DIR > keeps a copy of jest's report, from a passing and a failing run, and still removes the data folder (#6768)", async (t) => {
+  for (const testsExit of [
+    { code: 0, signal: null },
+    { code: 1, signal: null },
+  ]) {
+    const run = runHarness(t, { testsExit });
+    const keep = tempDir(t);
+    run.deps.env = { [REPORT_DIR_VARIABLE]: keep };
+    assert.equal(await runMongoTests([], run.deps), testsExit.code);
+    const kept = path.join(keep, "jest-report.json");
+    assert.deepEqual(
+      JSON.parse(readFileSync(kept, "utf8")),
+      passedReportFor(run.record.spawned[0].args, "/repo/apps/api"),
+      "the copy is the report jest wrote",
+    );
+    assert.deepEqual(readdirSync(keep), ["jest-report.json"]);
+    assert.ok(run.record.reports.includes(`kept jest's report as ${kept}`), run.record.reports.join("\n"));
+    // The report itself still goes with the data folder.
+    assertCleanedUp(run);
+  }
+});
+
+test("runMongoTests > MONGO_TEST_REPORT_DIR unset > keeps no copy (#6768)", async (t) => {
+  const run = runHarness(t);
+  assert.equal(await runMongoTests([], run.deps), 0);
+  assert.ok(!run.record.reports.some((line) => line.startsWith("kept jest's report")), run.record.reports.join("\n"));
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > a MONGO_TEST_REPORT_DIR that is not an existing absolute folder > is refused before anything is downloaded or started (#6768)", async (t) => {
+  const run = runHarness(t);
+  run.deps.env = { [REPORT_DIR_VARIABLE]: "relative/reports" };
+  assert.equal(await runMongoTests([], run.deps), 1);
+  assert.deepEqual(run.record.ensure, []);
+  assert.deepEqual(run.record.start, []);
+  assert.deepEqual(run.record.spawned, []);
+  assert.ok(
+    run.record.warnings.some((line) => line.startsWith("refused: MONGO_TEST_REPORT_DIR=relative/reports")),
+    run.record.warnings.join("\n"),
+  );
+  assertCleanedUp(run);
 });
 
 test("MEMORY_STORAGE_BYTES > is whole 512-byte sectors, and leaves MongoDB's index-build floor free", () => {

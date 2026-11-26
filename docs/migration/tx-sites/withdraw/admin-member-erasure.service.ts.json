@@ -1,0 +1,36 @@
+{
+  "file": "withdraw/admin-member-erasure.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "withdraw/admin-member-erasure.service.ts",
+      "enclosing": "AdminMemberErasureService.scheduleErasure",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "withdraw/admin-member-erasure.service.ts",
+      "enclosing": "AdminMemberErasureService.adoptFollowedDeletion",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    }
+  ]
+}

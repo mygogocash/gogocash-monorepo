@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { scrubGitEnv } from './lib/scrub-git-env.mjs';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
@@ -217,7 +218,7 @@ function vcs(cwd, ...args) {
     cwd,
     encoding: 'utf8',
     env: {
-      ...process.env,
+      ...scrubGitEnv(),
       GIT_AUTHOR_NAME: 't',
       GIT_AUTHOR_EMAIL: 't@t',
       GIT_COMMITTER_NAME: 't',

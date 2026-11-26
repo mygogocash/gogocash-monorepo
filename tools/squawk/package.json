@@ -1,0 +1,17 @@
+{
+  "name": "gogocash-squawk",
+  "private": true,
+  "description": "Squawk, the Postgres migration linter, for scripts/lint-postgres-migrations.mjs (#6408 Part 4). Outside the npm workspaces on purpose, so that no image installs it.",
+  "packageManager": "npm@12.0.1",
+  "devEngines": {
+    "packageManager": {
+      "name": "npm",
+      "version": ">=11.17.0 <13",
+      "onFail": "error"
+    }
+  },
+  "devDependencies": {
+    "squawk-cli": "2.72.0"
+  },
+  "allowScripts": {}
+}

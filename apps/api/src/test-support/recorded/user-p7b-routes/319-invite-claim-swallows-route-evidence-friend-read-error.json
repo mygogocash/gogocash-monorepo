@@ -1,0 +1,159 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/user/referral-claim",
+    "body": {
+      "method": "email",
+      "value": "friend.one@example.invalid"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "28",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1c-BRzWRwcarCD0yK3I6jxDTkwb61g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "filed": true,
+      "reason": null
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "referralclaims",
+        "filter": {
+          "claimant_id": {
+            "$oid": "639901000000000000000013"
+          },
+          "status": "pending"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {
+          "converted_user_id": {
+            "$oid": "639901000000000000000013"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "referral_code": 1,
+          "converted_at": 1,
+          "first_seen_at": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "639901000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "referred_by": 1,
+          "merged_into_user_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "639901000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referral_code": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "email": {
+            "$in": [
+              "friend.one@example.invalid"
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "referred_by": 1
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "referralclaims",
+        "document": {
+          "claimant_id": {
+            "$oid": "639901000000000000000013"
+          },
+          "named_by": "email",
+          "evidence": "inviter_reported",
+          "masked": "friend<U+2022><U+2022><U+2022>",
+          "inviter_id": {
+            "$oid": "639901000000000000000002"
+          },
+          "status": "pending",
+          "createdAt": {
+            "$date": "2026-11-15T10:19:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T10:19:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "rows": {
+      "referralclaims": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af987140603090901000001"
+            },
+            "claimant_id": {
+              "$oid": "639901000000000000000013"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T10:19:00.000Z"
+            },
+            "evidence": "inviter_reported",
+            "inviter_id": {
+              "$oid": "639901000000000000000002"
+            },
+            "masked": "friend<U+2022><U+2022><U+2022>",
+            "named_by": "email",
+            "status": "pending",
+            "updatedAt": {
+              "$date": "2026-11-15T10:19:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "activity": [],
+    "standInCalls": [],
+    "logs": []
+  }
+}

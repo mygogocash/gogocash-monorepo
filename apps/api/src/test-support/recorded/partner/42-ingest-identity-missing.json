@@ -1,0 +1,113 @@
+{
+  "call": {
+    "method": "ingestBatch",
+    "rejection_code": "IDENTITY_MISSING"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "outcomes": [
+        {
+          "event_id": "evt-no-id",
+          "outcome": "rejected",
+          "rejection_code": "IDENTITY_MISSING",
+          "rejection_message": "`wallet` (or `external_user_id`) is required."
+        }
+      ]
+    }
+  },
+  "effects": {
+    "flushAsync": null,
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_apps",
+        "filter": {
+          "partner_key": "minipay"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "partner_key": "minipay",
+          "event_id": "evt-no-id"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "partner_event_receipts",
+        "document": {
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-no-id",
+          "action_key": "signup",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "IDENTITY_MISSING",
+          "rejection_message": "`wallet` (or `external_user_id`) is required.",
+          "user_id": null,
+          "identity_provider": "",
+          "external_user_id": null,
+          "occurred_at": null,
+          "amount_minor": null,
+          "tx_hash": null,
+          "log_index": null,
+          "chain_id": null,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T05:42:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T05:42:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "partnerApps": [],
+    "partnerCredentials": [],
+    "partnerReceipts": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6b0280a8090807060500106e"
+          },
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-no-id",
+          "action_key": "signup",
+          "outcome": "rejected",
+          "quarantine_reason": null,
+          "rejection_code": "IDENTITY_MISSING",
+          "rejection_message": "`wallet` (or `external_user_id`) is required.",
+          "user_id": null,
+          "identity_provider": "",
+          "external_user_id": null,
+          "occurred_at": null,
+          "amount_minor": null,
+          "tx_hash": null,
+          "log_index": null,
+          "chain_id": null,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T05:42:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T05:42:00.000Z"
+          }
+        }
+      }
+    ],
+    "breakerEvents": [],
+    "questOutbox": []
+  }
+}

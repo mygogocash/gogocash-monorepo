@@ -1,0 +1,44 @@
+{
+  "file": "admin/referrals/referral-attribution-repair.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "admin/referrals/referral-attribution-repair.ts",
+      "enclosing": "applyAttributionRepair",
+      "via": "store.transaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "appendRecord",
+        "ctx.store.appendActivity",
+        "ctx.store.listForFriend",
+        "ctx.store.queueJoinPoints",
+        "ctx.store.setInviterIfUnset",
+        "previewAttributionRepair"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "admin/referrals/referral-attribution-repair.ts",
+      "enclosing": "undoAttributionRepair",
+      "via": "store.transaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "appendRecord",
+        "ctx.store.appendActivity",
+        "ctx.store.creditedForFriend",
+        "ctx.store.findRepair",
+        "ctx.store.findUndoOf",
+        "ctx.store.joinPointsUnsettled",
+        "ctx.store.questPointsEarned",
+        "ctx.store.restoreInviterIfStill"
+      ],
+      "unresolved": true
+    }
+  ]
+}

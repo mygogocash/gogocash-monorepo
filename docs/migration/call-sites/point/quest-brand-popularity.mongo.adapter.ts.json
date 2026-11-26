@@ -1,0 +1,15 @@
+{
+  "file": "point/quest-brand-popularity.mongo.adapter.ts",
+  "module": "point",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "Conversion",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

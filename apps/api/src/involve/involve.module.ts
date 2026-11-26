@@ -19,6 +19,9 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { CONVERSION_INGEST_PORT_PROVIDER } from './conversion-ingest.mongo.adapter';
+import { INVOLVE_MINT_QUOTA_PORT_PROVIDER } from './involve-mint-quota.mongo.adapter';
+import { MINT_LEDGER_RETENTION_PORT_PROVIDER } from './mint-ledger-retention.mongo.adapter';
+import { REJECTION_REASON_PORT_PROVIDER } from './rejection-reason.mongo.adapter';
 import { CacheModule } from '@nestjs/cache-manager';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Offer, OfferSchema } from '../offer/schemas/offer.schema';
@@ -177,11 +180,15 @@ import {
     // InvolveService injects the port non-optionally, so a dropped provider
     // fails Nest bootstrap; involve-click-write.module.spec pins the wiring.
     INVOLVE_CLICK_WRITE_PORT_PROVIDER,
+    // #6398 Part 3: mint quota reads through its port.
+    INVOLVE_MINT_QUOTA_PORT_PROVIDER,
     InvolveMintQuotaService,
     InvolveTrackingLivenessService,
     InvolveTrackingLivenessCron,
     InvolveTokenPrewarmCron,
     // #3109 (D28): the mint ledger keeps a row by its member's order status.
+    // #6398 Part 3: retention reads User, Offer and Conversion in its adapter.
+    MINT_LEDGER_RETENTION_PORT_PROVIDER,
     MintLedgerRetentionService,
     MintLedgerRetentionCron,
     ConversionIngestService,
@@ -192,6 +199,8 @@ import {
     CONVERSION_INGEST_PORT_PROVIDER,
     // #3131 — injected @Optional() into ConversionIngestService, so
     // involve.module.spec asserts it stays registered here.
+    // #6398 Part 3: rejection reason reads and writes through its port.
+    REJECTION_REASON_PORT_PROVIDER,
     RejectionReasonService,
     // #3118 item 5: injected @Optional() into ConversionIngestService, so
     // involve.module.spec asserts it stays registered here.

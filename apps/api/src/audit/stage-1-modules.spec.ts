@@ -1,20 +1,35 @@
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
-import { scanCallSites } from './call-site-inventory';
-import { parseRows } from './inventory-rows';
+import {
+  CALL_SITE_SHARDS_DIR,
+  callSiteShardPath,
+  callSiteShards,
+  scanCallSites,
+  type CallSite,
+  type CallSiteShard,
+} from './call-site-inventory';
+import { callSiteTotalsFiles } from './call-site-lists';
+import { listShardSourceFiles, parseRows } from './inventory-rows';
+import { byCodeUnit } from './mongo-feature-inventory';
 import {
   buildStage1Modules,
   loadStage1Inputs,
+  moduleRowsFromShards,
   PER_UNIT_BAND,
   PER_UNIT_BAND_WITH_MONEY,
   renderStage1ModulesMarkdown,
   serializeStage1Rows,
   serializeStage1Totals,
+  stage1ModulesFromShards,
   STAGE_1_MODULES_MARKDOWN_PATH,
   STAGE_1_REPLAN_PATH,
   STAGE_1_ROWS_PATH,
   STAGE_1_TOTALS_JSON_PATH,
+  type ModelRow,
   type ModuleRow,
+  type Stage1Options,
 } from './stage-1-modules';
 
 const FOLDER_A = `
@@ -52,6 +67,383 @@ const FILES = [
   { file: 'apps/api/src/b/b.service.ts', text: FOLDER_B },
 ];
 const never = () => false;
+
+/** An adapter behind a port, by file name. Duplicated so this oracle does not call the builder. */
+const ADAPTER_FILE = /\.mongo\.adapter\.ts$/;
+
+const byCallsThenName =
+  <T extends { calls: number }>(name: (row: T) => string) =>
+  (a: T, b: T) =>
+    b.calls - a.calls || byCodeUnit(name(a), name(b));
+
+/**
+ * Main's site-by-site module rows, kept here as an oracle. It sums `sites`
+ * itself. It does not call `moduleRowsFromShards` or `buildStage1Modules`.
+ */
+function moduleRowsFromSites(
+  sites: readonly CallSite[],
+  isLocked: (file: string) => boolean,
+): ModuleRow[] {
+  const folders = new Map<
+    string,
+    {
+      files: Set<string>;
+      models: Map<string, ModelRow>;
+      row: Omit<ModuleRow, 'models' | 'files' | 'distinctModels'>;
+    }
+  >();
+  for (const site of sites) {
+    const folder = folders.get(site.module) ?? {
+      files: new Set<string>(),
+      models: new Map<string, ModelRow>(),
+      row: {
+        module: site.module,
+        calls: 0,
+        passingSession: 0,
+        movedCalls: 0,
+        movedPassingSession: 0,
+        lockedCalls: 0,
+        lockedPassingSession: 0,
+        lockedRemainingCalls: 0,
+        lockedRemainingPassingSession: 0,
+      },
+    };
+    folders.set(site.module, folder);
+    const model = folder.models.get(site.model) ?? {
+      model: site.model,
+      calls: 0,
+      passingSession: 0,
+    };
+    folder.models.set(site.model, model);
+    const session = site.inTransaction ? 1 : 0;
+    const locked = isLocked(site.file);
+    const moved = ADAPTER_FILE.test(site.file);
+    folder.files.add(site.file);
+    folder.row.calls += 1;
+    folder.row.passingSession += session;
+    model.calls += 1;
+    model.passingSession += session;
+    if (moved) {
+      folder.row.movedCalls += 1;
+      folder.row.movedPassingSession += session;
+    }
+    if (locked) {
+      folder.row.lockedCalls += 1;
+      folder.row.lockedPassingSession += session;
+      if (!moved) {
+        folder.row.lockedRemainingCalls += 1;
+        folder.row.lockedRemainingPassingSession += session;
+      }
+    }
+  }
+  return [...folders.values()]
+    .map(({ files, models, row }) => ({
+      ...row,
+      distinctModels: models.size,
+      files: files.size,
+      models: [...models.values()].sort(byCallsThenName((r) => r.model)),
+    }))
+    .sort(byCallsThenName((r) => r.module));
+}
+
+/** Stage-1 count keys, counted from the scan's sites, not from the table. */
+function scanCounts(sites: readonly CallSite[]): Record<string, number> {
+  return {
+    'model calls': sites.length,
+    'model calls that pass a session': sites.filter(
+      (site) => site.inTransaction,
+    ).length,
+    'module folders': new Set(sites.map((site) => site.module)).size,
+    'distinct models': new Set(sites.map((site) => site.model)).size,
+    'files with a model call': new Set(sites.map((site) => site.file)).size,
+  };
+}
+
+/**
+ * The table and cell format of the generated page, the rows format of
+ * `inventory-rows.ts` and the JSON format of the totals file. Restated here
+ * so the whole-text entry tests do not call the code they pin.
+ */
+const grid = (head: string[], rows: string[][]): string[] => [
+  `| ${head.join(' | ')} |`,
+  `| ${head.map(() => '---').join(' | ')} |`,
+  ...rows.map((row) => `| ${row.join(' | ')} |`),
+];
+const cell = (text: string) => text.replace(/\|/g, '\\|');
+const rowsText = (rows: readonly object[]) =>
+  `${rows.map((row) => JSON.stringify(row)).join('\n\n')}\n`;
+const jsonText = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+
+/** The page's arithmetic, restated: the session ratio, the three no-session rates, 400 lines to a Part. */
+const PAGE_RATIO = 175 / 104;
+const PAGE_SAMPLE_RATE = 204078 / 2694;
+const PAGE_PLAIN_RATES = [
+  PAGE_SAMPLE_RATE / (1 + (7 / 18) * (PAGE_RATIO - 1)),
+  61.7,
+  133.1,
+];
+const PAGE_RATE_HEAD = [PAGE_SAMPLE_RATE, 61.7, 133.1].map((rate) =>
+  rate.toFixed(1),
+);
+const pageParts = (calls: number, session: number) =>
+  PAGE_PLAIN_RATES.map((p) =>
+    (((calls - session) * p + session * p * PAGE_RATIO) / 400).toFixed(1),
+  );
+
+/**
+ * The whole generated stage-1 page, line by line (fix round 2, M1). Module
+ * rows come from the caller (the site oracle), counts from the scan. The
+ * table's definitions and options are passed in as they are: the
+ * Options-block tests pin how options are built. The renderer's prose is
+ * restated word for word, so a page that drops a line, a cell or a sentence
+ * fails.
+ */
+function stage1PageLines(
+  modules: readonly ModuleRow[],
+  counts: Record<string, number>,
+  definitions: Record<string, string>,
+  options: Stage1Options,
+  behindTheLayer: readonly string[],
+): string[] {
+  type Pair = [calls: number, session: number];
+  const sum = (pick: (m: ModuleRow) => Pair): Pair =>
+    modules.reduce<Pair>(
+      (acc, m) => {
+        const [calls, session] = pick(m);
+        return [acc[0] + calls, acc[1] + session];
+      },
+      [0, 0],
+    );
+  const left = (m: ModuleRow): Pair => [
+    m.calls - m.movedCalls,
+    m.passingSession - m.movedPassingSession,
+  ];
+  const all = sum((m) => [m.calls, m.passingSession]);
+  const moved = sum((m) => [m.movedCalls, m.movedPassingSession]);
+  const remaining = sum(left);
+  const locked = sum((m) => [
+    m.lockedRemainingCalls,
+    m.lockedRemainingPassingSession,
+  ]);
+  const onList = sum((m) =>
+    behindTheLayer.includes(m.module) ? left(m) : [0, 0],
+  );
+  const totalsRow = (
+    name: string,
+    [calls, session]: Pair,
+    withParts = true,
+  ) => [
+    name,
+    String(calls),
+    String(session),
+    ...(withParts ? pageParts(calls, session) : ['-', '-', '-']),
+  ];
+  const [atA, atB, atC] = pageParts(...remaining);
+  const lockedCell = (m: ModuleRow) =>
+    m.lockedCalls === 0
+      ? 'no'
+      : m.lockedCalls === m.calls
+        ? 'yes'
+        : `partly (${m.lockedCalls})`;
+  const behindCell = (m: ModuleRow) => {
+    if (!behindTheLayer.includes(m.module)) return 'no';
+    const direct = m.calls - m.movedCalls;
+    return direct === 0 ? 'yes' : `partly (${direct} direct calls left)`;
+  };
+  const partsHead = PAGE_RATE_HEAD.map((rate) => `Parts at ${rate}`);
+  return [
+    '# Model calls per module folder, for the Stage 1 re-plan (#6529)',
+    '',
+    'Generated by `npm run audit:call-sites -w gogocash-api -- --totals`. Do not edit by hand. This page is refreshed with `--totals` by whoever ends a merge batch, and may be behind the shard files under `docs/migration/call-sites/`, which every Part regenerates and a test checks. For current numbers at any commit, run `--totals` locally. Counts only: no file name, function or line. `stage-1-modules.rows.jsonl` is written only with `--totals` and may be behind those shards. The explanation and the limits are in [stage-1-replan.md](stage-1-replan.md).',
+    '',
+    '## Terms',
+    '',
+    ...Object.entries(definitions).map(
+      ([term, text]) => `- **${term}.** ${text}`,
+    ),
+    '- **Behind the layer.** "yes": the folder is in `MODULES_BEHIND_THE_LAYER` of `scripts/lint-model-injection.mjs` and has no direct call (every call is in an adapter file). "partly (N direct calls left)": it is on the list and N calls are in other files, in adapters of another kind or in the exceptions of that script. "no": it is not on the list. `ads` is listed for the permit collection only.',
+    '- **Kind of figure.** Calls, moved, remaining, calls passing a session, models, files and locked are measured by the scan. Behind the layer is read from the lint list and the moved count. The Part counts are derived by the formula below from measured and derived rates, with 400 lines to a Part assumed, and count remaining calls only.',
+    '',
+    '## Rates and formula',
+    '',
+    ...grid(
+      [
+        'Rate',
+        'Lines per call',
+        'Rate of a call with no session',
+        'Arithmetic',
+        'Kind',
+      ],
+      [
+        [
+          'Sample, one port per (module, model)',
+          PAGE_SAMPLE_RATE.toFixed(1),
+          PAGE_PLAIN_RATES[0].toFixed(1),
+          '204,078 lines over 2,694 calls (estimate "B, per (module, model)")',
+          'measured, S0.5; the no-session rate is derived',
+        ],
+        [
+          'Three real modules, without contract suites',
+          '61.7',
+          '61.7',
+          '617 lines over 10 calls (#6511)',
+          'measured, S0.5',
+        ],
+        [
+          'Three real modules, with contract suites',
+          '133.1',
+          '133.1',
+          '1,331 lines over 10 calls (#6511)',
+          'measured, S0.5',
+        ],
+      ],
+    ),
+    '',
+    `Parts of a group of remaining calls at a no-session rate p: ((calls - calls passing a session) x p + calls passing a session x p x ${PAGE_RATIO.toFixed(4)}) / 400. The ratio is 175 / 104, the median lines of a sample call with a session over one without (S0.5, measured). 400 lines to a Part is assumed.`,
+    '',
+    `De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of which 7 pass a session (${((7 / 18) * 100).toFixed(1)} percent), so it already holds session cost. Its no-session rate is ${PAGE_SAMPLE_RATE.toFixed(2)} / (1 + 7/18 x (${PAGE_RATIO.toFixed(4)} - 1)) = ${PAGE_PLAIN_RATES[0].toFixed(2)}. Assumptions: medians are treated as means; the whole of a site cost is taken to scale with the session ratio; it rests on 7 session sites. The other two rates come from three modules with no transaction, so they are no-session rates and are not de-mixed. Rates are unrounded in the sums; cells show one decimal, so a column of cells may differ from its total by a tenth.`,
+    '',
+    '## Totals',
+    '',
+    ...grid(
+      ['Group', 'Calls', 'Passing a session', ...partsHead],
+      [
+        totalsRow('All model calls', all, false),
+        totalsRow('Moved, in adapter files', moved, false),
+        totalsRow('Remaining', remaining),
+        totalsRow('Remaining, in locked files', locked),
+        totalsRow('Remaining, not in locked files', [
+          remaining[0] - locked[0],
+          remaining[1] - locked[1],
+        ]),
+        totalsRow('Remaining, in folders on the lint list', onList),
+        totalsRow('Remaining, in folders not on the lint list', [
+          remaining[0] - onList[0],
+          remaining[1] - onList[1],
+        ]),
+      ],
+    ),
+    '',
+    `Totals: ${all[0]} model calls in ${modules.length} folders, ${moved[0]} moved (in adapter files), ${remaining[0]} remaining, ${remaining[1]} of them passing a session, ${locked[0]} remaining in locked files, ${onList[0]} remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: ${atA}, ${atB}, ${atC}.`,
+    '',
+    `Also: ${counts['distinct models']} distinct model names in ${counts['files with a model call']} files.`,
+    '',
+    '## Options',
+    '',
+    'The same remaining calls and the same three rates as above, cut the ways the options of [stage-1-replan.md](stage-1-replan.md) cut them. Counts and derived Parts only: this section is regenerated with the rest and the hand-written page copies none of it. Parts are derived by the formula above (measured rates, 400 lines to a Part assumed).',
+    '',
+    '- **Scope.** "In locked files" is decided per file, as in the totals. "Folders with no session call" is decided by the folder: none of its calls, moved ones included, passes a session. The two halves of each cut add up to row a.',
+    '- **Locked share.** Calls of the row in locked files, over calls of the row, in percent.',
+    '',
+    ...grid(
+      [
+        'Option',
+        'Scope',
+        'Calls',
+        'Passing a session',
+        'In locked files',
+        'Locked share (percent)',
+        ...partsHead,
+      ],
+      options.rows.map((row) => [
+        cell(row.option),
+        cell(row.scope),
+        String(row.calls),
+        String(row.passingSession),
+        String(row.lockedCalls),
+        row.lockedPercent,
+        ...row.parts,
+      ]),
+    ),
+    '',
+    'Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.',
+    '',
+    `- **Rows d1 and d2** use the lowest and highest of the four plain modules measured (${PER_UNIT_BAND.without[0]} to ${PER_UNIT_BAND.without[1]} lines per model without contract suites, ${PER_UNIT_BAND.with[0]} to ${PER_UNIT_BAND.with[1]} with them). That band excludes the one money module measured, \`daily-checkin\`, which cost ${PER_UNIT_BAND_WITH_MONEY.without[1]} and ${PER_UNIT_BAND_WITH_MONEY.with[1]} lines per model without its money tests, well above the top of the band.`,
+    `- **Rows d3 and d4** put that money module in the band (${PER_UNIT_BAND_WITH_MONEY.without[0]} to ${PER_UNIT_BAND_WITH_MONEY.without[1]}, and ${PER_UNIT_BAND_WITH_MONEY.with[0]} to ${PER_UNIT_BAND_WITH_MONEY.with[1]}).`,
+    '- **The large folders are outside the band.** The four plain modules have 2 to 8 calls per model. The table below shows the calls per model of the largest folders; a figure above 8 means more calls per model than any of the four points. A port with more methods costs more, so for those folders the per-model reading is likely low.',
+    '- **A port per model across the whole API was never built.** Rows d2 and d4 assume it can be, and that it costs what a port inside one module costs. Neither is known.',
+    '- **So the lowest figures in these rows are not a credible size for the layer.** They are shown so that the saving of option 4 can be read, not as an estimate.',
+    '- weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate.',
+    '',
+    ...grid(
+      [
+        'Unit',
+        'Units still to move',
+        'Parts without contract suites (low to high)',
+        'Parts with contract suites (low to high)',
+      ],
+      options.units.map((unit) => [
+        cell(unit.unit),
+        String(unit.units),
+        `${unit.partsWithout[0]} to ${unit.partsWithout[1]}`,
+        `${unit.partsWith[0]} to ${unit.partsWith[1]}`,
+      ]),
+    ),
+    '',
+    'Calls per model, the ten folders with the most remaining calls (remaining calls over distinct models still called outside an adapter file):',
+    '',
+    ...grid(
+      ['Folder', 'Remaining calls', 'Remaining models', 'Calls per model'],
+      options.callsPerModel.map((row) => [
+        cell(row.folder),
+        String(row.calls),
+        String(row.models),
+        row.ratio,
+      ]),
+    ),
+    '',
+    '## By module folder',
+    '',
+    ...grid(
+      [
+        'Folder',
+        'Calls',
+        'Moved',
+        'Remaining',
+        'Remaining passing a session',
+        'Models',
+        'Files',
+        'Locked',
+        'Behind the layer',
+        ...partsHead,
+        'Ticket',
+      ],
+      modules.map((m) => {
+        const [calls, session] = left(m);
+        return [
+          cell(m.module),
+          String(m.calls),
+          String(m.movedCalls),
+          String(calls),
+          String(session),
+          String(m.distinctModels),
+          String(m.files),
+          lockedCell(m),
+          behindCell(m),
+          ...pageParts(calls, session),
+          '',
+        ];
+      }),
+    ),
+    '',
+    'The Ticket column is empty: the Stage 1 ticket that owns each folder is added in Part 2.',
+    '',
+    '## By model, in each folder',
+    '',
+    ...grid(
+      ['Folder', 'Model', 'Calls', 'Passing a session'],
+      modules.flatMap((m) =>
+        m.models.map((row) => [
+          cell(m.module),
+          cell(row.model),
+          String(row.calls),
+          String(row.passingSession),
+        ]),
+      ),
+    ),
+    '',
+  ];
+}
 
 describe('the Stage 1 module table (#6529 Part 1)', () => {
   describe('rows for a fixture', () => {
@@ -116,6 +508,23 @@ describe('the Stage 1 module table (#6529 Part 1)', () => {
       ]);
     });
 
+    it('a locked file that passes a session keeps that session on the locked rows', () => {
+      const file = 'apps/api/src/a/a.service.ts';
+      const lockedScan = scanCallSites([{ file, text: FOLDER_A }]);
+      const isLocked = (candidate: string) => candidate === file;
+      const oracle = moduleRowsFromSites(lockedScan.sites, isLocked);
+      expect(
+        moduleRowsFromShards(callSiteShards(lockedScan.sites, isLocked)),
+      ).toEqual(oracle);
+      const row = oracle[0];
+      expect(oracle).toHaveLength(1);
+      expect(row.calls).toBe(4);
+      expect(row.lockedPassingSession).toBe(1);
+      expect(row.lockedRemainingPassingSession).toBe(1);
+      expect(row.lockedCalls).toBeGreaterThan(row.lockedPassingSession);
+      expect(row.movedCalls).toBe(0);
+    });
+
     it('orders folders and models by calls descending, then by name, whatever the input order', () => {
       const reversed = buildStage1Modules([...scan.sites].reverse(), never);
       expect(reversed).toEqual(table);
@@ -168,6 +577,14 @@ describe('the Stage 1 module table (#6529 Part 1)', () => {
     const fresh = scanCallSites();
     const inputs = loadStage1Inputs();
     const table = buildStage1Modules(fresh.sites, inputs.isLocked);
+    const diskShards = (): CallSiteShard[] =>
+      listShardSourceFiles(CALL_SITE_SHARDS_DIR).map(
+        (file) =>
+          JSON.parse(
+            readFileSync(callSiteShardPath(file), 'utf8'),
+          ) as CallSiteShard,
+      );
+    const summedRows = () => moduleRowsFromShards(diskShards());
 
     it('total the scan model-call count', () => {
       expect(table.counts['model calls']).toBe(fresh.counts['model calls']);
@@ -176,25 +593,131 @@ describe('the Stage 1 module table (#6529 Part 1)', () => {
       );
     });
 
-    const committedRows = () =>
-      parseRows<ModuleRow>(readFileSync(STAGE_1_ROWS_PATH, 'utf8'));
-
     it('have rows in module name order, one per folder, never in count order (#6667)', () => {
-      const names = committedRows().map((m) => m.module);
+      const names = parseRows<ModuleRow>(serializeStage1Rows(table)).map(
+        (m) => m.module,
+      );
       expect(names).toEqual(
         [...new Set(fresh.sites.map((s) => s.module))].sort(),
       );
       expect(new Set(names).size).toBe(names.length);
     });
 
-    it('rows match a fresh scan (stale? run: npm run audit:call-sites -w gogocash-api)', () => {
-      expect(readFileSync(STAGE_1_ROWS_PATH, 'utf8')).toBe(
-        serializeStage1Rows(table),
+    it("a module total is the sum of that module's shards (wrong module total)", () => {
+      expect(
+        moduleRowsFromShards(callSiteShards(fresh.sites, inputs.isLocked)),
+      ).toEqual(table.modules);
+      expect(summedRows()).toEqual(table.modules);
+      expect(stage1ModulesFromShards(diskShards()).modules).toEqual(
+        table.modules,
       );
     });
 
-    it('rows are the source of the totals: a fresh table counts what the committed rows add up to (#6667)', () => {
-      const rows = committedRows();
+    it('module rows from the disk shards equal the site oracle', () => {
+      const oracle = moduleRowsFromSites(fresh.sites, inputs.isLocked);
+      const sum = (pick: (row: ModuleRow) => number) =>
+        oracle.reduce((total, row) => total + pick(row), 0);
+      expect(sum((row) => row.lockedPassingSession)).toBeGreaterThan(0);
+      expect(sum((row) => row.lockedRemainingPassingSession)).toBeGreaterThan(
+        0,
+      );
+      expect(sum((row) => row.lockedCalls)).toBeGreaterThan(
+        sum((row) => row.lockedPassingSession),
+      );
+      expect(moduleRowsFromShards(diskShards())).toEqual(oracle);
+    });
+
+    it('the stage-1 rows entry parses to the site oracle', () => {
+      const text =
+        callSiteTotalsFiles(fresh, table, inputs).find(
+          (file) => file.path === STAGE_1_ROWS_PATH,
+        )?.text ?? '';
+      const byName = (rows: ModuleRow[]) =>
+        [...rows].sort((a, b) => byCodeUnit(a.module, b.module));
+      expect(byName(parseRows<ModuleRow>(text))).toEqual(
+        byName(moduleRowsFromSites(fresh.sites, inputs.isLocked)),
+      );
+    });
+
+    it('the stage-1 totals entry parses to the counts of the scan', () => {
+      const text =
+        callSiteTotalsFiles(fresh, table, inputs).find(
+          (file) => file.path === STAGE_1_TOTALS_JSON_PATH,
+        )?.text ?? '';
+      expect(text.endsWith('\n')).toBe(true);
+      const parsed = JSON.parse(text) as { counts: Record<string, number> };
+      expect(parsed.counts).toEqual(scanCounts(fresh.sites));
+    });
+
+    it('the stage-1 page entry has the banner and the totals of the scan', () => {
+      const page =
+        callSiteTotalsFiles(fresh, table, inputs).find(
+          (file) => file.path === STAGE_1_MODULES_MARKDOWN_PATH,
+        )?.text ?? '';
+      expect(
+        page.startsWith(
+          '# Model calls per module folder, for the Stage 1 re-plan (#6529)\n',
+        ),
+      ).toBe(true);
+      expect(page).toContain(
+        'may be behind the shard files under `docs/migration/call-sites/`',
+      );
+      expect(page).toContain('--totals');
+      const calls = fresh.sites.length;
+      const session = fresh.sites.filter((site) => site.inTransaction).length;
+      const folders = new Set(fresh.sites.map((site) => site.module)).size;
+      expect(page).toContain(`| All model calls | ${calls} | ${session} |`);
+      expect(page).toContain(
+        `Totals: ${calls} model calls in ${folders} folders`,
+      );
+    });
+
+    // Fix round 2 (M1): each text is pinned whole, so a writer that drops a
+    // row, a key, a cell, a section or a sentence fails its own test.
+    const entryText = (target: string) =>
+      callSiteTotalsFiles(fresh, table, inputs).find(
+        (file) => file.path === target,
+      )?.text ?? '';
+
+    it('the stage-1 rows entry is, byte for byte, the site oracle in module name order', () => {
+      const oracle = moduleRowsFromSites(fresh.sites, inputs.isLocked);
+      expect(oracle.length).toBeGreaterThan(50);
+      expect(entryText(STAGE_1_ROWS_PATH)).toBe(
+        rowsText([...oracle].sort((a, b) => byCodeUnit(a.module, b.module))),
+      );
+    });
+
+    it('the stage-1 totals entry is, byte for byte, the definitions, the counts of the scan and the options', () => {
+      expect(Object.keys(table.definitions)).toHaveLength(6);
+      expect(table.options.rows).toHaveLength(5);
+      expect(table.options.units).toHaveLength(4);
+      expect(table.options.callsPerModel).toHaveLength(10);
+      expect(entryText(STAGE_1_TOTALS_JSON_PATH)).toBe(
+        jsonText({
+          definitions: table.definitions,
+          counts: scanCounts(fresh.sites),
+          options: table.options,
+        }),
+      );
+    });
+
+    it('the stage-1 page entry is, line for line, the page of the site oracle', () => {
+      const oracle = moduleRowsFromSites(fresh.sites, inputs.isLocked);
+      expect(oracle.length).toBeGreaterThan(50);
+      expect(inputs.behindTheLayer.length).toBeGreaterThan(10);
+      expect(entryText(STAGE_1_MODULES_MARKDOWN_PATH).split('\n')).toEqual(
+        stage1PageLines(
+          oracle,
+          scanCounts(fresh.sites),
+          table.definitions,
+          table.options,
+          inputs.behindTheLayer,
+        ),
+      );
+    });
+
+    it('rows are the source of the totals: a fresh table counts what the summed shards add up to (#6667)', () => {
+      const rows = summedRows();
       const sum = (pick: (m: ModuleRow) => number) =>
         rows.reduce((n, m) => n + pick(m), 0);
       expect(sum((m) => m.calls)).toBe(table.counts['model calls']);
@@ -222,16 +745,62 @@ describe('the Stage 1 module table (#6529 Part 1)', () => {
         'movedPassingSession',
         'passingSession',
       ];
-      for (const row of committedRows()) {
+      for (const row of summedRows()) {
         expect(Object.keys(row).sort()).toEqual(allowed);
       }
     });
 
+    it('the usage census reader sums the same model calls as the module rows', () => {
+      const repoRoot = path.resolve(__dirname, '../../../..');
+      const out = spawnSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `import { readCallSiteModuleModels } from './scripts/ops/read-call-site-shards.mjs';
+           process.stdout.write(JSON.stringify(readCallSiteModuleModels(process.cwd())));`,
+        ],
+        { cwd: repoRoot, encoding: 'utf8' },
+      );
+      if (out.status !== 0) {
+        throw new Error(
+          `census reader exit ${out.status} cwd=${repoRoot} node=${process.execPath}\nSTDERR:\n${out.stderr}\nSTDOUT:\n${out.stdout}\nERR:${out.error?.message ?? ''}`,
+        );
+      }
+      const census = JSON.parse(out.stdout) as {
+        module: string;
+        models: { model: string; calls: number }[];
+      }[];
+      const key = (
+        rows: { module: string; models: { model: string; calls: number }[] }[],
+      ) =>
+        rows
+          .map(
+            (row) =>
+              `${row.module}:${row.models
+                .map((model) => `${model.model}=${model.calls}`)
+                .sort()
+                .join(',')}`,
+          )
+          .sort();
+      expect(key(census)).toEqual(
+        key(
+          summedRows().map((row) => ({
+            module: row.module,
+            models: row.models.map(({ model, calls }) => ({ model, calls })),
+          })),
+        ),
+      );
+    });
+
     it('totals files and the page are written on request: not compared with a scan, but they say so (#6667)', () => {
       const page = readFileSync(STAGE_1_MODULES_MARKDOWN_PATH, 'utf8');
-      expect(page.split('\n').slice(0, 6).join('\n')).toMatch(
-        /--totals[\s\S]*may be behind the rows|may be behind the rows[\s\S]*--totals/i,
+      const head = page.split('\n').slice(0, 6).join('\n');
+      expect(head).toMatch(/--totals/);
+      expect(head).toMatch(
+        /may be behind the shard files under `docs\/migration\/call-sites\/`/,
       );
+      expect(head).toMatch(/stage-1-modules\.rows\.jsonl/);
       expect(() =>
         JSON.parse(readFileSync(STAGE_1_TOTALS_JSON_PATH, 'utf8')),
       ).not.toThrow();

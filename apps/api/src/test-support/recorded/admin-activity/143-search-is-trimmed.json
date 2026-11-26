@@ -1,0 +1,171 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/activity?search=%20%20synthetic.needle%20"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1009",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3f1-8hq/4fBMacUoMT3KXbebMwOpqtk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640202010000000000000012",
+          "occurred_at": "2026-11-01T10:30:00.000Z",
+          "actor_type": "system",
+          "action": "synthetic.needle.checked",
+          "entity_type": "offer",
+          "entity_id": "6402020e000000000000000c",
+          "summary": "Checked Synthetic Programme 12",
+          "metadata": {
+            "market": "VN"
+          },
+          "changes": []
+        },
+        {
+          "_id": "640202010000000000000011",
+          "occurred_at": "2026-11-01T10:20:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000002",
+          "actor_label": "synthetic.needle@example.invalid",
+          "action": "offer.updated",
+          "entity_type": "offer",
+          "entity_id": "6402020e000000000000000b",
+          "summary": "Updated Synthetic Programme 11",
+          "metadata": {
+            "market": "TH"
+          },
+          "changes": []
+        },
+        {
+          "_id": "640202010000000000000010",
+          "occurred_at": "2026-11-01T10:00:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "offer.updated",
+          "entity_type": "offer",
+          "entity_id": "6402020e0000000000000002",
+          "summary": "Moved the SYNTHETIC.NEEDLE row",
+          "metadata": {
+            "market": "TH"
+          },
+          "changes": []
+        }
+      ],
+      "total": 3,
+      "page": 1,
+      "limit": 20
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "admin_activity_events",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "summary": {
+                    "$regex": "synthetic\\.needle",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "actor_label": {
+                    "$regex": "synthetic\\.needle",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "action": {
+                    "$regex": "synthetic\\.needle",
+                    "$options": "i"
+                  }
+                }
+              ],
+              "access_kind": {
+                "$ne": "read"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {
+          "$or": [
+            {
+              "summary": {
+                "$regex": "synthetic\\.needle",
+                "$options": "i"
+              }
+            },
+            {
+              "actor_label": {
+                "$regex": "synthetic\\.needle",
+                "$options": "i"
+              }
+            },
+            {
+              "action": {
+                "$regex": "synthetic\\.needle",
+                "$options": "i"
+              }
+            }
+          ],
+          "access_kind": {
+            "$ne": "read"
+          }
+        },
+        "limit": 20,
+        "sort": [
+          [
+            "occurred_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate admin_activity_events {\"aggregate\":\"admin_activity_events\",\"pipeline\":[{\"$match\":{\"$or\":[{\"summary\":{\"$regex\":\"synthetic\\\\.needle\",\"$options\":\"i\"}},{\"actor_label\":{\"$regex\":\"synthetic\\\\.needle\",\"$options\":\"i\"}},{\"action\":{\"$regex\":\"synthetic\\\\.needle\",\"$options\":\"i\"}}],\"access_kind\":{\"$ne\":\"read\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find admin_activity_events {\"find\":\"admin_activity_events\",\"filter\":{\"$or\":[{\"summary\":{\"$regex\":\"synthetic\\\\.needle\",\"$options\":\"i\"}},{\"actor_label\":{\"$regex\":\"synthetic\\\\.needle\",\"$options\":\"i\"}},{\"action\":{\"$regex\":\"synthetic\\\\.needle\",\"$options\":\"i\"}}],\"access_kind\":{\"$ne\":\"read\"}},\"sort\":{\"occurred_at\":-1},\"skip\":0,\"limit\":20}",
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": []
+  }
+}

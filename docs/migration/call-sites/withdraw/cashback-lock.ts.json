@@ -1,0 +1,20 @@
+{
+  "file": "withdraw/cashback-lock.ts",
+  "module": "withdraw",
+  "calls": 4,
+  "inTransaction": 3,
+  "moved": false,
+  "locked": true,
+  "models": [
+    {
+      "model": "conversionModel",
+      "calls": 2,
+      "passingSession": 2
+    },
+    {
+      "model": "feeRateModel",
+      "calls": 2,
+      "passingSession": 1
+    }
+  ]
+}

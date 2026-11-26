@@ -1,0 +1,113 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/activity"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "892",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"37c-+9KeFgquToHXMTOdDghFNfiY6M8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640202010000000000000003",
+          "occurred_at": "2026-11-01T07:00:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "fee.updated",
+          "entity_type": "fee",
+          "summary": "A change with no market",
+          "metadata": {},
+          "changes": []
+        },
+        {
+          "_id": "640202010000000000000002",
+          "occurred_at": "2026-11-01T06:50:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "offer.updated",
+          "entity_type": "offer",
+          "summary": "A change in Thailand",
+          "metadata": {
+            "market": "TH"
+          },
+          "changes": []
+        },
+        {
+          "_id": "640202010000000000000001",
+          "occurred_at": "2026-11-01T06:40:00.000Z",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "action": "offer.updated",
+          "entity_type": "offer",
+          "summary": "A change in Vietnam",
+          "metadata": {
+            "market": "VN"
+          },
+          "changes": []
+        }
+      ],
+      "total": 3,
+      "page": 1,
+      "limit": 20
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "admin_activity_events",
+        "pipeline": [
+          {
+            "$match": {
+              "access_kind": {
+                "$ne": "read"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {
+          "access_kind": {
+            "$ne": "read"
+          }
+        },
+        "limit": 20,
+        "sort": [
+          [
+            "occurred_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate admin_activity_events {\"aggregate\":\"admin_activity_events\",\"pipeline\":[{\"$match\":{\"access_kind\":{\"$ne\":\"read\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find admin_activity_events {\"find\":\"admin_activity_events\",\"filter\":{\"access_kind\":{\"$ne\":\"read\"}},\"sort\":{\"occurred_at\":-1},\"skip\":0,\"limit\":20}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": []
+  }
+}

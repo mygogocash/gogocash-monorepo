@@ -1,0 +1,15 @@
+{
+  "file": "telegram-bot/telegram-bot.service.ts",
+  "module": "telegram-bot",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}
