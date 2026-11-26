@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 import { OfferCashbackAllowedPort } from 'src/offer/offer-cashback-allowed.port';
 
+import { GototrackActivationDuplicateError } from './gototrack-activation-duplicate.error';
 import { GototrackPort, type LeanMerchant } from './gototrack.port';
 
 /**
@@ -41,6 +42,7 @@ export interface GototrackContractHarness {
 }
 
 const MEMBER = '64b000000000000000000001';
+const OTHER = '64b000000000000000000099';
 const MERCHANT: LeanMerchant = {
   merchant_id: 'merchant-shopee',
   brand_id: 'brand-shopee',
@@ -50,6 +52,37 @@ const MERCHANT: LeanMerchant = {
   network_merchant_id: 201,
   enabled: true,
 };
+
+function detectionRow(
+  overrides: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    user_id: MEMBER,
+    merchant_id: 'merchant-shopee',
+    network_merchant_id: 201,
+    matched: true,
+    detection_method: 'android_package',
+    platform: 'android',
+    observed_at: new Date('2099-11-15T05:00:00.000Z'),
+    expires_at: new Date('2100-01-01T00:00:00.000Z'),
+    recommended_action: 'activate',
+    ...overrides,
+  };
+}
+
+function activationRow(
+  overrides: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    user_id: MEMBER,
+    merchant_id: 'merchant-shopee',
+    offer_id: 101,
+    network_merchant_id: 201,
+    source: 'gototrack',
+    deeplink: '',
+    ...overrides,
+  };
+}
 
 export function describeGototrackPortContract(
   name: string,
@@ -76,6 +109,7 @@ export function describeGototrackPortContract(
     });
 
     it('reads settings that were stored', async () => {
+      await h.seedSettings({ user_id: OTHER, enabled: false });
       await h.seedSettings({ user_id: MEMBER, enabled: true });
       const row = await h.port().readUserSettings(MEMBER);
       expect(row).toMatchObject({ user_id: MEMBER, enabled: true });
@@ -83,6 +117,11 @@ export function describeGototrackPortContract(
     });
 
     it('upserts settings and returns the merged row', async () => {
+      await h.seedSettings({
+        user_id: OTHER,
+        enabled: false,
+        usage_stats_enabled: false,
+      });
       const row = await h.port().upsertUserSettings(MEMBER, {
         enabled: true,
         usage_stats_enabled: true,
@@ -93,7 +132,12 @@ export function describeGototrackPortContract(
         enabled: true,
         usage_stats_enabled: true,
       });
-      expect(await h.settings()).toHaveLength(1);
+      const stored = await h.settings();
+      expect(stored).toHaveLength(2);
+      expect(stored.find((item) => item.user_id === OTHER)).toMatchObject({
+        enabled: false,
+        usage_stats_enabled: false,
+      });
     });
 
     it('inserts a detection and leaves unrelated members alone', async () => {
@@ -112,9 +156,27 @@ export function describeGototrackPortContract(
     });
 
     it('finds an enabled merchant for mint', async () => {
-      await h.seedMerchant(MERCHANT);
-      const row = await h.port().findEnabledMerchant(MERCHANT.merchant_id);
-      expect(row).toMatchObject({ merchant_id: MERCHANT.merchant_id });
+      await h.seedMerchant({
+        ...MERCHANT,
+        merchant_id: 'other-on',
+        enabled: true,
+      });
+      await h.seedMerchant({
+        ...MERCHANT,
+        merchant_id: 'target-off',
+        enabled: false,
+      });
+      expect(await h.port().findEnabledMerchant('target-off')).toBeNull();
+      await h.seedMerchant({
+        ...MERCHANT,
+        merchant_id: 'target-on',
+        enabled: true,
+      });
+      const row = await h.port().findEnabledMerchant('target-on');
+      expect(row).toMatchObject({
+        merchant_id: 'target-on',
+        enabled: true,
+      });
       if (row) expectPlainRow(row);
     });
 
@@ -171,15 +233,14 @@ export function describeGototrackPortContract(
       });
       it('activation insert', async () => {
         await expect(
-          h.broken('activation-insert').insertActivationEvent({
-            user_id: MEMBER,
-            merchant_id: 'm',
-            offer_id: 1,
-            network_merchant_id: 1,
-            source: 'gototrack',
-            deeplink: '',
-          }),
-        ).rejects.toThrow();
+          h.broken('activation-insert').insertActivationEvent(
+            activationRow({
+              merchant_id: 'm',
+              offer_id: 1,
+              network_merchant_id: 1,
+            }),
+          ),
+        ).rejects.not.toBeInstanceOf(GototrackActivationDuplicateError);
       });
       it('activation patch', async () => {
         await expect(
@@ -228,30 +289,34 @@ export function describeGototrackPortContract(
       });
     });
 
-    it('findMatchedDetection scopes user, merchant and match', async () => {
-      const otherMember = '64b000000000000000000099';
-      await h.port().insertDetectionEvent({
-        user_id: MEMBER,
-        merchant_id: 'merchant-shopee',
-        network_merchant_id: 201,
-        matched: true,
-        detection_method: 'android_package',
-        platform: 'android',
-        observed_at: new Date('2099-11-15T05:00:00.000Z'),
-        expires_at: new Date('2100-01-01T00:00:00.000Z'),
-        recommended_action: 'activate',
-      });
-      await h.port().insertDetectionEvent({
-        user_id: otherMember,
-        merchant_id: 'merchant-shopee',
-        network_merchant_id: 201,
-        matched: true,
-        detection_method: 'android_package',
-        platform: 'android',
-        observed_at: new Date('2099-11-15T05:00:00.000Z'),
-        expires_at: new Date('2100-01-01T00:00:00.000Z'),
-        recommended_action: 'activate',
-      });
+    it('findMatchedDetection scopes user, merchant, network and match', async () => {
+      await h.port().insertDetectionEvent(
+        detectionRow({
+          user_id: OTHER,
+          package_name: 'decoy-user',
+        }),
+      );
+      await h.port().insertDetectionEvent(
+        detectionRow({
+          merchant_id: 'merchant-other',
+          package_name: 'decoy-merchant',
+        }),
+      );
+      await h.port().insertDetectionEvent(
+        detectionRow({
+          network_merchant_id: 999,
+          package_name: 'decoy-network',
+        }),
+      );
+      await h.port().insertDetectionEvent(
+        detectionRow({
+          matched: false,
+          package_name: 'decoy-unmatched',
+        }),
+      );
+      await h
+        .port()
+        .insertDetectionEvent(detectionRow({ package_name: 'real' }));
       const row = await h.port().findMatchedDetection({
         user_id: MEMBER,
         merchant_id: 'merchant-shopee',
@@ -261,74 +326,149 @@ export function describeGototrackPortContract(
       expect(row).toMatchObject({
         user_id: MEMBER,
         merchant_id: 'merchant-shopee',
+        network_merchant_id: 201,
+        matched: true,
+        package_name: 'real',
       });
       if (row) expectPlainRow(row);
     });
 
-    it('listMemberActivations keeps the member scope and 50 cap', async () => {
-      const otherMember = '64b000000000000000000098';
+    it('findActivationByUserAndDetection keeps both keys', async () => {
+      const realDetection = new Types.ObjectId().toHexString();
+      const otherDetection = new Types.ObjectId().toHexString();
+      await h.port().insertActivationEvent(
+        activationRow({
+          user_id: OTHER,
+          detection_event_id: realDetection,
+          deeplink: 'https://invol.co/decoy-user',
+        }),
+      );
+      await h.port().insertActivationEvent(
+        activationRow({
+          detection_event_id: otherDetection,
+          deeplink: 'https://invol.co/decoy-detection',
+        }),
+      );
+      await h.port().insertActivationEvent(
+        activationRow({
+          detection_event_id: realDetection,
+          deeplink: 'https://invol.co/real',
+        }),
+      );
+      const row = await h
+        .port()
+        .findActivationByUserAndDetection(MEMBER, realDetection);
+      expect(row).toMatchObject({ deeplink: 'https://invol.co/real' });
+      if (row) expectPlainRow(row);
+    });
+
+    it('listMemberDetections keeps member scope, desc order and the 50 cap', async () => {
+      const start = Date.parse('2020-01-01T00:00:00.000Z');
       for (let i = 0; i < 51; i += 1) {
-        await h.port().insertActivationEvent({
-          user_id: MEMBER,
-          merchant_id: 'merchant-shopee',
-          offer_id: 101,
-          network_merchant_id: 201,
-          source: 'gototrack',
-          deeplink: `https://invol.co/limit-${i}`,
-        });
+        await h.port().insertDetectionEvent(
+          detectionRow({
+            observed_at: new Date(start + i * 86_400_000),
+            package_name: `pkg-${i}`,
+          }),
+        );
       }
-      await h.port().insertActivationEvent({
-        user_id: otherMember,
-        merchant_id: 'm',
-        offer_id: 1,
-        network_merchant_id: 1,
-        source: 'gototrack',
-        deeplink: 'https://invol.co/decoy',
-      });
+      await h.port().insertDetectionEvent(
+        detectionRow({
+          user_id: OTHER,
+          observed_at: new Date('2099-01-01T00:00:00.000Z'),
+          package_name: 'decoy-user',
+        }),
+      );
+      const rows = await h.port().listMemberDetections(MEMBER);
+      expect(rows).toHaveLength(50);
+      expect(rows[0]).toMatchObject({ package_name: 'pkg-50' });
+      expect(rows.some((row) => row.package_name === 'pkg-0')).toBe(false);
+      expect(rows.every((row) => row.user_id === MEMBER)).toBe(true);
+      expectPlainRow(rows[0]);
+    });
+
+    it('listMemberActivations keeps the member scope, desc order and 50 cap', async () => {
+      const start = Date.parse('2020-01-01T00:00:00.000Z');
+      for (let i = 0; i < 51; i += 1) {
+        await h.port().insertActivationEvent(
+          activationRow({
+            deeplink: `https://invol.co/limit-${i}`,
+            createdAt: new Date(start + i * 86_400_000),
+          }),
+        );
+      }
+      await h.port().insertActivationEvent(
+        activationRow({
+          user_id: OTHER,
+          merchant_id: 'm',
+          offer_id: 1,
+          network_merchant_id: 1,
+          deeplink: 'https://invol.co/decoy',
+          createdAt: new Date('2021-01-01T00:00:00.000Z'),
+        }),
+      );
       const rows = await h.port().listMemberActivations(MEMBER);
       expect(rows).toHaveLength(50);
+      expect(rows[0]).toMatchObject({ deeplink: 'https://invol.co/limit-50' });
+      expect(
+        rows.some((row) => row.deeplink === 'https://invol.co/limit-0'),
+      ).toBe(false);
       expect(rows.every((row) => row.user_id === MEMBER)).toBe(true);
+      expectPlainRow(rows[0]);
     });
 
     it('deleteActivationById deletes only the targeted row', async () => {
-      const keep = await h.port().insertActivationEvent({
-        user_id: MEMBER,
-        merchant_id: 'm',
-        offer_id: 1,
-        network_merchant_id: 1,
-        source: 'gototrack',
-        deeplink: 'https://invol.co/keep',
-      });
-      const remove = await h.port().insertActivationEvent({
-        user_id: MEMBER,
-        merchant_id: 'm',
-        offer_id: 1,
-        network_merchant_id: 1,
-        source: 'gototrack',
-        deeplink: 'https://invol.co/remove',
-      });
-      const removeId = new Types.ObjectId(String(remove._id));
-      await h.port().deleteActivationById(removeId);
+      const decoy = await h.port().insertActivationEvent(
+        activationRow({
+          user_id: OTHER,
+          deeplink: 'https://invol.co/decoy',
+        }),
+      );
+      const keep = await h
+        .port()
+        .insertActivationEvent(
+          activationRow({ deeplink: 'https://invol.co/keep' }),
+        );
+      const remove = await h
+        .port()
+        .insertActivationEvent(
+          activationRow({ deeplink: 'https://invol.co/remove' }),
+        );
+      await h
+        .port()
+        .deleteActivationById(new Types.ObjectId(String(remove._id)));
       const rows = await h.activations();
-      expect(rows).toHaveLength(1);
-      expect(String(rows[0]._id)).toBe(String(keep._id));
+      const ids = rows.map((row) => String(row._id));
+      expect(rows).toHaveLength(2);
+      expect(ids).toEqual(
+        expect.arrayContaining([String(decoy._id), String(keep._id)]),
+      );
+      expect(ids).not.toContain(String(remove._id));
     });
 
     it('patchActivationDeeplink returns a plain row', async () => {
-      const created = await h.port().insertActivationEvent({
-        user_id: MEMBER,
-        merchant_id: 'm',
-        offer_id: 1,
-        network_merchant_id: 1,
-        source: 'gototrack',
-        deeplink: '',
-      });
+      const decoy = await h.port().insertActivationEvent(
+        activationRow({
+          user_id: OTHER,
+          deeplink: 'https://invol.co/decoy',
+        }),
+      );
+      const created = await h
+        .port()
+        .insertActivationEvent(activationRow({ deeplink: '' }));
       const id = new Types.ObjectId(String(created._id));
       const row = await h
         .port()
         .patchActivationDeeplink(id, 'https://invol.co/patched');
-      expect(row).toMatchObject({ deeplink: 'https://invol.co/patched' });
+      expect(row).toMatchObject({
+        user_id: MEMBER,
+        deeplink: 'https://invol.co/patched',
+      });
       expectPlainRow(row);
+      const stored = await h.activations();
+      expect(
+        stored.find((item) => String(item._id) === String(decoy._id)),
+      ).toMatchObject({ deeplink: 'https://invol.co/decoy' });
     });
 
     it('insertActivationEvent maps duplicate key to GototrackActivationDuplicateError', async () => {

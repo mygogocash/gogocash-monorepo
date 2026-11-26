@@ -29,7 +29,7 @@ function query(answer: unknown) {
 const USER = '64b000000000000000000001';
 
 describe('Gototrack adapter mutant killers (#6398 Part 6)', () => {
-  it('M1 — listEnabledMerchants keeps enabled:true', async () => {
+  it('M1 - listEnabledMerchants keeps enabled:true', async () => {
     const find = jest.fn(() => query([]).chain);
     await new MongoGototrackAdapter(
       { find } as never,
@@ -42,7 +42,7 @@ describe('Gototrack adapter mutant killers (#6398 Part 6)', () => {
     expect(find).toHaveBeenCalledWith({ enabled: true });
   });
 
-  it('M2 — readUserSettings keeps user_id filter', async () => {
+  it('M2 - readUserSettings keeps user_id filter', async () => {
     const { chain, steps } = query(null);
     const findOne = jest.fn(() => chain);
     await new MongoGototrackAdapter(
@@ -57,7 +57,7 @@ describe('Gototrack adapter mutant killers (#6398 Part 6)', () => {
     expect(steps).toEqual([['lean', []]]);
   });
 
-  it('M3 — upsertUserSettings keeps upsert:true', async () => {
+  it('M3 - upsertUserSettings keeps upsert:true', async () => {
     const update = { enabled: true };
     const findOneAndUpdate = jest.fn(() => ({
       lean: () => Promise.resolve({ user_id: USER, enabled: true }),
@@ -77,7 +77,7 @@ describe('Gototrack adapter mutant killers (#6398 Part 6)', () => {
     );
   });
 
-  it('M5 — listMemberDetections sorts observed_at desc', async () => {
+  it('M5 - listMemberDetections sorts observed_at desc', async () => {
     const { chain, steps } = query([]);
     const find = jest.fn(() => chain);
     await new MongoGototrackAdapter(
@@ -93,7 +93,7 @@ describe('Gototrack adapter mutant killers (#6398 Part 6)', () => {
     );
   });
 
-  it('M6 — listMemberDetections keeps limit 50', async () => {
+  it('M6 - listMemberDetections keeps limit 50', async () => {
     const { chain, steps } = query([]);
     const find = jest.fn(() => chain);
     await new MongoGototrackAdapter(
@@ -107,7 +107,7 @@ describe('Gototrack adapter mutant killers (#6398 Part 6)', () => {
     expect(steps).toEqual(expect.arrayContaining([['limit', [50]]]));
   });
 
-  it('M7 — findActiveScreenshotJob keeps expires_at $gt', async () => {
+  it('M7 - findActiveScreenshotJob keeps expires_at $gt', async () => {
     const now = new Date('2099-11-15T05:00:00.000Z');
     const jobId = new Types.ObjectId('64b0000000000000000000aa');
     const { chain } = query(null);
@@ -127,7 +127,7 @@ describe('Gototrack adapter mutant killers (#6398 Part 6)', () => {
     });
   });
 
-  it('M10 — offerCashbackAllowedReads is an OfferCashbackAllowedPort', () => {
+  it('M10 - offerCashbackAllowedReads is an OfferCashbackAllowedPort', () => {
     const adapter = new MongoGototrackAdapter(
       {} as never,
       {} as never,
