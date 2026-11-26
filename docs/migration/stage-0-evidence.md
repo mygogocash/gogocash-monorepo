@@ -94,9 +94,11 @@ done lines, and `timing-exit=0`; it is kept outside the repo on the Mac Studio.
   syntax tree of the production files under `apps/api/src`.
 - **When:** 15 Nov 2026, at main `e2fde192f`.
 - **Repeat:** `npm run audit:transaction-inventory -w gogocash-api`. It rewrites
-  [`tx-sites.json`](./tx-sites.json) and [`tx-sites.md`](./tx-sites.md). The
-  spec `apps/api/src/audit/transaction-inventory.spec.ts` fails when either
-  file is stale.
+  the shard files under `docs/migration/tx-sites/`, one per source file. The
+  spec `apps/api/src/audit/transaction-inventory.spec.ts` fails when a shard is
+  stale, missing or extra. With `-- --totals` the command also rewrites
+  [`tx-sites.json`](./tx-sites.json) and [`tx-sites.md`](./tx-sites.md), which
+  no spec compares with the scan.
 - **Result:**
 
   | Kind            | Count | Definition                                                                                                                               |
@@ -747,7 +749,7 @@ The Plan sends the freeze length (D9) back to Fronk if the total is over 10 minu
 
 ## S0.5 Model calls and the sample (#6344), first slice
 
-Rescanned on 15 Nov 2026 at `cae7b4d22` (main at `0973129b1` merged): `npm run audit:call-sites -w gogocash-api`. Main has moved since: with `9c7f11612` merged the generated list shows 2,693 model calls (one module more moved behind the layer, one `findOne` fewer in `app-open-popup`). The numbers in this section are those of the rescan and are not recomputed for one call. The list is [call-sites.md](call-sites.md) (the same data in `call-sites.totals.json`, with the per-module rows in `call-sites.rows.jsonl`). A test fails when the list no longer matches the code (it holds counts only since 15 Nov 2026, see "The sample is no longer in the generated list"). This section holds the first slice of #6344 (the settled count, step 1, and the choice of the sample, step 2) and, after it, the measurement (steps 3 to 6) from a second slice. The lines per site (steps 3 to 6) are measured in the subsections that follow the first estimate below; the later subsections replace the assumption-based estimate.
+Rescanned on 15 Nov 2026 at `cae7b4d22` (main at `0973129b1` merged): `npm run audit:call-sites -w gogocash-api`. Main has moved since: with `9c7f11612` merged the generated list shows 2,693 model calls (one module more moved behind the layer, one `findOne` fewer in `app-open-popup`). The numbers in this section are those of the rescan and are not recomputed for one call. The list is [call-sites.md](call-sites.md) (the same data in `call-sites.totals.json`, with the per-module rows in `call-sites.rows.jsonl`). A test failed when the list no longer matched the code (it holds counts only since 15 Nov 2026, see "The sample is no longer in the generated list"); since #6982 that test compares the per-file shards under `docs/migration/call-sites/` with the code, and those three files are written only with `--totals`. This section holds the first slice of #6344 (the settled count, step 1, and the choice of the sample, step 2) and, after it, the measurement (steps 3 to 6) from a second slice. The lines per site (steps 3 to 6) are measured in the subsections that follow the first estimate below; the later subsections replace the assumption-based estimate.
 
 **Headline (for the founder).** On the measured cost of a port, the model-call layer is roughly **460 to 840 Parts**, depending on how ports are shared: 460 if one port serves a model across the whole API, 510 per (module, model), 554 per (file, model), and 839 if every call is moved alone. Once the contract suites of the real shape are counted (calibration below), the (module, model) figure is about 734 and the (file, model) figure about 969; both are extrapolations from three small modules and 10 calls, not measurements. The Plan assumed 38 to 75 Parts. The ratio is about 6 to 22 times. These are measured medians multiplied by measured counts; the sharing and the 400 lines per Part are assumptions, and the locked money paths (24 percent of the calls) are not in the sample.
 

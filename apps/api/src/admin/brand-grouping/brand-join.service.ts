@@ -5,9 +5,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
-import { Model, Types } from 'mongoose';
+import { Types, type ClientSession } from 'mongoose';
 import {
   ADMIN_V2_BRAND_JOIN_BAD_ID_MESSAGE,
   ADMIN_V2_BRAND_JOIN_BRAND_DELETED_MESSAGE,
@@ -32,9 +31,9 @@ import {
   type AdminV2BrandJoinResponse,
 } from '@gogocash/contracts';
 
-import { Brand } from 'src/brand/schemas/brand.schema';
-import { BrandRoute } from 'src/brand/schemas/brand-route.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 
 import type { AdminActor } from '../activity/admin-activity.actor';
@@ -56,7 +55,7 @@ import {
   tokensFromOffer,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
-import { runInOneUnit } from './brand-grouping.unit';
+import { runInOneUnitWithTx } from './brand-grouping.unit';
 import {
   BRAND_JOIN_BRAND_NOT_FOUND,
   BRAND_JOIN_BRAND_SWITCHED_OFF,
@@ -72,34 +71,25 @@ import {
   BRAND_JOIN_UNDO_CHANGED,
   BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM,
 } from './brand-join.codes';
-import { BrandJoin, type BrandJoinProgramBefore } from './brand-join.schema';
+import {
+  BrandJoinPort,
+  type BrandRow,
+  type JoinRow,
+  type NewJoin,
+} from './brand-join.port';
+import type { BrandJoinProgramBefore } from './brand-join.schema';
 
-/** The campaign row: identity, holder, countries, and what Undo guards. */
-const CAMPAIGN_FIELDS =
-  'source offer_id offer_name offer_name_display brand_id countries countries_iso is_global status disabled';
-const BRAND_FIELDS =
-  'brand_name is_global default_country disabled switched_off';
-const PROGRAM_FIELDS =
-  'brand_id status disabled countries countries_iso is_global';
-
+/** A campaign or program row as the port answers it (its ids as text). */
 type CampaignRow = ProgrammeOffer & {
-  _id: Types.ObjectId;
+  _id: string;
   source?: unknown;
   brand_id?: unknown;
   status?: unknown;
   disabled?: unknown;
 };
 
-type BrandRow = {
-  _id: Types.ObjectId;
-  brand_name?: unknown;
-  is_global?: unknown;
-  default_country?: unknown;
-  disabled?: unknown;
-  switched_off?: unknown;
-};
-
-type JoinRecord = BrandJoin & { _id: Types.ObjectId };
+/** A join record as the port answers it (its ids as text). */
+type JoinRecord = JoinRow;
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
@@ -148,38 +138,30 @@ function joinRequestHash(dto: AdminV2BrandJoinRequest): string {
     .digest('hex');
 }
 
-function isDuplicateKey(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === 11000
-  );
-}
-
 /**
  * #5486 slice C: one join attaches a partner link (our synced program row)
  * to the brand picked in each of its countries, with Undo, for Create
  * brand's boards 4C and 4F.
  *
  * Built on brand grouping's machinery (#2875): the same write unit
- * (`runInOneUnit`: one transaction once category integrity v2 is active,
- * compensated writes before that), the same conditional writes (the program
- * moves only while it is still as read; the brand is written so a racing
- * delete or switch-off conflicts), the same request-id replay on a unique
- * index, and the activity entry in the same unit (`appendRequired`).
+ * (`runInOneUnitWithTx`: one transaction once category integrity v2 is
+ * active, compensated writes before that), the same conditional writes (the
+ * program moves only while it is still as read; the brand is written so a
+ * racing delete or switch-off conflicts), the same request-id replay on a
+ * unique index, and the activity entry in the same unit (`appendRequired`).
  *
  * The join writes the program's `brand_id` only, as grouping moves a link.
  * Its record keeps the program's `status` and `disabled` as read, so Undo
  * puts the program back only while nothing has changed it since.
+ *
+ * It reads and writes offers, brands, brand routes and join records only
+ * through `BrandJoinPort` (#6402 Part 38), with the unit's transaction token
+ * on every call inside the unit (`null` before integrity v2).
  */
 @Injectable()
 export class BrandJoinService {
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
-    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
-    @InjectModel(BrandJoin.name) private readonly joinModel: Model<BrandJoin>,
-    @InjectModel(BrandRoute.name)
-    private readonly routeModel: Model<BrandRoute>,
+    private readonly port: BrandJoinPort,
     private readonly categoryIntegrity: CategoryIntegrityService,
     private readonly activity: AdminActivityService,
   ) {}
@@ -251,7 +233,7 @@ export class BrandJoinService {
     }
     assertInScope(countries, access.countrySet);
 
-    const brand = await this.readBrand(new Types.ObjectId(brandIdText));
+    const brand = await this.readBrand(brandIdText);
     if (!brand) {
       throw new NotFoundException({
         code: BRAND_JOIN_BRAND_NOT_FOUND,
@@ -286,7 +268,7 @@ export class BrandJoinService {
       status: typeof program.status === 'string' ? program.status : null,
       disabled: typeof program.disabled === 'boolean' ? program.disabled : null,
     };
-    const record: BrandJoin = {
+    const record: NewJoin = {
       request_id: dto.request_id,
       payload_hash: payloadHash,
       partner: dto.partner,
@@ -306,29 +288,27 @@ export class BrandJoinService {
       String(program._id);
 
     try {
-      const saved = await runInOneUnit(
+      const saved = await runInOneUnitWithTx(
         this.categoryIntegrity,
-        async (session, compensate) => {
-          const options = session ? { session } : undefined;
+        async (tx, compensate) => {
           // The only field of ours the join writes. It matches only while
           // the program is in no brand and as it was read (status, switch,
           // countries and worldwide flag), so a racing join, Attach, grouping
           // or go-live makes this one fail, never both win, and a country
           // added meanwhile is never joined unpicked or unchecked.
-          const res = await this.offerModel.updateOne(
+          const claimed = await this.port.claimProgram(
+            program._id,
+            brand._id,
             {
-              _id: program._id,
-              brand_id: null,
               status: before.status,
               disabled: before.disabled,
-              countries_iso: program.countries_iso ?? null,
-              countries: program.countries ?? null,
-              is_global: program.is_global ?? null,
-            } as Record<string, unknown>,
-            { $set: { brand_id: brand._id } },
-            options,
+              countries_iso: program.countries_iso,
+              countries: program.countries,
+              is_global: program.is_global,
+            },
+            tx,
           );
-          if (res.matchedCount !== 1) {
+          if (!claimed) {
             throw new ConflictException({
               code: BRAND_JOIN_CHANGED,
               message: ADMIN_V2_BRAND_JOIN_CHANGED_MESSAGE,
@@ -340,15 +320,10 @@ export class BrandJoinService {
           // brand with no record; the unit logs that step by its ids (#5549).
           compensate(
             () =>
-              this.offerModel.updateOne(
-                {
-                  _id: program._id,
-                  brand_id: brand._id,
-                  status: before.status,
-                  disabled: before.disabled,
-                } as Record<string, unknown>,
-                { $unset: { brand_id: 1 } },
-              ),
+              this.port.unclaimProgram(program._id, brand._id, {
+                status: before.status,
+                disabled: before.disabled,
+              }),
             `join ${String(program._id)} into brand ${String(brand._id)}`,
           );
           // Involve's legacy row of the same campaign (no source): no field of
@@ -358,12 +333,8 @@ export class BrandJoinService {
           // Attach hold this program the same way (#5549,
           // `involve-duplicate.ts`), so the other ordering conflicts too.
           for (const sibling of siblings) {
-            const held = await this.offerModel.updateOne(
-              { _id: sibling._id, brand_id: null },
-              { $set: { updatedAt: new Date() } },
-              options,
-            );
-            if (held.matchedCount !== 1) {
+            const held = await this.port.holdCampaignRow(sibling._id, tx);
+            if (!held) {
               throw new ConflictException({
                 code: BRAND_JOIN_CHANGED,
                 message: ADMIN_V2_BRAND_JOIN_CHANGED_MESSAGE,
@@ -373,21 +344,17 @@ export class BrandJoinService {
           // The brand must still be there and on once the program points at
           // it. Writing it, not just reading it, makes a racing delete or
           // switch-off conflict with this transaction (as grouping, #3112).
-          const kept = await this.brandModel.updateOne(
-            { _id: brand._id, disabled: { $ne: true } },
-            { $set: { updatedAt: new Date() } },
-            options,
-          );
-          if (kept.matchedCount !== 1) {
+          const kept = await this.port.touchLiveBrand(brand._id, tx);
+          if (!kept) {
             throw new ConflictException({
               code: BRAND_JOIN_CHANGED,
               message: adminV2BrandJoinBrandChangedMessage(brandName),
             });
           }
-          const [created] = await this.joinModel.create([record], options);
+          const joinId = await this.port.createJoin(record, tx);
           compensate(
-            () => this.joinModel.deleteOne({ _id: created._id }),
-            `join record ${String(created._id)}`,
+            () => this.port.discardJoin(joinId),
+            `join record ${joinId}`,
           );
           await this.activity.appendRequired(
             {
@@ -400,7 +367,7 @@ export class BrandJoinService {
               summary: `Joined ${programName} (${partnerLabel(dto.partner)} ${dto.campaign_id}) to ${brandName} in ${countries.join(', ')}`,
               metadata: {
                 ...activityGeoMetadata(countries, access),
-                join_id: String(created._id),
+                join_id: joinId,
                 partner: dto.partner,
                 campaign_id: dto.campaign_id,
                 program_id: String(program._id),
@@ -410,9 +377,9 @@ export class BrandJoinService {
                 program_after: { brand_id: String(brand._id) },
               },
             },
-            session,
+            this.sessionOf(tx),
           );
-          return { ...record, _id: created._id } as JoinRecord;
+          return { ...record, _id: joinId } as JoinRecord;
         },
       );
       return { join: this.view(saved), replayed: false };
@@ -421,7 +388,7 @@ export class BrandJoinService {
       // whichever way the loser failed, it answers the winner.
       const winner = await this.findByRequest(dto.request_id);
       if (winner) return this.replay(winner, payloadHash, access);
-      if (isDuplicateKey(error)) {
+      if (error instanceof DuplicateKeyError) {
         throw new ConflictException({
           code: BRAND_JOIN_CHANGED,
           message: ADMIN_V2_BRAND_JOIN_CHANGED_MESSAGE,
@@ -439,9 +406,7 @@ export class BrandJoinService {
     if (!Types.ObjectId.isValid(id)) {
       throw new BadRequestException(ADMIN_V2_BRAND_JOIN_BAD_ID_MESSAGE);
     }
-    const record = (await this.joinModel
-      .findById(new Types.ObjectId(id))
-      .lean()) as JoinRecord | null;
+    const record = await this.port.joinById(id);
     if (!record) {
       throw new NotFoundException({
         code: BRAND_JOIN_NOT_FOUND,
@@ -454,11 +419,9 @@ export class BrandJoinService {
     }
     // Undo changes the program and the brand again, so the admin must be
     // allowed to change both now, as the join required.
-    const program = (await this.offerModel
-      .findById(record.program_id)
-      .select(PROGRAM_FIELDS)
-      .lean()
-      .exec()) as CampaignRow | null;
+    const program = (await this.port.programById(
+      record.program_id,
+    )) as CampaignRow | null;
     if (!isHqCountrySet(access.countrySet)) {
       if (program) assertOfferWritable(tokensFromOffer(program), access);
       const brand = await this.readBrand(record.brand_id);
@@ -467,19 +430,16 @@ export class BrandJoinService {
 
     const before = record.program_before;
     try {
-      const done = await runInOneUnit(
+      const done = await runInOneUnitWithTx(
         this.categoryIntegrity,
-        async (session, compensate) => {
-          const options = session ? { session } : undefined;
+        async (tx, compensate) => {
           // A route of the brand that sends customers to this program would
           // route to a link in no brand.
-          const routed = await this.routeModel
-            .countDocuments({
-              brand_id: record.brand_id,
-              integration_id: record.program_id,
-            })
-            .session(session ?? null)
-            .exec();
+          const routed = await this.port.countRoutesToProgram(
+            record.brand_id,
+            record.program_id,
+            tx,
+          );
           if (routed > 0) {
             throw new ConflictException({
               code: BRAND_JOIN_UNDO_CHANGED,
@@ -491,26 +451,23 @@ export class BrandJoinService {
           // otherwise be live with no brand. #5549: and only while its
           // countries and worldwide flag are as this Undo read them (the
           // admin's markets were checked on them), as the join compares.
-          const res = await this.offerModel.updateOne(
+          const released = await this.port.releaseProgram(
+            record.program_id,
+            record.brand_id,
             {
-              _id: record.program_id,
-              brand_id: record.brand_id,
-              status: before?.status ?? null,
-              disabled: before?.disabled ?? null,
-              countries_iso: program?.countries_iso ?? null,
-              countries: program?.countries ?? null,
-              is_global: program?.is_global ?? null,
-            } as Record<string, unknown>,
-            { $unset: { brand_id: 1 } },
-            options,
+              status: before?.status,
+              disabled: before?.disabled,
+              countries_iso: program?.countries_iso,
+              countries: program?.countries,
+              is_global: program?.is_global,
+            },
+            tx,
           );
-          if (res.matchedCount !== 1) {
-            const now = (await this.offerModel
-              .findById(record.program_id)
-              .select('brand_id status disabled')
-              .session(session ?? null)
-              .lean()
-              .exec()) as CampaignRow | null;
+          if (!released) {
+            const now = (await this.port.programState(
+              record.program_id,
+              tx,
+            )) as CampaignRow | null;
             const moved =
               !now || String(now.brand_id ?? '') !== String(record.brand_id);
             throw new ConflictException({
@@ -527,41 +484,24 @@ export class BrandJoinService {
           let recordUndone = false;
           compensate(
             async () => {
-              const back = await this.offerModel.updateOne(
-                {
-                  _id: record.program_id,
-                  brand_id: null,
-                  status: before?.status ?? null,
-                  disabled: before?.disabled ?? null,
-                } as Record<string, unknown>,
-                { $set: { brand_id: record.brand_id } },
+              const back = await this.port.reclaimProgram(
+                record.program_id,
+                record.brand_id,
+                { status: before?.status, disabled: before?.disabled },
               );
-              if (back.matchedCount === 1 && recordUndone) {
-                await this.joinModel.updateOne(
-                  { _id: record._id },
-                  {
-                    $set: { status: 'joined' },
-                    $unset: { undone_by: 1, undone_at: 1 },
-                  },
-                );
+              if (back && recordUndone) {
+                await this.port.reopenJoin(record._id);
               }
               return back;
             },
             `undo ${String(record._id)} of program ${String(record.program_id)}`,
           );
-          const finished = (await this.joinModel
-            .findOneAndUpdate(
-              { _id: record._id, status: 'joined' },
-              {
-                $set: {
-                  status: 'undone',
-                  undone_by: { id: actor.id, label: actor.label },
-                  undone_at: new Date(),
-                },
-              },
-              { ...options, returnDocument: 'after' },
-            )
-            .lean()) as JoinRecord | null;
+          const finished = await this.port.markJoinUndone(
+            record._id,
+            { id: actor.id, label: actor.label },
+            new Date(),
+            tx,
+          );
           if (!finished) {
             throw new ConflictException('This join was already undone.');
           }
@@ -588,7 +528,7 @@ export class BrandJoinService {
                 program_after: { brand_id: null },
               },
             },
-            session,
+            this.sessionOf(tx),
           );
           return finished;
         },
@@ -597,9 +537,7 @@ export class BrandJoinService {
     } catch (error) {
       // A second Undo racing this one: answer the finished join instead.
       if (error instanceof ConflictException) {
-        const now = (await this.joinModel
-          .findById(record._id)
-          .lean()) as JoinRecord | null;
+        const now = await this.port.joinById(record._id);
         if (now?.status === 'undone') {
           return { join: this.view(now), replayed: true };
         }
@@ -616,32 +554,14 @@ export class BrandJoinService {
   private async campaignRows(
     dto: AdminV2BrandJoinRequest,
   ): Promise<CampaignRow[]> {
-    const source =
-      dto.partner === 'involve' ? { $in: ['involve', null] } : dto.partner;
-    const rows = (await this.offerModel
-      .find({ source, offer_id: Number(dto.campaign_id) } as Record<
-        string,
-        unknown
-      >)
-      .select(CAMPAIGN_FIELDS)
-      .limit(2)
-      .lean()
-      .exec()) as unknown as CampaignRow[];
-    return [...rows].sort((a, b) =>
-      String(a._id) < String(b._id)
-        ? -1
-        : String(a._id) > String(b._id)
-          ? 1
-          : 0,
-    );
+    return (await this.port.campaignRows(
+      dto.partner,
+      Number(dto.campaign_id),
+    )) as CampaignRow[];
   }
 
-  private async readBrand(id: Types.ObjectId): Promise<BrandRow | null> {
-    return (await this.brandModel
-      .findById(id)
-      .select(BRAND_FIELDS)
-      .lean()
-      .exec()) as unknown as BrandRow | null;
+  private async readBrand(id: string): Promise<BrandRow | null> {
+    return this.port.brandById(id);
   }
 
   /** Grouping's rule: the admin may change the brand (its links' countries). */
@@ -650,11 +570,9 @@ export class BrandJoinService {
     access: AdminGeoAccess,
   ): Promise<void> {
     if (isHqCountrySet(access.countrySet)) return;
-    const members = (await this.offerModel
-      .find({ brand_id: brand._id })
-      .select('countries countries_iso')
-      .lean()
-      .exec()) as unknown as CampaignRow[];
+    const members = (await this.port.programsOfBrand(
+      brand._id,
+    )) as CampaignRow[];
     assertBrandMutable({
       isGlobal: brand.is_global === true,
       defaultCountry: text(brand.default_country) || undefined,
@@ -664,9 +582,20 @@ export class BrandJoinService {
   }
 
   private async findByRequest(requestId: string): Promise<JoinRecord | null> {
-    return (await this.joinModel
-      .findOne({ request_id: requestId })
-      .lean()) as JoinRecord | null;
+    return this.port.joinByRequest(requestId);
+  }
+
+  /**
+   * The MongoDB session of the unit's transaction (undefined without one),
+   * for the one caller that still takes a session: the admin activity row
+   * (`AdminActivityService.appendRequired`, which the recorded specs hook by
+   * name). Every other read and write goes through the port with the token.
+   * This is the one reference to `mongoSessionOf` in this file, so it is the
+   * one named exception the model-injection lint will need when the folder is
+   * listed (#6402 Part 39; the admin activity module moves in Part 3).
+   */
+  private sessionOf(tx: TransactionToken | null): ClientSession | undefined {
+    return tx ? mongoSessionOf(tx) : undefined;
   }
 
   /**

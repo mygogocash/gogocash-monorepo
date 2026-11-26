@@ -1,0 +1,15 @@
+{
+  "file": "admin/partner-lists/partner-lists.mongo.adapter.ts",
+  "module": "admin/partner-lists",
+  "calls": 3,
+  "inTransaction": 2,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "PartnerFeedBaseline",
+      "calls": 3,
+      "passingSession": 2
+    }
+  ]
+}

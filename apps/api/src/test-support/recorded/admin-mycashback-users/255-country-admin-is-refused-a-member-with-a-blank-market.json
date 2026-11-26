@@ -1,0 +1,86 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/get-mycashback-user/686501000000000000000003"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "176",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b0-Icw3zpmwXVEr/i3Ys0AEXC72lNs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T09:15:00.000Z",
+      "path": "/admin/get-mycashback-user/686501000000000000000003"
+    }
+  },
+  "effects": {
+    "wire": [
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$oid\":\"686501000000000000000003\"}},\"projection\":{\"withdrawalPassword\":0},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"686501000000000000000003\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "usermycashbacks",
+        "filter": {
+          "_id": {
+            "$oid": "686501000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "withdrawalPassword": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "686501000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "userService": [
+      [
+        "getBalanceMyCashback",
+        "686501000000000000000003",
+        {
+          "scope": {
+            "kind": "country",
+            "countryCodes": [
+              "TH"
+            ]
+          },
+          "countrySet": [
+            "TH"
+          ]
+        }
+      ]
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/get-mycashback-user/686501000000000000000003 -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/guard-probe/read",
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"recorder-adm\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"email\":\"admin-2@example.invalid\",\"username\":\"Synthetic Admin 2\",\"role\":\"superadmin\",\"session_version\":3,\"iat\":4098408900,\"exp\":4098409800}>"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "163",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a3-lHZLSeyTYa6T3iiwfLFVAgozYDE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is no longer valid. Please sign in again.",
+      "timestamp": "2099-11-15T06:55:00.000Z",
+      "path": "/admin/guard-probe/read"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/guard-probe/read -> 401: Your admin session is no longer valid. Please sign in again.",
+          "UnauthorizedException: Your admin session is no longer valid. Please sign in again."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

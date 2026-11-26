@@ -1,0 +1,21 @@
+{
+  "file": "auth-provider-availability/auth-provider-availability.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "auth-provider-availability/auth-provider-availability.service.ts",
+      "enclosing": "AuthProviderAvailabilityService.writeCells",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "entryModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "AuthProviderAvailabilityPort.writeCells"
+      ],
+      "unresolved": false
+    }
+  ]
+}

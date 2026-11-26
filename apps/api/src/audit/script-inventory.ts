@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { scrubGitEnv } from '../test-support/scrub-git-env';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -199,6 +200,7 @@ function trackedFiles(repoRoot: string, paths: readonly string[]): string[] {
     cwd: repoRoot,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
+    env: scrubGitEnv(),
   });
   return out.split('\0').filter(Boolean).sort();
 }

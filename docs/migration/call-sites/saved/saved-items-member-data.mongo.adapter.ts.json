@@ -1,0 +1,15 @@
+{
+  "file": "saved/saved-items-member-data.mongo.adapter.ts",
+  "module": "saved",
+  "calls": 2,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "SavedItem",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

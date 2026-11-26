@@ -1,0 +1,43 @@
+{
+  "file": "quest-task-engine/account-registration.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "quest-task-engine/account-registration.service.ts",
+      "enclosing": "AccountRegistrationService.registerTaskV2Transaction",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "accountTransitionModel",
+        "outboxModel",
+        "termsAcceptanceModel",
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.recordRegistrationTermsAcceptance",
+        "this.resolveEligibleReferral",
+        "this.revisionFence.freezeMatchingInSession"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "quest-task-engine/account-registration.service.ts",
+      "enclosing": "AccountRegistrationService.registerLegacyCompatible",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "termsAcceptanceModel",
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.recordRegistrationTermsAcceptance",
+        "this.resolveEligibleReferral"
+      ],
+      "unresolved": false
+    }
+  ]
+}

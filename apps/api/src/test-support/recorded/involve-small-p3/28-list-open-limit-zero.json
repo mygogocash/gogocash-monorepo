@@ -1,0 +1,50 @@
+{
+  "call": {
+    "service": "RejectionReasonService",
+    "method": "listOpen",
+    "limit": 0
+  },
+  "output": {
+    "result": [
+      {
+        "note_key": "only open",
+        "sample_note": "Only open",
+        "source": "involve",
+        "sightings": 1,
+        "first_seen_at": "2026-11-20T05:00:00.000Z",
+        "last_seen_at": "2026-11-21T05:00:00.000Z",
+        "example_conversion_ids": [
+          1
+        ]
+      }
+    ]
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "open": true
+        },
+        "limit": 1,
+        "sort": [
+          [
+            "last_seen_at",
+            -1
+          ]
+        ],
+        "projection": null
+      }
+    ],
+    "warnings": [],
+    "unmapped_rejection_notes": [],
+    "rejection_reason_note_maps": [],
+    "affiliate_mint_reservations": [],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
+    "opsAlertCalls": []
+  }
+}

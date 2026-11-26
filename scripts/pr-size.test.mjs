@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-
+import { scrubGitEnv } from "./lib/scrub-git-env.mjs";
 import {
   WARN_LINES,
   FLAG_LINES,
@@ -22,6 +22,14 @@ import {
 } from "./pr-size.mjs";
 
 const script = fileURLToPath(new URL("./pr-size.mjs", import.meta.url));
+
+function git(args, options = {}) {
+  return spawnSync(
+    "git",
+    args,
+    { ...options, env: scrubGitEnv() },
+  );
+}
 
 test("thresholds > warn at 400 and flag at 1000", () => {
   assert.equal(WARN_LINES, 400);
@@ -133,24 +141,21 @@ test("formatReport > is advisory and names thresholds", () => {
 test("cli > exits 0 even when counted lines exceed the flag threshold", () => {
   const root = mkdtempSync(join(tmpdir(), "pr-size-"));
   try {
-    spawnSync("git", ["-c", "init.defaultBranch=main", "init", "--quiet", root], {
+    git( ["-c", "init.defaultBranch=main", "init", "--quiet", root], {
       encoding: "utf8",
     });
-    spawnSync(
-      "git",
+    git(
       ["-C", root, "config", "user.email", "pr-size@test.local"],
       { encoding: "utf8" },
     );
-    spawnSync(
-      "git",
+    git(
       ["-C", root, "config", "user.name", "pr-size"],
       { encoding: "utf8" },
     );
     mkdirSync(join(root, "apps/api/src"), { recursive: true });
     writeFileSync(join(root, "apps/api/src/a.ts"), "export const a = 1;\n");
-    spawnSync("git", ["-C", root, "add", "."], { encoding: "utf8" });
-    spawnSync(
-      "git",
+    git( ["-C", root, "add", "."], { encoding: "utf8" });
+    git(
       ["-C", root, "commit", "-m", "base", "--quiet"],
       { encoding: "utf8" },
     );
@@ -160,9 +165,8 @@ test("cli > exits 0 even when counted lines exceed the flag threshold", () => {
       join(root, "package-lock.json"),
       `${"y".repeat(80)}\n`.repeat(2000),
     );
-    spawnSync("git", ["-C", root, "add", "."], { encoding: "utf8" });
-    spawnSync(
-      "git",
+    git( ["-C", root, "add", "."], { encoding: "utf8" });
+    git(
       ["-C", root, "commit", "-m", "huge", "--quiet"],
       { encoding: "utf8" },
     );
@@ -170,7 +174,7 @@ test("cli > exits 0 even when counted lines exceed the flag threshold", () => {
     const result = spawnSync(
       process.execPath,
       [script, "--base", "HEAD~1", "--head", "HEAD"],
-      { cwd: root, encoding: "utf8" },
+      { cwd: root, encoding: "utf8", env: scrubGitEnv() },
     );
 
     assert.equal(result.status, 0, result.stdout + result.stderr);

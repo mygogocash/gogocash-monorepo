@@ -1,0 +1,82 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/user?market=VN"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "71",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"47-wzO1/Q8QAopjleAmYevDn15sm+Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [],
+      "pagination": {
+        "page": 1,
+        "limit": 10,
+        "total": 0,
+        "totalPages": 0
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T11:59:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "user.list_viewed",
+          "entity_type": "user",
+          "summary": "Viewed customer list",
+          "metadata": {
+            "result_count": 0,
+            "page": 1,
+            "limit": 10,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": [],
+            "market": "VN"
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T11:59:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "rows": {},
+    "activity": [
+      {
+        "access_kind": "read",
+        "action": "user.list_viewed",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "actor_type": "admin",
+        "entity_type": "user",
+        "expire_at": "occurred_at + 365 days",
+        "metadata": {
+          "limit": 10,
+          "market": "VN",
+          "page": 1,
+          "query_kind": "empty",
+          "query_len": 0,
+          "result_count": 0,
+          "subject_ids": []
+        },
+        "occurred_at": {},
+        "summary": "Viewed customer list"
+      }
+    ],
+    "standInCalls": [],
+    "logs": []
+  }
+}

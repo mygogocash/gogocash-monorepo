@@ -1,0 +1,15 @@
+{
+  "file": "admin/admin-deep-link-list.mongo.adapter.ts",
+  "module": "admin",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Deeplink",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

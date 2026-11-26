@@ -1,0 +1,20 @@
+{
+  "file": "admin/admin-offer-save.mongo.adapter.ts",
+  "module": "admin",
+  "calls": 16,
+  "inTransaction": 5,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 14,
+      "passingSession": 4
+    },
+    {
+      "model": "BrandTermsVersion",
+      "calls": 2,
+      "passingSession": 1
+    }
+  ]
+}

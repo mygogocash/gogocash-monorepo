@@ -1,0 +1,20 @@
+{
+  "file": "involve/rejection-reason.mongo.adapter.ts",
+  "module": "involve",
+  "calls": 9,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "UnmappedRejectionNote",
+      "calls": 6,
+      "passingSession": 0
+    },
+    {
+      "model": "RejectionReasonNoteMap",
+      "calls": 3,
+      "passingSession": 0
+    }
+  ]
+}

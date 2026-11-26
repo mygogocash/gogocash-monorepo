@@ -27,6 +27,7 @@
 //
 // How to read a surviving mutant: knowledge/testing/mutation.md.
 import { spawn, spawnSync } from 'node:child_process';
+import { scrubGitEnv } from './lib/scrub-git-env.mjs';
 import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -878,7 +879,12 @@ function readJsonReport(repoRoot) {
 }
 
 function gitDiff(repoRoot, args) {
-  const diff = spawnSync('git', ['diff', ...args], { cwd: repoRoot, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  const diff = spawnSync('git', ['diff', ...args], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    maxBuffer: 256 * 1024 * 1024,
+    env: scrubGitEnv(),
+  });
   if (diff.status !== 0) {
     throw new Error(`mutation-changed: git diff origin/main...HEAD failed: ${(diff.stderr ?? '').trim()}`);
   }

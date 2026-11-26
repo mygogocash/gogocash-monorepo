@@ -1,0 +1,15 @@
+{
+  "file": "notification/push-device.mongo.adapter.ts",
+  "module": "notification",
+  "calls": 9,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "PushDevice",
+      "calls": 9,
+      "passingSession": 0
+    }
+  ]
+}

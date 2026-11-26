@@ -1,0 +1,20 @@
+{
+  "file": "admin/search/search-terms.mongo.adapter.ts",
+  "module": "admin/search",
+  "calls": 11,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "FeaturedSearchTerm",
+      "calls": 6,
+      "passingSession": 0
+    },
+    {
+      "model": "SearchBlacklist",
+      "calls": 5,
+      "passingSession": 0
+    }
+  ]
+}

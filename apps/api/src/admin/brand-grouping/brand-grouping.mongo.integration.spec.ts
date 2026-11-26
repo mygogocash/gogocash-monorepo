@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 
-import mongoose, { type ClientSession, type Connection, Types } from 'mongoose';
+import mongoose, { type Connection, Types } from 'mongoose';
+
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import {
@@ -10,6 +13,7 @@ import {
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import { MongoBrandGroupingAdapter } from './brand-grouping.mongo.adapter';
 import { BrandGrouping, BrandGroupingSchema } from './brand-grouping.schema';
 import { BrandGroupingService } from './brand-grouping.service';
 
@@ -72,26 +76,17 @@ describeWithMongo('brand grouping real-Mongo concurrency (#3112)', () => {
     const integrity = {
       withNormalWrite: ({ enforced }: { enforced: () => Promise<unknown> }) =>
         enforced(),
-      withIntegrityMutation: async <T>(
-        writer: (session: ClientSession) => Promise<T>,
-      ): Promise<T> => {
-        const session = await connection.startSession();
-        let result: T | undefined;
-        try {
-          await session.withTransaction(async () => {
-            result = await writer(session);
-          });
-        } finally {
-          await session.endSession();
-        }
-        return result as T;
-      },
+      withIntegrityMutationWithTx: <T>(
+        fn: (tx: TransactionToken) => Promise<T>,
+      ): Promise<T> => new MongoTransactionAdapter(connection).run(fn),
     };
     service = new BrandGroupingService(
-      offerModel as never,
-      brandModel as never,
-      groupingModel as never,
-      routeModel as never,
+      new MongoBrandGroupingAdapter(
+        offerModel as never,
+        brandModel as never,
+        groupingModel as never,
+        routeModel as never,
+      ),
       integrity as never,
       { touchAttachInSession: async () => ({ tracked: false }) } as never,
       { appendRequired: () => gate() } as never,

@@ -7,12 +7,10 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
-import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
-import { AdminRefreshChain } from './schemas/admin-refresh-chain.schema';
 import { adminMcpSessionGeneration } from './admin-mcp-session';
+import { AdminSessionPort } from './admin-session.port';
 
 export const ADMIN_ACCESS_TTL = 15 * 60;
 export const ADMIN_ACCESS_TOKEN_TYPE = 'admin_access';
@@ -85,10 +83,9 @@ export class AdminSessionService {
 
   constructor(
     private readonly jwtService: JwtService,
-    @InjectModel(UserAdmin.name)
-    private readonly userAdmin: Model<UserAdmin>,
-    @InjectModel(AdminRefreshChain.name)
-    private readonly refreshChain: Model<AdminRefreshChain>,
+    // #6402 Part 16: the admin rows and the refresh chains, behind the
+    // data-access layer (MongoAdminSessionAdapter on MongoDB).
+    private readonly store: AdminSessionPort,
   ) {}
 
   private get secret(): string | undefined {
@@ -220,10 +217,7 @@ export class AdminSessionService {
 
     let admin: AdminSessionSubject | null;
     try {
-      admin = (await this.userAdmin
-        .findOne({ _id: new Types.ObjectId(subject) })
-        .lean()
-        .exec()) as AdminSessionSubject | null;
+      admin = await this.store.findAdminById(subject);
     } catch (caught) {
       throw this.unavailable(caught);
     }
@@ -313,26 +307,14 @@ export class AdminSessionService {
         : this.refreshExpiry(fallbackTtl);
 
     try {
-      await this.refreshChain
-        .updateOne(
-          {
-            chain_id: chainId,
-            admin_id: new Types.ObjectId(subject),
-            session_channel: expectedChannel,
-          },
-          {
-            $setOnInsert: {
-              admin_id: new Types.ObjectId(subject),
-              chain_id: chainId,
-              session_channel: expectedChannel,
-              current_jti: presentedJti,
-              expires_at: expiresAt,
-            },
-            $set: { revoked_at: new Date() },
-          },
-          { upsert: true },
-        )
-        .exec();
+      await this.store.revokeChain({
+        adminId: subject,
+        chainId,
+        channel: expectedChannel,
+        presentedJti,
+        expiresAt,
+        revokedAt: new Date(),
+      });
     } catch (caught) {
       throw this.unavailable(caught);
     }
@@ -356,23 +338,11 @@ export class AdminSessionService {
       throw this.reject('admin session has no valid session version');
     }
 
-    const versionFilter =
-      presentedVersion === 0
-        ? {
-            $or: [
-              { session_version: 0 },
-              { session_version: { $exists: false } },
-            ],
-          }
-        : { session_version: presentedVersion };
-
     try {
-      const result = await this.userAdmin
-        .updateOne(
-          { _id: new Types.ObjectId(subject), ...versionFilter },
-          { $inc: { session_version: 1 } },
-        )
-        .exec();
+      const result = await this.store.bumpSessionVersion(
+        subject,
+        presentedVersion,
+      );
       if (result.acknowledged !== true) {
         throw new Error('session-version revocation was not acknowledged');
       }
@@ -461,13 +431,12 @@ export class AdminSessionService {
       chainPersisted: true,
     });
     try {
-      await this.refreshChain.create({
-        admin_id: new Types.ObjectId(subject),
-        chain_id: chainId,
-        session_channel: options.channel,
-        current_jti: tokens.jti,
-        revoked_at: null,
-        expires_at: this.refreshExpiry(tokens.refreshTtlSeconds),
+      await this.store.startChain({
+        adminId: subject,
+        chainId,
+        channel: options.channel,
+        currentJti: tokens.jti,
+        expiresAt: this.refreshExpiry(tokens.refreshTtlSeconds),
       });
     } catch (caught) {
       throw this.unavailable(caught);
@@ -490,33 +459,26 @@ export class AdminSessionService {
   ): Promise<string> {
     const ttl = rememberMe ? REFRESH_TTL_REMEMBERED : REFRESH_TTL_DEFAULT;
     try {
-      await this.refreshChain
-        .updateOne(
-          { chain_id: chainId },
-          {
-            $setOnInsert: {
-              admin_id: new Types.ObjectId(subject),
-              chain_id: chainId,
-              session_channel: channel,
-              current_jti: presentedJti,
-              revoked_at: null,
-              expires_at: this.refreshExpiry(ttl),
-            },
-          },
-          { upsert: true },
-        )
-        .exec();
+      // Concurrent deterministic adoptions can race on the unique chain_id:
+      // the store answers 'already_exists' when the desired row exists, which
+      // is not an error. Every other failure leaves its state uncertain and
+      // must fail as infrastructure, not credential error.
+      await this.store.adoptChain({
+        adminId: subject,
+        chainId,
+        channel,
+        currentJti: presentedJti,
+        expiresAt: this.refreshExpiry(ttl),
+      });
     } catch (caught) {
-      // Concurrent deterministic upserts can race on the unique chain_id. A
-      // duplicate means the desired row exists; every other failure leaves its
-      // state uncertain and must fail as infrastructure, not credential error.
-      if (!this.isDuplicateKey(caught)) throw this.unavailable(caught);
+      throw this.unavailable(caught);
     }
     return chainId;
   }
 
   /**
-   * One atomic Mongo operation performs both outcomes:
+   * One atomic store write (`AdminSessionPort.rotateChain`) performs both
+   * outcomes:
    * - current jti: advance to the successor;
    * - stale jti: revoke the whole chain.
    *
@@ -537,43 +499,18 @@ export class AdminSessionService {
       chainId,
       chainPersisted: true,
     });
-    const currentMatches = { $eq: ['$current_jti', presentedJti] };
     const revokedAt = new Date();
 
     try {
-      const previous = await this.refreshChain
-        .findOneAndUpdate(
-          {
-            chain_id: chainId,
-            admin_id: new Types.ObjectId(subject),
-            session_channel: channel,
-            revoked_at: null,
-          },
-          [
-            {
-              $set: {
-                current_jti: {
-                  $cond: [currentMatches, tokens.jti, '$current_jti'],
-                },
-                expires_at: {
-                  $cond: [
-                    currentMatches,
-                    this.refreshExpiry(tokens.refreshTtlSeconds),
-                    '$expires_at',
-                  ],
-                },
-                revoked_at: {
-                  $cond: [currentMatches, '$revoked_at', revokedAt],
-                },
-              },
-            },
-          ],
-          // Mongoose 9 refuses an array update unless updatePipeline is set;
-          // without it every refresh answered 503 (#5604).
-          { returnDocument: 'before', updatePipeline: true },
-        )
-        .lean()
-        .exec();
+      const previous = await this.store.rotateChain({
+        adminId: subject,
+        chainId,
+        channel,
+        presentedJti,
+        nextJti: tokens.jti,
+        nextExpiresAt: this.refreshExpiry(tokens.refreshTtlSeconds),
+        revokedAt,
+      });
 
       if (!previous) {
         throw this.reject('refresh chain is not live for this session');
@@ -593,15 +530,6 @@ export class AdminSessionService {
 
   private refreshExpiry(ttlSeconds: number): Date {
     return new Date(Date.now() + ttlSeconds * 1000);
-  }
-
-  private isDuplicateKey(caught: unknown): boolean {
-    return (
-      typeof caught === 'object' &&
-      caught !== null &&
-      'code' in caught &&
-      (caught as { code?: unknown }).code === 11000
-    );
   }
 
   private unavailable(caught: unknown): ServiceUnavailableException {

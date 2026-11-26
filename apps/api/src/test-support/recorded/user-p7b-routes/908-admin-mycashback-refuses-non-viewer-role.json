@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/user/balance/me/mycashback/admin/63990100000000000000001d"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "221",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"dd-V/OgLOHl/4DadPqOsaYKctjlxnA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T20:08:00.000Z",
+      "path": "/user/balance/me/mycashback/admin/63990100000000000000001d"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /user/balance/me/mycashback/admin/63990100000000000000001d -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ]
+  }
+}

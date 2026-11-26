@@ -1,0 +1,337 @@
+import { Injectable, type Provider } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Types, type Model } from 'mongoose';
+
+import { brandSlugTakenFilter } from 'src/brand/brand-slug';
+import { Brand } from 'src/brand/schemas/brand.schema';
+import { mongoSetUpdate } from 'src/common/mongo-query';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
+import { plainRows } from 'src/offer/offer-plain-rows';
+import { Coupon } from 'src/offer/schemas/coupon.schema';
+import { Offer } from 'src/offer/schemas/offer.schema';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+
+import {
+  BRAND_PAGE_BRAND_FIELDS,
+  BRAND_PAGE_OFFER_FIELDS,
+} from './brand-page.util';
+import {
+  BrandPagesPort,
+  type BrandInfoPatch,
+  type BrandPageRow,
+  type MainLinkEntry,
+  type MainLinksChange,
+  type ProgramOrderEntry,
+  type SystemPick,
+  type SystemPickGuard,
+} from './brand-pages.port';
+import { LINK_HEALTH_FIELDS } from './link-suggestion.util';
+
+const oid = (value: string): Types.ObjectId => new Types.ObjectId(value);
+
+const rowOf = <T>(row: unknown): T => plainRows([row])[0] as T;
+const rowsOf = <T>(rows: readonly unknown[]): T[] => plainRows(rows) as T[];
+
+/** A main link as it is stored: its offer id an ObjectId; every other field, and the key order, as given. */
+function storedMainLink(entry: MainLinkEntry): Record<string, unknown> {
+  return { ...entry, offer_id: oid(entry.offer_id) };
+}
+
+/** A saved order as it is stored: its ids ObjectIds; every other field, and the key order, as given. */
+function storedOrder(entry: ProgramOrderEntry): Record<string, unknown> {
+  const stored: Record<string, unknown> = { ...entry };
+  if (Array.isArray(entry.offer_ids)) {
+    stored.offer_ids = entry.offer_ids.map(oid);
+  }
+  if (typeof entry.in_use_offer_id === 'string') {
+    stored.in_use_offer_id = oid(entry.in_use_offer_id);
+  }
+  return stored;
+}
+
+/**
+ * A pipeline `$set` value that drops a field's entries for `countries` and
+ * adds `entries`, in one write. Entries for other countries are kept as
+ * stored, not as read, so a colleague's save for another country survives.
+ */
+function replaceCountryEntries(
+  field: 'main_links' | 'program_orders',
+  countries: readonly string[],
+  entries: readonly unknown[],
+) {
+  return {
+    $concatArrays: [
+      {
+        $filter: {
+          input: { $ifNull: [`$${field}`, []] },
+          cond: { $not: [{ $in: ['$$this.country', countries] }] },
+        },
+      },
+      // $literal: stored exactly as given, never read as a path.
+      { $literal: entries },
+    ],
+  };
+}
+
+/**
+ * `BrandPagesPort` on MongoDB (#6402 Part 40a): the `offers`, `brands`,
+ * `coupons` and `feerates` collections. Each method sends the call
+ * `BrandPagesService` sent before the move, call for call: the same filter,
+ * projection, update and options, the same chain (`.lean()`, `.exec()`, or
+ * the query awaited as it is), and the same number of arguments (the Brand
+ * info write passes `{ session }` only in a transaction, and no third
+ * argument at all without one, as the service's two branches did).
+ * - Reads are lean and leave as plain rows, each ObjectId as its text
+ *   (`offer-plain-rows.ts`). An id read hands to the store goes as the
+ *   service handed it: as text where it passed text (the brand list's and
+ *   the page's brand reads), as an ObjectId where it passed one.
+ * - The four main-link and order writes are the same update pipelines,
+ *   built here (`replaceCountryEntries`); the ids in their entries are
+ *   stored as ObjectIds, as the service stored the ObjectIds it read.
+ * - No call is caught: a store error, a unique key refusing a slug included,
+ *   leaves as the driver threw it.
+ */
+@Injectable()
+export class MongoBrandPagesAdapter extends BrandPagesPort {
+  constructor(
+    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
+    @InjectModel(Coupon.name) private readonly couponModel: Model<Coupon>,
+    @InjectModel(FeeRate.name) private readonly feeRateModel: Model<FeeRate>,
+  ) {
+    super();
+  }
+
+  // -------------------------------------------------------------------
+  // Reads
+  // -------------------------------------------------------------------
+
+  async everyOffer(): Promise<BrandPageRow[]> {
+    const rows = await this.offerModel.find({}, BRAND_PAGE_OFFER_FIELDS).lean();
+    return rowsOf<BrandPageRow>(rows);
+  }
+
+  async brandsByIds(brandIds: readonly string[]): Promise<BrandPageRow[]> {
+    const rows = await this.brandModel
+      .find({ _id: { $in: [...brandIds] } }, BRAND_PAGE_BRAND_FIELDS)
+      .lean();
+    return rowsOf<BrandPageRow>(rows);
+  }
+
+  async brandForPage(brandId: string): Promise<BrandPageRow | null> {
+    const row = await this.brandModel
+      .findById(brandId, BRAND_PAGE_BRAND_FIELDS)
+      .lean();
+    return row ? rowOf<BrandPageRow>(row) : null;
+  }
+
+  async offersOfBrand(brandId: string): Promise<BrandPageRow[]> {
+    const rows = await this.offerModel
+      .find(
+        { brand_id: new Types.ObjectId(brandId) },
+        `${BRAND_PAGE_OFFER_FIELDS} ${LINK_HEALTH_FIELDS}`,
+      )
+      .lean();
+    return rowsOf<BrandPageRow>(rows);
+  }
+
+  async slugTakenByAnotherBrand(
+    slug: string,
+    brandId: string,
+  ): Promise<boolean> {
+    const taken = await this.brandModel
+      .findOne(brandSlugTakenFilter(slug, oid(brandId)))
+      .lean();
+    return !!taken;
+  }
+
+  async unarchivedCouponsOf(
+    offerIds: readonly string[],
+  ): Promise<Array<Readonly<Record<string, unknown>>>> {
+    const rows = await this.couponModel
+      .find({
+        archived_at: { $exists: false },
+        offer_id: { $in: offerIds.map(oid) },
+      })
+      .lean();
+    return rowsOf<Readonly<Record<string, unknown>>>(rows);
+  }
+
+  async firstFeeRate(): Promise<Readonly<Record<string, unknown>> | null> {
+    const row = await this.feeRateModel.findOne().lean().exec();
+    return row ? rowOf<Readonly<Record<string, unknown>>>(row) : null;
+  }
+
+  // -------------------------------------------------------------------
+  // Writes
+  // -------------------------------------------------------------------
+
+  async writeBrandSlug(
+    brandId: string,
+    slug: string,
+    formerSlugs: readonly string[],
+  ): Promise<'written' | 'missing'> {
+    const updated = await this.brandModel
+      .findByIdAndUpdate(
+        oid(brandId),
+        mongoSetUpdate({
+          brand_slug: slug,
+          former_slugs: [...formerSlugs],
+        }),
+        { returnDocument: 'after', runValidators: true },
+      )
+      .exec();
+    return updated ? 'written' : 'missing';
+  }
+
+  async writeBrandInfo(
+    offerIds: readonly string[],
+    patch: BrandInfoPatch,
+    tx: TransactionToken | null,
+  ): Promise<void> {
+    await this.offerModel
+      .updateMany(
+        { _id: { $in: offerIds.map(oid) } },
+        mongoSetUpdate(patch),
+        // The legacy write passed no options at all; the transaction's, its session.
+        ...(tx ? ([{ session: mongoSessionOf(tx) }] as const) : ([] as const)),
+      )
+      .exec();
+  }
+
+  async replaceProgramOrder(
+    brandId: string,
+    order: ProgramOrderEntry,
+  ): Promise<void> {
+    await this.brandModel.updateOne(
+      { _id: oid(brandId) },
+      [
+        {
+          $set: {
+            program_orders: replaceCountryEntries(
+              'program_orders',
+              [order.country],
+              [storedOrder(order)],
+            ),
+          },
+        },
+      ],
+      // Mongoose refuses an update pipeline without this.
+      { updatePipeline: true },
+    );
+  }
+
+  async replaceMainLinks(
+    brandId: string,
+    change: MainLinksChange,
+  ): Promise<void> {
+    const { cleared, mainLinks, orders } = change;
+    await this.brandModel.updateOne(
+      { _id: oid(brandId) },
+      [
+        {
+          $set: {
+            main_links: replaceCountryEntries(
+              'main_links',
+              cleared,
+              mainLinks.map(storedMainLink),
+            ),
+            ...(orders.length
+              ? {
+                  program_orders: replaceCountryEntries(
+                    'program_orders',
+                    orders.map((o) => o.country),
+                    orders.map(storedOrder),
+                  ),
+                }
+              : {}),
+          },
+        },
+      ],
+      // Mongoose refuses an update pipeline without this.
+      { updatePipeline: true },
+    );
+  }
+
+  async saveSystemPick(
+    brandId: string,
+    pick: SystemPick,
+    guard: SystemPickGuard,
+  ): Promise<boolean> {
+    const { country } = pick;
+    const result = await this.brandModel.updateOne(
+      {
+        _id: oid(brandId),
+        // Nobody chose for the country since it was read: no pick of its
+        // own, no saved order, no brand-wide pick of a link that works here.
+        'main_links.country': { $ne: country },
+        'program_orders.country': { $ne: country },
+        $nor: [
+          {
+            main_links: {
+              $elemMatch: {
+                country: guard.brandWide,
+                offer_id: { $in: guard.offerIds.map(oid) },
+              },
+            },
+          },
+        ],
+      },
+      [
+        {
+          $set: {
+            main_links: replaceCountryEntries(
+              'main_links',
+              [country],
+              [storedMainLink(pick)],
+            ),
+          },
+        },
+      ],
+      // Mongoose refuses an update pipeline without this.
+      { updatePipeline: true },
+    );
+    return Number(result?.modifiedCount) > 0;
+  }
+
+  async takeBackSystemPick(brandId: string, pick: SystemPick): Promise<void> {
+    const entry = storedMainLink(pick);
+    const same = (field: keyof SystemPick) => ({
+      $eq: [`$$this.${field}`, { $literal: entry[field] }],
+    });
+    await this.brandModel.updateOne(
+      { _id: oid(brandId) },
+      [
+        {
+          $set: {
+            main_links: {
+              $filter: {
+                input: { $ifNull: ['$main_links', []] },
+                cond: {
+                  $not: [
+                    {
+                      $and: [
+                        same('country'),
+                        same('offer_id'),
+                        same('set_by'),
+                        same('set_at'),
+                      ],
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        },
+      ],
+      { updatePipeline: true },
+    );
+  }
+}
+
+/** The provider every module that builds `BrandPagesService` lists. */
+export const BRAND_PAGES_PORT_PROVIDER: Provider = {
+  provide: BrandPagesPort,
+  useClass: MongoBrandPagesAdapter,
+};

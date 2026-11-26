@@ -1,0 +1,5 @@
+# executeWithTx replaces a commit duplicate's last_error and log line
+
+- Lesson: Before moving a media owner commit from `PolicyMediaWriteService.execute` to `executeWithTx`, grep its recordings for `E11000`: a duplicate inside the commit then reaches the failure resolution as `DuplicateKeyError`, so the media command's `last_error` and the 500's log line read "A unique key refused the write, so the transaction is over." instead of the store's text. Where a recorded step pins that text, keep `execute` and bridge its session to a token with `mongoTokenFor` inside the commit (the adapter's `duplicateIn` still ends the run at once, and `execute` hands the failure resolution the store's own error).
+- Why: The HTTP answer (500) is the same either way, so a brief that checks only the status misses it; on #6402 Part 28 the enforced category step 413 stores the raw `E11000 ... index: name_1` text in the command's `$set.last_error` and in the filter's log, and the `executeWithTx` form (mutant M18) fails that step.
+- Source: #6402 Part 28

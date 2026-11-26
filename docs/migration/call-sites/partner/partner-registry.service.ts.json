@@ -1,0 +1,15 @@
+{
+  "file": "partner/partner-registry.service.ts",
+  "module": "partner",
+  "calls": 9,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "PartnerApp",
+      "calls": 9,
+      "passingSession": 0
+    }
+  ]
+}

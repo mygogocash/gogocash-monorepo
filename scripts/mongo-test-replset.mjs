@@ -63,7 +63,10 @@
  *      named. It reads the report after a failed run too, so a skipped spec
  *      is named in a run that is red for another reason, and that run keeps
  *      jest's exit code. A spec file that failed to run before any test is
- *      named as failed, not as skipped.
+ *      named as failed, not as skipped. With MONGO_TEST_REPORT_DIR set to an
+ *      existing absolute folder, a copy of each report (`jest-report.json`,
+ *      `jest-e2e-report.json`) is kept there after its run, a failed run's
+ *      too, for the CI shards (#6768); unset, none is kept.
  *   8. Always stops mongod, gives back the memory its data held (detaches the
  *      RAM disk, removes the /dev/shm folder) and deletes the data folder and
  *      any partial download, on success, on a test failure, and on Ctrl-C or
@@ -112,6 +115,7 @@
  *   npm run test:mongo -w gogocash-api -- src/admin/rewards/reward-list.mongo.spec.ts
  *   npm run test:mongo -w gogocash-api -- test/withdraw-balance.e2e-spec.ts
  *   MONGO_TEST_STORAGE=disk npm run test:mongo -w gogocash-api   # data on disk
+ *   MONGO_TEST_REPORT_DIR=/abs/folder npm run test:mongo -w gogocash-api   # keep jest's reports
  *
  * No new dependency: Node built-ins, the system `tar`, and the `mongodb`
  * driver that apps/api already depends on (used once, for replSetInitiate).
@@ -718,6 +722,37 @@ export function storageMode(env = process.env) {
   throw new Error(
     `refused: ${STORAGE_VARIABLE}=${value}: give ${listOf(STORAGE_MODES.map((mode) => `"${mode}"`), "or")}, or leave it unset for "memory"`,
   );
+}
+
+/**
+ * A folder that keeps a copy of each jest report after its run (#6768): the
+ * Depot shards of .depot/workflows/mongo-specs.yml read the suites from it,
+ * because the reports themselves go with the data folder. Unset or empty, no
+ * copy is made, as before.
+ */
+export const REPORT_DIR_VARIABLE = "MONGO_TEST_REPORT_DIR";
+
+/**
+ * The folder MONGO_TEST_REPORT_DIR names, or null when it is unset or empty.
+ * Throws ("refused: ...") unless it is an absolute path to an existing folder,
+ * so a typo never quietly drops the reports a caller asked for.
+ */
+export function reportDir(env = process.env) {
+  const value = String(env[REPORT_DIR_VARIABLE] ?? "").trim();
+  if (value === "") return null;
+  if (!path.isAbsolute(value)) {
+    throw new Error(`refused: ${REPORT_DIR_VARIABLE}=${value}: give an absolute path`);
+  }
+  let stats;
+  try {
+    stats = statSync(value);
+  } catch {
+    throw new Error(`refused: ${REPORT_DIR_VARIABLE}=${value}: no such folder; make it first`);
+  }
+  if (!stats.isDirectory()) {
+    throw new Error(`refused: ${REPORT_DIR_VARIABLE}=${value} is not a folder`);
+  }
+  return value;
 }
 
 /** Runs a program and returns what it printed; throws when it fails or is missing. */
@@ -1433,8 +1468,11 @@ export async function runMongoTests(argv, deps = {}) {
   // Where the data lives is checked first: a typo in MONGO_TEST_STORAGE must
   // not quietly give the other storage.
   let mode;
+  let keepReportsIn;
   try {
     mode = storageMode(env);
+    // Checked as early, for the same reason: a typo must not drop the reports.
+    keepReportsIn = reportDir(env);
   } catch (error) {
     warn(error?.message ?? String(error));
     return 1;
@@ -1563,6 +1601,13 @@ export async function runMongoTests(argv, deps = {}) {
       }
       testsSignal = signal;
       if (interrupted || signal) return 130;
+      // A copy outlives the data folder when the caller asked for one, from a
+      // failed run too: a red shard needs its suites most.
+      if (keepReportsIn && existsSync(reportFile)) {
+        const kept = path.join(keepReportsIn, setup.reportName);
+        copyFileSync(reportFile, kept);
+        report(`kept jest's report as ${kept}`);
+      }
       // The report is judged whenever jest wrote one, so a spec that ran no
       // test is named in a run that is red for another reason too (a spec
       // already failing on main, as #5418 and #5419 did). A failed run keeps

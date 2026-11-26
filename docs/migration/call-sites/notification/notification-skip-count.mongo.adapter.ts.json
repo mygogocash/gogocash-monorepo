@@ -1,0 +1,15 @@
+{
+  "file": "notification/notification-skip-count.mongo.adapter.ts",
+  "module": "notification",
+  "calls": 2,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "NotificationSkipCount",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

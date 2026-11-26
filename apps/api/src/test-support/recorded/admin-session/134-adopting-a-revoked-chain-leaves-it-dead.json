@@ -1,0 +1,202 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/session/refresh",
+    "headers": {
+      "origin": "https://admin.gogocash.co",
+      "cookie": "admin_refresh_token=<token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a001000000000000000002\",\"typ\":\"admin_refresh\",\"session_channel\":\"web\",\"session_version\":3,\"remember\":false,\"jti\":\"13a0aaaa-0000-4000-8000-000000000003\",\"chain\":\"13a0cccc-0000-4000-8000-000000000003\",\"chain_persisted\":false,\"iat\":4098410040,\"exp\":4099014840}>"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "162",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a2-RAviBZX0jLEiF7lLchpLv9T9PVA\"",
+      "set-cookie": [
+        "admin_refresh_token=; Max-Age=0; Path=/admin/session; Expires=Sun, 15 Nov 2099 07:14:00 GMT; HttpOnly; SameSite=Strict"
+      ],
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is no longer valid. Please sign in again.",
+      "timestamp": "2099-11-15T07:14:00.000Z",
+      "path": "/admin/session/refresh"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "admin_refresh_chains",
+        "filter": {
+          "chain_id": "13a0cccc-0000-4000-8000-000000000003"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-11-15T07:14:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "admin_id": {
+              "$oid": "13a001000000000000000002"
+            },
+            "chain_id": "13a0cccc-0000-4000-8000-000000000003",
+            "session_channel": "web",
+            "current_jti": "13a0aaaa-0000-4000-8000-000000000003",
+            "revoked_at": null,
+            "expires_at": {
+              "$date": "2099-11-22T07:14:00.000Z"
+            },
+            "__v": 0,
+            "createdAt": {
+              "$date": "2099-11-15T07:14:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "admin_refresh_chains",
+        "filter": {
+          "chain_id": "13a0cccc-0000-4000-8000-000000000003",
+          "admin_id": {
+            "$oid": "13a001000000000000000002"
+          },
+          "session_channel": "web",
+          "revoked_at": null
+        },
+        "update": [
+          {
+            "$set": {
+              "current_jti": {
+                "$cond": [
+                  {
+                    "$eq": [
+                      "$current_jti",
+                      "13a0aaaa-0000-4000-8000-000000000003"
+                    ]
+                  },
+                  "13a00000-0000-4000-8000-000000000001",
+                  "$current_jti"
+                ]
+              },
+              "expires_at": {
+                "$cond": [
+                  {
+                    "$eq": [
+                      "$current_jti",
+                      "13a0aaaa-0000-4000-8000-000000000003"
+                    ]
+                  },
+                  {
+                    "$date": "2099-11-22T07:14:00.000Z"
+                  },
+                  "$expires_at"
+                ]
+              },
+              "revoked_at": {
+                "$cond": [
+                  {
+                    "$eq": [
+                      "$current_jti",
+                      "13a0aaaa-0000-4000-8000-000000000003"
+                    ]
+                  },
+                  "$revoked_at",
+                  {
+                    "$date": "2099-11-15T07:14:00.000Z"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$set": {
+              "updatedAt": {
+                "$date": "2099-11-15T07:14:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "new": false,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a001000000000000000002\"}},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify admin_refresh_chains {\"findAndModify\":\"admin_refresh_chains\",\"query\":{\"chain_id\":\"13a0cccc-0000-4000-8000-000000000003\",\"admin_id\":{\"$oid\":\"13a001000000000000000002\"},\"session_channel\":\"web\",\"revoked_at\":null},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":[{\"$set\":{\"current_jti\":{\"$cond\":[{\"$eq\":[\"$current_jti\",\"13a0aaaa-0000-4000-8000-000000000003\"]},\"13a00000-0000-4000-8000-000000000001\",\"$current_jti\"]},\"expires_at\":{\"$cond\":[{\"$eq\":[\"$current_jti\",\"13a0aaaa-0000-4000-8000-000000000003\"]},{\"$date\":\"2099-11-22T07:14:00.000Z\"},\"$expires_at\"]},\"revoked_at\":{\"$cond\":[{\"$eq\":[\"$current_jti\",\"13a0aaaa-0000-4000-8000-000000000003\"]},\"$revoked_at\",{\"$date\":\"2099-11-15T07:14:00.000Z\"}]}}},{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T07:14:00.000Z\"}}}]}",
+      "update admin_refresh_chains {\"update\":\"admin_refresh_chains\",\"updates\":[{\"q\":{\"chain_id\":\"13a0cccc-0000-4000-8000-000000000003\"},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T07:14:00.000Z\"}},\"$setOnInsert\":{\"admin_id\":{\"$oid\":\"13a001000000000000000002\"},\"chain_id\":\"13a0cccc-0000-4000-8000-000000000003\",\"session_channel\":\"web\",\"current_jti\":\"13a0aaaa-0000-4000-8000-000000000003\",\"revoked_at\":null,\"expires_at\":{\"$date\":\"2099-11-22T07:14:00.000Z\"},\"__v\":0,\"createdAt\":{\"$date\":\"2099-11-15T07:14:00.000Z\"}}},\"upsert\":true}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_refresh_chains": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "13a002000000000000000003"
+            },
+            "admin_id": {
+              "$oid": "13a001000000000000000002"
+            },
+            "chain_id": "13a0cccc-0000-4000-8000-000000000003",
+            "createdAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "current_jti": "13a0aaaa-0000-4000-8000-000000000003",
+            "expires_at": {
+              "$date": "2099-12-01T05:00:00.000Z"
+            },
+            "revoked_at": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "session_channel": "web",
+            "updatedAt": {
+              "$date": "2099-11-15T07:14:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.warn",
+        "args": [
+          "Admin refresh rejected: refresh chain is not live for this session"
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/session/refresh -> 401: Your admin session is no longer valid. Please sign in again.",
+          "UnauthorizedException: Your admin session is no longer valid. Please sign in again."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "accessCheck": []
+  }
+}

@@ -1,0 +1,165 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rejection-reasons/map",
+    "body": {
+      "note": "Order Was Returned.",
+      "type": "cancelled_or_returned"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "129",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"81-X3cGeZsKKC5QIDjZv0CaaTX7x5U\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T10:12:00.000Z",
+      "path": "/admin/rejection-reasons/map"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "rejection_reason_note_maps",
+        "filter": {
+          "note_key": "order was returned"
+        },
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2099-11-15T10:12:00.000Z"
+            },
+            "__v": 0
+          },
+          "$set": {
+            "type": "cancelled_or_returned",
+            "mapped_by": "13a001000000000000000002",
+            "mapped_at": {
+              "$date": "2099-11-15T10:12:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-11-15T10:12:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "note_key": "order was returned"
+        },
+        "update": {
+          "$set": {
+            "open": false,
+            "mapped_type": "cancelled_or_returned",
+            "mapped_by": "13a001000000000000000002",
+            "mapped_at": {
+              "$date": "2099-11-15T10:12:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-11-15T10:12:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "findAndModify rejection_reason_note_maps {\"findAndModify\":\"rejection_reason_note_maps\",\"query\":{\"note_key\":\"order was returned\"},\"remove\":false,\"new\":false,\"upsert\":true,\"update\":{\"$setOnInsert\":{\"createdAt\":{\"$date\":\"2099-11-15T10:12:00.000Z\"},\"__v\":0},\"$set\":{\"type\":\"cancelled_or_returned\",\"mapped_by\":\"13a001000000000000000002\",\"mapped_at\":{\"$date\":\"2099-11-15T10:12:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T10:12:00.000Z\"}}}}",
+      "update unmapped_rejection_notes {\"update\":\"unmapped_rejection_notes\",\"updates\":[{\"q\":{\"note_key\":\"order was returned\"},\"u\":{\"$set\":{\"open\":false,\"mapped_type\":\"cancelled_or_returned\",\"mapped_by\":\"13a001000000000000000002\",\"mapped_at\":{\"$date\":\"2099-11-15T10:12:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T10:12:00.000Z\"}}},\"multi\":true}],\"ordered\":true}"
+    ],
+    "rows": {
+      "unmapped_rejection_notes": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "13a006000000000000000008"
+            },
+            "createdAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "example_conversion_ids": [],
+            "first_seen_at": {
+              "$date": "2099-11-09T05:00:00.000Z"
+            },
+            "last_seen_at": {
+              "$date": "2099-11-10T04:00:00.000Z"
+            },
+            "mapped_at": {
+              "$date": "2099-11-15T10:12:00.000Z"
+            },
+            "mapped_by": "13a001000000000000000002",
+            "mapped_type": "cancelled_or_returned",
+            "note_key": "order was returned",
+            "open": false,
+            "sample_note": "Order was returned.",
+            "sightings": 1,
+            "source": "involve",
+            "updatedAt": {
+              "$date": "2099-11-15T10:12:00.000Z"
+            }
+          }
+        }
+      ],
+      "rejection_reason_note_maps": [
+        {
+          "op": "inserted",
+          "row": {
+            "createdAt": {
+              "$date": "2099-11-15T10:12:00.000Z"
+            },
+            "mapped_at": {
+              "$date": "2099-11-15T10:12:00.000Z"
+            },
+            "mapped_by": "13a001000000000000000002",
+            "note_key": "order was returned",
+            "type": "cancelled_or_returned",
+            "updatedAt": {
+              "$date": "2099-11-15T10:12:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rejection-reasons/map -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}
