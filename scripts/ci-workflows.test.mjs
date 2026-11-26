@@ -66,7 +66,16 @@ import {
   SHARD_ARTIFACT,
 } from './ci/api-test-shards.mjs';
 import {
-  DEPOT_APP as REUSE_DEPOT_APP,
+  CHECK_RUN_APPS_FILE,
+  CheckRunAppsError,
+  isAcceptedApp,
+  JOB_TOKEN_APP_ID,
+  loadCheckRunApps,
+  otherApps,
+  parseCheckRunApps,
+} from './ci/check-run-apps.mjs';
+import { evaluateFounderLock, loadConfig as loadRiskTierConfig } from './risk-tier.mjs';
+import {
   githubGetJson as reuseGetJson,
   LookupError as ReuseLookupError,
   lookup as reuseLookup,
@@ -7039,6 +7048,10 @@ const R_REPO = 'mygogocash/gogocash-monorepo';
 const R_WORKFLOW_URL = 'https://depot.dev/orgs/rf185j2sr5/workflows/ss3gmhclrx?job=4gbkmhvhbb&repo=mygogocash%2Fgogocash-monorepo';
 const R_TRIAL_URL = 'https://depot.dev/orgs/rf185j2sr5/workflows/jhq06dg812?job=gp2rvq3rtk&repo=mygogocash%2Fgogocash-monorepo';
 const R_GITHUB_ACTIONS = { id: 15368, slug: 'github-actions' };
+// Depot Checks (on .depot/check-run-apps.json), and Depot Code Access, whose
+// token every job holds (26 Nov 2026).
+const R_DEPOT_CHECKS = { id: 4964980, slug: 'depot-checks' };
+const R_DEPOT_CODE_ACCESS = { id: 219785, slug: 'depot-code-access' };
 // When the pull request's CI run started (Depot sets started_at on each of its
 // check runs), and when the main push's lookup runs: shortly after the merge.
 const R_STARTED_AT = '2026-11-25T13:10:00Z';
@@ -7055,8 +7068,8 @@ const reusePr = (over = {}) => ({
   ...over,
 });
 let reuseRunId = 139_210_000_000;
-// A check run as Depot's app posts it on the pull request's head. GitHub
-// numbers check runs in the order they are made.
+// A check run as Depot posts it on the pull request's head, through a Depot
+// Checks app. GitHub numbers check runs in the order they are made.
 const ciRun = (job, over = {}) => {
   reuseRunId += 1;
   return {
@@ -7066,7 +7079,7 @@ const ciRun = (job, over = {}) => {
     status: 'completed',
     conclusion: 'success',
     started_at: R_STARTED_AT,
-    app: { ...REUSE_DEPOT_APP },
+    app: { ...R_DEPOT_CHECKS },
     details_url: R_WORKFLOW_URL,
     html_url: `https://github.com/${R_REPO}/runs/${reuseRunId}`,
     output: { summary: `[View job on Depot](${R_WORKFLOW_URL})` },
@@ -7115,9 +7128,9 @@ const fakeGit = (local = reuseLocal()) => (args) => {
   if (args[0] === 'log') return 'ci: another change (#9999)';
   throw new Error(`unexpected git ${args.join(' ')}`);
 };
-const runReuse = async ({ env = reuseEnv(), local = reuseLocal(), now = R_NOW, ...github } = {}) => {
+const runReuse = async ({ env = reuseEnv(), local = reuseLocal(), now = R_NOW, apps = loadCheckRunApps(), ...github } = {}) => {
   const { getJson, calls } = fakeGitHub(github);
-  const result = await reuseLookup({ env, git: fakeGit(local), getJson, now });
+  const result = await reuseLookup({ env, git: fakeGit(local), getJson, now, apps });
   return { result, calls };
 };
 
@@ -7186,6 +7199,16 @@ test('the main push reuse fails closed: every other answer, an API error or a ti
     // Its last CI run.
     ['no CI run on the head', { runs: [] }, /no CI check run/],
     ['a CI gate from another app only', { runs: [gateRun({ app: R_GITHUB_ACTIONS })] }, /no CI check run/],
+    // Depot Code Access (219785): every job token can write check runs as it (26 Nov 2026).
+    [
+      'a passing CI run from Depot Code Access only (a fallback or a forgery)',
+      { runs: passingRun().map((run) => ({ ...run, app: R_DEPOT_CODE_ACCESS })) },
+      /no CI check run from an accepted app on the pull request head \(only from app 219785, not on the accepted list \(219785 is Depot Code Access: a fallback or a forgery\)\)/,
+    ],
+    ['an earlier CI gate that failed, then a passing one', { runs: [...passingRun().slice(0, -1), gateRun({ conclusion: 'failure' }), gateRun()] }, /an earlier CI gate on the pull request head is "failure"/],
+    ['an earlier CI gate still running, then a passing one', { runs: [...passingRun().slice(0, -1), gateRun({ status: 'in_progress', conclusion: null }), gateRun()] }, /an earlier CI gate on the pull request head is "in_progress"/],
+    ['no accepted app list', { apps: null }, /no accepted check-run app list/],
+    ['an empty accepted app list', { apps: [] }, /no accepted check-run app list/],
     ['a failed CI gate, then a passing one from another app', { runs: [...failedRun(), gateRun({ app: R_GITHUB_ACTIONS })] }, /concluded "failure"/],
     ['a failed CI gate', { runs: failedRun() }, /concluded "failure"/],
     ['a cancelled CI gate', { runs: [...passingRun().slice(0, -1), gateRun({ conclusion: 'cancelled' })] }, /concluded "cancelled"/],
@@ -7420,6 +7443,47 @@ const ciStepScript = (body, job, stepName) => {
 };
 const CI_FILTERS = ['api', 'app', 'admin', 'packages', 'mcp', 'gototrack', 'mutation', 'knowledge', 'delivery', 'workflows', 'root'];
 const REUSE_STEP = "Reuse the pull request's CI result (identical-tree push to main only)";
+
+// 26 Nov 2026: the step reads the accepted app list from its checkout of the
+// pushed commit. A list it cannot use reuses nothing, even when GitHub answers
+// a passing CI run that Depot Code Access (219785) posted.
+test('the main push reuses nothing when its accepted app list is missing, unreadable, empty or names 219785, beside a passing 219785 run', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'main-push-reuse-list-'));
+  try {
+    const { getJson } = fakeGitHub({ runs: passingRun().map((run) => ({ ...run, app: R_DEPOT_CODE_ACCESS })) });
+    const fetchImpl = async (url) => {
+      try {
+        return new Response(JSON.stringify(await getJson(url.replace('https://api.github.com/', ''))), { status: 200 });
+      } catch {
+        return new Response('{"message":"Not Found"}', { status: 404 });
+      }
+    };
+    for (const [label, list] of [
+      ['missing', null],
+      ['not-json', '{"acceptedCheckApps": [4964980,'],
+      ['empty', '{"acceptedCheckApps": []}'],
+      ['no-key', '{"apps": [4964980]}'],
+      ['names-219785', '{"acceptedCheckApps": [4964980, 219785]}'],
+    ]) {
+      const appsFile = join(dir, `${label}.json`);
+      if (list !== null) writeFileSync(appsFile, list);
+      const out = join(dir, `${label}.out`);
+      writeFileSync(out, '');
+      const env = { ...reuseEnv(), GH_TOKEN: 'x', GITHUB_OUTPUT: out };
+      const result = await reuseMain(env, { fetchImpl, git: fakeGit(), log: () => {}, now: R_NOW, appsFile });
+      assert.equal(result.reuse, false, label);
+      assert.match(result.reason, /^the lookup failed: the accepted check-run app list/, `${label}: ${result.reason}`);
+      assert.equal(readFileSync(out, 'utf8'), 'reuse=false\n', label);
+    }
+    // The same run, as a Depot Checks app posted it, is reused with the repository's list.
+    const accepted = fakeGitHub({ runs: passingRun() });
+    const acceptedFetch = async (url) => new Response(JSON.stringify(await accepted.getJson(url.replace('https://api.github.com/', ''))), { status: 200 });
+    const reused = await reuseMain({ ...reuseEnv(), GH_TOKEN: 'x' }, { fetchImpl: acceptedFetch, git: fakeGit(), log: () => {}, now: R_NOW });
+    assert.equal(reused.reuse, true, reused.reason);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test('the main push reuse lookup runs last in Detect changed areas, on a push to main only, with read-only grants, and never fails the job (#7020 cut 2)', () => {
   const ci = read(CI);
@@ -12667,4 +12731,157 @@ esac
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+});
+
+// 26 Nov 2026: a pull request job's token creates and edits check runs as
+// Depot Code Access (app 219785), the app of every Depot check run before the
+// Depot Checks apps were connected (probes #7054 and #7057). So a gate counts
+// a check run only when its app id is on the one list in
+// .depot/check-run-apps.json: Depot's five Depot Checks apps.
+const DEPOT_CHECKS_APP_IDS = [4964980, 4968192, 5531737, 5732563, 5732823];
+
+test('the accepted check-run app list holds exactly the five Depot Checks apps, under .depot, where automerge never merges a change', () => {
+  assert.equal(relative(repoRoot, CHECK_RUN_APPS_FILE), '.depot/check-run-apps.json');
+  assert.deepEqual(JSON.parse(read('.depot/check-run-apps.json')), { acceptedCheckApps: DEPOT_CHECKS_APP_IDS });
+  assert.deepEqual([...loadCheckRunApps()], DEPOT_CHECKS_APP_IDS);
+  assert.equal(JOB_TOKEN_APP_ID, 219785);
+  assert.deepEqual(evaluateFounderLock(['.depot/check-run-apps.json'], loadRiskTierConfig()), {
+    blocked: true,
+    locked: ['.depot/check-run-apps.json'],
+    reason: 'locked',
+  });
+});
+
+test('the accepted check-run app list refuses a list that is missing, unreadable, empty, not ids, or names 219785', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'check-run-apps-'));
+  try {
+    const refused = (why) => (error) => error instanceof CheckRunAppsError && why.test(error.message);
+    assert.throws(() => loadCheckRunApps(join(dir, 'missing.json')), refused(/\(\.depot\/check-run-apps\.json\) cannot be read/));
+    for (const [label, text, why] of [
+      ['not JSON', '{"acceptedCheckApps": [4964980,', /is not JSON/],
+      ['no text', '', /is not JSON/],
+      ['no key', '{"apps": [4964980]}', /missing or empty/],
+      ['an empty list', '{"acceptedCheckApps": []}', /missing or empty/],
+      ['null', 'null', /missing or empty/],
+      ['an object for a list', '{"acceptedCheckApps": {"0": 4964980}}', /missing or empty/],
+      ['one id, not a list', '{"acceptedCheckApps": 4964980}', /missing or empty/],
+      ['a slug', '{"acceptedCheckApps": ["depot-checks"]}', /something other than an app id/],
+      ['an id as text', '{"acceptedCheckApps": ["4964980"]}', /something other than an app id/],
+      ['a fraction', '{"acceptedCheckApps": [4964980.5]}', /something other than an app id/],
+      ['zero', '{"acceptedCheckApps": [0]}', /something other than an app id/],
+      ['a negative id', '{"acceptedCheckApps": [-4964980]}', /something other than an app id/],
+      ['219785 alone', '{"acceptedCheckApps": [219785]}', /holds 219785, Depot Code Access, which every job token can write as/],
+      ['219785 among the five', `{"acceptedCheckApps": [${[...DEPOT_CHECKS_APP_IDS, 219785]}]}`, /holds 219785/],
+    ]) {
+      assert.throws(() => parseCheckRunApps(text), refused(why), label);
+      const file = join(dir, 'list.json');
+      writeFileSync(file, text);
+      assert.throws(() => loadCheckRunApps(file), refused(why), `${label} (read from a file)`);
+    }
+    const one = parseCheckRunApps('{"acceptedCheckApps": [5732823]}');
+    assert.deepEqual([...one], [5732823]);
+    assert.ok(Object.isFrozen(one), 'no caller can add an app to the list it was given');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a check run counts only when its app id is on the accepted list', () => {
+  const apps = loadCheckRunApps();
+  for (const id of DEPOT_CHECKS_APP_IDS) assert.equal(isAcceptedApp({ app: { id } }, apps), true, String(id));
+  for (const run of [
+    { app: { id: 219785, slug: 'depot-code-access' } },
+    { app: { id: 15368, slug: 'github-actions' } },
+    { app: { id: '4964980' } },
+    { app: { slug: 'depot-checks' } },
+    { app: null },
+    {},
+    null,
+  ]) {
+    assert.equal(isAcceptedApp(run, apps), false, JSON.stringify(run));
+  }
+  assert.equal(
+    otherApps([{ app: { id: 219785 } }, { app: { id: 15368 } }, { app: { id: 219785 } }, {}]),
+    'only from app 219785, 15368, none, not on the accepted list (219785 is Depot Code Access: a fallback or a forgery)',
+  );
+  assert.equal(otherApps([{ app: { id: 15368 } }]), 'only from app 15368, not on the accepted list');
+});
+
+// Every reader of check runs takes its apps from .depot/check-run-apps.json.
+// This finds each file in the workflows, the scripts and the card-delivery
+// scripts that names a check-run read, and fails on a reader that does not
+// use the list: a script imports loadCheckRunApps and isAcceptedApp from
+// scripts/ci/check-run-apps.mjs; a shell script, or each workflow step that
+// reads check runs, reads the file and checks it, and each run's app, with
+// the jq below. Each exception names its reason.
+const CHECK_RUN_READ = /check-runs|check_runs|checkRuns|statusCheckRollup|\/statuses\b/;
+const ACCEPTED_APPS_JQ =
+  '.acceptedCheckApps | select(type == "array" and length > 0 and all(.[]; type == "number" and . == floor and . > 0 and . != 219785))';
+const ACCEPTED_APP_JQ = 'any($apps[]; . == $id)';
+const CHECK_RUN_READER_DIRS = ['.depot/workflows', 'scripts', '.claude/skills/gogocash-card-delivery/scripts'];
+const CARD_SCRIPTS = '.claude/skills/gogocash-card-delivery/scripts';
+const REVIEWER_PROMPT =
+  'a reviewer prompt: it shows an agent a gh command to spot a red gate and decides no merge; closeout.sh reads the gate with the list before any merge';
+const STACKED_WORKFLOWS = 'its steps take the list in the stacked workflow change (branch ci/checkrun-app-pin-workflows)';
+const CHECK_RUN_READ_EXCEPTIONS = {
+  'scripts/ci-workflows.test.mjs': 'tests: fixtures and the checks in this file',
+  'scripts/release-readiness.test.mjs': 'tests: a fake gh and its fixtures',
+  'scripts/promote.test.mjs': 'tests: a fake gh and its fixtures',
+  'scripts/promote-status.test.mjs': 'tests: check run fixtures and the messages they expect',
+  [`${CARD_SCRIPTS}/tests/test-gate.sh`]: 'tests: stub gh fixtures',
+  [`${CARD_SCRIPTS}/tests/test-closeout.sh`]: 'tests: stub gh fixtures',
+  [`${CARD_SCRIPTS}/workflows/card-build.js`]: REVIEWER_PROMPT,
+  [`${CARD_SCRIPTS}/workflows/card-finish.js`]: REVIEWER_PROMPT,
+  [`${CARD_SCRIPTS}/workflows/card-fix.js`]: REVIEWER_PROMPT,
+  '.depot/workflows/automerge.yml': STACKED_WORKFLOWS,
+  '.depot/workflows/devsecops.yml': STACKED_WORKFLOWS,
+  '.depot/workflows/promote.yml': STACKED_WORKFLOWS,
+};
+const CHECK_RUN_READERS = [
+  `${CARD_SCRIPTS}/closeout.sh`,
+  `${CARD_SCRIPTS}/gate.sh`,
+  'scripts/ci/main-push-reuse.mjs',
+  'scripts/promote-status.mjs',
+  'scripts/release-readiness.mjs',
+];
+const filesUnder = (dir) =>
+  readdirSync(resolve(repoRoot, dir), { withFileTypes: true }).flatMap((entry) => {
+    if (entry.isDirectory()) return entry.name === 'node_modules' ? [] : filesUnder(posix.join(dir, entry.name));
+    return [posix.join(dir, entry.name)];
+  });
+// One entry per reading unit: a script, or a workflow step named by its job.
+const checkRunReadUnits = (file, text) => {
+  if (!/\.ya?ml$/.test(file)) return [{ where: file, text }];
+  const code = stripComments(text);
+  const jobs = [...code.slice(code.search(/^jobs:\s*$/m)).matchAll(/^ {2}([a-zA-Z0-9_-]+):\s*$/gm)].map((m) => m[1]);
+  return jobs.flatMap((job) =>
+    jobSteps(jobBlock(text, job))
+      .filter((step) => CHECK_RUN_READ.test(step))
+      .map((step) => ({ where: `${file} > ${job} > ${stepTitle(step)}`, text: step })),
+  );
+};
+const usesAcceptedApps = (where, text) => {
+  if (/\.(c|m)?js$/.test(where)) {
+    const imports = (name) =>
+      new RegExp(`import\\s*\\{[^}]*\\b${name}\\b[^}]*\\}\\s*from\\s*['"][^'"]*/check-run-apps\\.mjs['"]`).test(text);
+    return imports('loadCheckRunApps') && imports('isAcceptedApp');
+  }
+  return text.includes('.depot/check-run-apps.json') && text.includes(ACCEPTED_APPS_JQ) && text.includes(ACCEPTED_APP_JQ);
+};
+
+test('every reader of check runs takes its apps from .depot/check-run-apps.json; each exception names its reason', () => {
+  const files = CHECK_RUN_READER_DIRS.flatMap(filesUnder).filter((file) => CHECK_RUN_READ.test(read(file)));
+  for (const [file, reason] of Object.entries(CHECK_RUN_READ_EXCEPTIONS)) {
+    assert.ok(files.includes(file), `${file} no longer names a check-run read: drop its exception`);
+    assert.ok(reason.length > 20, `${file}: give the exception a reason`);
+  }
+  const units = files.filter((file) => !Object.hasOwn(CHECK_RUN_READ_EXCEPTIONS, file)).flatMap((file) => checkRunReadUnits(file, read(file)));
+  assert.deepEqual(units.map((unit) => unit.where).sort(), [...CHECK_RUN_READERS].sort(), 'a new reader of check runs: make it take the list, then name it here');
+  for (const { where, text } of units) {
+    assert.ok(usesAcceptedApps(where, text), `${where} reads check runs without the accepted app list in .depot/check-run-apps.json`);
+  }
+  // The check can fail: main's readers before the list did not use it.
+  assert.equal(usesAcceptedApps('x.mjs', "const DEPOT_APP = { id: 219785 };\nget(`commits/${sha}/check-runs?filter=all`);"), false);
+  assert.equal(usesAcceptedApps('x.sh', `gh api "repos/$R/commits/$H/check-runs?filter=latest" --jq '.check_runs[]'`), false);
+  assert.equal(usesAcceptedApps('x.sh', `jq -ce '${ACCEPTED_APPS_JQ}' .depot/check-run-apps.json # and no app filter`), false);
 });

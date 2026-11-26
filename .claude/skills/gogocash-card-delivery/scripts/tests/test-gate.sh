@@ -27,7 +27,8 @@ expect() { # expect <name> <want-exit> <got-exit> [<grep-in-output-or-log> ...];
   done
   ok "$name"
 }
-GREEN='{check_runs: [{name: "lint", status: "completed", conclusion: "success"}, {name: "CI / CI gate", status: "completed", conclusion: "success"}]}'
+# Check runs come from Depot Checks (4964980, on .depot/check-run-apps.json) unless a case names another app.
+GREEN='{check_runs: [{name: "lint", status: "completed", conclusion: "success", app: {id: 4964980}}, {name: "CI / CI gate", status: "completed", conclusion: "success", app: {id: 4964980}}]}'
 reset() { # reset [<jq for checks.json>]
   rm -f "$T/state/"*
   jq -n --arg h "$H" '{headRefOid: $h}' > "$T/state/pr.json"
@@ -36,12 +37,29 @@ reset() { # reset [<jq for checks.json>]
 }
 run() { "$RUNSH" "$GATE" "$@" > "$T/out" 2>&1; echo $?; }
 
-reset; expect "green gate on the head" 0 "$(run 5313)" "5313 $H completed success" "commits/$H/check-runs?filter=latest&per_page=100"
-reset '{check_runs: [{name: "CI / CI gate", status: "in_progress", conclusion: null}]}'
+reset; expect "green gate on the head" 0 "$(run 5313)" "5313 $H completed success" "gh api --paginate repos/mygogocash/gogocash-monorepo/commits/$H/check-runs?filter=all&per_page=100"
+reset '{check_runs: [{name: "CI / CI gate", status: "in_progress", conclusion: null, app: {id: 4964980}}]}'
 expect "gate running" 0 "$(run 5313)" "5313 $H in_progress null"
-reset '{check_runs: [{name: "CI / CI gate", status: "completed", conclusion: "failure"}]}'
+reset '{check_runs: [{name: "CI / CI gate", status: "completed", conclusion: "failure", app: {id: 4964980}}]}'
 expect "gate red" 0 "$(run 5313)" "5313 $H completed failure"
-reset '{check_runs: [{name: "lint", status: "completed", conclusion: "success"}]}'
+# 26 Nov 2026: a gate run counts only from an app on .depot/check-run-apps.json, never 219785
+# (Depot Code Access, which every job token can write as), and every gate run on the head is read.
+reset '{check_runs: [{name: "CI / CI gate", status: "completed", conclusion: "success", app: {id: 219785}}]}'
+expect "gate only from Depot Code Access -> none, not green" 0 "$(run 5313)" "5313 $H none (not from an accepted app: 219785)" "!completed success"
+reset '{check_runs: [{name: "CI / CI gate", status: "completed", conclusion: "success", app: {id: 15368}}, {name: "CI / CI gate", status: "completed", conclusion: "success", app: null}]}'
+expect "gate only from other apps -> none, naming them" 0 "$(run 5313)" "5313 $H none (not from an accepted app: 15368, null)"
+reset '{check_runs: [{name: "CI / CI gate", status: "completed", conclusion: "failure", app: {id: 4964980}}, {name: "CI / CI gate", status: "completed", conclusion: "success", app: {id: 5732823}}]}'
+expect "an earlier accepted gate failed, a later one passed -> completed failure" 0 "$(run 5313)" "5313 $H completed failure"
+reset '{check_runs: [{name: "CI / CI gate", status: "completed", conclusion: "success", app: {id: 4964980}}, {name: "CI / CI gate", status: "completed", conclusion: "failure", app: {id: 219785}}]}'
+expect "another app's failed gate beside an accepted pass is ignored" 0 "$(run 5313)" "5313 $H completed success"
+# A copy of gate.sh whose checkout has no usable list: every PR is an ERROR, beside a passing 219785 gate.
+LT=$T/listless/.claude/skills/gogocash-card-delivery/scripts; mkdir -p "$LT" "$T/listless/.depot"; cp "$GATE" "$LT/gate.sh"
+for list in missing 'not json' '{"acceptedCheckApps": []}' '{"acceptedCheckApps": [219785]}'; do
+  if [ "$list" = missing ]; then rm -f "$T/listless/.depot/check-run-apps.json"; else printf '%s' "$list" > "$T/listless/.depot/check-run-apps.json"; fi
+  reset '{check_runs: [{name: "CI / CI gate", status: "completed", conclusion: "success", app: {id: 219785}}]}'
+  expect "no usable list ($list) -> ERROR, exit 2" 2 "$("$RUNSH" "$LT/gate.sh" 5313 > "$T/out" 2>&1; echo $?)" "5313 ERROR no usable accepted check-run app list" "!completed success"
+done
+reset '{check_runs: [{name: "lint", status: "completed", conclusion: "success", app: {id: 4964980}}]}'
 expect "no gate run yet -> none" 0 "$(run 5313)" "5313 $H none"
 # Round 4 L7: a failed check-runs call is an error, not "none" (not started).
 reset; echo fail > "$T/state/checks"
