@@ -146,7 +146,7 @@ jobs:
     name: Perf budgets · customer web
     needs: changes
     if: needs.changes.outputs.web == 'true'
-    runs-on: depot-ubuntu-24.04-8
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     env:
       NODE_OPTIONS: "--max-old-space-size=4096"
@@ -200,7 +200,11 @@ jobs:
       RAILWAY_GIT_COMMIT_SHA: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The one caller that still restores, and only in a pull request run:
+      # this workflow is not a release gate (#7020 cut 2 left it unchanged).
       - uses: ./.depot/actions/setup-node-monorepo
+        with:
+          cache-restore: "true"
       # The script the production image runs (apps/app/Dockerfile.web.depot
       # and Dockerfile.web.railway), writing apps/app/dist.
       - name: Export the customer web with production's flags
@@ -212,7 +216,7 @@ jobs:
     name: Perf budgets · admin
     needs: changes
     if: needs.changes.outputs.admin == 'true'
-    runs-on: depot-ubuntu-24.04-8
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     env:
       NEXT_PUBLIC_API_URL: "https://api.gogocash.co"
@@ -227,7 +231,10 @@ jobs:
       RAILWAY_GIT_COMMIT_SHA: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # As the web job: restores only in a pull request run (#7020 cut 2).
       - uses: ./.depot/actions/setup-node-monorepo
+        with:
+          cache-restore: "true"
       # The build the admin image runs (apps/admin/Dockerfile). Turbopack writes
       # .next/diagnostics/route-bundle-stats.json, which the check reads.
       - name: Build the admin with production's flags

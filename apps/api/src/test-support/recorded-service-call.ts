@@ -429,42 +429,309 @@ export function loggerWarningLog(): EffectSource {
   };
 }
 
-/** Driver commands against `collections` during one recorded step. */
+/** The rows a command log keeps of one driver command. */
+type MongoCommandSummary = (
+  commandName: string,
+  command: Record<string, unknown>,
+) => unknown[];
+
+/** `mongoCommandLog`: the step's effect source, and `concurrently`. */
+export type MongoCommandLog = EffectSource & {
+  /**
+   * Runs `call`, which starts its reads at once (one `Promise.all`), and
+   * lists the commands it sends as one entry, `{ concurrent: [...] }`,
+   * sorted by JSON text, so a replay compares them as a set. The driver
+   * sends such reads in no fixed order: a read that finds no idle
+   * connection waits for a new one and is sent when that one has opened.
+   * Commands outside the call keep the order the driver started them in,
+   * and the call's entry keeps its place among them.
+   *
+   * The log proves the call started them together. It splits what the call
+   * sends into rounds: a new round starts when a read asks the pool for a
+   * connection while no read of the call is unanswered (a read whose
+   * checkout failed stays open for the driver's retry). In a round, every
+   * command (a cursor's getMore or killCursors aside) must belong to a read
+   * that asked for its connection before the round's first answer came
+   * back. A read that waits for another read's answer asks only after that
+   * answer, so it can never pass in that read's round, whatever order the
+   * commands reach the wire in. A call that is not one round is refused.
+   *
+   * `groups` lists the commands of each round for a call that starts its
+   * reads in rounds: a `Promise.all`, then, once every read in it has been
+   * answered, another. Each round is then its own entry, in order. Do not
+   * list groups for a call in which a read waits for only some of the reads
+   * before it: its rounds depend on which answer comes back first.
+   *
+   * The log cannot see a read started after a timer, which is not started
+   * together with the reads before it, or a read that fails between its
+   * checkout and the wire. Nothing else may use the connection while the
+   * call runs.
+   */
+  concurrently<T>(
+    call: () => Promise<T>,
+    options?: { groups?: readonly number[] },
+  ): Promise<T>;
+};
+
+type StartedCommand = {
+  commandName: string;
+  command: Record<string, unknown>;
+  requestId?: number;
+};
+
+type MongoClientOf = ReturnType<Connection['getClient']>;
+
+/** Rows in the order of their JSON text: a set listed the same on every run. */
+function sortedByText(rows: readonly unknown[]): unknown[] {
+  return rows
+    .map((row) => ({ row, text: JSON.stringify(row) }))
+    .sort((a, b) => {
+      if (a.text < b.text) return -1;
+      return a.text > b.text ? 1 : 0;
+    })
+    .map(({ row }) => row);
+}
+
+/** What a `concurrently` call saw, in the order it happened. */
+type CallEvent =
+  | { kind: 'asked' | 'askFailed' | 'answered' }
+  | { kind: 'sent'; followUp: boolean; rows: readonly unknown[] };
+
+/**
+ * The commands a call sent between two moments with no read unanswered.
+ * `asked` counts the reads that asked for a connection before the round's
+ * first answer, `sent` its commands other than cursor follow-ups, and
+ * `kept` the commands the log keeps.
+ */
+type Round = {
+  asked: number;
+  sent: number;
+  answered: boolean;
+  kept: number;
+  rows: unknown[];
+};
+
+/** Commands that continue a cursor, so they come after its first answer. */
+const CURSOR_FOLLOW_UPS = new Set(['getMore', 'killCursors']);
+
+/**
+ * A call's rounds. A read that asks for a connection while no read of the
+ * call is unanswered, after the round's first answer, starts a new round.
+ * A failed checkout leaves its read open and owes it one more ask (the
+ * driver retries a read once), so the next ask is that retry: it neither
+ * starts a round nor counts as another read.
+ */
+function roundsOf(events: readonly CallEvent[]): Round[] {
+  const rounds: Round[] = [];
+  let unanswered = 0;
+  let retriesOwed = 0;
+  const round = (starts: boolean): Round => {
+    const last = rounds[rounds.length - 1];
+    if (last && !starts) return last;
+    const next: Round = {
+      asked: 0,
+      sent: 0,
+      answered: false,
+      kept: 0,
+      rows: [],
+    };
+    rounds.push(next);
+    return next;
+  };
+  for (const event of events) {
+    const last = rounds[rounds.length - 1];
+    if (event.kind === 'asked' && retriesOwed > 0) {
+      retriesOwed -= 1;
+    } else if (event.kind === 'asked') {
+      const current = round(unanswered === 0 && last?.answered === true);
+      unanswered += 1;
+      if (!current.answered) current.asked += 1;
+    } else if (event.kind === 'askFailed') {
+      retriesOwed += 1;
+    } else if (event.kind === 'sent') {
+      const current = round(false);
+      if (!event.followUp) current.sent += 1;
+      if (event.rows.length > 0) {
+        current.kept += 1;
+        current.rows.push(...event.rows);
+      }
+    } else {
+      unanswered -= 1;
+      if (last) last.answered = true;
+    }
+  }
+  return rounds;
+}
+
+/** The entries a call adds to the log, and why the log refuses it, if it does. */
+function concurrentEntries(
+  events: readonly CallEvent[],
+  groups: readonly number[] | undefined,
+): { entries: Array<{ concurrent: unknown[] }>; refusal?: string } {
+  const rounds = roundsOf(events);
+  const kept = rounds.filter((round) => round.kept > 0);
+  const entries = kept.map((round) => ({
+    concurrent: sortedByText(round.rows),
+  }));
+  if (!groups && entries.length === 0) entries.push({ concurrent: [] });
+  const late = rounds.findIndex((round) => round.asked < round.sent);
+  if (late >= 0) {
+    const { asked, sent } = rounds[late];
+    return {
+      entries,
+      refusal:
+        `mongoCommandLog: round ${late + 1} of the call sent ${sent} ` +
+        `commands, but only ${asked} asked for a connection before its ` +
+        'first answer came back, so they did not start together.',
+    };
+  }
+  const sizes = kept.map((round) => round.kept);
+  if (!groups && sizes.length > 1) {
+    return {
+      entries,
+      refusal:
+        `mongoCommandLog: the call sent its commands in ${sizes.length} ` +
+        `rounds (${sizes.join(', ')}), each after the one before was ` +
+        'answered. Wrap only a call that starts its reads at once, or ' +
+        'list its rounds in groups.',
+    };
+  }
+  const listed = groups ?? sizes;
+  if (
+    listed.length !== sizes.length ||
+    listed.some((size, index) => size !== sizes[index])
+  ) {
+    return {
+      entries,
+      refusal:
+        `mongoCommandLog: the call sent its commands in rounds of ` +
+        `[${sizes.join(', ')}], but its groups list [${listed.join(', ')}].`,
+    };
+  }
+  return { entries };
+}
+
+/**
+ * One `concurrently` call: what the driver reports while it runs. A request
+ * id names a command in its start event and in its answer, so an answer to
+ * a command from before the call is not the call's.
+ */
+function openConcurrentCall(client: MongoClientOf) {
+  const events: CallEvent[] = [];
+  const requestIds = new Set<number>();
+  const onAsk = () => {
+    events.push({ kind: 'asked' });
+  };
+  const onAskFailed = () => {
+    events.push({ kind: 'askFailed' });
+  };
+  const onAnswer = (event: { requestId?: number }) => {
+    if (event.requestId !== undefined && requestIds.has(event.requestId)) {
+      events.push({ kind: 'answered' });
+    }
+  };
+  client.on('connectionCheckOutStarted', onAsk);
+  client.on('connectionCheckOutFailed', onAskFailed);
+  client.on('commandSucceeded', onAnswer);
+  client.on('commandFailed', onAnswer);
+  return {
+    started(event: StartedCommand, kept: readonly unknown[]) {
+      if (event.requestId !== undefined) requestIds.add(event.requestId);
+      events.push({
+        kind: 'sent',
+        followUp: CURSOR_FOLLOW_UPS.has(event.commandName),
+        rows: kept,
+      });
+    },
+    close(): readonly CallEvent[] {
+      client.off('connectionCheckOutStarted', onAsk);
+      client.off('connectionCheckOutFailed', onAskFailed);
+      client.off('commandSucceeded', onAnswer);
+      client.off('commandFailed', onAnswer);
+      return events;
+    },
+  };
+}
+
+/**
+ * Driver commands against `collections` during one recorded step, in the
+ * order the driver started them, except the commands of a `concurrently`
+ * call. `summarize` turns a command into the rows the log keeps.
+ */
 export function mongoCommandLog(
   connection: () => Connection,
   collections: readonly string[],
-): EffectSource {
+  summarize: MongoCommandSummary = summarizeMongoCommand,
+): MongoCommandLog {
   const seen: unknown[] = [];
   const names = new Set(collections);
-  let listener:
-    | ((event: {
-        commandName: string;
-        command: Record<string, unknown>;
-      }) => void)
-    | undefined;
+  let open: ReturnType<typeof openConcurrentCall> | undefined;
+  let listener: ((event: StartedCommand) => void) | undefined;
   const client = () => connection().getClient();
   return {
     begin() {
+      if (open) {
+        throw new Error(
+          'mongoCommandLog: a concurrently call from the last step is still open.',
+        );
+      }
       seen.length = 0;
       if (listener) client().off('commandStarted', listener);
       listener = (event) => {
-        for (const row of summarizeMongoCommand(
-          event.commandName,
-          event.command,
-        )) {
+        const kept: unknown[] = [];
+        for (const row of summarize(event.commandName, event.command)) {
           const collection = (row as { collection?: unknown }).collection;
           if (typeof collection === 'string' && names.has(collection))
-            seen.push(row);
+            kept.push(row);
         }
+        if (open) open.started(event, kept);
+        else seen.push(...kept);
       };
       client().on('commandStarted', listener);
     },
     end() {
+      if (open) {
+        throw new Error(
+          'mongoCommandLog: the step ended with a concurrently call still open. Await it inside the step.',
+        );
+      }
       if (listener) {
         client().off('commandStarted', listener);
         listener = undefined;
       }
       return seen.splice(0);
+    },
+    async concurrently<T>(
+      call: () => Promise<T>,
+      options: { groups?: readonly number[] } = {},
+    ): Promise<T> {
+      if (!listener) {
+        throw new Error(
+          'mongoCommandLog: concurrently runs only inside a recorded step.',
+        );
+      }
+      if (open) {
+        throw new Error(
+          'mongoCommandLog: a concurrently call may not run inside another.',
+        );
+      }
+      const current = openConcurrentCall(client());
+      open = current;
+      let outcome: { value: T } | { error: unknown };
+      try {
+        outcome = { value: await call() };
+      } catch (error) {
+        outcome = { error };
+      }
+      open = undefined;
+      const { entries, refusal } = concurrentEntries(
+        current.close(),
+        options.groups,
+      );
+      seen.push(...entries);
+      if (refusal) throw new Error(refusal);
+      if ('error' in outcome) throw outcome.error;
+      return outcome.value;
     },
   };
 }

@@ -1,0 +1,15 @@
+{
+  "file": "share/share.mongo.adapter.ts",
+  "module": "share",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Quest",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

@@ -8,23 +8,24 @@ directory's README). Project: `8jr212srbj` (`depot.json`).
 
 | File | Trigger | What it does | Secrets |
 | --- | --- | --- | --- |
-| `ci.yml` | PR → `main`, push → `main` | Path-filtered FAST gate on sized Depot runners. Push runs bind `CI gate` to the exact merge SHA and are never cancelled (concurrency keys on the SHA); a newer PR push cancels its older run. Advisory jobs outside `CI gate`: `risk-tier`, and `mutation` (#6454: StrykerJS on the lines a pull request adds to `apps/api/src/{audit,withdraw,point}`; score table in the job summary, reports as an artifact). | none |
-| `devsecops.yml` | PR → `main`, push → `main` / `preview` / `production`, weekly | Gitleaks `HEAD` baseline, Semgrep `1.171.0`, Trivy vulnerability + misconfiguration scan, and blocking `Release readiness · DevSecOps`. Lane pushes reuse the main scan of the same SHA (scanners only; hidden-code and provenance always run). | none |
-| `docker-cache.yml` | Dockerfile / bake / lockfile on PR + `main` | `depot/bake-action` cache warm into Depot Registry. | OIDC → Depot |
-| `images.yml` | push → `preview` / `production` | Build immutable candidates, inject/upload private PostHog web maps, publish map-free GHCR images only after exact-digest Trivy scans. | `GHCR_TOKEN`; branch-scoped `POSTHOG_CLI_*`; lane-scoped `*_PUBLIC_BUILD_CONFIG_JSON` |
-| `pre-deploy-verify.yml` | push → `preview` / `production` | Prove exact Railway deployment identity for API/admin/app and production backup, assert `/legal-documents/readiness` on the target API, then run acceptance smoke. A fresh database has no legal revisions and nothing in CI seeds them, so a first promotion fails readiness with no code fault — run `npm run seed:legal-documents` (dry run) then `seed:legal-documents:apply` from `apps/api` against that database. | environment-scoped Railway read token |
+| `ci.yml` | PR → `main`, push → `main` | Path-filtered FAST gate on sized Depot runners. Push runs bind `CI gate` to the exact merge SHA and are never cancelled (concurrency keys on the SHA); a newer PR push cancels its older run. A push whose tree and first parent equal those of the merge commit the pull request's last passing CI run tested, when that run started at most 24 hours before, reuses that result: every job but `Detect changed areas` and the cache writer skips, and `CI gate` passes on the exact SHA, naming the reused run (#7020 cut 2, `scripts/ci/main-push-reuse.mjs`). Any other push runs every job. Advisory jobs outside `CI gate`: `risk-tier`, and `mutation` (#6454: StrykerJS on the lines a pull request adds to `apps/api/src/{audit,withdraw,point}`; score table in the job summary, reports as an artifact). | none |
+| `devsecops.yml` | PR → `main`, push → `main` / `preview` / `production`, weekly | Gitleaks `HEAD` baseline, Semgrep `1.171.0`, Trivy vulnerability + misconfiguration scan, and blocking `Release readiness · DevSecOps`. Lane pushes reuse the main scan of the same SHA (scanners only; hidden-code and provenance always run). A `main` push reuses the merged pull request's Semgrep result only when GitHub's records show the same tree (#7020 cut 4: one merged pull request by commit association, a one-commit non-forced push, `main`'s parent an ancestor of the pull request head with the same tree, every Semgrep run on that head passed and the latest started within 24 h, no force push or deletion of `main` since the pull request's head was made or the pull request was opened, whichever is earlier, and in the past week at least); any doubt scans. Gitleaks, Trivy, hidden code and provenance run on every `main` push. | none |
+| `docker-cache.yml` | Dockerfile / bake / lockfile on PR + `main` | A pull request validates the image inputs only. A push to `main` scans the commit for hidden code, then `depot/bake-action` warms the cache into Depot Registry. No pull request bakes: `images.yml` builds in the same Depot project, and any build there can write its cache (#7011 item 3). That guard covers this file's build steps only: the bake authenticates with the `DEPOT_TOKEN` Depot CI injects into every job, not with OIDC, and pull-request jobs hold that token too (#7026 review L1 and O1). | none (Depot CI's injected `DEPOT_TOKEN`) |
+| `images.yml` | push → `preview` / `production` | Build immutable candidates, inject/upload private PostHog web maps, publish map-free GHCR images only after exact-digest Trivy scans. The bake runs with `no-cache: true` because any build in project `8jr212srbj` can write its cache, and a pull-request job has built there (#7026 open item O1). So a candidate reuses no build-step layer from that cache: every `RUN`, and every later step in its stage, re-runs. Each stage's base image, the two `# syntax` frontend images and the `WORKDIR` before each stage's first `RUN` can still come from that cache. Any build in the project can edit or plant those entries (Depot's security page), and BuildKit saves cache entries it imports into the builder's own cache. The bake also still writes its layers there. Only the Depot-side control, which is Fronk's, closes this: keeping pull-request jobs from building there, which no workflow change can make (#7011). | `GHCR_TOKEN`; branch-scoped `POSTHOG_CLI_*`; lane-scoped `*_PUBLIC_BUILD_CONFIG_JSON` |
+| `pre-deploy-verify.yml` | push → `preview` / `production` | Prove exact Railway deployment identity for API/admin/app and production backup, assert `/legal-documents/readiness` on the target API, then run acceptance smoke. A fresh database has no legal revisions and nothing in CI seeds them, so a first promotion fails readiness with no code fault — run `npm run seed:legal-documents` (dry run) then `seed:legal-documents:apply` from `apps/api` against that database. Each run keys its concurrency group on its lane and commit, so a newer push never cancels an older push's run; an older run whose service a newer push redeploys before the run sees its own commit ends red, by design (#5677). | environment-scoped Railway read token |
 | `mongo-restore-drill.yml` | weekly + exact-key manual | Verify Railway archive digest, restore with oplog replay, and assert collection/schema floors in throwaway Mongo. | read-only `MONGO_BACKUP_R2_*` + `RESTORE_DRILL_DEADMAN_URL` |
 | `mongo-recorded-nightly.yml` | cron `0 19 * * *` (02:00 Asia/Bangkok) + manual | Every real-MongoDB recorded spec (`npm run test:mongo -w gogocash-api`, no paths) on a loopback replica set. A failure lists suite names in the job summary. Not on pull requests or pushes, and not part of `CI gate`. | none |
-| `mongo-specs.yml` | manual only (`workflow_dispatch`) | The real-MongoDB specs in shard jobs (#6768 step a), each `npm run test:mongo -w gogocash-api -- <its files>` with the MongoDB build heavy1 uses. `mode`: `affected` (default; the specs the branch can change against `origin/main`, or the full list, with the reason, when a change can reach every spec; rule in the header) or `full`; `shards`: default 4. Each shard uploads a per-suite JSON report, and a summary job gives the wall time, the shard minutes, the plan minutes (an estimate; `depot ci metrics` is the billing source), the slowest shard and any failed suite. Restores caches only and saves none. Not on pull requests or pushes, and not part of `CI gate`. | none |
+| `mongo-specs.yml` | manual only (`workflow_dispatch`) | The real-MongoDB specs in shard jobs (#6768 step a), each `npm run test:mongo -w gogocash-api -- <its files>` with the MongoDB build heavy1 uses. `mode`: `affected` (default; the specs the branch can change against `origin/main`, or the full list, with the reason, when a change can reach every spec; rule in the header) or `full`; `shards`: default 4. Each shard uploads a per-suite JSON report, and a summary job gives the wall time, the shard minutes, the plan minutes (an estimate; `depot ci metrics` is the billing source), the slowest shard and any failed suite. Restores and saves no cache. Not on pull requests or pushes, and not part of `CI gate`. | none |
 | `posthog-control-plane.yml` | manual | Read-only plan, or protected main-only plan/apply/re-plan. | environment-scoped PostHog personal keys |
-| `railway-config-drift.yml` | manual (main only) | Compare Railway service config drift. | environment-scoped Railway token |
-| `native-android.yml` | manual | `eas build --local` Android on `depot-ubuntu-24.04-8` (#1131 Phase 3). EAS still owns credentials/versioning. | `EXPO_TOKEN`; optional `DEPOT_TOKEN` |
+| `railway-config-drift.yml` | manual (main only) | Compare Railway service config drift. Each service's latest deployment is compared with the file it deploys from: production with `railway.json`, preview with `railway.preview.json` (asleep only where that file sets `sleepApplication: true`), and `gogocash-app-preview` with the digest of the `ghcr.io/mygogocash/gogocash-app-web:preview` lane tag instead of its build fields. An unread digest fails closed. | environment-scoped Railway token; the drift job's own `packages: read` for the preview leg's GHCR read |
+| `native-android.yml` | manual | `eas build --local` Android on `depot-ubuntu-24.04-8` (#1131 Phase 3). EAS still owns credentials/versioning. No profile uses a shared cache: no sccache, the Gradle build cache off, a blank `DEPOT_TOKEN`, no EAS ccache (#7011 item 4). That includes `preview`, whose build step holds `EXPO_TOKEN` too (#7026 review O4). | `EXPO_TOKEN` |
 | `native-ios.yml` | manual | EAS **cloud** iOS build; the runner only submits the job, because a local iOS build needs macOS/Xcode that Linux cannot host. Optional opt-in App Store Connect submit. | `EXPO_TOKEN` |
 | `production-smoke.yml` | cron `0 2,14 * * *` + push → `production` + manual | External uptime + `scripts/railway-acceptance.sh` foreign-host guard on canonical prod hosts. Restores the retired Actions production smoke on Depot. | `CLOUDFLARE_ACCESS_CLIENT_ID` / `CLOUDFLARE_ACCESS_CLIENT_SECRET` |
-| `staging-smoke.yml` | cron `0 2,14 * * *` + manual | Staging custom-domain health + foreign-host guard. Optional Involve postback when `INVOLVE_POSTBACK_TEST_TOKEN` is set. | Access token pair; optional `INVOLVE_POSTBACK_TEST_TOKEN` |
+| `staging-smoke.yml` | cron `0 2,14 * * *` + manual | Health + foreign-host guard of the preview environment, which is staging, through its own custom domains (`preview`, `admin-preview`, `api-preview`; since 25 Nov 2026). Optional Involve postback when `INVOLVE_POSTBACK_TEST_TOKEN` is set. | Access token pair; optional `INVOLVE_POSTBACK_TEST_TOKEN` |
 | `e2e-preview.yml` | push → `preview` + cron `30 3 * * *` + manual (`main`/`preview` refs only) | **Advisory** customer-app Playwright run against `https://preview.gogocash.co`. Waits for the `env-manifest.json` release marker when the push rebuilds the app image, refuses any build whose manifest is not the preview build, runs only the reviewed `PREVIEW_SAFE_SPECS` on Chromium + WebKit, and uploads the HTML report and traces on failure. The Playwright step is `continue-on-error`; no release gate reads this check. | optional `E2E_PREVIEW_CUSTOMER_USER_ID` + `E2E_PREVIEW_CUSTOMER_TOKEN` (customer JWT specs skip without them) |
 | `perf-budgets.yml` | push → `preview` (only the app the push changed) + PR → `main` that changes `package-lock.json`, `perf-budgets.json`, `scripts/perf-budgets.mjs` or this file + manual | Builds the customer web (`export:web`) and the admin (`build:standalone`) with production's flags, measures first-visit JavaScript with `scripts/perf-budgets.mjs`, and fails a number over its budget in `perf-budgets.json` (#3359, founder decision A). Prints the size table to the log and the job summary. Not part of `CI gate` or any release gate; `ci.yml` stays free of builds. | none |
 | `branch-hidden-code-scan.yml` | cron `23 * * * *` + manual (main) | Sweep every branch and tag tip with `scripts/check-hidden-code.mjs --each-ref` (trees read from the object store; nothing checked out, installed or built). A hit opens or comments on one alert issue. | none (`issues: write` app token) |
+| `ci-reviewer.yml` | manual from `main` only (`pr`, exact `head`) | One Claude review of an eligible pull request at one head. Every job runs `main`'s code, and the pull request is read through the API: no job checks one out or runs its code. Not part of `CI gate`. Budgets, credit dates and the federation ids live in `scripts/ci-reviewer/accounts.json`. A paid run requires `CI_REVIEWER_PAID` = `on`. Keyless: only the `review` job has `id-token: write`, and it cannot write to the pull request; the `post` job writes the comment after `main`'s own re-check, and has no `id-token`. The federation rule matches this file by its base name on `main`, so do not rename or move it. | none (OIDC → Claude API, workload identity federation) |
 
 Every third-party action is pinned to a full commit SHA. Downloaded scanner and
 native-tool archives are verified against their official release SHA-256 values
@@ -35,8 +36,9 @@ release-age window.
 
 | Job class                                                    | Label                  |
 | ------------------------------------------------------------ | ---------------------- |
-| Heavy (api test shards / app typecheck + test shards / admin-test / mutation, advisory / real-Mongo recorded nightly / real-Mongo spec shards) | `depot-ubuntu-24.04-8` |
-| Medium (api and admin typecheck + lint / api tests join / mcp / delivery + delivery-api-shards / repo-wide / gototrack / bake / scans) | `depot-ubuntu-24.04-4` |
+| Heavy (app typecheck + test shards / admin-test / mutation, advisory / real-Mongo spec shards) | `depot-ubuntu-24.04-8` |
+| Medium (api typecheck / api test shards + join / delivery + delivery-api-shards / semgrep / bake; perf budgets; real-Mongo recorded nightly) | `depot-ubuntu-24.04-4` |
+| Light, installed (api lint / admin typecheck + lint / mcp / packages / repo-wide / gototrack / cache writer / gitleaks / trivy; E2E preview), since #7020 cut 3 | `depot-ubuntu-24.04`   |
 | Light (changes / workflows / ci-gate / knowledge / secrets; pre-deploy verify, smokes, Railway drift; real-Mongo spec plan and summary) | `depot-ubuntu-24.04`   |
 
 ## CI gate speedups
@@ -45,7 +47,7 @@ release-age window.
   `VITEST_COVERAGE_SHARD=1` and `--shard`, which skips the coverage thresholds. The merge step
   (`--merge-reports`, no shard env) enforces the same floors as pre-push. The
   `tsc` runs in the same job, before the shards.
-- **API tests** run as three shard jobs on `-8` runners, each `npm run test:ci` (4 workers)
+- **API tests** run as three shard jobs on `-4` runners, each `npm run test:ci` (4 workers)
   with jest's `--shard=<i>/3`, which skips only the coverage thresholds. The join job keeps the
   `api · tests` name: it fails unless every shard passed, checks that every spec file jest lists
   ran exactly once, and enforces the thresholds on the merged coverage
@@ -60,9 +62,13 @@ release-age window.
   the newest main commit that already passes strict readiness. It never waits on
   CI, so it cannot stall on a superseded commit. Preview can lag main by up to
   about an hour.
-- **npm cache:** the setup composite restores the npm download store only on a
-  `node_modules` cache miss. Jobs that install nothing set
-  `package-manager-cache: false`.
+- **npm cache:** no `ci.yml` job restores a cache entry: every job, on a pull
+  request and on a push, runs `npm ci` from a clean tree with an empty `.turbo`
+  (#7020 cut 2), so a pull request run is the same check a push runs. The setup
+  composite restores only for a caller that passes `cache-restore: "true"`
+  (`perf-budgets.yml` alone), only in a pull request run (#7011 item 5), and
+  the npm download store only on a `node_modules` cache miss. Jobs that install
+  nothing set `package-manager-cache: false`.
 
 ## Secrets (Depot CI settings)
 
@@ -78,8 +84,10 @@ Image publish: set `GHCR_TOKEN` (PAT with `write:packages`) if the default
 `GITHUB_TOKEN` cannot publish to the `mygogocash` GHCR namespace.
 
 Native Android (`native-android.yml`): set `EXPO_TOKEN` (EAS access token) so
-`eas build --local` can fetch signing credentials. Optional `DEPOT_TOKEN` enables
-Gradle remote cache via `apps/app/plugins/withDepotBuildCache.js`. Never name a
+`eas build --local` can fetch signing credentials. No profile reads Depot
+Cache: the build step's `DEPOT_TOKEN` is blank, `org.gradle.caching=false` is
+set in `GRADLE_USER_HOME`, and no Depot secret is needed (#7011 item 4, #7026
+review O4). Never name a
 client env `EXPO_PUBLIC_DEPOT_*` — that prefix is inlined into the JS bundle.
 
 PostHog control plane: create Depot environments named `posthog-preview-plan`,

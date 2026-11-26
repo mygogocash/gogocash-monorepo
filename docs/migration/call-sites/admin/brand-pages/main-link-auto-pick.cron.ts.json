@@ -1,0 +1,15 @@
+{
+  "file": "admin/brand-pages/main-link-auto-pick.cron.ts",
+  "module": "admin/brand-pages",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

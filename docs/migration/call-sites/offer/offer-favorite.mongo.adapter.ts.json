@@ -1,0 +1,20 @@
+{
+  "file": "offer/offer-favorite.mongo.adapter.ts",
+  "module": "offer",
+  "calls": 5,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "FavoriteOffer",
+      "calls": 4,
+      "passingSession": 0
+    },
+    {
+      "model": "Offer",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}
