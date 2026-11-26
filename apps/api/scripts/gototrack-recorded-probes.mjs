@@ -348,7 +348,7 @@ const PROBES = [
         '    if (settings.screenshotRecoveryEnabled !== undefined) {\n      update.screenshot_recovery_enabled = settings.screenshotRecoveryEnabled;\n    }',
         '    if (false) {\n      update.screenshot_recovery_enabled = settings.screenshotRecoveryEnabled;\n    }',
       ),
-    expect: ['54-settings-upsert-full-create'],
+    expect: ['90-settings-disable-screenshot-recovery'],
   },
   {
     id: 'P35',
