@@ -1,0 +1,39 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/admin/legal-documents"
+  },
+  "output": {
+    "status": 400,
+    "headers": {
+      "content-length": "202",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ca-6I9b3NwW0jOGmreRicWfZ16jp8M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The TH market is served by the base document; author it under the base slug instead of a -th variant",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/legal-documents"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents -> 400: The TH market is served by the base document; author it under the base slug instead of a -th variant",
+          "BadRequestException: The TH market is served by the base document; author it under the base slug instead of a -th variant"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

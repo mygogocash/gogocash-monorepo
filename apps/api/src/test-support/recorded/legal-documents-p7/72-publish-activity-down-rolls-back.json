@@ -1,0 +1,103 @@
+{
+  "call": {
+    "call": "publishDraft activity down"
+  },
+  "output": {
+    "status": "error",
+    "error": {
+      "kind": "store",
+      "name": "MongoServerError",
+      "code": 166,
+      "codeName": null,
+      "message": "Namespace recorded_db.admin_activity_events_down is a view, not a collection"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000001"
+          },
+          "slug": "programme-notes-ph"
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "findAndModify",
+        "findAndModify": "legal_document_revisions",
+        "query": {
+          "_id": {
+            "$oid": "64b200000000000000000001"
+          },
+          "slug": "programme-notes-ph",
+          "publication_status": "draft",
+          "revision": 0
+        },
+        "remove": false,
+        "new": true,
+        "upsert": false,
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "publication_status": "published",
+            "published_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "published_by": "recorder-admin",
+            "publish_request_key": "publish-key-1",
+            "publish_payload_hash": "0e6fed9ce097f3e3c1763f90bc6f7e0c2412af4555d21a17f82364f35780f167",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "autocommit": false,
+        "startTransaction": true
+      },
+      {
+        "commandName": "insert",
+        "insert": "admin_activity_events_down",
+        "documents": [
+          {
+            "occurred_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "actor_type": "admin",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@gogocash.co",
+            "action": "legal_document.published",
+            "entity_type": "legal_document_revision",
+            "entity_id": "64b200000000000000000001",
+            "summary": "Published programme-notes-ph 1.0",
+            "metadata": {
+              "slug": "programme-notes-ph",
+              "version": "1.0",
+              "content_sha256": "742e6e4dc012d0fb1c5e18708d2b3a136dd015d24f61e061e69bc85c2d6d63df",
+              "effective_at": "2026-10-01T05:00:00.000Z",
+              "status": "published"
+            },
+            "_id": {
+              "$oid": "6af93c500903090903000001"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true,
+        "autocommit": false
+      }
+    ],
+    "logs": [],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

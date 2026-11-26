@@ -1,0 +1,39 @@
+{
+  "call": {
+    "method": "GET",
+    "path": "/legal-documents/terms-of-service/versions/next"
+  },
+  "output": {
+    "status": 400,
+    "headers": {
+      "content-length": "157",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9d-qWynCgCez34wFuhFOgijg1AmKgg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Invalid legal document version",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/legal-documents/terms-of-service/versions/next"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "GET /legal-documents/terms-of-service/versions/next -> 400: Invalid legal document version",
+          "BadRequestException: Invalid legal document version"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

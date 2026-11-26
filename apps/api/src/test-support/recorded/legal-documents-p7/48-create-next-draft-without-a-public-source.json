@@ -1,0 +1,77 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/admin/legal-documents/programme-notes-ph/drafts"
+  },
+  "output": {
+    "status": 404,
+    "headers": {
+      "content-length": "162",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a2-KGbhZIp5j9XV0B2fJf/n46a1gOo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Published source version not found",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/legal-documents/programme-notes-ph/drafts"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_documents",
+        "filter": {
+          "slug": "programme-notes-ph",
+          "archived_at": null
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "slug": "programme-notes-ph",
+          "publication_status": {
+            "$in": [
+              "published",
+              "scheduled"
+            ]
+          }
+        },
+        "sort": {
+          "$map": [
+            [
+              "effective_at",
+              -1
+            ],
+            [
+              "_id",
+              -1
+            ]
+          ]
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/programme-notes-ph/drafts -> 404: Published source version not found",
+          "NotFoundException: Published source version not found"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}
