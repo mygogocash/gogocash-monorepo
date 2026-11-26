@@ -248,6 +248,7 @@ const DRILL = '.depot/workflows/mongo-restore-drill.yml';
 const NIGHTLY = '.depot/workflows/mongo-recorded-nightly.yml';
 const DOCKER_CACHE = '.depot/workflows/docker-cache.yml';
 const DEVSECOPS = '.depot/workflows/devsecops.yml';
+const SOURCEMAP_PROBE = '.depot/workflows/public-sourcemap-probe.yml';
 const GITLEAKS_BASELINE = '.gitleaksignore';
 const TRIVY_EXCEPTIONS = '.trivyignore.yaml';
 const IMAGES = '.depot/workflows/images.yml';
@@ -282,6 +283,7 @@ const ACTIVE_DEPOT = [
   NIGHTLY,
   DOCKER_CACHE,
   DEVSECOPS,
+  SOURCEMAP_PROBE,
   IMAGES,
   POSTHOG_CONTROL_PLANE,
   RAILWAY_DRIFT,
@@ -2556,6 +2558,7 @@ test('install-free, poll-bound jobs ride the 2-vCPU Depot runner (cost cut 2026-
     [PRODUCTION_SMOKE, 'smoke'],
     [STAGING_SMOKE, 'smoke'],
     [RAILWAY_DRIFT, 'drift'],
+    [SOURCEMAP_PROBE, 'probe'],
   ]) {
     const block = jobBlock(read(file), job);
     assert.match(block, /^\s{4}runs-on:\s*depot-ubuntu-24\.04\s*$/m, `${file} ${job} must run on depot-ubuntu-24.04`);
@@ -2729,19 +2732,46 @@ test('pre-deploy-verify passes the CF Access service token to the acceptance smo
   );
 });
 
-test('pre-deploy-verify and scheduled DevSecOps pass the CF Access token to the public sourcemap probe', () => {
+test('pre-deploy-verify and the scheduled source-map probe pass the CF Access token to the public sourcemap probe', () => {
   const v = read(VERIFY);
-  const d = read(DEVSECOPS);
+  const p = read(SOURCEMAP_PROBE);
   assert.match(
     v,
     /Hard-gate public source maps \(production\)[\s\S]*?CF_ACCESS_CLIENT_ID:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCESS_CLIENT_ID\s*\}\}[\s\S]*?CF_ACCESS_CLIENT_SECRET:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCESS_CLIENT_SECRET\s*\}\}[\s\S]*?probe-public-sourcemaps\.mjs/,
     'production sourcemap hard-gate must present the Access service token, not only the acceptance smoke',
   );
   assert.match(
-    d,
+    p,
     /Scheduled public source-map exposure probe[\s\S]*?CF_ACCESS_CLIENT_ID:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCESS_CLIENT_ID\s*\}\}[\s\S]*?CF_ACCESS_CLIENT_SECRET:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCESS_CLIENT_SECRET\s*\}\}[\s\S]*?probe-public-sourcemaps\.mjs/,
     'weekly sourcemap probe must present the Access service token',
   );
+  // Secret scoping step 1 (26 Nov 2026): the probe left devsecops.yml, which
+  // a pull request starts, for a workflow only a schedule or a dispatch starts.
+  assert.doesNotMatch(read(DEVSECOPS), /probe-public-sourcemaps|CF_ACCESS_CLIENT/, 'the probe and its Access pair stay out of devsecops.yml');
+  assert.deepEqual(workflowTriggers(p).sort(), ['schedule', 'workflow_dispatch']);
+});
+
+test('the scheduled source-map probe fails when the Access pair does not reach it, before the probe can skip the admin host (secret scoping step 1)', () => {
+  // The probe reads a missing pair as "skip the admin host" and exits 0. A
+  // secret that Depot limits to the workflow files that named it does not
+  // reach this new file, so the run must say so instead of passing.
+  const run = workflowStepRunner(SOURCEMAP_PROBE, 'probe', 'Scheduled public source-map exposure probe', {
+    node: ['printf "node %s\\n" "$*" >> "$FAKE_DIR/calls"', 'exit 0'],
+  });
+  const probed = (result) => result.calls.includes('node scripts/probe-public-sourcemaps.mjs --receipt release-evidence/public-sourcemaps.md');
+  const both = run([], { CF_ACCESS_CLIENT_ID: 'id', CF_ACCESS_CLIENT_SECRET: 'secret' });
+  assert.equal(both.status, 0, both.out);
+  assert.ok(probed(both), 'with the pair, the probe runs as before');
+  for (const [label, env] of [
+    ['neither', { CF_ACCESS_CLIENT_ID: '', CF_ACCESS_CLIENT_SECRET: '' }],
+    ['the id only', { CF_ACCESS_CLIENT_ID: 'id', CF_ACCESS_CLIENT_SECRET: '' }],
+    ['the secret only', { CF_ACCESS_CLIENT_ID: '', CF_ACCESS_CLIENT_SECRET: 'secret' }],
+  ]) {
+    const result = run([], env);
+    assert.equal(result.status, 1, `${label}: ${result.out}`);
+    assert.equal(probed(result), false, `${label}: the probe never runs`);
+    assert.match(result.out, /The Cloudflare Access pair .* did not reach this workflow/, label);
+  }
 });
 
 test('pre-deploy service filtering compares a promoted lane to its own pre-push commit', () => {
@@ -5201,10 +5231,17 @@ test('image publication cannot bypass the fast-forward promotion chain', () => {
 
 test('release automation never forces, never skips evidence, and keeps production human-triggered', () => {
   const automerge = stripComments(read(AUTOMERGE));
+  // The label gate since secret scoping step 1 (26 Nov 2026): a sweep lists
+  // only the PRs labelled automerge, and re-reads the label on each one.
   assert.match(
     automerge,
-    /label\.name == 'automerge'/,
-    'automerge must be gated on the automerge label',
+    /gh pr list --repo "\$REPO" --state open --base main \\\n\s+--label automerge --json number/,
+    'automerge must sweep only PRs labelled automerge',
+  );
+  assert.match(
+    automerge,
+    /labeled: \(\[\.labels\[\]\.name\] \| index\("automerge"\) != null\)/,
+    'automerge must re-read the automerge label on each PR before it merges',
   );
   assert.match(
     automerge,
@@ -5220,13 +5257,12 @@ test('release automation never forces, never skips evidence, and keeps productio
   assert.match(
     automerge,
     /contains\("Automerge"\) \| not/,
-    'automerge must exclude its own check runs — the labeled-event run reports against the PR and would wait on itself, and a stale failure would poison the PR forever',
+    'automerge must exclude its own check runs — a run a pull request started before 26 Nov 2026 reported against the PR head and would wait on itself, and a stale failure would poison the PR forever',
   );
-  assert.match(
-    automerge,
-    /types: \[labeled, synchronize\]/,
-    'new commits on a labeled PR must re-arm the merge attempt',
-  );
+  // A pull request no longer starts automerge (secret scoping step 1): the
+  // sweep every 30 minutes re-arms each labelled PR, new commits included.
+  assert.deepEqual(workflowTriggers(read(AUTOMERGE)).sort(), ['schedule', 'workflow_dispatch'], 'only a schedule or a dispatch starts automerge');
+  assert.match(automerge, /^ {2}schedule:\n {4}- cron: "7,37 \* \* \* \*"$/m, 'the sweep re-arms each labelled PR every 30 minutes');
   assert.match(
     automerge,
     /was not merged/,
@@ -13129,9 +13165,11 @@ const GH_FAKE = [
   'printf "gh %s\\n" "$*" >> "$FAKE_DIR/calls"',
   'jqexpr=""; prev=""; for a in "$@"; do [ "$prev" = "--jq" ] && jqexpr=$a; prev=$a; done',
   'case "$1 $2" in',
-  '  "pr view") jq -r "$jqexpr" "$FAKE_DIR/pr.json" ;;',
+  '  "pr list") jq -r "$jqexpr" "$FAKE_DIR/prs.json" ;;',
+  // A PR's own file when the case gives one ($3 is the PR number).
+  '  "pr view") f="$FAKE_DIR/pr-$3.json"; [ -e "$f" ] || f="$FAKE_DIR/pr.json"; jq -r "$jqexpr" "$f" ;;',
   '  "api --paginate") jq -r "$jqexpr" "$FAKE_DIR/checks.json" ;;',
-  '  "pr merge") echo merged ;;',
+  '  "pr merge") if [ -e "$FAKE_DIR/refuse-merge-$3" ]; then echo "fake gh: merge refused" >&2; exit 1; fi; echo merged ;;',
   '  "pr comment") ;;',
   '  *) echo "fake gh: $*" >&2; exit 9 ;;',
   'esac',
@@ -13144,12 +13182,19 @@ const workflowStepRunner = (file, job, step, tools) => {
   mkdirSync(bin);
   for (const [name, lines] of Object.entries(tools)) fakeTool(bin, name, lines);
   let n = 0;
-  return (runs, env, { list = read('.depot/check-run-apps.json') } = {}) => {
+  // `prs`: the open labelled PRs a sweep lists. `pr`: fields over the PR every
+  // read returns; `perPr`: fields over one PR's. `refuseMerge`: PR numbers
+  // whose merge GitHub refuses.
+  return (runs, env, { list = read('.depot/check-run-apps.json'), prs = [{ number: 42 }], pr = {}, perPr = {}, refuseMerge = [] } = {}) => {
     const dir = join(root, `case-${n++}`);
     mkdirSync(join(dir, '.depot'), { recursive: true });
     if (list !== null) writeFileSync(join(dir, '.depot/check-run-apps.json'), list);
     const head = 'f'.repeat(40);
-    writeFileSync(join(dir, 'pr.json'), JSON.stringify({ isDraft: false, baseRefName: 'main', state: 'OPEN', labels: [{ name: 'automerge' }], headRefOid: head }));
+    const base = { isDraft: false, baseRefName: 'main', state: 'OPEN', labels: [{ name: 'automerge' }], headRefOid: head, mergeable: 'MERGEABLE', ...pr };
+    writeFileSync(join(dir, 'pr.json'), JSON.stringify(base));
+    for (const [number, fields] of Object.entries(perPr)) writeFileSync(join(dir, `pr-${number}.json`), JSON.stringify({ ...base, ...fields }));
+    for (const number of refuseMerge) writeFileSync(join(dir, `refuse-merge-${number}`), '');
+    writeFileSync(join(dir, 'prs.json'), JSON.stringify(prs));
     writeFileSync(join(dir, 'checks.json'), JSON.stringify({ total_count: runs.length, check_runs: runs }));
     writeFileSync(join(dir, 'calls'), '');
     const result = spawnSync('bash', ['-e', '-c', script], {
@@ -13180,7 +13225,8 @@ test('automerge merges only on a CI gate from an app on main\'s .depot/check-run
     node: ['exit 0'], // scripts/risk-tier.mjs --founder-locked: nothing locked
     sleep: ['exit 0'],
   });
-  const env = { REPO: 'o/r', EVENT_PR: '42' };
+  // A sweep lists PR 42 as the one open labelled PR (the runner's default).
+  const env = { REPO: 'o/r' };
   const merged = (result) => result.calls.some((call) => call.startsWith('gh pr merge 42 '));
   const lint = checkRunOf('CI / repo-wide · knip + hygiene + links', 'success');
   const green = run([lint, checkRunOf('CI / CI gate', 'success')], env);
@@ -13217,6 +13263,112 @@ test('automerge merges only on a CI gate from an app on main\'s .depot/check-run
     assert.equal(result.status, 1, `${label}: ${result.out}`);
     assert.match(result.out, /holds no usable accepted check-run app list; merging nothing/, label);
     assert.deepEqual(result.calls, [], `${label}: refused before any read or merge`);
+  }
+});
+
+// Secret scoping step 1 (26 Nov 2026): a pull request no longer starts
+// automerge. Main's copy sweeps every open labelled PR on a schedule, and a
+// dispatch on main does the same.
+test('automerge runs only from main\'s copy: a schedule, or a dispatch on main, never an event a pull request starts (secret scoping step 1)', () => {
+  const body = read(AUTOMERGE);
+  assert.deepEqual(workflowTriggers(body).sort(), ['schedule', 'workflow_dispatch']);
+  const condition = jobCondition(body, 'merge');
+  assert.ok(condition, 'without an if:, a dispatch on any branch would merge with that branch\'s copy');
+  for (const event of ['schedule', 'workflow_dispatch', 'pull_request', 'pull_request_target', 'push', 'api', 'merge_group']) {
+    for (const ref of ['refs/heads/main', 'refs/pull/1/merge', 'refs/heads/topic']) {
+      assert.equal(
+        evalCondition(condition, { 'github.event_name': event, 'github.ref': ref }),
+        ref === 'refs/heads/main' && (event === 'schedule' || event === 'workflow_dispatch'),
+        `${event} on ${ref}`,
+      );
+    }
+  }
+  // No PR number comes from an event, and one sweep runs at a time: a sweep
+  // still polling leaves the next one waiting, never cancelled mid-merge.
+  assert.doesNotMatch(body, /github\.event\.(pull_request|label)|EVENT_PR/, 'no PR number or label comes from an event');
+  assert.match(stripComments(body), /^concurrency:\n {2}group: automerge-sweep\n {2}cancel-in-progress: false$/m);
+});
+
+test('automerge judges each labelled PR on its own: a skipped, conflicting or refused PR never stops the sweep (secret scoping step 1)', () => {
+  const run = workflowStepRunner(AUTOMERGE, 'merge', 'Merge every green automerge PR', {
+    gh: GH_FAKE,
+    node: ['printf "node %s\\n" "$*" >> "$FAKE_DIR/calls"', 'exit 0'], // nothing locked
+    sleep: ['exit 0'],
+  });
+  const env = { REPO: 'o/r' };
+  const head = 'f'.repeat(40);
+  const gate = [checkRunOf('CI / CI gate', 'success')];
+  const two = [{ number: 42 }, { number: 43 }];
+  const mergeCalls = (result) => result.calls.filter((call) => call.startsWith('gh pr merge ')).map((call) => call.split(' ')[3]);
+
+  const none = run(gate, env, { prs: [] });
+  assert.equal(none.status, 0, none.out);
+  assert.match(none.out, /No open automerge PRs\./);
+  assert.deepEqual(none.calls, ['gh pr list --repo o/r --state open --base main --label automerge --json number --jq .[].number']);
+
+  const both = run(gate, env, { prs: two });
+  assert.equal(both.status, 0, both.out);
+  assert.deepEqual(mergeCalls(both), ['42', '43'], 'the sweep merges every green labelled PR');
+
+  // The head is read before the founder-lock check, and the merge is bound to
+  // it: no read of the PR between the lock check and the merge, so a head
+  // pushed after the lock check can only make the merge refuse.
+  const order = ['gh pr view 42 --repo o/r --json isDraft,baseRefName,labels,state,mergeable,headRefOid ', 'node scripts/risk-tier.mjs --founder-locked --repo o/r --pr 42', 'gh pr merge 42 '];
+  const at = order.map((start) => both.calls.findIndex((call) => call.startsWith(start)));
+  assert.ok(at.every((index, i) => index !== -1 && (i === 0 || at[i - 1] < index)), `head, then lock check, then merge: ${both.calls.join(' | ')}`);
+  assert.deepEqual(both.calls.slice(at[1] + 1, at[2]).filter((call) => call.startsWith('gh pr view')), [], 'no PR read between the lock check and the merge');
+  assert.ok(both.calls.includes(`gh pr merge 42 --repo o/r --squash --delete-branch --match-head-commit ${head}`));
+
+  for (const [label, fields] of [
+    ['a draft', { isDraft: true }],
+    ['another base', { baseRefName: 'preview' }],
+    ['no automerge label', { labels: [{ name: 'high-risk' }] }],
+    ['a closed PR', { state: 'CLOSED' }],
+  ]) {
+    const result = run(gate, env, { prs: two, perPr: { 42: fields } });
+    assert.equal(result.status, 0, `${label}: ${result.out}`);
+    assert.match(result.out, /== PR #42 ==\nskip: not an open, non-draft, automerge-labeled PR into main/, label);
+    assert.deepEqual(mergeCalls(result), ['43'], `${label}: skipped, and the next PR still merges`);
+  }
+
+  const conflict = run(gate, env, { prs: two, perPr: { 42: { mergeable: 'CONFLICTING', headRefOid: 'a'.repeat(40) } } });
+  assert.equal(conflict.status, 1, conflict.out);
+  assert.match(conflict.out, /::error::PR #42 conflicts with main; not merged\./);
+  assert.deepEqual(mergeCalls(conflict), ['43'], 'a conflicting PR is refused, and the next PR still merges');
+  assert.equal(conflict.calls.some((call) => call.includes('a'.repeat(40)) || call.endsWith('--pr 42')), false, 'a conflicting PR is neither lock-checked nor polled');
+
+  const unknown = run(gate, env, { perPr: { 42: { mergeable: 'UNKNOWN' } } });
+  assert.equal(unknown.status, 0, unknown.out);
+  assert.deepEqual(mergeCalls(unknown), ['42'], 'UNKNOWN goes on: the merge itself refuses a conflict');
+
+  const refused = run(gate, env, { prs: two, refuseMerge: [42] });
+  assert.equal(refused.status, 1, refused.out);
+  assert.match(refused.out, new RegExp(`::error::PR #42 was not merged: GitHub refused the merge at ${head}`));
+  assert.doesNotMatch(refused.out, /PR #42 merged at|PR 42 was not merged — checks failing/, 'a refused merge reads as refused, nothing else');
+  assert.match(refused.out, new RegExp(`PR #43 merged at ${head}\\.`), 'the sweep goes on to the next PR');
+});
+
+test('automerge posts the founder-lock refusal comment once per PR, not on every sweep, and still fails visibly (secret scoping step 1)', () => {
+  const run = workflowStepRunner(AUTOMERGE, 'merge', 'Merge every green automerge PR', {
+    gh: GH_FAKE,
+    node: ['echo "founder-lock: locked" >&2', 'exit 1'], // scripts/risk-tier.mjs --founder-locked: locked
+    sleep: ['exit 0'],
+  });
+  const env = { REPO: 'o/r' };
+  const refusal = 'founder-locked path; founder merges';
+  const commented = (result) => result.calls.filter((call) => call === `gh pr comment 42 --repo o/r --body ${refusal}`).length;
+  for (const [label, pr, posts] of [
+    ['no comment yet', { comments: [] }, 1],
+    ['other comments only', { comments: [{ body: 'LGTM' }, { body: `${refusal} later` }] }, 1],
+    ['a comment list that cannot be read posts, as before', {}, 1],
+    ['the refusal already posted', { comments: [{ body: 'LGTM' }, { body: refusal }] }, 0],
+  ]) {
+    const result = run([checkRunOf('CI / CI gate', 'success')], env, { pr });
+    assert.equal(result.status, 1, `${label}: ${result.out}`);
+    assert.equal(commented(result), posts, label);
+    assert.match(result.out, /::error::PR #42 founder-locked path; founder merges/, `${label}: the refusal still fails the sweep`);
+    assert.equal(result.calls.some((call) => call.startsWith('gh pr merge ') || call.startsWith('gh api ')), false, `${label}: no poll, no merge`);
+    if (posts === 0) assert.match(result.out, /PR #42 already carries the refusal comment; not posting it again\./, label);
   }
 });
 
@@ -13262,5 +13414,141 @@ test('promoting production needs Pre-deploy verify from an app on .depot/check-r
     assert.equal(pushed(result), false, label);
     assert.match(result.out, /\.depot\/check-run-apps\.json holds no usable accepted check-run app list/, label);
     assert.equal(result.calls.filter((call) => call.startsWith('gh ')).length, 0, `${label}: no check run is read`);
+  }
+});
+
+// Secret scoping, step 1 (26 Nov 2026): no workflow a pull request can start
+// names a secret. A pull request run from a branch of this repository runs
+// the pull request's own copy of each workflow it triggers, and Depot hands
+// it every secret no attribute keeps from it: probe 5 (Draft #7072) found 13
+// of the 29 secret names main's workflows name present in such a run. When
+// no workflow a pull request can start needs a secret, each secret can be
+// limited in Depot to the branches its jobs run on (Fronk's step 2) without
+// breaking a job. The check reads each file whole, comments included: a
+// `${{ }}` on a shell comment line inside a run script is still evaluated,
+// and a line-based comment stripper cuts inside quoted values (lesson of
+// 26 Nov 2026, 2026-11-26-strip-yaml-comments-only-outside-quoted-scalars.md).
+//
+// The events a pull request starts: the pull_request family
+// (pull_request_target runs main's copy, but beside the pull request's code)
+// and a merge queue's merge_group run of the queued pull request. The
+// composites under .depot/actions count too: any job a pull request starts
+// can use one.
+const startedByPullRequest = (event) => event.startsWith('pull_request') || event === 'merge_group';
+// Exceptions: none. The test below fails on any entry, so an exception means
+// changing that assertion too, with its reason, in review.
+// Entry shape: { file, text (the trimmed line), reason }.
+const PULL_REQUEST_SECRET_EXCEPTIONS = Object.freeze([]);
+// secrets.NAME, secrets.* or secrets['NAME'], anywhere in the file.
+const SECRETS_NAMED = /(?<![\w.-])secrets(?:\.[\w*]|\s*\[)/i;
+// The context itself inside an expression: toJSON(secrets) hands over every one.
+const SECRETS_CONTEXT = /(?<![\w.-])secrets(?![\w-])/i;
+// A secrets: key below a job: `secrets: inherit` gives a called workflow
+// every secret. A job named secrets (ci.yml) sits two spaces deep.
+const SECRETS_KEY = /^ {4,}["']?secrets["']?[ \t]*:/i;
+// An expression's string literals, blanked to keep each offset: the word
+// 'secrets' in a string reads no secret.
+const blankStrings = (text) => text.replace(/'(?:[^'\n]|'')*'/g, (literal) => ' '.repeat(literal.length));
+// Each line of a file that reads the secrets context: { line (1-based), text }.
+const secretsReferences = (body) => {
+  const lines = body.split('\n');
+  const found = new Set();
+  lines.forEach((line, at) => {
+    if (SECRETS_NAMED.test(line) || SECRETS_KEY.test(line)) found.add(at);
+  });
+  // Every ${{ }}, which may span lines.
+  for (const expression of body.matchAll(/\$\{\{([\s\S]*?)\}\}/g)) {
+    const start = expression.index + 3;
+    for (const name of blankStrings(expression[1]).matchAll(new RegExp(SECRETS_CONTEXT.source, 'gi'))) {
+      found.add(body.slice(0, start + name.index).split('\n').length - 1);
+    }
+  }
+  // Every if: value, an expression without ${{ }}, with its continuation lines.
+  lines.forEach((line, at) => {
+    const key = /^(\s*(?:-\s+)?)if[ \t]*:(.*)$/.exec(line);
+    if (!key) return;
+    const value = [[at, key[2]]];
+    for (let next = at + 1; next < lines.length && (lines[next].trim() === '' || lines[next].search(/\S/) > key[1].length); next += 1) {
+      value.push([next, lines[next]]);
+    }
+    for (const [where, text] of value) if (SECRETS_CONTEXT.test(blankStrings(text))) found.add(where);
+  });
+  return [...found].sort((a, b) => a - b).map((at) => ({ line: at + 1, text: lines[at].trim() }));
+};
+// The files a pull request can start, or run as part of a job it starts.
+const pullRequestFiles = () =>
+  activeFiles().filter((file) => {
+    const body = read(file);
+    return /^runs:/m.test(body) || workflowTriggers(body).some(startedByPullRequest);
+  });
+// Each secret read in those files, as `file:line: text`.
+const pullRequestSecretReads = () =>
+  pullRequestFiles().flatMap((file) =>
+    secretsReferences(read(file))
+      .filter(({ text }) => !PULL_REQUEST_SECRET_EXCEPTIONS.some((entry) => entry.file === file && entry.text === text))
+      .map(({ line, text }) => `${file}:${line}: ${text}`),
+  );
+
+test('no workflow a pull request can start names a secret, in any job, step, env, with, run or if (secret scoping step 1, 26 Nov 2026)', () => {
+  assert.deepEqual(
+    pullRequestSecretReads(),
+    [],
+    'a file a pull request can start reads a secret: move that step to a workflow only a schedule, a dispatch or a lane push starts',
+  );
+});
+
+test('the pull-request secret scan reads every file a pull request can start, and those are the ones named here (secret scoping step 1)', () => {
+  // The control: a trigger read wrongly would leave a file out and pass.
+  assert.deepEqual(
+    pullRequestFiles().sort(),
+    [CI, DEVSECOPS, DOCKER_CACHE, PERF_BUDGETS, SETUP].sort(),
+    'a new file a pull request can start: the scan reads it too; name it here',
+  );
+  for (const event of ['pull_request', 'pull_request_target', 'pull_request_review', 'pull_request_review_comment', 'merge_group']) {
+    assert.equal(startedByPullRequest(event), true, event);
+  }
+  for (const event of ['push', 'schedule', 'workflow_dispatch']) assert.equal(startedByPullRequest(event), false, event);
+});
+
+test('the exception list for pull-request secret reads is empty (secret scoping step 1)', () => {
+  assert.deepEqual(
+    PULL_REQUEST_SECRET_EXCEPTIONS,
+    [],
+    'no workflow a pull request can start may read a secret; an exception changes this assertion, with its reason, in review',
+  );
+});
+
+test('the secrets matcher finds each form that reads a secret, and nothing else (secret scoping step 1)', () => {
+  const at = (body) => secretsReferences(body).map(({ line }) => line);
+  const job = (lines) => ['on:', '  pull_request:', 'jobs:', '  a:', '    runs-on: depot-ubuntu-24.04', ...lines].join('\n');
+  for (const [label, lines, expected] of [
+    ['a step env', ['    steps:', '      - run: x', '        env:', '          T: ${{ secrets.GH_AUTOMATION_PAT }}'], [9]],
+    ['a with input', ['    steps:', '      - uses: x/y@0', '        with:', '          token: ${{ secrets.GH_AUTOMATION_PAT }}'], [9]],
+    ['a run line', ['    steps:', '      - run: echo "${{ secrets.GH_AUTOMATION_PAT }}"'], [7]],
+    ['a shell comment inside a run script', ['    steps:', '      - run: |', '          # ${{ secrets.GH_AUTOMATION_PAT }}', '          true'], [8]],
+    ['a step if', ['    steps:', "      - if: secrets.GH_AUTOMATION_PAT != ''", '        run: x'], [7]],
+    ['a folded job if', ['    if: >-', "      github.event_name == 'push' &&", "      toJSON(secrets) != '{}'", '    steps:', '      - run: x'], [8]],
+    ['an index', ["    env:", "      T: ${{ secrets['GH_AUTOMATION_PAT'] }}"], [7]],
+    ['the object filter', ['    env:', '      T: ${{ toJSON(secrets.*) }}'], [7]],
+    ['the whole context', ['    env:', '      T: ${{ toJSON(secrets) }}'], [7]],
+    ['an expression over two lines', ['    env:', '      T: "${{', '        secrets.GH_AUTOMATION_PAT }}"'], [8]],
+    ['upper case', ['    env:', '      T: ${{ SECRETS.GH_AUTOMATION_PAT }}'], [7]],
+    ['secrets: inherit', ['    uses: ./.depot/workflows/x.yml', '    secrets: inherit'], [7]],
+  ]) {
+    assert.deepEqual(at(job(lines)), expected, label);
+  }
+  assert.deepEqual(at('env:\n  T: ${{ secrets.GH_AUTOMATION_PAT }}\n'), [2], 'a workflow env');
+  for (const [label, lines] of [
+    ['needs.secrets.result', ['    steps:', '      - run: echo "${{ needs.secrets.result }}"']],
+    ['a job named secrets', ['  secrets:', '    runs-on: depot-ubuntu-24.04']],
+    ['a needs list', ['    needs: [knowledge, secrets]', '    steps:', '      - run: x']],
+    ['a needs list over lines', ['    needs:', '      [', '        secrets,', '      ]']],
+    ['a word with secrets in it', ["              - 'scripts/railway-apply-secrets*'"]],
+    ['prose', ['    # Secrets (Depot CI): EXPO_TOKEN.', '    steps:', '      - run: echo "set it with: depot ci secrets set GH_AUTOMATION_PAT"']],
+    ['a string in an expression', ['    steps:', "      - run: echo \"${{ contains(github.event.pull_request.title, 'secrets') }}\""]],
+    ['a string in an if', ['    steps:', "      - if: github.event.label.name == 'secrets'", '        run: x']],
+    ['another context named secrets', ['    steps:', '      - run: echo "${{ inputs.secrets }} ${{ steps.secrets.outputs.ok }}"']],
+  ]) {
+    assert.deepEqual(at(job(lines)), [], label);
   }
 });

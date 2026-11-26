@@ -1,0 +1,56 @@
+# Native Depot CI — the weekly public source-map exposure probe.
+#
+# This probe ran as a step of devsecops.yml's gitleaks job until 26 Nov 2026.
+# A pull request starts devsecops.yml, and no workflow a pull request can
+# start may name a secret (secret scoping, step 1; scripts/ci-workflows.test.mjs),
+# while the probe needs the Cloudflare Access pair to read the admin host. So
+# it runs here, and only a schedule or a dispatch starts this workflow. What it
+# probes, the evidence it writes and its schedule are unchanged.
+#
+# One addition: the run fails when the Access pair is missing. The probe reads
+# a missing pair as "skip the admin host" and still exits 0, and a secret that
+# Depot limits to the workflow files that named it does not reach a new file.
+name: Public source-map probe
+
+on:
+  schedule:
+    # Weekly, Monday 04:00 UTC: the DevSecOps schedule it ran on before.
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-sourcemap-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: public source maps
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scheduled public source-map exposure probe
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CLOUDFLARE_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CLOUDFLARE_ACCESS_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CF_ACCESS_CLIENT_ID:-}" ] || [ -z "${CF_ACCESS_CLIENT_SECRET:-}" ]; then
+            echo "::error::The Cloudflare Access pair (CLOUDFLARE_ACCESS_CLIENT_ID and CLOUDFLARE_ACCESS_CLIENT_SECRET) did not reach this workflow, so the probe would skip the admin host and still pass. In Depot, let public-sourcemap-probe.yml read both."
+            exit 1
+          fi
+          mkdir -p release-evidence
+          node scripts/probe-public-sourcemaps.mjs --receipt release-evidence/public-sourcemaps.md
+      - name: Upload scheduled source-map evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: public-sourcemaps-${{ github.sha }}
+          path: release-evidence/public-sourcemaps.md
+          if-no-files-found: warn
+          retention-days: 30
