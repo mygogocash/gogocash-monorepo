@@ -152,7 +152,7 @@
 
 {"module":"optimise","calls":5,"inTransaction":0}
 
-{"module":"partner","calls":22,"inTransaction":0}
+{"module":"partner","calls":18,"inTransaction":0}
 
 {"module":"partner/chain","calls":1,"inTransaction":0}
 
