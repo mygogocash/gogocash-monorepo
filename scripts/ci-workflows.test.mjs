@@ -89,7 +89,7 @@ import {
   needsReplay as reviewerNeedsReplay,
 } from './ci-reviewer/eligibility.mjs';
 import { guide as reviewerGuide } from './ci-reviewer/github-fixture.mjs';
-import { buildSdkOptions as buildReviewerSdkOptions } from './ci-reviewer/sdk-options.mjs';
+import { buildSdkOptions as buildReviewerSdkOptions, modelCaps as reviewerModelCaps } from './ci-reviewer/sdk-options.mjs';
 import { formatComment as formatReviewerComment, renderVerdict as renderReviewerVerdict } from './ci-reviewer/verdict.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -2489,17 +2489,13 @@ test('native-android.yml runs eas build --local on 8-CPU Depot without leaking t
   assert.match(body, /eas build --local/, 'must use eas build --local');
   assert.match(body, /workflow_dispatch:/, 'native Android stays manual until Gate 3');
   assert.match(body, /secrets\.EXPO_TOKEN/, 'needs EXPO_TOKEN for EAS credentials');
-  assert.match(body, /secrets\.DEPOT_TOKEN/, 'optional DEPOT_TOKEN for Gradle cache');
+  // No profile reads Depot Cache (#7011 item 4, preview since #7026 review
+  // O4), so no Depot token and no sccache spike: the tests of item 4 below.
+  assert.doesNotMatch(body, /secrets\.DEPOT_TOKEN/, 'no profile passes a Depot token to the build');
   assert.doesNotMatch(body, /EXPO_PUBLIC_.*DEPOT/, 'never inline DEPOT_TOKEN into the client bundle');
-  assert.match(body, /enable_sccache/, 'sccache spike must be kill-switchable');
+  assert.doesNotMatch(body, /sccache/i, 'no profile installs or runs sccache');
   assert.match(body, /eas-cli@21\.2\.0/, 'native builds must use the newest policy-eligible EAS CLI');
   assert.doesNotMatch(body, /eas-cli@latest/, 'native builds must never install a moving EAS CLI');
-  assert.match(body, /SCCACHE_VERSION=0\.16\.0/, 'sccache must use the newest quarantined release');
-  assert.match(
-    body,
-    /aec995a83ad3dff3d14b6314e08858b7b73d35ca85a5bcf3d3a9ec07dee35588/,
-    'sccache archive must be verified against its official release checksum',
-  );
   assert.match(
     body,
     /EAS_LOCAL_BUILD_ARTIFACTS_DIR/,
@@ -2532,7 +2528,11 @@ test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () =>
   const bake = stripComments(read(DOCKER_CACHE));
   assert.match(bake, /depot\/bake-action@/, 'docker-cache must use depot/bake-action');
   assert.match(bake, /docker-bake\.hcl/, 'docker-cache must bake docker-bake.hcl');
-  assert.match(bake, /id-token:\s*write/, 'docker-cache needs OIDC for Depot');
+  assert.match(
+    bake,
+    /id-token:\s*write/,
+    "the bake keeps id-token: write as bake-action's fallback only: it uses the DEPOT_TOKEN Depot CI injects first (#7026 review L1)",
+  );
   assert.match(read(DEPOT_JSON), /"id"\s*:\s*"8jr212srbj"/, 'depot.json must pin project 8jr212srbj');
 });
 
@@ -3022,12 +3022,14 @@ test('staging smoke is scheduled twice daily and guards against production API h
   assert.match(w, /cron:\s*["']0 2,14 \* \* \*["']/, 'staging smoke runs at 02:00 and 14:00 UTC');
   assert.match(w, /workflow_dispatch:/, 'staging smoke must support manual runs');
   assert.match(w, /railway-acceptance\.sh/, 'must reuse scripts/railway-acceptance.sh');
-  // The staging fronts are built against api-preview, and railway-acceptance.sh
-  // expects that host to match API_URL. api-staging is only an alias of it.
+  // Staging is the preview environment (Fronk, 25 Nov 2026), reached through
+  // preview's own addresses; the next test pins them exactly. The preview fronts
+  // are built against api-preview, and railway-acceptance.sh expects that host
+  // to match API_URL. api-staging is only an alias of it.
   assert.match(w, /API_URL:\s*https:\/\/api-preview\.gogocash\.co/);
   assert.doesNotMatch(w, /API_URL:\s*https:\/\/api-staging\.gogocash\.co/);
-  assert.match(w, /ADMIN_URL:\s*https:\/\/admin-staging\.gogocash\.co/);
-  assert.match(w, /APP_WEB_URL:\s*https:\/\/app-staging\.gogocash\.co/);
+  assert.match(w, /ADMIN_URL:\s*https:\/\/admin-preview\.gogocash\.co/);
+  assert.match(w, /APP_WEB_URL:\s*https:\/\/preview\.gogocash\.co/);
   assert.match(w, /FOREIGN_API_HOSTS:\s*api\.gogocash\.co/);
   assert.match(w, /gototrack\/merchants/, 'staging smoke probes the GoGoTrack merchant catalog');
   assert.match(
@@ -3046,6 +3048,79 @@ test('staging smoke is scheduled twice daily and guards against production API h
     'admin hosts are Access-enforced; staging smoke needs the service-token secret',
   );
   assert.doesNotMatch(w, /ubuntu-latest/, 'staging smoke must not use GitHub-hosted runners');
+});
+
+// Fronk, 25 Nov 2026: "ok for staging i want to use preview environment". There
+// is no separate staging: the Staging smoke tests the preview environment
+// through preview's own addresses, and app-staging and admin-staging are retired
+// from the check. ADMIN_URL is the preview admin's own custom domain, behind the
+// Cloudflare Access edge like every admin custom domain; a railway.app address
+// would go round that edge.
+const STAGING_SMOKE_ENV = {
+  API_URL: 'https://api-preview.gogocash.co',
+  ADMIN_URL: 'https://admin-preview.gogocash.co',
+  APP_WEB_URL: 'https://preview.gogocash.co',
+};
+// The smoke job's steps after its checkout, in order.
+const STAGING_SMOKE_STEP_NAMES = [
+  'API health',
+  'GoGoTrack merchant catalog (401 tolerated — route requires auth)',
+  'Admin (expect redirect or 200)',
+  'Customer web',
+  'Involve postback (token optional)',
+  'Cross-env acceptance (railway-acceptance.sh)',
+];
+// sha256 of those steps with comments, trailing spaces and blank lines dropped.
+// It is main's text from before the 25 Nov 2026 change, which moved the
+// addresses and kept every check. Before this value moves, show that the
+// changed step's pass condition is no weaker.
+const STAGING_SMOKE_STEPS_SHA256 = '751cfa9407bd40065b1d256f29458986ef4d40d353951555bc268dca4c9c4246';
+
+test('staging smoke tests the preview environment through its own addresses and keeps every step (25 Nov 2026)', () => {
+  const w = read(STAGING_SMOKE);
+  const code = stripComments(w);
+  const envBlock = code.match(/^env:\n((?:(?: {2}.*)?\n)*)/m);
+  assert.ok(envBlock, 'staging smoke must keep its top-level env block');
+  const env = Object.fromEntries(
+    envBlock[1]
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const colon = line.indexOf(':');
+        return [line.slice(0, colon), line.slice(colon + 1).trim()];
+      }),
+  );
+  for (const [name, url] of Object.entries(STAGING_SMOKE_ENV)) {
+    assert.equal(env[name], url, `${name} must be ${url}: the smoke tests preview through its own addresses`);
+    assert.equal(
+      code.match(new RegExp(`^[ \\t]*${name}:`, 'gm'))?.length,
+      1,
+      `${name} is set once, in the top-level env, so no job or step can override it`,
+    );
+  }
+  assert.doesNotMatch(code, /app-staging|admin-staging|api-staging/, 'no staging host in the smoke: preview only');
+  assert.doesNotMatch(code, /railway\.app/, 'preview through its custom domains, never a railway.app address');
+
+  const [checkout, ...steps] = jobSteps(jobBlock(w, 'smoke'));
+  assert.match(checkout, /^ {6}- uses: actions\/checkout@/, 'the smoke checks out first: the acceptance step runs a repo script');
+  assert.deepEqual(
+    steps.map((step) => step.match(/^ {6}- name: (.*)$/m)?.[1]),
+    STAGING_SMOKE_STEP_NAMES,
+    'every smoke step stays, in order',
+  );
+  const text = steps
+    .join('\n')
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .filter(Boolean)
+    .join('\n');
+  assert.equal(
+    createHash('sha256').update(text).digest('hex'),
+    STAGING_SMOKE_STEPS_SHA256,
+    'a smoke step changed: show its pass condition is no weaker, then update STAGING_SMOKE_STEPS_SHA256',
+  );
+  assert.doesNotMatch(code, /continue-on-error|^\s*if:/m, 'no job or step of the smoke may be skipped or allowed to fail');
 });
 
 // Owner-approved 2026-10-22: the customer-app Playwright suite runs against the
@@ -4695,12 +4770,15 @@ test('Trivy consumers validate exact exceptions and image inputs before scanning
   assert.match(assetValidation, /scripts\/image-asset-magic-bytes\.test\.mjs/);
   assert.match(assetValidation, /permissions:\s*\n\s+contents:\s*read/);
   assert.doesNotMatch(assetValidation, /id-token:\s*write/, 'mutable PR validation must never receive OIDC authority');
-  assert.match(cacheWarm, /needs:\s*\[validate-assets\]/, 'OIDC bake must wait for asset validation');
-  assert.match(cacheWarm, /permissions:[\s\S]*?id-token:\s*write/, 'only the bake job receives Depot OIDC authority');
+  assert.match(cacheWarm, /needs:\s*\[validate-assets\]/, 'the bake must wait for asset validation');
+  // The bake authenticates with the DEPOT_TOKEN Depot CI injects into every
+  // job, validate-assets included; the grant is bake-action's fallback only
+  // (#7026 review L1).
+  assert.match(cacheWarm, /permissions:[\s\S]*?id-token:\s*write/, 'only the bake job has id-token: write');
   assert.doesNotMatch(
     cacheWarm,
     /scripts\/image-asset-magic-bytes\.test\.mjs/,
-    'OIDC-enabled bake job must not directly execute mutable PR validation code',
+    'the bake job must not directly execute mutable PR validation code',
   );
 });
 
@@ -5773,6 +5851,494 @@ test('DevSecOps lane reuse fails toward a full scan', () => {
   assert.equal(run('', true), 'reused=false', 'an API error must scan');
 });
 
+// #7020 cut 4 (25 Nov 2026): a push to main may reuse the pull request's
+// `semgrep · JS/TS` result instead of rescanning, only when GitHub's own
+// records prove it is the same scan of the same tree. Depot posts a pull
+// request run's check runs on the head commit, not on the merge-ref commit it
+// scanned, and GitHub deletes refs/pull/<n>/merge at merge (#7031: run
+// 83t9xnm9vs scanned 94cc8ac4, which has no check runs), so the step proves
+// that tree through the head H. Reuse needs all of:
+//   1. commits/<sha>/pulls answers exactly one pull request, merged into main,
+//      whose merge_commit_sha is the pushed commit. Never the commit subject:
+//      a title is author-controlled and can carry a false (#N).
+//   2. One non-forced commit: one parent P, and event.before is P.
+//   3. P is an ancestor of H (compare P...H: behind_by 0), and H's tree is the
+//      pushed commit's tree.
+//   4. Every DevSecOps / semgrep · JS/TS check run on H completed success, from
+//      depot-code-access, and the latest started at most 24 hours ago.
+//   5. Main had no force push and no deletion in the past week.
+// Anything else, an API error or a timeout scans as before. Gitleaks, trivy
+// (live vulnerability data), hidden code and provenance never reuse on main.
+const LANE_REUSE_STEP = 'Reuse the main scan of this exact commit (lane pushes only)';
+const LANE_REUSE_IF =
+  "github.event_name == 'push' && (github.ref == 'refs/heads/preview' || github.ref == 'refs/heads/production')";
+const PR_REUSE_STEP = 'Reuse the pull request scan of this exact tree (main pushes only)';
+const PR_REUSE_IF = "github.event_name == 'push' && github.ref == 'refs/heads/main'";
+const PR_REUSE_SCAN_IF = "steps.reuse.outputs.reused != 'true' && steps.pr-reuse.outputs.reused != 'true'";
+
+test('a main push may reuse a pull request scan for semgrep only, with github.token (#7020 cut 4)', () => {
+  const w = stripComments(read(DEVSECOPS));
+  const semgrep = jobBlock(w, 'semgrep');
+  const steps = jobSteps(semgrep);
+  assert.deepEqual(
+    steps.map(stepTitle),
+    [
+      LANE_REUSE_STEP,
+      PR_REUSE_STEP,
+      'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+      'Run Semgrep (owasp + typescript)',
+    ],
+    'semgrep runs the lane reuse, then the pull request reuse, then checkout and the scan',
+  );
+  const step = steps[1];
+  assert.equal(stepCondition(step), PR_REUSE_IF, 'the pull request reuse runs on a push to main only');
+  assert.match(step, /^ {8}id: pr-reuse\s*$/m);
+  const lines = step.split('\n');
+  const envAt = lines.indexOf('        env:');
+  const runAt = lines.indexOf('        run: |');
+  assert.ok(envAt > 0 && runAt > envAt, 'every input arrives through env, before the script');
+  assert.deepEqual(
+    lines.slice(envAt + 1, runAt).map((line) => line.trim()),
+    [
+      'GH_TOKEN: ${{ github.token }}',
+      'REPO: ${{ github.repository }}',
+      'SHA: ${{ github.sha }}',
+      'BEFORE: ${{ github.event.before }}',
+      'FORCED: ${{ github.event.forced }}',
+      'EVENT: ${{ github.event_name }}',
+      'REF: ${{ github.ref }}',
+      'CHECK_NAME: "semgrep · JS/TS"',
+      'CHECK_APP: depot-code-access',
+      'MAX_AGE_SECONDS: "86400"',
+    ],
+    'github.token is the only credential, and every input arrives through env',
+  );
+  assert.doesNotMatch(step, /uses:|secrets\./, 'the lookup runs no action and reads no secret');
+  const script = stepRunScript(semgrep, PR_REUSE_STEP);
+  assert.doesNotMatch(script, /\$\{\{/, 'no workflow expression is interpolated into the shell');
+  assert.match(script, /curl -fsS --max-time 20 /, 'every lookup is bounded');
+  assert.match(
+    script,
+    /"commits\/\$\{SHA\}\/pulls\?per_page=100"/,
+    "the pull request comes from GitHub's commit association",
+  );
+  assert.doesNotMatch(script, /message|subject|head_commit|\(#|search\//, 'never from the commit subject or a search');
+  assert.equal(script.split('reused=true').length, 2, 'one path writes reused=true');
+  for (const scanStep of steps.slice(2)) {
+    assert.equal(
+      stepCondition(scanStep),
+      PR_REUSE_SCAN_IF,
+      `${stepTitle(scanStep)} skips only on one of the two reuse answers`,
+    );
+  }
+  // Only semgrep: every other DevSecOps job scans on every main push.
+  for (const job of ['gitleaks', 'semgrep', 'trivy-fs']) {
+    const lane = jobSteps(jobBlock(w, job))[0];
+    assert.equal(stepTitle(lane), LANE_REUSE_STEP, `${job} keeps the lane reuse first`);
+    assert.equal(stepCondition(lane), LANE_REUSE_IF, `${job}: the lane reuse stays preview and production only`);
+  }
+  for (const job of ['gitleaks', 'trivy-fs', 'hidden-code', 'provenance', 'devsecops-gate']) {
+    assert.doesNotMatch(
+      jobBlock(w, job),
+      /pr-reuse|\/pulls\b|activity\?|compare\//,
+      `${job} must not reuse a pull request scan on main`,
+    );
+  }
+  for (const job of ['hidden-code', 'provenance']) {
+    for (const each of jobSteps(jobBlock(w, job))) {
+      assert.equal(stepCondition(each), undefined, `${job} runs every step on every event`);
+    }
+  }
+});
+
+const PR_REUSE = {
+  api: 'https://api.example.test',
+  sha: 'a'.repeat(40),
+  parent: 'b'.repeat(40),
+  head: 'c'.repeat(40),
+  tree: 'd'.repeat(40),
+  check: 'DevSecOps / semgrep · JS/TS',
+};
+const isoSecondsAgo = (seconds) =>
+  new Date(Date.now() - seconds * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+const semgrepRun = (fields = {}) => ({
+  id: 41,
+  name: PR_REUSE.check,
+  status: 'completed',
+  conclusion: 'success',
+  started_at: isoSecondsAgo(3600),
+  app: { slug: 'depot-code-access' },
+  details_url: 'https://depot.dev/orgs/o/workflows/w?job=j',
+  ...fields,
+});
+// The seven reads of a reuse, in order: the path each one asks for. The
+// activity log's period is the shortest that covers the pull request's age.
+const prReusePaths = (period = 'week') => {
+  const { sha, parent, head, check } = PR_REUSE;
+  return {
+    pulls: `commits/${sha}/pulls?per_page=100`,
+    commit: `git/commits/${sha}`,
+    compare: `compare/${parent}...${head}?per_page=1`,
+    head: `git/commits/${head}`,
+    checks: `commits/${head}/check-runs?check_name=${encodeURIComponent(check)}&filter=all&per_page=100`,
+    forcePushes: `activity?ref=refs/heads/main&time_period=${period}&activity_type=force_push&per_page=100`,
+    deletions: `activity?ref=refs/heads/main&time_period=${period}&activity_type=branch_deletion&per_page=100`,
+  };
+};
+// GitHub's answers for a pull request that may be reused, opened two days
+// ago. The pushed commit's title names another pull request (#999): the
+// reuse must never read it.
+const prReuseAnswers = () => {
+  const { sha, parent, head, tree } = PR_REUSE;
+  return {
+    pulls: [
+      {
+        number: 7,
+        created_at: isoSecondsAgo(2 * 86400),
+        merged_at: isoSecondsAgo(60),
+        merge_commit_sha: sha,
+        base: { ref: 'main' },
+        head: { sha: head },
+      },
+    ],
+    commit: {
+      sha,
+      tree: { sha: tree },
+      parents: [{ sha: parent }],
+      message: 'ci: a title that names another pull request (#999)',
+    },
+    compare: { status: 'ahead', ahead_by: 2, behind_by: 0 },
+    head: { sha: head, tree: { sha: tree }, parents: [{ sha: parent }], committer: { date: isoSecondsAgo(3 * 86400) } },
+    checks: { total_count: 1, check_runs: [semgrepRun()] },
+    forcePushes: [],
+    deletions: [],
+  };
+};
+const curlExit = (code) => ({ curlExit: code });
+// A fake curl: the last argument is the URL. It answers only the exact URLs it
+// was given, and any other URL gets exit 22 (an HTTP error), so a changed
+// query string cannot pass unseen.
+const ROUTED_CURL = [
+  '#!/usr/bin/env bash',
+  'url="${@: -1}"',
+  'printf "%s\\n" "$url" >> "$FAKE_DIR/calls"',
+  'for want in "$FAKE_DIR"/routes/*.url; do',
+  '  [ "$(cat "$want")" = "$url" ] || continue',
+  '  code="$(cat "${want%.url}.code")"',
+  '  [ "$code" = 0 ] || exit "$code"',
+  '  cat "${want%.url}.body"',
+  '  exit 0',
+  'done',
+  'exit 22',
+  '',
+].join('\n');
+// A fake clock: FAKE_NOW pins `date -u +%s`, FAKE_DATE_FAIL makes it fail.
+const FAKE_DATE = [
+  '#!/usr/bin/env bash',
+  'if [ -n "${FAKE_DATE_FAIL:-}" ]; then exit 1; fi',
+  'if [ -n "${FAKE_NOW:-}" ]; then echo "$FAKE_NOW"; exit 0; fi',
+  'exec /bin/date "$@"',
+  '',
+].join('\n');
+const isoAt = (seconds) => new Date(seconds * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+const prReuseRunner = () => {
+  const script = stepRunScript(jobBlock(read(DEVSECOPS), 'semgrep'), PR_REUSE_STEP);
+  const root = mkdtempSync(join(tmpdir(), 'devsecops-pr-reuse-'));
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'curl'), ROUTED_CURL);
+  writeFileSync(join(bin, 'date'), FAKE_DATE);
+  chmodSync(join(bin, 'curl'), 0o755);
+  chmodSync(join(bin, 'date'), 0o755);
+  let cases = 0;
+  return (answers = {}, env = {}, { period = 'week' } = {}) => {
+    const dir = join(root, `case-${cases++}`);
+    mkdirSync(join(dir, 'routes'), { recursive: true });
+    const merged = { ...prReuseAnswers(), ...answers };
+    for (const [route, path] of Object.entries(prReusePaths(period))) {
+      const answer = merged[route];
+      const base = join(dir, 'routes', route);
+      const failed = answer !== null && typeof answer === 'object' && 'curlExit' in answer;
+      writeFileSync(`${base}.url`, `${PR_REUSE.api}/repos/o/r/${path}`);
+      writeFileSync(`${base}.code`, failed ? String(answer.curlExit) : '0');
+      writeFileSync(`${base}.body`, failed ? '' : typeof answer === 'string' ? answer : JSON.stringify(answer));
+    }
+    const output = join(dir, 'output');
+    const summary = join(dir, 'summary');
+    writeFileSync(output, '');
+    // bash -e, as the runner starts a run step with no shell: set.
+    const result = spawnSync('bash', ['-e', '-c', script], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        FAKE_DIR: dir,
+        GITHUB_API_URL: PR_REUSE.api,
+        GITHUB_OUTPUT: output,
+        GITHUB_STEP_SUMMARY: summary,
+        GH_TOKEN: 'x',
+        REPO: 'o/r',
+        SHA: PR_REUSE.sha,
+        BEFORE: PR_REUSE.parent,
+        FORCED: 'false',
+        EVENT: 'push',
+        REF: 'refs/heads/main',
+        CHECK_NAME: 'semgrep · JS/TS',
+        CHECK_APP: 'depot-code-access',
+        MAX_AGE_SECONDS: '86400',
+        FAKE_NOW: '',
+        FAKE_DATE_FAIL: '',
+        ...env,
+      },
+    });
+    assert.equal(result.status, 0, `the lookup must never fail the job\n${result.stdout}\n${result.stderr}`);
+    const text = (file) => (existsSync(file) ? readFileSync(file, 'utf8').trim() : '');
+    return {
+      output: text(output),
+      summary: text(summary),
+      calls: text(join(dir, 'calls')).split('\n').filter(Boolean),
+    };
+  };
+};
+
+test('main-push reuse: one merged pull request with this tree and a recent passing scan is reused (#7020 cut 4)', () => {
+  const run = prReuseRunner();
+  const { api, sha, parent, head, tree } = PR_REUSE;
+  const reused = run();
+  assert.equal(reused.output, 'reused=true');
+  assert.deepEqual(
+    reused.calls,
+    Object.values(prReusePaths()).map((path) => `${api}/repos/o/r/${path}`),
+    'the seven reads, in order, and nothing else',
+  );
+  assert.match(reused.summary, /reused the scan of pull request 7\b/);
+  for (const named of [sha, parent, head, tree, 'check run 41', 'https://depot.dev/orgs/o/workflows/w?job=j']) {
+    assert.ok(reused.summary.includes(named), `the summary names ${named}`);
+  }
+  assert.doesNotMatch(
+    `${reused.summary}\n${reused.calls.join('\n')}`,
+    /999/,
+    'the commit subject never names the pull request',
+  );
+  // An older passing run does not block reuse while the latest is recent.
+  const older = semgrepRun({ id: 40, started_at: isoSecondsAgo(30 * 3600) });
+  assert.equal(run({ checks: { total_count: 2, check_runs: [older, semgrepRun()] } }).output, 'reused=true');
+});
+
+// Each refusal must scan, and must come from the rule the case is about: the
+// summary names the reason, so a case cannot pass by failing somewhere else.
+const prReuseRefuses = (run, label, answers, env, reason, options) => {
+  const { output, summary } = run(answers, env, options);
+  assert.equal(output, 'reused=false', `${label} must scan`);
+  assert.match(summary, /^Scanning in full: /, `${label} must say why it scans`);
+  assert.match(summary, reason, `${label} must be refused for its own reason, not: ${summary}`);
+};
+
+test('main-push reuse rule 1: exactly one pull request, merged into main, whose merge commit is this push', () => {
+  const run = prReuseRunner();
+  const [pull] = prReuseAnswers().pulls;
+  const scans = (label, pulls, reason = /exactly one pull request merged into main as this commit/) =>
+    prReuseRefuses(run, label, { pulls }, {}, reason);
+  scans('no pull request', []);
+  scans('two pull requests', [pull, { ...pull, number: 8 }]);
+  scans('an unmerged pull request', [{ ...pull, merged_at: null }]);
+  scans('a pull request into another branch', [{ ...pull, base: { ref: 'preview' } }]);
+  scans('another merge commit', [{ ...pull, merge_commit_sha: 'e'.repeat(40) }]);
+  scans('a merged_at that is not a time', [{ ...pull, merged_at: false }]);
+  scans('an empty merged_at', [{ ...pull, merged_at: '' }]);
+  scans('an unreadable number', [{ ...pull, number: '7x' }], /names no head commit/);
+  scans('a number with a leading zero', [{ ...pull, number: '07' }], /names no head commit/);
+  scans('an opening time before 1970', [{ ...pull, created_at: '1969-12-31T00:00:00Z' }], /no readable opening time/);
+  scans('an error object', { message: 'Not Found' });
+  scans('an unreadable head', [{ ...pull, head: { sha: 'not-a-sha' } }], /names no head commit/);
+  scans('no opening time', [{ ...pull, created_at: null }], /no readable opening time/);
+});
+
+test('main-push reuse rule 2: one non-forced commit, and the push moved main from its parent', () => {
+  const run = prReuseRunner();
+  const { commit } = prReuseAnswers();
+  const scans = (label, answers, env, reason) => prReuseRefuses(run, label, answers, env, reason);
+  scans('a forced push', {}, { FORCED: 'true' }, /the push was forced/);
+  scans('a push that does not say whether it was forced', {}, { FORCED: '' }, /the push was forced, or did not say/);
+  scans('a push of more than one commit', {}, { BEFORE: 'e'.repeat(40) }, /did not move main from the parent/);
+  scans('a push that names no earlier tip', {}, { BEFORE: '' }, /names no earlier tip/);
+  scans('a push that names no commit', {}, { SHA: '' }, /names no commit/);
+  const twoParents = { ...commit, parents: [{ sha: PR_REUSE.parent }, { sha: 'f'.repeat(40) }] };
+  scans('a merge commit', { commit: twoParents }, {}, /exactly one parent/);
+  scans('a root commit', { commit: { ...commit, parents: [] } }, {}, /exactly one parent/);
+});
+
+test('main-push reuse rule 3: the pull request head contains main and has this commit tree', () => {
+  const run = prReuseRunner();
+  const { commit } = prReuseAnswers();
+  const scans = (label, answers, reason) => prReuseRefuses(run, label, answers, {}, reason);
+  scans(
+    'a behind_by that is a string',
+    { compare: { status: 'ahead', ahead_by: 2, behind_by: '0' } },
+    /main moved after the pull request head was made/,
+  );
+  scans(
+    'two equal trees that are not tree ids',
+    { commit: { ...commit, tree: { sha: 'not-a-tree' } }, head: { sha: PR_REUSE.head, tree: { sha: 'not-a-tree' } } },
+    /no readable tree/,
+  );
+  scans(
+    'main moved after the head was made',
+    { compare: { status: 'diverged', ahead_by: 2, behind_by: 3 } },
+    /main moved after the pull request head was made/,
+  );
+  scans('a compare with no behind_by', { compare: { status: 'ahead', ahead_by: 2 } }, /gave no behind_by/);
+  scans(
+    'a head with another tree',
+    { head: { sha: PR_REUSE.head, tree: { sha: 'f'.repeat(40) } } },
+    /head has a different tree/,
+  );
+  scans('a pushed commit with no tree', { commit: { ...prReuseAnswers().commit, tree: {} } }, /no readable tree/);
+  const { head } = prReuseAnswers();
+  scans('a head with no date', { head: { ...head, committer: {} } }, /head commit has no readable date/);
+  scans(
+    'a head dated before 1970',
+    { head: { ...head, committer: { date: '1969-12-31T00:00:00Z' } } },
+    /head commit has no readable date/,
+  );
+});
+
+test('main-push reuse rule 4: every semgrep run on the head passed, from Depot, the latest within 24 hours', () => {
+  const run = prReuseRunner();
+  const runs = (...checkRuns) => ({ total_count: checkRuns.length, check_runs: checkRuns });
+  const scans = (label, checks) =>
+    prReuseRefuses(run, label, { checks }, {}, /not every semgrep · JS\/TS run on the pull request head passed/);
+  scans('a failed run', runs(semgrepRun({ conclusion: 'failure' })));
+  // A passing run cannot hide a failed one, whoever posted it: every run counts.
+  scans(
+    'a passing run beside a failed one',
+    runs(semgrepRun({ id: 40, conclusion: 'failure', started_at: isoSecondsAgo(7200) }), semgrepRun()),
+  );
+  scans('a cancelled run', runs(semgrepRun({ conclusion: 'cancelled' })));
+  scans('a run still in progress', runs(semgrepRun({ status: 'in_progress', conclusion: null })));
+  scans('a success that is not completed', runs(semgrepRun({ status: 'in_progress' })));
+  scans('a run from another app', runs(semgrepRun({ app: { slug: 'github-actions' } })));
+  scans('another check', runs(semgrepRun({ name: 'DevSecOps / trivy · filesystem' })));
+  scans('no run', runs());
+  scans('a page that does not hold every run', { total_count: 101, check_runs: [semgrepRun()] });
+  scans('a latest run older than 24 hours', runs(semgrepRun({ started_at: isoSecondsAgo(25 * 3600) })));
+  scans('an unreadable start time', runs(semgrepRun({ started_at: 'yesterday' })));
+});
+
+test('main-push reuse rule 5: main had no force push and no deletion in the past week', () => {
+  const run = prReuseRunner();
+  const logged = (activity_type) => [
+    { id: 1, ref: 'refs/heads/main', activity_type, before: PR_REUSE.parent, after: 'e'.repeat(40) },
+  ];
+  prReuseRefuses(run, 'a force push of main', { forcePushes: logged('force_push') }, {}, /a force_push of main/);
+  prReuseRefuses(run, 'a deletion of main', { deletions: logged('branch_deletion') }, {}, /a branch_deletion of main/);
+  prReuseRefuses(
+    run,
+    'an error object',
+    { deletions: { message: 'Resource not accessible by integration' } },
+    {},
+    /a branch_deletion of main in the past week, or is unreadable/,
+  );
+});
+
+// A re-run keeps the merge its first run built, and H may be the head of more
+// than one pull request. Every build of H came after H was made, so the window
+// for rule 5 starts when H was made or the pull request was opened, whichever
+// is earlier, and is never shorter than a week.
+test('main-push reuse rule 5: the activity log covers the time since the head was made or the pull request opened (#7020 cut 4)', () => {
+  const run = prReuseRunner();
+  const now = 1_800_000_000;
+  const day = 86400;
+  const clock = { FAKE_NOW: String(now) };
+  const { pulls: [pull], head } = prReuseAnswers();
+  // The pull request opened `opened` seconds ago; its head was made `made` seconds ago.
+  const aged = (opened, made = opened - 3600) => ({
+    pulls: [{ ...pull, created_at: isoAt(now - opened) }],
+    head: { ...head, committer: { date: isoAt(now - made) } },
+    checks: { total_count: 1, check_runs: [semgrepRun({ started_at: isoAt(now - 3600) })] },
+  });
+  for (const [age, period] of [
+    [6 * day, 'week'],
+    [6 * day + 1, 'month'],
+    [27 * day, 'month'],
+    [27 * day + 1, 'quarter'],
+    [88 * day, 'quarter'],
+    [88 * day + 1, 'year'],
+    [360 * day, 'year'],
+  ]) {
+    const reused = run(aged(age), clock, { period });
+    assert.equal(reused.output, 'reused=true', `a pull request opened ${age} s ago is checked over the past ${period}`);
+    assert.match(reused.summary, new RegExp(`in the past ${period}, which covers the time since the head was made`));
+  }
+  // A head made before its pull request was opened, as when it heads an older pull request too.
+  assert.equal(run(aged(2 * day, 20 * day), clock, { period: 'month' }).output, 'reused=true');
+  // With only a week of the log on offer, that head must still ask for the month.
+  prReuseRefuses(run, 'a 20-day-old head checked over a week only', aged(2 * day, 20 * day), clock, /lookup failed/);
+  prReuseRefuses(run, 'a pull request opened more than 360 days ago', aged(360 * day + 1), clock, /older than the activity log covers/);
+  prReuseRefuses(run, 'a head made more than 360 days ago', aged(2 * day, 360 * day + 1), clock, /older than the activity log covers/);
+  const forcePushes = [
+    { id: 1, ref: 'refs/heads/main', activity_type: 'force_push', before: PR_REUSE.parent, after: 'e'.repeat(40) },
+  ];
+  prReuseRefuses(
+    run,
+    'a force push of main within the month a 20-day-old pull request needs',
+    { ...aged(20 * day), forcePushes },
+    clock,
+    /a force_push of main in the past month/,
+    { period: 'month' },
+  );
+  prReuseRefuses(
+    run,
+    'a force push of main within the month a 20-day-old head needs',
+    { ...aged(2 * day, 20 * day), forcePushes },
+    clock,
+    /a force_push of main in the past month/,
+    { period: 'month' },
+  );
+});
+
+test('main-push reuse: the 24-hour limit is inclusive, and a clock that cannot be read scans (#7020 cut 4)', () => {
+  const run = prReuseRunner();
+  const now = 1_800_000_000;
+  const clock = { FAKE_NOW: String(now) };
+  const { pulls: [pull], head } = prReuseAnswers();
+  const startedAt = (seconds) => ({
+    pulls: [{ ...pull, created_at: isoAt(now - 2 * 86400) }],
+    head: { ...head, committer: { date: isoAt(now - 3 * 86400) } },
+    checks: { total_count: 1, check_runs: [semgrepRun({ started_at: isoAt(seconds) })] },
+  });
+  assert.equal(run(startedAt(now - 86400), clock).output, 'reused=true', 'a run exactly 24 hours old is reused');
+  prReuseRefuses(run, 'a run 24 hours and 1 second old', startedAt(now - 86401), clock, /not every semgrep/);
+  prReuseRefuses(run, 'a clock that fails', {}, { FAKE_DATE_FAIL: '1' }, /the clock could not be read/);
+  prReuseRefuses(run, 'a clock that prints no number', {}, { FAKE_NOW: 'soon' }, /the clock could not be read/);
+  // Bash reads a leading zero as octal; such a number must scan, never abort the step.
+  prReuseRefuses(run, 'a clock with a leading zero', {}, { FAKE_NOW: '0850' }, /the clock could not be read/);
+});
+
+test('main-push reuse fails closed: only a push to main, and any error, timeout or unreadable answer scans', () => {
+  const run = prReuseRunner();
+  for (const EVENT of ['pull_request', 'schedule', 'workflow_dispatch']) {
+    prReuseRefuses(run, `a ${EVENT} run`, {}, { EVENT }, /not a push to main/);
+  }
+  prReuseRefuses(run, 'a lane push', {}, { REF: 'refs/heads/preview' }, /not a push to main/);
+  // Per read: the reason for an HTTP error or a timeout, then for an unreadable answer.
+  const reasons = {
+    pulls: [/pull request lookup failed/, /exactly one pull request/],
+    commit: [/the commit lookup failed/, /exactly one parent/],
+    compare: [/compare lookup failed/, /compare lookup failed/],
+    head: [/head commit lookup failed/, /head commit lookup failed/],
+    checks: [/check-run lookup failed/, /not every semgrep/],
+    forcePushes: [/activity log lookup failed/, /force_push of main in the past week, or is unreadable/],
+    deletions: [/activity log lookup failed/, /branch_deletion of main in the past week, or is unreadable/],
+  };
+  assert.deepEqual(Object.keys(reasons), Object.keys(prReusePaths()), 'every read is covered');
+  for (const [route, [failed, unreadable]] of Object.entries(reasons)) {
+    prReuseRefuses(run, `an HTTP error from ${route}`, { [route]: curlExit(22) }, {}, failed);
+    prReuseRefuses(run, `a timeout from ${route}`, { [route]: curlExit(28) }, {}, failed);
+    prReuseRefuses(run, `an unreadable ${route} answer`, { [route]: 'not json' }, {}, unreadable);
+  }
+});
+
 // #6768 item 2: pull request runs only read caches, and one main-only job
 // writes them. Depot Cache scopes entries by repository, not by branch. Main
 // push run 8l78fvb12r restored turbo-Linux-45a69b050b..., which pull request
@@ -5783,6 +6349,14 @@ test('DevSecOps lane reuse fails toward a full scan', () => {
 const CACHE_WRITER = 'cache-writer';
 const CACHE_WRITER_IF = "github.event_name == 'push' && github.ref == 'refs/heads/main'";
 const HIDDEN_CODE_AT_SHA = 'node scripts/check-hidden-code.mjs --ref "$GITHUB_SHA"';
+// #7026 review L3: a job that scans $GITHUB_SHA and then builds or saves must
+// work on that commit's tree. Its one checkout takes no input: a ref: or a
+// repository: would put another tree in the workspace than the scan read.
+const assertChecksOutTheScannedCommit = (steps) => {
+  const checkouts = steps.filter((step) => /^actions\/checkout@/.test(actionOf(step)));
+  assert.equal(checkouts.length, 1, 'one checkout, of the commit the scan reads');
+  assert.doesNotMatch(checkouts[0], /^\s*with:/m, "the checkout takes no input, so it checks out the run's own commit");
+};
 const CACHE_PIN = '55cc8345863c7cc4c66a329aec7e433d2d1c52a9';
 // Keys saved before #6768, when every pull request run could save.
 const PRE_6768_KEYS = [
@@ -5934,6 +6508,7 @@ test('exactly one job writes caches: ci.yml cache-writer, on a push to main, aft
   assert.equal(/^ {4}if:\s*(.+?)\s*$/m.exec(job)?.[1], CACHE_WRITER_IF, 'a push to main only; a depot ci run has ref main but is not a push');
   assert.match(job, /cache-write:\s*"true"/);
   const steps = jobSteps(job);
+  assertChecksOutTheScannedCommit(steps);
   const scanAt = steps.findIndex((step) => step.includes(HIDDEN_CODE_AT_SHA));
   assert.ok(scanAt > 0, 'the writer scans the exact commit it saves');
   for (const step of steps.slice(0, scanAt)) {
@@ -7012,8 +7587,33 @@ test('CI gate names the merge commit a pull request run tested, and the pull req
 // has no input that keeps a build from writing it: `no-cache` is documented
 // only as "Do not use cache when building the image". So no run a pull
 // request starts may build in Depot at all.
+//
+// The sweep matches written forms only (#7026 review L2, first pass F3). After
+// `depot configure-docker`, `docker build`, `docker buildx build` and `docker
+// compose build` run on Depot builders (depot.dev/docs/container-builds/
+// how-to-guides/docker-build), and so do Docker's build actions; a root npm
+// script that runs `depot bake` or `depot build` builds there too. Lines
+// continued with `\` are joined first. Code a step runs (a test file, an
+// install script) can still build with the DEPOT_TOKEN Depot CI injects into
+// every job, pull requests included (#7026 review O1), and no sweep sees that.
+const DEPOT_BUILD_ACTION = /^(depot|docker)\/(bake|build-push)-action@/;
+const DEPOT_BUILD_RUN =
+  /\bdepot\s+(bake|build)\b|\bdocker\s+((buildx|image|builder|depot)\s+)?(build|bake)\b|\bdocker(\s+|-)compose\b.*\bbuild\b/;
+const DEPOT_SCRIPT_RUN = new RegExp(
+  `\\bnpm\\s+run(-script)?\\s+(${
+    Object.entries(JSON.parse(read('package.json')).scripts)
+      .filter(([, command]) => DEPOT_BUILD_RUN.test(command))
+      .map(([name]) => escapeRegExp(name))
+      .join('|') || '(?!)'
+  })(?=\\s|$)`,
+);
+const joinedLines = (step) => step.replace(/\\\r?\n/g, ' ');
 const buildsWithDepot = (step) =>
-  /^depot\/(bake|build-push)-action@/.test(actionOf(step)) || /\bdepot[ \t]+(bake|build)\b/.test(step);
+  DEPOT_BUILD_ACTION.test(actionOf(step)) || DEPOT_BUILD_RUN.test(joinedLines(step)) || DEPOT_SCRIPT_RUN.test(joinedLines(step));
+// A step after which any later step of its job can build in Depot: the CLI's
+// setup, or Docker's builds routed there.
+const opensDepotBuilds = (step) =>
+  /^depot\/setup-action@/.test(actionOf(step)) || /\bdepot\s+configure-docker\b/.test(joinedLines(step));
 // A workflow's triggers: the keys two spaces deep under its `on:` block. Any
 // other shape fails here instead of reading as no trigger.
 const workflowTriggers = (body) => {
@@ -7024,12 +7624,17 @@ const workflowTriggers = (body) => {
 };
 const jobCondition = (body, job) => /^ {4}if:\s*(.+?)\s*$/m.exec(jobBlock(body, job))?.[1];
 
-test('no run a pull request starts builds in Depot, the project images.yml builds release images in (#7011 item 3)', () => {
-  const builds = activeSteps().filter(({ step }) => buildsWithDepot(step));
+test('no workflow step a pull-request run reaches builds in Depot (written forms; #7011 item 3)', () => {
+  const builds = activeSteps().filter(({ step }) => buildsWithDepot(step) || opensDepotBuilds(step));
   assert.deepEqual(
-    builds.map(placeOf).sort(),
-    [`${DOCKER_CACHE} bake: Bake cache-warm group`, `${IMAGES} publish: Bake immutable candidates`].sort(),
-    'a new Depot build needs its own pull-request scope test first',
+    builds.map((place) => placeOf(place).replace(/@[0-9a-f]{40}$/, '')).sort(),
+    [
+      `${DOCKER_CACHE} bake: depot/setup-action`,
+      `${DOCKER_CACHE} bake: Bake cache-warm group`,
+      `${IMAGES} publish: depot/setup-action`,
+      `${IMAGES} publish: Bake immutable candidates`,
+    ].sort(),
+    'a new Depot build, Depot CLI setup or `depot configure-docker` needs its own pull-request scope test first',
   );
   for (const place of builds) {
     const body = read(place.file);
@@ -7059,7 +7664,9 @@ test('the docker-cache bake runs on a push to main only, so a pull request, a ma
       );
     }
   }
-  // Pull requests keep the image-input validation, which holds no OIDC.
+  // Pull requests keep the image-input validation. It has no id-token grant,
+  // but it holds the DEPOT_TOKEN Depot CI injects into every job (#7026
+  // review L1), so its scope here is the YAML, not the credential.
   assert.ok(workflowTriggers(body).includes('pull_request'));
   assert.equal(jobCondition(body, 'validate-assets'), undefined, 'every pull request still validates the image inputs');
 });
@@ -7073,6 +7680,14 @@ test('the docker-cache bake scans the exact commit for hidden code before it bak
   }
   const bakeAt = steps.findIndex(buildsWithDepot);
   assert.ok(scanAt < bakeAt, 'the scan passes before the bake starts');
+  // #7026 review L3: the bake builds the commit the scan read. Nothing but the
+  // Depot CLI's setup runs between the two to change the tree.
+  assertChecksOutTheScannedCommit(steps);
+  assert.deepEqual(
+    steps.slice(scanAt + 1, bakeAt).map((step) => actionOf(step).replace(/@.*$/, '')),
+    ['depot/setup-action'],
+    'only the Depot CLI setup runs between the scan and the bake',
+  );
   // A condition such as always() would run the bake after a failed scan.
   for (const step of steps.slice(scanAt, bakeAt + 1)) {
     assert.equal(stepCondition(step), undefined, `${stepTitle(step)} must run only when every step before it passed`);
@@ -7085,8 +7700,9 @@ test('the docker-cache bake scans the exact commit for hidden code before it bak
 // every job, and its ~/.gradle/init.gradle points Gradle at Depot Cache
 // whenever org.gradle.caching is true, which withDepotBuildCache always sets
 // (depot.dev/docs/cache/integrations/gradle). Any job can write Depot Cache,
-// pull requests included, so a release profile uses neither. Only preview,
-// the internal-distribution profile, may.
+// pull requests included, so no profile uses either. That includes preview:
+// its build step holds EXPO_TOKEN too, and a planted Gradle entry for build
+// logic would run in its Gradle daemon (#7026 review O4).
 
 // Evaluates a GitHub expression with the runner's operand semantics: `a && b`
 // is a when a is falsy and b otherwise, `a || b` is a when a is truthy, so
@@ -7164,10 +7780,12 @@ const nativeAndroidProfiles = () => {
 // as the runner resolves it, and the org.gradle.caching value in
 // GRADLE_USER_HOME after every step before the build has run (a later key in
 // a properties file wins).
-const simulateNativeAndroid = ({ profile, sccache }) => {
+const simulateNativeAndroid = (profile) => {
   const values = {
     'inputs.profile': profile,
-    'inputs.enable_sccache': sccache,
+    // The sccache spike's old input, at its old default, so a step that
+    // brings the spike back runs here.
+    'inputs.enable_sccache': true,
     'secrets.DEPOT_TOKEN': 'the-depot-secret',
   };
   const steps = jobSteps(jobBlock(read(NATIVE_ANDROID), 'android'));
@@ -7203,29 +7821,24 @@ const simulateNativeAndroid = ({ profile, sccache }) => {
     rmSync(home, { recursive: true, force: true });
   }
 };
-const releaseProfiles = () => nativeAndroidProfiles().filter((profile) => profile !== 'preview');
 
-test('a release native-android build runs no sccache, so it compiles nothing from Depot Cache (#7011 item 4)', () => {
-  for (const profile of releaseProfiles()) {
-    for (const sccache of [true, false]) {
-      const { ran } = simulateNativeAndroid({ profile, sccache });
-      assert.deepEqual(ran.filter((step) => /sccache/i.test(step)).map(stepTitle), [], `${profile}: no step runs sccache`);
-    }
+test('no native-android build runs sccache, so none compiles from Depot Cache (#7011 item 4, preview since #7026 review O4)', () => {
+  for (const profile of nativeAndroidProfiles()) {
+    const { ran } = simulateNativeAndroid(profile);
+    assert.deepEqual(ran.filter((step) => /sccache/i.test(step)).map(stepTitle), [], `${profile}: no step runs sccache`);
   }
-  // Only the install step sets a compiler launcher, so no job or workflow env
-  // can route a release build through sccache.
-  const body = stripComments(read(NATIVE_ANDROID));
-  const install = jobSteps(jobBlock(body, 'android')).find((step) => /Install sccache/.test(stepTitle(step)));
-  const launchers = (text) => (text.match(/COMPILER_LAUNCHER|RUSTC_WRAPPER/g) ?? []).length;
-  assert.ok(launchers(install) > 0 && launchers(body) === launchers(install), 'the launcher is set in the install step only');
-  // Preview still runs the spike when asked.
-  const preview = simulateNativeAndroid({ profile: 'preview', sccache: true }).ran.map(stepTitle);
-  assert.ok(preview.some((title) => /Install sccache/.test(title)), 'preview keeps the sccache spike');
+  // Depot's SCCACHE_WEBDAV_* do nothing without a compiler launcher, and no
+  // step, job or workflow env sets one.
+  assert.doesNotMatch(
+    stripComments(read(NATIVE_ANDROID)),
+    /sccache|COMPILER_LAUNCHER|RUSTC_WRAPPER/i,
+    'nothing may route a build through sccache',
+  );
 });
 
-test('a release native-android build has the Gradle build cache off in GRADLE_USER_HOME and no Depot token (#7011 item 4)', () => {
-  for (const profile of releaseProfiles()) {
-    const { env, caching } = simulateNativeAndroid({ profile, sccache: true });
+test('every native-android build has the Gradle build cache off in GRADLE_USER_HOME and no Depot token (#7011 item 4, preview since #7026 review O4)', () => {
+  for (const profile of nativeAndroidProfiles()) {
+    const { env, caching } = simulateNativeAndroid(profile);
     // GRADLE_USER_HOME's gradle.properties outranks the project's file, where
     // withDepotBuildCache writes org.gradle.caching=true; only a -D or
     // --build-cache on the command line outranks it.
@@ -7235,32 +7848,27 @@ test('a release native-android build has the Gradle build cache off in GRADLE_US
     // for TURBO_TOKEN, #6768).
     assert.equal(env.DEPOT_TOKEN, '', `${profile}: no Depot token in the build step`);
   }
-  const preview = simulateNativeAndroid({ profile: 'preview', sccache: true });
-  assert.equal(preview.caching, undefined, 'preview keeps the build cache');
-  assert.equal(preview.env.DEPOT_TOKEN, 'the-depot-secret', 'preview keeps the Depot Gradle cache');
   assert.doesNotMatch(
     stripComments(read(NATIVE_ANDROID)),
-    /--build-cache|-Dorg\.gradle\.caching|org\.gradle\.caching=true/,
-    'nothing in the workflow may turn the build cache back on',
+    /secrets\.DEPOT_TOKEN|--build-cache|-Dorg\.gradle\.caching|org\.gradle\.caching=true/,
+    'nothing in the workflow may pass a Depot token or turn the build cache back on',
   );
 });
 
-test('a release native-android build neither restores nor saves an EAS cache (#7011 item 4)', () => {
-  for (const profile of releaseProfiles()) {
-    const { env } = simulateNativeAndroid({ profile, sccache: true });
-    // Expo documents both as overriding EAS_USE_CACHE.
-    assert.equal(env.EAS_RESTORE_CACHE, '0', `${profile}: no EAS cache restore`);
-    assert.equal(env.EAS_SAVE_CACHE, '0', `${profile}: no EAS cache save`);
+test('no native-android build restores or saves an EAS ccache (#7011 item 4, preview since #7026 review O4)', () => {
+  for (const profile of nativeAndroidProfiles()) {
+    const { env } = simulateNativeAndroid(profile);
+    // Both override EAS_USE_CACHE, for the ccache restore and save only
+    // (build-tools 21.1.0, which eas-cli 21.2.0 runs).
+    assert.equal(env.EAS_RESTORE_CACHE, '0', `${profile}: no EAS ccache restore`);
+    assert.equal(env.EAS_SAVE_CACHE, '0', `${profile}: no EAS ccache save`);
   }
-  const preview = simulateNativeAndroid({ profile: 'preview', sccache: true });
-  assert.equal(preview.env.EAS_RESTORE_CACHE, '', 'preview: EAS_USE_CACHE decides');
-  assert.equal(preview.env.EAS_SAVE_CACHE, '', 'preview: EAS_USE_CACHE decides');
   // eas.json's profile env outranks the step env (eas-cli 21.2.0,
-  // build-tools context.ts), so it must not set either one for a release
-  // profile to anything but "0".
+  // build-tools context.ts), so it must not set either one for any profile
+  // to anything but "0".
   const build = JSON.parse(read('apps/app/eas.json')).build;
   const profileEnv = (name) => ({ ...(build[name].extends ? profileEnv(build[name].extends) : {}), ...build[name].env });
-  for (const profile of releaseProfiles()) {
+  for (const profile of nativeAndroidProfiles()) {
     for (const name of ['EAS_RESTORE_CACHE', 'EAS_SAVE_CACHE']) {
       const value = profileEnv(profile)[name];
       assert.ok(value === undefined || value === '0', `eas.json ${profile} sets ${name}=${value}, which outranks the workflow`);
@@ -10996,6 +11604,192 @@ test('CI reviewer v2: a review that never started gets the bare line, and the gu
     assert.equal(line.includes(counted), true, line);
     assert.doesNotMatch(line, /spent nothing, and must be started again/);
   }
+});
+
+// L-1 of the binding review of #7030 at 86f160a. The post step writes its mark
+// just after a comment GitHub took. A cancel in that moment can leave two
+// lines, and so can a mark that cannot be written: the step ends red with no
+// mark, and the last step posts the bare line too, when it can still write its
+// own file. The guide named only the cancel.
+test('CI reviewer v2: a mark that cannot be written after a posted comment can leave two lines, the second at 5.00 USD, and the guide names it beside the cancel', () => {
+  const paid = { 'needs.gate.outputs.inputs_ok': 'yes', 'needs.gate.outputs.paid': 'on' };
+  const head = reviewerGuide().head;
+  const head7 = head.slice(0, 7);
+  const table = loadReviewerTable();
+  const record = reviewerSummaryLine({
+    label: table.accounts[0].label,
+    credit: table.accounts[0].credits[0].name,
+    model: 'claude-opus-5-5',
+    costCents: 984,
+    verdict: 'NO VERDICT (redacted)',
+  });
+  const uploaded = {
+    post: (out) => writeCiReviewerArtifact(out, head),
+    redacted: (out) => {
+      mkdirSync(out, { recursive: true });
+      writeFileSync(join(out, 'post.txt'), 'redacted\n');
+      writeFileSync(join(out, 'summary.txt'), `${record}\n`);
+    },
+  };
+  const bareLine = `CI review NO VERDICT (review lost) at ${head7}`;
+  // Each place the post step writes its mark: after the comment main's
+  // re-check built, for post and for redacted, and after the post step's own
+  // bare line. Each with what the ledger counts for that one line.
+  for (const [name, word, env, first, cents] of [
+    ['the verdict', 'post', {}, `CI review VERDICT: PASS at ${head7}`, 125],
+    ['the redacted line', 'redacted', {}, `CI review NO VERDICT (redacted) at ${head7}`, 984],
+    ["the post step's own bare line", 'post', { GH_STUB_FAIL_FIRST: '3' }, `CI review NO VERDICT (comment failed) at ${head7}`, 500],
+  ]) {
+    const job = (download) =>
+      runCiReviewerPostJob({
+        context: { ...paid, 'needs.review.result': 'success', 'needs.review.outputs.comment': word, 'needs.review.outputs.verdict_artifact_id': '42' },
+        module: ciReviewerRealPostCheck(),
+        download,
+        env: { CI_REVIEWER_HEAD: head, ...env },
+      });
+    // The control: the mark is written, and the last step posts nothing. One line.
+    const marked = job(uploaded[word]);
+    assert.deepEqual(marked.postedLines, [first], name);
+    assert.equal(marked.steps.at(-1), `${CI_REVIEWER_BARE_STEP}: 0`, name);
+    assert.equal(ciReviewerLedgerOf(marked.posted), cents, name);
+    // A folder where the mark goes: GitHub takes the comment and the mark
+    // cannot be written, while the last step can still write its own file.
+    const unmarked = job((out) => {
+      uploaded[word](out);
+      mkdirSync(join(dirname(out), CI_REVIEWER_POSTED_MARK));
+    });
+    assert.deepEqual(unmarked.steps, ['Download the verdict', `${CI_REVIEWER_POST_STEP}: 1`, `${CI_REVIEWER_BARE_STEP}: 1`], name);
+    assert.deepEqual(unmarked.postedLines, [first, bareLine], name);
+    // The second line adds 5.00 USD to what the one line counted.
+    assert.equal(ciReviewerLedgerOf(unmarked.posted), 500, name);
+  }
+  // Each line of the guide on that moment names both ways it can end with two
+  // lines, and what the second line adds.
+  const moment = read('docs/ci/ci-reviewer.md').split('\n').filter((line) => /between a posted comment and its mark/.test(line));
+  assert.ok(moment.length >= 1, 'the guide speaks of the moment between a posted comment and its mark');
+  for (const line of moment) {
+    assert.equal(line.includes('cancel, or a mark that cannot be written, in the moment between a posted comment and its mark can leave two lines, and the second line adds 5.00 USD'), true, line);
+  }
+});
+
+// L-2 of the binding review of #7030 at 86f160a. A bare line counts the most
+// one review can cost, whatever the runner knew. The runner bills each request
+// that broke off on top of the cost the CLI reports, so a review can cost more
+// than its bare line counts. The guide said such a line "never hides spend".
+// L2 of the binding review of #7041 at e8242c5: after a request was lost, the
+// runner bills one more when the call failed or the runner ended the review
+// before it had read the call's result (runner.mjs, lostRequestCents and
+// lost()), and a bare line leaves that one out too. The guide named only the requests the runner knew
+// were lost, and three lines that bill the requests that broke off left the
+// one more out. N1 of that review: "Two gaps are left" read as the whole list.
+test('CI reviewer v2: a bare line counts 5.00 USD whatever the runner knew, and the guide says the requests the runner bills as lost are not counted, the one more after them included', () => {
+  const paid = { 'needs.gate.outputs.inputs_ok': 'yes', 'needs.gate.outputs.paid': 'on' };
+  const head = reviewerGuide().head;
+  const head7 = head.slice(0, 7);
+  const table = loadReviewerTable();
+  // The worst case of one later request on each model: the most a request
+  // that broke off can cost. That the runner bills each lost request at it is
+  // pinned in scripts/ci-reviewer/runner.test.mjs, by "a request that broke
+  // off with no answer is billed at the worst case of one request" and "a run
+  // that ends before its cost is known bills the requests lost so far".
+  const later = reviewerModelCaps('claude-opus-5-5').laterRequestCents;
+  const laterSonnet = reviewerModelCaps('claude-sonnet-5-5').laterRequestCents;
+  // The record of a review on Opus: 4.40 USD the CLI reported, and two
+  // requests that broke off. The runner's own record of such a run is pinned
+  // in runner.test.mjs by "a redaction keeps the cost the runner knew".
+  const knew = 440 + 2 * later;
+  const record = reviewerSummaryLine({
+    label: table.accounts[0].label,
+    credit: table.accounts[0].credits[0].name,
+    model: 'claude-opus-5-5',
+    costCents: knew,
+    verdict: 'NO VERDICT (redacted)',
+  });
+  const upload = (out) => {
+    mkdirSync(out, { recursive: true });
+    writeFileSync(join(out, 'post.txt'), 'redacted\n');
+    writeFileSync(join(out, 'summary.txt'), `${record}\n`);
+  };
+  const run = (facts) =>
+    runCiReviewerPostJob({
+      context: { ...paid, 'needs.review.result': 'success', 'needs.review.outputs.comment': 'redacted', 'needs.review.outputs.verdict_artifact_id': '42', ...facts },
+      module: ciReviewerRealPostCheck(),
+      download: upload,
+      env: { CI_REVIEWER_HEAD: head },
+    });
+  // Posted by the post step, the record carries what the runner knew.
+  const kept = run({});
+  assert.deepEqual(kept.postedLines, [`CI review NO VERDICT (redacted) at ${head7}`]);
+  assert.equal(ciReviewerLedgerOf(kept.posted), knew);
+  // Cancelled before the post step posted, the same review gets the bare line
+  // at 5.00 USD: what is left out is part of the requests that broke off.
+  const bare = run({ cancelled: true });
+  assert.deepEqual(bare.postedLines, [`CI review NO VERDICT (review lost) at ${head7}`]);
+  assert.equal(ciReviewerLedgerOf(bare.posted), 500);
+  assert.ok(knew > 500 && knew - 500 <= 2 * later, `${knew - 500} cents left out`);
+  // The guide says what a bare line leaves out, at the most a lost request can
+  // cost on each model, and nowhere that a line never hides or misses spend.
+  const usd = (cents) => `${(cents / 100).toFixed(2)} USD`;
+  const leftOut = `bare line counts 5.00 USD whatever the runner knew, so the requests the runner bills as lost, up to ${usd(later)} each on Opus and ${usd(laterSonnet)} on Sonnet, are not counted: each request it knew was lost, and one more after them when the call failed or the runner ended the review before it had read the call's result`;
+  const guide = read('docs/ci/ci-reviewer.md');
+  assert.doesNotMatch(guide, /never (?:hides|misses) (?:any )?spend/);
+  // Each line that says a line over-counts, under-counts, understates, hides
+  // or misses spend, or counts less names what a bare line leaves out.
+  const lines = guide.split('\n');
+  const spoken = lines.filter((line) => /over[- ]?counts?|under[- ]?counts?|understates?|(?:hides?|misses?) (?:no |any )?spend|counts? less/.test(line));
+  assert.ok(spoken.length >= 2, 'the guide says where a bare line over-counts');
+  for (const line of spoken) assert.equal(line.includes(leftOut), true, line);
+  // Both items that count a bare line at 5.00 USD are among them.
+  const reviewLost = '  - when no comment was posted for a review that may have been paid for';
+  const costUnread = '- **A cost that cannot be read is the maximum.**';
+  for (const start of [reviewLost, costUnread]) {
+    const item = lines.filter((line) => line.startsWith(start));
+    assert.equal(item.length, 1, start);
+    assert.equal(item[0].includes(leftOut), true, start);
+  }
+  // The guide's example, in the item on a cost that cannot be read and on no
+  // other line: a review on Opus whose call lost one request and then ended
+  // with no result. The runner bills the per-review cap and two requests, the
+  // one it saw break off and the one more after it. runner.test.mjs pins that
+  // bill, 10.44 USD, in "a request that broke off with no answer is billed at
+  // the worst case of one request". A bare line in its place leaves out both
+  // requests: one more than the runner knew were lost.
+  const { capCents } = reviewerModelCaps('claude-opus-5-5');
+  const failedRun = capCents + 2 * later;
+  const bareCents = ciReviewerLedgerOf(bare.posted);
+  const example = `A review on Opus whose call lost one request and then ended with no result is billed ${usd(failedRun)}: ${usd(capCents)}, the per-review cap, and ${usd(later)} each for the lost request and the one more. A bare line in its place counts ${usd(bareCents)} on every account, so ${usd(failedRun - bareCents)} of that bill is counted on none.`;
+  const examples = lines.filter((line) => line.includes('ended with no result is billed'));
+  assert.equal(examples.length, 1, 'one example of a review that ended with no result');
+  assert.equal(examples[0].startsWith(costUnread), true, examples[0]);
+  assert.equal(examples[0].includes(example), true, example);
+  // Each line that bills a review with each request that broke off names the
+  // one more too, with its condition. The deadline and an error nothing else
+  // caught, before the cost is known, always add it, twice. A cost that is not
+  // readable adds it when the call failed, and the call is what threw or
+  // ended. runner.test.mjs pins those bills in "a run that ends before its
+  // cost is known bills the requests lost so far" and in "a request that broke
+  // off with no answer is billed at the worst case of one request".
+  const afterLost = 'with each request that had broken off by then and, after one had, one more';
+  const afterFailed = 'with each request that broke off and, when the call failed after one did, one more';
+  const billing = lines.filter((line) => /with each request that (?:had )?(?:broke|broken) off/.test(line));
+  for (const line of billing) assert.equal(line.includes(afterLost) || line.includes(afterFailed), true, line);
+  for (const [start, clause] of [
+    ['  - an error nothing else caught, and the deadline of the whole run, write a paid line', afterLost],
+    ['- An error nothing else caught prints `NO VERDICT (error: runner)`', afterLost],
+    ['When no cost is readable, the review is billed what is held for it', `${afterFailed}. That is the case when the call threw or ended before any result, or the result held no number.`],
+  ]) {
+    const found = billing.filter((line) => line.startsWith(start));
+    assert.equal(found.length, 1, start);
+    assert.equal(found[0].includes(clause), true, start);
+  }
+  // The list of gaps says what it holds: the partial gap of a bare line, named
+  // in the items above, and then two gaps that leave a review with no line at
+  // all. That line is the only one that speaks of two gaps.
+  const gapsLine = "A bare line can leave part of the runner's bill out, as the items above say. Two more gaps leave a review with no line at all. Each hides one review at most, and the next review still holds 5.00 USD back for the one before it.";
+  assert.deepEqual(lines.filter((line) => /\btwo (?:more )?gaps\b/i.test(line)), [gapsLine]);
+  // A review that never ran spent nothing: that is why its bare line only over-counts.
+  const [lostItem] = lines.filter((line) => line.startsWith(reviewLost));
+  assert.equal(lostItem.includes('before its Review step, get the bare line `CI review NO VERDICT (review lost) at <head>` too, counted at 5.00 USD: nothing was spent, so that over-counts.'), true, lostItem);
 });
 
 // main's real post-check.mjs, started by the post step's own script. Only the

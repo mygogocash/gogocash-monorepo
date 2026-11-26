@@ -8,9 +8,14 @@ the changed API, Admin, and customer-web services.
 
 | Staging surface | Primary host                        |
 | --------------- | ----------------------------------- |
-| API             | `https://api-staging.gogocash.co`   |
-| Admin           | `https://admin-staging.gogocash.co` |
-| Customer web    | `https://app-staging.gogocash.co`   |
+| API             | `https://api-preview.gogocash.co`   |
+| Admin           | `https://admin-preview.gogocash.co` |
+| Customer web    | `https://preview.gogocash.co`       |
+
+Staging is the preview environment: `admin-staging` and `app-staging` were
+retired on 25 Nov 2026, on Fronk's word, and `api-staging` is still an alias of
+the preview API. See
+[Environments and hosts](../knowledge/delivery/environments.md).
 
 GCP project `gogocash-staging` (`asia-southeast1`) is retained as an
 operator-initiated rollback/cutover path. It is not triggered by a staging push.

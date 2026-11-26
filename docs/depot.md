@@ -62,7 +62,11 @@ workaround is already shipped.
 
 ## Auth
 
-- **OIDC** for Depot builds: project `8jr212srbj` → trust GitHub `mygogocash` / `gogocash-monorepo`.
+- **Depot builds on Depot CI** (project `8jr212srbj`) authenticate with the
+  `DEPOT_TOKEN` Depot CI injects into every job, pull-request jobs included.
+  `depot/bake-action` uses it before it tries OIDC, so no OIDC trust is involved
+  (#7026 review L1). Keeping pull-request code out of the project needs a
+  Depot-side control on that job token, not a trust-policy change.
 - **GHCR push**: Depot CI **requires** Depot secret `GHCR_TOKEN` — a GitHub PAT
   with `write:packages` (and `read:packages`). `GITHUB_TOKEN` **cannot** auth to
   ghcr.io on Depot CI ([compatibility](https://depot.dev/docs/ci/compatibility)).
@@ -71,8 +75,8 @@ workaround is already shipped.
   (and optionally `GHCR_USERNAME`). Org package settings must allow that actor
   to write `mygogocash/gogocash-app-web`.
 - **Depot CI secrets**: `depot ci secrets list` — backup must use `MONGO_BACKUP_R2_*`, not app `R2_*`.
-- **Native Android local lane**: `EXPO_TOKEN` (required) + optional `DEPOT_TOKEN` for Gradle Cache. Never `EXPO_PUBLIC_DEPOT_TOKEN`.
-- Prefer **`EAS_GRADLE_CACHE`** on cloud EAS builds (#1131 Phase 1). Depot Cache is a measured challenger / local-lane replacement, not the default.
+- **Native Android local lane**: `EXPO_TOKEN` (required). No profile reads Depot Cache: the Gradle build cache is off and `DEPOT_TOKEN` is blank in the build step (#7011 item 4). Never `EXPO_PUBLIC_DEPOT_TOKEN`.
+- Prefer **`EAS_GRADLE_CACHE`** on cloud EAS builds (#1131 Phase 1). Native builds use no Depot Cache: any job can write it, pull requests included (#7011 item 4).
 
 ## Railway image cutover
 

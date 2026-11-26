@@ -1,0 +1,5 @@
+# Staging smoke tests preview through its own hosts
+
+- Lesson: Since 25 Nov 2026 the Staging smoke tests the preview environment through `preview`, `admin-preview` and `api-preview` (Fronk's word), so a red run is a real failure, not the detached `app-staging` 404 of the 23 Oct lesson. A green run still proves nothing about the admin build while Depot CI has no Cloudflare Access service token: read the acceptance step's admin `[WARN]` line before trusting it.
+- Why: `app-staging.gogocash.co` answered Railway's `Application not found` 404 from Oct 2026, so the smoke stopped at Customer web and never reached its acceptance step, where the app-web check could only warn. Against `preview.gogocash.co` that check compares the build's env manifest exactly. Three preview Pre-deploy verify runs on 24 Nov printed "Admin sign-in via the admin host skipped (set CF_ACCESS_CLIENT_ID + CF_ACCESS_CLIENT_SECRET for A2b)" and an admin manifest WARN.
+- Source: this PR (branch `ci/staging-smoke-uses-preview-hosts`), which supersedes the #6655 lesson of 23 Oct
