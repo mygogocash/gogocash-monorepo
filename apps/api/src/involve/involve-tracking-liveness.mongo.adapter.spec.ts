@@ -1,8 +1,53 @@
+import { getModelToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
 
-import { MongoInvolveTrackingLivenessAdapter } from './involve-tracking-liveness.mongo.adapter';
+import { Offer } from 'src/offer/schemas/offer.schema';
+
+import {
+  INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER,
+  MongoInvolveTrackingLivenessAdapter,
+} from './involve-tracking-liveness.mongo.adapter';
+import { InvolveTrackingLivenessPort } from './involve-tracking-liveness.port';
+import { InvolveTrackingLivenessRun } from './schemas/involve-tracking-liveness-run.schema';
 
 describe('MongoInvolveTrackingLivenessAdapter', () => {
+  it('resolves Offer and InvolveTrackingLivenessRun model tokens distinctly through Nest DI', async () => {
+    const offerStandIn = {
+      countDocuments: jest.fn().mockResolvedValue(3),
+      findById: jest.fn(),
+    };
+    const runStandIn = {
+      countDocuments: jest.fn(),
+      findById: jest
+        .fn()
+        .mockReturnValue({ lean: () => Promise.resolve(null) }),
+    };
+
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER,
+        { provide: getModelToken(Offer.name), useValue: offerStandIn },
+        {
+          provide: getModelToken(InvolveTrackingLivenessRun.name),
+          useValue: runStandIn,
+        },
+      ],
+    }).compile();
+
+    const port = moduleRef.get(InvolveTrackingLivenessPort);
+    expect(await port.countCatalogOffers({ source: 'involve' })).toBe(3);
+    expect(offerStandIn.countDocuments).toHaveBeenCalledWith({
+      source: 'involve',
+    });
+    expect(runStandIn.countDocuments).not.toHaveBeenCalled();
+
+    const runId = new Types.ObjectId('bbbbbbbbbbbbbbbbbbbbbbb1');
+    await port.findRunById(runId);
+    expect(runStandIn.findById).toHaveBeenCalledWith(runId);
+    expect(offerStandIn.findById).not.toHaveBeenCalled();
+  });
+
   it('listHealthPage sends the same aggregation stages as main', async () => {
     const aggregate = jest
       .fn()

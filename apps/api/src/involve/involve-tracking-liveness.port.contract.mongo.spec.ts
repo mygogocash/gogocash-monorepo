@@ -95,28 +95,8 @@ maybe(
         seedRun: async (row) => {
           await db.collection(runs).insertOne(row);
         },
-        offers: async () =>
-          db
-            .collection(offers)
-            .find(
-              {},
-              {
-                projection: {
-                  _id: 1,
-                  offer_id: 1,
-                  offer_name: 1,
-                  partner_availability: 1,
-                  tracking_hop_class: 1,
-                  tracking_hop_status: 1,
-                },
-              },
-            )
-            .toArray(),
-        runs: async () =>
-          db
-            .collection(runs)
-            .find({}, { projection: { _id: 1, kind: 1, status: 1 } })
-            .toArray(),
+        offers: async () => db.collection(offers).find({}).toArray(),
+        runs: async () => db.collection(runs).find({}).toArray(),
         broken: (fault: TrackingLivenessStoreFault) => {
           switch (fault) {
             case 'offer-read':
@@ -144,6 +124,23 @@ maybe(
                     if (prop === 'aggregate') {
                       return () => {
                         throw new Error('offer aggregate sync down');
+                      };
+                    }
+                    const value = Reflect.get(target, prop, receiver);
+                    return typeof value === 'function'
+                      ? value.bind(target)
+                      : value;
+                  },
+                }) as never,
+                runModel as never,
+              );
+            case 'offer-count-sync':
+              return new MongoInvolveTrackingLivenessAdapter(
+                new Proxy(offerModel, {
+                  get(target, prop, receiver) {
+                    if (prop === 'countDocuments') {
+                      return () => {
+                        throw new Error('offer count sync down');
                       };
                     }
                     const value = Reflect.get(target, prop, receiver);

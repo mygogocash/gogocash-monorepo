@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import { captureEveryLog } from 'src/test-support/capture-every-log';
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
+import { TrackingLivenessInflightJobError } from './involve-tracking-liveness-errors';
 import type {
   InvolveTrackingLivenessPort,
   OfferUpdateResult,
@@ -17,6 +18,7 @@ export type TrackingLivenessStoreFault =
   | 'offer-read'
   | 'offer-write'
   | 'offer-aggregate-sync'
+  | 'offer-count-sync'
   | 'run-read'
   | 'run-write'
   | 'run-findOne-sync'
@@ -35,9 +37,59 @@ export interface InvolveTrackingLivenessContractHarness {
 
 const OFFER = 'aaaaaaaaaaaaaaaaaaaaaaa1';
 const OTHER = 'aaaaaaaaaaaaaaaaaaaaaaa2';
+const OFFER_3 = 'aaaaaaaaaaaaaaaaaaaaaaa3';
+const OFFER_4 = 'aaaaaaaaaaaaaaaaaaaaaaa4';
+const OFFER_5 = 'aaaaaaaaaaaaaaaaaaaaaaa5';
+const OFFER_6 = 'aaaaaaaaaaaaaaaaaaaaaaa6';
+const OFFER_7 = 'aaaaaaaaaaaaaaaaaaaaaaa7';
 const RUN = 'bbbbbbbbbbbbbbbbbbbbbbb1';
+const OTHER_RUN = 'bbbbbbbbbbbbbbbbbbbbbbb2';
+const RUN_3 = 'bbbbbbbbbbbbbbbbbbbbbbb3';
+const RUN_4 = 'bbbbbbbbbbbbbbbbbbbbbbb4';
+const RUN_5 = 'bbbbbbbbbbbbbbbbbbbbbbb5';
 
 const NOW = new Date('2026-11-17T05:00:00.000Z');
+
+function liveOfferSeed(
+  id: string,
+  extra: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    _id: new Types.ObjectId(id),
+    source: 'involve',
+    offer_id: Number.parseInt(id.slice(-2), 16),
+    merchant_id: 100,
+    offer_name: `Shop ${id.slice(-2)}`,
+    disabled: false,
+    status: 'approved',
+    partner_availability: 'available',
+    cashback_allowed: null,
+    ...extra,
+  };
+}
+
+function runSeed(
+  id: string,
+  extra: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    _id: new Types.ObjectId(id),
+    kind: 'catalog_probe',
+    status: 'queued',
+    total: 0,
+    completed: 0,
+    counts: {},
+    error_code: null,
+    started_at: null,
+    finished_at: null,
+    progressed_at: NOW,
+    actor_type: 'admin',
+    actor_id: 'admin-1',
+    actor_label: 'ops',
+    country_set: 'all',
+    ...extra,
+  };
+}
 
 export function describeInvolveTrackingLivenessPortContract(
   name: string,
@@ -50,37 +102,196 @@ export function describeInvolveTrackingLivenessPortContract(
       await h.reset();
     });
 
-    it('findOfferById answers null when the row is missing', async () => {
+    it('findOfferById answers null when the row is missing, even with another row stored', async () => {
+      await h.seedOffer(liveOfferSeed(OTHER, { offer_id: 99 }));
       await expect(
         h.port().findOfferById(new Types.ObjectId(OFFER)),
       ).resolves.toBeNull();
     });
 
-    it('findOfferById answers the row when it exists', async () => {
-      await h.seedOffer({
-        _id: new Types.ObjectId(OFFER),
-        source: 'involve',
-        offer_id: 42,
-        offer_name: 'Shop',
-      });
+    it('findOfferById answers the named plain row when a decoy is stored first', async () => {
+      await h.seedOffer(
+        liveOfferSeed(OTHER, { offer_id: 99, offer_name: 'Decoy' }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER, { offer_id: 42, offer_name: 'Shop' }),
+      );
       const row = await h.port().findOfferById(new Types.ObjectId(OFFER));
       expectPlainRow(row);
       expect(row).toMatchObject({ offer_id: 42, offer_name: 'Shop' });
     });
 
-    it('countCatalogOffers answers zero on an empty store', async () => {
+    it('findRunById answers null when the row is missing, even with another run stored', async () => {
+      await h.seedRun(runSeed(OTHER_RUN, { status: 'succeeded' }));
+      await expect(
+        h.port().findRunById(new Types.ObjectId(RUN)),
+      ).resolves.toBeNull();
+    });
+
+    it('findRunById answers the named plain row when a decoy is stored first', async () => {
+      await h.seedRun(
+        runSeed(OTHER_RUN, { status: 'succeeded', actor_label: 'decoy' }),
+      );
+      await h.seedRun(runSeed(RUN, { actor_label: 'target' }));
+      const row = await h.port().findRunById(new Types.ObjectId(RUN));
+      expectPlainRow(row);
+      expect(row).toMatchObject({ actor_label: 'target' });
+    });
+
+    it('countCatalogOffers answers zero on an empty store and filters out decoys stored first', async () => {
       await expect(
         h.port().countCatalogOffers({ source: 'involve' }),
       ).resolves.toBe(0);
+
+      await h.seedOffer(
+        liveOfferSeed(OTHER, {
+          source: 'optimise',
+          partner_availability: 'unavailable',
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_3, {
+          source: 'involve',
+          partner_availability: 'available',
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER, {
+          source: 'involve',
+          partner_availability: 'unavailable',
+        }),
+      );
+
+      await expect(
+        h.port().countCatalogOffers({
+          source: 'involve',
+          partner_availability: 'unavailable',
+        }),
+      ).resolves.toBe(1);
+      await expect(
+        h.port().countCatalogOffers({ source: 'involve' }),
+      ).resolves.toBe(2);
     });
 
-    it('patchOfferById changes only the named row', async () => {
+    it('listHealthPage filters decoys, orders $switch ranks + probed_at desc, paginates, and returns plain rows', async () => {
+      const older = new Date('2026-11-16T01:00:00.000Z');
+      const newer = new Date('2026-11-16T02:00:00.000Z');
+
+      await h.seedOffer(
+        liveOfferSeed(OTHER, {
+          source: 'optimise',
+          tracking_hop_class: 'paused_interstitial',
+          tracking_hop_probed_at: newer,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_7, {
+          offer_id: 7,
+          tracking_hop_class: 'other_class',
+          tracking_hop_probed_at: newer,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_6, {
+          offer_id: 6,
+          tracking_hop_class: 'merchant',
+          tracking_hop_probed_at: older,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_5, {
+          offer_id: 5,
+          tracking_hop_class: 'merchant',
+          tracking_hop_probed_at: newer,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_4, {
+          offer_id: 4,
+          tracking_hop_probed_at: newer,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_3, {
+          offer_id: 3,
+          tracking_hop_class: 'unknown',
+          tracking_hop_probed_at: newer,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER, {
+          offer_id: 2,
+          tracking_hop_class: 'identity_remap',
+          tracking_hop_probed_at: newer,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed('aaaaaaaaaaaaaaaaaaaaaaa8', {
+          offer_id: 1,
+          tracking_hop_class: 'paused_interstitial',
+          tracking_hop_probed_at: newer,
+        }),
+      );
+
+      const all = await h.port().listHealthPage({ source: 'involve' }, 1, 20);
+      expectPlainRow(all);
+      expect(all.map((r) => r.offer_id)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+
+      const page1 = await h.port().listHealthPage({ source: 'involve' }, 1, 2);
+      expectPlainRow(page1);
+      expect(page1.map((r) => r.offer_id)).toEqual([1, 2]);
+
+      const page2 = await h.port().listHealthPage({ source: 'involve' }, 2, 2);
+      expectPlainRow(page2);
+      expect(page2.map((r) => r.offer_id)).toEqual([3, 4]);
+    });
+
+    it('groupHopClassCounts filters decoys and groups by tracking_hop_class', async () => {
+      await h.seedOffer(
+        liveOfferSeed(OTHER, {
+          source: 'optimise',
+          tracking_hop_class: 'merchant',
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER, {
+          source: 'involve',
+          tracking_hop_class: 'merchant',
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_3, {
+          source: 'involve',
+          tracking_hop_class: 'merchant',
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_4, {
+          source: 'involve',
+          tracking_hop_class: 'paused_interstitial',
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_5, {
+          source: 'involve',
+        }),
+      );
+
+      const grouped = await h.port().groupHopClassCounts({ source: 'involve' });
+      const byClass = new Map(grouped.map((g) => [g._id ?? null, g.count]));
+      expect(byClass.get('merchant')).toBe(2);
+      expect(byClass.get('paused_interstitial')).toBe(1);
+      expect(byClass.get(null)).toBe(1);
+      expect(grouped).toHaveLength(3);
+    });
+
+    it('patchOfferById changes only the named row when a decoy is stored first', async () => {
       await h.seedOffer({
-        _id: new Types.ObjectId(OFFER),
+        _id: new Types.ObjectId(OTHER),
         partner_availability: 'unknown',
       });
       await h.seedOffer({
-        _id: new Types.ObjectId(OTHER),
+        _id: new Types.ObjectId(OFFER),
         partner_availability: 'unknown',
       });
       await h.port().patchOfferById(new Types.ObjectId(OFFER), {
@@ -93,7 +304,136 @@ export function describeInvolveTrackingLivenessPortContract(
       expect(other?.partner_availability).toBe('unknown');
     });
 
-    it('createQueuedRun stores a queued job', async () => {
+    it('offerUpdateOne writes only the matching row and counts matched even when unmodified', async () => {
+      await h.seedOffer(
+        liveOfferSeed(OTHER, {
+          partner_availability: 'unknown',
+          tracking_hop_status: 200,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER, {
+          partner_availability: 'unknown',
+          tracking_hop_status: 200,
+        }),
+      );
+
+      const updated = await h
+        .port()
+        .offerUpdateOne(
+          { _id: new Types.ObjectId(OFFER) },
+          { $set: { partner_availability: 'available' } },
+        );
+      expect(updated.matchedCount ?? updated.n ?? 0).toBe(1);
+
+      const idempotent = await h
+        .port()
+        .offerUpdateOne(
+          { _id: new Types.ObjectId(OFFER) },
+          { $set: { tracking_hop_status: 200 } },
+        );
+      expect(idempotent.matchedCount ?? idempotent.n ?? 0).toBe(1);
+
+      const missed = await h
+        .port()
+        .offerUpdateOne(
+          { _id: new Types.ObjectId(OFFER_3) },
+          { $set: { partner_availability: 'available' } },
+        );
+      expect(missed.matchedCount ?? missed.n ?? 0).toBe(0);
+
+      const rows = await h.offers();
+      expect(
+        rows.find((r) => String(r._id) === OFFER)?.partner_availability,
+      ).toBe('available');
+      expect(
+        rows.find((r) => String(r._id) === OTHER)?.partner_availability,
+      ).toBe('unknown');
+    });
+
+    it('findOffersForProbe evaluates filter predicates, $in, $or, $type, projects selected fields, and returns plain rows', async () => {
+      await h.seedOffer(
+        liveOfferSeed(OTHER, {
+          source: 'optimise',
+          tracking_link: 'https://decoy-source.test',
+          is_global: true,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_3, {
+          source: 'involve',
+          tracking_link: null,
+          is_global: true,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_4, {
+          source: 'involve',
+          tracking_link: 'https://decoy-disabled.test',
+          disabled: true,
+          is_global: true,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_5, {
+          source: 'involve',
+          tracking_link: 'https://decoy-rejected.test',
+          status: 'rejected',
+          is_global: true,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_6, {
+          source: 'involve',
+          tracking_link: 'https://decoy-geo.test',
+          is_global: false,
+          countries_iso: ['MY'],
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER, {
+          source: 'involve',
+          offer_id: 11,
+          offer_name: 'TargetInvolve',
+          tracking_link: 'https://target-involve.test',
+          is_global: true,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_7, {
+          source: null,
+          offer_id: 12,
+          offer_name: 'TargetNullSource',
+          tracking_link: 'https://target-null.test',
+          is_global: false,
+          countries_iso: ['TH'],
+        }),
+      );
+
+      const rows = await h.port().findOffersForProbe(
+        {
+          source: { $in: ['involve', null] },
+          disabled: { $ne: true },
+          status: { $nin: ['pending_review', 'rejected'] },
+          tracking_link: { $type: 'string' },
+          $or: [
+            { is_global: true },
+            { countries_iso: { $in: ['TH', 'INTERNATIONAL', 'GLOBAL'] } },
+          ],
+        },
+        '_id source offer_id tracking_link',
+      );
+      expectPlainRow(rows);
+      expect(rows).toHaveLength(2);
+      const ids = rows.map((r) => String(r._id)).sort();
+      expect(ids).toEqual([OFFER, OFFER_7].sort());
+      for (const row of rows) {
+        expect(row.offer_name).toBeUndefined();
+        expect(typeof row.tracking_link).toBe('string');
+      }
+    });
+
+    it('createQueuedRun stores a queued job and rejects an in-flight duplicate with TrackingLivenessInflightJobError', async () => {
       const created = await h.port().createQueuedRun({
         kind: 'catalog_probe',
         status: 'queued',
@@ -116,25 +456,321 @@ export function describeInvolveTrackingLivenessPortContract(
         kind: 'catalog_probe',
         status: 'queued',
       });
+
+      await expect(
+        h.port().createQueuedRun({
+          kind: 'catalog_probe',
+          status: 'queued',
+          total: 0,
+          completed: 0,
+          counts: {},
+          error_code: null,
+          started_at: null,
+          finished_at: null,
+          progressed_at: NOW,
+          actor_type: 'admin',
+          actor_id: 'admin-2',
+          actor_label: 'ops2',
+          country_set: 'all',
+        }),
+      ).rejects.toBeInstanceOf(TrackingLivenessInflightJobError);
     });
 
-    it('claimNextQueuedRun takes the oldest queued job', async () => {
-      await h.seedRun({
-        _id: new Types.ObjectId(RUN),
-        kind: 'catalog_probe',
-        status: 'queued',
-        createdAt: new Date('2026-11-16T00:00:00.000Z'),
-        actor_type: 'admin',
-        actor_id: 'a',
-        actor_label: 'A',
-        country_set: 'all',
-      });
+    it('claimNextQueuedRun ignores non-queued decoys, takes the oldest queued job, returns updated plain row', async () => {
+      await h.seedRun(
+        runSeed(OTHER_RUN, {
+          kind: 'catalog_sync',
+          status: 'running',
+          createdAt: new Date('2026-11-15T00:00:00.000Z'),
+        }),
+      );
+      await h.seedRun(
+        runSeed(RUN_3, {
+          kind: 'catalog_probe',
+          status: 'succeeded',
+          createdAt: new Date('2026-11-15T01:00:00.000Z'),
+        }),
+      );
+      await expect(h.port().claimNextQueuedRun(NOW)).resolves.toBeNull();
+
+      await h.seedRun(
+        runSeed(RUN_4, {
+          kind: 'relink_scan',
+          status: 'queued',
+          actor_label: 'newer',
+          createdAt: new Date('2026-11-16T02:00:00.000Z'),
+        }),
+      );
+      await h.seedRun(
+        runSeed(RUN, {
+          kind: 'catalog_probe',
+          status: 'queued',
+          actor_label: 'oldest',
+          createdAt: new Date('2026-11-16T01:00:00.000Z'),
+        }),
+      );
+
       const claimed = await h.port().claimNextQueuedRun(NOW);
       expect(claimed).not.toBeNull();
+      expectPlainRow(claimed);
+      expect(String(claimed?._id)).toBe(RUN);
       expect(claimed?.status).toBe('running');
+      expect(new Date(String(claimed?.started_at)).getTime()).toBe(
+        NOW.getTime(),
+      );
+      expect(new Date(String(claimed?.progressed_at)).getTime()).toBe(
+        NOW.getTime(),
+      );
+
+      const runs = await h.runs();
+      expect(runs.find((r) => String(r._id) === RUN_4)?.status).toBe('queued');
+      expect(runs.find((r) => String(r._id) === OTHER_RUN)?.status).toBe(
+        'running',
+      );
+      expect(runs.find((r) => String(r._id) === RUN_3)?.status).toBe(
+        'succeeded',
+      );
     });
 
-    it('persistHopFieldsOnly writes hop fields without hiding', async () => {
+    it('patchRunById updates only the named run when a decoy is stored first', async () => {
+      await h.seedRun(
+        runSeed(OTHER_RUN, {
+          kind: 'relink_scan',
+          status: 'running',
+          error_code: null,
+        }),
+      );
+      await h.seedRun(
+        runSeed(RUN, {
+          kind: 'catalog_probe',
+          status: 'running',
+          error_code: null,
+        }),
+      );
+
+      await h.port().patchRunById(new Types.ObjectId(RUN), {
+        status: 'failed',
+        error_code: 'PATCHED',
+      });
+
+      const runs = await h.runs();
+      const target = runs.find((r) => String(r._id) === RUN);
+      const decoy = runs.find((r) => String(r._id) === OTHER_RUN);
+      expect(target).toMatchObject({ status: 'failed', error_code: 'PATCHED' });
+      expect(decoy).toMatchObject({ status: 'running', error_code: null });
+    });
+
+    it('findInflightRun matches queued and running for the named kind while skipping decoys stored first', async () => {
+      await h.seedRun(
+        runSeed(OTHER_RUN, { kind: 'catalog_probe', status: 'succeeded' }),
+      );
+      await h.seedRun(
+        runSeed(RUN_3, { kind: 'catalog_probe', status: 'failed' }),
+      );
+      await h.seedRun(
+        runSeed(RUN_4, { kind: 'relink_scan', status: 'queued' }),
+      );
+      await expect(
+        h.port().findInflightRun('catalog_probe'),
+      ).resolves.toBeNull();
+
+      await h.seedRun(
+        runSeed(RUN, { kind: 'catalog_probe', status: 'queued' }),
+      );
+      const queuedHit = await h.port().findInflightRun('catalog_probe');
+      expectPlainRow(queuedHit);
+      expect(String(queuedHit?._id)).toBe(RUN);
+
+      await h.reset();
+      await h.seedRun(
+        runSeed(OTHER_RUN, { kind: 'catalog_probe', status: 'succeeded' }),
+      );
+      await h.seedRun(
+        runSeed(RUN_4, { kind: 'relink_scan', status: 'running' }),
+      );
+      await h.seedRun(
+        runSeed(RUN, { kind: 'catalog_probe', status: 'running' }),
+      );
+      const runningHit = await h.port().findInflightRun('catalog_probe');
+      expectPlainRow(runningHit);
+      expect(String(runningHit?._id)).toBe(RUN);
+    });
+
+    it('reapStaleRuns updates only matching stale runs and leaves decoys stored first untouched', async () => {
+      const cutoff = new Date('2026-11-17T04:40:00.000Z');
+      const staleAt = new Date('2026-11-17T04:00:00.000Z');
+      const freshAt = new Date('2026-11-17T04:50:00.000Z');
+
+      await h.seedRun(
+        runSeed(OTHER_RUN, {
+          kind: 'catalog_probe',
+          status: 'succeeded',
+          started_at: staleAt,
+        }),
+      );
+      await h.seedRun(
+        runSeed(RUN_3, {
+          kind: 'relink_scan',
+          status: 'running',
+          started_at: staleAt,
+        }),
+      );
+      await h.seedRun(
+        runSeed(RUN_4, {
+          kind: 'catalog_sync',
+          status: 'running',
+          started_at: freshAt,
+        }),
+      );
+      await h.seedRun(
+        runSeed(RUN, {
+          kind: 'catalog_probe',
+          status: 'running',
+          started_at: staleAt,
+        }),
+      );
+
+      await h.port().reapStaleRuns(
+        {
+          status: 'running',
+          started_at: { $lt: cutoff },
+          kind: 'catalog_probe',
+        },
+        {
+          status: 'failed',
+          error_code: 'JOB_STALE',
+          finished_at: NOW,
+          progressed_at: NOW,
+        },
+      );
+
+      const phase1 = await h.runs();
+      expect(phase1.find((r) => String(r._id) === OTHER_RUN)?.status).toBe(
+        'succeeded',
+      );
+      expect(phase1.find((r) => String(r._id) === RUN_3)?.status).toBe(
+        'running',
+      );
+      expect(phase1.find((r) => String(r._id) === RUN_4)?.status).toBe(
+        'running',
+      );
+      expect(phase1.find((r) => String(r._id) === RUN)).toMatchObject({
+        status: 'failed',
+        error_code: 'JOB_STALE',
+      });
+
+      await h.reset();
+      await h.seedRun(
+        runSeed(OTHER_RUN, {
+          kind: 'catalog_probe',
+          status: 'queued',
+          started_at: staleAt,
+        }),
+      );
+      await h.seedRun(
+        runSeed(RUN_3, {
+          kind: 'relink_scan',
+          status: 'running',
+          started_at: staleAt,
+        }),
+      );
+      await h.seedRun(
+        runSeed(RUN_5, {
+          kind: 'catalog_sync',
+          status: 'running',
+          started_at: staleAt,
+        }),
+      );
+
+      await h.port().reapStaleRuns(
+        {
+          status: 'running',
+          started_at: { $lt: cutoff },
+        },
+        {
+          status: 'failed',
+          error_code: 'JOB_STALE',
+          finished_at: NOW,
+          progressed_at: NOW,
+        },
+      );
+
+      const phase2 = await h.runs();
+      expect(phase2.find((r) => String(r._id) === OTHER_RUN)?.status).toBe(
+        'queued',
+      );
+      expect(phase2.find((r) => String(r._id) === RUN_3)).toMatchObject({
+        status: 'failed',
+        error_code: 'JOB_STALE',
+      });
+      expect(phase2.find((r) => String(r._id) === RUN_5)).toMatchObject({
+        status: 'failed',
+        error_code: 'JOB_STALE',
+      });
+    });
+
+    it('findLastSucceededCatalogProbe filters kind + status, returns latest finished_at as plain projected row', async () => {
+      const older = new Date('2026-11-16T01:00:00.000Z');
+      const latest = new Date('2026-11-16T02:00:00.000Z');
+      const decoyNewer = new Date('2026-11-16T03:00:00.000Z');
+
+      await h.seedRun(
+        runSeed(OTHER_RUN, {
+          kind: 'relink_scan',
+          status: 'succeeded',
+          finished_at: decoyNewer,
+        }),
+      );
+      await h.seedRun(
+        runSeed(RUN_3, {
+          kind: 'catalog_probe',
+          status: 'failed',
+          finished_at: decoyNewer,
+        }),
+      );
+      await h.seedRun(
+        runSeed(RUN_4, {
+          kind: 'catalog_probe',
+          status: 'running',
+          finished_at: decoyNewer,
+        }),
+      );
+      await expect(
+        h.port().findLastSucceededCatalogProbe(),
+      ).resolves.toBeNull();
+
+      await h.seedRun(
+        runSeed(RUN_5, {
+          kind: 'catalog_probe',
+          status: 'succeeded',
+          finished_at: older,
+        }),
+      );
+      await h.seedRun(
+        runSeed(RUN, {
+          kind: 'catalog_probe',
+          status: 'succeeded',
+          finished_at: latest,
+        }),
+      );
+
+      const probe = await h.port().findLastSucceededCatalogProbe();
+      expect(probe).not.toBeNull();
+      expectPlainRow(probe);
+      expect(String(probe?._id)).toBe(RUN);
+      expect(new Date(String(probe?.finished_at)).getTime()).toBe(
+        latest.getTime(),
+      );
+      expect(probe?.kind).toBeUndefined();
+      expect(probe?.status).toBeUndefined();
+    });
+
+    it('persistHopFieldsOnly writes hop fields only on the named offer when a decoy is stored first', async () => {
+      await h.seedOffer({
+        _id: new Types.ObjectId(OTHER),
+        partner_availability: 'available',
+        tracking_hop_class: 'merchant',
+      });
       await h.seedOffer({
         _id: new Types.ObjectId(OFFER),
         partner_availability: 'available',
@@ -144,23 +780,21 @@ export function describeInvolveTrackingLivenessPortContract(
         tracking_hop_class: 'unknown',
         tracking_hop_status: 200,
       });
-      const row = await h.port().findOfferById(new Types.ObjectId(OFFER));
-      expect(row).toMatchObject({
+      const rows = await h.offers();
+      expect(rows.find((r) => String(r._id) === OFFER)).toMatchObject({
         tracking_hop_class: 'unknown',
         tracking_hop_status: 200,
         partner_availability: 'available',
       });
+      expect(rows.find((r) => String(r._id) === OTHER)).toMatchObject({
+        tracking_hop_class: 'merchant',
+        partner_availability: 'available',
+      });
     });
 
-    it('tryHideLiveOnPausedHop hides only a customer-live row', async () => {
-      await h.seedOffer({
-        _id: new Types.ObjectId(OFFER),
-        source: 'involve',
-        disabled: false,
-        status: 'approved',
-        partner_availability: 'available',
-        cashback_allowed: null,
-      });
+    it('tryHideLiveOnPausedHop hides only a customer-live named row and respects all guards', async () => {
+      await h.seedOffer(liveOfferSeed(OTHER));
+      await h.seedOffer(liveOfferSeed(OFFER));
       const result: OfferUpdateResult = await h.port().tryHideLiveOnPausedHop(
         new Types.ObjectId(OFFER),
         { tracking_hop_class: 'paused_interstitial' },
@@ -170,8 +804,163 @@ export function describeInvolveTrackingLivenessPortContract(
         },
       );
       expect((result.matchedCount ?? result.n ?? 0) > 0).toBe(true);
-      const row = await h.port().findOfferById(new Types.ObjectId(OFFER));
-      expect(row?.partner_availability).toBe('unavailable');
+      const rows = await h.offers();
+      expect(
+        rows.find((r) => String(r._id) === OFFER)?.partner_availability,
+      ).toBe('unavailable');
+      expect(
+        rows.find((r) => String(r._id) === OTHER)?.partner_availability,
+      ).toBe('available');
+
+      const blockedCases: Array<[string, Record<string, unknown>]> = [
+        ['skip_auto_hide', { tracking_liveness_skip_auto_hide: true }],
+        ['disabled', { disabled: true }],
+        ['pending_review', { status: 'pending_review' }],
+        ['rejected', { status: 'rejected' }],
+        ['already unavailable', { partner_availability: 'unavailable' }],
+        ['cashback_allowed false', { cashback_allowed: false }],
+      ];
+      for (const [_label, override] of blockedCases) {
+        await h.reset();
+        await h.seedOffer(liveOfferSeed(OTHER));
+        await h.seedOffer(liveOfferSeed(OFFER, override));
+        const res = await h.port().tryHideLiveOnPausedHop(
+          new Types.ObjectId(OFFER),
+          { tracking_hop_class: 'paused_interstitial' },
+          {
+            partner_availability: 'unavailable',
+            partner_hidden_reason: 'link_paused',
+          },
+        );
+        expect(res.matchedCount ?? res.n ?? 0).toBe(0);
+        const current = await h.offers();
+        expect(
+          current.find((r) => String(r._id) === OFFER)?.tracking_hop_class,
+        ).toBeUndefined();
+        expect(
+          current.find((r) => String(r._id) === OTHER)?.partner_availability,
+        ).toBe('available');
+      }
+    });
+
+    it('tryHideNotYetUnavailableOnPausedHop hides only when not unavailable and skip_auto_hide is not true', async () => {
+      await h.seedOffer(
+        liveOfferSeed(OTHER, { partner_availability: 'available' }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER, {
+          disabled: true,
+          partner_availability: 'unknown',
+        }),
+      );
+      const res = await h.port().tryHideNotYetUnavailableOnPausedHop(
+        new Types.ObjectId(OFFER),
+        { tracking_hop_class: 'paused_interstitial' },
+        {
+          partner_availability: 'unavailable',
+          partner_hidden_reason: 'link_paused',
+        },
+      );
+      expect(res.matchedCount ?? res.n ?? 0).toBe(1);
+      const rows = await h.offers();
+      expect(
+        rows.find((r) => String(r._id) === OFFER)?.partner_availability,
+      ).toBe('unavailable');
+      expect(
+        rows.find((r) => String(r._id) === OTHER)?.partner_availability,
+      ).toBe('available');
+
+      for (const override of [
+        { partner_availability: 'unavailable' },
+        {
+          tracking_liveness_skip_auto_hide: true,
+          partner_availability: 'unknown',
+        },
+      ]) {
+        await h.reset();
+        await h.seedOffer(liveOfferSeed(OTHER));
+        await h.seedOffer(liveOfferSeed(OFFER, override));
+        const blocked = await h.port().tryHideNotYetUnavailableOnPausedHop(
+          new Types.ObjectId(OFFER),
+          { tracking_hop_class: 'paused_interstitial' },
+          {
+            partner_availability: 'unavailable',
+            partner_hidden_reason: 'link_paused',
+          },
+        );
+        expect(blocked.matchedCount ?? blocked.n ?? 0).toBe(0);
+      }
+    });
+
+    it('tryHideWhenAutoHideAllowed writes hideSet only when skip_auto_hide is not true and decoy is stored first', async () => {
+      await h.seedOffer(liveOfferSeed(OTHER));
+      await h.seedOffer(
+        liveOfferSeed(OFFER, {
+          partner_availability: 'unavailable',
+          tracking_liveness_skip_auto_hide: false,
+        }),
+      );
+      const res = await h
+        .port()
+        .tryHideWhenAutoHideAllowed(new Types.ObjectId(OFFER), {
+          tracking_hop_class: 'paused_interstitial',
+        });
+      expect(res.matchedCount ?? res.n ?? 0).toBe(1);
+      const rows = await h.offers();
+      expect(
+        rows.find((r) => String(r._id) === OFFER)?.tracking_hop_class,
+      ).toBe('paused_interstitial');
+      expect(
+        rows.find((r) => String(r._id) === OTHER)?.tracking_hop_class,
+      ).toBeUndefined();
+
+      await h.reset();
+      await h.seedOffer(liveOfferSeed(OTHER));
+      await h.seedOffer(
+        liveOfferSeed(OFFER, { tracking_liveness_skip_auto_hide: true }),
+      );
+      const blocked = await h
+        .port()
+        .tryHideWhenAutoHideAllowed(new Types.ObjectId(OFFER), {
+          tracking_hop_class: 'paused_interstitial',
+        });
+      expect(blocked.matchedCount ?? blocked.n ?? 0).toBe(0);
+    });
+
+    it('persistHopFieldsFallback writes only the named offer when a decoy is stored first', async () => {
+      await h.seedOffer(
+        liveOfferSeed(OTHER, {
+          tracking_hop_class: 'merchant',
+          partner_availability: 'available',
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER, {
+          tracking_liveness_skip_auto_hide: true,
+          partner_availability: 'unavailable',
+        }),
+      );
+      await h.port().persistHopFieldsFallback(new Types.ObjectId(OFFER), {
+        tracking_hop_class: 'paused_interstitial',
+        tracking_hop_status: 200,
+      });
+      const rows = await h.offers();
+      expect(rows.find((r) => String(r._id) === OFFER)).toMatchObject({
+        tracking_hop_class: 'paused_interstitial',
+        tracking_hop_status: 200,
+      });
+      expect(rows.find((r) => String(r._id) === OTHER)).toMatchObject({
+        tracking_hop_class: 'merchant',
+        partner_availability: 'available',
+      });
+    });
+
+    it('ensureRunIndexesOrThrow resolves when ready and rethrows a stored setup error', async () => {
+      await expect(h.port().ensureRunIndexesOrThrow()).resolves.toBeUndefined();
+
+      const broken = h.broken('run-index');
+      await broken.startRunIndexSetup();
+      await expect(broken.ensureRunIndexesOrThrow()).rejects.toThrow();
     });
 
     describe('store failures throw', () => {
@@ -201,12 +990,17 @@ export function describeInvolveTrackingLivenessPortContract(
           h.broken('run-read').findRunById(new Types.ObjectId(RUN)),
         ).rejects.toThrow();
       });
-      it('run write', async () => {
-        await expect(
-          h
+      it('run write (non-duplicate error stays itself)', async () => {
+        let caught: unknown;
+        try {
+          await h
             .broken('run-write')
-            .createQueuedRun({ kind: 'catalog_sync', status: 'queued' }),
-        ).rejects.toThrow();
+            .createQueuedRun({ kind: 'catalog_sync', status: 'queued' });
+        } catch (error) {
+          caught = error;
+        }
+        expect(caught).toBeInstanceOf(Error);
+        expect(caught).not.toBeInstanceOf(TrackingLivenessInflightJobError);
       });
     });
 
@@ -229,6 +1023,19 @@ export function describeInvolveTrackingLivenessPortContract(
       ]);
     });
 
+    it('countCatalogOffers propagates synchronous countDocuments throws without deferring to a rejected promise', async () => {
+      let returned: unknown;
+      try {
+        expect(() => {
+          returned = h
+            .broken('offer-count-sync')
+            .countCatalogOffers({ source: 'involve' });
+        }).toThrow('offer count sync down');
+      } finally {
+        await Promise.resolve(returned).catch(() => undefined);
+      }
+    });
+
     it('listHealthPage propagates synchronous aggregate throws without deferring to a rejected promise', async () => {
       let returned: unknown;
       try {
@@ -236,6 +1043,19 @@ export function describeInvolveTrackingLivenessPortContract(
           returned = h
             .broken('offer-aggregate-sync')
             .listHealthPage({ source: 'involve' }, 1, 10);
+        }).toThrow('offer aggregate sync down');
+      } finally {
+        await Promise.resolve(returned).catch(() => undefined);
+      }
+    });
+
+    it('groupHopClassCounts propagates synchronous aggregate throws without deferring to a rejected promise', async () => {
+      let returned: unknown;
+      try {
+        expect(() => {
+          returned = h
+            .broken('offer-aggregate-sync')
+            .groupHopClassCounts({ source: 'involve' });
         }).toThrow('offer aggregate sync down');
       } finally {
         await Promise.resolve(returned).catch(() => undefined);

@@ -3,18 +3,18 @@
  *
  * | ID | Mutant | Killed by |
  * |----|--------|-----------|
- * | M1 | Drop `$match` on list health | mongo.adapter.spec aggregation pin |
- * | M2 | Drop `_hop_rank` sort | mongo.adapter.spec sort pin |
- * | M3 | Drop queued filter on claim | commands claim filter pin |
- * | M4 | Drop `createdAt` sort on claim | commands claim sort pin |
- * | M5 | Drop `ACTIVE_OFFER_FILTER` on live hide | commands live-hide pin |
- * | M6 | Drop `skip_auto_hide` guard on live hide | commands live-hide filter pin |
- * | M7 | Drop `partner_availability` guard on second hide | contract hide cases |
- * | M8 | Swallow offer read failure as null | contract store-failures offer read |
- * | M9 | Swallow run write failure | contract store-failures run write |
- * | M10 | Skip `createIndexes` on boot | commands index pin |
- * | M11 | Drop `lean` on findOfferById | contract find row shape |
- * | M12 | Drop `returnDocument: after` on claim | claim sets running status |
+ * | M1 | Drop `$match` on list health | port contract `listHealthPage` decoy (`fake` + `mongo`) |
+ * | M2 | Drop `_hop_rank` sort | port contract `listHealthPage` `$switch` rank order (`fake` + `mongo`) |
+ * | M3 | Drop queued filter on claim | port contract `claimNextQueuedRun` status decoy (`fake` + `mongo`) |
+ * | M4 | Drop `createdAt` sort on claim | port contract `claimNextQueuedRun` oldest-first order (`fake` + `mongo`) |
+ * | M5 | Drop `ACTIVE_OFFER_FILTER` on live hide | port contract `tryHideLiveOnPausedHop` active-offer guards (`fake` + `mongo`) |
+ * | M6 | Drop `skip_auto_hide` guard on live hide | port contract `tryHideLiveOnPausedHop` `skip_auto_hide` guard (`fake` + `mongo`) |
+ * | M7 | Drop `partner_availability` guard on second hide | port contract `tryHideNotYetUnavailableOnPausedHop` unavailable guard (`fake` + `mongo`) |
+ * | M8 | Swallow offer read failure as null | port contract `store failures throw > offer read` (`fake` + `mongo`) |
+ * | M9 | Swallow run write failure | port contract `store failures throw > run write` (`fake` + `mongo`) |
+ * | M10 | Skip `createIndexes` on boot | `commands.spec` index pin & `mutants.spec` |
+ * | M11 | Drop `lean` on findOfferById | port contract `findOfferById` `expectPlainRow` (`fake` + `mongo`) |
+ * | M12 | Drop `returnDocument: after` on claim | port contract `claimNextQueuedRun` `status: running` (`fake` + `mongo`) |
  */
 
 import { MongoInvolveTrackingLivenessAdapter } from './involve-tracking-liveness.mongo.adapter';
