@@ -339,7 +339,9 @@ export function describePartnerPortContract(
     });
 
     it('mutateAndSavePartnerApp writes the mutated field and misses an unknown key', async () => {
-      await h.seedApp(seedAppDoc({ partner_key: PARTNER_A, display_name: 'A' }));
+      await h.seedApp(
+        seedAppDoc({ partner_key: PARTNER_A, display_name: 'A' }),
+      );
       const saved = await answered(
         h.port().mutateAndSavePartnerApp(PARTNER_A, (doc) => {
           doc.display_name = 'Renamed';
@@ -366,7 +368,9 @@ export function describePartnerPortContract(
     });
 
     it('updatePartnerAppSeedOwnedFields returns the after image or null', async () => {
-      await h.seedApp(seedAppDoc({ partner_key: PARTNER_A, display_name: 'A' }));
+      await h.seedApp(
+        seedAppDoc({ partner_key: PARTNER_A, display_name: 'A' }),
+      );
       const updated = await answered(
         h.port().updatePartnerAppSeedOwnedFields(PARTNER_A, {
           display_name: 'Seeded',
@@ -520,7 +524,9 @@ export function describePartnerPortContract(
       });
       expect(
         await answered(
-          h.port().countAcceptedLivePartnerReceiptsSince(` ${PARTNER_A} `, start),
+          h
+            .port()
+            .countAcceptedLivePartnerReceiptsSince(` ${PARTNER_A} `, start),
         ),
       ).toBe(1);
     });
@@ -555,9 +561,7 @@ export function describePartnerPortContract(
         user_id: null,
         config_revision: 1,
       });
-      await answered(
-        h.port().stampIdentityQuarantineUserId(receiptId, userId),
-      );
+      await answered(h.port().stampIdentityQuarantineUserId(receiptId, userId));
       const rows = await h.receipts();
       const stamped = rows.find((row) => String(row._id) === String(receiptId));
       const decoy = rows.find((row) => String(row._id) === String(decoyId));
