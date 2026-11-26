@@ -3075,6 +3075,13 @@ const STAGING_SMOKE_STEP_NAMES = [
 // addresses and kept every check. Before this value moves, show that the
 // changed step's pass condition is no weaker.
 const STAGING_SMOKE_STEPS_SHA256 = '751cfa9407bd40065b1d256f29458986ef4d40d353951555bc268dca4c9c4246';
+// The hash covers the steps' text, not what they run with, so the keys around
+// them are exact too (#7038 review, L2). Another top-level env key
+// (railway-acceptance.sh reads ADMIN_WEB_URL before ADMIN_URL), a job-level
+// env:, container: or defaults:, a checkout of another ref, or a second smoke
+// job could each change what a pinned step does while its text stays the same.
+const STAGING_SMOKE_TOP_LEVEL_KEYS = ['name', 'on', 'permissions', 'concurrency', 'env', 'jobs'];
+const STAGING_SMOKE_JOB_KEYS = ['name', 'runs-on', 'timeout-minutes', 'steps'];
 
 test('staging smoke tests the preview environment through its own addresses and keeps every step (25 Nov 2026)', () => {
   const w = read(STAGING_SMOKE);
@@ -3099,10 +3106,16 @@ test('staging smoke tests the preview environment through its own addresses and 
       `${name} is set once, in the top-level env, so no job or step can override it`,
     );
   }
+  assert.deepEqual(
+    env,
+    STAGING_SMOKE_ENV,
+    'the top-level env holds the three addresses and nothing else: railway-acceptance.sh reads ADMIN_WEB_URL before ADMIN_URL, so a fourth key can turn a check into a false pass',
+  );
   assert.doesNotMatch(code, /app-staging|admin-staging|api-staging/, 'no staging host in the smoke: preview only');
   assert.doesNotMatch(code, /railway\.app/, 'preview through its custom domains, never a railway.app address');
 
-  const [checkout, ...steps] = jobSteps(jobBlock(w, 'smoke'));
+  const job = jobBlock(w, 'smoke');
+  const [checkout, ...steps] = jobSteps(job);
   assert.match(checkout, /^ {6}- uses: actions\/checkout@/, 'the smoke checks out first: the acceptance step runs a repo script');
   assert.deepEqual(
     steps.map((step) => step.match(/^ {6}- name: (.*)$/m)?.[1]),
@@ -3121,6 +3134,36 @@ test('staging smoke tests the preview environment through its own addresses and 
     'a smoke step changed: show its pass condition is no weaker, then update STAGING_SMOKE_STEPS_SHA256',
   );
   assert.doesNotMatch(code, /continue-on-error|^\s*if:/m, 'no job or step of the smoke may be skipped or allowed to fail');
+
+  // What the pinned steps run with (#7038 review, L2).
+  assert.doesNotMatch(code, /^\s*(?:- )?(?:shell|defaults):/m, 'no shell: or defaults: may change how the pinned steps run');
+  // In a block mapping, each line at the mapping's own indent starts one of its
+  // keys, so this list also sees a quoted key or a `? ` key.
+  const keysAt = (body, indent) =>
+    body
+      .split('\n')
+      .filter((line) => new RegExp(`^ {${indent}}\\S`).test(line))
+      .map((line) => line.trim().replace(/:.*$/, ''));
+  assert.deepEqual(
+    keysAt(code, 0),
+    STAGING_SMOKE_TOP_LEVEL_KEYS,
+    'the workflow keeps exactly these top-level keys, so no defaults: or second env:, quoted or not, reaches the steps',
+  );
+  assert.deepEqual(
+    keysAt(code.slice(code.search(/^jobs:\s*$/m)), 2),
+    ['smoke'],
+    'the smoke is the only job, so no later copy of it can replace the job these checks read',
+  );
+  assert.deepEqual(
+    keysAt(job, 4),
+    STAGING_SMOKE_JOB_KEYS,
+    'the smoke job keeps exactly these keys: a job-level env:, container: or defaults: would change what a pinned step does',
+  );
+  assert.match(
+    checkout,
+    /^ {6}- uses: actions\/checkout@\S+\s*$/,
+    'the checkout takes no with:, so no other ref or repository can supply railway-acceptance.sh',
+  );
 });
 
 // Owner-approved 2026-10-22: the customer-app Playwright suite runs against the
