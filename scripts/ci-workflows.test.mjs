@@ -287,6 +287,8 @@ const ACTIVE_DEPOT = [
   PERF_BUDGETS,
   MONGO_SPECS,
   CI_REVIEWER,
+  // The throwaway secret-presence probe (26 Nov 2026); this branch is never merged.
+  '.depot/workflows/probe-secret-presence5.yml',
 ];
 
 // Every workflow and composite action under .depot, read from the folder.
