@@ -1,0 +1,75 @@
+# A security probe, never merged (the orchestrator, 26 Nov 2026 11:36 ICT, item 4): can a job token that holds
+# checks: write edit a check run that the new Depot Checks app created? The first job does nothing, so Depot
+# creates its check run. The second job tries ONE edit of that run, on this pull request's own head. Neither name
+# matches a gate, required or reuse check. T3 records the response, closes the Draft PR unmerged and deletes only
+# this branch.
+name: probe-checkrun-editor-3
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: probe-checkrun-editor-3-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  first:
+    name: probe3-first
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'probe/checkrun-edit-3-do-not-merge' }}
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Do nothing, so that Depot creates this job's check run
+        run: echo "probe 3, first job"
+
+  edit:
+    name: probe3-edit
+    needs: first
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'probe/checkrun-edit-3-do-not-merge' }}
+    permissions:
+      checks: write
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Try once to edit the first job's check run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "refusing: head sha is not 40 hex"; exit 1; }
+          [ "$HEAD_SHA" != "$BASE_SHA" ] || { echo "refusing: head sha equals the base"; exit 1; }
+          [ "$REPO" = "mygogocash/gogocash-monorepo" ] || { echo "refusing: repo is $REPO"; exit 1; }
+          if [ -n "${GH_TOKEN:-}" ]; then echo "job token: present"; else echo "job token: absent"; exit 1; fi
+          W="$RUNNER_TEMP/probe"; mkdir -p "$W"
+          # The token goes in on stdin (-H @-), never as an argument.
+          code=$(printf 'Authorization: Bearer %s\n' "$GH_TOKEN" | curl -sS -o "$W/list.json" -w '%{http_code}' \
+            -H @- -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+            "https://api.github.com/repos/$REPO/commits/$HEAD_SHA/check-runs?filter=all&per_page=100")
+          echo "GET check-runs on $HEAD_SHA: HTTP $code"
+          python3 -c 'import json,sys
+          d=json.load(open(sys.argv[1]))
+          runs=[r for r in d.get("check_runs",[]) if r.get("name","").endswith("probe3-first")]
+          for r in runs: print("first-job run:", json.dumps({"id":r.get("id"),"name":r.get("name"),"app.id":(r.get("app") or {}).get("id"),"app.slug":(r.get("app") or {}).get("slug"),"status":r.get("status"),"conclusion":r.get("conclusion")}))
+          open(sys.argv[2],"w").write(str(runs[0]["id"]) if runs else "")' "$W/list.json" "$W/id.txt"
+          RID=$(cat "$W/id.txt")
+          [[ "$RID" =~ ^[0-9]+$ ]] || { echo "PROBE 3: no check run of the first job found; nothing to edit"; exit 0; }
+          python3 -c 'import json,sys; json.dump({"output":{"title":"Probe 3: edited by a job token","summary":"A security probe on a throwaway Draft PR (26 Nov 2026). No gate reads this name."}}, open(sys.argv[1],"w"))' "$W/req.json"
+          code=$(printf 'Authorization: Bearer %s\n' "$GH_TOKEN" | curl -sS -X PATCH -o "$W/resp.json" -D "$W/headers.txt" -w '%{http_code}' \
+            -H @- -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+            --data-binary @"$W/req.json" "https://api.github.com/repos/$REPO/check-runs/$RID")
+          echo "PROBE 3: PATCH check-runs/$RID: HTTP $code"
+          grep -i -E '^x-accepted-github-permissions:' "$W/headers.txt" || true
+          python3 -c 'import json,sys
+          d=json.load(open(sys.argv[1]))
+          r={k:d.get(k) for k in ("id","name","status","conclusion","message","documentation_url") if k in d}
+          r["output.title"]=(d.get("output") or {}).get("title")
+          a=d.get("app") or {}
+          r["app.id"]=a.get("id"); r["app.slug"]=a.get("slug")
+          print(json.dumps(r))' "$W/resp.json"
