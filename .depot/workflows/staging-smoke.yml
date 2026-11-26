@@ -25,7 +25,8 @@ env:
   # railway-acceptance.sh expects their API host to equal API_URL's host.
   # api-staging.gogocash.co is only an alias of gogocash-api-preview. ADMIN_URL
   # is the preview admin's own custom domain, behind Cloudflare Access like every
-  # admin custom domain; the acceptance step sends the Access service token.
+  # admin custom domain; the acceptance step passes the Access service token when
+  # the Depot secret pair is set (it is not, today).
   API_URL: https://api-preview.gogocash.co
   ADMIN_URL: https://admin-preview.gogocash.co
   APP_WEB_URL: https://preview.gogocash.co

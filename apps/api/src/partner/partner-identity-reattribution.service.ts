@@ -1,6 +1,5 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { QuestOutboxPort } from 'src/quest-task-engine/quest-outbox.port';
 
@@ -11,12 +10,9 @@ import {
   partnerActionSourceEventId,
 } from './partner-outbox-emit';
 import { PARTNER_ACTION_SOURCE_TYPE } from './partner-program.contract';
+import { PartnerPort } from './partner.port';
 import { PartnerRegistryService } from './partner-registry.service';
 import { evaluatePartnerIngestStatus } from './partner-status-gate';
-import {
-  PartnerEventReceipt,
-  PartnerEventReceiptDocument,
-} from './schemas/partner-event-receipt.schema';
 
 /**
  * Re-attribution + promotion of quarantined partner receipts (#1060 Phase 6/8).
@@ -53,8 +49,7 @@ export class PartnerIdentityReattributionService {
   );
 
   constructor(
-    @InjectModel(PartnerEventReceipt.name)
-    private readonly receiptModel: Model<PartnerEventReceiptDocument>,
+    private readonly partnerPort: PartnerPort,
     private readonly registry: PartnerRegistryService,
     @Optional()
     @Inject(QuestOutboxPort)
@@ -83,22 +78,17 @@ export class PartnerIdentityReattributionService {
         : new Types.ObjectId(String(input.userId));
 
     try {
-      const pending = await this.receiptModel
-        .find({
-          identity_provider: provider,
-          external_user_id: external,
-          outcome: 'quarantined',
-          quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
-          user_id: null,
-        })
-        .lean();
+      const pending = await this.partnerPort.findIdentityQuarantineReceipts(
+        provider,
+        external,
+      );
 
       let promoted = 0;
       for (const receipt of pending) {
         const ok = await this.promoteIdentityQuarantineReceipt({
-          receipt: receipt as PartnerEventReceiptDocument & {
-            _id: Types.ObjectId;
-          },
+          receipt: receipt as Parameters<
+            PartnerIdentityReattributionService['promoteIdentityQuarantineReceipt']
+          >[0]['receipt'],
           userId,
         });
         if (ok) promoted += 1;
@@ -203,21 +193,9 @@ export class PartnerIdentityReattributionService {
       }
     }
 
-    const updated = await this.receiptModel.findOneAndUpdate(
-      {
-        _id: receipt._id,
-        outcome: 'quarantined',
-        quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
-        user_id: null,
-      },
-      {
-        $set: {
-          user_id: userId,
-          outcome: 'accepted',
-          quarantine_reason: null,
-        },
-      },
-      { returnDocument: 'after' },
+    const updated = await this.partnerPort.promoteIdentityQuarantineReceipt(
+      receipt._id,
+      userId,
     );
     return updated != null;
   }
@@ -226,15 +204,7 @@ export class PartnerIdentityReattributionService {
     receiptId: Types.ObjectId,
     userId: Types.ObjectId,
   ): Promise<void> {
-    await this.receiptModel.updateOne(
-      {
-        _id: receiptId,
-        outcome: 'quarantined',
-        quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
-        user_id: null,
-      },
-      { $set: { user_id: userId } },
-    );
+    await this.partnerPort.stampIdentityQuarantineUserId(receiptId, userId);
   }
 
   private async hasPartnerOutboxForEvent(

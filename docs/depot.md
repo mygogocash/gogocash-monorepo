@@ -76,7 +76,7 @@ workaround is already shipped.
   to write `mygogocash/gogocash-app-web`.
 - **Depot CI secrets**: `depot ci secrets list` — backup must use `MONGO_BACKUP_R2_*`, not app `R2_*`.
 - **Native Android local lane**: `EXPO_TOKEN` (required). No profile reads Depot Cache: the Gradle build cache is off and `DEPOT_TOKEN` is blank in the build step (#7011 item 4). Never `EXPO_PUBLIC_DEPOT_TOKEN`.
-- Prefer **`EAS_GRADLE_CACHE`** on cloud EAS builds (#1131 Phase 1). Native builds use no Depot Cache: any job can write it, pull requests included (#7011 item 4).
+- Prefer **`EAS_GRADLE_CACHE`** on cloud EAS builds (#1131 Phase 1). Native builds in CI use no Depot Cache: any job can write it, pull requests included (#7011 item 4).
 
 ## Railway image cutover
 

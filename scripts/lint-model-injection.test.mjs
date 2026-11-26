@@ -1172,6 +1172,7 @@ test('every duplicate-key exception names its ticket: the Point ledger reversal,
       'support-inbox/support-inbox.service.ts 11000 #6468',
       'tasks/legacy-reward-manifest-resolution.mongo.ts 11000 #6423',
       'tasks/legacy-reward-manifest-resolution.mongo.ts 11000 #6423',
+      'partner/chain/evm-chain-receipt-verifier.ts 11000 #6398',
     ],
   );
 });

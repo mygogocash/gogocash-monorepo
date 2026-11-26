@@ -1,6 +1,5 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { QuestOutboxPort } from 'src/quest-task-engine/quest-outbox.port';
 import { UserIdentityService } from 'src/user/user-identity.service';
@@ -24,13 +23,12 @@ import {
   type PartnerAction,
   type PartnerEventOutcome,
 } from './partner-program.contract';
+import { PartnerPort } from './partner.port';
 import { PartnerRegistryService } from './partner-registry.service';
 import { evaluatePartnerIngestStatus } from './partner-status-gate';
-import {
-  PartnerEventReceipt,
-  PartnerEventReceiptDocument,
-  type PartnerQuarantineReason,
-  type PartnerRejectionCode,
+import type {
+  PartnerQuarantineReason,
+  PartnerRejectionCode,
 } from './schemas/partner-event-receipt.schema';
 
 /**
@@ -127,8 +125,7 @@ export class PartnerIngestService {
   private readonly logger = new Logger(PartnerIngestService.name);
 
   constructor(
-    @InjectModel(PartnerEventReceipt.name)
-    private readonly receiptModel: Model<PartnerEventReceiptDocument>,
+    private readonly partnerPort: PartnerPort,
     private readonly registry: PartnerRegistryService,
     private readonly identities: UserIdentityService,
     private readonly circuitBreaker: PartnerCircuitBreakerService,
@@ -253,34 +250,63 @@ export class PartnerIngestService {
     // ---------- Duplicate check via unique index ----------
     // Fast-path read; the unique index below is the real arbiter. This just
     // saves a scrypt-cost identity resolve when the partner is retrying.
-    const alreadySeen = await this.receiptModel
-      .findOne({ partner_key: partner.partner_key, event_id: eventId })
-      .lean();
+    const alreadySeen = await this.partnerPort.findPartnerReceiptByEvent(
+      partner.partner_key,
+      eventId,
+    );
     if (alreadySeen) {
+      const prior = alreadySeen as {
+        outcome?: string;
+        quarantine_reason?: string | null;
+        identity_provider?: string;
+        external_user_id?: string;
+        _id?: Types.ObjectId;
+        partner_key?: string;
+        credential_env?: 'live' | 'sandbox';
+        event_id?: string;
+        action_key?: string;
+        occurred_at?: Date | null;
+        amount_minor?: number | null;
+        tx_hash?: string | null;
+        log_index?: number | null;
+        chain_id?: number | null;
+        config_revision?: number;
+      };
       // Identity may have linked after we parked PARTNER_IDENTITY_UNLINKED.
       // Promote on retry so a failed/raced link()-time reattribute cannot
       // permanently black-hole the award behind `duplicate`.
       if (
-        alreadySeen.outcome === 'quarantined' &&
-        alreadySeen.quarantine_reason === 'PARTNER_IDENTITY_UNLINKED' &&
+        prior.outcome === 'quarantined' &&
+        prior.quarantine_reason === 'PARTNER_IDENTITY_UNLINKED' &&
         this.identityReattributor &&
-        alreadySeen.identity_provider &&
-        alreadySeen.external_user_id
+        prior.identity_provider &&
+        prior.external_user_id &&
+        prior._id &&
+        prior.partner_key &&
+        prior.event_id &&
+        prior.action_key &&
+        prior.credential_env &&
+        prior.config_revision != null
       ) {
         const identity = await this.identities.findByProviderExternal(
-          alreadySeen.identity_provider,
-          alreadySeen.external_user_id,
+          prior.identity_provider,
+          prior.external_user_id,
         );
         if (identity?.user_id) {
           const promoted =
             await this.identityReattributor.promoteIdentityQuarantineReceipt({
-              receipt: alreadySeen as typeof alreadySeen & {
-                _id: Types.ObjectId;
-                partner_key: string;
-                credential_env: 'live' | 'sandbox';
-                event_id: string;
-                action_key: string;
-                config_revision: number;
+              receipt: {
+                _id: prior._id,
+                partner_key: prior.partner_key,
+                credential_env: prior.credential_env,
+                event_id: prior.event_id,
+                action_key: prior.action_key,
+                occurred_at: prior.occurred_at,
+                amount_minor: prior.amount_minor,
+                tx_hash: prior.tx_hash,
+                log_index: prior.log_index,
+                chain_id: prior.chain_id,
+                config_revision: prior.config_revision,
               },
               userId:
                 identity.user_id instanceof Types.ObjectId
@@ -759,12 +785,10 @@ export class PartnerIngestService {
     const startOfUtcDay = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
     );
-    return this.receiptModel.countDocuments({
-      partner_key: partnerKey.trim().toLowerCase(),
-      credential_env: 'live',
-      outcome: 'accepted',
-      createdAt: { $gte: startOfUtcDay },
-    });
+    return this.partnerPort.countAcceptedLivePartnerReceiptsSince(
+      partnerKey.trim().toLowerCase(),
+      startOfUtcDay,
+    );
   }
 
   /**
@@ -804,20 +828,12 @@ export class PartnerIngestService {
       config_revision: input.configRevision,
     };
 
-    try {
-      await this.receiptModel.create(doc);
-    } catch (error) {
-      // Concurrent duplicate: another request has already landed a receipt
-      // for the same (partner_key, event_id). Convert to the deterministic
-      // `duplicate` outcome so the partner sees the same shape whether the
-      // duplicate arrived first or second.
-      if ((error as { code?: number })?.code === 11000) {
-        return {
-          event_id: input.context.event_id,
-          outcome: 'duplicate',
-        };
-      }
-      throw error;
+    const inserted = await this.partnerPort.insertPartnerEventReceipt(doc);
+    if (inserted === 'duplicate') {
+      return {
+        event_id: input.context.event_id,
+        outcome: 'duplicate',
+      };
     }
 
     const result: PartnerEventOutcomeResult = {
