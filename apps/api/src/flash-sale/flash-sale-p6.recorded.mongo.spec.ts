@@ -53,7 +53,9 @@ import { FlashSaleModule } from './flash-sale.module';
  * passes) and leaves the campaign unwritten. Steps 76–86 isolate every
  * remaining campaign/lock write and secondary read call site, and steps
  * 87–90 pin overlap-query decoys, market moves, delete scope, and cash/rate/
- * position ordering.
+ * position ordering. Steps 91–92 pin the public window bounds and the
+ * equal-start sort on a fresh market. Steps 93–94 pin the stored-market
+ * binding on update and delete when the stored row has no market field.
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
@@ -2551,6 +2553,145 @@ describeLocalMongo(
         'https://media.gogocash.co/brands/shopee-cover.webp',
       );
       expect(items[1].cashbackRate).toBeTruthy();
+    });
+
+    it('91-public-window-bounds-and-sort-tie', async () => {
+      pinObjectIds(91);
+      const base = catalog();
+      // Insert the tied later id before Earliest. Ends Exactly Now and a row
+      // with no starts_at are excluded by the window clauses, so only a
+      // widened end, a dropped start clause, or a dropped sort changes the
+      // answer.
+      const tie = campaignRow(
+        CAMPAIGN_B,
+        'LT',
+        'Same Start Later Id',
+        LIVE_START,
+        LIVE_END,
+        GOOD_ITEMS,
+      );
+      const endsNow = campaignRow(
+        hex('65a0', 8),
+        'LT',
+        'Ends Exactly Now',
+        EARLIER_START,
+        NOW,
+        GOOD_ITEMS,
+      );
+      const noStart = campaignRow(
+        hex('65a0', 9),
+        'LT',
+        'No Start',
+        LIVE_START,
+        LIVE_END,
+        GOOD_ITEMS,
+      );
+      delete noStart.starts_at;
+      const earliest = campaignRow(
+        CAMPAIGN,
+        'LT',
+        'Earliest',
+        LIVE_START,
+        LIVE_END,
+        GOOD_ITEMS,
+      );
+      await seed({
+        ...base,
+        campaigns: [tie, endsNow, noStart, earliest],
+      });
+      await started.replay(
+        '91-public-window-bounds-and-sort-tie',
+        current('?country=LT'),
+      );
+      const saved = await savedBody('91-public-window-bounds-and-sort-tie');
+      const body = (saved.response as { body: Row }).body;
+      expect(body.status).toBe('live');
+      expect((body.campaign as Row).title).toBe('Earliest');
+    });
+
+    it('92-public-starts-exactly-at-the-lead', async () => {
+      pinObjectIds(92);
+      const base = catalog();
+      await seed({
+        ...base,
+        campaigns: [
+          campaignRow(
+            CAMPAIGN,
+            'LV',
+            'At The Lead',
+            new Date('2026-11-15T17:00:00.000Z'),
+            new Date('2026-11-15T20:00:00.000Z'),
+            GOOD_ITEMS,
+          ),
+        ],
+      });
+      await started.replay(
+        '92-public-starts-exactly-at-the-lead',
+        current('?country=LV'),
+      );
+      const saved = await savedBody('92-public-starts-exactly-at-the-lead');
+      const body = (saved.response as { body: Row }).body;
+      expect(body.status).toBe('upcoming');
+      expect((body.campaign as Row).title).toBe('At The Lead');
+    });
+
+    it('93-admin-update-unbound-when-market-missing', async () => {
+      pinObjectIds(93);
+      const stored = campaignRow(
+        CAMPAIGN,
+        'TH',
+        'Stored Without Market',
+        LIVE_START,
+        LIVE_END,
+        GOOD_ITEMS,
+      );
+      delete stored.market;
+      await seed({ ...catalog(), campaigns: [stored] });
+      await started.replay(
+        '93-admin-update-unbound-when-market-missing',
+        update(
+          CAMPAIGN,
+          campaignBody({ market: 'TH', title: 'Over No Market' }),
+        ),
+      );
+      expect(
+        await db()
+          .collection('flash_sale_campaigns')
+          .findOne({ _id: oid(CAMPAIGN) }),
+      ).toMatchObject({ title: 'Stored Without Market' });
+      expect(
+        await db().collection('admin_activity_events').countDocuments({
+          action: 'flash_sale.updated',
+        }),
+      ).toBe(0);
+    });
+
+    it('94-admin-delete-unbound-when-market-missing', async () => {
+      pinObjectIds(94);
+      const stored = campaignRow(
+        CAMPAIGN,
+        'TH',
+        'Stored Without Market',
+        LIVE_START,
+        LIVE_END,
+        GOOD_ITEMS,
+      );
+      delete stored.market;
+      await seed({ ...catalog(), campaigns: [stored] });
+      await started.replay(
+        '94-admin-delete-unbound-when-market-missing',
+        remove(CAMPAIGN),
+      );
+      expect(
+        await db()
+          .collection('flash_sale_campaigns')
+          .findOne({ _id: oid(CAMPAIGN) }),
+      ).toMatchObject({ title: 'Stored Without Market' });
+      expect(
+        await db().collection('admin_activity_events').countDocuments({
+          action: 'flash_sale.deleted',
+        }),
+      ).toBe(0);
     });
   },
 );
