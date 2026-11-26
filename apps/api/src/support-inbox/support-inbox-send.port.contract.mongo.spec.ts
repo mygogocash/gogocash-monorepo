@@ -111,6 +111,7 @@ describeLocalMongo(
             ? { last_message_at: row.last_message_at }
             : {}),
           ...(row.retain_until ? { retain_until: row.retain_until } : {}),
+          ...(row.updatedAt ? { updatedAt: row.updatedAt } : {}),
           __v: 0,
         });
       },

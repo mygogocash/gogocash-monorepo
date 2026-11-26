@@ -32,6 +32,7 @@ type StoredThread = {
   last_inbound_at: Date | null;
   last_message_at?: Date;
   retain_until?: Date;
+  updatedAt?: Date;
 };
 
 type StoredMessage = {
@@ -121,6 +122,38 @@ function byId(
   return row;
 }
 
+/**
+ * Runs `body` with only `Date` faked at `at` (see `fakeDateAt`), and puts the
+ * real clock back after, whatever `body` does.
+ */
+async function atDate<T>(at: Date, body: () => Promise<T>): Promise<T> {
+  fakeDateAt(at);
+  try {
+    return await body();
+  } finally {
+    jest.useRealTimers();
+  }
+}
+
+/** Only `Date` is faked, at `at`: the driver's timers run as usual. */
+function fakeDateAt(at: Date): void {
+  jest.useFakeTimers({
+    now: at,
+    doNotFake: [
+      'hrtime',
+      'nextTick',
+      'performance',
+      'queueMicrotask',
+      'setImmediate',
+      'clearImmediate',
+      'setInterval',
+      'clearInterval',
+      'setTimeout',
+      'clearTimeout',
+    ],
+  });
+}
+
 export function describeSupportInboxSendPortContract(
   name: string,
   harness: () => SupportInboxSendContractHarness,
@@ -201,11 +234,18 @@ export function describeSupportInboxSendPortContract(
     });
 
     it('a hold that changes nothing still answers true for an existing chat, and does not move retain_until backward', async () => {
-      await box.storeThread(thread(THREAD, { retain_until: LATER }));
-      // The chat exists, so the answer is true although no value changed.
-      await expect(box.port().holdThread(THREAD, NOW)).resolves.toBe(true);
+      // Mongoose sets updatedAt from the clock on every update. With the
+      // clock at the stored updatedAt the hold changes no value at all, so
+      // only the matched count, not the modified count, says the chat exists.
+      await atDate(NOW, async () => {
+        await box.storeThread(
+          thread(THREAD, { retain_until: LATER, updatedAt: NOW }),
+        );
+        await expect(box.port().holdThread(THREAD, NOW)).resolves.toBe(true);
+      });
       const rows = await box.storedThreads();
       expect(byId(rows, THREAD).retain_until).toEqual(LATER);
+      expect(byId(rows, THREAD).updatedAt).toEqual(NOW);
     });
 
     it('inserts a pending claim, and a second insert of the same key is a duplicate with one row', async () => {

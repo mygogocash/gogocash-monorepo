@@ -180,6 +180,7 @@ describeSupportInboxSendPortContract('the adapter over a fake store', () => {
           ? { last_message_at: row.last_message_at }
           : {}),
         ...(row.retain_until ? { retain_until: row.retain_until } : {}),
+        ...(row.updatedAt ? { updatedAt: row.updatedAt } : {}),
       });
     },
     storeMessage: async (row) => {
