@@ -259,12 +259,10 @@ describe('AdminModule membership summary wiring', () => {
  * models and the activity log.
  */
 describe('AdminModule program takeover wiring', () => {
-  it('provides ProgramTakeoverService with the Offer and Brand models and the activity log', () => {
+  it('provides ProgramTakeoverService with the brand pages port and the activity log', () => {
     expect(providersOf(AdminModule)).toContain(ProgramTakeoverService);
     expect(importsOf(AdminModule)).toContain(AdminActivityModule);
-    for (const name of [Offer.name, Brand.name]) {
-      expect(featureModelTokens()).toContain(getModelToken(name));
-    }
+    expect(providersOf(AdminModule)).toContain(BRAND_PAGES_PORT_PROVIDER);
   });
 });
 
@@ -275,10 +273,10 @@ describe('AdminModule program takeover wiring', () => {
  * model it reads the candidates from.
  */
 describe('AdminModule main-link auto-pick wiring', () => {
-  it('provides MainLinkAutoPickCron with the brand pages service and the Offer model', () => {
+  it('provides MainLinkAutoPickCron with the brand pages port and the brand pages service', () => {
     expect(providersOf(AdminModule)).toContain(MainLinkAutoPickCron);
     expect(providersOf(AdminModule)).toContain(BrandPagesService);
-    expect(featureModelTokens()).toContain(getModelToken(Offer.name));
+    expect(providersOf(AdminModule)).toContain(BRAND_PAGES_PORT_PROVIDER);
   });
 });
 

@@ -1,19 +1,19 @@
 {
   "file": "admin/brand-pages/brand-pages.mongo.adapter.ts",
   "module": "admin/brand-pages",
-  "calls": 13,
+  "calls": 21,
   "inTransaction": 1,
   "moved": true,
   "locked": false,
   "models": [
     {
       "model": "Brand",
-      "calls": 8,
+      "calls": 12,
       "passingSession": 0
     },
     {
       "model": "Offer",
-      "calls": 3,
+      "calls": 7,
       "passingSession": 1
     },
     {

@@ -66,7 +66,16 @@ import {
   SHARD_ARTIFACT,
 } from './ci/api-test-shards.mjs';
 import {
-  DEPOT_APP as REUSE_DEPOT_APP,
+  CHECK_RUN_APPS_FILE,
+  CheckRunAppsError,
+  isAcceptedApp,
+  JOB_TOKEN_APP_ID,
+  loadCheckRunApps,
+  otherApps,
+  parseCheckRunApps,
+} from './ci/check-run-apps.mjs';
+import { evaluateFounderLock, loadConfig as loadRiskTierConfig } from './risk-tier.mjs';
+import {
   githubGetJson as reuseGetJson,
   LookupError as ReuseLookupError,
   lookup as reuseLookup,
@@ -239,6 +248,7 @@ const DRILL = '.depot/workflows/mongo-restore-drill.yml';
 const NIGHTLY = '.depot/workflows/mongo-recorded-nightly.yml';
 const DOCKER_CACHE = '.depot/workflows/docker-cache.yml';
 const DEVSECOPS = '.depot/workflows/devsecops.yml';
+const SOURCEMAP_PROBE = '.depot/workflows/public-sourcemap-probe.yml';
 const GITLEAKS_BASELINE = '.gitleaksignore';
 const TRIVY_EXCEPTIONS = '.trivyignore.yaml';
 const IMAGES = '.depot/workflows/images.yml';
@@ -273,6 +283,7 @@ const ACTIVE_DEPOT = [
   NIGHTLY,
   DOCKER_CACHE,
   DEVSECOPS,
+  SOURCEMAP_PROBE,
   IMAGES,
   POSTHOG_CONTROL_PLANE,
   RAILWAY_DRIFT,
@@ -1361,7 +1372,7 @@ test('automerge neither waits on nor blocks on the advisory mutation report, and
   assert.equal(checkName, 'CI / mutation · advisory report');
 
   const automerge = read(AUTOMERGE);
-  const filter = /--jq '\[\.check_runs\[\] \| select\((.+)\) \| \{name, status, conclusion\}\]'/.exec(automerge)?.[1];
+  const filter = /--jq '\.check_runs\[\] \| select\((.+)\) \| \{name, status, conclusion, app: \.app\.id\} \| tojson'/.exec(automerge)?.[1];
   assert.ok(filter, 'automerge must filter the check runs in one select');
   assert.match(filter, /\.name \| contains\("Automerge"\) \| not/, "automerge still skips its own checks");
   assert.ok(filter.includes(`.name != "${checkName}"`), `automerge must skip exactly "${checkName}"`);
@@ -2547,6 +2558,7 @@ test('install-free, poll-bound jobs ride the 2-vCPU Depot runner (cost cut 2026-
     [PRODUCTION_SMOKE, 'smoke'],
     [STAGING_SMOKE, 'smoke'],
     [RAILWAY_DRIFT, 'drift'],
+    [SOURCEMAP_PROBE, 'probe'],
   ]) {
     const block = jobBlock(read(file), job);
     assert.match(block, /^\s{4}runs-on:\s*depot-ubuntu-24\.04\s*$/m, `${file} ${job} must run on depot-ubuntu-24.04`);
@@ -2720,19 +2732,46 @@ test('pre-deploy-verify passes the CF Access service token to the acceptance smo
   );
 });
 
-test('pre-deploy-verify and scheduled DevSecOps pass the CF Access token to the public sourcemap probe', () => {
+test('pre-deploy-verify and the scheduled source-map probe pass the CF Access token to the public sourcemap probe', () => {
   const v = read(VERIFY);
-  const d = read(DEVSECOPS);
+  const p = read(SOURCEMAP_PROBE);
   assert.match(
     v,
     /Hard-gate public source maps \(production\)[\s\S]*?CF_ACCESS_CLIENT_ID:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCESS_CLIENT_ID\s*\}\}[\s\S]*?CF_ACCESS_CLIENT_SECRET:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCESS_CLIENT_SECRET\s*\}\}[\s\S]*?probe-public-sourcemaps\.mjs/,
     'production sourcemap hard-gate must present the Access service token, not only the acceptance smoke',
   );
   assert.match(
-    d,
+    p,
     /Scheduled public source-map exposure probe[\s\S]*?CF_ACCESS_CLIENT_ID:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCESS_CLIENT_ID\s*\}\}[\s\S]*?CF_ACCESS_CLIENT_SECRET:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCESS_CLIENT_SECRET\s*\}\}[\s\S]*?probe-public-sourcemaps\.mjs/,
     'weekly sourcemap probe must present the Access service token',
   );
+  // Secret scoping step 1 (26 Nov 2026): the probe left devsecops.yml, which
+  // a pull request starts, for a workflow only a schedule or a dispatch starts.
+  assert.doesNotMatch(read(DEVSECOPS), /probe-public-sourcemaps|CF_ACCESS_CLIENT/, 'the probe and its Access pair stay out of devsecops.yml');
+  assert.deepEqual(workflowTriggers(p).sort(), ['schedule', 'workflow_dispatch']);
+});
+
+test('the scheduled source-map probe fails when the Access pair does not reach it, before the probe can skip the admin host (secret scoping step 1)', () => {
+  // The probe reads a missing pair as "skip the admin host" and exits 0. A
+  // secret that Depot limits to the workflow files that named it does not
+  // reach this new file, so the run must say so instead of passing.
+  const run = workflowStepRunner(SOURCEMAP_PROBE, 'probe', 'Scheduled public source-map exposure probe', {
+    node: ['printf "node %s\\n" "$*" >> "$FAKE_DIR/calls"', 'exit 0'],
+  });
+  const probed = (result) => result.calls.includes('node scripts/probe-public-sourcemaps.mjs --receipt release-evidence/public-sourcemaps.md');
+  const both = run([], { CF_ACCESS_CLIENT_ID: 'id', CF_ACCESS_CLIENT_SECRET: 'secret' });
+  assert.equal(both.status, 0, both.out);
+  assert.ok(probed(both), 'with the pair, the probe runs as before');
+  for (const [label, env] of [
+    ['neither', { CF_ACCESS_CLIENT_ID: '', CF_ACCESS_CLIENT_SECRET: '' }],
+    ['the id only', { CF_ACCESS_CLIENT_ID: 'id', CF_ACCESS_CLIENT_SECRET: '' }],
+    ['the secret only', { CF_ACCESS_CLIENT_ID: '', CF_ACCESS_CLIENT_SECRET: 'secret' }],
+  ]) {
+    const result = run([], env);
+    assert.equal(result.status, 1, `${label}: ${result.out}`);
+    assert.equal(probed(result), false, `${label}: the probe never runs`);
+    assert.match(result.out, /The Cloudflare Access pair .* did not reach this workflow/, label);
+  }
 });
 
 test('pre-deploy service filtering compares a promoted lane to its own pre-push commit', () => {
@@ -5192,10 +5231,17 @@ test('image publication cannot bypass the fast-forward promotion chain', () => {
 
 test('release automation never forces, never skips evidence, and keeps production human-triggered', () => {
   const automerge = stripComments(read(AUTOMERGE));
+  // The label gate since secret scoping step 1 (26 Nov 2026): a sweep lists
+  // only the PRs labelled automerge, and re-reads the label on each one.
   assert.match(
     automerge,
-    /label\.name == 'automerge'/,
-    'automerge must be gated on the automerge label',
+    /gh pr list --repo "\$REPO" --state open --base main \\\n\s+--label automerge --json number/,
+    'automerge must sweep only PRs labelled automerge',
+  );
+  assert.match(
+    automerge,
+    /labeled: \(\[\.labels\[\]\.name\] \| index\("automerge"\) != null\)/,
+    'automerge must re-read the automerge label on each PR before it merges',
   );
   assert.match(
     automerge,
@@ -5211,13 +5257,12 @@ test('release automation never forces, never skips evidence, and keeps productio
   assert.match(
     automerge,
     /contains\("Automerge"\) \| not/,
-    'automerge must exclude its own check runs — the labeled-event run reports against the PR and would wait on itself, and a stale failure would poison the PR forever',
+    'automerge must exclude its own check runs — a run a pull request started before 26 Nov 2026 reported against the PR head and would wait on itself, and a stale failure would poison the PR forever',
   );
-  assert.match(
-    automerge,
-    /types: \[labeled, synchronize\]/,
-    'new commits on a labeled PR must re-arm the merge attempt',
-  );
+  // A pull request no longer starts automerge (secret scoping step 1): the
+  // sweep every 30 minutes re-arms each labelled PR, new commits included.
+  assert.deepEqual(workflowTriggers(read(AUTOMERGE)).sort(), ['schedule', 'workflow_dispatch'], 'only a schedule or a dispatch starts automerge');
+  assert.match(automerge, /^ {2}schedule:\n {4}- cron: "7,37 \* \* \* \*"$/m, 'the sweep re-arms each labelled PR every 30 minutes');
   assert.match(
     automerge,
     /was not merged/,
@@ -5806,21 +5851,79 @@ test('hook docs and ship-pr notes admit Depot CI (not the only check)', () => {
 
 // Depot cost cut (2026-11-11): lane pushes reuse the main scan of the same SHA.
 // The aggregate gate and its success-only rule are untouched; what is pinned
-// here is that reuse happens ONLY on a preview/production push, ONLY on a
-// completed+successful run of the same check on the same commit, and that any
-// other answer (API error, empty, failure, still running) scans in full.
+// here is that reuse happens ONLY on a preview/production push, ONLY on
+// completed+successful runs of the same check on the same commit, and that any
+// other answer (API error, empty, failure, nothing completed) scans in full.
+// The step as written: the raw job block (comment stripping would cut a line
+// with " #" in it), up to the next step, its comment lines or the next job.
 const devsecopsReuseScript = (job) => {
-  const block = jobBlock(read(DEVSECOPS), job);
-  const lines = block.split('\n');
+  const lines = rawJobBlock(read(DEVSECOPS), job).split('\n');
   const start = lines.indexOf('      - name: Reuse the main scan of this exact commit (lane pushes only)');
   assert.notEqual(start, -1, `${job} must carry the lane reuse step`);
   const runAt = lines.indexOf('        run: |', start);
   const script = [];
   for (const line of lines.slice(runAt + 1)) {
-    if (line.startsWith('      - ') || /^  [a-zA-Z0-9_-]+:$/.test(line)) break;
+    if (/^ {6}(- |#)/.test(line) || /^  [a-zA-Z0-9_-]+:\s*$/.test(line)) break;
+    assert.ok(line === '' || line.startsWith('          '), `${job}: unexpected lane reuse indentation`);
     script.push(line.slice(10));
   }
   return { header: lines.slice(start, runAt).join('\n'), script: script.join('\n') };
+};
+const LANE_SCANNERS = [
+  ['gitleaks', 'gitleaks · HEAD history'],
+  ['semgrep', 'semgrep · JS/TS'],
+  ['trivy-fs', 'trivy · filesystem'],
+];
+// The lane reuse step of `job`, run as written with a fake curl: the list only
+// at this commit, and raw only when asked for raw; then one page of check runs.
+// Each call answers the step's reused= line.
+const laneReuseRunner = (job, check) => {
+  const root = mkdtempSync(join(tmpdir(), 'devsecops-reuse-'));
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, 'curl'),
+    [
+      '#!/usr/bin/env bash',
+      'url="${@: -1}"',
+      'case "$url" in',
+      '  "$GITHUB_API_URL/repos/o/r/contents/.depot/check-run-apps.json?ref=$SHA")',
+      '    [ -z "${FAKE_APPS_FAIL:-}" ] || exit 22',
+      '    case "$*" in *"Accept: application/vnd.github.raw+json"*) printf %s "$FAKE_APPS" ;; *) printf %s \'{"type":"file","encoding":"base64"}\' ;; esac ;;',
+      '  "$GITHUB_API_URL/repos/o/r/commits/$SHA/check-runs?"*) [ -z "${FAKE_CURL_FAIL:-}" ] || exit 22; printf %s "$FAKE_BODY" ;;',
+      '  *) exit 22 ;;',
+      'esac',
+      '',
+    ].join('\n'),
+  );
+  chmodSync(join(bin, 'curl'), 0o755);
+  const LIST = read('.depot/check-run-apps.json');
+  const { script } = devsecopsReuseScript(job);
+  return (body, { fail = false, apps = LIST, appsFail = false } = {}) => {
+    const out = join(root, `out-${Math.random().toString(16).slice(2)}`);
+    const summary = `${out}-summary`;
+    writeFileSync(out, '');
+    const result = spawnSync('bash', ['-e', '-c', script], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        FAKE_BODY: body,
+        FAKE_CURL_FAIL: fail ? '1' : '',
+        FAKE_APPS: apps,
+        FAKE_APPS_FAIL: appsFail ? '1' : '',
+        GITHUB_API_URL: 'https://api.example.test',
+        GITHUB_OUTPUT: out,
+        GITHUB_STEP_SUMMARY: summary,
+        GH_TOKEN: 'x',
+        REPO: 'o/r',
+        SHA: 'a'.repeat(40),
+        CHECK_NAME: check,
+      },
+    });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    return readFileSync(out, 'utf8').trim();
+  };
 };
 
 test('DevSecOps scanners reuse the main verdict only on lane pushes of the same commit', () => {
@@ -5850,48 +5953,88 @@ test('DevSecOps scanners reuse the main verdict only on lane pushes of the same 
   assert.doesNotMatch(gate, /skipped|reuse/, 'the gate must not learn about reuse');
 });
 
-test('DevSecOps lane reuse fails toward a full scan', () => {
-  const { script } = devsecopsReuseScript('trivy-fs');
-  const root = mkdtempSync(join(tmpdir(), 'devsecops-reuse-'));
-  const bin = join(root, 'bin');
-  mkdirSync(bin);
-  writeFileSync(
-    join(bin, 'curl'),
-    '#!/usr/bin/env bash\nif [ -n "${FAKE_CURL_FAIL:-}" ]; then exit 22; fi\nprintf %s "$FAKE_BODY"\n',
-  );
-  chmodSync(join(bin, 'curl'), 0o755);
-  const run = (body, fail = false) => {
-    const out = join(root, `out-${Math.random().toString(16).slice(2)}`);
-    writeFileSync(out, '');
-    const result = spawnSync('bash', ['-c', script], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        PATH: `${bin}:${process.env.PATH ?? ''}`,
-        FAKE_BODY: body,
-        FAKE_CURL_FAIL: fail ? '1' : '',
-        GITHUB_OUTPUT: out,
-        GITHUB_STEP_SUMMARY: join(root, 'summary'),
-        GH_TOKEN: 'x',
-        REPO: 'o/r',
-        SHA: 'a'.repeat(40),
-        CHECK_NAME: 'trivy · filesystem',
-      },
+// 26 Nov 2026: each lane reuse reads .depot/check-run-apps.json at the pushed
+// commit through the API (no checkout runs before it), counts only runs from
+// those apps, and reuses only when every completed such run of its check passed.
+test('DevSecOps lane reuse fails toward a full scan, and counts only runs from an app on .depot/check-run-apps.json', () => {
+  const DEPOT_CHECKS = { id: 4964980, slug: 'depot-checks' };
+  const JOB_TOKEN = { id: 219785, slug: 'depot-code-access' };
+  for (const [job, check] of LANE_SCANNERS) {
+    const run = laneReuseRunner(job, check);
+    // Depot names check runs "<workflow> / <job name>".
+    const runOf = (status, conclusion, app = DEPOT_CHECKS, over = {}) => ({ name: `DevSecOps / ${check}`, status, conclusion, app, ...over });
+    const body = (...runs) => JSON.stringify({ total_count: runs.length, check_runs: runs });
+    const ok = runOf('completed', 'success');
+    const reuses = (label, text, options) => assert.equal(run(text, options), 'reused=true', `${job}: ${label}`);
+    const scans = (label, text, options) => assert.equal(run(text, options), 'reused=false', `${job}: ${label}`);
+    reuses('a passing run from Depot Checks', body(ok));
+    reuses('a passing run from Depot Checks 5', body(runOf('completed', 'success', { id: 5732823 })));
+    reuses("another app's failed run beside an accepted pass is ignored", body(ok, runOf('completed', 'failure', JOB_TOKEN)));
+    scans('a failed run', body(runOf('completed', 'failure')));
+    scans('a run in progress', body(runOf('in_progress', null)));
+    scans('an earlier accepted run that failed, then a passing one', body(runOf('completed', 'failure'), ok));
+    scans('a passing run from Depot Code Access (219785) only', body(runOf('completed', 'success', JOB_TOKEN)));
+    scans('a passing run from another app only', body(runOf('completed', 'success', { id: 15368 })));
+    scans('a passing run with no app', body(runOf('completed', 'success', null)));
+    scans('a page that does not hold every run', JSON.stringify({ total_count: 101, check_runs: [ok] }));
+    scans('another check never counts', body(runOf('completed', 'success', DEPOT_CHECKS, { name: 'DevSecOps / some other check' })));
+    scans('another workflow never counts', body(runOf('completed', 'success', DEPOT_CHECKS, { name: `Images / ${check}` })));
+    scans('no run', body());
+    scans('not JSON', 'not json');
+    scans('an API error must scan', '', { fail: true });
+    // A list that cannot be used scans, though a 219785 run passed.
+    const fromJobToken = body(runOf('completed', 'success', JOB_TOKEN));
+    scans('a list GitHub will not give', fromJobToken, { appsFail: true });
+    for (const list of ['not json', '{"acceptedCheckApps": []}', '{"acceptedCheckApps": [219785]}', '{"apps": [4964980]}']) {
+      scans(`the list ${list}`, fromJobToken, { apps: list });
+    }
+  }
+});
+
+// #7064 review M1 (26 Nov 2026): Depot creates a job's check run when the job
+// starts, with the name and external_id of main's run of that job on the same
+// commit. So a lane push's reuse step lists its own run, in progress or queued.
+// The step decides on the COMPLETED runs from an accepted app: at least one,
+// and every one passed; a run not yet completed is left out. Promote pushes a
+// commit only once release readiness saw every DevSecOps run on it completed,
+// so on a lane push the run still going is the job's own.
+test("DevSecOps lane reuse leaves out runs not yet completed, its own job's among them, and decides on the completed runs from an accepted app (#7064 review M1)", () => {
+  const DEPOT_CHECKS = { id: 4964980, slug: 'depot-checks' };
+  for (const [job, check] of LANE_SCANNERS) {
+    const run = laneReuseRunner(job, check);
+    // One job on one commit: main's run and the lane's carry the same external_id.
+    const runOf = (id, status, conclusion, app = DEPOT_CHECKS) => ({
+      id,
+      name: `DevSecOps / ${check}`,
+      external_id: `ci:sr:${job}`,
+      status,
+      conclusion,
+      app,
     });
-    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-    return readFileSync(out, 'utf8').trim();
-  };
-  const runOf = (name, status, conclusion) => ({ name, status, conclusion });
-  const body = (...runs) => JSON.stringify({ check_runs: runs });
-  // Depot names check runs "<workflow> / <job name>".
-  assert.equal(run(body(runOf('DevSecOps / trivy · filesystem', 'completed', 'success'))), 'reused=true');
-  assert.equal(run(body(runOf('DevSecOps / trivy · filesystem', 'completed', 'failure'))), 'reused=false');
-  assert.equal(run(body(runOf('DevSecOps / trivy · filesystem', 'in_progress', null))), 'reused=false');
-  assert.equal(run(body(runOf('DevSecOps / semgrep · JS/TS', 'completed', 'success'))), 'reused=false', 'another check never counts');
-  assert.equal(run(body(runOf('Images / trivy · filesystem', 'completed', 'success'))), 'reused=false', 'another workflow never counts');
-  assert.equal(run(body()), 'reused=false');
-  assert.equal(run('not json'), 'reused=false');
-  assert.equal(run('', true), 'reused=false', 'an API error must scan');
+    const body = (...runs) => JSON.stringify({ total_count: runs.length, check_runs: runs });
+    const main = runOf(101, 'completed', 'success');
+    const own = runOf(205, 'in_progress', null);
+    const reuses = (label, text, options) => assert.equal(run(text, options), 'reused=true', `${job}: ${label}`);
+    const scans = (label, text, options) => assert.equal(run(text, options), 'reused=false', `${job}: ${label}`);
+    reuses("main's completed pass, and this job's own run in progress", body(main, own));
+    reuses("main's completed pass, and this job's own run listed first", body(own, main));
+    reuses("main's completed pass, and this job's own run still queued", body(main, runOf(205, 'queued', null)));
+    reuses("a production push: main's pass, preview's pass, and this job's own run", body(main, runOf(150, 'completed', 'success'), own));
+    // A completed run from an accepted app that did not pass still scans.
+    scans("a completed failure, and this job's own run", body(runOf(101, 'completed', 'failure'), own));
+    scans("main's pass, a lane run that failed, and this job's own run", body(main, runOf(150, 'completed', 'failure'), own));
+    scans("main's pass, a lane run that was cancelled, and this job's own run", body(main, runOf(150, 'completed', 'cancelled'), own));
+    // Nothing completed scans.
+    scans("only this job's own run, in progress", body(own));
+    scans("only this job's own run, queued", body(runOf(205, 'queued', null)));
+    // A pass only from an app that is not on the list scans.
+    scans("a pass only from Depot Code Access (219785), and this job's own run", body(runOf(101, 'completed', 'success', { id: 219785, slug: 'depot-code-access' }), own));
+    scans("a pass only from another app, and this job's own run", body(runOf(101, 'completed', 'success', { id: 15368 }), own));
+    // The other rules hold with this job's own run listed.
+    scans("a page that does not hold every run, with this job's own run", JSON.stringify({ total_count: 3, check_runs: [main, own] }));
+    scans("an empty list, with main's pass and this job's own run", body(main, own), { apps: '{"acceptedCheckApps": []}' });
+    scans("a list GitHub will not give, with main's pass and this job's own run", body(main, own), { appsFail: true });
+  }
 });
 
 // #7020 cut 4 (25 Nov 2026): a push to main may reuse the pull request's
@@ -5908,7 +6051,8 @@ test('DevSecOps lane reuse fails toward a full scan', () => {
 //   3. P is an ancestor of H (compare P...H: behind_by 0), and H's tree is the
 //      pushed commit's tree.
 //   4. Every DevSecOps / semgrep · JS/TS check run on H completed success, from
-//      depot-code-access, and the latest started at most 24 hours ago.
+//      an app on .depot/check-run-apps.json (read at the pushed commit), and
+//      the latest started at most 24 hours ago.
 //   5. Main had no force push and no deletion in the past week.
 // Anything else, an API error or a timeout scans as before. Gitleaks, trivy
 // (live vulnerability data), hidden code and provenance never reuse on main.
@@ -5951,7 +6095,6 @@ test('a main push may reuse a pull request scan for semgrep only, with github.to
       'EVENT: ${{ github.event_name }}',
       'REF: ${{ github.ref }}',
       'CHECK_NAME: "semgrep · JS/TS"',
-      'CHECK_APP: depot-code-access',
       'MAX_AGE_SECONDS: "86400"',
     ],
     'github.token is the only credential, and every input arrives through env',
@@ -6010,11 +6153,11 @@ const semgrepRun = (fields = {}) => ({
   status: 'completed',
   conclusion: 'success',
   started_at: isoSecondsAgo(3600),
-  app: { slug: 'depot-code-access' },
+  app: { id: 4964980, slug: 'depot-checks' },
   details_url: 'https://depot.dev/orgs/o/workflows/w?job=j',
   ...fields,
 });
-// The seven reads of a reuse, in order: the path each one asks for. The
+// The eight reads of a reuse, in order: the path each one asks for. The
 // activity log's period is the shortest that covers the pull request's age.
 const prReusePaths = (period = 'week') => {
   const { sha, parent, head, check } = PR_REUSE;
@@ -6023,6 +6166,7 @@ const prReusePaths = (period = 'week') => {
     commit: `git/commits/${sha}`,
     compare: `compare/${parent}...${head}?per_page=1`,
     head: `git/commits/${head}`,
+    apps: `contents/.depot/check-run-apps.json?ref=${sha}`,
     checks: `commits/${head}/check-runs?check_name=${encodeURIComponent(check)}&filter=all&per_page=100`,
     forcePushes: `activity?ref=refs/heads/main&time_period=${period}&activity_type=force_push&per_page=100`,
     deletions: `activity?ref=refs/heads/main&time_period=${period}&activity_type=branch_deletion&per_page=100`,
@@ -6052,6 +6196,7 @@ const prReuseAnswers = () => {
     },
     compare: { status: 'ahead', ahead_by: 2, behind_by: 0 },
     head: { sha: head, tree: { sha: tree }, parents: [{ sha: parent }], committer: { date: isoSecondsAgo(3 * 86400) } },
+    apps: JSON.parse(read('.depot/check-run-apps.json')),
     checks: { total_count: 1, check_runs: [semgrepRun()] },
     forcePushes: [],
     deletions: [],
@@ -6067,6 +6212,8 @@ const ROUTED_CURL = [
   'printf "%s\\n" "$url" >> "$FAKE_DIR/calls"',
   'for want in "$FAKE_DIR"/routes/*.url; do',
   '  [ "$(cat "$want")" = "$url" ] || continue',
+  // GitHub sends the list file raw only for the raw media type.
+  '  case "$url:$*" in *"/contents/"*) case "$*" in *"Accept: application/vnd.github.raw+json"*) ;; *) printf "%s" "{\\"type\\":\\"file\\"}"; exit 0 ;; esac ;; esac',
   '  code="$(cat "${want%.url}.code")"',
   '  [ "$code" = 0 ] || exit "$code"',
   '  cat "${want%.url}.body"',
@@ -6127,7 +6274,6 @@ const prReuseRunner = () => {
         EVENT: 'push',
         REF: 'refs/heads/main',
         CHECK_NAME: 'semgrep · JS/TS',
-        CHECK_APP: 'depot-code-access',
         MAX_AGE_SECONDS: '86400',
         FAKE_NOW: '',
         FAKE_DATE_FAIL: '',
@@ -6152,7 +6298,7 @@ test('main-push reuse: one merged pull request with this tree and a recent passi
   assert.deepEqual(
     reused.calls,
     Object.values(prReusePaths()).map((path) => `${api}/repos/o/r/${path}`),
-    'the seven reads, in order, and nothing else',
+    'the eight reads, in order, and nothing else',
   );
   assert.match(reused.summary, /reused the scan of pull request 7\b/);
   for (const named of [sha, parent, head, tree, 'check run 41', 'https://depot.dev/orgs/o/workflows/w?job=j']) {
@@ -6246,7 +6392,7 @@ test('main-push reuse rule 3: the pull request head contains main and has this c
   );
 });
 
-test('main-push reuse rule 4: every semgrep run on the head passed, from Depot, the latest within 24 hours', () => {
+test('main-push reuse rule 4: every semgrep run on the head passed, from an accepted app, the latest within 24 hours', () => {
   const run = prReuseRunner();
   const runs = (...checkRuns) => ({ total_count: checkRuns.length, check_runs: checkRuns });
   const scans = (label, checks) =>
@@ -6261,11 +6407,30 @@ test('main-push reuse rule 4: every semgrep run on the head passed, from Depot, 
   scans('a run still in progress', runs(semgrepRun({ status: 'in_progress', conclusion: null })));
   scans('a success that is not completed', runs(semgrepRun({ status: 'in_progress' })));
   scans('a run from another app', runs(semgrepRun({ app: { slug: 'github-actions' } })));
+  // 26 Nov 2026: only the apps on .depot/check-run-apps.json count, never Depot Code Access (219785).
+  scans('a passing run from Depot Code Access (219785)', runs(semgrepRun({ app: { id: 219785, slug: 'depot-code-access' } })));
+  scans('a passing run from another app with an id', runs(semgrepRun({ app: { id: 15368, slug: 'github-actions' } })));
+  scans('an accepted pass beside a pass from 219785', runs(semgrepRun({ id: 40, app: { id: 219785, slug: 'depot-code-access' } }), semgrepRun()));
+  assert.equal(run({ checks: runs(semgrepRun({ app: { id: 5732823, slug: 'depot-checks-5' } })) }).output, 'reused=true', 'Depot Checks 5 counts');
   scans('another check', runs(semgrepRun({ name: 'DevSecOps / trivy · filesystem' })));
   scans('no run', runs());
   scans('a page that does not hold every run', { total_count: 101, check_runs: [semgrepRun()] });
   scans('a latest run older than 24 hours', runs(semgrepRun({ started_at: isoSecondsAgo(25 * 3600) })));
   scans('an unreadable start time', runs(semgrepRun({ started_at: 'yesterday' })));
+});
+
+test('main-push reuse rule 4 reads the accepted apps at the pushed commit; a list it cannot use scans, beside a passing run from 219785', () => {
+  const run = prReuseRunner();
+  const fromJobToken = { total_count: 1, check_runs: [semgrepRun({ app: { id: 219785, slug: 'depot-code-access' } })] };
+  for (const [label, apps] of [
+    ['a list GitHub will not give', curlExit(22)],
+    ['a list that is not JSON', 'not json'],
+    ['an empty list', { acceptedCheckApps: [] }],
+    ['a list naming 219785', { acceptedCheckApps: [4964980, 219785] }],
+    ['a list without its key', { apps: [4964980] }],
+  ]) {
+    prReuseRefuses(run, label, { apps, checks: fromJobToken }, {}, /no usable accepted check-run app list at this commit/);
+  }
 });
 
 test('main-push reuse rule 5: main had no force push and no deletion in the past week', () => {
@@ -6370,6 +6535,7 @@ test('main-push reuse fails closed: only a push to main, and any error, timeout 
     commit: [/the commit lookup failed/, /exactly one parent/],
     compare: [/compare lookup failed/, /compare lookup failed/],
     head: [/head commit lookup failed/, /head commit lookup failed/],
+    apps: [/no usable accepted check-run app list at this commit/, /no usable accepted check-run app list at this commit/],
     checks: [/check-run lookup failed/, /not every semgrep/],
     forcePushes: [/activity log lookup failed/, /force_push of main in the past week, or is unreadable/],
     deletions: [/activity log lookup failed/, /branch_deletion of main in the past week, or is unreadable/],
@@ -7105,6 +7271,10 @@ const R_REPO = 'mygogocash/gogocash-monorepo';
 const R_WORKFLOW_URL = 'https://depot.dev/orgs/rf185j2sr5/workflows/ss3gmhclrx?job=4gbkmhvhbb&repo=mygogocash%2Fgogocash-monorepo';
 const R_TRIAL_URL = 'https://depot.dev/orgs/rf185j2sr5/workflows/jhq06dg812?job=gp2rvq3rtk&repo=mygogocash%2Fgogocash-monorepo';
 const R_GITHUB_ACTIONS = { id: 15368, slug: 'github-actions' };
+// Depot Checks (on .depot/check-run-apps.json), and Depot Code Access, whose
+// token every job holds (26 Nov 2026).
+const R_DEPOT_CHECKS = { id: 4964980, slug: 'depot-checks' };
+const R_DEPOT_CODE_ACCESS = { id: 219785, slug: 'depot-code-access' };
 // When the pull request's CI run started (Depot sets started_at on each of its
 // check runs), and when the main push's lookup runs: shortly after the merge.
 const R_STARTED_AT = '2026-11-25T13:10:00Z';
@@ -7121,8 +7291,8 @@ const reusePr = (over = {}) => ({
   ...over,
 });
 let reuseRunId = 139_210_000_000;
-// A check run as Depot's app posts it on the pull request's head. GitHub
-// numbers check runs in the order they are made.
+// A check run as Depot posts it on the pull request's head, through a Depot
+// Checks app. GitHub numbers check runs in the order they are made.
 const ciRun = (job, over = {}) => {
   reuseRunId += 1;
   return {
@@ -7132,7 +7302,7 @@ const ciRun = (job, over = {}) => {
     status: 'completed',
     conclusion: 'success',
     started_at: R_STARTED_AT,
-    app: { ...REUSE_DEPOT_APP },
+    app: { ...R_DEPOT_CHECKS },
     details_url: R_WORKFLOW_URL,
     html_url: `https://github.com/${R_REPO}/runs/${reuseRunId}`,
     output: { summary: `[View job on Depot](${R_WORKFLOW_URL})` },
@@ -7181,9 +7351,9 @@ const fakeGit = (local = reuseLocal()) => (args) => {
   if (args[0] === 'log') return 'ci: another change (#9999)';
   throw new Error(`unexpected git ${args.join(' ')}`);
 };
-const runReuse = async ({ env = reuseEnv(), local = reuseLocal(), now = R_NOW, ...github } = {}) => {
+const runReuse = async ({ env = reuseEnv(), local = reuseLocal(), now = R_NOW, apps = loadCheckRunApps(), ...github } = {}) => {
   const { getJson, calls } = fakeGitHub(github);
-  const result = await reuseLookup({ env, git: fakeGit(local), getJson, now });
+  const result = await reuseLookup({ env, git: fakeGit(local), getJson, now, apps });
   return { result, calls };
 };
 
@@ -7252,6 +7422,16 @@ test('the main push reuse fails closed: every other answer, an API error or a ti
     // Its last CI run.
     ['no CI run on the head', { runs: [] }, /no CI check run/],
     ['a CI gate from another app only', { runs: [gateRun({ app: R_GITHUB_ACTIONS })] }, /no CI check run/],
+    // Depot Code Access (219785): every job token can write check runs as it (26 Nov 2026).
+    [
+      'a passing CI run from Depot Code Access only (a fallback or a forgery)',
+      { runs: passingRun().map((run) => ({ ...run, app: R_DEPOT_CODE_ACCESS })) },
+      /no CI check run from an accepted app on the pull request head \(only from app 219785, not on the accepted list \(219785 is Depot Code Access: a fallback or a forgery\)\)/,
+    ],
+    ['an earlier CI gate that failed, then a passing one', { runs: [...passingRun().slice(0, -1), gateRun({ conclusion: 'failure' }), gateRun()] }, /an earlier CI gate on the pull request head is "failure"/],
+    ['an earlier CI gate still running, then a passing one', { runs: [...passingRun().slice(0, -1), gateRun({ status: 'in_progress', conclusion: null }), gateRun()] }, /an earlier CI gate on the pull request head is "in_progress"/],
+    ['no accepted app list', { apps: null }, /no accepted check-run app list/],
+    ['an empty accepted app list', { apps: [] }, /no accepted check-run app list/],
     ['a failed CI gate, then a passing one from another app', { runs: [...failedRun(), gateRun({ app: R_GITHUB_ACTIONS })] }, /concluded "failure"/],
     ['a failed CI gate', { runs: failedRun() }, /concluded "failure"/],
     ['a cancelled CI gate', { runs: [...passingRun().slice(0, -1), gateRun({ conclusion: 'cancelled' })] }, /concluded "cancelled"/],
@@ -7486,6 +7666,47 @@ const ciStepScript = (body, job, stepName) => {
 };
 const CI_FILTERS = ['api', 'app', 'admin', 'packages', 'mcp', 'gototrack', 'mutation', 'knowledge', 'delivery', 'workflows', 'root'];
 const REUSE_STEP = "Reuse the pull request's CI result (identical-tree push to main only)";
+
+// 26 Nov 2026: the step reads the accepted app list from its checkout of the
+// pushed commit. A list it cannot use reuses nothing, even when GitHub answers
+// a passing CI run that Depot Code Access (219785) posted.
+test('the main push reuses nothing when its accepted app list is missing, unreadable, empty or names 219785, beside a passing 219785 run', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'main-push-reuse-list-'));
+  try {
+    const { getJson } = fakeGitHub({ runs: passingRun().map((run) => ({ ...run, app: R_DEPOT_CODE_ACCESS })) });
+    const fetchImpl = async (url) => {
+      try {
+        return new Response(JSON.stringify(await getJson(url.replace('https://api.github.com/', ''))), { status: 200 });
+      } catch {
+        return new Response('{"message":"Not Found"}', { status: 404 });
+      }
+    };
+    for (const [label, list] of [
+      ['missing', null],
+      ['not-json', '{"acceptedCheckApps": [4964980,'],
+      ['empty', '{"acceptedCheckApps": []}'],
+      ['no-key', '{"apps": [4964980]}'],
+      ['names-219785', '{"acceptedCheckApps": [4964980, 219785]}'],
+    ]) {
+      const appsFile = join(dir, `${label}.json`);
+      if (list !== null) writeFileSync(appsFile, list);
+      const out = join(dir, `${label}.out`);
+      writeFileSync(out, '');
+      const env = { ...reuseEnv(), GH_TOKEN: 'x', GITHUB_OUTPUT: out };
+      const result = await reuseMain(env, { fetchImpl, git: fakeGit(), log: () => {}, now: R_NOW, appsFile });
+      assert.equal(result.reuse, false, label);
+      assert.match(result.reason, /^the lookup failed: the accepted check-run app list/, `${label}: ${result.reason}`);
+      assert.equal(readFileSync(out, 'utf8'), 'reuse=false\n', label);
+    }
+    // The same run, as a Depot Checks app posted it, is reused with the repository's list.
+    const accepted = fakeGitHub({ runs: passingRun() });
+    const acceptedFetch = async (url) => new Response(JSON.stringify(await accepted.getJson(url.replace('https://api.github.com/', ''))), { status: 200 });
+    const reused = await reuseMain({ ...reuseEnv(), GH_TOKEN: 'x' }, { fetchImpl: acceptedFetch, git: fakeGit(), log: () => {}, now: R_NOW });
+    assert.equal(reused.reuse, true, reused.reason);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test('the main push reuse lookup runs last in Detect changed areas, on a push to main only, with read-only grants, and never fails the job (#7020 cut 2)', () => {
   const ci = read(CI);
@@ -12774,5 +12995,560 @@ esac
     }
   } finally {
     rmSync(root, { force: true, recursive: true });
+  }
+});
+
+// 26 Nov 2026: a pull request job's token creates and edits check runs as
+// Depot Code Access (app 219785), the app of every Depot check run before the
+// Depot Checks apps were connected (probes #7054 and #7057). So a gate counts
+// a check run only when its app id is on the one list in
+// .depot/check-run-apps.json: Depot's five Depot Checks apps.
+const DEPOT_CHECKS_APP_IDS = [4964980, 4968192, 5531737, 5732563, 5732823];
+
+test('the accepted check-run app list holds exactly the five Depot Checks apps, under .depot, where automerge never merges a change', () => {
+  assert.equal(relative(repoRoot, CHECK_RUN_APPS_FILE), '.depot/check-run-apps.json');
+  assert.deepEqual(JSON.parse(read('.depot/check-run-apps.json')), { acceptedCheckApps: DEPOT_CHECKS_APP_IDS });
+  assert.deepEqual([...loadCheckRunApps()], DEPOT_CHECKS_APP_IDS);
+  assert.equal(JOB_TOKEN_APP_ID, 219785);
+  assert.deepEqual(evaluateFounderLock(['.depot/check-run-apps.json'], loadRiskTierConfig()), {
+    blocked: true,
+    locked: ['.depot/check-run-apps.json'],
+    reason: 'locked',
+  });
+});
+
+test('the accepted check-run app list refuses a list that is missing, unreadable, empty, not ids, or names 219785', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'check-run-apps-'));
+  try {
+    const refused = (why) => (error) => error instanceof CheckRunAppsError && why.test(error.message);
+    assert.throws(() => loadCheckRunApps(join(dir, 'missing.json')), refused(/\(\.depot\/check-run-apps\.json\) cannot be read/));
+    for (const [label, text, why] of [
+      ['not JSON', '{"acceptedCheckApps": [4964980,', /is not JSON/],
+      ['no text', '', /is not JSON/],
+      ['no key', '{"apps": [4964980]}', /missing or empty/],
+      ['an empty list', '{"acceptedCheckApps": []}', /missing or empty/],
+      ['null', 'null', /missing or empty/],
+      ['an object for a list', '{"acceptedCheckApps": {"0": 4964980}}', /missing or empty/],
+      ['one id, not a list', '{"acceptedCheckApps": 4964980}', /missing or empty/],
+      ['a slug', '{"acceptedCheckApps": ["depot-checks"]}', /something other than an app id/],
+      ['an id as text', '{"acceptedCheckApps": ["4964980"]}', /something other than an app id/],
+      ['a fraction', '{"acceptedCheckApps": [4964980.5]}', /something other than an app id/],
+      ['zero', '{"acceptedCheckApps": [0]}', /something other than an app id/],
+      ['a negative id', '{"acceptedCheckApps": [-4964980]}', /something other than an app id/],
+      ['219785 alone', '{"acceptedCheckApps": [219785]}', /holds 219785, Depot Code Access, which every job token can write as/],
+      ['219785 among the five', `{"acceptedCheckApps": [${[...DEPOT_CHECKS_APP_IDS, 219785]}]}`, /holds 219785/],
+    ]) {
+      assert.throws(() => parseCheckRunApps(text), refused(why), label);
+      const file = join(dir, 'list.json');
+      writeFileSync(file, text);
+      assert.throws(() => loadCheckRunApps(file), refused(why), `${label} (read from a file)`);
+    }
+    const one = parseCheckRunApps('{"acceptedCheckApps": [5732823]}');
+    assert.deepEqual([...one], [5732823]);
+    assert.ok(Object.isFrozen(one), 'no caller can add an app to the list it was given');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a check run counts only when its app id is on the accepted list', () => {
+  const apps = loadCheckRunApps();
+  for (const id of DEPOT_CHECKS_APP_IDS) assert.equal(isAcceptedApp({ app: { id } }, apps), true, String(id));
+  for (const run of [
+    { app: { id: 219785, slug: 'depot-code-access' } },
+    { app: { id: 15368, slug: 'github-actions' } },
+    { app: { id: '4964980' } },
+    { app: { slug: 'depot-checks' } },
+    { app: null },
+    {},
+    null,
+  ]) {
+    assert.equal(isAcceptedApp(run, apps), false, JSON.stringify(run));
+  }
+  assert.equal(
+    otherApps([{ app: { id: 219785 } }, { app: { id: 15368 } }, { app: { id: 219785 } }, {}]),
+    'only from app 219785, 15368, none, not on the accepted list (219785 is Depot Code Access: a fallback or a forgery)',
+  );
+  assert.equal(otherApps([{ app: { id: 15368 } }]), 'only from app 15368, not on the accepted list');
+});
+
+// Every reader of check runs takes its apps from .depot/check-run-apps.json.
+// This finds each file in the workflows, the scripts and the card-delivery
+// scripts that names a check-run read, and fails on a reader that does not
+// use the list: a script imports loadCheckRunApps and isAcceptedApp from
+// scripts/ci/check-run-apps.mjs; a shell script, or each workflow step that
+// reads check runs, reads the file and checks it, and each run's app, with
+// the jq below. Each exception names its reason.
+const CHECK_RUN_READ = /check-runs|check_runs|checkRuns|statusCheckRollup|\/statuses\b/;
+const ACCEPTED_APPS_JQ =
+  '.acceptedCheckApps | select(type == "array" and length > 0 and all(.[]; type == "number" and . == floor and . > 0 and . != 219785))';
+const ACCEPTED_APP_JQ = 'any($apps[]; . == $id)';
+const CHECK_RUN_READER_DIRS = ['.depot/workflows', 'scripts', '.claude/skills/gogocash-card-delivery/scripts'];
+const CARD_SCRIPTS = '.claude/skills/gogocash-card-delivery/scripts';
+const REVIEWER_PROMPT =
+  'a reviewer prompt: it shows an agent a gh command to spot a red gate and decides no merge; closeout.sh reads the gate with the list before any merge';
+const CHECK_RUN_READ_EXCEPTIONS = {
+  'scripts/ci-workflows.test.mjs': 'tests: fixtures and the checks in this file',
+  'scripts/release-readiness.test.mjs': 'tests: a fake gh and its fixtures',
+  'scripts/promote.test.mjs': 'tests: a fake gh and its fixtures',
+  'scripts/promote-status.test.mjs': 'tests: check run fixtures and the messages they expect',
+  [`${CARD_SCRIPTS}/tests/test-gate.sh`]: 'tests: stub gh fixtures',
+  [`${CARD_SCRIPTS}/tests/test-closeout.sh`]: 'tests: stub gh fixtures',
+  [`${CARD_SCRIPTS}/workflows/card-build.js`]: REVIEWER_PROMPT,
+  [`${CARD_SCRIPTS}/workflows/card-finish.js`]: REVIEWER_PROMPT,
+  [`${CARD_SCRIPTS}/workflows/card-fix.js`]: REVIEWER_PROMPT,
+};
+const LANE_REUSE = 'Reuse the main scan of this exact commit (lane pushes only)';
+const CHECK_RUN_READERS = [
+  '.depot/workflows/automerge.yml > merge > Merge every green automerge PR',
+  `.depot/workflows/devsecops.yml > gitleaks > ${LANE_REUSE}`,
+  `.depot/workflows/devsecops.yml > semgrep > ${LANE_REUSE}`,
+  '.depot/workflows/devsecops.yml > semgrep > Reuse the pull request scan of this exact tree (main pushes only)',
+  `.depot/workflows/devsecops.yml > trivy-fs > ${LANE_REUSE}`,
+  '.depot/workflows/promote.yml > production > Verify the exact SHA and fast-forward production',
+  `${CARD_SCRIPTS}/closeout.sh`,
+  `${CARD_SCRIPTS}/gate.sh`,
+  'scripts/ci/main-push-reuse.mjs',
+  'scripts/promote-status.mjs',
+  'scripts/release-readiness.mjs',
+];
+const filesUnder = (dir) =>
+  readdirSync(resolve(repoRoot, dir), { withFileTypes: true }).flatMap((entry) => {
+    if (entry.isDirectory()) return entry.name === 'node_modules' ? [] : filesUnder(posix.join(dir, entry.name));
+    return [posix.join(dir, entry.name)];
+  });
+// One entry per reading unit: a script, or a workflow step named by its job.
+const checkRunReadUnits = (file, text) => {
+  if (!/\.ya?ml$/.test(file)) return [{ where: file, text }];
+  const code = stripComments(text);
+  const jobs = [...code.slice(code.search(/^jobs:\s*$/m)).matchAll(/^ {2}([a-zA-Z0-9_-]+):\s*$/gm)].map((m) => m[1]);
+  return jobs.flatMap((job) =>
+    jobSteps(jobBlock(text, job))
+      .filter((step) => CHECK_RUN_READ.test(step))
+      .map((step) => ({ where: `${file} > ${job} > ${stepTitle(step)}`, text: step })),
+  );
+};
+const usesAcceptedApps = (where, text) => {
+  if (/\.(c|m)?js$/.test(where)) {
+    const imports = (name) =>
+      new RegExp(`import\\s*\\{[^}]*\\b${name}\\b[^}]*\\}\\s*from\\s*['"][^'"]*/check-run-apps\\.mjs['"]`).test(text);
+    return imports('loadCheckRunApps') && imports('isAcceptedApp');
+  }
+  return text.includes('.depot/check-run-apps.json') && text.includes(ACCEPTED_APPS_JQ) && text.includes(ACCEPTED_APP_JQ);
+};
+
+test('every reader of check runs takes its apps from .depot/check-run-apps.json; each exception names its reason', () => {
+  const files = CHECK_RUN_READER_DIRS.flatMap(filesUnder).filter((file) => CHECK_RUN_READ.test(read(file)));
+  for (const [file, reason] of Object.entries(CHECK_RUN_READ_EXCEPTIONS)) {
+    assert.ok(files.includes(file), `${file} no longer names a check-run read: drop its exception`);
+    assert.ok(reason.length > 20, `${file}: give the exception a reason`);
+  }
+  const units = files.filter((file) => !Object.hasOwn(CHECK_RUN_READ_EXCEPTIONS, file)).flatMap((file) => checkRunReadUnits(file, read(file)));
+  assert.deepEqual(units.map((unit) => unit.where).sort(), [...CHECK_RUN_READERS].sort(), 'a new reader of check runs: make it take the list, then name it here');
+  for (const { where, text } of units) {
+    assert.ok(usesAcceptedApps(where, text), `${where} reads check runs without the accepted app list in .depot/check-run-apps.json`);
+  }
+  // The check can fail: main's readers before the list did not use it.
+  assert.equal(usesAcceptedApps('x.mjs', "const DEPOT_APP = { id: 219785 };\nget(`commits/${sha}/check-runs?filter=all`);"), false);
+  assert.equal(usesAcceptedApps('x.sh', `gh api "repos/$R/commits/$H/check-runs?filter=latest" --jq '.check_runs[]'`), false);
+  assert.equal(usesAcceptedApps('x.sh', `jq -ce '${ACCEPTED_APPS_JQ}' .depot/check-run-apps.json # and no app filter`), false);
+});
+
+// The automerge and production-promote steps, run as written with a fake gh,
+// git, node and sleep in a checkout whose .depot/check-run-apps.json each case
+// sets. `runs` are the check runs GitHub lists for the commit (one page).
+const fakeTool = (bin, name, lines) => {
+  writeFileSync(join(bin, name), ['#!/usr/bin/env bash', ...lines, ''].join('\n'));
+  chmodSync(join(bin, name), 0o755);
+};
+const GH_FAKE = [
+  'printf "gh %s\\n" "$*" >> "$FAKE_DIR/calls"',
+  'jqexpr=""; prev=""; for a in "$@"; do [ "$prev" = "--jq" ] && jqexpr=$a; prev=$a; done',
+  'case "$1 $2" in',
+  '  "pr list") jq -r "$jqexpr" "$FAKE_DIR/prs.json" ;;',
+  // A PR's own file when the case gives one ($3 is the PR number).
+  '  "pr view") f="$FAKE_DIR/pr-$3.json"; [ -e "$f" ] || f="$FAKE_DIR/pr.json"; jq -r "$jqexpr" "$f" ;;',
+  '  "api --paginate") jq -r "$jqexpr" "$FAKE_DIR/checks.json" ;;',
+  '  "pr merge") if [ -e "$FAKE_DIR/refuse-merge-$3" ]; then echo "fake gh: merge refused" >&2; exit 1; fi; echo merged ;;',
+  '  "pr comment") ;;',
+  '  *) echo "fake gh: $*" >&2; exit 9 ;;',
+  'esac',
+];
+const workflowStepRunner = (file, job, step, tools) => {
+  // The raw job: comment stripping would cut a line such as `echo "PR #$pr"`.
+  const script = stepRunScript(rawJobBlock(read(file), job), step);
+  const root = mkdtempSync(join(tmpdir(), `${job}-step-`));
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  for (const [name, lines] of Object.entries(tools)) fakeTool(bin, name, lines);
+  let n = 0;
+  // `prs`: the open labelled PRs a sweep lists. `pr`: fields over the PR every
+  // read returns; `perPr`: fields over one PR's. `refuseMerge`: PR numbers
+  // whose merge GitHub refuses.
+  return (runs, env, { list = read('.depot/check-run-apps.json'), prs = [{ number: 42 }], pr = {}, perPr = {}, refuseMerge = [] } = {}) => {
+    const dir = join(root, `case-${n++}`);
+    mkdirSync(join(dir, '.depot'), { recursive: true });
+    if (list !== null) writeFileSync(join(dir, '.depot/check-run-apps.json'), list);
+    const head = 'f'.repeat(40);
+    const base = { isDraft: false, baseRefName: 'main', state: 'OPEN', labels: [{ name: 'automerge' }], headRefOid: head, mergeable: 'MERGEABLE', ...pr };
+    writeFileSync(join(dir, 'pr.json'), JSON.stringify(base));
+    for (const [number, fields] of Object.entries(perPr)) writeFileSync(join(dir, `pr-${number}.json`), JSON.stringify({ ...base, ...fields }));
+    for (const number of refuseMerge) writeFileSync(join(dir, `refuse-merge-${number}`), '');
+    writeFileSync(join(dir, 'prs.json'), JSON.stringify(prs));
+    writeFileSync(join(dir, 'checks.json'), JSON.stringify({ total_count: runs.length, check_runs: runs }));
+    writeFileSync(join(dir, 'calls'), '');
+    const result = spawnSync('bash', ['-e', '-c', script], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}`, FAKE_DIR: dir, GH_TOKEN: 'x', AUTOMATION_PAT: 'pat', ...env },
+    });
+    const calls = readFileSync(join(dir, 'calls'), 'utf8').split('\n').filter(Boolean);
+    return { status: result.status, out: `${result.stdout}${result.stderr}`, calls };
+  };
+};
+const checkRunOf = (name, conclusion, app = { id: 4964980, slug: 'depot-checks' }) => ({
+  name,
+  status: conclusion ? 'completed' : 'in_progress',
+  conclusion,
+  app,
+});
+const UNUSABLE_LISTS = [
+  ['missing', null],
+  ['not JSON', '{'],
+  ['empty', '{"acceptedCheckApps": []}'],
+  ['naming 219785', '{"acceptedCheckApps": [4964980, 219785]}'],
+];
+
+test('automerge merges only on a CI gate from an app on main\'s .depot/check-run-apps.json; a failing or pending run of any app still blocks (26 Nov 2026)', () => {
+  const run = workflowStepRunner(AUTOMERGE, 'merge', 'Merge every green automerge PR', {
+    gh: GH_FAKE,
+    node: ['exit 0'], // scripts/risk-tier.mjs --founder-locked: nothing locked
+    sleep: ['exit 0'],
+  });
+  // A sweep lists PR 42 as the one open labelled PR (the runner's default).
+  const env = { REPO: 'o/r' };
+  const merged = (result) => result.calls.some((call) => call.startsWith('gh pr merge 42 '));
+  const lint = checkRunOf('CI / repo-wide · knip + hygiene + links', 'success');
+  const green = run([lint, checkRunOf('CI / CI gate', 'success')], env);
+  assert.equal(green.status, 0, green.out);
+  assert.ok(merged(green), 'a CI gate from Depot Checks merges');
+  assert.ok(
+    green.calls.some((call) => call.startsWith(`gh api --paginate repos/o/r/commits/${'f'.repeat(40)}/check-runs?filter=all&per_page=100 --jq `)),
+    'every run on every page is read',
+  );
+  for (const [label, app] of [
+    ['Depot Code Access (219785)', { id: 219785, slug: 'depot-code-access' }],
+    ['another app', { id: 15368, slug: 'github-actions' }],
+    ['no app', null],
+  ]) {
+    const result = run([lint, checkRunOf('CI / CI gate', 'success', app)], env);
+    assert.equal(result.status, 1, `${label}: ${result.out}`);
+    assert.equal(merged(result), false, `a CI gate only from ${label} never merges`);
+    assert.match(result.out, /no passing 'CI gate' from an app in \.depot\/check-run-apps\.json appeared/, label);
+  }
+  for (const [label, runs] of [
+    ['an earlier CI gate that failed', [lint, checkRunOf('CI / CI gate', 'failure'), checkRunOf('CI / CI gate', 'success')]],
+    ['a failing check from another app', [lint, checkRunOf('CI / CI gate', 'success'), checkRunOf('Railway / deploy', 'failure', { id: 15368 })]],
+  ]) {
+    const result = run(runs, env);
+    assert.equal(result.status, 1, `${label}: ${result.out}`);
+    assert.equal(merged(result), false, label);
+    assert.match(result.out, /failing check\(s\) — leaving it for a human/, label);
+  }
+  const pending = run([lint, checkRunOf('CI / CI gate', null), checkRunOf('CI / CI gate', 'success')], env);
+  assert.equal(merged(pending), false, 'an earlier CI gate still running holds the merge');
+  assert.match(pending.out, /attempt 80\/80: pending=1 gate_pass=1/);
+  for (const [label, list] of UNUSABLE_LISTS) {
+    const result = run([lint, checkRunOf('CI / CI gate', 'success', { id: 219785 }), checkRunOf('CI / CI gate', 'success')], env, { list });
+    assert.equal(result.status, 1, `${label}: ${result.out}`);
+    assert.match(result.out, /holds no usable accepted check-run app list; merging nothing/, label);
+    assert.deepEqual(result.calls, [], `${label}: refused before any read or merge`);
+  }
+});
+
+// Secret scoping step 1 (26 Nov 2026): a pull request no longer starts
+// automerge. Main's copy sweeps every open labelled PR on a schedule, and a
+// dispatch on main does the same.
+test('automerge runs only from main\'s copy: a schedule, or a dispatch on main, never an event a pull request starts (secret scoping step 1)', () => {
+  const body = read(AUTOMERGE);
+  assert.deepEqual(workflowTriggers(body).sort(), ['schedule', 'workflow_dispatch']);
+  const condition = jobCondition(body, 'merge');
+  assert.ok(condition, 'without an if:, a dispatch on any branch would merge with that branch\'s copy');
+  for (const event of ['schedule', 'workflow_dispatch', 'pull_request', 'pull_request_target', 'push', 'api', 'merge_group']) {
+    for (const ref of ['refs/heads/main', 'refs/pull/1/merge', 'refs/heads/topic']) {
+      assert.equal(
+        evalCondition(condition, { 'github.event_name': event, 'github.ref': ref }),
+        ref === 'refs/heads/main' && (event === 'schedule' || event === 'workflow_dispatch'),
+        `${event} on ${ref}`,
+      );
+    }
+  }
+  // No PR number comes from an event, and one sweep runs at a time: a sweep
+  // still polling leaves the next one waiting, never cancelled mid-merge.
+  assert.doesNotMatch(body, /github\.event\.(pull_request|label)|EVENT_PR/, 'no PR number or label comes from an event');
+  assert.match(stripComments(body), /^concurrency:\n {2}group: automerge-sweep\n {2}cancel-in-progress: false$/m);
+});
+
+test('automerge judges each labelled PR on its own: a skipped, conflicting or refused PR never stops the sweep (secret scoping step 1)', () => {
+  const run = workflowStepRunner(AUTOMERGE, 'merge', 'Merge every green automerge PR', {
+    gh: GH_FAKE,
+    node: ['printf "node %s\\n" "$*" >> "$FAKE_DIR/calls"', 'exit 0'], // nothing locked
+    sleep: ['exit 0'],
+  });
+  const env = { REPO: 'o/r' };
+  const head = 'f'.repeat(40);
+  const gate = [checkRunOf('CI / CI gate', 'success')];
+  const two = [{ number: 42 }, { number: 43 }];
+  const mergeCalls = (result) => result.calls.filter((call) => call.startsWith('gh pr merge ')).map((call) => call.split(' ')[3]);
+
+  const none = run(gate, env, { prs: [] });
+  assert.equal(none.status, 0, none.out);
+  assert.match(none.out, /No open automerge PRs\./);
+  assert.deepEqual(none.calls, ['gh pr list --repo o/r --state open --base main --label automerge --json number --jq .[].number']);
+
+  const both = run(gate, env, { prs: two });
+  assert.equal(both.status, 0, both.out);
+  assert.deepEqual(mergeCalls(both), ['42', '43'], 'the sweep merges every green labelled PR');
+
+  // The head is read before the founder-lock check, and the merge is bound to
+  // it: no read of the PR between the lock check and the merge, so a head
+  // pushed after the lock check can only make the merge refuse.
+  const order = ['gh pr view 42 --repo o/r --json isDraft,baseRefName,labels,state,mergeable,headRefOid ', 'node scripts/risk-tier.mjs --founder-locked --repo o/r --pr 42', 'gh pr merge 42 '];
+  const at = order.map((start) => both.calls.findIndex((call) => call.startsWith(start)));
+  assert.ok(at.every((index, i) => index !== -1 && (i === 0 || at[i - 1] < index)), `head, then lock check, then merge: ${both.calls.join(' | ')}`);
+  assert.deepEqual(both.calls.slice(at[1] + 1, at[2]).filter((call) => call.startsWith('gh pr view')), [], 'no PR read between the lock check and the merge');
+  assert.ok(both.calls.includes(`gh pr merge 42 --repo o/r --squash --delete-branch --match-head-commit ${head}`));
+
+  for (const [label, fields] of [
+    ['a draft', { isDraft: true }],
+    ['another base', { baseRefName: 'preview' }],
+    ['no automerge label', { labels: [{ name: 'high-risk' }] }],
+    ['a closed PR', { state: 'CLOSED' }],
+  ]) {
+    const result = run(gate, env, { prs: two, perPr: { 42: fields } });
+    assert.equal(result.status, 0, `${label}: ${result.out}`);
+    assert.match(result.out, /== PR #42 ==\nskip: not an open, non-draft, automerge-labeled PR into main/, label);
+    assert.deepEqual(mergeCalls(result), ['43'], `${label}: skipped, and the next PR still merges`);
+  }
+
+  const conflict = run(gate, env, { prs: two, perPr: { 42: { mergeable: 'CONFLICTING', headRefOid: 'a'.repeat(40) } } });
+  assert.equal(conflict.status, 1, conflict.out);
+  assert.match(conflict.out, /::error::PR #42 conflicts with main; not merged\./);
+  assert.deepEqual(mergeCalls(conflict), ['43'], 'a conflicting PR is refused, and the next PR still merges');
+  assert.equal(conflict.calls.some((call) => call.includes('a'.repeat(40)) || call.endsWith('--pr 42')), false, 'a conflicting PR is neither lock-checked nor polled');
+
+  const unknown = run(gate, env, { perPr: { 42: { mergeable: 'UNKNOWN' } } });
+  assert.equal(unknown.status, 0, unknown.out);
+  assert.deepEqual(mergeCalls(unknown), ['42'], 'UNKNOWN goes on: the merge itself refuses a conflict');
+
+  const refused = run(gate, env, { prs: two, refuseMerge: [42] });
+  assert.equal(refused.status, 1, refused.out);
+  assert.match(refused.out, new RegExp(`::error::PR #42 was not merged: GitHub refused the merge at ${head}`));
+  assert.doesNotMatch(refused.out, /PR #42 merged at|PR 42 was not merged — checks failing/, 'a refused merge reads as refused, nothing else');
+  assert.match(refused.out, new RegExp(`PR #43 merged at ${head}\\.`), 'the sweep goes on to the next PR');
+});
+
+test('automerge posts the founder-lock refusal comment once per PR, not on every sweep, and still fails visibly (secret scoping step 1)', () => {
+  const run = workflowStepRunner(AUTOMERGE, 'merge', 'Merge every green automerge PR', {
+    gh: GH_FAKE,
+    node: ['echo "founder-lock: locked" >&2', 'exit 1'], // scripts/risk-tier.mjs --founder-locked: locked
+    sleep: ['exit 0'],
+  });
+  const env = { REPO: 'o/r' };
+  const refusal = 'founder-locked path; founder merges';
+  const commented = (result) => result.calls.filter((call) => call === `gh pr comment 42 --repo o/r --body ${refusal}`).length;
+  for (const [label, pr, posts] of [
+    ['no comment yet', { comments: [] }, 1],
+    ['other comments only', { comments: [{ body: 'LGTM' }, { body: `${refusal} later` }] }, 1],
+    ['a comment list that cannot be read posts, as before', {}, 1],
+    ['the refusal already posted', { comments: [{ body: 'LGTM' }, { body: refusal }] }, 0],
+  ]) {
+    const result = run([checkRunOf('CI / CI gate', 'success')], env, { pr });
+    assert.equal(result.status, 1, `${label}: ${result.out}`);
+    assert.equal(commented(result), posts, label);
+    assert.match(result.out, /::error::PR #42 founder-locked path; founder merges/, `${label}: the refusal still fails the sweep`);
+    assert.equal(result.calls.some((call) => call.startsWith('gh pr merge ') || call.startsWith('gh api ')), false, `${label}: no poll, no merge`);
+    if (posts === 0) assert.match(result.out, /PR #42 already carries the refusal comment; not posting it again\./, label);
+  }
+});
+
+test('promoting production needs Pre-deploy verify from an app on .depot/check-run-apps.json, and every such run must have passed (26 Nov 2026)', () => {
+  const SHA = 'e'.repeat(40);
+  const run = workflowStepRunner(PROMOTE, 'production', 'Verify the exact SHA and fast-forward production', {
+    gh: GH_FAKE,
+    node: ['printf "node %s\\n" "$*" >> "$FAKE_DIR/calls"', 'exit 0'], // release-readiness.mjs passes
+    git: [
+      'printf "git %s\\n" "$*" >> "$FAKE_DIR/calls"',
+      'case "$1 $2" in',
+      '  "rev-parse origin/preview") echo "$EXPECTED_SHA" ;;',
+      `  "rev-parse origin/production") echo ${'d'.repeat(40)} ;;`,
+      '  config*|fetch*|merge-base*|push*) ;;',
+      '  *) exit 9 ;;',
+      'esac',
+    ],
+  });
+  const env = { EXPECTED_SHA: SHA, GITHUB_REPOSITORY: 'o/r' };
+  const pushed = (result) => result.calls.includes('git push origin refs/remotes/origin/preview:refs/heads/production');
+  const verify = (conclusion, app) => checkRunOf('Pre-deploy verify / verify (preview)', conclusion, app);
+  const green = run([verify('success')], env);
+  assert.equal(green.status, 0, green.out);
+  assert.ok(pushed(green), 'a Pre-deploy verify from Depot Checks promotes');
+  assert.ok(green.calls.includes(`node scripts/release-readiness.mjs --strict --commit ${SHA}`));
+  assert.ok(green.calls.some((call) => call.startsWith(`gh api --paginate repos/o/r/commits/${SHA}/check-runs?filter=all&per_page=100 --jq `)));
+  assert.ok(pushed(run([verify('success'), verify('failure', { id: 219785 })], env)), "another app's failed run is ignored");
+  for (const [label, runs] of [
+    ['a pass only from Depot Code Access (219785)', [verify('success', { id: 219785, slug: 'depot-code-access' })]],
+    ['a pass only from another app', [verify('success', { id: 15368 })]],
+    ['an earlier accepted run that failed', [verify('failure'), verify('success')]],
+    ['an earlier accepted run still running', [verify(null), verify('success')]],
+    ['no run', []],
+  ]) {
+    const result = run(runs, env);
+    assert.equal(result.status, 1, `${label}: ${result.out}`);
+    assert.equal(pushed(result), false, label);
+    assert.match(result.out, /No 'Pre-deploy verify' check on e{40} from an accepted app, or one that did not pass/, label);
+  }
+  for (const [label, list] of UNUSABLE_LISTS) {
+    const result = run([verify('success', { id: 219785 }), verify('success')], env, { list });
+    assert.equal(result.status, 1, `${label}: ${result.out}`);
+    assert.equal(pushed(result), false, label);
+    assert.match(result.out, /\.depot\/check-run-apps\.json holds no usable accepted check-run app list/, label);
+    assert.equal(result.calls.filter((call) => call.startsWith('gh ')).length, 0, `${label}: no check run is read`);
+  }
+});
+
+// Secret scoping, step 1 (26 Nov 2026): no workflow a pull request can start
+// names a secret. A pull request run from a branch of this repository runs
+// the pull request's own copy of each workflow it triggers, and Depot hands
+// it every secret no attribute keeps from it: probe 5 (Draft #7072) found 13
+// of the 29 secret names main's workflows name present in such a run. When
+// no workflow a pull request can start needs a secret, each secret can be
+// limited in Depot to the branches its jobs run on (Fronk's step 2) without
+// breaking a job. The check reads each file whole, comments included: a
+// `${{ }}` on a shell comment line inside a run script is still evaluated,
+// and a line-based comment stripper cuts inside quoted values (lesson of
+// 26 Nov 2026, 2026-11-26-strip-yaml-comments-only-outside-quoted-scalars.md).
+//
+// The events a pull request starts: the pull_request family
+// (pull_request_target runs main's copy, but beside the pull request's code)
+// and a merge queue's merge_group run of the queued pull request. The
+// composites under .depot/actions count too: any job a pull request starts
+// can use one.
+const startedByPullRequest = (event) => event.startsWith('pull_request') || event === 'merge_group';
+// Exceptions: none. The test below fails on any entry, so an exception means
+// changing that assertion too, with its reason, in review.
+// Entry shape: { file, text (the trimmed line), reason }.
+const PULL_REQUEST_SECRET_EXCEPTIONS = Object.freeze([]);
+// secrets.NAME, secrets.* or secrets['NAME'], anywhere in the file.
+const SECRETS_NAMED = /(?<![\w.-])secrets(?:\.[\w*]|\s*\[)/i;
+// The context itself inside an expression: toJSON(secrets) hands over every one.
+const SECRETS_CONTEXT = /(?<![\w.-])secrets(?![\w-])/i;
+// A secrets: key below a job: `secrets: inherit` gives a called workflow
+// every secret. A job named secrets (ci.yml) sits two spaces deep.
+const SECRETS_KEY = /^ {4,}["']?secrets["']?[ \t]*:/i;
+// An expression's string literals, blanked to keep each offset: the word
+// 'secrets' in a string reads no secret.
+const blankStrings = (text) => text.replace(/'(?:[^'\n]|'')*'/g, (literal) => ' '.repeat(literal.length));
+// Each line of a file that reads the secrets context: { line (1-based), text }.
+const secretsReferences = (body) => {
+  const lines = body.split('\n');
+  const found = new Set();
+  lines.forEach((line, at) => {
+    if (SECRETS_NAMED.test(line) || SECRETS_KEY.test(line)) found.add(at);
+  });
+  // Every ${{ }}, which may span lines.
+  for (const expression of body.matchAll(/\$\{\{([\s\S]*?)\}\}/g)) {
+    const start = expression.index + 3;
+    for (const name of blankStrings(expression[1]).matchAll(new RegExp(SECRETS_CONTEXT.source, 'gi'))) {
+      found.add(body.slice(0, start + name.index).split('\n').length - 1);
+    }
+  }
+  // Every if: value, an expression without ${{ }}, with its continuation lines.
+  lines.forEach((line, at) => {
+    const key = /^(\s*(?:-\s+)?)if[ \t]*:(.*)$/.exec(line);
+    if (!key) return;
+    const value = [[at, key[2]]];
+    for (let next = at + 1; next < lines.length && (lines[next].trim() === '' || lines[next].search(/\S/) > key[1].length); next += 1) {
+      value.push([next, lines[next]]);
+    }
+    for (const [where, text] of value) if (SECRETS_CONTEXT.test(blankStrings(text))) found.add(where);
+  });
+  return [...found].sort((a, b) => a - b).map((at) => ({ line: at + 1, text: lines[at].trim() }));
+};
+// The files a pull request can start, or run as part of a job it starts.
+const pullRequestFiles = () =>
+  activeFiles().filter((file) => {
+    const body = read(file);
+    return /^runs:/m.test(body) || workflowTriggers(body).some(startedByPullRequest);
+  });
+// Each secret read in those files, as `file:line: text`.
+const pullRequestSecretReads = () =>
+  pullRequestFiles().flatMap((file) =>
+    secretsReferences(read(file))
+      .filter(({ text }) => !PULL_REQUEST_SECRET_EXCEPTIONS.some((entry) => entry.file === file && entry.text === text))
+      .map(({ line, text }) => `${file}:${line}: ${text}`),
+  );
+
+test('no workflow a pull request can start names a secret, in any job, step, env, with, run or if (secret scoping step 1, 26 Nov 2026)', () => {
+  assert.deepEqual(
+    pullRequestSecretReads(),
+    [],
+    'a file a pull request can start reads a secret: move that step to a workflow only a schedule, a dispatch or a lane push starts',
+  );
+});
+
+test('the pull-request secret scan reads every file a pull request can start, and those are the ones named here (secret scoping step 1)', () => {
+  // The control: a trigger read wrongly would leave a file out and pass.
+  assert.deepEqual(
+    pullRequestFiles().sort(),
+    [CI, DEVSECOPS, DOCKER_CACHE, PERF_BUDGETS, SETUP].sort(),
+    'a new file a pull request can start: the scan reads it too; name it here',
+  );
+  for (const event of ['pull_request', 'pull_request_target', 'pull_request_review', 'pull_request_review_comment', 'merge_group']) {
+    assert.equal(startedByPullRequest(event), true, event);
+  }
+  for (const event of ['push', 'schedule', 'workflow_dispatch']) assert.equal(startedByPullRequest(event), false, event);
+});
+
+test('the exception list for pull-request secret reads is empty (secret scoping step 1)', () => {
+  assert.deepEqual(
+    PULL_REQUEST_SECRET_EXCEPTIONS,
+    [],
+    'no workflow a pull request can start may read a secret; an exception changes this assertion, with its reason, in review',
+  );
+});
+
+test('the secrets matcher finds each form that reads a secret, and nothing else (secret scoping step 1)', () => {
+  const at = (body) => secretsReferences(body).map(({ line }) => line);
+  const job = (lines) => ['on:', '  pull_request:', 'jobs:', '  a:', '    runs-on: depot-ubuntu-24.04', ...lines].join('\n');
+  for (const [label, lines, expected] of [
+    ['a step env', ['    steps:', '      - run: x', '        env:', '          T: ${{ secrets.GH_AUTOMATION_PAT }}'], [9]],
+    ['a with input', ['    steps:', '      - uses: x/y@0', '        with:', '          token: ${{ secrets.GH_AUTOMATION_PAT }}'], [9]],
+    ['a run line', ['    steps:', '      - run: echo "${{ secrets.GH_AUTOMATION_PAT }}"'], [7]],
+    ['a shell comment inside a run script', ['    steps:', '      - run: |', '          # ${{ secrets.GH_AUTOMATION_PAT }}', '          true'], [8]],
+    ['a step if', ['    steps:', "      - if: secrets.GH_AUTOMATION_PAT != ''", '        run: x'], [7]],
+    ['a folded job if', ['    if: >-', "      github.event_name == 'push' &&", "      toJSON(secrets) != '{}'", '    steps:', '      - run: x'], [8]],
+    ['an index', ["    env:", "      T: ${{ secrets['GH_AUTOMATION_PAT'] }}"], [7]],
+    ['the object filter', ['    env:', '      T: ${{ toJSON(secrets.*) }}'], [7]],
+    ['the whole context', ['    env:', '      T: ${{ toJSON(secrets) }}'], [7]],
+    ['an expression over two lines', ['    env:', '      T: "${{', '        secrets.GH_AUTOMATION_PAT }}"'], [8]],
+    ['upper case', ['    env:', '      T: ${{ SECRETS.GH_AUTOMATION_PAT }}'], [7]],
+    ['secrets: inherit', ['    uses: ./.depot/workflows/x.yml', '    secrets: inherit'], [7]],
+  ]) {
+    assert.deepEqual(at(job(lines)), expected, label);
+  }
+  assert.deepEqual(at('env:\n  T: ${{ secrets.GH_AUTOMATION_PAT }}\n'), [2], 'a workflow env');
+  for (const [label, lines] of [
+    ['needs.secrets.result', ['    steps:', '      - run: echo "${{ needs.secrets.result }}"']],
+    ['a job named secrets', ['  secrets:', '    runs-on: depot-ubuntu-24.04']],
+    ['a needs list', ['    needs: [knowledge, secrets]', '    steps:', '      - run: x']],
+    ['a needs list over lines', ['    needs:', '      [', '        secrets,', '      ]']],
+    ['a word with secrets in it', ["              - 'scripts/railway-apply-secrets*'"]],
+    ['prose', ['    # Secrets (Depot CI): EXPO_TOKEN.', '    steps:', '      - run: echo "set it with: depot ci secrets set GH_AUTOMATION_PAT"']],
+    ['a string in an expression', ['    steps:', "      - run: echo \"${{ contains(github.event.pull_request.title, 'secrets') }}\""]],
+    ['a string in an if', ['    steps:', "      - if: github.event.label.name == 'secrets'", '        run: x']],
+    ['another context named secrets', ['    steps:', '      - run: echo "${{ inputs.secrets }} ${{ steps.secrets.outputs.ok }}"']],
+  ]) {
+    assert.deepEqual(at(job(lines)), [], label);
   }
 });

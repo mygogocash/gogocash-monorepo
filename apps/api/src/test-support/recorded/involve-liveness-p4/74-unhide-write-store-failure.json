@@ -1,0 +1,132 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/tracking-liveness/64b100000000000000000002/unhide",
+    "body": {}
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "157",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9d-zfWbXEZWdRMPUWwVDKe10exrF9s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T06:14:00.000Z",
+      "path": "/admin/tracking-liveness/64b100000000000000000002/unhide"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "event=tracking_liveness_probe offer_id=4216 class=merchant status=302 hidden=false actor=admin"
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/tracking-liveness/64b100000000000000000002/unhide -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "tracking_hop_class": "merchant",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:14:00.000Z"
+            },
+            "tracking_hop_status": 302,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_error": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_remap_next_offer_id": null,
+            "updatedAt": {
+              "$date": "2026-11-15T06:14:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b100000000000000000002"
+            },
+            "cashback_allowed": true,
+            "commission_store": 5,
+            "countries_iso": [
+              "TH"
+            ],
+            "disabled": false,
+            "merchant_id": 7002,
+            "offer_id": 4216,
+            "offer_name": "Synthetic Brand 2",
+            "offer_name_display": "Synthetic Brand 2",
+            "partner_availability": "unavailable",
+            "preview_url": "https://www.trip.com/",
+            "product_type": [],
+            "provider_offer_id": 4216,
+            "source": "involve",
+            "status": "approved",
+            "tracking_hop_class": "merchant",
+            "tracking_hop_error": null,
+            "tracking_hop_host": "www.synthetic-shop.example.test",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:14:00.000Z"
+            },
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_status": 302,
+            "tracking_link": "https://invl.me/synthetic/track",
+            "updatedAt": {
+              "$date": "2026-11-15T06:14:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "audit": [],
+    "involve": [
+      [
+        "loadOfferIndex"
+      ]
+    ],
+    "alerts": []
+  }
+}

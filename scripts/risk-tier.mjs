@@ -51,6 +51,10 @@ export const AUTOMERGE_LOCK_EXTRA_GLOBS = Object.freeze([
   // Imported by scripts/ci/main-push-reuse.mjs: the reuse decision runs it
   // to build the environment of every git call the script makes.
   'scripts/lib/scrub-git-env.mjs',
+  // Imported by scripts/ci/main-push-reuse.mjs: the reuse decision runs it
+  // to load the accepted check-run app list (.depot/check-run-apps.json) and
+  // to decide which check runs count.
+  'scripts/ci/check-run-apps.mjs',
 ]);
 
 const FOUNDER_LOCK_REFUSAL = 'founder-locked path; founder merges';

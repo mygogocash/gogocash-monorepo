@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
@@ -50,6 +53,21 @@ describe('BrandPagesPort wiring (#6402 Part 40a)', () => {
       provide: BrandPagesPort,
       useClass: MongoBrandPagesAdapter,
     });
+  });
+
+  it("lists admin/brand-pages on the data-access layer's lint list", () => {
+    const lint = readFileSync(
+      path.join(__dirname, '../../../../../scripts/lint-model-injection.mjs'),
+      'utf8',
+    );
+    const list =
+      /MODULES_BEHIND_THE_LAYER\s*=\s*Object\.freeze\(\[([^\]]*)\]/.exec(
+        lint,
+      )?.[1] ?? '';
+    const entries = [
+      ...list.replace(/\/\/.*$/gm, '').matchAll(/'([^']+)'/g),
+    ].map((match) => match[1]);
+    expect(entries).toContain('admin/brand-pages');
   });
 
   it.each(ADAPTER_CASES.map((c) => [c.name, c] as const))(
