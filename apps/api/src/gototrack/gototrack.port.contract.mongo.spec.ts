@@ -219,6 +219,11 @@ describeLocalMongo('MongoGototrackAdapter on a real MongoDB (#6398)', () => {
           string,
           unknown
         >[],
+      screenshotJobs: async () =>
+        (await screenshots.find({}).lean()) as unknown as Record<
+          string,
+          unknown
+        >[],
       broken: (fault) =>
         new MongoGototrackAdapter(
           (fault === 'merchant-read' || fault === 'merchant-find-one'
@@ -248,7 +253,7 @@ describeLocalMongo('MongoGototrackAdapter on a real MongoDB (#6398)', () => {
   });
 
   describe.each(['Asia/Bangkok', 'UTC', 'America/Los_Angeles'])(
-    'L3 — recorded step 16 under %s',
+    'L3 - recorded step 16 under %s',
     (timezone) => {
       jest.setTimeout(120_000);
       it('replays activate happy analytics local fields', () => {

@@ -8,6 +8,22 @@ import {
 } from './gototrack.port.contract';
 
 type Doc = Record<string, unknown>;
+
+/**
+ * What Mongoose's `create` resolves to: a document, not a plain row. Its
+ * `toObject()` is the plain row, so an adapter that hands the document
+ * itself across the port fails `expectPlainRow` here as on MongoDB.
+ */
+class MemoryDocument {
+  constructor(fields: Doc) {
+    Object.assign(this, copyDoc(fields));
+  }
+
+  toObject(): Doc {
+    return copyDoc(Object.fromEntries(Object.entries(this)));
+  }
+}
+
 type FailOp =
   | 'find'
   | 'findOne'
@@ -95,7 +111,7 @@ class MemoryModel {
     const stored = copyDoc(doc);
     if (stored._id == null) stored._id = new Types.ObjectId();
     this.docs.push(stored);
-    return Promise.resolve(stored);
+    return Promise.resolve(new MemoryDocument(stored) as unknown as Doc);
   }
 
   findByIdAndUpdate(
@@ -295,6 +311,7 @@ function harness(): GototrackContractHarness {
     settings: async () => settings.map((doc) => copyDoc(doc)),
     detections: async () => detections.map((doc) => copyDoc(doc)),
     activations: async () => activations.map((doc) => copyDoc(doc)),
+    screenshotJobs: async () => screenshots.map((doc) => copyDoc(doc)),
     broken: (fault) => brokenHarness(fault),
   };
 }
@@ -309,6 +326,15 @@ function matches(doc: Doc, filter: Doc): boolean {
 }
 
 function same(left: unknown, right: unknown): boolean {
+  if (isOperatorDoc(right)) {
+    // The adapter sends one operator, `$gt` (the screenshot expiry). Any
+    // other operator is refused, so a read never quietly matches nothing.
+    return Object.entries(right).every(([operator, bound]) => {
+      if (operator !== '$gt')
+        throw new Error(`the stand-in has no ${operator} operator`);
+      return greaterThan(left, bound);
+    });
+  }
   if (left instanceof Date && right instanceof Date)
     return left.getTime() === right.getTime();
   if (left instanceof Types.ObjectId && right instanceof Types.ObjectId) {
@@ -323,6 +349,25 @@ function same(left: unknown, right: unknown): boolean {
     return (left as { toHexString: () => string }).toHexString() === right;
   }
   return left === right;
+}
+
+function isOperatorDoc(value: unknown): value is Doc {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !(value instanceof Date) &&
+    !(value instanceof Types.ObjectId) &&
+    Object.keys(value).some((key) => key.startsWith('$'))
+  );
+}
+
+/** MongoDB's `$gt` for the kinds the adapter compares: a date or a number. */
+function greaterThan(left: unknown, bound: unknown): boolean {
+  if (left instanceof Date && bound instanceof Date)
+    return left.getTime() > bound.getTime();
+  if (typeof left === 'number' && typeof bound === 'number')
+    return left > bound;
+  return false;
 }
 
 function readPath(doc: Doc, path: string): unknown {

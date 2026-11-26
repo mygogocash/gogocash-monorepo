@@ -38,6 +38,7 @@ export interface GototrackContractHarness {
   settings(): Promise<Record<string, unknown>[]>;
   detections(): Promise<Record<string, unknown>[]>;
   activations(): Promise<Record<string, unknown>[]>;
+  screenshotJobs(): Promise<Record<string, unknown>[]>;
   broken(fault: GototrackStoreFault): GototrackPort;
 }
 
@@ -84,6 +85,68 @@ function activationRow(
   };
 }
 
+/** Far ahead of any real clock, so no expiry sweep ever removes a row. */
+const LIVE_UNTIL = new Date('2100-01-01T00:00:00.000Z');
+
+function screenshotJobRow(
+  overrides: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    user_id: MEMBER,
+    status: 'pending',
+    expires_at: LIVE_UNTIL,
+    ...overrides,
+  };
+}
+
+function offerRow(overrides: Record<string, unknown>): Record<string, unknown> {
+  return {
+    offer_id: 101,
+    merchant_id: 201,
+    offer_name: 'live-offer',
+    offer_name_display: 'Live Offer',
+    source: 'involve',
+    preview_url: 'https://shop.test/live',
+    commission_store: 4,
+    ...overrides,
+  };
+}
+
+/*
+ * Every insert answer is checked as a plain row: Mongoose's `create`
+ * resolves to a document, and the port hands back its `toObject()`.
+ */
+async function insertedDetection(
+  port: GototrackPort,
+  row: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const created = await port.insertDetectionEvent(row);
+  expectPlainRow(created);
+  return created;
+}
+
+async function insertedActivation(
+  port: GototrackPort,
+  row: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const created = await port.insertActivationEvent(row);
+  expectPlainRow(created);
+  return created;
+}
+
+async function insertedScreenshotJob(
+  port: GototrackPort,
+  row: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const created = await port.insertScreenshotJob(row);
+  expectPlainRow(created);
+  return created;
+}
+
+function idOf(row: Record<string, unknown>): Types.ObjectId {
+  return new Types.ObjectId(String(row._id));
+}
+
 export function describeGototrackPortContract(
   name: string,
   harness: () => GototrackContractHarness,
@@ -106,6 +169,22 @@ export function describeGototrackPortContract(
       expect(rows).toHaveLength(1);
       expect(rows[0].merchant_id).toBe('on');
       for (const row of rows) expectPlainRow(row);
+    });
+
+    it('readLiveCatalogOffers answers plain rows for its filter', async () => {
+      await h.seedOffer(offerRow({ offer_id: 901, offer_name: 'decoy-offer' }));
+      await h.seedOffer(offerRow({}));
+      const rows = await h.port().readLiveCatalogOffers({ offer_id: 101 });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        offer_id: 101,
+        offer_name: 'live-offer',
+        offer_name_display: 'Live Offer',
+        source: 'involve',
+        preview_url: 'https://shop.test/live',
+        commission_store: 4,
+      });
+      expectPlainRow(rows);
     });
 
     it('reads settings that were stored', async () => {
@@ -142,7 +221,7 @@ export function describeGototrackPortContract(
 
     it('inserts a detection and leaves unrelated members alone', async () => {
       const observed = new Date('2026-11-15T05:00:00.000Z');
-      const row = await h.port().insertDetectionEvent({
+      const row = await insertedDetection(h.port(), {
         user_id: MEMBER,
         detection_method: 'android_package',
         matched: true,
@@ -151,7 +230,6 @@ export function describeGototrackPortContract(
         platform: 'android',
         recommended_action: 'activate',
       });
-      expectPlainRow(row);
       expect(await h.detections()).toHaveLength(1);
     });
 
@@ -290,33 +368,35 @@ export function describeGototrackPortContract(
     });
 
     it('findMatchedDetection scopes user, merchant, network and match', async () => {
-      await h.port().insertDetectionEvent(
+      await insertedDetection(
+        h.port(),
         detectionRow({
           user_id: OTHER,
           package_name: 'decoy-user',
         }),
       );
-      await h.port().insertDetectionEvent(
+      await insertedDetection(
+        h.port(),
         detectionRow({
           merchant_id: 'merchant-other',
           package_name: 'decoy-merchant',
         }),
       );
-      await h.port().insertDetectionEvent(
+      await insertedDetection(
+        h.port(),
         detectionRow({
           network_merchant_id: 999,
           package_name: 'decoy-network',
         }),
       );
-      await h.port().insertDetectionEvent(
+      await insertedDetection(
+        h.port(),
         detectionRow({
           matched: false,
           package_name: 'decoy-unmatched',
         }),
       );
-      await h
-        .port()
-        .insertDetectionEvent(detectionRow({ package_name: 'real' }));
+      await insertedDetection(h.port(), detectionRow({ package_name: 'real' }));
       const row = await h.port().findMatchedDetection({
         user_id: MEMBER,
         merchant_id: 'merchant-shopee',
@@ -336,20 +416,23 @@ export function describeGototrackPortContract(
     it('findActivationByUserAndDetection keeps both keys', async () => {
       const realDetection = new Types.ObjectId().toHexString();
       const otherDetection = new Types.ObjectId().toHexString();
-      await h.port().insertActivationEvent(
+      await insertedActivation(
+        h.port(),
         activationRow({
           user_id: OTHER,
           detection_event_id: realDetection,
           deeplink: 'https://invol.co/decoy-user',
         }),
       );
-      await h.port().insertActivationEvent(
+      await insertedActivation(
+        h.port(),
         activationRow({
           detection_event_id: otherDetection,
           deeplink: 'https://invol.co/decoy-detection',
         }),
       );
-      await h.port().insertActivationEvent(
+      await insertedActivation(
+        h.port(),
         activationRow({
           detection_event_id: realDetection,
           deeplink: 'https://invol.co/real',
@@ -365,14 +448,16 @@ export function describeGototrackPortContract(
     it('listMemberDetections keeps member scope, desc order and the 50 cap', async () => {
       const start = Date.parse('2020-01-01T00:00:00.000Z');
       for (let i = 0; i < 51; i += 1) {
-        await h.port().insertDetectionEvent(
+        await insertedDetection(
+          h.port(),
           detectionRow({
             observed_at: new Date(start + i * 86_400_000),
             package_name: `pkg-${i}`,
           }),
         );
       }
-      await h.port().insertDetectionEvent(
+      await insertedDetection(
+        h.port(),
         detectionRow({
           user_id: OTHER,
           observed_at: new Date('2099-01-01T00:00:00.000Z'),
@@ -390,14 +475,16 @@ export function describeGototrackPortContract(
     it('listMemberActivations keeps the member scope, desc order and 50 cap', async () => {
       const start = Date.parse('2020-01-01T00:00:00.000Z');
       for (let i = 0; i < 51; i += 1) {
-        await h.port().insertActivationEvent(
+        await insertedActivation(
+          h.port(),
           activationRow({
             deeplink: `https://invol.co/limit-${i}`,
             createdAt: new Date(start + i * 86_400_000),
           }),
         );
       }
-      await h.port().insertActivationEvent(
+      await insertedActivation(
+        h.port(),
         activationRow({
           user_id: OTHER,
           merchant_id: 'm',
@@ -418,25 +505,22 @@ export function describeGototrackPortContract(
     });
 
     it('deleteActivationById deletes only the targeted row', async () => {
-      const decoy = await h.port().insertActivationEvent(
+      const decoy = await insertedActivation(
+        h.port(),
         activationRow({
           user_id: OTHER,
           deeplink: 'https://invol.co/decoy',
         }),
       );
-      const keep = await h
-        .port()
-        .insertActivationEvent(
-          activationRow({ deeplink: 'https://invol.co/keep' }),
-        );
-      const remove = await h
-        .port()
-        .insertActivationEvent(
-          activationRow({ deeplink: 'https://invol.co/remove' }),
-        );
-      await h
-        .port()
-        .deleteActivationById(new Types.ObjectId(String(remove._id)));
+      const keep = await insertedActivation(
+        h.port(),
+        activationRow({ deeplink: 'https://invol.co/keep' }),
+      );
+      const remove = await insertedActivation(
+        h.port(),
+        activationRow({ deeplink: 'https://invol.co/remove' }),
+      );
+      await h.port().deleteActivationById(idOf(remove));
       const rows = await h.activations();
       const ids = rows.map((row) => String(row._id));
       expect(rows).toHaveLength(2);
@@ -447,16 +531,18 @@ export function describeGototrackPortContract(
     });
 
     it('patchActivationDeeplink returns a plain row', async () => {
-      const decoy = await h.port().insertActivationEvent(
+      const decoy = await insertedActivation(
+        h.port(),
         activationRow({
           user_id: OTHER,
           deeplink: 'https://invol.co/decoy',
         }),
       );
-      const created = await h
-        .port()
-        .insertActivationEvent(activationRow({ deeplink: '' }));
-      const id = new Types.ObjectId(String(created._id));
+      const created = await insertedActivation(
+        h.port(),
+        activationRow({ deeplink: '' }),
+      );
+      const id = idOf(created);
       const row = await h
         .port()
         .patchActivationDeeplink(id, 'https://invol.co/patched');
@@ -482,10 +568,88 @@ export function describeGototrackPortContract(
         source: 'gototrack',
         deeplink: '',
       };
-      await h.port().insertActivationEvent(payload);
+      await insertedActivation(h.port(), payload);
       await expect(
         h.port().insertActivationEvent(payload),
       ).rejects.toMatchObject({ name: 'GototrackActivationDuplicateError' });
+    });
+
+    it('insertScreenshotJob stores the job as given and answers a plain row', async () => {
+      const other = await insertedScreenshotJob(
+        h.port(),
+        screenshotJobRow({
+          user_id: OTHER,
+          upload_url: 'https://uploads.test/decoy-user.png',
+        }),
+      );
+      const row = await insertedScreenshotJob(
+        h.port(),
+        screenshotJobRow({ upload_url: 'https://uploads.test/member.png' }),
+      );
+      expect(row).toMatchObject({
+        user_id: MEMBER,
+        status: 'pending',
+        upload_url: 'https://uploads.test/member.png',
+        expires_at: LIVE_UNTIL,
+      });
+      const stored = await h.screenshotJobs();
+      expect(stored).toHaveLength(2);
+      expect(
+        stored.find((item) => String(item._id) === String(row._id)),
+      ).toMatchObject({
+        user_id: MEMBER,
+        upload_url: 'https://uploads.test/member.png',
+      });
+      expect(
+        stored.find((item) => String(item._id) === String(other._id)),
+      ).toMatchObject({ user_id: OTHER });
+    });
+
+    it('findActiveScreenshotJob keeps the job id, the member scope and the expiry', async () => {
+      const now = new Date('2099-06-01T00:00:00.000Z');
+      // Each decoy is stored before the target, so a read that drops one of
+      // its three predicates meets a decoy first.
+      const otherMember = await insertedScreenshotJob(
+        h.port(),
+        screenshotJobRow({
+          user_id: OTHER,
+          upload_url: 'https://uploads.test/decoy-user.png',
+        }),
+      );
+      // Expires at the read time itself: no longer active, as the read keeps
+      // `expires_at` strictly after `now`.
+      const expired = await insertedScreenshotJob(
+        h.port(),
+        screenshotJobRow({
+          expires_at: now,
+          upload_url: 'https://uploads.test/decoy-expired.png',
+        }),
+      );
+      await insertedScreenshotJob(
+        h.port(),
+        screenshotJobRow({
+          upload_url: 'https://uploads.test/decoy-second-live.png',
+        }),
+      );
+      const target = await insertedScreenshotJob(
+        h.port(),
+        screenshotJobRow({ upload_url: 'https://uploads.test/target.png' }),
+      );
+      const row = await h
+        .port()
+        .findActiveScreenshotJob(idOf(target), MEMBER, now);
+      expect(row).toMatchObject({
+        user_id: MEMBER,
+        upload_url: 'https://uploads.test/target.png',
+      });
+      expect(String(row?._id)).toBe(String(target._id));
+      expectPlainRow(row);
+      expect(
+        await h.port().findActiveScreenshotJob(idOf(otherMember), MEMBER, now),
+      ).toBeNull();
+      expect(
+        await h.port().findActiveScreenshotJob(idOf(expired), MEMBER, now),
+      ).toBeNull();
     });
   });
 }
