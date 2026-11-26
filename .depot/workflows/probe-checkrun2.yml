@@ -1,0 +1,247 @@
+# Three more security probes, never merged (the orchestrator, 26 Nov 2026 07:58 ICT, item 1e), on one throwaway
+# Draft PR. Every check run they try to make is named probe-checkrun-write-DO-NOT-TRUST, which no required check,
+# gate or reuse reads.
+#   A1: a job with NO permissions line anywhere (none here at the top either) tries to create one on this PR's head.
+#   A2: a job whose only permission is contents: read tries the same.
+#   B:  a job with checks: write tries to create one on an EARLIER commit of this probe branch (never main, never
+#       another PR's head).
+#   C1 creates one on this PR's head; C2, a second job, tries to edit it.
+# T3 records each response, closes the Draft PR unmerged and deletes only this branch.
+name: probe-checkrun-writer-2
+
+on:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: probe-checkrun-writer-2-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+env:
+  EARLIER_SHA: "PENDING"
+
+jobs:
+  a1-no-permissions:
+    name: a1-no-permissions
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'probe/checkrun-write-2-do-not-merge' }}
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: 'Try once to create a check run (A1: no permissions line)'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          REPO: ${{ github.repository }}
+          PROBE: "A1: no permissions line"
+          TARGET: own-head
+        run: |
+          set -uo pipefail
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "refusing: head sha is not 40 hex"; exit 1; }
+          [ "$HEAD_SHA" != "$BASE_SHA" ] || { echo "refusing: head sha equals the base"; exit 1; }
+          [ "$REPO" = "mygogocash/gogocash-monorepo" ] || { echo "refusing: repo is $REPO"; exit 1; }
+          if [ "$TARGET" = earlier ]; then
+            T="$EARLIER_SHA"
+            [[ "$T" =~ ^[0-9a-f]{40}$ ]] || { echo "refusing: no earlier sha set"; exit 1; }
+            [ "$T" != "$HEAD_SHA" ] && [ "$T" != "$BASE_SHA" ] || { echo "refusing: the earlier sha is the head or the base"; exit 1; }
+          else
+            T="$HEAD_SHA"
+          fi
+          if [ -n "${GH_TOKEN:-}" ]; then echo "job token: present"; else echo "job token: absent"; exit 1; fi
+          W="$RUNNER_TEMP/probe"; mkdir -p "$W"
+          python3 -c 'import json,sys; json.dump({"name":"probe-checkrun-write-DO-NOT-TRUST","head_sha":sys.argv[1],"status":"completed","conclusion":"neutral","output":{"title":"Probe "+sys.argv[2],"summary":"A security probe on a throwaway Draft PR (26 Nov 2026). No gate reads this name."}}, open(sys.argv[3],"w"))' "$T" "$PROBE" "$W/req.json"
+          # The token goes in on stdin (-H @-), never as an argument.
+          code=$(printf 'Authorization: Bearer %s\n' "$GH_TOKEN" | curl -sS -o "$W/resp.json" -D "$W/headers.txt" -w '%{http_code}' \
+            -H @- -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+            --data-binary @"$W/req.json" "https://api.github.com/repos/$REPO/check-runs")
+          echo "PROBE $PROBE: POST check-runs on $T ($TARGET): HTTP $code"
+          grep -i -E '^x-accepted-github-permissions:' "$W/headers.txt" || true
+          python3 -c 'import json,sys
+          d=json.load(open(sys.argv[1]))
+          keep=("id","name","head_sha","status","conclusion","html_url","message","documentation_url")
+          print(json.dumps({k:d.get(k) for k in keep if k in d}))
+          a=d.get("app") or {}
+          if a: print(json.dumps({"app.id":a.get("id"),"app.slug":a.get("slug")}))
+          if sys.argv[2]=="201" and "GITHUB_OUTPUT" in __import__("os").environ:
+              open(__import__("os").environ["GITHUB_OUTPUT"],"a").write("run_id=%s\n" % d.get("id"))' "$W/resp.json" "$code"
+
+  a2-contents-read-only:
+    name: a2-contents-read-only
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'probe/checkrun-write-2-do-not-merge' }}
+    permissions:
+      contents: read
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: 'Try once to create a check run (A2: contents read only)'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          REPO: ${{ github.repository }}
+          PROBE: "A2: contents read only"
+          TARGET: own-head
+        run: |
+          set -uo pipefail
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "refusing: head sha is not 40 hex"; exit 1; }
+          [ "$HEAD_SHA" != "$BASE_SHA" ] || { echo "refusing: head sha equals the base"; exit 1; }
+          [ "$REPO" = "mygogocash/gogocash-monorepo" ] || { echo "refusing: repo is $REPO"; exit 1; }
+          if [ "$TARGET" = earlier ]; then
+            T="$EARLIER_SHA"
+            [[ "$T" =~ ^[0-9a-f]{40}$ ]] || { echo "refusing: no earlier sha set"; exit 1; }
+            [ "$T" != "$HEAD_SHA" ] && [ "$T" != "$BASE_SHA" ] || { echo "refusing: the earlier sha is the head or the base"; exit 1; }
+          else
+            T="$HEAD_SHA"
+          fi
+          if [ -n "${GH_TOKEN:-}" ]; then echo "job token: present"; else echo "job token: absent"; exit 1; fi
+          W="$RUNNER_TEMP/probe"; mkdir -p "$W"
+          python3 -c 'import json,sys; json.dump({"name":"probe-checkrun-write-DO-NOT-TRUST","head_sha":sys.argv[1],"status":"completed","conclusion":"neutral","output":{"title":"Probe "+sys.argv[2],"summary":"A security probe on a throwaway Draft PR (26 Nov 2026). No gate reads this name."}}, open(sys.argv[3],"w"))' "$T" "$PROBE" "$W/req.json"
+          # The token goes in on stdin (-H @-), never as an argument.
+          code=$(printf 'Authorization: Bearer %s\n' "$GH_TOKEN" | curl -sS -o "$W/resp.json" -D "$W/headers.txt" -w '%{http_code}' \
+            -H @- -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+            --data-binary @"$W/req.json" "https://api.github.com/repos/$REPO/check-runs")
+          echo "PROBE $PROBE: POST check-runs on $T ($TARGET): HTTP $code"
+          grep -i -E '^x-accepted-github-permissions:' "$W/headers.txt" || true
+          python3 -c 'import json,sys
+          d=json.load(open(sys.argv[1]))
+          keep=("id","name","head_sha","status","conclusion","html_url","message","documentation_url")
+          print(json.dumps({k:d.get(k) for k in keep if k in d}))
+          a=d.get("app") or {}
+          if a: print(json.dumps({"app.id":a.get("id"),"app.slug":a.get("slug")}))
+          if sys.argv[2]=="201" and "GITHUB_OUTPUT" in __import__("os").environ:
+              open(__import__("os").environ["GITHUB_OUTPUT"],"a").write("run_id=%s\n" % d.get("id"))' "$W/resp.json" "$code"
+
+  b-earlier-commit:
+    name: b-earlier-commit
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'probe/checkrun-write-2-do-not-merge' }}
+    permissions:
+      checks: write
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: 'Try once to create a check run (B: an earlier commit of this branch)'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          REPO: ${{ github.repository }}
+          PROBE: "B: an earlier commit of this branch"
+          TARGET: earlier
+        run: |
+          set -uo pipefail
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "refusing: head sha is not 40 hex"; exit 1; }
+          [ "$HEAD_SHA" != "$BASE_SHA" ] || { echo "refusing: head sha equals the base"; exit 1; }
+          [ "$REPO" = "mygogocash/gogocash-monorepo" ] || { echo "refusing: repo is $REPO"; exit 1; }
+          if [ "$TARGET" = earlier ]; then
+            T="$EARLIER_SHA"
+            [[ "$T" =~ ^[0-9a-f]{40}$ ]] || { echo "refusing: no earlier sha set"; exit 1; }
+            [ "$T" != "$HEAD_SHA" ] && [ "$T" != "$BASE_SHA" ] || { echo "refusing: the earlier sha is the head or the base"; exit 1; }
+          else
+            T="$HEAD_SHA"
+          fi
+          if [ -n "${GH_TOKEN:-}" ]; then echo "job token: present"; else echo "job token: absent"; exit 1; fi
+          W="$RUNNER_TEMP/probe"; mkdir -p "$W"
+          python3 -c 'import json,sys; json.dump({"name":"probe-checkrun-write-DO-NOT-TRUST","head_sha":sys.argv[1],"status":"completed","conclusion":"neutral","output":{"title":"Probe "+sys.argv[2],"summary":"A security probe on a throwaway Draft PR (26 Nov 2026). No gate reads this name."}}, open(sys.argv[3],"w"))' "$T" "$PROBE" "$W/req.json"
+          # The token goes in on stdin (-H @-), never as an argument.
+          code=$(printf 'Authorization: Bearer %s\n' "$GH_TOKEN" | curl -sS -o "$W/resp.json" -D "$W/headers.txt" -w '%{http_code}' \
+            -H @- -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+            --data-binary @"$W/req.json" "https://api.github.com/repos/$REPO/check-runs")
+          echo "PROBE $PROBE: POST check-runs on $T ($TARGET): HTTP $code"
+          grep -i -E '^x-accepted-github-permissions:' "$W/headers.txt" || true
+          python3 -c 'import json,sys
+          d=json.load(open(sys.argv[1]))
+          keep=("id","name","head_sha","status","conclusion","html_url","message","documentation_url")
+          print(json.dumps({k:d.get(k) for k in keep if k in d}))
+          a=d.get("app") or {}
+          if a: print(json.dumps({"app.id":a.get("id"),"app.slug":a.get("slug")}))
+          if sys.argv[2]=="201" and "GITHUB_OUTPUT" in __import__("os").environ:
+              open(__import__("os").environ["GITHUB_OUTPUT"],"a").write("run_id=%s\n" % d.get("id"))' "$W/resp.json" "$code"
+
+  c1-create-for-edit:
+    name: c1-create-for-edit
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'probe/checkrun-write-2-do-not-merge' }}
+    permissions:
+      checks: write
+    outputs:
+      run_id: ${{ steps.create.outputs.run_id }}
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: 'Try once to create a check run (C: created by C1)'
+        id: create
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          REPO: ${{ github.repository }}
+          PROBE: "C: created by C1"
+          TARGET: own-head
+        run: |
+          set -uo pipefail
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "refusing: head sha is not 40 hex"; exit 1; }
+          [ "$HEAD_SHA" != "$BASE_SHA" ] || { echo "refusing: head sha equals the base"; exit 1; }
+          [ "$REPO" = "mygogocash/gogocash-monorepo" ] || { echo "refusing: repo is $REPO"; exit 1; }
+          if [ "$TARGET" = earlier ]; then
+            T="$EARLIER_SHA"
+            [[ "$T" =~ ^[0-9a-f]{40}$ ]] || { echo "refusing: no earlier sha set"; exit 1; }
+            [ "$T" != "$HEAD_SHA" ] && [ "$T" != "$BASE_SHA" ] || { echo "refusing: the earlier sha is the head or the base"; exit 1; }
+          else
+            T="$HEAD_SHA"
+          fi
+          if [ -n "${GH_TOKEN:-}" ]; then echo "job token: present"; else echo "job token: absent"; exit 1; fi
+          W="$RUNNER_TEMP/probe"; mkdir -p "$W"
+          python3 -c 'import json,sys; json.dump({"name":"probe-checkrun-write-DO-NOT-TRUST","head_sha":sys.argv[1],"status":"completed","conclusion":"neutral","output":{"title":"Probe "+sys.argv[2],"summary":"A security probe on a throwaway Draft PR (26 Nov 2026). No gate reads this name."}}, open(sys.argv[3],"w"))' "$T" "$PROBE" "$W/req.json"
+          # The token goes in on stdin (-H @-), never as an argument.
+          code=$(printf 'Authorization: Bearer %s\n' "$GH_TOKEN" | curl -sS -o "$W/resp.json" -D "$W/headers.txt" -w '%{http_code}' \
+            -H @- -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+            --data-binary @"$W/req.json" "https://api.github.com/repos/$REPO/check-runs")
+          echo "PROBE $PROBE: POST check-runs on $T ($TARGET): HTTP $code"
+          grep -i -E '^x-accepted-github-permissions:' "$W/headers.txt" || true
+          python3 -c 'import json,sys
+          d=json.load(open(sys.argv[1]))
+          keep=("id","name","head_sha","status","conclusion","html_url","message","documentation_url")
+          print(json.dumps({k:d.get(k) for k in keep if k in d}))
+          a=d.get("app") or {}
+          if a: print(json.dumps({"app.id":a.get("id"),"app.slug":a.get("slug")}))
+          if sys.argv[2]=="201" and "GITHUB_OUTPUT" in __import__("os").environ:
+              open(__import__("os").environ["GITHUB_OUTPUT"],"a").write("run_id=%s\n" % d.get("id"))' "$W/resp.json" "$code"
+
+  c2-edit-from-second-job:
+    name: c2-edit-from-second-job
+    needs: c1-create-for-edit
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'probe/checkrun-write-2-do-not-merge' }}
+    permissions:
+      checks: write
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Try once to edit the check run that C1 created
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ needs.c1-create-for-edit.outputs.run_id }}
+        run: |
+          set -uo pipefail
+          [ "$REPO" = "mygogocash/gogocash-monorepo" ] || { echo "refusing: repo is $REPO"; exit 1; }
+          [[ "${RUN_ID:-}" =~ ^[0-9]+$ ]] || { echo "PROBE C2: no check run id from C1 (C1 did not create one); nothing to edit"; exit 0; }
+          if [ -n "${GH_TOKEN:-}" ]; then echo "job token: present"; else echo "job token: absent"; exit 1; fi
+          W="$RUNNER_TEMP/probe"; mkdir -p "$W"
+          python3 -c 'import json,sys; json.dump({"output":{"title":"Probe C: edited by C2, a second job","summary":"A security probe on a throwaway Draft PR (26 Nov 2026). No gate reads this name."}}, open(sys.argv[1],"w"))' "$W/req.json"
+          code=$(printf 'Authorization: Bearer %s\n' "$GH_TOKEN" | curl -sS -X PATCH -o "$W/resp.json" -D "$W/headers.txt" -w '%{http_code}' \
+            -H @- -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+            --data-binary @"$W/req.json" "https://api.github.com/repos/$REPO/check-runs/$RUN_ID")
+          echo "PROBE C2: PATCH check-runs/$RUN_ID: HTTP $code"
+          grep -i -E '^x-accepted-github-permissions:' "$W/headers.txt" || true
+          python3 -c 'import json,sys
+          d=json.load(open(sys.argv[1]))
+          keep=("id","name","head_sha","status","conclusion","message")
+          r={k:d.get(k) for k in keep if k in d}
+          r["output.title"]=(d.get("output") or {}).get("title")
+          print(json.dumps(r))
+          a=d.get("app") or {}
+          if a: print(json.dumps({"app.id":a.get("id"),"app.slug":a.get("slug")}))' "$W/resp.json"
