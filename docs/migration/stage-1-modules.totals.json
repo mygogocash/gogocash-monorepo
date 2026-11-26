@@ -12,34 +12,34 @@
     "model calls that pass a session": 445,
     "module folders": 99,
     "distinct models": 211,
-    "files with a model call": 309
+    "files with a model call": 308
   },
   "options": {
     "rows": [
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 1422,
-        "passingSession": 324,
+        "calls": 1408,
+        "passingSession": 318,
         "lockedCalls": 707,
-        "lockedPercent": "49.7",
+        "lockedPercent": "50.2",
         "parts": [
-          "245.9",
-          "253.5",
-          "546.8"
+          "243.2",
+          "250.7",
+          "540.8"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 715,
-        "passingSession": 172,
+        "calls": 701,
+        "passingSession": 166,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "124.6",
-          "128.4",
-          "277.0"
+          "121.9",
+          "125.6",
+          "271.0"
         ]
       },
       {
@@ -71,67 +71,67 @@
       {
         "option": "c2. Remaining, in folders with a session call",
         "scope": "Folders with at least one call that passes a session",
-        "calls": 1246,
-        "passingSession": 324,
+        "calls": 1232,
+        "passingSession": 318,
         "lockedCalls": 698,
-        "lockedPercent": "56.0",
+        "lockedPercent": "56.7",
         "parts": [
-          "219.6",
-          "226.3",
-          "488.2"
+          "216.9",
+          "223.5",
+          "482.2"
         ]
       }
     ],
     "units": [
       {
         "unit": "d1. One port per (folder, model) pair still to move, four plain modules",
-        "units": 262,
+        "units": 257,
         "partsWithout": [
-          "93.7",
-          "159.2"
+          "91.9",
+          "156.1"
         ],
         "partsWith": [
-          "219.4",
-          "360.3"
+          "215.2",
+          "353.4"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d2. One port per model name across the API, four plain modules",
-        "units": 131,
+        "units": 128,
         "partsWithout": [
-          "46.8",
-          "79.6"
+          "45.8",
+          "77.8"
         ],
         "partsWith": [
-          "109.7",
-          "180.1"
+          "107.2",
+          "176.0"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d3. One port per (folder, model) pair, money module in the band",
-        "units": 262,
+        "units": 257,
         "partsWithout": [
-          "93.7",
-          "294.8"
+          "91.9",
+          "289.1"
         ],
         "partsWith": [
-          "219.4",
-          "584.3"
+          "215.2",
+          "573.1"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d4. One port per model name across the API, money module in the band",
-        "units": 131,
+        "units": 128,
         "partsWithout": [
-          "46.8",
-          "147.4"
+          "45.8",
+          "144.0"
         ],
         "partsWith": [
-          "109.7",
-          "292.1"
+          "107.2",
+          "285.4"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       }

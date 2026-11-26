@@ -1,0 +1,33 @@
+{
+  "call": {
+    "call": "questCompletionSnapshot",
+    "quest": "000000000000000000000004",
+    "gate": "task-disabled"
+  },
+  "output": {
+    "ok": {
+      "complete": false,
+      "tasks_completed": 0,
+      "points_awarded": 0
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      }
+    ],
+    "rows": {}
+  }
+}

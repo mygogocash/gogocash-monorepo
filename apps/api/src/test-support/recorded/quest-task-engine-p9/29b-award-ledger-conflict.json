@@ -1,0 +1,309 @@
+{
+  "call": {
+    "call": "applyOutboxInSession",
+    "ledger": "conflict"
+  },
+  "output": {
+    "threw": {
+      "name": "ConflictException",
+      "code": null,
+      "codeName": null,
+      "message": "This point idempotency key is already bound to a different ledger effect."
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_event_ingestions",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": "signup-conflict-key"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "quest_event_ingestions",
+        "document": {
+          "source_type": "account_registration",
+          "source_event_id": "signup-conflict-key",
+          "status": "processing",
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$or": [
+            {
+              "start_date": {
+                "$lte": {
+                  "$date": "2026-07-17T05:00:00.000Z"
+                }
+              },
+              "end_date": {
+                "$gte": {
+                  "$date": "2026-07-17T05:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quests",
+        "filter": {
+          "$or": [
+            {
+              "task_v2_state_frozen_at": {
+                "$exists": false
+              }
+            },
+            {
+              "task_v2_state_frozen_at": null
+            },
+            {
+              "task_v2_state_frozen_revision": 1
+            }
+          ],
+          "_id": {
+            "$oid": "000000000000000000000004"
+          },
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "config_revision": 1
+        },
+        "update": {
+          "$set": {
+            "task_v2_state_frozen_at": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            },
+            "task_v2_state_frozen_revision": 1,
+            "task_v2_state_frozen_reason": "outbox",
+            "updatedAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "merged_into_user_id": 1,
+          "merged_account_ids": 1
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_progress",
+        "filter": {
+          "$or": [
+            {
+              "active_award": true
+            },
+            {
+              "completed": true
+            },
+            {
+              "award_epoch": {
+                "$gt": 0
+              }
+            }
+          ],
+          "progress_scope_key": "referrer:000000000000000000000001:referee:000000000000000000000003:stage:joined",
+          "quest_id": {
+            "$ne": {
+              "$oid": "000000000000000000000004"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_progress",
+        "filter": {
+          "quest_id": {
+            "$oid": "000000000000000000000004"
+          },
+          "task_key": "task_friend_referral_001",
+          "progress_scope_key": "referrer:000000000000000000000001:referee:000000000000000000000003:stage:joined"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "quest_task_contributions",
+        "document": {
+          "quest_id": {
+            "$oid": "000000000000000000000004"
+          },
+          "task_key": "task_friend_referral_001",
+          "progress_scope_key": "referrer:000000000000000000000001:referee:000000000000000000000003:stage:joined",
+          "source_type": "account_registration",
+          "source_aggregate_id": "000000000000000000000003",
+          "source_transition_version": 1,
+          "source_event_id": "signup-conflict-key",
+          "delta_value": 1,
+          "snapshot": {
+            "account_created": true
+          },
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000001"
+          },
+          "merged_into_user_id": null
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "quest_task_award_lock_seq": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "distinct",
+        "collection": "quest_task_progress",
+        "key": "referee_user_id",
+        "filter": {
+          "$or": [
+            {
+              "active_award": true
+            },
+            {
+              "completed": true
+            },
+            {
+              "award_epoch": {
+                "$gt": 0
+              }
+            }
+          ],
+          "quest_id": {
+            "$oid": "000000000000000000000004"
+          },
+          "task_type": "friend_referral",
+          "beneficiary_user_id": {
+            "$oid": "000000000000000000000001"
+          },
+          "referee_user_id": {
+            "$exists": true
+          }
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "points",
+        "filter": {
+          "idempotency_key": "quest:000000000000000000000004:task:task_friend_referral_001:referrer:000000000000000000000001:referee:000000000000000000000003:epoch:0"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "user_id": {
+              "$oid": "000000000000000000000001"
+            },
+            "referral_id": {
+              "$oid": "000000000000000000000003"
+            },
+            "conversion_id": 0,
+            "point": 100,
+            "type": "add",
+            "action": "quest_task_v2",
+            "idempotency_key": "quest:000000000000000000000004:task:task_friend_referral_001:referrer:000000000000000000000001:referee:000000000000000000000003:epoch:0",
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "idempotency_key": "quest:000000000000000000000004:task:task_friend_referral_001:referrer:000000000000000000000001:referee:000000000000000000000003:epoch:0"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {}
+  }
+}
