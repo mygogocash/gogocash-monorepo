@@ -173,6 +173,16 @@ const FOURTH = oid(18);
 const CLOSED_USER = oid(19);
 const SPEND = oid(30);
 const HELD = oid(60);
+const KEPT = oid(17);
+const OLD_QUEST = oid(20);
+const LONG_QUEST = oid(26);
+const JUNE_QUEST = oid(27);
+const GONE = oid(28);
+const BRAND_A = oid(36);
+const BRAND_B = oid(37);
+const BRAND_C = oid(38);
+const OFFER_A = oid(39);
+const OFFER_B = oid(40);
 
 const driverObjectId = createRequire(require.resolve('mongodb/package.json'))(
   'bson',
@@ -241,8 +251,10 @@ function plain(value: unknown): unknown {
 function storedRow(row: Record<string, unknown>): unknown {
   const value = plain(row) as Record<string, unknown>;
   const id = value._id as { $oid?: string } | undefined;
-  // Seed rows use pinned ids (twenty leading zeros). An insert that omits
-  // `_id` is minted by mongod, and that id changes every process.
+  // Seed rows use pinned ids (twenty leading zeros). A row an upsert inserts
+  // gets its `_id` from mongod, and that id changes every run. A driver or
+  // Mongoose insert gets a client id that `pinObjectIds` pins, but those ids
+  // are dropped here too, so only seeded ids are compared.
   if (
     id &&
     typeof id.$oid === 'string' &&
@@ -313,6 +325,8 @@ function conversionEvent(input: {
   purchasedAt?: Date;
   currency?: string;
   sale?: number;
+  payout?: number;
+  current?: Record<string, unknown>;
 }) {
   const version = input.version ?? 1;
   const eventType = input.eventType ?? 'approved';
@@ -336,10 +350,11 @@ function conversionEvent(input: {
         datetime_conversion: purchasedAt,
         conversion_status: eventType === 'reversed' ? 'rejected' : 'approved',
         sale_amount: input.sale ?? 500,
-        payout: 25,
+        payout: input.payout ?? 25,
         currency: input.currency ?? 'THB',
         offer_id: 10,
         merchant_id: 20,
+        ...input.current,
       },
     },
   };
@@ -419,7 +434,11 @@ describeLocalMongo(
         connection.model(QuestConversionState.name).createCollection(),
         connection.model(ReferralClaim.name).createCollection(),
         connection.model(Brand.name).createCollection(),
+        connection.model(Offer.name).createCollection(),
       ]);
+      // Memberships keep no indexes: `uniq_membership_user_id` would refuse
+      // steps 05 and 35, which seed several rows for one member so that the
+      // audience and GoGoPass reads must pick one by their filters.
       await Promise.all([
         quests.createIndexes(),
         users.createIndexes(),
@@ -428,6 +447,8 @@ describeLocalMongo(
         progress.createIndexes(),
         connection.model(QuestContribution.name).createIndexes(),
         connection.model(QuestConversionState.name).createIndexes(),
+        connection.model(ReferralClaim.name).createIndexes(),
+        connection.model(Brand.name).createIndexes(),
       ]);
       service = new QuestTaskProgressService(
         quests as never,
@@ -470,11 +491,20 @@ describeLocalMongo(
       const db = connection.db!;
       for (const name of LOGGED) {
         const listed = await db.listCollections({ name }).toArray();
-        if (listed[0]?.type === 'view') await db.dropCollection(name);
+        const wasView = listed[0]?.type === 'view';
+        if (wasView) await db.dropCollection(name);
         if ((await db.listCollections({ name }).toArray()).length === 0) {
           await db.createCollection(name);
+          // Step 04 turns `quests` into a failing view. Put its indexes back,
+          // so a step after it runs on the store `beforeAll` built.
+          if (wasView && name === 'quests') await quests.createIndexes();
         }
         await db.collection(name).deleteMany({});
+      }
+      if (
+        (await db.listCollections({ name: 'quests_base' }).toArray()).length
+      ) {
+        await db.dropCollection('quests_base');
       }
       await db.command({
         collMod: 'quest_event_ingestions',
@@ -2773,6 +2803,1170 @@ describeLocalMongo(
               completed: true,
             }),
           ]);
+        },
+      ));
+
+    /*
+     * Fix round of 26 Nov 2026: steps for the first pass of 08e5ae2. Each
+     * names the gate it answers (service line numbers), and a mutant of that
+     * gate changes the step's answer, not only its commands or rows.
+     */
+
+    function partnerAction(eventId: string) {
+      return {
+        source_type: 'partner_action',
+        source_event_id: `partner:acme:${eventId}`,
+        aggregate_id: `partner:acme:${eventId}`,
+        event_type: 'partner_action',
+        transition_version: 1,
+        occurred_at: FROZEN,
+        payload: {
+          partner_key: 'acme',
+          action_key: 'signup',
+          user_id: MEMBER.toHexString(),
+          rank_bearing: true,
+        },
+      };
+    }
+
+    function rescue(eventId: string) {
+      const outbox = signUp(MEMBER, FRIEND, eventId);
+      outbox.payload = {
+        ...outbox.payload,
+        base_referral_reconciliation_required: true,
+      };
+      return outbox;
+    }
+
+    function noCaps(tasks: unknown[]) {
+      return {
+        reward_caps: {
+          max_awards_per_user: null,
+          max_referrals_per_user: null,
+        },
+        tasks,
+      };
+    }
+
+    function purchasedKey(questId: Types.ObjectId) {
+      return `${questAwardIdentity(
+        questId.toHexString(),
+        'task_friend_referral_001',
+        MEMBER.toHexString(),
+        FRIEND.toHexString(),
+        'purchased',
+      )}:epoch:0`;
+    }
+
+    function gogopassMembership(id: Types.ObjectId) {
+      return {
+        _id: id,
+        user_id: MEMBER,
+        tier_id: TIER,
+        source: 'revenuecat',
+        provider_entitlement_id: 'gogopass',
+        provider_environment: 'production',
+        provider_product_id: 'gogopass_monthly',
+        last_verified_at: FROZEN,
+        status: 'active',
+        start_date: WINDOW_START,
+        end_date: WINDOW_END,
+        tier_assignment_started_at: WINDOW_START,
+      };
+    }
+
+    function gogopassOn(): void {
+      REVENUE_CAT.enabled = true;
+      REVENUE_CAT.tierId = TIER.toHexString();
+      REVENUE_CAT.productIds = ['gogopass_monthly'];
+    }
+
+    // :982. A disabled partner task has no C3 fence behind the enabled check
+    // (step 24's referral task does), so that check alone keeps it unpaid.
+    it('24b-award-disabled-partner-task', () =>
+      step(
+        '24b-award-disabled-partner-task',
+        { call: 'applyOutboxInSession', gate: 'disabled-partner-task' },
+        () => apply(partnerAction('evt-24b')),
+        async () => {
+          await user(MEMBER, 'firebase-disabled-partner-member');
+          await quests.collection.insertOne(
+            questRow(
+              PARTNER_QUEST,
+              noCaps([
+                { ...partnerTask(), enabled: false },
+                {
+                  ...partnerTask(30),
+                  task_key: 'task_partner_002',
+                  action_key: 'purchase',
+                  sort_order: 1,
+                },
+              ]),
+            ),
+          );
+        },
+      ));
+
+    // :955-977 and :1047-1091. A quest that ended before the config fence
+    // existed has no config_revision, so the award path can never freeze it.
+    // The quest read leaves it out by end_date; a read without end_date would
+    // try to freeze it before the in-code window check runs, and the event
+    // would throw. :991 re-checks every task against an anchor the read
+    // already used, so the read's end_date and the in-code check change no
+    // award on their own; this is the freeze they keep from running.
+    it('11b-award-ended-quest-left-alone', () =>
+      step(
+        '11b-award-ended-quest-left-alone',
+        {
+          call: 'applyOutboxInSession',
+          source: 'account_registration',
+          window: 'ended-quest-without-config-revision',
+        },
+        () => apply(signUp(MEMBER, FRIEND, 'signup-ended-unfenced')),
+        async () => {
+          await user(MEMBER, 'firebase-ended-member');
+          await user(FRIEND, 'firebase-ended-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: FROZEN,
+          });
+          const ended = questRow(OLD_QUEST, {
+            start_date: new Date('2026-01-01T00:00:00.000Z'),
+            end_date: new Date('2026-01-31T00:00:00.000Z'),
+          });
+          delete ended.config_revision;
+          await quests.collection.insertOne(ended);
+          await quests.collection.insertOne(questRow(QUEST));
+        },
+      ));
+
+    // :1053. A wording edit bumps config_revision on a frozen quest
+    // (point.service.ts updateQuestTasks has no state fence for a non-economic
+    // change), so the frozen revision falls behind. The frozen quest is taken
+    // as it is; freezing it again could never match its fence filter.
+    it('47-award-frozen-quest-revised', () =>
+      step(
+        '47-award-frozen-quest-revised',
+        { call: 'applyOutboxInSession', fence: 'frozen-then-revised' },
+        () => apply(signUp(MEMBER, FRIEND, 'signup-frozen-revised')),
+        async () => {
+          await user(MEMBER, 'firebase-frozen-member');
+          await user(FRIEND, 'firebase-frozen-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: FROZEN,
+          });
+          await quests.collection.insertOne(
+            questRow(QUEST, {
+              config_revision: 2,
+              task_v2_state_frozen_at: WINDOW_START,
+              task_v2_state_frozen_revision: 1,
+              task_v2_state_frozen_reason: 'progress',
+            }),
+          );
+        },
+      ));
+
+    // :1082, :1088. A live quest saved before the config fence has no
+    // config_revision (point.service.ts updateQuestTasks reads that as
+    // revision 0). The freeze filter asks for config_revision 0, which a
+    // missing field never matches, so the quest is read again five times and
+    // the event throws; the transaction commits nothing.
+    it('48-award-quest-fence-unconverged', () =>
+      step(
+        '48-award-quest-fence-unconverged',
+        { call: 'applyOutboxInSession', fence: 'no-config-revision' },
+        () => apply(signUp(MEMBER, FRIEND, 'signup-unfenced')),
+        async () => {
+          await user(MEMBER, 'firebase-unfenced-member');
+          await user(FRIEND, 'firebase-unfenced-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: FROZEN,
+          });
+          const live = questRow(QUEST);
+          delete live.config_revision;
+          await quests.collection.insertOne(live);
+        },
+      ));
+
+    // :1780-1785. A stale approval delivered after the conversion was
+    // reversed would pay the spend award again under the next epoch; the
+    // high-water version is all that stops it. Another conversion of the
+    // same buyer, at a lower version, sorts first in the state's unique index,
+    // so a read without conversion_identity would find it.
+    it('30b-conversion-stale-after-reversal', () =>
+      step(
+        '30b-conversion-stale-after-reversal',
+        { call: 'applyOutboxInSession', gate: 'high-water-after-reversal' },
+        () => apply(conversionEvent({ id: 'C-30b', buyer: BUYER, version: 2 })),
+        async () => {
+          await user(BUYER, 'firebase-stale-buyer');
+          await quests.collection.insertOne(
+            questRow(SPEND, { tasks: [spendTask()] }),
+          );
+          const scope = `user:${BUYER.toHexString()}`;
+          await seedState(
+            stateRow(
+              oid(160),
+              SPEND,
+              'task_spend_001',
+              scope,
+              'involve:default:C-30a',
+              1,
+              { active_value: 0, active_thb_minor: 0 },
+            ),
+          );
+          await seedState(
+            stateRow(
+              oid(161),
+              SPEND,
+              'task_spend_001',
+              scope,
+              'involve:default:C-30b',
+              5,
+              { status: 'rejected', active_value: 0, active_thb_minor: 0 },
+            ),
+          );
+          await progress.collection.insertOne(
+            progressDoc(oid(162), {
+              quest_id: SPEND,
+              task_key: 'task_spend_001',
+              task_type: 'spend_target',
+              progress_scope_key: scope,
+              beneficiary_user_id: BUYER,
+              current_value: 0,
+              target_value: 20000,
+              award_epoch: 1,
+              active_gogopass_bonus_points: 0,
+              compensated_at: new Date('2026-07-10T00:00:00.000Z'),
+              config_revision: 1,
+            }),
+          );
+        },
+      ));
+
+    // :98, :402. A USD spend with no prefetched quote throws the retryable
+    // QuestFxUnavailableError, and the transaction commits nothing.
+    it('33b-spend-fx-missing', () =>
+      step(
+        '33b-spend-fx-missing',
+        { call: 'applyOutboxInSession', gate: 'fx-missing' },
+        () =>
+          apply(
+            conversionEvent({
+              id: 'C-33b',
+              buyer: BUYER,
+              currency: 'USD',
+              sale: 10,
+            }),
+          ),
+        async () => {
+          await user(BUYER, 'firebase-fx-missing-buyer');
+          await quests.collection.insertOne(
+            questRow(SPEND, { tasks: [spendTask()] }),
+          );
+        },
+      ));
+
+    // :381-390. A correction that lowers the sale and zeroes the payout
+    // leaves the order earning nothing: the spend it counted comes off, and
+    // the award with it. The sale is still above the target, so only the
+    // disqualified arm takes the award back.
+    it('34b-spend-disqualified', () =>
+      step(
+        '34b-spend-disqualified',
+        { call: 'applyOutboxInSession', gate: 'disqualified' },
+        () =>
+          apply(
+            conversionEvent({
+              id: 'C-34b',
+              buyer: BUYER,
+              version: 2,
+              eventType: 'correction',
+              sale: 400,
+              payout: 0,
+            }),
+          ),
+        async () => {
+          await user(BUYER, 'firebase-disqualified-buyer');
+          await quests.collection.insertOne(
+            questRow(SPEND, { tasks: [spendTask()] }),
+          );
+          const scope = `user:${BUYER.toHexString()}`;
+          const identity = questAwardIdentity(
+            SPEND.toHexString(),
+            'task_spend_001',
+            BUYER.toHexString(),
+          );
+          await progress.collection.insertOne(
+            progressDoc(oid(163), {
+              quest_id: SPEND,
+              task_key: 'task_spend_001',
+              task_type: 'spend_target',
+              progress_scope_key: scope,
+              beneficiary_user_id: BUYER,
+              current_value: 50000,
+              target_value: 20000,
+              completed: true,
+              active_award: true,
+              active_awarded_points: 80,
+              active_gogopass_bonus_points: 0,
+              config_revision: 1,
+            }),
+          );
+          await seedState(
+            stateRow(
+              oid(164),
+              SPEND,
+              'task_spend_001',
+              scope,
+              'involve:default:C-34b',
+              1,
+              { active_value: 50000, active_thb_minor: 50000 },
+            ),
+          );
+          await connection.collection('points').insertOne({
+            _id: oid(165),
+            user_id: BUYER,
+            conversion_id: 0,
+            point: 80,
+            type: 'add',
+            action: 'quest_task_v2',
+            idempotency_key: `${identity}:epoch:0`,
+          });
+        },
+      ));
+
+    // :329-336. A requalification after the quest ended counts no spend: the
+    // order was bought in the window, but the quest's books are closed.
+    it('50-conversion-requalified-late', () =>
+      step(
+        '50-conversion-requalified-late',
+        { call: 'applyOutboxInSession', gate: 'requalified-after-end' },
+        () =>
+          apply(
+            conversionEvent({
+              id: 'C-50',
+              buyer: BUYER,
+              version: 3,
+              eventType: 'requalified',
+              purchasedAt: new Date('2026-06-20T00:00:00.000Z'),
+            }),
+          ),
+        async () => {
+          await user(BUYER, 'firebase-late-requalified-buyer');
+          await quests.collection.insertOne(
+            questRow(JUNE_QUEST, {
+              start_date: new Date('2026-06-01T00:00:00.000Z'),
+              end_date: new Date('2026-06-30T16:59:59.999Z'),
+              tasks: [spendTask()],
+            }),
+          );
+          await seedState(
+            stateRow(
+              oid(166),
+              JUNE_QUEST,
+              'task_spend_001',
+              `user:${BUYER.toHexString()}`,
+              'involve:default:C-50',
+              2,
+              { status: 'rejected', active_value: 0, active_thb_minor: 0 },
+            ),
+          );
+        },
+      ));
+
+    // :329-336, the other side: requalified before the quest ends, the
+    // spend counts again and the award is paid.
+    it('50b-conversion-requalified-in-window', () =>
+      step(
+        '50b-conversion-requalified-in-window',
+        { call: 'applyOutboxInSession', gate: 'requalified-in-window' },
+        () =>
+          apply(
+            conversionEvent({
+              id: 'C-50b',
+              buyer: BUYER,
+              version: 3,
+              eventType: 'requalified',
+              purchasedAt: new Date('2026-07-10T00:00:00.000Z'),
+            }),
+          ),
+        async () => {
+          await user(BUYER, 'firebase-requalified-buyer');
+          await quests.collection.insertOne(
+            questRow(SPEND, { tasks: [spendTask()] }),
+          );
+          await seedState(
+            stateRow(
+              oid(167),
+              SPEND,
+              'task_spend_001',
+              `user:${BUYER.toHexString()}`,
+              'involve:default:C-50b',
+              2,
+              { status: 'rejected', active_value: 0, active_thb_minor: 0 },
+            ),
+          );
+        },
+      ));
+
+    // :1566-1572. A claim that is still pending does not rest the friend's
+    // inviter on their own word, so the half is paid. The query asks for
+    // approved claims and attributionRestsOnInviterWord
+    // (referral-claim-settle.ts:334) asks again, so dropping either one alone
+    // changes no answer; dropping both does. Another friend's approved
+    // inviter-word claim is stored first.
+    it('43b-purchase-claim-pending', () =>
+      step(
+        '43b-purchase-claim-pending',
+        { call: 'applyOutboxInSession', gate: 'purchase-claim-pending' },
+        () =>
+          apply(
+            conversionEvent({
+              id: 'C-43b',
+              buyer: FRIEND,
+              purchasedAt: FROZEN,
+            }),
+          ),
+        async () => {
+          await user(MEMBER, 'firebase-pending-member');
+          await user(FRIEND, 'firebase-pending-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: WINDOW_START,
+          });
+          await user(DECOY, 'firebase-pending-decoy');
+          await quests.collection.insertOne(
+            questRow(QUEST, { tasks: [purchaseReferralTask()] }),
+          );
+          await connection.collection('referralclaims').insertMany([
+            {
+              _id: oid(168),
+              claimant_id: DECOY,
+              inviter_id: MEMBER,
+              status: 'approved',
+              decided_by: 'auto',
+              evidence: 'inviter_report',
+            },
+            {
+              _id: oid(169),
+              claimant_id: FRIEND,
+              inviter_id: MEMBER,
+              status: 'pending',
+              decided_by: 'auto',
+              evidence: 'inviter_report',
+            },
+          ]);
+        },
+      ));
+
+    // :1536-1540. A closed account in the inviter's family holds a row for
+    // this friend's purchased half that was refused and never paid. Only a
+    // row that paid blocks the half, so the kept inviter is paid. Another
+    // friend's half, paid to the closed account, is stored first.
+    it('45b-half-unpaid-merged', () =>
+      step(
+        '45b-half-unpaid-merged',
+        { call: 'applyOutboxInSession', gate: 'half-unpaid-merged' },
+        () =>
+          apply(
+            conversionEvent({
+              id: 'C-45b',
+              buyer: FRIEND,
+              purchasedAt: FROZEN,
+            }),
+          ),
+        async () => {
+          await user(MEMBER, 'firebase-unpaid-family-member', {
+            merged_account_ids: [CLOSED_USER],
+          });
+          await user(CLOSED_USER, 'firebase-unpaid-family-closed', {
+            merged_into_user_id: MEMBER,
+          });
+          await user(FRIEND, 'firebase-unpaid-family-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: WINDOW_START,
+          });
+          await user(DECOY, 'firebase-unpaid-family-decoy');
+          await quests.collection.insertOne(
+            questRow(QUEST, { tasks: [purchaseReferralTask()] }),
+          );
+          await progress.collection.insertMany([
+            progressDoc(oid(170), {
+              quest_id: OTHER_QUEST,
+              beneficiary_user_id: CLOSED_USER,
+              referee_user_id: DECOY,
+              progress_scope_key: referralScopeKey(
+                CLOSED_USER,
+                DECOY,
+                'purchased',
+              ),
+              active_award: true,
+              completed: true,
+            }),
+            progressDoc(oid(171), {
+              quest_id: OTHER_QUEST,
+              beneficiary_user_id: CLOSED_USER,
+              referee_user_id: FRIEND,
+              progress_scope_key: referralScopeKey(
+                CLOSED_USER,
+                FRIEND,
+                'purchased',
+              ),
+              current_value: 0,
+              cap_reached: true,
+              cap_reason: 'max_referrals_per_user',
+            }),
+          ]);
+        },
+      ));
+
+    // :1182-1186. The friend's joined half was already paid, in another
+    // quest, to an account merged into the inviter. The inviter is that
+    // person, so the half is not paid again.
+    it('46-signup-half-paid-merged', () =>
+      step(
+        '46-signup-half-paid-merged',
+        { call: 'applyOutboxInSession', gate: 'joined-half-paid-merged' },
+        () => apply(signUp(MEMBER, FRIEND, 'signup-family-paid')),
+        async () => {
+          await user(MEMBER, 'firebase-joined-family-member', {
+            merged_account_ids: [CLOSED_USER],
+          });
+          await user(CLOSED_USER, 'firebase-joined-family-closed', {
+            merged_into_user_id: MEMBER,
+          });
+          await user(FRIEND, 'firebase-joined-family-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: FROZEN,
+          });
+          await quests.collection.insertOne(questRow(QUEST));
+          await progress.collection.insertOne(
+            progressDoc(oid(172), {
+              quest_id: OTHER_QUEST,
+              beneficiary_user_id: CLOSED_USER,
+              referee_user_id: FRIEND,
+              progress_scope_key: referralScopeKey(
+                CLOSED_USER,
+                FRIEND,
+                'joined',
+              ),
+              active_award: true,
+              completed: true,
+              active_awarded_points: 100,
+            }),
+          );
+        },
+      ));
+
+    // :1290-1323. A merge moved the friend's order to the kept account and
+    // pinned the friend in merged_from_user_id. The purchased half belongs to
+    // the friend's inviter, read through the pin; the kept account was
+    // invited by someone else.
+    it('49-purchase-moved-order', () =>
+      step(
+        '49-purchase-moved-order',
+        { call: 'applyOutboxInSession', gate: 'pinned-friend' },
+        () =>
+          apply(
+            conversionEvent({
+              id: 'C-49',
+              buyer: KEPT,
+              purchasedAt: FROZEN,
+              current: { merged_from_user_id: FRIEND.toHexString() },
+            }),
+          ),
+        async () => {
+          await user(MEMBER, 'firebase-pin-member');
+          await user(DECOY, 'firebase-pin-decoy');
+          await user(KEPT, 'firebase-pin-kept', {
+            referred_by: DECOY.toHexString(),
+            createdAt: WINDOW_START,
+            merged_account_ids: [FRIEND],
+          });
+          await user(FRIEND, 'firebase-pin-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: WINDOW_START,
+            merged_into_user_id: KEPT,
+          });
+          await quests.collection.insertOne(
+            questRow(QUEST, { tasks: [purchaseReferralTask()] }),
+          );
+        },
+      ));
+
+    // :1324-1326. The account the friend was merged into is gone, so the pin
+    // cannot be followed; the order still names that account. The half fails
+    // closed and nothing is paid.
+    it('49b-purchase-moved-order-link-missing', () =>
+      step(
+        '49b-purchase-moved-order-link-missing',
+        { call: 'applyOutboxInSession', gate: 'pinned-friend-unresolved' },
+        () =>
+          apply(
+            conversionEvent({
+              id: 'C-49b',
+              buyer: GONE,
+              purchasedAt: FROZEN,
+              current: { merged_from_user_id: FRIEND.toHexString() },
+            }),
+          ),
+        async () => {
+          await user(MEMBER, 'firebase-gone-member');
+          await user(FRIEND, 'firebase-gone-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: WINDOW_START,
+            merged_into_user_id: GONE,
+          });
+          await quests.collection.insertOne(
+            questRow(QUEST, { tasks: [purchaseReferralTask()] }),
+          );
+        },
+      ));
+
+    // :1330-1336. Two merges: the friend's account into KEPT, then KEPT into
+    // the inviter, and the order still sits on KEPT. Followed through the
+    // pin, the friend is the inviter now: a self-referral, paid nothing.
+    it('49c-purchase-moved-order-self', () =>
+      step(
+        '49c-purchase-moved-order-self',
+        { call: 'applyOutboxInSession', gate: 'pinned-friend-self' },
+        () =>
+          apply(
+            conversionEvent({
+              id: 'C-49c',
+              buyer: KEPT,
+              purchasedAt: FROZEN,
+              current: { merged_from_user_id: FRIEND.toHexString() },
+            }),
+          ),
+        async () => {
+          await user(MEMBER, 'firebase-self-pin-member', {
+            merged_account_ids: [KEPT],
+          });
+          await user(KEPT, 'firebase-self-pin-kept', {
+            createdAt: WINDOW_START,
+            merged_into_user_id: MEMBER,
+            merged_account_ids: [FRIEND],
+          });
+          await user(FRIEND, 'firebase-self-pin-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: WINDOW_START,
+            merged_into_user_id: KEPT,
+          });
+          await quests.collection.insertOne(
+            questRow(QUEST, { tasks: [purchaseReferralTask()] }),
+          );
+        },
+      ));
+
+    // :1702-1704. The cap counts friends, not halves. A friend whose joined
+    // half holds the inviter's only slot still pays the purchased half.
+    it('21c-award-cap-second-half', () =>
+      step(
+        '21c-award-cap-second-half',
+        { call: 'applyOutboxInSession', gate: 'cap-counted-friend' },
+        () =>
+          apply(
+            conversionEvent({
+              id: 'C-21c',
+              buyer: FRIEND,
+              purchasedAt: FROZEN,
+            }),
+          ),
+        async () => {
+          await user(MEMBER, 'firebase-second-half-member');
+          await user(FRIEND, 'firebase-second-half-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: WINDOW_START,
+          });
+          await quests.collection.insertOne(
+            questRow(QUEST, {
+              reward_caps: {
+                max_awards_per_user: null,
+                max_referrals_per_user: 1,
+              },
+              tasks: [purchaseReferralTask()],
+            }),
+          );
+          await progress.collection.insertOne(
+            progressDoc(oid(173), {
+              progress_scope_key: referralScopeKey(MEMBER, FRIEND, 'joined'),
+              active_award: true,
+              completed: true,
+              active_awarded_points: 50,
+            }),
+          );
+        },
+      ));
+
+    // :1446-1448. With the v2 rules on, a friend who joined before the v2
+    // line keeps the old rules: no verified phone is needed for the joined
+    // half. The phone rescue pays it in a quest live since before they joined.
+    it('14b-award-v2-before-line', () =>
+      step(
+        '14b-award-v2-before-line',
+        {
+          call: 'applyOutboxInSession',
+          flag: 'REFERRAL_V2_ENABLED',
+          friend: 'joined-before-line',
+        },
+        () => apply(rescue('signup-v2-before-line')),
+        async () => {
+          process.env.REFERRAL_V2_ENABLED = 'true';
+          await user(MEMBER, 'firebase-v2-line-member');
+          await user(FRIEND, 'firebase-v2-line-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: new Date('2025-12-15T00:00:00.000Z'),
+          });
+          await quests.collection.insertOne(
+            questRow(LONG_QUEST, {
+              start_date: new Date('2025-12-01T00:00:00.000Z'),
+              end_date: new Date('2026-12-31T16:59:59.999Z'),
+            }),
+          );
+        },
+      ));
+
+    // :1001-1012 with :1586-1604. A quest stored before C3 holds two
+    // referral tasks, and both paid this friend before the rule. The phone
+    // rescue arrives: the outranked task holds an active award, so it stays
+    // in the evaluation, where it can still be reversed.
+    it('39b-outranked-task-held', () =>
+      step(
+        '39b-outranked-task-held',
+        { call: 'applyOutboxInSession', gate: 'outranked-held' },
+        () => apply(rescue('signup-outranked-held')),
+        async () => {
+          await user(MEMBER, 'firebase-held-member');
+          await user(FRIEND, 'firebase-held-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: FROZEN,
+          });
+          await quests.collection.insertOne(
+            questRow(QUEST, {
+              tasks: [
+                {
+                  ...referralTask(40),
+                  sort_order: 1,
+                  task_key: 'task_friend_referral_002',
+                },
+                referralTask(100),
+              ],
+            }),
+          );
+          const scope = referralScopeKey(MEMBER, FRIEND, 'joined');
+          await progress.collection.insertMany([
+            progressDoc(oid(174), {
+              progress_scope_key: scope,
+              active_award: true,
+              completed: true,
+              active_awarded_points: 100,
+            }),
+            progressDoc(oid(175), {
+              task_key: 'task_friend_referral_002',
+              progress_scope_key: scope,
+              active_award: true,
+              completed: true,
+              active_awarded_points: 40,
+            }),
+          ]);
+        },
+      ));
+
+    // :1372-1399. Under the v2 rules a purchased half pays once per friend
+    // across quests, but a half this quest already holds stays reversible:
+    // the reversal still takes it back.
+    it('41c-purchase-paid-elsewhere-reversed', () =>
+      step(
+        '41c-purchase-paid-elsewhere-reversed',
+        { call: 'applyOutboxInSession', gate: 'paid-elsewhere-held' },
+        () =>
+          apply(
+            conversionEvent({
+              id: 'C-41c',
+              buyer: FRIEND,
+              version: 2,
+              eventType: 'reversed',
+              purchasedAt: FROZEN,
+            }),
+          ),
+        async () => {
+          process.env.REFERRAL_V2_ENABLED = 'true';
+          await user(MEMBER, 'firebase-elsewhere-member');
+          await user(FRIEND, 'firebase-elsewhere-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: WINDOW_START,
+          });
+          await quests.collection.insertOne(
+            questRow(QUEST, { tasks: [purchaseReferralTask()] }),
+          );
+          const scope = referralScopeKey(MEMBER, FRIEND, 'purchased');
+          await progress.collection.insertMany([
+            progressDoc(oid(176), {
+              quest_id: OTHER_QUEST,
+              progress_scope_key: scope,
+              active_award: true,
+              completed: true,
+              active_awarded_points: 50,
+            }),
+            progressDoc(oid(177), {
+              progress_scope_key: scope,
+              active_award: true,
+              completed: true,
+              active_awarded_points: 50,
+              config_revision: 1,
+            }),
+          ]);
+          await seedState(
+            stateRow(
+              oid(178),
+              QUEST,
+              'task_friend_referral_001',
+              scope,
+              'involve:default:C-41c',
+              1,
+            ),
+          );
+          await connection.collection('points').insertOne({
+            _id: oid(179),
+            user_id: MEMBER,
+            referral_id: FRIEND,
+            conversion_id: 0,
+            point: 50,
+            type: 'add',
+            action: 'quest_task_v2',
+            idempotency_key: purchasedKey(QUEST),
+          });
+        },
+      ));
+
+    // :1405-1415. The inviter rests on their own word now, so a new purchased
+    // half pays nothing (step 43), but a half paid before the claim stays
+    // reversible: the reversal takes it back.
+    it('43c-purchase-inviter-word-reversed', () =>
+      step(
+        '43c-purchase-inviter-word-reversed',
+        { call: 'applyOutboxInSession', gate: 'inviter-word-held' },
+        () =>
+          apply(
+            conversionEvent({
+              id: 'C-43c',
+              buyer: FRIEND,
+              version: 2,
+              eventType: 'reversed',
+              purchasedAt: FROZEN,
+            }),
+          ),
+        async () => {
+          await user(MEMBER, 'firebase-word-held-member');
+          await user(FRIEND, 'firebase-word-held-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: WINDOW_START,
+          });
+          await quests.collection.insertOne(
+            questRow(QUEST, { tasks: [purchaseReferralTask()] }),
+          );
+          await connection.collection('referralclaims').insertOne({
+            _id: oid(180),
+            claimant_id: FRIEND,
+            inviter_id: MEMBER,
+            status: 'approved',
+            decided_by: 'auto',
+            evidence: 'inviter_report',
+          });
+          const scope = referralScopeKey(MEMBER, FRIEND, 'purchased');
+          await progress.collection.insertOne(
+            progressDoc(oid(181), {
+              progress_scope_key: scope,
+              active_award: true,
+              completed: true,
+              active_awarded_points: 50,
+              config_revision: 1,
+            }),
+          );
+          await seedState(
+            stateRow(
+              oid(182),
+              QUEST,
+              'task_friend_referral_001',
+              scope,
+              'involve:default:C-43c',
+              1,
+            ),
+          );
+          await connection.collection('points').insertOne({
+            _id: oid(183),
+            user_id: MEMBER,
+            referral_id: FRIEND,
+            conversion_id: 0,
+            point: 50,
+            type: 'add',
+            action: 'quest_task_v2',
+            idempotency_key: purchasedKey(QUEST),
+          });
+        },
+      ));
+
+    // :2204-2229. A purchased half paid before #2819 R4 shared the joined
+    // half's ledger key, so its GoGoPass bonus sits under that historical key.
+    // The reversal finds no bonus under the current key and takes back what
+    // the row recorded, read under the historical key. Another friend's bonus
+    // under its own historical key is stored first.
+    it('34c-purchase-reversal-old-bonus', () =>
+      step(
+        '34c-purchase-reversal-old-bonus',
+        { call: 'applyOutboxInSession', gate: 'historical-bonus' },
+        () =>
+          apply(
+            conversionEvent({
+              id: 'C-34c',
+              buyer: FRIEND,
+              version: 2,
+              eventType: 'reversed',
+              purchasedAt: FROZEN,
+            }),
+          ),
+        async () => {
+          await user(MEMBER, 'firebase-old-bonus-member');
+          await user(FRIEND, 'firebase-old-bonus-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: WINDOW_START,
+          });
+          await quests.collection.insertOne(
+            questRow(QUEST, { tasks: [purchaseReferralTask()] }),
+          );
+          const historical = `${questAwardIdentity(
+            QUEST.toHexString(),
+            'task_friend_referral_001',
+            MEMBER.toHexString(),
+            FRIEND.toHexString(),
+          )}:epoch:0`;
+          const otherHistorical = `${questAwardIdentity(
+            QUEST.toHexString(),
+            'task_friend_referral_001',
+            MEMBER.toHexString(),
+            DECOY.toHexString(),
+          )}:epoch:0`;
+          const scope = referralScopeKey(MEMBER, FRIEND, 'purchased');
+          await progress.collection.insertMany([
+            progressDoc(oid(184), {
+              progress_scope_key: referralScopeKey(MEMBER, FRIEND, 'joined'),
+              active_award: true,
+              completed: true,
+              active_awarded_points: 60,
+              active_gogopass_bonus_points: 10,
+            }),
+            progressDoc(oid(185), {
+              progress_scope_key: scope,
+              active_award: true,
+              completed: true,
+              active_awarded_points: 60,
+              active_gogopass_bonus_points: 10,
+              config_revision: 1,
+            }),
+          ]);
+          await seedState(
+            stateRow(
+              oid(186),
+              QUEST,
+              'task_friend_referral_001',
+              scope,
+              'involve:default:C-34c',
+              1,
+            ),
+          );
+          await connection.collection('points').insertMany([
+            {
+              _id: oid(187),
+              user_id: MEMBER,
+              referral_id: DECOY,
+              conversion_id: 0,
+              point: 99,
+              type: 'add',
+              action: 'quest_task_v2_gogopass_bonus',
+              idempotency_key: `${otherHistorical}:gogopass:v1`,
+            },
+            {
+              _id: oid(188),
+              user_id: MEMBER,
+              referral_id: FRIEND,
+              conversion_id: 0,
+              point: 50,
+              type: 'add',
+              action: 'quest_task_v2',
+              idempotency_key: historical,
+            },
+            {
+              _id: oid(189),
+              user_id: MEMBER,
+              referral_id: FRIEND,
+              conversion_id: 0,
+              point: 10,
+              type: 'add',
+              action: 'quest_task_v2_gogopass_bonus',
+              idempotency_key: `${historical}:gogopass:v1`,
+            },
+          ]);
+        },
+      ));
+
+    // :2097-2112. The GoGoPass bonus keeps the award's one-effect rule: a
+    // bonus row already under its key with the same effect is accepted, and
+    // nothing is written twice.
+    it('35b-gogopass-bonus-ledger-same', () =>
+      step(
+        '35b-gogopass-bonus-ledger-same',
+        { call: 'applyOutboxInSession', gate: 'gogopass-ledger-same' },
+        () => apply(partnerAction('evt-35b')),
+        async () => {
+          gogopassOn();
+          await user(MEMBER, 'firebase-pass-same-member');
+          await quests.collection.insertOne(
+            questRow(PARTNER_QUEST, noCaps([partnerTask(100)])),
+          );
+          await connection
+            .collection('memberships')
+            .insertOne(gogopassMembership(oid(190)));
+          const key = `${questAwardIdentity(
+            PARTNER_QUEST.toHexString(),
+            'task_partner_001',
+            MEMBER.toHexString(),
+          )}:epoch:0`;
+          await connection.collection('points').insertMany([
+            {
+              _id: oid(191),
+              user_id: MEMBER,
+              conversion_id: 0,
+              point: 100,
+              type: 'add',
+              action: 'quest_task_v2',
+              idempotency_key: key,
+            },
+            {
+              _id: oid(192),
+              user_id: MEMBER,
+              conversion_id: 0,
+              point: 20,
+              type: 'add',
+              action: 'quest_task_v2_gogopass_bonus',
+              idempotency_key: `${key}:gogopass:v1`,
+            },
+          ]);
+        },
+      ));
+
+    // :2111. The same key holding a different bonus amount is refused, and
+    // the transaction commits nothing.
+    it('35c-gogopass-bonus-ledger-conflict', () =>
+      step(
+        '35c-gogopass-bonus-ledger-conflict',
+        { call: 'applyOutboxInSession', gate: 'gogopass-ledger-conflict' },
+        () => apply(partnerAction('evt-35c')),
+        async () => {
+          gogopassOn();
+          await user(MEMBER, 'firebase-pass-conflict-member');
+          await quests.collection.insertOne(
+            questRow(PARTNER_QUEST, noCaps([partnerTask(100)])),
+          );
+          await connection
+            .collection('memberships')
+            .insertOne(gogopassMembership(oid(193)));
+          const key = `${questAwardIdentity(
+            PARTNER_QUEST.toHexString(),
+            'task_partner_001',
+            MEMBER.toHexString(),
+          )}:epoch:0`;
+          await connection.collection('points').insertMany([
+            {
+              _id: oid(194),
+              user_id: MEMBER,
+              conversion_id: 0,
+              point: 100,
+              type: 'add',
+              action: 'quest_task_v2',
+              idempotency_key: key,
+            },
+            {
+              _id: oid(195),
+              user_id: MEMBER,
+              conversion_id: 0,
+              point: 5,
+              type: 'add',
+              action: 'quest_task_v2_gogopass_bonus',
+              idempotency_key: `${key}:gogopass:v1`,
+            },
+          ]);
+        },
+      ));
+
+    // :585-608, :2297-2318. A shop task's offer is populated from offers and
+    // named after its linked, enabled Brand, read once for every task. A
+    // disabled Brand gives no name, so that shop keeps its display name; an
+    // unlinked Brand is never read.
+    it('01b-route-progress-shop', () =>
+      step(
+        '01b-route-progress-shop',
+        {
+          route: 'GET /point/quest-progress',
+          user: MEMBER.toHexString(),
+          tasks: 'brand_purchase',
+        },
+        () =>
+          controller.getCustomerProgress({
+            user: { sub: MEMBER.toHexString() },
+          } as never),
+        async () => {
+          await connection.collection('brands').insertMany([
+            { _id: BRAND_C, brand_name: 'Unlinked Shop', disabled: false },
+            { _id: BRAND_B, brand_name: 'Hidden Shop', disabled: true },
+            { _id: BRAND_A, brand_name: 'Linked Shop', disabled: false },
+          ]);
+          await connection.collection('offers').insertMany([
+            {
+              _id: OFFER_A,
+              offer_id: 10,
+              merchant_id: 20,
+              offer_name: 'Shop A - CPS TH',
+              offer_name_display: 'Shop A display',
+              logo: 'https://cdn.example.com/a.png',
+              logo_desktop: 'https://cdn.example.com/a-desktop.png',
+              brand_id: BRAND_A,
+            },
+            {
+              _id: OFFER_B,
+              offer_id: 11,
+              merchant_id: 21,
+              offer_name: 'Shop B - CPS TH',
+              offer_name_display: 'Shop B display',
+              logo_circle: 'https://cdn.example.com/b-circle.png',
+              brand_id: BRAND_B,
+            },
+          ]);
+          await quests.collection.insertOne(
+            questRow(BRAND_QUEST, {
+              tasks: [
+                { ...brandTask(), offer: OFFER_A },
+                {
+                  ...brandTask(),
+                  task_key: 'task_brand_002',
+                  offer_id: 11,
+                  merchant_id: 21,
+                  sort_order: 1,
+                  offer: OFFER_B,
+                },
+              ],
+            }),
+          );
+          await progress.collection.insertOne(
+            progressDoc(oid(196), {
+              quest_id: BRAND_QUEST,
+              task_key: 'task_brand_001',
+              task_type: 'brand_purchase',
+              progress_scope_key: `user:${MEMBER.toHexString()}`,
+              referee_user_id: null,
+              completed: true,
+              completed_at: new Date('2026-07-10T00:00:00.000Z'),
+            }),
+          );
         },
       ));
   },
