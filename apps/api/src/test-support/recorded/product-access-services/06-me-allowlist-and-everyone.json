@@ -25,148 +25,160 @@
     "users": [],
     "commands": [
       {
-        "op": "find",
-        "collection": "product_access",
-        "filter": {
-          "product": "spend"
-        },
-        "limit": 1,
-        "sort": null,
-        "projection": null,
-        "maxTimeMS": null
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "product_access",
+            "filter": {
+              "product": "compare"
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null,
+            "maxTimeMS": null
+          },
+          {
+            "op": "find",
+            "collection": "product_access",
+            "filter": {
+              "product": "spend"
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null,
+            "maxTimeMS": null
+          },
+          {
+            "op": "find",
+            "collection": "product_access_grants",
+            "filter": {
+              "product": "compare"
+            },
+            "limit": null,
+            "sort": null,
+            "projection": {
+              "user_id": 1
+            },
+            "maxTimeMS": null
+          },
+          {
+            "op": "find",
+            "collection": "product_access_grants",
+            "filter": {
+              "product": "spend"
+            },
+            "limit": null,
+            "sort": null,
+            "projection": {
+              "user_id": 1
+            },
+            "maxTimeMS": null
+          }
+        ]
       },
       {
-        "op": "find",
-        "collection": "product_access",
-        "filter": {
-          "product": "compare"
-        },
-        "limit": 1,
-        "sort": null,
-        "projection": null,
-        "maxTimeMS": null
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "product_access",
+            "filter": {
+              "product": "compare"
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null,
+            "maxTimeMS": null
+          },
+          {
+            "op": "find",
+            "collection": "product_access",
+            "filter": {
+              "product": "spend"
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null,
+            "maxTimeMS": null
+          },
+          {
+            "op": "find",
+            "collection": "product_access_grants",
+            "filter": {
+              "product": "compare"
+            },
+            "limit": null,
+            "sort": null,
+            "projection": {
+              "user_id": 1
+            },
+            "maxTimeMS": null
+          },
+          {
+            "op": "find",
+            "collection": "product_access_grants",
+            "filter": {
+              "product": "spend"
+            },
+            "limit": null,
+            "sort": null,
+            "projection": {
+              "user_id": 1
+            },
+            "maxTimeMS": null
+          }
+        ]
       },
       {
-        "op": "find",
-        "collection": "product_access_grants",
-        "filter": {
-          "product": "spend"
-        },
-        "limit": null,
-        "sort": null,
-        "projection": {
-          "user_id": 1
-        },
-        "maxTimeMS": null
-      },
-      {
-        "op": "find",
-        "collection": "product_access_grants",
-        "filter": {
-          "product": "compare"
-        },
-        "limit": null,
-        "sort": null,
-        "projection": {
-          "user_id": 1
-        },
-        "maxTimeMS": null
-      },
-      {
-        "op": "find",
-        "collection": "product_access",
-        "filter": {
-          "product": "spend"
-        },
-        "limit": 1,
-        "sort": null,
-        "projection": null,
-        "maxTimeMS": null
-      },
-      {
-        "op": "find",
-        "collection": "product_access",
-        "filter": {
-          "product": "compare"
-        },
-        "limit": 1,
-        "sort": null,
-        "projection": null,
-        "maxTimeMS": null
-      },
-      {
-        "op": "find",
-        "collection": "product_access_grants",
-        "filter": {
-          "product": "spend"
-        },
-        "limit": null,
-        "sort": null,
-        "projection": {
-          "user_id": 1
-        },
-        "maxTimeMS": null
-      },
-      {
-        "op": "find",
-        "collection": "product_access_grants",
-        "filter": {
-          "product": "compare"
-        },
-        "limit": null,
-        "sort": null,
-        "projection": {
-          "user_id": 1
-        },
-        "maxTimeMS": null
-      },
-      {
-        "op": "find",
-        "collection": "product_access",
-        "filter": {
-          "product": "spend"
-        },
-        "limit": 1,
-        "sort": null,
-        "projection": null,
-        "maxTimeMS": null
-      },
-      {
-        "op": "find",
-        "collection": "product_access",
-        "filter": {
-          "product": "compare"
-        },
-        "limit": 1,
-        "sort": null,
-        "projection": null,
-        "maxTimeMS": null
-      },
-      {
-        "op": "find",
-        "collection": "product_access_grants",
-        "filter": {
-          "product": "spend"
-        },
-        "limit": null,
-        "sort": null,
-        "projection": {
-          "user_id": 1
-        },
-        "maxTimeMS": null
-      },
-      {
-        "op": "find",
-        "collection": "product_access_grants",
-        "filter": {
-          "product": "compare"
-        },
-        "limit": null,
-        "sort": null,
-        "projection": {
-          "user_id": 1
-        },
-        "maxTimeMS": null
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "product_access",
+            "filter": {
+              "product": "compare"
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null,
+            "maxTimeMS": null
+          },
+          {
+            "op": "find",
+            "collection": "product_access",
+            "filter": {
+              "product": "spend"
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null,
+            "maxTimeMS": null
+          },
+          {
+            "op": "find",
+            "collection": "product_access_grants",
+            "filter": {
+              "product": "compare"
+            },
+            "limit": null,
+            "sort": null,
+            "projection": {
+              "user_id": 1
+            },
+            "maxTimeMS": null
+          },
+          {
+            "op": "find",
+            "collection": "product_access_grants",
+            "filter": {
+              "product": "spend"
+            },
+            "limit": null,
+            "sort": null,
+            "projection": {
+              "user_id": 1
+            },
+            "maxTimeMS": null
+          }
+        ]
       },
       {
         "op": "find",

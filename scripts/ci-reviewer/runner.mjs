@@ -73,6 +73,8 @@ const EXIT_GRACE_MS = 2000;
 const STARTED_MARK = 'call-started';
 /** What the deadline answers. It is no decision, so it is compared by identity. */
 const EXPIRED = Symbol('expired');
+/** The verdict line of the cost record that a redaction keeps. */
+const REDACTED_LINE = 'NO VERDICT (redacted)';
 
 function readEnv(env, name) {
   if (!env || typeof name !== 'string') return undefined;
@@ -136,12 +138,50 @@ function unlinkQuiet(dir, name) {
   }
 }
 
+/** The values a decision's files are scanned for: its secrets of 8 characters or more. */
+function scannedSecrets(decision) {
+  return Array.isArray(decision.secrets)
+    ? decision.secrets.filter((item) => typeof item === 'string' && item.length >= 8)
+    : [];
+}
+
+/**
+ * The cost record a redaction keeps, or null. A decision to post is paid for,
+ * and carries the runner's bill: the account, the credit, the model and the
+ * cost. Those are words of main's table and a number, so the record holds no
+ * text of the model. Its verdict is the fixed line of a redaction, never the
+ * decision's own line. A record that holds a value the scan looks for is not
+ * kept either. Without a record the post job posts the bare line.
+ */
+function redactedRecord(decision) {
+  if (decision.post !== 'post') return null;
+  const record = `${summaryLine({
+    label: decision.label,
+    credit: decision.credit,
+    model: decision.model,
+    costCents: decision.costCents,
+    verdict: REDACTED_LINE,
+  })}\n`;
+  return scanTexts([record], scannedSecrets(decision)) ? null : record;
+}
+
 /**
  * The files of one run, under CI_REVIEWER_OUT: verdict.txt, summary.txt,
  * comment.txt (only for a verdict to post) and post.txt (post, skip or
  * redacted). The verdict and the comment name the head and the base they
  * cover. The account line stays the fifth line of the comment: the ledger
  * reads it there. A quiet call writes the files and prints no line.
+ *
+ * A redaction removes the model's text, and keeps the cost record of a paid
+ * decision in summary.txt with the line NO VERDICT (redacted). The record is
+ * written before post.txt. A process that stops between the two, while its
+ * step lives on, leaves the flag that was there before:
+ * - after a paid line, that line's flag, post, and a record the post job can
+ *   still read;
+ * - with no paid line before it, as when the redaction comes before the cost
+ *   is known, the Review step's own flag, skip, and call-started. The Review
+ *   step then removes the record and hands on redacted, and the post job
+ *   posts the bare redacted line.
  */
 function emit(decision, ctx, { quiet = false } = {}) {
   const stdout = quiet ? { write() {} } : ctx.stdout ?? { write() {} };
@@ -149,13 +189,16 @@ function emit(decision, ctx, { quiet = false } = {}) {
   const missingOut = typeof outDir !== 'string' || outDir.length === 0;
   if (decision.redact) {
     if (!missingOut) {
-      for (const name of ['verdict.txt', 'summary.txt', 'comment.txt']) {
+      for (const name of ['verdict.txt', 'comment.txt']) {
         unlinkQuiet(outDir, name);
       }
+      const record = redactedRecord(decision);
+      if (record === null) unlinkQuiet(outDir, 'summary.txt');
+      else writeFile(outDir, 'summary.txt', record, ctx.onWrite);
       writeFile(outDir, 'post.txt', 'redacted\n', ctx.onWrite);
       unlinkQuiet(outDir, STARTED_MARK);
     }
-    stdout.write('NO VERDICT (redacted)\n');
+    stdout.write(`${REDACTED_LINE}\n`);
     return 1;
   }
   if (missingOut) {
@@ -178,11 +221,10 @@ function emit(decision, ctx, { quiet = false } = {}) {
   };
   const rendered = renderVerdict(parts);
   const comment = decision.post === 'post' ? formatComment(parts) : '';
-  const secrets = Array.isArray(decision.secrets)
-    ? decision.secrets.filter((item) => typeof item === 'string' && item.length >= 8)
-    : [];
+  const secrets = scannedSecrets(decision);
   if (scanTexts([rendered, summary, comment], secrets)) {
-    return emit({ ...decision, redact: true, exitCode: 1, secrets: [] }, ctx, { quiet });
+    // The secrets go along: the cost record the redaction keeps is scanned for them too.
+    return emit({ ...decision, redact: true, exitCode: 1, secrets }, ctx, { quiet });
   }
   writeFile(outDir, 'verdict.txt', rendered, ctx.onWrite);
   writeFile(outDir, 'summary.txt', `${summary}\n`, ctx.onWrite);
