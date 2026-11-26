@@ -158,9 +158,23 @@ function valuesAt(value: unknown, parts: readonly string[]): unknown[] {
   return valuesAt(value[parts[0]], parts.slice(1));
 }
 
+function inList(values: unknown[], list: unknown[]): boolean {
+  return list.some((wanted) =>
+    values.some((value) =>
+      wanted === null
+        ? value === null || value === undefined
+        : same(value, wanted),
+    ),
+  );
+}
+
 function fieldMatches(values: unknown[], condition: unknown): boolean {
   if (!isPlainObject(condition) || !Object.keys(condition).length) {
-    return values.some((value) => same(value, condition));
+    return values.some((value) =>
+      condition === null
+        ? value === null || value === undefined
+        : same(value, condition),
+    );
   }
   if (!Object.keys(condition).every((key) => key.startsWith('$'))) {
     return values.some((value) => same(value, condition));
@@ -168,14 +182,9 @@ function fieldMatches(values: unknown[], condition: unknown): boolean {
   return Object.entries(condition).every(([op, operand]) => {
     switch (op) {
       case '$in':
-        return (operand as unknown[]).some((wanted) =>
-          values.some((value) => same(value, wanted)),
-        );
+        return inList(values, operand as unknown[]);
       case '$nin':
-        return values.some(
-          (value) =>
-            !(operand as unknown[]).some((excluded) => same(value, excluded)),
-        );
+        return !inList(values, operand as unknown[]);
       case '$ne':
         return operand === null
           ? !values.some((value) => value === null || value === undefined)

@@ -98,9 +98,11 @@ function replaceCountryEntries(
 }
 
 /**
- * `BrandPagesPort` on MongoDB (#6402 Part 40a): the `offers`, `brands`,
+ * `BrandPagesPort` on MongoDB (#6402 Part 40a & 40b): the `offers`, `brands`,
  * `coupons` and `feerates` collections. Each method sends the call
- * `BrandPagesService` sent before the move, call for call: the same filter,
+ * `BrandPagesService` (Part 40a) or `ProgramTakeoverService` and
+ * `MainLinkAutoPickCron` (Part 40b, the 8 new methods) sent before the move,
+ * call for call: the same filter,
  * projection, update and options, the same chain (`.lean()`, `.exec()`, or
  * the query awaited as it is), and the same number of arguments (the Brand
  * info write passes `{ session }` only in a transaction, and no third

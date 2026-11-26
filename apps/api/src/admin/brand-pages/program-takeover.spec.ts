@@ -1,11 +1,13 @@
 import { Types } from 'mongoose';
 
+import { MongoBrandPagesAdapter } from './brand-pages.mongo.adapter';
 import type { BrandPagesPort } from './brand-pages.port';
 import {
   ProgramTakeoverService,
   TAKEOVER_ACTION,
   takeoverSummary,
 } from './program-takeover';
+import { FakeBrandPagesStore } from './testing/fake-brand-pages-models';
 
 /**
  * #4537: when the program members get changes by itself (the Primary is
@@ -720,5 +722,189 @@ describe('ProgramTakeoverService (#4537)', () => {
 
       await expect(service.sweep()).resolves.toBeUndefined();
     });
+  });
+});
+
+describe('ProgramTakeoverService gate conjuncts on FakeBrandPagesStore (#6402 Part 40b)', () => {
+  const SHOPEE = new Types.ObjectId();
+  const LAZADA = new Types.ObjectId();
+  const APP = new Types.ObjectId();
+  const CPS = new Types.ObjectId();
+  const KOL = new Types.ObjectId();
+  const LA_INV = new Types.ObjectId();
+  const LA_AT = new Types.ObjectId();
+  const SET_AT = new Date('2026-10-10T08:02:00.000Z');
+
+  const offerDoc = (
+    id: Types.ObjectId,
+    brandId: Types.ObjectId,
+    name: string,
+    extra: Record<string, unknown> = {},
+  ) => ({
+    _id: id,
+    brand_id: brandId,
+    offer_name: name,
+    source: 'involve',
+    commission_store: 5,
+    cashback_allowed: true,
+    countries_iso: ['TH'],
+    validation_terms: 60,
+    payment_terms: 45,
+    disabled: false,
+    status: 'approved',
+    partner_availability: 'available',
+    ...extra,
+  });
+
+  it('given an order saved without a snapshot while no program can serve > then check writes null quietly so a later return writes "where no program was in use" (known)', async () => {
+    const store = FakeBrandPagesStore.working();
+    const adapter = new MongoBrandPagesAdapter(
+      store.offerModel as never,
+      store.brandModel as never,
+      store.couponModel as never,
+      store.feeRateModel as never,
+    );
+    const activity = {
+      append: jest.fn().mockResolvedValue(undefined),
+      onAppended: jest.fn(() => jest.fn()),
+    };
+    const svc = new ProgramTakeoverService(adapter, activity as never);
+
+    store.insert('brands', [
+      {
+        _id: SHOPEE,
+        brand_name: 'Shopee',
+        brand_slug: 'shopee',
+        program_orders: [
+          {
+            country: 'TH',
+            offer_ids: [APP, CPS, KOL],
+            set_by: 'nok.s',
+            set_at: SET_AT,
+          },
+        ],
+      },
+    ]);
+    store.insert('offers', [
+      offerDoc(APP, SHOPEE, 'Shopee TH - App', { disabled: true }),
+      offerDoc(CPS, SHOPEE, 'Shopee TH - CPS', { disabled: true }),
+      offerDoc(KOL, SHOPEE, 'Shopee TH - KOL', { disabled: true }),
+    ]);
+
+    await svc.check(String(SHOPEE));
+
+    const afterFirst = store.rows('brands')[0]?.program_orders as Array<{
+      in_use_offer_id?: unknown;
+    }>;
+    expect(afterFirst?.[0]?.in_use_offer_id).toBeNull();
+    expect(activity.append).not.toHaveBeenCalled();
+
+    // Now the 2nd program works again: next check sees stored null and writes the line.
+    store.reset();
+    store.insert('brands', [
+      {
+        _id: SHOPEE,
+        brand_name: 'Shopee',
+        brand_slug: 'shopee',
+        program_orders: [
+          {
+            country: 'TH',
+            offer_ids: [APP, CPS, KOL],
+            in_use_offer_id: afterFirst[0].in_use_offer_id,
+            set_by: 'nok.s',
+            set_at: SET_AT,
+          },
+        ],
+      },
+    ]);
+    store.insert('offers', [
+      offerDoc(APP, SHOPEE, 'Shopee TH - App', { disabled: true }),
+      offerDoc(CPS, SHOPEE, 'Shopee TH - CPS', { disabled: false }),
+      offerDoc(KOL, SHOPEE, 'Shopee TH - KOL', { disabled: true }),
+    ]);
+
+    await svc.check(String(SHOPEE));
+
+    expect(activity.append).toHaveBeenCalledTimes(1);
+    expect(activity.append.mock.calls[0][0].summary).toBe(
+      'Shopee TH - CPS (2nd) took over in Thailand, where no program was in use',
+    );
+  });
+
+  it('given an offer event whose metadata names the brand it left while the offer now belongs to another brand > then only the named brand is checked (!ids.size)', async () => {
+    const store = FakeBrandPagesStore.working();
+    const adapter = new MongoBrandPagesAdapter(
+      store.offerModel as never,
+      store.brandModel as never,
+      store.couponModel as never,
+      store.feeRateModel as never,
+    );
+    const activity = {
+      append: jest.fn().mockResolvedValue(undefined),
+      onAppended: jest.fn(() => jest.fn()),
+    };
+    const svc = new ProgramTakeoverService(adapter, activity as never);
+
+    store.insert('brands', [
+      {
+        _id: SHOPEE,
+        brand_name: 'Shopee',
+        brand_slug: 'shopee',
+        program_orders: [
+          {
+            country: 'TH',
+            offer_ids: [APP, CPS, KOL],
+            in_use_offer_id: APP,
+            set_by: 'nok.s',
+            set_at: SET_AT,
+          },
+        ],
+      },
+      {
+        _id: LAZADA,
+        brand_name: 'Lazada',
+        brand_slug: 'lazada',
+        program_orders: [
+          {
+            country: 'TH',
+            offer_ids: [LA_INV, LA_AT],
+            in_use_offer_id: LA_INV,
+            set_by: 'nok.s',
+            set_at: SET_AT,
+          },
+        ],
+      },
+    ]);
+    store.insert('offers', [
+      offerDoc(APP, SHOPEE, 'Shopee TH - App', { disabled: true }),
+      offerDoc(CPS, SHOPEE, 'Shopee TH - CPS'),
+      offerDoc(KOL, SHOPEE, 'Shopee TH - KOL'),
+      offerDoc(LA_INV, LAZADA, 'Lazada TH - Involve', { disabled: true }),
+      offerDoc(LA_AT, LAZADA, 'Lazada TH - AT'),
+    ]);
+
+    svc.heard({
+      action: 'offer.updated',
+      entity_type: 'offer',
+      entity_id: String(LA_INV),
+      metadata: { brand_id: String(SHOPEE) },
+    });
+    await svc.idle();
+
+    expect(activity.append).toHaveBeenCalledTimes(1);
+    expect(activity.append.mock.calls[0][0].entity_id).toBe(String(SHOPEE));
+    const brandsById = new Map(
+      store.rows('brands').map((b) => [String(b._id), b]),
+    );
+    const shopeeOrders = brandsById.get(String(SHOPEE))
+      ?.program_orders as Array<{
+      in_use_offer_id?: unknown;
+    }>;
+    const lazadaOrders = brandsById.get(String(LAZADA))
+      ?.program_orders as Array<{
+      in_use_offer_id?: unknown;
+    }>;
+    expect(String(shopeeOrders?.[0]?.in_use_offer_id)).toBe(String(CPS));
+    expect(String(lazadaOrders?.[0]?.in_use_offer_id)).toBe(String(LA_INV));
   });
 });

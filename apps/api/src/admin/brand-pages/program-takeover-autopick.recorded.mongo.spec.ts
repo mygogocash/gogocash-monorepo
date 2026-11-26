@@ -770,6 +770,90 @@ describeLocalMongo(
             ),
           },
         ));
+
+      it('40-check-no-snapshot-while-none-can-serve', () =>
+        runStep(
+          '40-check-no-snapshot-while-none-can-serve',
+          {
+            method: 'check',
+            brandId: hex(brandId(SH)),
+            snapshot: 'missing-none-serving',
+          },
+          () => takeover.check(hex(brandId(SH))),
+          {
+            world: {
+              brands: patchById(baseBrands(), [
+                pageBrand(SH, 'Synthetic Shopee', {
+                  program_orders: [
+                    orderEntry('TH', [APP, CPS, KOL], undefined),
+                  ],
+                }),
+              ]),
+              offers: patchById(baseOffers(), [
+                link(APP, {
+                  brand_id: brandId(SH),
+                  offer_name: 'Shopee TH - App',
+                  disabled: true,
+                }),
+                link(CPS, {
+                  brand_id: brandId(SH),
+                  offer_name: 'Shopee TH - CPS',
+                  disabled: true,
+                }),
+                link(KOL, {
+                  brand_id: brandId(SH),
+                  offer_name: 'Shopee TH - KOL',
+                  disabled: true,
+                }),
+              ]),
+            },
+          },
+        ));
+
+      it('41-check-no-snapshot-none-serving-then-second-returns', () =>
+        runStep(
+          '41-check-no-snapshot-none-serving-then-second-returns',
+          {
+            method: 'check',
+            brandId: hex(brandId(SH)),
+            sequence: 'none-serving-then-cps-returns',
+          },
+          async () => {
+            await takeover.check(hex(brandId(SH)));
+            await side
+              .collection(collectionOf(Offer.name))
+              .updateOne({ _id: offerId(CPS) }, { $set: { disabled: false } });
+            await takeover.check(hex(brandId(SH)));
+          },
+          {
+            world: {
+              brands: patchById(baseBrands(), [
+                pageBrand(SH, 'Synthetic Shopee', {
+                  program_orders: [
+                    orderEntry('TH', [APP, CPS, KOL], undefined),
+                  ],
+                }),
+              ]),
+              offers: patchById(baseOffers(), [
+                link(APP, {
+                  brand_id: brandId(SH),
+                  offer_name: 'Shopee TH - App',
+                  disabled: true,
+                }),
+                link(CPS, {
+                  brand_id: brandId(SH),
+                  offer_name: 'Shopee TH - CPS',
+                  disabled: true,
+                }),
+                link(KOL, {
+                  brand_id: brandId(SH),
+                  offer_name: 'Shopee TH - KOL',
+                  disabled: true,
+                }),
+              ]),
+            },
+          },
+        ));
     });
 
     // -----------------------------------------------------------------------
@@ -1054,6 +1138,48 @@ describeLocalMongo(
           '31-heard-non-trigger-event-reads-nothing',
           { method: 'heard', event },
           hear(event),
+        );
+      });
+
+      it('42-heard-offer-updated-with-brand-in-metadata-checks-only-named-brand', () => {
+        const event: TakeoverEvent = {
+          action: 'offer.updated',
+          entity_type: 'offer',
+          entity_id: hex(offerId(LA_INV)),
+          metadata: { brand_id: hex(brandId(SH)) },
+        };
+        return runStep(
+          '42-heard-offer-updated-with-brand-in-metadata-checks-only-named-brand',
+          { method: 'heard', event },
+          hear(event),
+          {
+            world: {
+              brands: [
+                ...baseBrands(),
+                pageBrand(LA, 'Synthetic Lazada', {
+                  program_orders: [orderEntry('TH', [LA_INV, LA_AT], LA_INV)],
+                }),
+              ],
+              offers: [
+                ...withOffers(
+                  link(APP, {
+                    brand_id: brandId(SH),
+                    offer_name: 'Shopee TH - App',
+                    disabled: true,
+                  }),
+                ).offers!,
+                link(LA_INV, {
+                  brand_id: brandId(LA),
+                  offer_name: 'Lazada TH - Involve',
+                  disabled: true,
+                }),
+                link(LA_AT, {
+                  brand_id: brandId(LA),
+                  offer_name: 'Lazada TH - AT',
+                }),
+              ],
+            },
+          },
         );
       });
     });

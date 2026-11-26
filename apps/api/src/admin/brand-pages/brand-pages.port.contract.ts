@@ -1433,6 +1433,60 @@ export function describeBrandPagesPortContract(
         ).toBeNull();
       });
 
+      it('matches missing or null set_at when setAt is null (step 19 shape)', async () => {
+        const missingSetAt = {
+          country: 'TH',
+          offer_ids: [oid(offerId(1)), oid(offerId(2))],
+          in_use_offer_id: oid(offerId(1)),
+          set_by: 'synthetic-admin-1@example.invalid',
+        };
+        const nullSetAt = {
+          country: 'SG',
+          offer_ids: [oid(offerId(1)), oid(offerId(2))],
+          in_use_offer_id: oid(offerId(1)),
+          set_by: 'synthetic-admin-1@example.invalid',
+          set_at: null,
+        };
+        const datedSetAt = storedOrder(
+          order('MY', [offerId(1), offerId(2)], offerId(1), 1),
+        );
+        await h.store(
+          'brands',
+          brand(1, { program_orders: [missingSetAt, nullSetAt, datedSetAt] }),
+        );
+
+        await expect(
+          port.moveProgramInUseSnapshot(brandId(1), {
+            country: 'TH',
+            setAt: null,
+            knownPrevious: true,
+            previousInUseOfferId: offerId(1),
+            nextInUseOfferId: offerId(2),
+          }),
+        ).resolves.toBe(true);
+        await expect(
+          port.moveProgramInUseSnapshot(brandId(1), {
+            country: 'SG',
+            setAt: null,
+            knownPrevious: true,
+            previousInUseOfferId: offerId(1),
+            nextInUseOfferId: offerId(2),
+          }),
+        ).resolves.toBe(true);
+        await port.moveProgramInUseSnapshot(brandId(1), {
+          country: 'MY',
+          setAt: null,
+          knownPrevious: true,
+          previousInUseOfferId: offerId(1),
+          nextInUseOfferId: offerId(2),
+        });
+
+        const row = await port.brandForProgramTakeover(brandId(1));
+        expect(row?.program_orders?.[0]?.in_use_offer_id).toBe(offerId(2));
+        expect(row?.program_orders?.[1]?.in_use_offer_id).toBe(offerId(2));
+        expect(row?.program_orders?.[2]?.in_use_offer_id).toBe(offerId(1));
+      });
+
       it('answers false and writes nothing when no brand has the id', async () => {
         const other = brand(2, {
           program_orders: [
