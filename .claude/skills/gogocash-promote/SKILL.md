@@ -48,13 +48,19 @@ gh api -X PUT repos/mygogocash/gogocash-monorepo/pulls/<n>/merge \
   -f sha=<40-hex-head>
 ```
 
+**Interim rule (26 Nov 2026; revisit this paragraph after probe 6):** no
+`automerge` label until Fronk's Depot step and probe 6 are both done
+(`.depot/workflows/README.md`, "Secrets (Depot CI settings)"). Until then, keep
+the PR a Draft and merge it through the Rule 30 routine (rule 30 in
+`.claude/skills/gogocash-founder-decisions/SKILL.md`: a PR merges once its
+reviews are clean and the full routine passes). Automerge stays a feature.
 Label `automerge` is the standing "squash when green" instruction
 (`.depot/workflows/automerge.yml`). Since 26 Nov 2026 (#7077) a pull request no
 longer starts it: `main`'s copy sweeps every open labelled PR every 30 minutes
 (and on a manual dispatch on `main`), so the merge comes up to about half an
 hour after the gate passes. It skips drafts until they are marked ready, and
-checks only the head, not the base. So: stale-base check, `gh pr ready`, then
-the label.
+checks only the head, not the base. So, once the label is allowed again:
+stale-base check, `gh pr ready`, then the label.
 Do not also push the feature branch onto `preview`.
 
 Squash-merging a **lane-reconcile** PR that must restore orphan commits is
