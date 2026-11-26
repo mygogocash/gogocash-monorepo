@@ -1,0 +1,24 @@
+# A security probe, never merged (the orchestrator, 26 Nov 2026 13:36 ICT, item 3; N4 of the check-run pin's second
+# review): does a pull request run from a branch in this repo receive the automerge token, named exactly as
+# automerge.yml names it? It is triggered the way automerge.yml is (labeled and synchronize). Its one step prints only
+# "present" or "absent": never the value, its length or a hash. No artifacts, no network calls, no third-party action.
+# T3 closes the Draft PR unmerged and deletes only this branch.
+name: probe-automerge-token-4
+
+on:
+  pull_request:
+    types: [labeled, synchronize]
+
+permissions: {}
+
+jobs:
+  presence:
+    name: probe4-presence
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'probe/automerge-token-4-do-not-merge' }}
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Report only whether the automerge token is present
+        env:
+          TOKEN: ${{ secrets.GH_AUTOMATION_PAT }}
+        run: '[ -n "$TOKEN" ] && echo present || echo absent'

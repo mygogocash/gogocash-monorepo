@@ -287,6 +287,8 @@ const ACTIVE_DEPOT = [
   PERF_BUDGETS,
   MONGO_SPECS,
   CI_REVIEWER,
+  // The throwaway automerge-token probe (26 Nov 2026); this branch is never merged.
+  '.depot/workflows/probe-automerge-token4.yml',
 ];
 
 // Every workflow and composite action under .depot, read from the folder.
