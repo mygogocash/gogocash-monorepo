@@ -29,17 +29,17 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2560 | 445 | - | - | - |
-| Moved, in adapter files | 1129 | 121 | - | - | - |
-| Remaining | 1431 | 324 | 247.3 | 254.9 | 549.8 |
+| All model calls | 2558 | 445 | - | - | - |
+| Moved, in adapter files | 1136 | 121 | - | - | - |
+| Remaining | 1422 | 324 | 245.9 | 253.5 | 546.8 |
 | Remaining, in locked files | 707 | 152 | 121.3 | 125.1 | 269.8 |
-| Remaining, not in locked files | 724 | 172 | 125.9 | 129.8 | 280.0 |
-| Remaining, in folders on the lint list | 81 | 1 | 12.2 | 12.6 | 27.2 |
+| Remaining, not in locked files | 715 | 172 | 124.6 | 128.4 | 277.0 |
+| Remaining, in folders on the lint list | 72 | 1 | 10.9 | 11.2 | 24.2 |
 | Remaining, in folders not on the lint list | 1350 | 323 | 235.0 | 242.3 | 522.6 |
 
-Totals: 2560 model calls in 99 folders, 1129 moved (in adapter files), 1431 remaining, 324 of them passing a session, 707 remaining in locked files, 81 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 247.3, 254.9, 549.8.
+Totals: 2558 model calls in 99 folders, 1136 moved (in adapter files), 1422 remaining, 324 of them passing a session, 707 remaining in locked files, 72 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 245.9, 253.5, 546.8.
 
-Also: 211 distinct model names in 308 files.
+Also: 211 distinct model names in 309 files.
 
 ## Options
 
@@ -50,10 +50,10 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 1431 | 324 | 707 | 49.4 | 247.3 | 254.9 | 549.8 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 724 | 172 | 0 | 0.0 | 125.9 | 129.8 | 280.0 |
+| a. All remaining calls | Every call not yet in an adapter file | 1422 | 324 | 707 | 49.7 | 245.9 | 253.5 | 546.8 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 715 | 172 | 0 | 0.0 | 124.6 | 128.4 | 277.0 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 707 | 152 | 707 | 100.0 | 121.3 | 125.1 | 269.8 |
-| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 185 | 0 | 9 | 4.9 | 27.7 | 28.5 | 61.6 |
+| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 176 | 0 | 9 | 5.1 | 26.3 | 27.1 | 58.6 |
 | c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1246 | 324 | 698 | 56.0 | 219.6 | 226.3 | 488.2 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
@@ -98,7 +98,7 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | involve | 120 | 68 | 52 | 3 | 14 | 15 | no | no | 8.1 | 8.3 | 18.0 |  |
 | policy | 112 | 102 | 10 | 10 | 10 | 8 | no | no | 2.5 | 2.6 | 5.6 |  |
 | quest-task-engine | 110 | 7 | 103 | 66 | 18 | 10 | partly (4) | no | 22.2 | 22.8 | 49.3 |  |
-| support-inbox | 106 | 64 | 42 | 0 | 9 | 13 | no | partly (42 direct calls left) | 6.3 | 6.5 | 14.0 |  |
+| support-inbox | 104 | 71 | 33 | 0 | 9 | 14 | no | partly (33 direct calls left) | 4.9 | 5.1 | 11.0 |  |
 | brand | 100 | 0 | 100 | 22 | 11 | 4 | partly (91) | no | 17.2 | 17.7 | 38.3 |  |
 | offer | 99 | 86 | 13 | 1 | 21 | 15 | no | no | 2.0 | 2.1 | 4.6 |  |
 | quest-provisional-score | 63 | 0 | 63 | 23 | 9 | 7 | no | no | 11.8 | 12.1 | 26.2 |  |
@@ -329,7 +329,7 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | quest-task-engine | ReferralClaim | 1 | 1 |
 | quest-task-engine | TermsDecision | 1 | 1 |
 | support-inbox | SupportThread | 46 | 0 |
-| support-inbox | SupportMessage | 32 | 0 |
+| support-inbox | SupportMessage | 30 | 0 |
 | support-inbox | User | 10 | 0 |
 | support-inbox | SupportSavedReply | 5 | 0 |
 | support-inbox | SupportMemberNote | 4 | 0 |
