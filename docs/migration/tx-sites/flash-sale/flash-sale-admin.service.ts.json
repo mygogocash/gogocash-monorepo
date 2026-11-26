@@ -1,42 +1,43 @@
 {
   "file": "flash-sale/flash-sale-admin.service.ts",
-  "wrappers": [
-    {
-      "name": "inTransaction",
-      "file": "flash-sale/flash-sale-admin.service.ts",
-      "reach": "private"
-    }
-  ],
+  "wrappers": [],
   "sites": [
     {
-      "kind": "wrapper-caller",
+      "kind": "opening",
       "file": "flash-sale/flash-sale-admin.service.ts",
       "enclosing": "FlashSaleAdminService.create",
-      "via": "inTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "campaignModel",
-        "lockModel"
+        "campaigns",
+        "locks"
       ],
       "collections": [],
       "sessionPassedTo": [
+        "FlashSalePort.bumpMarketLock",
+        "FlashSalePort.findEnabledOverlap",
+        "FlashSalePort.insertCampaign",
         "this.activity.appendRequired",
         "this.assertNoOverlap"
       ],
       "unresolved": false
     },
     {
-      "kind": "wrapper-caller",
+      "kind": "opening",
       "file": "flash-sale/flash-sale-admin.service.ts",
       "enclosing": "FlashSaleAdminService.update",
-      "via": "inTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "campaignModel",
-        "lockModel"
+        "campaigns",
+        "locks"
       ],
       "collections": [],
       "sessionPassedTo": [
+        "FlashSalePort.bumpMarketLock",
+        "FlashSalePort.findCampaignById",
+        "FlashSalePort.findEnabledOverlap",
+        "FlashSalePort.replaceCampaign",
         "this.activity.appendRequired",
         "this.assertNoOverlap",
         "this.findExisting"
@@ -44,33 +45,22 @@
       "unresolved": false
     },
     {
-      "kind": "wrapper-caller",
+      "kind": "opening",
       "file": "flash-sale/flash-sale-admin.service.ts",
       "enclosing": "FlashSaleAdminService.remove",
-      "via": "inTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "campaignModel"
+        "campaigns"
       ],
       "collections": [],
       "sessionPassedTo": [
+        "FlashSalePort.deleteCampaign",
+        "FlashSalePort.findCampaignById",
         "this.activity.appendRequired",
         "this.findExisting"
       ],
       "unresolved": false
-    },
-    {
-      "kind": "wrapper",
-      "file": "flash-sale/flash-sale-admin.service.ts",
-      "enclosing": "FlashSaleAdminService.inTransaction",
-      "via": "withTransaction",
-      "ordinal": 1,
-      "models": [],
-      "collections": [],
-      "sessionPassedTo": [
-        "work"
-      ],
-      "unresolved": true
     }
   ]
 }
