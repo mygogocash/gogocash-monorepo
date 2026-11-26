@@ -192,6 +192,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'involve/involve-mint-quota.service.ts',
   // #6398 Part 4
   'accesstrade',
+  // #6398 Part 7: partner registry, credentials, ingest receipts, breaker
+  'partner',
   // #6397 Part 5, the last Part of the catalogue modules for sponsor. Every
   // sponsor service reads through a port, and the models are injected only
   // inside the sponsor adapters, so no named exception is needed.
@@ -595,6 +597,20 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "Accepting a list writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the accept's transaction (appendAcceptActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6398 Part 7 PR B: chain claims stay on PartnerChainClaim until a follow-on
+  // part extends PartnerPort (Plan: four registry/ingest models only).
+  {
+    file: 'partner/chain/evm-chain-receipt-verifier.ts',
+    call: '@InjectModel(PartnerChainClaim.name)',
+    ticket: '#6398',
+    why: 'EVM chain receipt verification still reads and writes PartnerChainClaim outside the four models moved behind PartnerPort in Part 7 PR B.',
+  },
+  {
+    file: 'partner/chain/evm-chain-receipt-verifier.ts',
+    call: '11000',
+    ticket: '#6398',
+    why: 'The chain verifier reads a duplicate PartnerChainClaim insert as already claimed until chain claims move behind the layer.',
   },
 ]);
 

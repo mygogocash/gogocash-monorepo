@@ -426,11 +426,9 @@
 
 {"file":"apps/api/src/optimise/optimise.port.contract.ts","countedUses":[{"kind":"upsert","enclosing":"syncUpdate","count":1}]}
 
-{"file":"apps/api/src/partner/partner-identity-reattribution.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"PartnerIdentityReattributionService.promoteIdentityQuarantineReceipt","count":1}]}
-
 {"file":"apps/api/src/partner/partner-index.migration.ts","rawDriverCalls":[{"enclosing":"migratePartnerIndexes","ordinal":1,"via":"collection()","target":"definition.collection"}]}
 
-{"file":"apps/api/src/partner/partner-registry.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"PartnerRegistryService.seedMiniPayDraft","count":1}]}
+{"file":"apps/api/src/partner/partner.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoPartnerAdapter.promoteIdentityQuarantineReceipt","count":1},{"kind":"find-and-update","enclosing":"MongoPartnerAdapter.updatePartnerAppSeedOwnedFields","count":1}]}
 
 {"file":"apps/api/src/pdpa/pdpa-consent.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoPdpaConsentAdapter.upsertAccountLink","count":1},{"kind":"upsert","enclosing":"MongoPdpaConsentAdapter.upsertAccountLink","count":2}]}
 
