@@ -1,0 +1,15 @@
+{
+  "file": "notification/notification-preference.mongo.adapter.ts",
+  "module": "notification",
+  "calls": 3,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "NotificationPreference",
+      "calls": 3,
+      "passingSession": 0
+    }
+  ]
+}

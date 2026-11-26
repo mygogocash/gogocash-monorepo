@@ -1,0 +1,5 @@
+# A fake transaction commits by replaying its writes by row
+
+- Lesson: In a fake store whose sessions run transactions, read a transaction from a snapshot taken when it starts (plus its own writes), and at commit replay each write it made onto the committed store by row id (the rows it deleted, the list it pulled from). Do not commit by replacing the store with the transaction's copy. A contract test that pins a read in a run ("a row stored outside the run after its first read is seen outside only") stores a row while the run is open, and a replacing commit silently drops that row.
+- Why: The coupon write fake (#6463 Part 15) commits by replacing its maps, which is enough for its tests. The programme delete contract (#6463 Part 17) has four snapshot tests, one per guard read, that store a row outside an open run; with a replacing commit the row would vanish at commit and later assertions on the store would test the fake, not the adapter.
+- Source: #6463 Part 17 (`apps/api/src/offer/testing/fake-offer-delete-store.ts`)

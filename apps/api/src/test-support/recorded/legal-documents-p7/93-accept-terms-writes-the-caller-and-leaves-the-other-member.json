@@ -1,0 +1,275 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/legal-documents/terms/acceptances"
+  },
+  "output": {
+    "status": 201,
+    "headers": {
+      "content-length": "344",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"158-N4gUKMWqEbYMRQG9cA+S3AkdKNA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "required": false,
+      "grandfathered": false,
+      "current": {
+        "version": "9.9",
+        "contentSha256": "bb77a9a12f6f85444cac386b6d5124369c620c95f4df9dcd81b085a89d3e1409",
+        "effectiveAt": "2026-10-01T05:00:00.000Z"
+      },
+      "accepted": {
+        "version": "9.9",
+        "contentSha256": "bb77a9a12f6f85444cac386b6d5124369c620c95f4df9dcd81b085a89d3e1409",
+        "acceptedAt": "2026-11-15T05:00:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "type": "terms_of_service",
+          "slug": {
+            "$not": {
+              "$regex": "-(th|vn|ph|la)$",
+              "$options": ""
+            }
+          },
+          "publication_status": {
+            "$in": [
+              "published",
+              "scheduled"
+            ]
+          },
+          "effective_at": {
+            "$lte": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "sort": {
+          "$map": [
+            [
+              "effective_at",
+              -1
+            ],
+            [
+              "_id",
+              -1
+            ]
+          ]
+        },
+        "projection": {
+          "version": 1,
+          "content_sha256": 1,
+          "effective_at": 1
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "findAndModify",
+        "findAndModify": "users",
+        "query": {
+          "_id": {
+            "$oid": "64b300000000000000000001"
+          }
+        },
+        "remove": false,
+        "new": true,
+        "upsert": false,
+        "update": {
+          "$set": {
+            "terms_version_accepted": "9.9",
+            "terms_content_sha256_accepted": "bb77a9a12f6f85444cac386b6d5124369c620c95f4df9dcd81b085a89d3e1409",
+            "terms_accepted_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "autocommit": false,
+        "startTransaction": true
+      },
+      {
+        "commandName": "update",
+        "update": "terms_acceptances",
+        "updates": [
+          {
+            "q": {
+              "user_id": {
+                "$oid": "64b300000000000000000001"
+              },
+              "version": "9.9",
+              "content_sha256": "bb77a9a12f6f85444cac386b6d5124369c620c95f4df9dcd81b085a89d3e1409"
+            },
+            "u": {
+              "$setOnInsert": {
+                "accepted_at": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                },
+                "source": "reauthenticated_acceptance",
+                "__v": 0
+              }
+            },
+            "upsert": true
+          }
+        ],
+        "ordered": true,
+        "autocommit": false
+      },
+      {
+        "commandName": "insert",
+        "insert": "terms_decisions",
+        "documents": [
+          {
+            "user_id": {
+              "$oid": "64b300000000000000000001"
+            },
+            "version": "9.9",
+            "content_sha256": "bb77a9a12f6f85444cac386b6d5124369c620c95f4df9dcd81b085a89d3e1409",
+            "decision": "accepted",
+            "decided_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "source": "reauthentication_notice",
+            "_id": {
+              "$oid": "6af93c5009030909030000ab"
+            }
+          }
+        ],
+        "ordered": true,
+        "autocommit": false
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "type": "terms_of_service",
+          "slug": {
+            "$not": {
+              "$regex": "-(th|vn|ph|la)$",
+              "$options": ""
+            }
+          },
+          "publication_status": {
+            "$in": [
+              "published",
+              "scheduled"
+            ]
+          },
+          "effective_at": {
+            "$lte": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "sort": {
+          "$map": [
+            [
+              "effective_at",
+              -1
+            ],
+            [
+              "_id",
+              -1
+            ]
+          ]
+        },
+        "projection": {
+          "version": 1,
+          "content_sha256": 1,
+          "effective_at": 1
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "find": "users",
+        "filter": {
+          "_id": {
+            "$oid": "64b300000000000000000001"
+          }
+        },
+        "projection": {
+          "terms_version_accepted": 1,
+          "terms_content_sha256_accepted": 1,
+          "terms_accepted_at": 1,
+          "age_attested_at": 1
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ],
+    "logs": [],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64b300000000000000000001"
+          },
+          "id_firebase": "synthetic-firebase-1",
+          "email": "member-1@example.com",
+          "terms_version_accepted": "9.9",
+          "terms_content_sha256_accepted": "bb77a9a12f6f85444cac386b6d5124369c620c95f4df9dcd81b085a89d3e1409",
+          "terms_accepted_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-10-01T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "terms_acceptances": [
+      {
+        "op": "inserted",
+        "row": {
+          "version": "9.9",
+          "content_sha256": "bb77a9a12f6f85444cac386b6d5124369c620c95f4df9dcd81b085a89d3e1409",
+          "user_id": {
+            "$oid": "64b300000000000000000001"
+          },
+          "accepted_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "source": "reauthenticated_acceptance"
+        }
+      }
+    ],
+    "terms_decisions": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c5009030909030000ab"
+          },
+          "user_id": {
+            "$oid": "64b300000000000000000001"
+          },
+          "version": "9.9",
+          "content_sha256": "bb77a9a12f6f85444cac386b6d5124369c620c95f4df9dcd81b085a89d3e1409",
+          "decision": "accepted",
+          "decided_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "source": "reauthentication_notice"
+        }
+      }
+    ]
+  }
+}

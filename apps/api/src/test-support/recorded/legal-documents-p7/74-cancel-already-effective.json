@@ -1,0 +1,76 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "cancel past"
+  },
+  "output": {
+    "status": 409,
+    "headers": {
+      "content-length": "201",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c9-5jLWRtPTJD3prcb5dLvi861QvA0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Scheduled version changed, started, or was already cancelled",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/legal-documents/programme-notes-ph/versions/1.0/cancel"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "findAndModify",
+        "findAndModify": "legal_document_revisions",
+        "query": {
+          "slug": "programme-notes-ph",
+          "version": "1.0",
+          "publication_status": "scheduled",
+          "effective_at": {
+            "$gt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "revision": 0
+        },
+        "remove": false,
+        "new": true,
+        "upsert": false,
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "publication_status": "cancelled",
+            "cancelled_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "cancelled_by": "recorder-admin",
+            "cancellation_reason": "Recorded cancellation",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "autocommit": false,
+        "startTransaction": true
+      }
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/programme-notes-ph/versions/1.0/cancel -> 409: Scheduled version changed, started, or was already cancelled",
+          "ConflictException: Scheduled version changed, started, or was already cancelled"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

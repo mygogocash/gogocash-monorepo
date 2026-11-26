@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/tracking-liveness/runs/64b200000000000000000001"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "179",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b3-N6tpn5Ql/SPa6Vhi+3h0ZmiOyoc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T06:42:00.000Z",
+      "path": "/admin/tracking-liveness/runs/64b200000000000000000001"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/tracking-liveness/runs/64b200000000000000000001 -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "audit": [],
+    "involve": [],
+    "alerts": []
+  }
+}

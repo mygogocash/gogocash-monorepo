@@ -2,26 +2,34 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { scanCallSites } from '../src/audit/call-site-inventory';
-import { listsToWrite } from '../src/audit/call-site-lists';
+import {
+  callSiteTotalsFiles,
+  writeCallSiteShards,
+} from '../src/audit/call-site-lists';
 import {
   buildStage1Modules,
   loadStage1Inputs,
 } from '../src/audit/stage-1-modules';
 
 /**
- * Rewrites the generated call-site lists from the code (#6344, #6667).
- * Run: `npm run audit:call-sites -w gogocash-api`. The plain command writes
- * the two rows files only (`call-sites.rows.jsonl` and
- * `stage-1-modules.rows.jsonl`): one row per module folder, the part a Part
- * really changes. A spec compares them with a fresh scan.
- * With `--totals` it writes the rows files and the totals files too:
+ * Rewrites one shard file per source file that has a model call
+ * (#6344, item 5 stage 2). Run: `npm run audit:call-sites -w gogocash-api`.
+ * The plain command writes `docs/migration/call-sites/<path under apps/api/src>.json`
+ * only, and deletes a shard whose source file no longer has a call. A spec
+ * compares the shards with a fresh scan. A second run changes nothing.
+ * With `--totals` it also rewrites the rows files and the totals files:
+ * `call-sites.rows.jsonl`, `stage-1-modules.rows.jsonl`,
  * `call-sites.totals.json`, `call-sites.md`, `stage-1-modules.totals.json`
  * and `stage-1-modules.md`. Those hold whole-API numbers that every Part
  * would change, so whoever ends a merge batch runs `--totals`, in the last
- * pull request of the batch only. No spec compares them.
+ * pull request of the batch only. The specs compare each text in
+ * `callSiteTotalsFiles` with a fresh scan. A stale copy on disk is not a
+ * failure.
  * With `--sample` it writes nothing and prints, to stdout, the sample of 20
  * sites with their lines and the six extra sites, as they were drawn for the
  * evidence table of S0.5. It reads source files only: no database, no network.
+ * It lists the shard folder and refuses a symbolic link before its first
+ * write.
  */
 function main(): void {
   const inventory = scanCallSites();
@@ -31,14 +39,12 @@ function main(): void {
   }
   const inputs = loadStage1Inputs();
   const table = buildStage1Modules(inventory.sites, inputs.isLocked);
-  for (const file of listsToWrite(
-    inventory,
-    table,
-    inputs,
-    process.argv.includes('--totals'),
-  )) {
-    mkdirSync(path.dirname(file.path), { recursive: true });
-    writeFileSync(file.path, file.text);
+  writeCallSiteShards(inventory, table, inputs);
+  if (process.argv.includes('--totals')) {
+    for (const file of callSiteTotalsFiles(inventory, table, inputs)) {
+      mkdirSync(path.dirname(file.path), { recursive: true });
+      writeFileSync(file.path, file.text);
+    }
   }
   process.stdout.write(
     `call sites: ${Object.entries(inventory.counts)

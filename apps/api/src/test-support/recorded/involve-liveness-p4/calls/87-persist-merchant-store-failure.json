@@ -1,0 +1,15 @@
+{
+  "call": "persistHopObservationAndMaybeHide",
+  "output": {
+    "error": "mongo down"
+  },
+  "effects": {
+    "commands": [],
+    "warnings": [],
+    "rows": {},
+    "audit": [],
+    "involve": [],
+    "alerts": [],
+    "logs": []
+  }
+}

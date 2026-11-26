@@ -88,6 +88,7 @@ case "$1 $2" in
     [ "$(behaviour closer)" = ok ] || { echo "HTTP 502" >&2; exit 1; }
     jq '{data: {repository: {issue: {timelineItems: {nodes: (if has("closer") then [{closer: .closer}] else [] end)}}}}}' "$S/issue.json" \
       | jq -r "$jqexpr" ;;
-  api\ repos/*) [ "$(behaviour checks)" = ok ] || { echo "gh: Server Error (HTTP 502)" >&2; exit 1; }; jq -r "$jqexpr" "$S/checks.json" ;;
+  # Check runs: one page, the --jq filter applied as gh applies it to each page.
+  api\ repos/*|"api --paginate") [ "$(behaviour checks)" = ok ] || { echo "gh: Server Error (HTTP 502)" >&2; exit 1; }; jq -r "$jqexpr" "$S/checks.json" ;;
   *) echo "stub gh: unhandled $*" >&2; exit 9 ;;
 esac

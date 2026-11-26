@@ -1,0 +1,20 @@
+{
+  "file": "offer/offer-coupon-read.mongo.adapter.ts",
+  "module": "offer",
+  "calls": 8,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Coupon",
+      "calls": 5,
+      "passingSession": 0
+    },
+    {
+      "model": "Offer",
+      "calls": 3,
+      "passingSession": 0
+    }
+  ]
+}

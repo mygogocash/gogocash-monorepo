@@ -1,0 +1,445 @@
+# CI reviewer, version 2.
+#
+# One Claude review of one pull request at one head, started by hand
+# from main. Every job runs main's code only. The pull request is data:
+# main's runner reads it through the GitHub API, by SHA. No job checks
+# out, installs or starts anything from a pull request, and no run
+# starts on a pull request event.
+#
+# Budgets, credit dates, which accounts are enabled and which account
+# pays live in scripts/ci-reviewer/accounts.json.
+# The paid switch ${{ vars.CI_REVIEWER_PAID }} must equal on.
+# This workflow is not part of CI gate and never labels, merges or
+# changes automerge.
+#
+# Keyless. This file names no secret and no API key. Main's runner
+# trades a Depot OIDC token for a short-lived Claude token (workload
+# identity federation). The federation ids are in the account table.
+# Keep this file's name and folder: the federation rule matches the
+# workflow by its base name on main.
+#
+# Three jobs. No job holds both id-token: write and a write to the
+# pull request.
+#   gate    reads the two inputs and the paid switch. It has no access
+#           to the pull request.
+#   review  id-token: write, and read-only access to GitHub. It starts
+#           only when the gate read the paid switch as on. The model
+#           gets text and no tool.
+#   post    pull-requests: write, and no id-token. Model text reaches
+#           it only as an artifact. Main's post-check.mjs reads that
+#           artifact again (parser, token shapes, size cap) and reads
+#           the head of the pull request again. A failed check, or
+#           a head that moved, posts no verdict: only one line with
+#           the cost of the review, so the spend ledger stays whole.
+#           A redacted review gets one line with its cost too, when
+#           the review job kept its cost record. The job's last step
+#           posts one bare line, which the ledger counts at the most
+#           one review can cost, whenever no comment was posted for a
+#           review that may have been paid for: the review job left
+#           no word (a cancelled run, a job at its time limit, a lost
+#           machine), or the run was cancelled, or a step failed,
+#           before the post step posted.
+#
+# Depot hands the token request credential to every step of the review
+# job. So that job restores no cache, and only the Review step acts on
+# text from the pull request. The ledger step copies the comment list
+# to a file with fixed commands.
+# The runner keeps its tokens under RUNNER_TEMP/ci-reviewer-oidc*.
+# The review job's last step removes that folder.
+#
+# The runner installs @anthropic-ai/claude-agent-sdk@0.3.325 with
+# --ignore-scripts and without peers, in a temp folder outside the
+# checkout.
+#
+# Files, under CI_REVIEWER_OUT unless noted:
+#   verdict.txt
+#   summary.txt (one line: account, credit, model, cost_usd, verdict;
+#     a redaction keeps it, with the verdict NO VERDICT (redacted))
+#   comment.txt
+#   post.txt (post, skip or redacted)
+#   RUNNER_TEMP/ci-reviewer-comments.json
+#   RUNNER_TEMP/ci-reviewer-ledger.ok (ok, missing or unreadable)
+#   CI_REVIEWER_POST_OUT/comment.txt (post job: the text it built itself)
+#   RUNNER_TEMP/ci-reviewer-posted (post job: a comment was posted)
+# missing means the checkout has no account table, so nothing is spent.
+# unreadable means the table or the comment read failed. An empty
+# comment file plus unreadable is not zero spend.
+name: CI reviewer
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: string
+      head:
+        description: Exact 40-hex head the review must match
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      paid: ${{ steps.paid.outputs.paid }}
+      inputs_ok: ${{ steps.inputs.outputs.inputs_ok }}
+    steps:
+      - name: Check the dispatch inputs
+        id: inputs
+        env:
+          CI_REVIEWER_HEAD: ${{ inputs.head }}
+          CI_REVIEWER_PR: ${{ inputs.pr }}
+        run: |
+          set -euo pipefail
+          ok=yes
+          if ! [[ $CI_REVIEWER_HEAD =~ ^[0-9a-f]{40}$ ]]; then
+            ok=no
+          fi
+          if ! [[ $CI_REVIEWER_PR =~ ^[0-9]+$ ]]; then
+            ok=no
+          fi
+          echo "inputs_ok=$ok" >> "$GITHUB_OUTPUT"
+      - name: Refuse a bad dispatch input
+        if: steps.inputs.outputs.inputs_ok != 'yes'
+        run: |
+          set -euo pipefail
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo '### CI reviewer'
+              echo 'NO VERDICT (bad input)'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit 0
+      - name: Read the paid switch
+        id: paid
+        env:
+          CI_REVIEWER_PAID: ${{ vars.CI_REVIEWER_PAID }}
+        run: |
+          set -euo pipefail
+          if [ "${CI_REVIEWER_PAID:-}" = on ]; then
+            echo "paid=on" >> "$GITHUB_OUTPUT"
+          else
+            echo "paid=off" >> "$GITHUB_OUTPUT"
+          fi
+
+  review:
+    needs: [gate]
+    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.gate.result == 'success' && needs.gate.outputs.inputs_ok == 'yes' && needs.gate.outputs.paid == 'on'
+    runs-on: depot-ubuntu-24.04
+    # The runner's own limits add up to 20 minutes: 5 for the read, 3 for
+    # the install and 12 for the model call on Opus. Its deadline for the
+    # whole run is 24. A job that reaches this limit writes nothing.
+    timeout-minutes: 30
+    concurrency:
+      group: ci-reviewer-paid
+      cancel-in-progress: false
+    # Read-only: main's files, the pull request as API data, and the comment
+    # list for the spend ledger. The write token lives on the post job.
+    # id-token lets main's runner ask Depot for an OIDC token. No other job has it.
+    permissions:
+      contents: read
+      id-token: write
+      issues: read
+      pull-requests: read
+    outputs:
+      comment: ${{ steps.review.outputs.comment }}
+      verdict_artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # Installs nothing, so skip the npm cache lookup (#4079).
+          package-manager-cache: false
+      # No ref input: the checkout is the commit of main this run started on.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the verdict ledger
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          comments="$RUNNER_TEMP/ci-reviewer-comments.json"
+          flag="$RUNNER_TEMP/ci-reviewer-ledger.ok"
+          printf '%s\n' '[]' > "$comments"
+          if [ ! -f scripts/ci-reviewer/accounts.json ]; then
+            printf '%s\n' missing > "$flag"
+            exit 0
+          fi
+          set +e
+          since="$(
+            node --input-type=module -e '
+              const chunks = [];
+              for await (const chunk of process.stdin) chunks.push(chunk);
+              const raw = Buffer.concat(chunks).toString("utf8");
+              let table;
+              try { table = JSON.parse(raw); } catch { process.exit(2); }
+              const since = table && table.ledger_since;
+              if (typeof since !== "string" || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/.test(since)) process.exit(2);
+              process.stdout.write(since);
+            ' < scripts/ci-reviewer/accounts.json
+          )"
+          node_code=$?
+          set -e
+          if [ "$node_code" -ne 0 ] || [ -z "${since:-}" ]; then
+            printf '%s\n' unreadable > "$flag"
+            exit 0
+          fi
+          if ! printf '%s' "$GITHUB_REPOSITORY" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; then
+            printf '%s\n' unreadable > "$flag"
+            exit 0
+          fi
+          # At most 32 MiB of comments is read. A longer list is cut short, so
+          # it does not parse below and the ledger is unreadable, never zero.
+          set +e
+          body="$(gh api --paginate --slurp "/repos/${GITHUB_REPOSITORY}/issues/comments?since=${since}&per_page=100" 2>/dev/null | head -c 33554432)"
+          api_code=$?
+          set -e
+          if [ "$api_code" -ne 0 ]; then
+            printf '%s\n' '[]' > "$comments"
+            printf '%s\n' unreadable > "$flag"
+            exit 0
+          fi
+          set +e
+          printf '%s' "$body" | node --input-type=module -e '
+            const chunks = [];
+            for await (const chunk of process.stdin) chunks.push(chunk);
+            const raw = Buffer.concat(chunks).toString("utf8");
+            let value;
+            try { value = JSON.parse(raw); } catch { process.exit(2); }
+            if (!Array.isArray(value)) process.exit(2);
+            const flat = value.every((page) => Array.isArray(page)) ? value.flat() : value;
+            if (!Array.isArray(flat)) process.exit(2);
+            process.stdout.write(JSON.stringify(flat));
+          ' > "$comments"
+          parse_code=$?
+          set -e
+          if [ "$parse_code" -ne 0 ]; then
+            printf '%s\n' '[]' > "$comments"
+            printf '%s\n' unreadable > "$flag"
+            exit 0
+          fi
+          printf '%s\n' ok > "$flag"
+          exit 0
+      - name: Review
+        id: review
+        env:
+          GITHUB_TOKEN: ""
+          GH_TOKEN: ""
+          CI_REVIEWER_EVENT: ${{ github.event_name }}
+          CI_REVIEWER_REF: ${{ github.ref }}
+          CI_REVIEWER_PAID: ${{ needs.gate.outputs.paid }}
+          CI_REVIEWER_PR: ${{ inputs.pr }}
+          CI_REVIEWER_HEAD: ${{ inputs.head }}
+          CI_REVIEWER_GITHUB_TOKEN: ${{ github.token }}
+          CI_REVIEWER_OUT: ${{ runner.temp }}/ci-reviewer-out
+        run: |
+          set -euo pipefail
+          OUT="$CI_REVIEWER_OUT"
+          mkdir -p "$OUT"
+          rm -f "$OUT/call-started"
+          printf '%s\n' skip > "$OUT/post.txt"
+          note() {
+            flag=skip
+            if [ -f "$OUT/post.txt" ]; then
+              flag="$(tr -d '[:space:]' < "$OUT/post.txt")"
+            fi
+            if [ "$flag" != redacted ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$OUT/summary.txt" ]; then
+              {
+                echo '### CI reviewer'
+                cat "$OUT/summary.txt"
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          }
+          set +e
+          node scripts/ci-reviewer/runner.mjs
+          code=$?
+          set -e
+          flag=skip
+          if [ -f "$OUT/post.txt" ]; then
+            flag="$(tr -d '[:space:]' < "$OUT/post.txt")"
+          fi
+          # The runner writes call-started before it asks the model. With that
+          # mark and no decision to post, the runner was stopped or failed
+          # after the call began, and the cost is not known. The post job
+          # then posts the bare line, which the ledger counts at the most
+          # one review can cost.
+          if [ "$flag" != post ] && [ "$flag" != redacted ] && [ -f "$OUT/call-started" ]; then
+            rm -f "$OUT/verdict.txt" "$OUT/summary.txt" "$OUT/comment.txt"
+            printf '%s\n' redacted > "$OUT/post.txt"
+            flag=redacted
+          fi
+          # Green on redacted: the post job needs this job's output, and it
+          # is the post job that ends red.
+          if [ "$flag" = redacted ]; then
+            echo "comment=redacted" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A decision the runner wrote is handed on whatever its exit code:
+          # the review was paid for, and the post job checks every file again.
+          if [ "$flag" = post ]; then
+            echo "comment=post" >> "$GITHUB_OUTPUT"
+            note
+            exit 0
+          fi
+          if [ "$code" -ne 0 ]; then
+            printf '%s\n' 'NO VERDICT (error: review)' > "$OUT/verdict.txt"
+            printf '%s\n' 'NO VERDICT (error: review)' > "$OUT/summary.txt"
+            printf '%s\n' skip > "$OUT/post.txt"
+            rm -f "$OUT/comment.txt"
+            echo "comment=skip" >> "$GITHUB_OUTPUT"
+            note
+            exit 0
+          fi
+          echo "comment=skip" >> "$GITHUB_OUTPUT"
+          note
+          exit 0
+      - name: Upload the verdict
+        id: upload
+        if: success()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ci-reviewer-verdict
+          path: ${{ runner.temp }}/ci-reviewer-out
+          if-no-files-found: ignore
+      # The runner removes its token folder itself. This step removes it
+      # again on every exit path, and prints nothing.
+      - name: Remove the token folder
+        if: always()
+        run: |
+          if [ -n "${RUNNER_TEMP:-}" ]; then
+            rm -rf -- "$RUNNER_TEMP"/ci-reviewer-oidc "$RUNNER_TEMP"/ci-reviewer-oidc-* >/dev/null 2>&1 || true
+          fi
+          exit 0
+
+  post:
+    needs: [gate, review]
+    # Also after a cancel: a review that may have been paid for gets its
+    # line in the spend ledger whatever happened to the review job.
+    if: always() && needs.gate.outputs.inputs_ok == 'yes' && needs.gate.outputs.paid == 'on' && needs.review.outputs.comment != 'skip'
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # Installs nothing, so skip the npm cache lookup (#4079).
+          package-manager-cache: false
+      # No ref input: the checkout is the commit of main this run started on.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the verdict
+        # The artifact of a redacted review is taken too: the re-check reads
+        # its cost record, and nothing else of it.
+        if: needs.review.result == 'success' && needs.review.outputs.comment != 'skip' && needs.review.outputs.verdict_artifact_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.review.outputs.verdict_artifact_id }}
+          path: ${{ runner.temp }}/ci-reviewer-verdict
+      # Main's post-check.mjs decides what is posted. It writes comment.txt
+      # into this job's own folder only when there is a text to post, and
+      # this step posts that file and no other. A comment that cannot be
+      # posted is tried three times. Then the bare line is posted instead,
+      # which the ledger counts at the most one review can cost, and the
+      # job is red. After each comment it posted, the step leaves the mark
+      # RUNNER_TEMP/ci-reviewer-posted, which names this run and its attempt.
+      # The last step reads it.
+      - name: Check the verdict again and post it
+        if: needs.review.outputs.comment == 'post' || needs.review.outputs.comment == 'redacted'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CI_REVIEWER_GITHUB_TOKEN: ${{ github.token }}
+          CI_REVIEWER_COMMENT: ${{ needs.review.outputs.comment }}
+          CI_REVIEWER_PR: ${{ inputs.pr }}
+          CI_REVIEWER_HEAD: ${{ inputs.head }}
+          CI_REVIEWER_OUT: ${{ runner.temp }}/ci-reviewer-verdict
+          CI_REVIEWER_POST_OUT: ${{ runner.temp }}/ci-reviewer-post
+        run: |
+          set -euo pipefail
+          rm -f "$CI_REVIEWER_POST_OUT/comment.txt"
+          set +e
+          node scripts/ci-reviewer/post-check.mjs
+          code=$?
+          set -e
+          if [ ! -f "$CI_REVIEWER_POST_OUT/comment.txt" ]; then
+            exit "$code"
+          fi
+          for attempt in 1 2 3; do
+            if gh pr comment "$CI_REVIEWER_PR" --body-file "$CI_REVIEWER_POST_OUT/comment.txt"; then
+              printf 'posted %s\n' "${GITHUB_RUN_ID:-}-${GITHUB_RUN_ATTEMPT:-}" > "$RUNNER_TEMP/ci-reviewer-posted"
+              exit "$code"
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * 10))
+            fi
+          done
+          head7=unknown
+          if [[ $CI_REVIEWER_HEAD =~ ^[0-9a-f]{40}$ ]]; then
+            head7="${CI_REVIEWER_HEAD:0:7}"
+          fi
+          printf 'CI review NO VERDICT (comment failed) at %s\n' "$head7" > "$CI_REVIEWER_POST_OUT/bare.txt"
+          set +e
+          gh pr comment "$CI_REVIEWER_PR" --body-file "$CI_REVIEWER_POST_OUT/bare.txt"
+          bare=$?
+          set -e
+          if [ "$bare" -ne 0 ]; then
+            exit "$bare"
+          fi
+          printf 'posted %s\n' "${GITHUB_RUN_ID:-}-${GITHUB_RUN_ATTEMPT:-}" > "$RUNNER_TEMP/ci-reviewer-posted"
+          exit 1
+      - name: Post the bare line of a review with no ledger line
+        # The last step. It runs whenever this job runs, after a cancel and
+        # after a failed step too, for any word but skip. When the post step
+        # left no mark, no comment was posted for a review that may have been
+        # paid for: the review job left no word (the run was cancelled, the
+        # job reached its time limit, or its machine was lost), or the run was
+        # cancelled, or a step failed, before the post step posted. Its cost
+        # is not known here, so one bare line is posted, and the ledger counts
+        # it at the most one review can cost. Only a mark that names this run
+        # and its attempt counts: one left on the machine by another job is
+        # not this job's. It needs no checkout and no node, and reads nothing
+        # of the review.
+        if: always() && needs.gate.outputs.inputs_ok == 'yes' && needs.gate.outputs.paid == 'on' && needs.review.outputs.comment != 'skip'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CI_REVIEWER_PR: ${{ inputs.pr }}
+          CI_REVIEWER_HEAD: ${{ inputs.head }}
+        run: |
+          set -euo pipefail
+          mark="$RUNNER_TEMP/ci-reviewer-posted"
+          if [ -f "$mark" ] && [ "$(cat "$mark")" = "posted ${GITHUB_RUN_ID:-}-${GITHUB_RUN_ATTEMPT:-}" ]; then
+            exit 0
+          fi
+          if ! [[ $CI_REVIEWER_PR =~ ^[1-9][0-9]{0,9}$ ]] || ! [[ $CI_REVIEWER_HEAD =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'NO VERDICT (bad input)'
+            exit 1
+          fi
+          body="$RUNNER_TEMP/ci-reviewer-bare.txt"
+          printf 'CI review NO VERDICT (review lost) at %s\n' "${CI_REVIEWER_HEAD:0:7}" > "$body"
+          code=1
+          for attempt in 1 2 3; do
+            set +e
+            gh pr comment "$CI_REVIEWER_PR" --body-file "$body"
+            code=$?
+            set -e
+            if [ "$code" -eq 0 ]; then
+              echo 'NO VERDICT (review lost)'
+              exit 1
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * 10))
+            fi
+          done
+          exit "$code"

@@ -1,0 +1,20 @@
+{
+  "file": "point/referral-bonus-settle.ts",
+  "module": "point",
+  "calls": 12,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": true,
+  "models": [
+    {
+      "model": "Conversion",
+      "calls": 7,
+      "passingSession": 0
+    },
+    {
+      "model": "ReferralPayout",
+      "calls": 5,
+      "passingSession": 0
+    }
+  ]
+}

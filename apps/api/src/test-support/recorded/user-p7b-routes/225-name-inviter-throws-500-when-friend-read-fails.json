@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/user/referral-inviter",
+    "body": {
+      "code": "W4R8PT"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "123",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7b-3Dq4AsSB0qpd12kOexHv4/WX+lo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T08:45:00.000Z",
+      "path": "/user/referral-inviter"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /user/referral-inviter -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

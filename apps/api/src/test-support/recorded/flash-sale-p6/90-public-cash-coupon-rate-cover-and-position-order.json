@@ -1,0 +1,109 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/flash-sale/current?country=HR"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-length": "834",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"342-zJWFGp1a0Yr5Oc6pch+bvpBSDlU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "status": "live",
+      "serverNow": "2026-11-15T05:00:00.000Z",
+      "campaign": {
+        "id": "65a000000000000000000001",
+        "title": "Cash And Rate",
+        "subtitle": "Cash And Rate subtitle",
+        "startsAt": "2026-11-15T04:00:00.000Z",
+        "endsAt": "2026-11-15T08:00:00.000Z",
+        "items": [
+          {
+            "kind": "coupon",
+            "id": "64c000000000000000000001",
+            "brandId": "64b000000000000000000001",
+            "brandName": "Shopee",
+            "logoUrl": "https://media.gogocash.co/brands/shopee.webp",
+            "imageUrl": "https://media.gogocash.co/brands/shopee-cover.webp",
+            "title": "Coupon 0001",
+            "value": {
+              "type": "cash",
+              "amountMinor": 5000,
+              "currency": "THB"
+            }
+          },
+          {
+            "kind": "brand",
+            "id": "64b000000000000000000001",
+            "brandId": "64b000000000000000000001",
+            "brandName": "Shopee",
+            "logoUrl": "https://media.gogocash.co/brands/shopee.webp",
+            "imageUrl": "https://media.gogocash.co/brands/shopee-cover.webp",
+            "title": "Shopee",
+            "value": null,
+            "cashbackRate": "5%"
+          }
+        ]
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"op\":\"find\",\"command\":{\"find\":\"flash_sale_campaigns\",\"filter\":{\"market\":\"HR\",\"enabled\":true,\"ends_at\":{\"$gt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"starts_at\":{\"$lte\":{\"$date\":\"2026-11-15T17:00:00.000Z\"}}},\"sort\":{\"starts_at\":1,\"_id\":1},\"limit\":1,\"singleBatch\":true}}",
+      "{\"op\":\"find\",\"command\":{\"find\":\"coupons\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c000000000000000000001\"}]},\"archived_at\":{\"$exists\":false}},\"projection\":{\"_id\":1,\"name\":1,\"offer_id\":1,\"discount\":1,\"discount_type\":1,\"discount_currency\":1,\"start_date\":1,\"end_date\":1,\"start_time\":1,\"end_time\":1,\"quantity\":1,\"quantity_used\":1,\"unlimited_amount_enabled\":1,\"disabled\":1}}}",
+      "{\"op\":\"find\",\"command\":{\"find\":\"offers\",\"filter\":{\"$and\":[{\"$or\":[{\"is_global\":true},{\"countries_iso\":{\"$in\":[\"HR\",\"INTERNATIONAL\",\"GLOBAL\"]}}]}],\"_id\":{\"$in\":[{\"$oid\":\"64b000000000000000000001\"}]},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false},\"source\":{\"$ne\":\"manual\"},\"offer_id\":{\"$type\":\"number\",\"$gt\":0},\"merchant_id\":{\"$type\":\"number\",\"$gt\":0}},\"projection\":{\"_id\":1,\"brand_id\":1,\"source\":1,\"offer_id\":1,\"merchant_id\":1,\"offer_name\":1,\"offer_name_display\":1,\"commission_store\":1,\"product_type\":1,\"logo\":1,\"logo_desktop\":1,\"logo_mobile\":1,\"logo_circle\":1,\"logo_asset\":1,\"banner\":1,\"banner_mobile\":1,\"banner_asset\":1}}}",
+      "{\"op\":\"find\",\"command\":{\"find\":\"brands\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64d000000000000000000001\"}]},\"disabled\":{\"$ne\":true}},\"projection\":{\"brand_name\":1,\"logo\":1,\"logo_asset\":1,\"logo_circle\":1,\"logo_circle_asset\":1,\"banner\":1,\"banner_asset\":1}}}"
+    ],
+    "warnings": [],
+    "tables": {
+      "campaigns": [
+        {
+          "_id": {
+            "$oid": "65a000000000000000000001"
+          },
+          "market": "HR",
+          "title": "Cash And Rate",
+          "subtitle": "Cash And Rate subtitle",
+          "starts_at": {
+            "$date": "2026-11-15T04:00:00.000Z"
+          },
+          "ends_at": {
+            "$date": "2026-11-15T08:00:00.000Z"
+          },
+          "enabled": true,
+          "items": [
+            {
+              "kind": "offer",
+              "ref_id": {
+                "$oid": "64b000000000000000000001"
+              },
+              "position": 1
+            },
+            {
+              "kind": "coupon",
+              "ref_id": {
+                "$oid": "64c000000000000000000001"
+              },
+              "position": 0
+            }
+          ],
+          "created_by": "seed-admin",
+          "updated_by": "seed-admin",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      ],
+      "locks": [],
+      "activity": []
+    }
+  }
+}

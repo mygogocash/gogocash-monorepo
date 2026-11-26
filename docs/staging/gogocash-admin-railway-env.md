@@ -1,5 +1,10 @@
 # Staging admin (`gogocash-admin`) — Railway env fix (T-013)
 
+> **Retired.** `admin-staging.gogocash.co` was retired on 25 Nov 2026, on
+> Fronk's word: staging is the preview environment, and its admin is
+> `https://admin-preview.gogocash.co`. This runbook is kept for the record. The
+> DNS record still exists; removing it is a separate decision.
+
 **Symptom:** https://admin-staging.gogocash.co loads sign-in but API calls hit production or `/api/mock`; login loops or edits do not reach `api-staging`.
 
 **Root cause (2026-07-02):** Railway **staging** service `gogocash-admin` had production `*.up.railway.app` URLs and no `NEXTAUTH_SECRET`. `NEXT_PUBLIC_*` is **inlined at Docker build time** — changing vars alone requires a **redeploy**.

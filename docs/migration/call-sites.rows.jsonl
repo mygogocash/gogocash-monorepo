@@ -1,12 +1,12 @@
 {"module":"accesstrade","calls":7,"inTransaction":0}
 
-{"module":"admin","calls":135,"inTransaction":31}
+{"module":"admin","calls":133,"inTransaction":31}
 
 {"module":"admin/activity","calls":10,"inTransaction":1}
 
 {"module":"admin/affiliate-catalog","calls":1,"inTransaction":0}
 
-{"module":"admin/brand-grouping","calls":54,"inTransaction":5}
+{"module":"admin/brand-grouping","calls":53,"inTransaction":3}
 
 {"module":"admin/brand-match","calls":3,"inTransaction":0}
 
@@ -70,7 +70,7 @@
 
 {"module":"admin/tracking-test-orders","calls":3,"inTransaction":0}
 
-{"module":"admin/transactions","calls":19,"inTransaction":0}
+{"module":"admin/transactions","calls":16,"inTransaction":0}
 
 {"module":"admin/universal-search","calls":8,"inTransaction":0}
 
@@ -146,13 +146,13 @@
 
 {"module":"notification-campaign","calls":47,"inTransaction":0}
 
-{"module":"offer","calls":104,"inTransaction":12}
+{"module":"offer","calls":99,"inTransaction":9}
 
 {"module":"ops-alert","calls":41,"inTransaction":0}
 
 {"module":"optimise","calls":5,"inTransaction":0}
 
-{"module":"partner","calls":22,"inTransaction":0}
+{"module":"partner","calls":18,"inTransaction":0}
 
 {"module":"partner/chain","calls":1,"inTransaction":0}
 
@@ -162,7 +162,7 @@
 
 {"module":"point","calls":188,"inTransaction":14}
 
-{"module":"policy","calls":113,"inTransaction":89}
+{"module":"policy","calls":112,"inTransaction":88}
 
 {"module":"problem-report","calls":5,"inTransaction":0}
 

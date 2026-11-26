@@ -318,6 +318,8 @@ describeLocalMongo(
           conversions as never,
           undefined as never,
           lineStore as never,
+          users as never,
+          fees as never,
         ),
         users as never,
         lifecycle,

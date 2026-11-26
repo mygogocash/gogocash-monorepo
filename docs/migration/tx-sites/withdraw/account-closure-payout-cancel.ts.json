@@ -1,0 +1,23 @@
+{
+  "file": "withdraw/account-closure-payout-cancel.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "withdraw/account-closure-payout-cancel.ts",
+      "enclosing": "rejectPendingAccountClosurePayout",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "userModel",
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "currentWriteFence()?.assertInSession",
+        "rejectInSession"
+      ],
+      "unresolved": false
+    }
+  ]
+}

@@ -161,6 +161,11 @@ function build() {
       ),
     ),
   };
+  const memberModel = {
+    findById: jest.fn((id: unknown) =>
+      queryReturning(users[String(id)] ?? null),
+    ),
+  };
   const service = new ConversionIngestService(
     store.model as never,
     offerModel as never,
@@ -170,12 +175,9 @@ function build() {
       store.model as never,
       undefined as never,
       undefined as never,
+      memberModel as never,
     ),
-    {
-      findById: jest.fn((id: unknown) =>
-        queryReturning(users[String(id)] ?? null),
-      ),
-    } as never,
+    memberModel as never,
     lifecycle,
   );
   const row = () => store.docs[0];

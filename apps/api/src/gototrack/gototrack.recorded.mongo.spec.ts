@@ -183,7 +183,7 @@ describeLocalMongo(
           GOTOTRACK_ENABLED: undefined,
           CF_EDGE_SECRET: undefined,
           E2E_DISABLE_RATE_LIMIT: undefined,
-          MAINTENANCE_WRITES_FROZEN: undefined,
+          MAINTENANCE_WRITES_FROZEN_ENABLED: undefined,
         },
         effects: {
           warnings: loggerWarningLog(),
@@ -880,33 +880,27 @@ describeLocalMongo(
         '89-merchants-catalog-invalid-country-fallback',
         get('/gototrack/merchants?country=invalid'),
       ],
+      [
+        '90-settings-disable-screenshot-recovery',
+        post('/gototrack/settings', { screenshotRecoveryEnabled: false }),
+      ],
     ];
 
     type CommandRow = { op?: string; collection?: string };
+    type ConcurrentEntry = { concurrent: CommandRow[] };
 
-    const findCommandIndexes = (
-      commands: unknown[],
-      collection: string,
-    ): number => {
-      const index = commands.findIndex(
-        (row) =>
-          typeof row === 'object' &&
-          row !== null &&
-          (row as CommandRow).op === 'find' &&
-          (row as CommandRow).collection === collection,
-      );
-      expect(index).toBeGreaterThanOrEqual(0);
-      return index;
-    };
-
-    const assertFindOrder = (
-      commands: unknown[],
-      first: string,
-      second: string,
+    const assertConcurrentFinds = (
+      entries: unknown,
+      collections: string[],
     ): void => {
-      const firstAt = findCommandIndexes(commands, first);
-      const secondAt = findCommandIndexes(commands, second);
-      expect(firstAt).toBeLessThan(secondAt);
+      expect(Array.isArray(entries)).toBe(true);
+      const list = entries as ConcurrentEntry[];
+      expect(list).toHaveLength(1);
+      const concurrent = list[0].concurrent;
+      expect(concurrent.every((row) => row.op === 'find')).toBe(true);
+      expect(concurrent.map((row) => row.collection).sort()).toEqual(
+        [...collections].sort(),
+      );
     };
 
     const assertTtlIndex = async (
@@ -1428,22 +1422,19 @@ describeLocalMongo(
     it('71-parallel-promise-all-read-order', async () => {
       jest.setSystemTime(STEP_CLOCK);
       const commands = mongoCommandLog(connRef, WATCHED);
-      await commands.begin();
-      await request(server())
-        .get('/gototrack/merchants?country=TH')
-        .expect(200);
-      assertFindOrder(
-        (await commands.end()) as unknown[],
-        'gogosense_merchants',
-        'offers',
+      commands.begin();
+      await commands.concurrently(() =>
+        request(server()).get('/gototrack/merchants?country=TH').expect(200),
       );
-      await commands.begin();
-      await request(server()).get('/gototrack/timeline').expect(200);
-      assertFindOrder(
-        (await commands.end()) as unknown[],
+      assertConcurrentFinds(commands.end(), ['gogosense_merchants', 'offers']);
+      commands.begin();
+      await commands.concurrently(() =>
+        request(server()).get('/gototrack/timeline').expect(200),
+      );
+      assertConcurrentFinds(commands.end(), [
         'gogosense_detection_events',
         'gogosense_activation_events',
-      );
+      ]);
     });
 
     it('31-merchants-catalog-store-failure', () =>

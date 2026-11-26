@@ -1,0 +1,20 @@
+{
+  "file": "offer/top-brand-membership.mongo.adapter.ts",
+  "module": "offer",
+  "calls": 6,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "TopBrandConfig",
+      "calls": 3,
+      "passingSession": 0
+    }
+  ]
+}

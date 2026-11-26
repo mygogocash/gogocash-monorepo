@@ -1,0 +1,15 @@
+{
+  "file": "quest-provisional-score/quest-provisional-score.worker.ts",
+  "module": "quest-provisional-score",
+  "calls": 7,
+  "inTransaction": 2,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "QuestProvisionalScoreJob",
+      "calls": 7,
+      "passingSession": 2
+    }
+  ]
+}

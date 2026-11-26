@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+for v in $(git rev-parse --local-env-vars); do unset "$v"; done
 # Tests for close-guard.sh with the stub gh. Nothing here talks to GitHub.
 # usage: test-close-guard.sh [close-guard.sh]   (needs jq)
 # CARD_TEST_SHELL=zsh runs close-guard.sh through zsh (it must hand itself to bash).

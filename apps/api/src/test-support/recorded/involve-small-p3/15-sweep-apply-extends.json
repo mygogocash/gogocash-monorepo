@@ -1,0 +1,212 @@
+{
+  "call": {
+    "service": "MintLedgerRetentionService",
+    "method": "sweep",
+    "apply": true
+  },
+  "output": {
+    "result": {
+      "due": 2,
+      "extended": 1,
+      "unchanged": 1,
+      "skipped_member": 0,
+      "truncated": false
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "status": "committed",
+          "expires_at": {
+            "$gt": {
+              "$date": "2026-11-22T05:00:00.000Z"
+            },
+            "$lte": {
+              "$date": "2026-11-25T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": 10001,
+        "sort": [
+          [
+            "expires_at",
+            1
+          ]
+        ],
+        "projection": {
+          "_id": 1,
+          "user_id": 1,
+          "offer_id": 1,
+          "created_at": 1,
+          "expires_at": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "6398a1000000000000000002"
+              },
+              {
+                "$oid": "6398a1000000000000000001"
+              }
+            ]
+          },
+          "anonymized_at": null,
+          "deletion_requested_at": null
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": {
+            "$in": [
+              5116
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "merchant_id": 1,
+          "provider_offer_id": 1,
+          "provider_merchant_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "user_id": {
+            "$in": [
+              {
+                "$oid": "6398a1000000000000000002"
+              },
+              {
+                "$oid": "6398a1000000000000000001"
+              }
+            ]
+          },
+          "offer_id": {
+            "$in": [
+              5116,
+              77
+            ]
+          },
+          "source": {
+            "$nin": [
+              "optimise",
+              "accesstrade",
+              "impact"
+            ]
+          },
+          "datetime_conversion": {
+            "$gte": {
+              "$date": "2026-08-25T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": 20000,
+        "sort": [
+          [
+            "datetime_conversion",
+            -1
+          ],
+          [
+            "_id",
+            -1
+          ]
+        ],
+        "projection": {
+          "user_id": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "conversion_status": 1,
+          "datetime_conversion": 1,
+          "lifecycle_occurred_at": 1,
+          "updatedAt": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "_id": "6398c1000000000000000001",
+          "status": "committed",
+          "expires_at": {
+            "$gt": {
+              "$date": "2026-11-22T05:15:00.000Z"
+            }
+          }
+        },
+        "update": {
+          "$max": {
+            "expires_at": {
+              "$date": "2026-11-29T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "warnings": [],
+    "unmapped_rejection_notes": [],
+    "rejection_reason_note_maps": [],
+    "affiliate_mint_reservations": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": "6398c1000000000000000001",
+          "source": "involve",
+          "status": "committed",
+          "user_id": {
+            "$oid": "6398a1000000000000000001"
+          },
+          "offer_id": 5116,
+          "merchant_id": 77,
+          "destination_url": "https://recorded.example.test/involve-small-p3",
+          "destination_hash": "6398c1000000000000000001",
+          "owner_token": "recorded-owner",
+          "attempt_token": "recorded-attempt",
+          "lease_expires_at": {
+            "$date": "2026-11-24T05:00:00.000Z"
+          },
+          "created_at": {
+            "$date": "2026-08-26T05:00:00.000Z"
+          },
+          "updated_at": {
+            "$date": "2026-08-26T05:00:00.000Z"
+          },
+          "expires_at": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
+    "opsAlertCalls": []
+  }
+}

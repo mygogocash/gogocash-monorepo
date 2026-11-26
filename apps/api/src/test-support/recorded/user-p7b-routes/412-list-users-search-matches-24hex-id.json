@@ -1,0 +1,187 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/user?search=639901000000000000000026"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "196",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c4-dRn0t0Y1aIKr5TY+xFdyXNHIugY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "639901000000000000000026",
+          "username": "twelve_user",
+          "email": "twelve@example.invalid",
+          "address": "0x1212",
+          "market": "TH"
+        }
+      ],
+      "pagination": {
+        "page": 1,
+        "limit": 10,
+        "total": 1,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "username": {
+                    "$regex": "639901000000000000000026",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "email": {
+                    "$regex": "639901000000000000000026",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "address": {
+                    "$regex": "639901000000000000000026",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "mobile": {
+                    "$regex": "639901000000000000000026",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "_id": {
+                    "$oid": "639901000000000000000026"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "$or": [
+            {
+              "username": {
+                "$regex": "639901000000000000000026",
+                "$options": "i"
+              }
+            },
+            {
+              "email": {
+                "$regex": "639901000000000000000026",
+                "$options": "i"
+              }
+            },
+            {
+              "address": {
+                "$regex": "639901000000000000000026",
+                "$options": "i"
+              }
+            },
+            {
+              "mobile": {
+                "$regex": "639901000000000000000026",
+                "$options": "i"
+              }
+            },
+            {
+              "_id": {
+                "$oid": "639901000000000000000026"
+              }
+            }
+          ]
+        },
+        "limit": 10,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "username": 1,
+          "email": 1,
+          "address": 1,
+          "market": 1
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T11:52:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "user.list_viewed",
+          "entity_type": "user",
+          "summary": "Viewed customer list",
+          "metadata": {
+            "result_count": 1,
+            "page": 1,
+            "limit": 10,
+            "query_kind": "objectid",
+            "query_len": 24,
+            "subject_ids": [
+              "639901000000000000000026"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T11:52:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "rows": {},
+    "activity": [
+      {
+        "access_kind": "read",
+        "action": "user.list_viewed",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "actor_type": "admin",
+        "entity_type": "user",
+        "expire_at": "occurred_at + 365 days",
+        "metadata": {
+          "limit": 10,
+          "page": 1,
+          "query_kind": "objectid",
+          "query_len": 24,
+          "result_count": 1,
+          "subject_ids": [
+            "639901000000000000000026"
+          ]
+        },
+        "occurred_at": {},
+        "summary": "Viewed customer list"
+      }
+    ],
+    "standInCalls": [],
+    "logs": []
+  }
+}

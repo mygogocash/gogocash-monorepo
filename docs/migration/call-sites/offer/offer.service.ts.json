@@ -1,0 +1,55 @@
+{
+  "file": "offer/offer.service.ts",
+  "module": "offer",
+  "calls": 13,
+  "inTransaction": 1,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 3,
+      "passingSession": 1
+    },
+    {
+      "model": "Brand",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "FeaturedSearchTerm",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "Conversion",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Deeplink",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Quest",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "SearchBlacklist",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "SearchBoostRule",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

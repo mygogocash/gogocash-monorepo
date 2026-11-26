@@ -1,0 +1,15 @@
+{
+  "file": "admin/subscriptions/subscription-plans.mongo.adapter.ts",
+  "module": "admin/subscriptions",
+  "calls": 5,
+  "inTransaction": 4,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "SubscriptionPlan",
+      "calls": 5,
+      "passingSession": 4
+    }
+  ]
+}

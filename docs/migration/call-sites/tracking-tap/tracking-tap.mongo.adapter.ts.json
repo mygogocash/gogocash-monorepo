@@ -1,0 +1,20 @@
+{
+  "file": "tracking-tap/tracking-tap.mongo.adapter.ts",
+  "module": "tracking-tap",
+  "calls": 10,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "TrackingTap",
+      "calls": 9,
+      "passingSession": 0
+    },
+    {
+      "model": "Offer",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}
