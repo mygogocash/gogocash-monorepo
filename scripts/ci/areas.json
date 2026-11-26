@@ -212,6 +212,7 @@
         ".githooks/pre-push",
         ".depot/workflows/ci.yml",
         ".depot/workflows/devsecops.yml",
+        ".depot/workflows/public-sourcemap-probe.yml",
         ".depot/workflows/pre-deploy-verify.yml",
         "scripts/promote*",
         "scripts/release-readiness*",

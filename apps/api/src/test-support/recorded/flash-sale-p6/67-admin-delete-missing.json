@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/flash-sales/64ee00000000000000000001"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "144",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"90-5tS4dHeaurnJ57XOtShWkA8NDdc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Flash Sale not found.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/flash-sales/64ee00000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"op\":\"find\",\"command\":{\"find\":\"flash_sale_campaigns\",\"filter\":{\"_id\":{\"$oid\":\"64ee00000000000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}}",
+      "{\"op\":\"abortTransaction\",\"command\":{\"abortTransaction\":1,\"autocommit\":false}}"
+    ],
+    "warnings": [],
+    "tables": {
+      "campaigns": [],
+      "locks": [],
+      "activity": []
+    }
+  }
+}

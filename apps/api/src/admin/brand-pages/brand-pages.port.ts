@@ -7,8 +7,8 @@ import type { TransactionToken } from 'src/data-access/transaction.port';
  * reads and writes offers, brands, coupons and the fee rate only through it;
  * `MongoBrandPagesAdapter` is the MongoDB side, and every adapter runs
  * `brand-pages.port.contract.ts`. The takeover line (`program-takeover.ts`)
- * and the auto-pick cron (`main-link-auto-pick.cron.ts`) have not moved: they
- * still inject their own models (#6402 Part 40b).
+ * Every production file in `admin/brand-pages/` reads and writes through it
+ * (#6402 Part 40b).
  *
  * Each method is one query the service sent before the move, call for call
  * (same filter, projection, update and options). Two pairs of the service's
@@ -103,6 +103,25 @@ export type BrandInfoPatch = {
   offer_display_tags?: unknown;
 };
 
+/** One brand as the program-takeover check reads it. */
+export type TakeoverBrandRow = {
+  readonly _id: string;
+  readonly brand_name?: string;
+  readonly program_orders?: readonly ProgramOrderEntry[];
+};
+
+/**
+ * The saved order the takeover snapshot write still expects: the country, when
+ * it was saved, whether it held an in-use id, that id, and the one to store.
+ */
+export type ProgramInUseSnapshot = {
+  readonly country: string;
+  readonly setAt: Date | null;
+  readonly knownPrevious: boolean;
+  readonly previousInUseOfferId: string | null;
+  readonly nextInUseOfferId: string | null;
+};
+
 export abstract class BrandPagesPort {
   // -------------------------------------------------------------------
   // Reads
@@ -151,6 +170,44 @@ export abstract class BrandPagesPort {
 
   /** The first fee-rate row the store keeps, whole (its `system` is the fee); null when there is none. */
   abstract firstFeeRate(): Promise<Readonly<Record<string, unknown>> | null>;
+
+  /** Every brand id that holds at least one saved program order. */
+  abstract brandsWithSavedProgramOrders(): Promise<readonly string[]>;
+
+  /**
+   * One brand for the program-takeover check: its id, its name and its saved
+   * orders; null when no brand has the id.
+   */
+  abstract brandForProgramTakeover(
+    brandId: string,
+  ): Promise<TakeoverBrandRow | null>;
+
+  /**
+   * Every link of the brand, cut to the list fields and `partner_hidden_reason`,
+   * in the order the store keeps them.
+   */
+  abstract offersForProgramTakeover(brandId: string): Promise<BrandPageRow[]>;
+
+  /**
+   * Live partner offers with a brand id, cut to the multi-link auto-pick
+   * fields, in the order the store keeps them.
+   */
+  abstract multiLinkAutoPickCandidates(): Promise<BrandPageRow[]>;
+
+  /** The `brand_id` of each offer named, as text; an offer not found is skipped. */
+  abstract brandIdsOfOffers(
+    offerIds: readonly string[],
+  ): Promise<readonly string[]>;
+
+  /** One offer's `brand_id`, as text; null when it is missing or the offer is not found. */
+  abstract brandIdOfOffer(offerId: string): Promise<string | null>;
+
+  /**
+   * Every brand id whose saved orders name the offer in `offer_ids`; ids only.
+   */
+  abstract brandsWithOfferInProgramOrders(
+    offerId: string,
+  ): Promise<readonly string[]>;
 
   // -------------------------------------------------------------------
   // Writes
@@ -207,4 +264,13 @@ export abstract class BrandPagesPort {
    * its country, offer id, who and when, and nothing else.
    */
   abstract takeBackSystemPick(brandId: string, pick: SystemPick): Promise<void>;
+
+  /**
+   * Sets the in-use offer id on the saved order that still matches the
+   * snapshot; answers whether the store changed the brand.
+   */
+  abstract moveProgramInUseSnapshot(
+    brandId: string,
+    snapshot: ProgramInUseSnapshot,
+  ): Promise<boolean>;
 }

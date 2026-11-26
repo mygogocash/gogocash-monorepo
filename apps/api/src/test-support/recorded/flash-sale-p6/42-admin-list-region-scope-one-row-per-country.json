@@ -1,0 +1,204 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/flash-sales"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1115",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"45b-s32Rinugy858AdRxppd5JCZoBOU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "campaigns": [
+        {
+          "id": "65a000000000000000000004",
+          "market": "LA",
+          "title": "Laos",
+          "subtitle": "Laos subtitle",
+          "startsAt": "2026-11-15T04:00:00.000Z",
+          "endsAt": "2026-11-15T08:00:00.000Z",
+          "enabled": true,
+          "items": [],
+          "createdAt": "2026-11-15T05:00:00.000Z",
+          "updatedAt": "2026-11-15T05:00:00.000Z"
+        },
+        {
+          "id": "65a000000000000000000003",
+          "market": "PH",
+          "title": "Philippines",
+          "subtitle": "Philippines subtitle",
+          "startsAt": "2026-11-15T04:00:00.000Z",
+          "endsAt": "2026-11-15T08:00:00.000Z",
+          "enabled": true,
+          "items": [],
+          "createdAt": "2026-11-15T05:00:00.000Z",
+          "updatedAt": "2026-11-15T05:00:00.000Z"
+        },
+        {
+          "id": "65a000000000000000000002",
+          "market": "VN",
+          "title": "Vietnam",
+          "subtitle": "Vietnam subtitle",
+          "startsAt": "2026-11-15T04:00:00.000Z",
+          "endsAt": "2026-11-15T08:00:00.000Z",
+          "enabled": true,
+          "items": [],
+          "createdAt": "2026-11-15T05:00:00.000Z",
+          "updatedAt": "2026-11-15T05:00:00.000Z"
+        },
+        {
+          "id": "65a000000000000000000001",
+          "market": "TH",
+          "title": "Thailand",
+          "subtitle": "Thailand subtitle",
+          "startsAt": "2026-11-15T04:00:00.000Z",
+          "endsAt": "2026-11-15T08:00:00.000Z",
+          "enabled": true,
+          "items": [],
+          "createdAt": "2026-11-15T05:00:00.000Z",
+          "updatedAt": "2026-11-15T05:00:00.000Z"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"op\":\"find\",\"command\":{\"find\":\"flash_sale_campaigns\",\"filter\":{\"market\":{\"$in\":[\"TH\",\"VN\",\"PH\",\"LA\"]}},\"sort\":{\"starts_at\":-1,\"_id\":-1},\"limit\":200}}"
+    ],
+    "warnings": [],
+    "tables": {
+      "campaigns": [
+        {
+          "_id": {
+            "$oid": "65a000000000000000000001"
+          },
+          "market": "TH",
+          "title": "Thailand",
+          "subtitle": "Thailand subtitle",
+          "starts_at": {
+            "$date": "2026-11-15T04:00:00.000Z"
+          },
+          "ends_at": {
+            "$date": "2026-11-15T08:00:00.000Z"
+          },
+          "enabled": true,
+          "items": [],
+          "created_by": "seed-admin",
+          "updated_by": "seed-admin",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        {
+          "_id": {
+            "$oid": "65a000000000000000000002"
+          },
+          "market": "VN",
+          "title": "Vietnam",
+          "subtitle": "Vietnam subtitle",
+          "starts_at": {
+            "$date": "2026-11-15T04:00:00.000Z"
+          },
+          "ends_at": {
+            "$date": "2026-11-15T08:00:00.000Z"
+          },
+          "enabled": true,
+          "items": [],
+          "created_by": "seed-admin",
+          "updated_by": "seed-admin",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        {
+          "_id": {
+            "$oid": "65a000000000000000000003"
+          },
+          "market": "PH",
+          "title": "Philippines",
+          "subtitle": "Philippines subtitle",
+          "starts_at": {
+            "$date": "2026-11-15T04:00:00.000Z"
+          },
+          "ends_at": {
+            "$date": "2026-11-15T08:00:00.000Z"
+          },
+          "enabled": true,
+          "items": [],
+          "created_by": "seed-admin",
+          "updated_by": "seed-admin",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        {
+          "_id": {
+            "$oid": "65a000000000000000000004"
+          },
+          "market": "LA",
+          "title": "Laos",
+          "subtitle": "Laos subtitle",
+          "starts_at": {
+            "$date": "2026-11-15T04:00:00.000Z"
+          },
+          "ends_at": {
+            "$date": "2026-11-15T08:00:00.000Z"
+          },
+          "enabled": true,
+          "items": [],
+          "created_by": "seed-admin",
+          "updated_by": "seed-admin",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        {
+          "_id": {
+            "$oid": "65a000000000000000000005"
+          },
+          "market": "BN",
+          "title": "Outside",
+          "subtitle": "Outside subtitle",
+          "starts_at": {
+            "$date": "2026-11-21T00:00:00.000Z"
+          },
+          "ends_at": {
+            "$date": "2026-11-21T03:00:00.000Z"
+          },
+          "enabled": true,
+          "items": [],
+          "created_by": "seed-admin",
+          "updated_by": "seed-admin",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      ],
+      "locks": [],
+      "activity": []
+    }
+  }
+}

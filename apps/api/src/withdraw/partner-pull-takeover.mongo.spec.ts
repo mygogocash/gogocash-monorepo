@@ -463,7 +463,9 @@ describeLocalMongo(
         { freezeMatchingInSession: async () => 0 } as never,
       );
       // The Fee Structure is the 14th positional argument and the line store
-      // the 15th, so the lock and the take-back line can run.
+      // the 15th, so the lock and the take-back line can run. #6466 Part 9:
+      // without a session they run behind the port, so the adapter takes the
+      // members and the Fee Structure too (its arguments 6 and 7).
       const ingest = new ConversionIngestService(
         conversions as never,
         offers as never,
@@ -473,6 +475,8 @@ describeLocalMongo(
           conversions as never,
           undefined as never,
           lines as never,
+          users as never,
+          fees as never,
         ),
         users as never,
         lifecycle,

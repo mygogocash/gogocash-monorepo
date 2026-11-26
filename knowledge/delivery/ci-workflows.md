@@ -74,10 +74,15 @@ SHA.
 
 ⚠️ **Backup ownership and secret hygiene (money-path PII).** Railway's
 `mongo-backup` service is the sole scheduled producer (`0 17 * * *` UTC). The
-Depot does not produce dumps. The recurring verifier gets only four
-workflow-scoped, read-only `MONGO_BACKUP_R2_*` values. Railway alone holds
-`MONGO_BACKUP_URI` and the write-capable backup R2 token. Never reuse app
-`R2_*`.
+Depot does not produce dumps. The recurring verifier names four
+`MONGO_BACKUP_R2_*` values, meant to be read-only, but they are not
+workflow-scoped: probe 5 (Draft #7072, 26 Nov 2026) found all four,
+`RESTORE_DRILL_DEADMAN_URL` and a Depot secret named `MONGO_BACKUP_URI`
+present in a pull request run of a new workflow file (presence only, no value
+read), although only retired workflows name `MONGO_BACKUP_URI`. Railway's
+backup service holds `MONGO_BACKUP_URI` and the write-capable backup R2 token.
+Limiting each Depot secret to the branches its jobs run on is Fronk's step.
+Never reuse app `R2_*`.
 
 ⚠️ **Railway image pull.** `images.yml` publishes GHCR tags; Railway still
 builds from Dockerfiles until each service Source is flipped — see
