@@ -4950,6 +4950,43 @@ export function describeConversionIngestPortContract(
           );
         });
 
+        it("restores the wanted order when another order's take-back of the same episode is open and stored before it, and leaves that order open", async () => {
+          process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+          await seedStandIns();
+          // Open at the same episode, so it meets every condition of the
+          // marker close but the order's own id: a close that lost the id
+          // would clear this order and leave the wanted one open.
+          const decoy = confirmedOrder(2, {
+            partner_reversal_open_at: day(9),
+            partner_reversal_count: 1,
+          });
+          const wanted = confirmedOrder(1, {
+            partner_reversal_open_at: day(9),
+            partner_reversal_count: 1,
+          });
+          await h.storeConversions([decoy, wanted]);
+          await h.storeCompensations([takeBackLine(1, idOf(wanted), MEMBER)]);
+
+          await expect(
+            h.port().applyPartnerReversal(reversalNotice('approved'), PULL),
+          ).resolves.toEqual({
+            refuseNotice: false,
+            outcome: 'restored',
+            episode: 1,
+            amount: 50,
+            currency: 'THB',
+          });
+
+          const restores = await linesOf('restore');
+          expect(restores).toHaveLength(1);
+          expectLine(restores[0], 'restore', MEMBER, idOf(wanted));
+          await otherLineUntouched();
+          await expectStored(
+            [decoy, without(wanted, 'partner_reversal_open_at')],
+            [idOf(wanted)],
+          );
+        });
+
         it.each<[string, Row, Row, PartnerReversalNotice, Row, number]>([
           [
             'an approval read by a postback, which is not authoritative',
@@ -5206,6 +5243,76 @@ export function describeConversionIngestPortContract(
           await expectStored([wanted]);
         });
 
+        it('refuses an operator write for the wanted order with an open take-back when an order under another conversion id with none is stored before it, and leaves both as they were', async () => {
+          await seedStandIns();
+          // No open take-back: an operator read that lost the conversion id
+          // would find this order first and let the write through.
+          const decoy = confirmedOrder(2);
+          const wanted = confirmedOrder(1, {
+            partner_reversal_open_at: day(9),
+            partner_reversal_count: 1,
+          });
+          await h.storeConversions([decoy, wanted]);
+
+          await expect(
+            h.port().applyPartnerReversal(reversalNotice('rejected'), OPERATOR),
+          ).resolves.toEqual({
+            refuseNotice: true,
+            outcome: 'operator_refused',
+            reason: 'open_take_back',
+            episode: 1,
+          });
+
+          expect(await h.storedAdjustments()).toHaveLength(1);
+          await otherLineUntouched();
+          await expectStored([decoy, wanted]);
+        });
+
+        it.each(NETWORK_ADDRESS_DECOYS)(
+          'for an Optimise operator rejection, refuses the write for the wanted order with an open take-back when %s with none is stored before it',
+          async (_label, over, omit) => {
+            await seedStandIns();
+            const address = {
+              source: 'optimise',
+              provider_account: 'acct-a',
+              provider_conversion_id: 'OPT-1',
+            };
+            // The same member's Confirmed order with no open take-back, at an
+            // address that differs from the notice's in one part alone.
+            const decoy = confirmedOrder(
+              1,
+              { _id: hex(763), ...address, ...over },
+              omit,
+            );
+            const wanted = confirmedOrder(1, {
+              ...address,
+              partner_reversal_open_at: day(9),
+              partner_reversal_count: 1,
+            });
+            await h.storeConversions([decoy, wanted]);
+
+            await expect(
+              h.port().applyPartnerReversal(
+                networkNotice(1, {
+                  aff_sub1: `user_id:${MEMBER}`,
+                  conversion_status: 'rejected',
+                  rejection_reason_type: 'cancelled_or_returned',
+                }),
+                OPERATOR,
+              ),
+            ).resolves.toEqual({
+              refuseNotice: true,
+              outcome: 'operator_refused',
+              reason: 'open_take_back',
+              episode: 1,
+            });
+
+            expect(await h.storedAdjustments()).toHaveLength(1);
+            await otherLineUntouched();
+            await expectStored([decoy, wanted]);
+          },
+        );
+
         it('judges the wanted order when an order under another conversion id is stored before it, and leaves that order as it was', async () => {
           process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
           await seedStandIns();
@@ -5393,6 +5500,60 @@ export function describeConversionIngestPortContract(
             [idOf(wanted)],
           );
         });
+
+        it.each<[string, string]>([
+          ['the closed account', MEMBER],
+          ['the kept account', KEPT_MEMBER],
+        ])(
+          "after a merge, finishes the take-back from the line already stored on %s under the order's key: the stored amount answered, no second line, the marker opened",
+          async (_label, holder) => {
+            process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+            await h.storeOffers(CATALOGUE);
+            await h.storeFeeStructures([FEE_STRUCTURE]);
+            await h.storeMembers([
+              { _id: MEMBER, merged_into_user_id: KEPT_MEMBER },
+              { _id: KEPT_MEMBER },
+              { _id: OTHER_MEMBER },
+            ]);
+            const wanted = confirmedOrder(1);
+            await h.storeConversions([wanted]);
+            // The line is found only through `holder`, one of the merged
+            // member's two accounts. Its amount is its own (45 THB), so a
+            // lookup that lost that account answers 50 or writes a second line.
+            await h.storeCompensations([sameKeyLine(idOf(wanted), holder)]);
+            const from = Date.now();
+
+            await expect(
+              h
+                .port()
+                .applyPartnerReversal(reversalNotice('rejected'), POSTBACK),
+            ).resolves.toEqual({
+              refuseNotice: true,
+              outcome: 'take_back_recorded',
+              episode: 1,
+              amount: 45,
+              currency: 'THB',
+            });
+
+            expect(await h.storedAdjustments()).toHaveLength(1);
+            await sameKeyLineUntouched(holder, idOf(wanted));
+            const at = await writtenTime(
+              idOf(wanted),
+              'partner_reversal_open_at',
+              from,
+            );
+            await expectStored(
+              [
+                {
+                  ...wanted,
+                  partner_reversal_open_at: at,
+                  partner_reversal_count: 1,
+                },
+              ],
+              [idOf(wanted)],
+            );
+          },
+        );
 
         it('rejects on a broken store for a reversal it reads', async () => {
           await expectRejection(() =>
