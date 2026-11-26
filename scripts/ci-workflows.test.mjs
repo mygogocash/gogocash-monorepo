@@ -1569,6 +1569,23 @@ test('the api test shards run test:ci with 4 workers, and the local test script 
   assert.match(scripts.test, /--maxWorkers=2\b/, 'the local test script must keep 2 workers');
 });
 
+test('the api test shards ride the 4-vCPU runner (#7020 cut 1)', () => {
+  // In their last 12 pull request runs on depot-ubuntu-24.04-8 (24-25 Nov
+  // 2026), the shards used 57% to 60% of the CPU on average and peaked at 26%
+  // of its 32 GB, which is 52% of the 4-vCPU box's 16 GB. test:ci pins
+  // --maxWorkers=4 (the test above), so the 4-vCPU box runs the same four jest
+  // workers; jest's own default, availableParallelism() - 1, would run three.
+  // The join, api-test, already rides -4 (short installed jobs, below).
+  const ci = read(CI);
+  for (const job of apiShardJobs()) {
+    assert.match(
+      jobBlock(ci, job),
+      /^\s{4}runs-on:\s*depot-ubuntu-24\.04-4\s*$/m,
+      `${job} must run on depot-ubuntu-24.04-4`,
+    );
+  }
+});
+
 test('api · tests shard count: three shard jobs run jest --shard=1/3, 2/3 and 3/3, and the join expects three', () => {
   const ci = read(CI);
   const jobs = [...stripComments(ci).matchAll(/^ {2}(api-test-shard[^:\s]*):\s*$/gm)].map((match) => match[1]);
@@ -2498,10 +2515,10 @@ test('native-android.yml runs eas build --local on 8-CPU Depot without leaking t
 
 test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () => {
   const ci = stripComments(read(CI));
-  // The api test shards are the split-out heavy leg; api-typecheck rides -4.
+  // The api test shards moved to -4 in #7020 cut 1; api-typecheck rides -4.
   // api-lint, repo-wide and gototrack ride 2 vCPU since #7020 cut 3 (the
   // one-size-smaller test below).
-  for (const job of [...apiShardJobs(), 'app', 'admin-test']) {
+  for (const job of ['app', 'admin-test']) {
     assert.match(
       jobBlock(ci, job),
       /^\s{4}runs-on:\s*depot-ubuntu-24\.04-8\s*$/m,
