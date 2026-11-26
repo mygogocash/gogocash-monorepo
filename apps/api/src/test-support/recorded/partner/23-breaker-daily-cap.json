@@ -1,0 +1,66 @@
+{
+  "call": {
+    "method": "evaluate",
+    "reason": "daily_point_cap_exhausted"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "outcome": "quarantine",
+      "reason": "daily_point_cap_exhausted",
+      "breaker_event_id": "6b027c3409080706050008ff"
+    }
+  },
+  "effects": {
+    "flushAsync": null,
+    "logs": [
+      {
+        "level": "warn",
+        "message": "partner_circuit_breaker trip partner=minipay action=signup reason=daily_point_cap_exhausted day=2026-11-22 attempted=1 cap=2"
+      }
+    ],
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "partner_circuit_breaker_events",
+        "document": {
+          "partner_key": "minipay",
+          "action_key": "signup",
+          "reason": "daily_point_cap_exhausted",
+          "day_utc": "2026-11-22",
+          "attempted_points": 1,
+          "cap_points": 2,
+          "detail": null,
+          "created_at": {
+            "$date": "2026-11-22T05:23:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "partnerApps": [],
+    "partnerCredentials": [],
+    "partnerReceipts": [],
+    "breakerEvents": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6b027c3409080706050008ff"
+          },
+          "partner_key": "minipay",
+          "action_key": "signup",
+          "reason": "daily_point_cap_exhausted",
+          "day_utc": "2026-11-22",
+          "attempted_points": 1,
+          "cap_points": 2,
+          "detail": null,
+          "created_at": {
+            "$date": "2026-11-22T05:23:00.000Z"
+          }
+        }
+      }
+    ],
+    "questOutbox": []
+  }
+}

@@ -19,6 +19,10 @@ import {
   MongoCategoryIntegrityAdapter,
 } from '../src/policy/category-integrity.mongo.adapter';
 import { CategoryIntegrityService } from '../src/policy/category-integrity.service';
+import {
+  MongoPolicyAggregateAdapter,
+  POLICY_AGGREGATE_PORT_PROVIDER,
+} from '../src/policy/policy-aggregate.mongo.adapter';
 import { PolicyAggregateService } from '../src/policy/policy-aggregate.service';
 import { TRANSACTION_PORT_PROVIDER } from '../src/data-access/transaction.mongo.adapter';
 import {
@@ -169,6 +173,8 @@ suite('PolicyAggregateService — real Mongo rs0 transaction', () => {
       ],
       providers: [
         PolicyAggregateService,
+        MongoPolicyAggregateAdapter,
+        POLICY_AGGREGATE_PORT_PROVIDER,
         MongoPolicyIntegrityFenceAdapter,
         POLICY_INTEGRITY_FENCE_PORT_PROVIDER,
         POLICY_FENCE_CALLER_SESSION_PROVIDER,

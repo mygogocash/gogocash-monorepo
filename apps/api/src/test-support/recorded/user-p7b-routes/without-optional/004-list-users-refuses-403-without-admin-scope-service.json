@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/user"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "186",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ba-PtBj4IccFsnYpKzg0uPusscQqpA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Your country access could not be checked, so nothing was read or changed. Try again in a few minutes.",
+      "timestamp": "2026-11-15T05:04:00.000Z",
+      "path": "/user"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /user -> 403: Your country access could not be checked, so nothing was read or changed. Try again in a few minutes.",
+          "ForbiddenException: Your country access could not be checked, so nothing was read or changed. Try again in a few minutes."
+        ]
+      }
+    ]
+  }
+}

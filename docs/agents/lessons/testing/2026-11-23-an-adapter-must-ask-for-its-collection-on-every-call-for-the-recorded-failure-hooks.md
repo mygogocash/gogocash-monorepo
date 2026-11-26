@@ -1,0 +1,5 @@
+# An adapter must ask for its collection and its model on every call, or the recorded failure hooks miss it
+
+- Lesson: The admin recording kit fails a store call by spying at call time: `failRaw` and `afterRaw` replace `connection.collection` and wrap the collection it returns, and `failOn` and `answerOn` replace `connection().model(name)[method]` and rewrite the query's `exec`. An adapter that moves such calls must keep reaching them the same way, `this.connection.collection(name)` on every operation (a private `col()` accessor, never a collection kept from the constructor) and `this.model.method(...).exec()`, or every recorded failure step silently runs against the real store and fails its replay for a reason that is not the move.
+- Why: #6402 Part 16 moved the sign-in lockout's raw collection (steps 101-142 inject failures with `failRaw`) and the session service's two models (steps 117, 128, 133, 208, 313-316 with `failOn` and `answerOn`); keeping the per-call accessor let all 128 recorded steps replay unedited.
+- Source: #6402 Part 16 (`admin/user-admin/admin-login-lockout.mongo.adapter.ts`), 23 Nov 2026

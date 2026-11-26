@@ -1,0 +1,136 @@
+{
+  "file": "policy/policy-media-write.service.ts",
+  "wrappers": [
+    {
+      "name": "commit",
+      "file": "policy/policy-media-write.service.ts",
+      "reach": "private"
+    },
+    {
+      "name": "execute",
+      "file": "policy/policy-media-write.service.ts",
+      "reach": "public"
+    },
+    {
+      "name": "executeWithTx",
+      "file": "policy/policy-media-write.service.ts",
+      "reach": "public"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper",
+      "file": "policy/policy-media-write.service.ts",
+      "enclosing": "PolicyMediaWriteService.execute",
+      "via": "commit",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "input.commit"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "policy/policy-media-write.service.ts",
+      "enclosing": "PolicyMediaWriteService.executeWithTx",
+      "via": "commit",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "input.commit"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-media-write.service.ts",
+      "enclosing": "PolicyMediaWriteService.uploadAndMark",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.commands.confirmUpload"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-media-write.service.ts",
+      "enclosing": "PolicyMediaWriteService.uploadAndMark",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 2,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.commands.markCommitting"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-media-write.service.ts",
+      "enclosing": "PolicyMediaWriteService.recoverExpiredCommands",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.commands.claimExpired"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "policy/policy-media-write.service.ts",
+      "enclosing": "PolicyMediaWriteService.journalBeforePut",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "commandModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "PolicyMediaWritePort.journalUploading",
+        "this.integrityFence.fenceReady",
+        "this.registry.registerCommandOwned"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "policy/policy-media-write.service.ts",
+      "enclosing": "PolicyMediaWriteService.commit",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "commandModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "PolicyMediaWritePort.committingCommand",
+        "PolicyMediaWritePort.markCommitted",
+        "ownerCommit",
+        "this.integrityFence.fenceReady",
+        "this.registry.touchAttach"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-media-write.service.ts",
+      "enclosing": "PolicyMediaWriteService.resolveFailure",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.commands.claimFailedAttempt"
+      ],
+      "unresolved": true
+    }
+  ]
+}

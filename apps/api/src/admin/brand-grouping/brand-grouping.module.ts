@@ -20,6 +20,7 @@ import { BRAND_GROUPING_PORT_PROVIDER } from './brand-grouping.mongo.adapter';
 import { BrandGrouping, BrandGroupingSchema } from './brand-grouping.schema';
 import { BrandGroupingService } from './brand-grouping.service';
 import { BrandJoinController } from './brand-join.controller';
+import { BRAND_JOIN_PORT_PROVIDER } from './brand-join.mongo.adapter';
 import { BrandJoin, BrandJoinSchema } from './brand-join.schema';
 import { BrandJoinService } from './brand-join.service';
 
@@ -29,8 +30,9 @@ import { BrandJoinService } from './brand-join.service';
  * which shares grouping's write unit. Self-contained: its own controllers,
  * services and guards. Re-declaring Offer / Brand / BrandRoute here yields
  * the same connection-bound models the owning modules use. The grouping
- * service reads and writes them through `BrandGroupingPort` (#6402 Part 37);
- * the brand join (Part 38) still injects the models itself.
+ * service reads and writes them through `BrandGroupingPort` (#6402 Part 37)
+ * and the brand join through `BrandJoinPort` (Part 38); neither service
+ * injects a model.
  */
 @Module({
   imports: [
@@ -50,6 +52,7 @@ import { BrandJoinService } from './brand-join.service';
   controllers: [BrandGroupingController, BrandJoinController],
   providers: [
     BRAND_GROUPING_PORT_PROVIDER,
+    BRAND_JOIN_PORT_PROVIDER,
     BrandGroupingService,
     BrandJoinService,
     AuthAdminGuard,

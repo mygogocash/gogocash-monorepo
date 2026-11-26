@@ -1,0 +1,84 @@
+{
+  "file": "admin/money-operations/admin-money-operations.service.ts",
+  "wrappers": [
+    {
+      "name": "inTransaction",
+      "file": "admin/money-operations/admin-money-operations.service.ts",
+      "reach": "private"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/money-operations/admin-money-operations.service.ts",
+      "enclosing": "AdminMoneyOperationsService.decideHeldConversion",
+      "via": "inTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.conversionIngest.recordQuarantineKeep"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/money-operations/admin-money-operations.service.ts",
+      "enclosing": "AdminMoneyOperationsService.adjudicateMyCashback",
+      "via": "inTransaction",
+      "ordinal": 1,
+      "models": [
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "writeAdjudicatedLink"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/money-operations/admin-money-operations.service.ts",
+      "enclosing": "AdminMoneyOperationsService.claimAttach",
+      "via": "attachClaimMemberToUnattributedConversion",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "claimAttachState (no session)",
+        "hashState (no session)",
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/money-operations/admin-money-operations.service.ts",
+      "enclosing": "AdminMoneyOperationsService.changeKeepNote",
+      "via": "inTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.conversionIngest.recordQuarantineKeepNote"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "admin/money-operations/admin-money-operations.service.ts",
+      "enclosing": "AdminMoneyOperationsService.inTransaction",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "work"
+      ],
+      "unresolved": true
+    }
+  ]
+}

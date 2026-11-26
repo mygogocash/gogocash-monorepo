@@ -239,7 +239,8 @@ explicitly. Drop that flag, or lose `.npmrc` from a build context, and
 into the API production image.
 
 **Where it does execute: build time only.** `.depot/workflows/docker-cache.yml`
-fires on `pull_request` and bakes the `cache-warm` group, which includes
+bakes the `cache-warm` group on a push to `main` (a pull request runs only its
+asset validation, #7011 item 3), and that group includes
 `app-web` → `expo export --platform web` → metro. So a crafted asset committed to
 the tree is a CI/deploy-build denial of service, gated behind repo write access.
 That is a build-queue problem, not customer traffic — but it is not nothing.

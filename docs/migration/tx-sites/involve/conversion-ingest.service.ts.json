@@ -1,0 +1,210 @@
+{
+  "file": "involve/conversion-ingest.service.ts",
+  "wrappers": [
+    {
+      "name": "attachClaimMemberToUnattributedConversion",
+      "file": "involve/conversion-ingest.service.ts",
+      "reach": "public"
+    },
+    {
+      "name": "ingestUnderWriteFence",
+      "file": "involve/conversion-ingest.service.ts",
+      "reach": "private"
+    },
+    {
+      "name": "lockCashbackUnderFence",
+      "file": "involve/conversion-ingest.service.ts",
+      "reach": "private"
+    },
+    {
+      "name": "releaseQuarantinedAttribution",
+      "file": "involve/conversion-ingest.service.ts",
+      "reach": "public"
+    },
+    {
+      "name": "storeConversion",
+      "file": "involve/conversion-ingest.service.ts",
+      "reach": "private"
+    },
+    {
+      "name": "upsertConversion",
+      "file": "involve/conversion-ingest.service.ts",
+      "reach": "public"
+    },
+    {
+      "name": "upsertWithAttributionReceipt",
+      "file": "involve/conversion-ingest.service.ts",
+      "reach": "private"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "involve/conversion-ingest.service.ts",
+      "enclosing": "ConversionIngestService.upsertFromAuthoritativePull",
+      "via": "upsertWithAttributionReceipt",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "(the wrapper's own work)"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "involve/conversion-ingest.service.ts",
+      "enclosing": "ConversionIngestService.upsertFromNetworkPostback",
+      "via": "upsertWithAttributionReceipt",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "(the wrapper's own work)"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "involve/conversion-ingest.service.ts",
+      "enclosing": "ConversionIngestService.upsertWithAttributionReceipt",
+      "via": "storeConversion",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "(the wrapper's own work)"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "involve/conversion-ingest.service.ts",
+      "enclosing": "ConversionIngestService.upsertFromPostback",
+      "via": "upsertConversion",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "(the wrapper's own work)"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "involve/conversion-ingest.service.ts",
+      "enclosing": "ConversionIngestService.upsertConversion",
+      "via": "storeConversion",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "(the wrapper's own work)"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "involve/conversion-ingest.service.ts",
+      "enclosing": "ConversionIngestService.storeConversion",
+      "via": "ingestUnderWriteFence",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "(the wrapper's own work)"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "involve/conversion-ingest.service.ts",
+      "enclosing": "ConversionIngestService.storeConversion",
+      "via": "ingest",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "(the wrapper's own work)"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "involve/conversion-ingest.service.ts",
+      "enclosing": "ConversionIngestService.storeConversion",
+      "via": "lockCashbackUnderFence",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "(the wrapper's own work)"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "involve/conversion-ingest.service.ts",
+      "enclosing": "ConversionIngestService.ingestUnderWriteFence",
+      "via": "ingest",
+      "ordinal": 1,
+      "models": [
+        "conversionModel",
+        "feeRateModel",
+        "offerModel",
+        "userModel",
+        "walletAdjustmentModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "fence.assertInSession",
+        "this.judgePartnerReversal",
+        "this.lockCashback"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "involve/conversion-ingest.service.ts",
+      "enclosing": "ConversionIngestService.lockCashbackUnderFence",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "conversionModel",
+        "feeRateModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "fence.assertInSession",
+        "this.lockCashback"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "involve/conversion-ingest.service.ts",
+      "enclosing": "ConversionIngestService.releaseQuarantinedAttribution",
+      "via": "ingest",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "(the wrapper's own work)"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "involve/conversion-ingest.service.ts",
+      "enclosing": "ConversionIngestService.attachClaimMemberToUnattributedConversion",
+      "via": "ingest",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "attach.audit"
+      ],
+      "unresolved": true
+    }
+  ]
+}

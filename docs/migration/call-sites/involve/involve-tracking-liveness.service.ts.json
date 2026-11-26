@@ -1,0 +1,20 @@
+{
+  "file": "involve/involve-tracking-liveness.service.ts",
+  "module": "involve",
+  "calls": 26,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "InvolveTrackingLivenessRun",
+      "calls": 14,
+      "passingSession": 0
+    },
+    {
+      "model": "Offer",
+      "calls": 12,
+      "passingSession": 0
+    }
+  ]
+}
