@@ -2907,13 +2907,17 @@ describeLocalMongo(
         },
       ));
 
-    // :955-977 and :1047-1091. A quest that ended before the config fence
-    // existed has no config_revision, so the award path can never freeze it.
-    // The quest read leaves it out by end_date; a read without end_date would
-    // try to freeze it before the in-code window check runs, and the event
-    // would throw. :991 re-checks every task against an anchor the read
-    // already used, so the read's end_date and the in-code check change no
-    // award on their own; this is the freeze they keep from running.
+    // :955-977 and :1047-1091. An ended quest stored without config_revision,
+    // which the award path can never freeze. No code writes that state:
+    // config_revision entered the schema with task_v2 (a52ca7571), every
+    // create sets it through the schema default, and updateQuestTasks always
+    // increments it, so only a direct database write could leave it. The step
+    // seeds it as a sensor. The quest read leaves the quest out by end_date;
+    // a read without end_date would try to freeze it before the in-code
+    // window check runs, and the event would throw. :991 re-checks every task
+    // against an anchor the read already used, so the read's end_date and the
+    // in-code check change no award on their own; this is the freeze they
+    // keep from running.
     it('11b-award-ended-quest-left-alone', () =>
       step(
         '11b-award-ended-quest-left-alone',
@@ -2965,11 +2969,13 @@ describeLocalMongo(
         },
       ));
 
-    // :1082, :1088. A live quest saved before the config fence has no
-    // config_revision (point.service.ts updateQuestTasks reads that as
-    // revision 0). The freeze filter asks for config_revision 0, which a
-    // missing field never matches, so the quest is read again five times and
-    // the event throws; the transaction commits nothing.
+    // :1082, :1088. A live quest stored without config_revision. No code
+    // writes that state (see 11b): point.service.ts updateQuestTasks only
+    // tolerates it, as revision 0, and only a direct database write could
+    // leave it. The step seeds it as a sensor. The freeze filter asks for
+    // config_revision 0, which a missing field never matches, so the quest is
+    // read again five times and the event throws; the transaction commits
+    // nothing.
     it('48-award-quest-fence-unconverged', () =>
       step(
         '48-award-quest-fence-unconverged',
@@ -3967,6 +3973,296 @@ describeLocalMongo(
               completed_at: new Date('2026-07-10T00:00:00.000Z'),
             }),
           );
+        },
+      ));
+
+    // :172-178, used at :346-347 and :381. A conversion earns only when it is
+    // approved, has a sale above 0 and has a payout above 0
+    // (isEarningEligible). Step 34b holds the payout predicate (payout 0);
+    // steps 51 to 51c hold the other two, each a paying conversion with one
+    // predicate broken. The conversion lifecycle sends event_type 'pending'
+    // for every new conversion that is not approved yet, and nothing earlier
+    // on the award path reads the status. Here a pending conversion whose
+    // sale (500 THB) is over the spend target (200 THB) counts nothing
+    // toward it and pays nothing.
+    it('51-earning-pending-spend', () =>
+      step(
+        '51-earning-pending-spend',
+        { call: 'applyOutboxInSession', gate: 'earning-pending-spend' },
+        () =>
+          apply(
+            conversionEvent({
+              id: 'C-51',
+              buyer: BUYER,
+              eventType: 'pending',
+              sale: 500,
+              payout: 25,
+              current: { conversion_status: 'pending' },
+            }),
+          ),
+        async () => {
+          await user(BUYER, 'firebase-pending-spend-buyer');
+          await quests.collection.insertOne(
+            questRow(SPEND, { tasks: [spendTask()] }),
+          );
+        },
+      ));
+
+    // A pending conversion on the friend's first order pays the inviter no
+    // purchased half. The users and the quest are step 41's, where an
+    // approved order pays 50.
+    it('51b-earning-pending-purchase', () =>
+      step(
+        '51b-earning-pending-purchase',
+        { call: 'applyOutboxInSession', gate: 'earning-pending-purchase' },
+        () =>
+          apply(
+            conversionEvent({
+              id: 'C-51b',
+              buyer: FRIEND,
+              eventType: 'pending',
+              sale: 500,
+              payout: 25,
+              current: { conversion_status: 'pending' },
+            }),
+          ),
+        async () => {
+          process.env.REFERRAL_V2_ENABLED = 'true';
+          await user(MEMBER, 'firebase-pending-buy-member');
+          await user(FRIEND, 'firebase-pending-buy-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: WINDOW_START,
+          });
+          await quests.collection.insertOne(
+            questRow(QUEST, { tasks: [purchaseReferralTask()] }),
+          );
+        },
+      ));
+
+    // An approved conversion with no sale (0) and a positive payout pays the
+    // inviter no purchased half. The users and the quest are step 41's.
+    it('51c-earning-zero-sale-purchase', () =>
+      step(
+        '51c-earning-zero-sale-purchase',
+        { call: 'applyOutboxInSession', gate: 'earning-zero-sale-purchase' },
+        () =>
+          apply(
+            conversionEvent({
+              id: 'C-51c',
+              buyer: FRIEND,
+              sale: 0,
+              payout: 25,
+            }),
+          ),
+        async () => {
+          process.env.REFERRAL_V2_ENABLED = 'true';
+          await user(MEMBER, 'firebase-zero-sale-member');
+          await user(FRIEND, 'firebase-zero-sale-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: WINDOW_START,
+          });
+          await quests.collection.insertOne(
+            questRow(QUEST, { tasks: [purchaseReferralTask()] }),
+          );
+        },
+      ));
+
+    // :1790-1804. The historical read counts a prior contribution only when
+    // it was positive. In step 32 the conversion also has a positive row, so
+    // the read finds a row with or without delta_value: {$gt: 0}. Here the
+    // conversion's only contribution is a zero-delta row, beside another
+    // conversion's positive row. The buyer is outside the audience and was
+    // never qualified, so the order does not count toward the brand task,
+    // which step 32 completes.
+    it('32b-historical-contribution-zero-only', () =>
+      step(
+        '32b-historical-contribution-zero-only',
+        { call: 'applyOutboxInSession', gate: 'historical-zero-only' },
+        () => apply(conversionEvent({ id: 'C-32b', buyer: BUYER, version: 2 })),
+        async () => {
+          await user(BUYER, 'firebase-history-zero-buyer');
+          await quests.collection.insertOne(
+            questRow(BRAND_QUEST, {
+              audience: {
+                kind: 'membership_tiers',
+                tier_ids: [TIER.toHexString()],
+              },
+              tasks: [brandTask()],
+            }),
+          );
+          const scope = `user:${BUYER.toHexString()}`;
+          await seedState(
+            stateRow(
+              oid(197),
+              BRAND_QUEST,
+              'task_brand_001',
+              scope,
+              'involve:default:C-32b',
+              1,
+              { active_value: 0, ever_audience_qualified: false },
+            ),
+          );
+          const contribution = {
+            quest_id: BRAND_QUEST,
+            task_key: 'task_brand_001',
+            progress_scope_key: scope,
+            source_type: 'affiliate_conversion',
+            source_transition_version: 1,
+          };
+          await connection.collection('quest_task_contributions').insertMany([
+            {
+              _id: oid(198),
+              ...contribution,
+              source_aggregate_id: 'involve:default:C-other',
+              source_event_id: 'other',
+              delta_value: 1,
+            },
+            {
+              _id: oid(199),
+              ...contribution,
+              source_aggregate_id: 'involve:default:C-32b',
+              source_event_id: 'zero',
+              delta_value: 0,
+            },
+          ]);
+        },
+      ));
+
+    // :955-977. The start_date twin of 11b: a quest that has not started
+    // yet, stored without config_revision (a sensor state, see 11b), beside a
+    // live quest that pays. The quest read leaves it out by start_date. A
+    // read without start_date would return it, and adoptQuestRevision would
+    // try to freeze it before the in-code window check skips it; the freeze
+    // never converges and the event throws. A future quest that has
+    // config_revision is frozen and then skipped, which changes rows only.
+    it('11c-award-future-quest-left-alone', () =>
+      step(
+        '11c-award-future-quest-left-alone',
+        {
+          call: 'applyOutboxInSession',
+          source: 'account_registration',
+          window: 'future-quest-without-config-revision',
+        },
+        () => apply(signUp(MEMBER, FRIEND, 'signup-future-unfenced')),
+        async () => {
+          await user(MEMBER, 'firebase-future-member');
+          await user(FRIEND, 'firebase-future-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: FROZEN,
+          });
+          const future = questRow(oid(206), {
+            start_date: new Date('2026-08-01T00:00:00.000Z'),
+            end_date: new Date('2026-08-31T00:00:00.000Z'),
+          });
+          delete future.config_revision;
+          await quests.collection.insertOne(future);
+          await quests.collection.insertOne(questRow(QUEST));
+        },
+      ));
+
+    // :2227-2229. Step 34c, except that the bonus under the historical key is
+    // 20, as the joined half that wrote it recorded, while the purchased row
+    // recorded 10. That key was shared with the joined half, so what this
+    // row recorded bounds the take-back: it takes back 50 and 10, not the
+    // joined half's 20. No writer leaves this pair (before #2819 R4 the
+    // purchased half matched or wrote the shared bonus with the same amount,
+    // and assertSamePointLedgerEffect compares points), so the step is a
+    // sensor for the bound.
+    it('34d-purchase-reversal-old-bonus-bounded', () =>
+      step(
+        '34d-purchase-reversal-old-bonus-bounded',
+        { call: 'applyOutboxInSession', gate: 'historical-bonus-bounded' },
+        () =>
+          apply(
+            conversionEvent({
+              id: 'C-34d',
+              buyer: FRIEND,
+              version: 2,
+              eventType: 'reversed',
+              purchasedAt: FROZEN,
+            }),
+          ),
+        async () => {
+          await user(MEMBER, 'firebase-bounded-bonus-member');
+          await user(FRIEND, 'firebase-bounded-bonus-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: WINDOW_START,
+          });
+          await quests.collection.insertOne(
+            questRow(QUEST, { tasks: [purchaseReferralTask()] }),
+          );
+          const historical = `${questAwardIdentity(
+            QUEST.toHexString(),
+            'task_friend_referral_001',
+            MEMBER.toHexString(),
+            FRIEND.toHexString(),
+          )}:epoch:0`;
+          const otherHistorical = `${questAwardIdentity(
+            QUEST.toHexString(),
+            'task_friend_referral_001',
+            MEMBER.toHexString(),
+            DECOY.toHexString(),
+          )}:epoch:0`;
+          const scope = referralScopeKey(MEMBER, FRIEND, 'purchased');
+          await progress.collection.insertMany([
+            progressDoc(oid(200), {
+              progress_scope_key: referralScopeKey(MEMBER, FRIEND, 'joined'),
+              active_award: true,
+              completed: true,
+              active_awarded_points: 70,
+              active_gogopass_bonus_points: 20,
+            }),
+            progressDoc(oid(201), {
+              progress_scope_key: scope,
+              active_award: true,
+              completed: true,
+              active_awarded_points: 60,
+              active_gogopass_bonus_points: 10,
+              config_revision: 1,
+            }),
+          ]);
+          await seedState(
+            stateRow(
+              oid(202),
+              QUEST,
+              'task_friend_referral_001',
+              scope,
+              'involve:default:C-34d',
+              1,
+            ),
+          );
+          await connection.collection('points').insertMany([
+            {
+              _id: oid(203),
+              user_id: MEMBER,
+              referral_id: DECOY,
+              conversion_id: 0,
+              point: 99,
+              type: 'add',
+              action: 'quest_task_v2_gogopass_bonus',
+              idempotency_key: `${otherHistorical}:gogopass:v1`,
+            },
+            {
+              _id: oid(204),
+              user_id: MEMBER,
+              referral_id: FRIEND,
+              conversion_id: 0,
+              point: 50,
+              type: 'add',
+              action: 'quest_task_v2',
+              idempotency_key: historical,
+            },
+            {
+              _id: oid(205),
+              user_id: MEMBER,
+              referral_id: FRIEND,
+              conversion_id: 0,
+              point: 20,
+              type: 'add',
+              action: 'quest_task_v2_gogopass_bonus',
+              idempotency_key: `${historical}:gogopass:v1`,
+            },
+          ]);
         },
       ));
   },
