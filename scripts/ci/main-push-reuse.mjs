@@ -17,12 +17,15 @@
 // Where each fact comes from:
 // - the pull request: GET commits/<sha>/pulls, GitHub's own association. Never
 //   the commit subject: a pull request's title is its author's text.
-// - its last CI run: the check runs that Depot's GitHub App posted on the pull
-//   request's head commit. Depot posts a pull request run's check runs there,
-//   not on the merge commit the run tested (measured on #7029: none on its
-//   merge commit 476a35055a). Another app's check run, or one from a second
-//   Depot workflow that calls itself CI (a depot ci run trial does), is never
-//   read as this run.
+// - its last CI run: the check runs that one of the accepted apps in
+//   .depot/check-run-apps.json (Depot's Depot Checks apps) posted on the pull
+//   request's head commit, all of them (filter=all). Depot posts a pull
+//   request run's check runs there, not on the merge commit the run tested
+//   (measured on #7029: none on its merge commit 476a35055a). Another app's
+//   check run, Depot Code Access (219785) included, whose token every job
+//   holds, or one from a second Depot workflow that calls itself CI (a depot
+//   ci run trial does), is never read as this run. Every CI gate run on the
+//   head must have passed, not only the newest.
 // - the merge commit that run tested: the line CI gate writes into its job
 //   summary on a pull request run, which Depot copies into that check run's
 //   output. The line names github.sha, the merge commit, and says the jobs
@@ -41,12 +44,10 @@ import { appendFileSync, realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { scrubGitEnv } from '../lib/scrub-git-env.mjs';
+import { CHECK_RUN_APPS_FILE, CheckRunAppsError, isAcceptedApp, loadCheckRunApps, otherApps } from './check-run-apps.mjs';
 
 const CI_CHECK_PREFIX = 'CI / ';
 const CI_GATE_CHECK = 'CI / CI gate';
-// Depot's GitHub App (depot-code-access), as GitHub reports it on every check
-// run Depot posts here. Both must match.
-export const DEPOT_APP = Object.freeze({ id: 219785, slug: 'depot-code-access' });
 const SHA = /^[0-9a-f]{40}$/;
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const DEPOT_WORKFLOW_URL = /^\/orgs\/[a-z0-9]+\/workflows\/([a-z0-9]+)$/;
@@ -119,18 +120,17 @@ const depotWorkflowOf = (checkRun) => {
 /**
  * The CI gate of the last ci.yml run on the pull request's head, and the merge
  * commit it names, or why there is none. `checkRuns` is every check run on
- * that head commit; `now` is when the lookup runs, in milliseconds.
+ * that head commit; `now` is when the lookup runs, in milliseconds; `apps` is
+ * the accepted app list.
  */
-function pickCiGate(checkRuns, { headSha, now }) {
+function pickCiGate(checkRuns, { headSha, now, apps }) {
   if (!Array.isArray(checkRuns)) return { reason: 'GitHub sent no check run list' };
-  const ci = checkRuns.filter(
-    (run) =>
-      run?.app?.id === DEPOT_APP.id &&
-      run?.app?.slug === DEPOT_APP.slug &&
-      typeof run?.name === 'string' &&
-      run.name.startsWith(CI_CHECK_PREFIX),
-  );
-  if (ci.length === 0) return { reason: 'Depot posted no CI check run on the pull request head' };
+  const named = checkRuns.filter((run) => typeof run?.name === 'string' && run.name.startsWith(CI_CHECK_PREFIX));
+  const ci = named.filter((run) => isAcceptedApp(run, apps));
+  if (ci.length === 0) {
+    const others = named.length > 0 ? ` (${otherApps(named)})` : '';
+    return { reason: `no CI check run from an accepted app on the pull request head${others}` };
+  }
   if (!ci.every((run) => Number.isSafeInteger(run.id) && run.id > 0)) return { reason: 'a CI check run has no readable id' };
   if (!ci.every((run) => run.head_sha === headSha)) return { reason: 'a CI check run is for another commit' };
   // One Depot workflow: the pull request's own ci.yml run. Two mean a second
@@ -145,6 +145,12 @@ function pickCiGate(checkRuns, { headSha, now }) {
   if (last.name !== CI_GATE_CHECK) return { reason: `the newest CI check run is ${quote(last.name)}, not CI gate` };
   if (last.status !== 'completed') return { reason: `CI gate is ${quote(last.status)}, not completed` };
   if (last.conclusion !== 'success') return { reason: `CI gate concluded ${quote(last.conclusion)}, not success` };
+  // A re-run does not hide an earlier CI gate that failed or never finished.
+  const earlier = ci.find((run) => run.name === CI_GATE_CHECK && (run.status !== 'completed' || run.conclusion !== 'success'));
+  if (earlier) {
+    const state = earlier.status === 'completed' ? earlier.conclusion : earlier.status;
+    return { reason: `an earlier CI gate on the pull request head is ${quote(state)}, not success` };
+  }
   const mergeCommit = parseTestedCommit(last.output?.summary);
   if (!mergeCommit) return { reason: 'CI gate names no merge commit tested after a clean install' };
   if (typeof last.html_url !== 'string' || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/runs\/\d+$/.test(last.html_url)) {
@@ -176,10 +182,12 @@ function checkMergeCommit(commit, { mergeCommit, tree, parent, headSha }) {
 /**
  * The whole lookup. `git(args)` returns a git command's output; `getJson(path)`
  * returns GitHub's parsed reply for an API path, or throws; `now` is when the
- * lookup runs, in milliseconds.
+ * lookup runs, in milliseconds; `apps` is the accepted app list
+ * (loadCheckRunApps). Without a list nothing is reused.
  */
-export async function lookup({ env, git, getJson, now = Date.now() }) {
+export async function lookup({ env, git, getJson, now = Date.now(), apps }) {
   const fail = (reason) => ({ reuse: false, reason });
+  if (!Array.isArray(apps) || apps.length === 0) return fail('no accepted check-run app list');
   try {
     let local;
     try {
@@ -212,7 +220,7 @@ export async function lookup({ env, git, getJson, now = Date.now() }) {
       if (reply.check_runs.length === 0 && checkRuns.length < total) return fail('GitHub sent fewer check runs than it counted');
       checkRuns.push(...reply.check_runs);
     }
-    const { gate, mergeCommit, reason: noGate } = pickCiGate(checkRuns, { headSha: pr.head, now });
+    const { gate, mergeCommit, reason: noGate } = pickCiGate(checkRuns, { headSha: pr.head, now, apps });
     if (noGate) return fail(`pull request #${pr.number}: ${noGate}`);
 
     const merge = await getJson(`repos/${repo}/git/commits/${mergeCommit}`);
@@ -307,15 +315,24 @@ function report(result) {
   };
 }
 
-/** The ci.yml step. `deps` stands in for fetch, git, the log and the clock in tests. */
-export async function main(env = process.env, { fetchImpl = fetch, git = runGit, log = console.log, now = Date.now() } = {}) {
+/**
+ * The ci.yml step. `deps` stands in for fetch, git, the log, the clock and the
+ * list file in tests; the step reads the list from its checkout of the pushed
+ * commit.
+ */
+export async function main(
+  env = process.env,
+  { fetchImpl = fetch, git = runGit, log = console.log, now = Date.now(), appsFile = CHECK_RUN_APPS_FILE } = {},
+) {
   let result;
   try {
+    const apps = loadCheckRunApps(appsFile);
     const deadline = AbortSignal.timeout(LOOKUP_TIMEOUT_MS);
     const getJson = githubGetJson({ token: env.GH_TOKEN, apiUrl: env.GITHUB_API_URL || undefined, fetchImpl, deadline });
-    result = await lookup({ env, git, getJson, now });
+    result = await lookup({ env, git, getJson, now, apps });
   } catch (error) {
-    result = { reuse: false, reason: `the lookup failed: ${error instanceof LookupError ? error.message : 'an unexpected error'}` };
+    const known = error instanceof LookupError || error instanceof CheckRunAppsError;
+    result = { reuse: false, reason: `the lookup failed: ${known ? error.message : 'an unexpected error'}` };
   }
   const { summary, outputs, log: line } = report(result);
   log(line);

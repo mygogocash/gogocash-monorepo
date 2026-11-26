@@ -38,9 +38,7 @@
 
 {"file":"apps/api/src/admin/brand-match/brand-match.mongo.adapter.ts","countedUses":[{"kind":"pattern-match","enclosing":"read","count":1}]}
 
-{"file":"apps/api/src/admin/brand-pages/brand-pages.mongo.adapter.ts","countedUses":[{"kind":"array-match","enclosing":"MongoBrandPagesAdapter.saveSystemPick","count":1},{"kind":"find-and-update","enclosing":"MongoBrandPagesAdapter.writeBrandSlug","count":1}]}
-
-{"file":"apps/api/src/admin/brand-pages/program-takeover.ts","countedUses":[{"kind":"array-match","enclosing":"ProgramTakeoverService.check","count":1}]}
+{"file":"apps/api/src/admin/brand-pages/brand-pages.mongo.adapter.ts","countedUses":[{"kind":"array-match","enclosing":"MongoBrandPagesAdapter.moveProgramInUseSnapshot","count":1},{"kind":"array-match","enclosing":"MongoBrandPagesAdapter.saveSystemPick","count":1},{"kind":"find-and-update","enclosing":"MongoBrandPagesAdapter.writeBrandSlug","count":1}]}
 
 {"file":"apps/api/src/admin/category-order/category-order.mongo.adapter.ts","countedUses":[{"kind":"bulk-write","enclosing":"MongoCategoryOrderAdapter.setPositions","count":1}]}
 
