@@ -221,7 +221,7 @@ export function describeGototrackPortContract(
 
     it('inserts a detection and leaves unrelated members alone', async () => {
       const observed = new Date('2026-11-15T05:00:00.000Z');
-      const row = await insertedDetection(h.port(), {
+      await insertedDetection(h.port(), {
         user_id: MEMBER,
         detection_method: 'android_package',
         matched: true,
