@@ -1,5 +1,5 @@
 # A scan-before-write pin also pins the checkout
 
-- Lesson: When a job scans `$GITHUB_SHA` for hidden code and then builds or saves, pin that its one checkout takes no input (no `ref:`, no `repository:`) and that nothing between the scan and the write can change the tree.
-- Why: `check-hidden-code.mjs --ref "$GITHUB_SHA"` reads the commit from the object store, not the workspace. A checkout `with: ref: preview` let the docker-cache bake build preview's tree after the scan of the pushed commit, and every test passed (#7026 review, probe R5).
-- Source: #7026 review L3 (25 Nov 2026)
+- Lesson: When a job scans `$GITHUB_SHA` for hidden code and then builds or saves, pin that its one checkout takes no input (no `ref:`, no `repository:`), that nothing between the scan and the write can change the tree, that the scan step runs the scan alone (one run line: no continuation line, env or shell), and that the write step's own inputs are pinned whole.
+- Why: `check-hidden-code.mjs --ref "$GITHUB_SHA"` reads the commit from the object store, not the workspace. A checkout `with: ref: preview` let the docker-cache bake build preview's tree after the scan of the pushed commit, and every test passed (#7026 review, probe R5). Every test also passed with a scan step ending `&& git checkout FETCH_HEAD`, and with a bake `set: "*.context=<git url>#preview"`; either would build another tree after a clean scan (#7034 review Me8 to Me10).
+- Source: #7026 review L3 (25 Nov 2026); the scan step and the write step's inputs after #7034's review (L2, first pass F6)
