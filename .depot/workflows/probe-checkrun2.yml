@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  EARLIER_SHA: "PENDING"
+  EARLIER_SHA: "6e46191f2b4113a43d7813e802a039cebc30c5a2"
 
 jobs:
   a1-no-permissions:
