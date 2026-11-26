@@ -1,0 +1,16 @@
+{
+  "call": "hidePausedActiveCatalog",
+  "output": {
+    "hidden": null,
+    "error": "mongo down"
+  },
+  "effects": {
+    "commands": [],
+    "warnings": [],
+    "rows": {},
+    "audit": [],
+    "involve": [],
+    "alerts": [],
+    "logs": []
+  }
+}
