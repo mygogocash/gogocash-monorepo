@@ -1,0 +1,138 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "archive"
+  },
+  "output": {
+    "status": 201,
+    "headers": {
+      "content-length": "184",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b8-f/0IEpyuNwk7Z1CHokfmBKicsP4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "64b100000000000000000001",
+      "slug": "programme-notes-ph",
+      "type": "general",
+      "revision": 1,
+      "archivedAt": "2026-11-15T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "market": "PH"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "findAndModify",
+        "findAndModify": "legal_documents",
+        "query": {
+          "slug": "programme-notes-ph",
+          "type": "general",
+          "archived_at": null,
+          "revision": 0
+        },
+        "remove": false,
+        "new": true,
+        "upsert": false,
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "archived_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "archived_by": "recorder-admin",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "autocommit": false,
+        "startTransaction": true
+      },
+      {
+        "commandName": "insert",
+        "insert": "admin_activity_events",
+        "documents": [
+          {
+            "occurred_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "actor_type": "admin",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@gogocash.co",
+            "action": "legal_document.archived",
+            "entity_type": "legal_document",
+            "entity_id": "64b100000000000000000001",
+            "summary": "Archived legal document programme-notes-ph",
+            "metadata": {
+              "slug": "programme-notes-ph",
+              "reason": "Recorded archive"
+            },
+            "_id": {
+              "$oid": "6af93c5009030909030000a1"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true,
+        "autocommit": false
+      }
+    ],
+    "logs": [],
+    "legal_documents": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64b100000000000000000001"
+          },
+          "revision": 1,
+          "archived_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "slug": "programme-notes-ph",
+          "type": "general",
+          "market": "PH",
+          "archived_by": "recorder-admin"
+        }
+      }
+    ],
+    "legal_document_revisions": [],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c5009030909030000a1"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "legal_document.archived",
+          "entity_type": "legal_document",
+          "entity_id": "64b100000000000000000001",
+          "summary": "Archived legal document programme-notes-ph",
+          "metadata": {
+            "slug": "programme-notes-ph",
+            "reason": "Recorded archive"
+          }
+        }
+      }
+    ],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

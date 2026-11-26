@@ -1,0 +1,92 @@
+{
+  "call": {
+    "call": "createDocument revisions down"
+  },
+  "output": {
+    "status": "error",
+    "error": {
+      "kind": "store",
+      "name": "MongoServerError",
+      "code": 166,
+      "codeName": null,
+      "message": "Namespace recorded_db.legal_document_revisions_down is a view, not a collection"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "insert",
+        "insert": "legal_documents",
+        "documents": [
+          {
+            "slug": "programme-notes-ph",
+            "type": "general",
+            "market": "PH",
+            "revision": 0,
+            "archived_at": null,
+            "_id": {
+              "$oid": "6af93c50090309090300003d"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true,
+        "autocommit": false,
+        "startTransaction": true
+      },
+      {
+        "commandName": "insert",
+        "insert": "legal_document_revisions_down",
+        "documents": [
+          {
+            "slug": "programme-notes-ph",
+            "type": "general",
+            "title": "Recorded document",
+            "version": "1.0",
+            "effective_at": {
+              "$date": "2026-10-01T05:00:00.000Z"
+            },
+            "markdown": "# Programme notes\n\nSynthetic English paragraph for a recorded legal document.\n\n**Version:** 1.0\n\n**Bersyon:** 1.0",
+            "content_sha256": "742e6e4dc012d0fb1c5e18708d2b3a136dd015d24f61e061e69bc85c2d6d63df",
+            "publication_status": "draft",
+            "revision": 0,
+            "navigation": {
+              "profile": true,
+              "footer": false,
+              "label_en": "Notes",
+              "label_th": "Mga Tala",
+              "order": 1
+            },
+            "created_by": "recorder-admin",
+            "updated_by": "recorder-admin",
+            "_id": {
+              "$oid": "6af93c50090309090300003e"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true,
+        "autocommit": false
+      }
+    ],
+    "logs": [],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "call": {
+    "call": "getVersion store down"
+  },
+  "output": {
+    "status": "error",
+    "error": {
+      "kind": "store",
+      "name": "MongoServerError",
+      "code": 2,
+      "codeName": "BadValue",
+      "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_documents",
+        "filter": {
+          "slug": "terms-of-service",
+          "archived_at": null
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions_down",
+        "filter": {
+          "slug": "terms-of-service",
+          "version": "9.9",
+          "publication_status": {
+            "$in": [
+              "published",
+              "scheduled"
+            ]
+          },
+          "effective_at": {
+            "$lte": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ],
+    "logs": [],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

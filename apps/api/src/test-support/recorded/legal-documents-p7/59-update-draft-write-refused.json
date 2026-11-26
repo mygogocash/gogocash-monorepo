@@ -1,0 +1,25 @@
+{
+  "call": {
+    "call": "updateDraft write refused"
+  },
+  "output": {
+    "status": "error",
+    "error": {
+      "kind": "store",
+      "name": "Error",
+      "code": 11600,
+      "codeName": "InterruptedAtPrimary",
+      "message": "recorded store refused the write"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

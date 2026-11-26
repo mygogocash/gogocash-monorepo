@@ -1,0 +1,278 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/admin/legal-documents"
+  },
+  "output": {
+    "first": {
+      "status": 201,
+      "headers": {
+        "content-length": "631",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"277-83GMuambkonMdhi4gtfz+FTmdU4\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "id": "6af93c500903090903000020",
+        "slug": "terms-of-service-ph",
+        "type": "terms_of_service",
+        "title": "Recorded document",
+        "version": "1.0",
+        "effectiveAt": "2026-10-01T05:00:00.000Z",
+        "publishedAt": null,
+        "contentSha256": "401ba6a65f87b314697eaa5a0c998c5c0d5696f1c220b5178329b694c1c09979",
+        "markdown": "# Terms of Service\n\n# Mga Tuntunin ng Serbisyo\n\nSynthetic English paragraph for a recorded legal document.\n\n**Version:** 1.0\n\n**Bersyon:** 1.0",
+        "navigation": {
+          "profile": true,
+          "footer": false,
+          "labelEn": "Notes",
+          "labelTh": "Mga Tala",
+          "order": 1
+        },
+        "status": "draft",
+        "revision": 0,
+        "updatedAt": "2026-11-15T05:00:00.000Z",
+        "updatedBy": "recorder-admin"
+      }
+    },
+    "second": {
+      "status": 409,
+      "headers": {
+        "content-length": "147",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"93-DlQfcMBIaRToMkDW5emBGGMXmgc\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 409,
+        "message": "Legal document slug or version already exists",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "insert",
+        "insert": "legal_documents",
+        "documents": [
+          {
+            "slug": "terms-of-service-ph",
+            "type": "terms_of_service",
+            "singleton_key": "terms_of_service",
+            "market": "PH",
+            "revision": 0,
+            "archived_at": null,
+            "_id": {
+              "$oid": "6af93c50090309090300001f"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true,
+        "autocommit": false,
+        "startTransaction": true
+      },
+      {
+        "commandName": "insert",
+        "insert": "legal_document_revisions",
+        "documents": [
+          {
+            "slug": "terms-of-service-ph",
+            "type": "terms_of_service",
+            "title": "Recorded document",
+            "version": "1.0",
+            "effective_at": {
+              "$date": "2026-10-01T05:00:00.000Z"
+            },
+            "markdown": "# Terms of Service\n\n# Mga Tuntunin ng Serbisyo\n\nSynthetic English paragraph for a recorded legal document.\n\n**Version:** 1.0\n\n**Bersyon:** 1.0",
+            "content_sha256": "401ba6a65f87b314697eaa5a0c998c5c0d5696f1c220b5178329b694c1c09979",
+            "publication_status": "draft",
+            "revision": 0,
+            "navigation": {
+              "profile": true,
+              "footer": false,
+              "label_en": "Notes",
+              "label_th": "Mga Tala",
+              "order": 1
+            },
+            "created_by": "recorder-admin",
+            "updated_by": "recorder-admin",
+            "_id": {
+              "$oid": "6af93c500903090903000020"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true,
+        "autocommit": false
+      },
+      {
+        "commandName": "insert",
+        "insert": "admin_activity_events",
+        "documents": [
+          {
+            "occurred_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "actor_type": "admin",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@gogocash.co",
+            "action": "legal_document.created",
+            "entity_type": "legal_document",
+            "entity_id": "6af93c50090309090300001f",
+            "summary": "Created legal document terms-of-service-ph",
+            "metadata": {
+              "slug": "terms-of-service-ph",
+              "type": "terms_of_service",
+              "version": "1.0",
+              "content_sha256": "401ba6a65f87b314697eaa5a0c998c5c0d5696f1c220b5178329b694c1c09979"
+            },
+            "_id": {
+              "$oid": "6af93c500903090903000021"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true,
+        "autocommit": false
+      },
+      {
+        "commandName": "insert",
+        "insert": "legal_documents",
+        "documents": [
+          {
+            "slug": "terms-ph",
+            "type": "terms_of_service",
+            "singleton_key": "terms_of_service",
+            "market": "PH",
+            "revision": 0,
+            "archived_at": null,
+            "_id": {
+              "$oid": "6af93c500903090903000022"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true,
+        "autocommit": false,
+        "startTransaction": true
+      }
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents -> 409: Legal document slug or version already exists",
+          "ConflictException: Legal document slug or version already exists"
+        ]
+      }
+    ],
+    "legal_documents": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c50090309090300001f"
+          },
+          "slug": "terms-of-service-ph",
+          "type": "terms_of_service",
+          "singleton_key": "terms_of_service",
+          "market": "PH",
+          "revision": 0,
+          "archived_at": null,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "legal_document_revisions": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500903090903000020"
+          },
+          "slug": "terms-of-service-ph",
+          "type": "terms_of_service",
+          "title": "Recorded document",
+          "version": "1.0",
+          "effective_at": {
+            "$date": "2026-10-01T05:00:00.000Z"
+          },
+          "markdown": "# Terms of Service\n\n# Mga Tuntunin ng Serbisyo\n\nSynthetic English paragraph for a recorded legal document.\n\n**Version:** 1.0\n\n**Bersyon:** 1.0",
+          "content_sha256": "401ba6a65f87b314697eaa5a0c998c5c0d5696f1c220b5178329b694c1c09979",
+          "publication_status": "draft",
+          "revision": 0,
+          "navigation": {
+            "profile": true,
+            "footer": false,
+            "label_en": "Notes",
+            "label_th": "Mga Tala",
+            "order": 1
+          },
+          "created_by": "recorder-admin",
+          "updated_by": "recorder-admin",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500903090903000021"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "legal_document.created",
+          "entity_type": "legal_document",
+          "entity_id": "6af93c50090309090300001f",
+          "summary": "Created legal document terms-of-service-ph",
+          "metadata": {
+            "slug": "terms-of-service-ph",
+            "type": "terms_of_service",
+            "version": "1.0",
+            "content_sha256": "401ba6a65f87b314697eaa5a0c998c5c0d5696f1c220b5178329b694c1c09979"
+          }
+        }
+      }
+    ],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}
