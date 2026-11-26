@@ -1,4 +1,10 @@
-import { Connection, Types, createConnection } from 'mongoose';
+import {
+  Aggregate,
+  Connection,
+  Query,
+  Types,
+  createConnection,
+} from 'mongoose';
 
 import { MongoInvolveTrackingLivenessAdapter } from './involve-tracking-liveness.mongo.adapter';
 import {
@@ -131,6 +137,23 @@ maybe(
                 ) as never,
                 runModel as never,
               );
+            case 'offer-aggregate-sync':
+              return new MongoInvolveTrackingLivenessAdapter(
+                new Proxy(offerModel, {
+                  get(target, prop, receiver) {
+                    if (prop === 'aggregate') {
+                      return () => {
+                        throw new Error('offer aggregate sync down');
+                      };
+                    }
+                    const value = Reflect.get(target, prop, receiver);
+                    return typeof value === 'function'
+                      ? value.bind(target)
+                      : value;
+                  },
+                }) as never,
+                runModel as never,
+              );
             case 'run-read':
               return new MongoInvolveTrackingLivenessAdapter(
                 offerModel as never,
@@ -149,9 +172,100 @@ maybe(
                   failingViews.runWrite,
                 ) as never,
               );
+            case 'run-findOne-sync':
+              return new MongoInvolveTrackingLivenessAdapter(
+                offerModel as never,
+                new Proxy(runModel, {
+                  get(target, prop, receiver) {
+                    if (prop === 'findOne') {
+                      return () => {
+                        throw new Error('run findOne sync down');
+                      };
+                    }
+                    const value = Reflect.get(target, prop, receiver);
+                    return typeof value === 'function'
+                      ? value.bind(target)
+                      : value;
+                  },
+                }) as never,
+              );
+            case 'run-index':
+              return new MongoInvolveTrackingLivenessAdapter(
+                offerModel as never,
+                db.model(
+                  'InvolveTrackingLivenessRunFailIndex',
+                  InvolveTrackingLivenessRunSchema,
+                  failingViews.runWrite,
+                ) as never,
+              );
             default:
               return port;
           }
+        },
+        recordListHealthCommands: async (run) => {
+          const recorded: string[] = [];
+          const queryProto = Query.prototype as unknown as {
+            exec: (
+              this: Query<unknown, unknown>,
+              ...args: unknown[]
+            ) => unknown;
+          };
+          const aggProto = Aggregate.prototype as unknown as {
+            exec: (this: Aggregate<unknown>, ...args: unknown[]) => unknown;
+          };
+          const origQueryExec = queryProto.exec;
+          const origAggExec = aggProto.exec;
+          queryProto.exec = function (...args: unknown[]) {
+            const col = (
+              this as unknown as {
+                model?: { collection?: { collectionName?: string } };
+              }
+            ).model?.collection?.collectionName;
+            const op = (this as unknown as { op?: string }).op;
+            if (col === runs && op === 'findOne') {
+              recorded.push('findLastSucceededCatalogProbe');
+            } else if (col === offers && op === 'countDocuments') {
+              const filter = this.getFilter() as Record<string, unknown>;
+              recorded.push(
+                filter.partner_availability === 'unavailable'
+                  ? 'countCatalogOffers:unavailable'
+                  : 'countCatalogOffers:total',
+              );
+            }
+            return origQueryExec.apply(this, args);
+          };
+          aggProto.exec = function (...args: unknown[]) {
+            const col = (
+              this as unknown as {
+                _model?: { collection?: { collectionName?: string } };
+              }
+            )._model?.collection?.collectionName;
+            if (col === offers) {
+              const pipeline = this.pipeline() as unknown as Record<
+                string,
+                unknown
+              >[];
+              if (
+                pipeline.some(
+                  (stage) =>
+                    (stage as { $group?: { _id?: unknown } }).$group?._id ===
+                    '$tracking_hop_class',
+                )
+              ) {
+                recorded.push('groupHopClassCounts');
+              } else if (pipeline.some((stage) => '$addFields' in stage)) {
+                recorded.push('listHealthPage');
+              }
+            }
+            return origAggExec.apply(this, args);
+          };
+          try {
+            await run();
+          } finally {
+            queryProto.exec = origQueryExec;
+            aggProto.exec = origAggExec;
+          }
+          return recorded;
         },
       };
     };

@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { captureEveryLog } from 'src/test-support/capture-every-log';
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
 import type {
@@ -13,7 +14,13 @@ import type {
  */
 
 export type TrackingLivenessStoreFault =
-  'offer-read' | 'offer-write' | 'run-read' | 'run-write' | 'run-index';
+  | 'offer-read'
+  | 'offer-write'
+  | 'offer-aggregate-sync'
+  | 'run-read'
+  | 'run-write'
+  | 'run-findOne-sync'
+  | 'run-index';
 
 export interface InvolveTrackingLivenessContractHarness {
   port(): InvolveTrackingLivenessPort;
@@ -23,6 +30,7 @@ export interface InvolveTrackingLivenessContractHarness {
   offers(): Promise<Record<string, unknown>[]>;
   runs(): Promise<Record<string, unknown>[]>;
   broken(fault: TrackingLivenessStoreFault): InvolveTrackingLivenessPort;
+  recordListHealthCommands(run: () => Promise<unknown>): Promise<string[]>;
 }
 
 const OFFER = 'aaaaaaaaaaaaaaaaaaaaaaa1';
@@ -200,6 +208,79 @@ export function describeInvolveTrackingLivenessPortContract(
             .createQueuedRun({ kind: 'catalog_sync', status: 'queued' }),
         ).rejects.toThrow();
       });
+    });
+
+    it('startRunIndexSetup logs index setup failures at error level', async () => {
+      const capture = captureEveryLog();
+      try {
+        await h.broken('run-index').startRunIndexSetup();
+      } finally {
+        capture.restore();
+      }
+      expect(capture.calls).toEqual([
+        expect.objectContaining({
+          via: 'Logger.prototype.error',
+          args: [
+            expect.stringMatching(
+              /^Tracking liveness run index setup failed: .+/,
+            ),
+          ],
+        }),
+      ]);
+    });
+
+    it('listHealthPage propagates synchronous aggregate throws without deferring to a rejected promise', async () => {
+      let returned: unknown;
+      try {
+        expect(() => {
+          returned = h
+            .broken('offer-aggregate-sync')
+            .listHealthPage({ source: 'involve' }, 1, 10);
+        }).toThrow('offer aggregate sync down');
+      } finally {
+        await Promise.resolve(returned).catch(() => undefined);
+      }
+    });
+
+    it('findLastSucceededCatalogProbe propagates synchronous findOne throws without deferring to a rejected promise', async () => {
+      let returned: unknown;
+      try {
+        expect(() => {
+          returned = h
+            .broken('run-findOne-sync')
+            .findLastSucceededCatalogProbe();
+        }).toThrow('run findOne sync down');
+      } finally {
+        await Promise.resolve(returned).catch(() => undefined);
+      }
+    });
+
+    it('listHealth + summaryCounts Promise.all sends commands in main’s order', async () => {
+      const filter = { source: 'involve', _id: { $in: [] } };
+      const port = h.port();
+      const summaryCounts = async () =>
+        Promise.all([
+          port.groupHopClassCounts(filter),
+          port.countCatalogOffers({
+            ...filter,
+            partner_availability: 'unavailable',
+          }),
+          port.findLastSucceededCatalogProbe(),
+        ]);
+      const commands = await h.recordListHealthCommands(() =>
+        Promise.all([
+          port.countCatalogOffers(filter),
+          port.listHealthPage(filter, 1, 10),
+          summaryCounts(),
+        ]),
+      );
+      expect(commands).toEqual([
+        'groupHopClassCounts',
+        'countCatalogOffers:unavailable',
+        'findLastSucceededCatalogProbe',
+        'countCatalogOffers:total',
+        'listHealthPage',
+      ]);
     });
   });
 }

@@ -32,6 +32,19 @@ const harness = (): InvolveTrackingLivenessContractHarness => ({
       offers.withFault(fault) as never,
       runs.withFault(fault) as never,
     ),
+  recordListHealthCommands: async (run) => {
+    const commands: string[] = [];
+    const record = (label: string) => commands.push(label);
+    offers.setCommandRecorder(record);
+    runs.setCommandRecorder(record);
+    try {
+      await run();
+    } finally {
+      offers.setCommandRecorder(undefined);
+      runs.setCommandRecorder(undefined);
+    }
+    return commands;
+  },
 });
 
 describeInvolveTrackingLivenessPortContract('fake Mongo adapter', harness);

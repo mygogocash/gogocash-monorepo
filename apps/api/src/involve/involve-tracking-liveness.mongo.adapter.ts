@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable, Logger, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { isMongoDuplicateKey } from 'src/data-access/transaction.mongo.adapter';
 import {
@@ -52,6 +52,9 @@ function updateResult(result: unknown): OfferUpdateResult {
  */
 @Injectable()
 export class MongoInvolveTrackingLivenessAdapter extends InvolveTrackingLivenessPort {
+  private readonly logger = new Logger(
+    MongoInvolveTrackingLivenessAdapter.name,
+  );
   private indexSetup?: Promise<void>;
   private indexSetupError?: unknown;
 
@@ -70,6 +73,9 @@ export class MongoInvolveTrackingLivenessAdapter extends InvolveTrackingLiveness
       () => undefined,
       (error: unknown) => {
         this.indexSetupError = error;
+        this.logger.error(
+          `Tracking liveness run index setup failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
       },
     );
     return this.indexSetup;
@@ -93,12 +99,12 @@ export class MongoInvolveTrackingLivenessAdapter extends InvolveTrackingLiveness
     return this.offerModel.countDocuments(filter);
   }
 
-  async listHealthPage(
+  listHealthPage(
     filter: Record<string, unknown>,
     page: number,
     limit: number,
   ): Promise<Record<string, unknown>[]> {
-    return this.offerModel.aggregate([
+    return this.offerModel.aggregate<Record<string, unknown>>([
       { $match: filter },
       {
         $addFields: {
@@ -141,59 +147,60 @@ export class MongoInvolveTrackingLivenessAdapter extends InvolveTrackingLiveness
     ]);
   }
 
-  async findOfferById(
-    id: Types.ObjectId,
-  ): Promise<Record<string, unknown> | null> {
-    return (await this.offerModel.findById(id).lean()) as unknown as Record<
+  findOfferById(id: Types.ObjectId): Promise<Record<string, unknown> | null> {
+    return this.offerModel.findById(id).lean() as unknown as Promise<Record<
       string,
       unknown
-    > | null;
+    > | null>;
   }
 
-  async findRunById(
-    runId: Types.ObjectId,
-  ): Promise<Record<string, unknown> | null> {
-    if (!isValidObjectId(runId)) return null;
-    return (await this.runModel.findById(runId).lean()) as unknown as Record<
+  findRunById(runId: Types.ObjectId): Promise<Record<string, unknown> | null> {
+    if (!isValidObjectId(runId)) return Promise.resolve(null);
+    return this.runModel.findById(runId).lean() as unknown as Promise<Record<
       string,
       unknown
-    > | null;
+    > | null>;
   }
 
-  async patchOfferById(
+  patchOfferById(
     offerId: Types.ObjectId,
     $set: Record<string, unknown>,
   ): Promise<void> {
-    await this.offerModel.updateOne({ _id: offerId }, { $set });
+    return this.offerModel
+      .updateOne({ _id: offerId }, { $set })
+      .then(() => undefined);
   }
 
-  async offerUpdateOne(
+  offerUpdateOne(
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
     options?: { session?: ClientSession },
   ): Promise<OfferUpdateResult> {
-    const result = await this.offerModel.updateOne(filter, update, options);
-    return updateResult(result);
+    return this.offerModel
+      .updateOne(filter, update, options)
+      .then(updateResult);
   }
 
-  async findOffersForProbe(
+  findOffersForProbe(
     filter: Record<string, unknown>,
     select: string,
   ): Promise<Record<string, unknown>[]> {
-    return (await this.offerModel
+    return this.offerModel
       .find(filter)
       .select(select)
-      .lean()) as unknown as Record<string, unknown>[];
+      .lean() as unknown as Promise<Record<string, unknown>[]>;
   }
 
-  async claimNextQueuedRun(now: Date): Promise<TrackingLivenessRunRow | null> {
-    const claimed = await this.runModel.findOneAndUpdate(
-      { status: 'queued' },
-      { $set: { status: 'running', started_at: now, progressed_at: now } },
-      { sort: { createdAt: 1 }, returnDocument: 'after' },
-    );
-    if (!claimed) return null;
-    return plainRunRow(claimed) as TrackingLivenessRunRow;
+  claimNextQueuedRun(now: Date): Promise<TrackingLivenessRunRow | null> {
+    return this.runModel
+      .findOneAndUpdate(
+        { status: 'queued' },
+        { $set: { status: 'running', started_at: now, progressed_at: now } },
+        { sort: { createdAt: 1 }, returnDocument: 'after' },
+      )
+      .then((claimed) =>
+        claimed ? (plainRunRow(claimed) as TrackingLivenessRunRow) : null,
+      );
   }
 
   patchRunById(
@@ -219,12 +226,12 @@ export class MongoInvolveTrackingLivenessAdapter extends InvolveTrackingLiveness
     }
   }
 
-  async findInflightRun(
+  findInflightRun(
     kind: InvolveTrackingLivenessRunDocument['kind'],
   ): Promise<Record<string, unknown> | null> {
-    return (await this.runModel
+    return this.runModel
       .findOne({ kind, status: { $in: ['queued', 'running'] } })
-      .lean()) as unknown as Record<string, unknown> | null;
+      .lean() as unknown as Promise<Record<string, unknown> | null>;
   }
 
   reapStaleRuns(
@@ -243,15 +250,12 @@ export class MongoInvolveTrackingLivenessAdapter extends InvolveTrackingLiveness
     ]);
   }
 
-  async findLastSucceededCatalogProbe(): Promise<Record<
-    string,
-    unknown
-  > | null> {
-    return (await this.runModel
+  findLastSucceededCatalogProbe(): Promise<Record<string, unknown> | null> {
+    return this.runModel
       .findOne({ kind: 'catalog_probe', status: 'succeeded' })
       .sort({ finished_at: -1 })
       .select('finished_at')
-      .lean()) as unknown as Record<string, unknown> | null;
+      .lean() as unknown as Promise<Record<string, unknown> | null>;
   }
 
   persistHopFieldsOnly(
@@ -263,50 +267,53 @@ export class MongoInvolveTrackingLivenessAdapter extends InvolveTrackingLiveness
       .then(() => undefined);
   }
 
-  async tryHideLiveOnPausedHop(
+  tryHideLiveOnPausedHop(
     offerId: Types.ObjectId,
     hideSet: Record<string, unknown>,
     partnerHidden: Record<string, unknown>,
   ): Promise<OfferUpdateResult> {
-    const result = await this.offerModel.updateOne(
-      {
-        _id: offerId,
-        tracking_liveness_skip_auto_hide: { $ne: true },
-        ...ACTIVE_OFFER_FILTER,
-      },
-      { $set: { ...hideSet, ...partnerHidden } },
-    );
-    return updateResult(result);
+    return this.offerModel
+      .updateOne(
+        {
+          _id: offerId,
+          tracking_liveness_skip_auto_hide: { $ne: true },
+          ...ACTIVE_OFFER_FILTER,
+        },
+        { $set: { ...hideSet, ...partnerHidden } },
+      )
+      .then(updateResult);
   }
 
-  async tryHideNotYetUnavailableOnPausedHop(
+  tryHideNotYetUnavailableOnPausedHop(
     offerId: Types.ObjectId,
     hideSet: Record<string, unknown>,
     partnerHidden: Record<string, unknown>,
   ): Promise<OfferUpdateResult> {
-    const result = await this.offerModel.updateOne(
-      {
-        _id: offerId,
-        tracking_liveness_skip_auto_hide: { $ne: true },
-        partner_availability: { $ne: 'unavailable' },
-      },
-      { $set: { ...hideSet, ...partnerHidden } },
-    );
-    return updateResult(result);
+    return this.offerModel
+      .updateOne(
+        {
+          _id: offerId,
+          tracking_liveness_skip_auto_hide: { $ne: true },
+          partner_availability: { $ne: 'unavailable' },
+        },
+        { $set: { ...hideSet, ...partnerHidden } },
+      )
+      .then(updateResult);
   }
 
-  async tryHideWhenAutoHideAllowed(
+  tryHideWhenAutoHideAllowed(
     offerId: Types.ObjectId,
     hideSet: Record<string, unknown>,
   ): Promise<OfferUpdateResult> {
-    const result = await this.offerModel.updateOne(
-      {
-        _id: offerId,
-        tracking_liveness_skip_auto_hide: { $ne: true },
-      },
-      { $set: hideSet },
-    );
-    return updateResult(result);
+    return this.offerModel
+      .updateOne(
+        {
+          _id: offerId,
+          tracking_liveness_skip_auto_hide: { $ne: true },
+        },
+        { $set: hideSet },
+      )
+      .then(updateResult);
   }
 
   persistHopFieldsFallback(

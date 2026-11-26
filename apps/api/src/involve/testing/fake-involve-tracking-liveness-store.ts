@@ -4,6 +4,21 @@ import type { TrackingLivenessStoreFault } from '../involve-tracking-liveness.po
 
 type Doc = Record<string, unknown>;
 
+function lazyPromise<T>(run: () => Promise<T>): Promise<T> {
+  return {
+    then(onFulfilled, onRejected) {
+      return run().then(onFulfilled, onRejected);
+    },
+    catch(onRejected) {
+      return run().catch(onRejected);
+    },
+    finally(onFinally) {
+      return run().finally(onFinally);
+    },
+    [Symbol.toStringTag]: 'Promise',
+  } as Promise<T>;
+}
+
 function eqFilter(doc: Doc, filter: Doc): boolean {
   for (const [key, value] of Object.entries(filter)) {
     if (key === '$and') {
@@ -49,24 +64,39 @@ function eqFilter(doc: Doc, filter: Doc): boolean {
 export class FakeOfferCollection {
   constructor(
     private docs: Doc[] = [],
-    private fail: 'read' | 'write' | null = null,
+    private fail: 'read' | 'write' | 'aggregate-sync' | null = null,
+    private onCommand?: (label: string) => void,
   ) {}
 
   reset(docs: Doc[] = []): void {
     this.docs = docs.map((d) => ({ ...d }));
   }
 
+  setCommandRecorder(recorder?: (label: string) => void): void {
+    this.onCommand = recorder;
+  }
+
   withFault(fault: TrackingLivenessStoreFault | null): FakeOfferCollection {
-    const next = new FakeOfferCollection(this.docs, null);
+    const next = new FakeOfferCollection(this.docs, null, this.onCommand);
     if (fault === 'offer-read') next.fail = 'read';
     if (fault === 'offer-write') next.fail = 'write';
+    if (fault === 'offer-aggregate-sync') next.fail = 'aggregate-sync';
     return next;
   }
 
   countDocuments(filter: Doc): Promise<number> {
-    if (this.fail === 'read')
-      return Promise.reject(new Error('offer read down'));
-    return Promise.resolve(this.docs.filter((d) => eqFilter(d, filter)).length);
+    return lazyPromise(() => {
+      const label =
+        filter.partner_availability === 'unavailable'
+          ? 'countCatalogOffers:unavailable'
+          : 'countCatalogOffers:total';
+      this.onCommand?.(label);
+      if (this.fail === 'read')
+        return Promise.reject(new Error('offer read down'));
+      return Promise.resolve(
+        this.docs.filter((d) => eqFilter(d, filter)).length,
+      );
+    });
   }
 
   findById(id: Types.ObjectId): { lean: () => Promise<Doc | null> } {
@@ -107,11 +137,22 @@ export class FakeOfferCollection {
     };
   }
 
-  aggregate(_pipeline: Doc[]): Promise<Doc[]> {
-    if (this.fail === 'read') {
-      return Promise.reject(new Error('offer read down'));
+  aggregate(pipeline: Doc[]): Promise<Doc[]> {
+    if (this.fail === 'aggregate-sync') {
+      throw new Error('offer aggregate sync down');
     }
-    return Promise.resolve(this.docs);
+    return lazyPromise(() => {
+      const hasGroup = pipeline.some(
+        (stage) =>
+          (stage as { $group?: { _id?: unknown } }).$group?._id ===
+          '$tracking_hop_class',
+      );
+      this.onCommand?.(hasGroup ? 'groupHopClassCounts' : 'listHealthPage');
+      if (this.fail === 'read') {
+        return Promise.reject(new Error('offer read down'));
+      }
+      return Promise.resolve(this.docs);
+    });
   }
 
   snapshot(): Doc[] {
@@ -122,18 +163,24 @@ export class FakeOfferCollection {
 export class FakeRunCollection {
   constructor(
     private docs: Doc[] = [],
-    private fail: 'read' | 'write' | 'index' | null = null,
+    private fail: 'read' | 'write' | 'index' | 'findOne-sync' | null = null,
+    private onCommand?: (label: string) => void,
   ) {}
 
   reset(docs: Doc[] = []): void {
     this.docs = docs.map((d) => ({ ...d }));
   }
 
+  setCommandRecorder(recorder?: (label: string) => void): void {
+    this.onCommand = recorder;
+  }
+
   withFault(fault: TrackingLivenessStoreFault | null): FakeRunCollection {
-    const next = new FakeRunCollection(this.docs, null);
+    const next = new FakeRunCollection(this.docs, null, this.onCommand);
     if (fault === 'run-read') next.fail = 'read';
     if (fault === 'run-write') next.fail = 'write';
     if (fault === 'run-index') next.fail = 'index';
+    if (fault === 'run-findOne-sync') next.fail = 'findOne-sync';
     return next;
   }
 
@@ -184,6 +231,9 @@ export class FakeRunCollection {
     select: () => ReturnType<FakeRunCollection['findOne']>;
     lean: () => Promise<Doc | null>;
   } {
+    if (this.fail === 'findOne-sync') {
+      throw new Error('run findOne sync down');
+    }
     if (this.fail === 'read') {
       return {
         sort: () => this.findOne(filter),
@@ -195,7 +245,11 @@ export class FakeRunCollection {
     return {
       sort: () => this.findOne(filter),
       select: () => this.findOne(filter),
-      lean: () => Promise.resolve(row),
+      lean: () =>
+        lazyPromise(() => {
+          this.onCommand?.('findLastSucceededCatalogProbe');
+          return Promise.resolve(row);
+        }),
     };
   }
 
