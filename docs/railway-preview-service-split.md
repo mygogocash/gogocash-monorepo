@@ -72,9 +72,10 @@ For `gogocash-api-preview` and `gogocash-admin-preview`:
 4. Copy non-secret config from the existing preview instances of the shared
    services (Railway variables UI → duplicate into the new service). Secrets
    stay in the dashboard — never in chat, issues, or commits.
-5. Attach the existing custom domains
-   (`api-preview.gogocash.co`, `admin-preview.gogocash.co`,
-   `preview.gogocash.co` and their `*-staging` aliases) to the **new** services.
+5. Attach the existing custom domains (`api-preview.gogocash.co` and its
+   `api-staging` alias, `admin-preview.gogocash.co` and `preview.gogocash.co`)
+   to the **new** services. `app-staging` and `admin-staging` were retired on
+   25 Nov 2026 (see above), so `api-staging` is the only `*-staging` alias left.
 6. Confirm the new services reach `SUCCESS` on a `preview` branch SHA.
 7. Remove or disconnect the preview-environment instances of the shared
    production services (so a production push can no longer mutate preview).
