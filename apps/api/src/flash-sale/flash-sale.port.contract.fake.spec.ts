@@ -4,6 +4,10 @@ import type {
 } from 'src/data-access/transaction.port';
 
 import {
+  FLASH_SALE_COUPON_SELECT,
+  FLASH_SALE_OFFER_SELECT,
+} from './flash-sale-items';
+import {
   describeFlashSalePortContract,
   type FlashSaleContractHarness,
 } from './flash-sale.port.contract';
@@ -80,6 +84,19 @@ function asRow(doc: Record<string, unknown>): FlashSaleRow {
   return { ...doc, _id: String(doc._id) };
 }
 
+function pickSelect(
+  doc: Record<string, unknown>,
+  select: string,
+): FlashSaleRow {
+  const out: Record<string, unknown> = { _id: String(doc._id) };
+  for (const key of select.split(/\s+/)) {
+    if (key && key !== '_id' && key in doc) {
+      out[key] = doc[key];
+    }
+  }
+  return out as FlashSaleRow;
+}
+
 function matchesMarket(
   doc: Record<string, unknown>,
   filter: Record<string, unknown>,
@@ -95,9 +112,7 @@ function matchesMarket(
 
 function sellsIn(doc: Record<string, unknown>, market: string): boolean {
   if (doc.is_global === true) return true;
-  const tokens = ['TH', 'VN', 'PH', 'SG', 'LA'].includes(market)
-    ? [market, 'INTERNATIONAL', 'GLOBAL']
-    : [market, 'INTERNATIONAL', 'GLOBAL'];
+  const tokens = [market, 'INTERNATIONAL', 'GLOBAL'];
   const countries = Array.isArray(doc.countries_iso) ? doc.countries_iso : [];
   return countries.some((token) => tokens.includes(String(token)));
 }
@@ -148,7 +163,8 @@ class MemoryFlashSale extends FlashSalePort {
   insertCampaign(doc: FlashSaleCampaignInsert): Promise<FlashSaleRow> {
     this.seq += 1;
     const _id = `64f1000000000000000000${this.seq.toString(16).padStart(2, '0')}`;
-    const stored = { ...doc, _id };
+    const now = new Date();
+    const stored = { ...doc, _id, createdAt: now, updatedAt: now, __v: 0 };
     this.campaigns.push(stored);
     return Promise.resolve(asRow(stored));
   }
@@ -162,7 +178,7 @@ class MemoryFlashSale extends FlashSalePort {
       (doc) => doc._id === id && doc.market === market,
     );
     if (!found) return Promise.resolve(null);
-    Object.assign(found, set);
+    Object.assign(found, set, { updatedAt: new Date() });
     return Promise.resolve(asRow(found));
   }
 
@@ -260,7 +276,7 @@ class MemoryFlashSale extends FlashSalePort {
         .filter(
           (doc) => ids.includes(String(doc._id)) && !('archived_at' in doc),
         )
-        .map(asRow),
+        .map((doc) => pickSelect(doc, FLASH_SALE_COUPON_SELECT)),
     );
   }
 
@@ -276,7 +292,7 @@ class MemoryFlashSale extends FlashSalePort {
             sellsIn(doc, market) &&
             publicOffer(doc),
         )
-        .map(asRow),
+        .map((doc) => pickSelect(doc, FLASH_SALE_OFFER_SELECT)),
     );
   }
 

@@ -60,9 +60,24 @@ const OFFER_MANUAL = '64b000000000000000000008';
 const OFFER_BAD_OFFER_ID = '64b000000000000000000009';
 const OFFER_BAD_MERCHANT = '64b00000000000000000000a';
 const OFFER_PENDING = '64b00000000000000000000b';
+const OFFER_UNASKED = '64b00000000000000000000c';
 
 const BRAND_ON = '64d000000000000000000001';
 const BRAND_OFF = '64d000000000000000000002';
+const BRAND_UNASKED = '64d000000000000000000003';
+
+const CAMPAIGN_KEYS = [
+  '_id',
+  'market',
+  'title',
+  'subtitle',
+  'starts_at',
+  'ends_at',
+  'enabled',
+  'items',
+  'created_by',
+  'updated_by',
+] as const;
 
 const idsOf = (rows: Array<{ _id?: unknown }>) => rows.map((row) => row._id);
 
@@ -140,14 +155,26 @@ export function describeFlashSalePortContract(
     });
 
     it('lists one market, drops the other markets, and stops at the limit with the latest start first', async () => {
+      // Seed an earlier-start row with a higher id and later end BEFORE the
+      // latest-start winner (lower id, earlier end), so neither `_id` nor
+      // `ends_at` can pass as `starts_at`.
       await h.seedCampaign(
-        campaign(TH_EARLY, { starts_at: new Date(NOW.getTime() - 3 * HOUR) }),
+        campaign(TH_LATE, {
+          starts_at: new Date(NOW.getTime() - 2 * HOUR),
+          ends_at: new Date(NOW.getTime() + 4 * HOUR),
+        }),
       );
       await h.seedCampaign(
-        campaign(TH_MID, { starts_at: new Date(NOW.getTime() - 2 * HOUR) }),
+        campaign(TH_MID, {
+          starts_at: new Date(NOW.getTime() - 3 * HOUR),
+          ends_at: new Date(NOW.getTime() + 3 * HOUR),
+        }),
       );
       await h.seedCampaign(
-        campaign(TH_LATE, { starts_at: new Date(NOW.getTime() - HOUR) }),
+        campaign(TH_EARLY, {
+          starts_at: new Date(NOW.getTime() - HOUR),
+          ends_at: new Date(NOW.getTime() + HOUR),
+        }),
       );
       // A later start that the market predicate keeps out of a TH list.
       await h.seedCampaign(
@@ -157,10 +184,23 @@ export function describeFlashSalePortContract(
         }),
       );
       const listed = await h.port().listCampaigns({ market: 'TH' }, 2);
-      expect(idsOf(listed)).toEqual([TH_LATE, TH_MID]);
+      expect(idsOf(listed)).toEqual([TH_EARLY, TH_LATE]);
       for (const row of listed) {
+        expectExactPortRow(row, CAMPAIGN_KEYS);
         expect(row.market).toBe('TH');
-        expect(typeof row._id).toBe('string');
+      }
+    });
+
+    it('listCampaigns breaks a same-start tie on _id descending', async () => {
+      const lowerId = '64f000000000000000000010';
+      const higherId = '64f000000000000000000099';
+      const start = new Date(NOW.getTime() - HOUR);
+      await h.seedCampaign(campaign(lowerId, { starts_at: start }));
+      await h.seedCampaign(campaign(higherId, { starts_at: start }));
+      const listed = await h.port().listCampaigns({ market: 'TH' }, 10);
+      expect(idsOf(listed)).toEqual([higherId, lowerId]);
+      for (const row of listed) {
+        expectExactPortRow(row, CAMPAIGN_KEYS);
       }
     });
 
@@ -172,10 +212,13 @@ export function describeFlashSalePortContract(
         .port()
         .listCampaigns({ market: { $in: ['TH', 'VN'] } }, 10);
       expect(idsOf(listed).sort()).toEqual([TH_EARLY, VN_LATER].sort());
+      for (const row of listed) {
+        expectExactPortRow(row, CAMPAIGN_KEYS);
+      }
     });
 
     it('the public current campaign keeps one decoy per predicate and the earliest start', async () => {
-      // Each decoy starts earlier than the live TH row, so dropping its
+      // Each decoy starts earlier than the live winner, so dropping its
       // predicate would hand it the earliest-start win.
       await h.seedCampaign(
         campaign(VN_LATER, {
@@ -189,24 +232,34 @@ export function describeFlashSalePortContract(
           starts_at: new Date(NOW.getTime() - 4 * HOUR),
         }),
       );
+      // Exact ends_at === NOW bound: must NOT match ($gt, not $gte).
       await h.seedCampaign(
         campaign('64f000000000000000000006', {
           starts_at: new Date(NOW.getTime() - 3 * HOUR),
-          ends_at: new Date(NOW.getTime() - HOUR),
+          ends_at: NOW,
+        }),
+      );
+      // An in-window row with a lower id, later start, and earlier end, stored
+      // BEFORE the winner so `_id` sort, `ends_at` sort, or natural order fails.
+      await h.seedCampaign(
+        campaign(TH_EARLY, {
+          starts_at: new Date(NOW.getTime() - HOUR),
+          ends_at: new Date(NOW.getTime() + HOUR),
         }),
       );
       await h.seedCampaign(
-        campaign(TH_EARLY, { starts_at: new Date(NOW.getTime() - 2 * HOUR) }),
-      );
-      await h.seedCampaign(
-        campaign(TH_LATE, { starts_at: new Date(NOW.getTime() - HOUR) }),
+        campaign(TH_LATE, {
+          starts_at: new Date(NOW.getTime() - 2 * HOUR),
+          ends_at: new Date(NOW.getTime() + 3 * HOUR),
+        }),
       );
       const found = await h.port().findCurrentCampaign('TH', NOW);
-      expect(found?._id).toBe(TH_EARLY);
+      expectExactPortRow(found, CAMPAIGN_KEYS);
+      expect(found?._id).toBe(TH_LATE);
       expect(found?.starts_at).toEqual(new Date(NOW.getTime() - 2 * HOUR));
     });
 
-    it('a campaign opening after the 12 hour lead is not current', async () => {
+    it('a campaign opening at the 12 hour lead is current, and one opening after it is not', async () => {
       await h.seedCampaign(
         campaign('64f000000000000000000007', {
           starts_at: new Date(NOW.getTime() + LEAD + HOUR),
@@ -214,6 +267,15 @@ export function describeFlashSalePortContract(
         }),
       );
       await expect(h.port().findCurrentCampaign('TH', NOW)).resolves.toBeNull();
+      await h.seedCampaign(
+        campaign('64f000000000000000000008', {
+          starts_at: new Date(NOW.getTime() + LEAD),
+          ends_at: new Date(NOW.getTime() + LEAD + 4 * HOUR),
+        }),
+      );
+      const onBound = await h.port().findCurrentCampaign('TH', NOW);
+      expectExactPortRow(onBound, CAMPAIGN_KEYS);
+      expect(onBound?._id).toBe('64f000000000000000000008');
     });
 
     it('two campaigns with the same start break the tie on _id ascending', async () => {
@@ -223,6 +285,7 @@ export function describeFlashSalePortContract(
       await h.seedCampaign(campaign(laterId, { starts_at: start }));
       await h.seedCampaign(campaign(earlierId, { starts_at: start }));
       const found = await h.port().findCurrentCampaign('TH', NOW);
+      expectExactPortRow(found, CAMPAIGN_KEYS);
       expect(found?._id).toBe(earlierId);
     });
 
@@ -242,7 +305,7 @@ export function describeFlashSalePortContract(
       expect(rows[0]?.offer_id).toBe(REF);
     });
 
-    it('admin offers keep a country row and a global row, and drop the other country', async () => {
+    it('admin offers keep a country row and a global row, and drop the other country and an unasked one', async () => {
       await h.seedOffer(offer(OFFER_COUNTRY));
       await h.seedOffer(
         offer(OFFER_GLOBAL, { is_global: true, countries_iso: ['VN'] }),
@@ -255,6 +318,7 @@ export function describeFlashSalePortContract(
       );
       // Disabled still sells for the admin check: liveness is not this filter.
       await h.seedOffer(offer(OFFER_DISABLED, { disabled: true }));
+      await h.seedOffer(offer(OFFER_UNASKED));
       const rows = await h
         .port()
         .findAdminOffers(
@@ -265,12 +329,11 @@ export function describeFlashSalePortContract(
         [OFFER_COUNTRY, OFFER_GLOBAL, OFFER_DISABLED].sort(),
       );
       for (const row of rows) {
-        expect(typeof row._id).toBe('string');
-        expect(row).not.toHaveProperty('_bsontype');
+        expectExactPortRow(row, ['_id', 'source', 'offer_id', 'merchant_id']);
       }
     });
 
-    it('public offers keep a country row and a global row, and drop each failing gate on its own', async () => {
+    it('public offers keep a country row and a global row, and drop each failing gate on its own and an unasked one', async () => {
       await h.seedOffer(offer(OFFER_COUNTRY));
       await h.seedOffer(
         offer(OFFER_GLOBAL, { is_global: true, countries_iso: ['VN'] }),
@@ -288,6 +351,7 @@ export function describeFlashSalePortContract(
       await h.seedOffer(offer(OFFER_MANUAL, { source: 'manual' }));
       await h.seedOffer(offer(OFFER_BAD_OFFER_ID, { offer_id: '11' }));
       await h.seedOffer(offer(OFFER_BAD_MERCHANT, { merchant_id: 0 }));
+      await h.seedOffer(offer(OFFER_UNASKED));
       const rows = await h
         .port()
         .findPublicOffers(
@@ -307,9 +371,18 @@ export function describeFlashSalePortContract(
           'TH',
         );
       expect(idsOf(rows).sort()).toEqual([OFFER_COUNTRY, OFFER_GLOBAL].sort());
+      for (const row of rows) {
+        expectExactPortRow(row, [
+          '_id',
+          'source',
+          'offer_id',
+          'merchant_id',
+          'offer_name',
+        ]);
+      }
     });
 
-    it('public coupons drop an archived row', async () => {
+    it('public coupons drop an archived row and an unasked one without leaking code', async () => {
       await h.seedCoupon({ _id: COUPON_LIVE, offer_id: REF, code: 'LIVE' });
       await h.seedCoupon({
         _id: COUPON_ARCHIVED,
@@ -317,10 +390,13 @@ export function describeFlashSalePortContract(
         code: 'OLD',
         archived_at: NOW,
       });
+      await h.seedCoupon({ _id: COUPON_OTHER, offer_id: REF, code: 'OTHER' });
       const rows = await h
         .port()
         .findPublicCoupons([COUPON_LIVE, COUPON_ARCHIVED]);
       expect(idsOf(rows)).toEqual([COUPON_LIVE]);
+      expectExactPortRow(rows[0], ['_id', 'offer_id']);
+      expect(rows[0]).not.toHaveProperty('code');
     });
 
     it('linked brands drop a disabled brand and an unasked one', async () => {
@@ -334,10 +410,15 @@ export function describeFlashSalePortContract(
         brand_name: 'Hidden',
         disabled: true,
       });
+      await h.seedBrand({
+        _id: BRAND_UNASKED,
+        brand_name: 'Unasked',
+        disabled: false,
+      });
       const rows = await h.port().findLinkedBrands([BRAND_ON, BRAND_OFF]);
       expect(idsOf(rows)).toEqual([BRAND_ON]);
+      expectExactPortRow(rows[0], ['_id', 'brand_name']);
       expect(rows[0]?.brand_name).toBe('Shown');
-      expect(typeof rows[0]?._id).toBe('string');
     });
 
     it('inserts one campaign, returns hex ids, and leaves the other market untouched', async () => {
@@ -345,7 +426,12 @@ export function describeFlashSalePortContract(
       const saved = await inTx(h, (tx, port) =>
         port.insertCampaign(insertDoc(), tx),
       );
-      expect(typeof saved._id).toBe('string');
+      expectExactPortRow(saved, [
+        ...CAMPAIGN_KEYS,
+        'createdAt',
+        'updatedAt',
+        '__v',
+      ]);
       expect(saved._id).toMatch(/^[0-9a-f]{24}$/);
       const item = (saved.items as Array<{ ref_id: unknown }>)[0];
       expect(item?.ref_id).toBe(REF);
@@ -372,6 +458,7 @@ export function describeFlashSalePortContract(
           tx,
         ),
       );
+      expectExactPortRow(saved, [...CAMPAIGN_KEYS, 'updatedAt']);
       expect(saved?.title).toBe('After');
       const stored = await h.campaigns();
       expect(stored.find((row) => row._id === VN_LATER)?.title).toBe('Other');
@@ -403,13 +490,7 @@ export function describeFlashSalePortContract(
     it('overlap keeps an enabled overlapping window and drops each other predicate', async () => {
       const windowStart = new Date(NOW.getTime() + HOUR);
       const windowEnd = new Date(NOW.getTime() + 4 * HOUR);
-      await h.seedCampaign(
-        campaign(TH_EARLY, {
-          title: 'Hits',
-          starts_at: new Date(NOW.getTime() + 2 * HOUR),
-          ends_at: new Date(NOW.getTime() + 3 * HOUR),
-        }),
-      );
+      // Store every decoy BEFORE the target so any dropped predicate wins.
       await h.seedCampaign(
         campaign(VN_LATER, {
           market: 'VN',
@@ -424,10 +505,25 @@ export function describeFlashSalePortContract(
           ends_at: windowEnd,
         }),
       );
+      // Ends exactly at windowStart: must NOT overlap ($gt, not $gte).
+      await h.seedCampaign(
+        campaign('64f000000000000000000006', {
+          starts_at: NOW,
+          ends_at: windowStart,
+        }),
+      );
+      // Starts exactly at windowEnd: must NOT overlap ($lt, not $lte).
       await h.seedCampaign(
         campaign(TH_LATE, {
-          starts_at: new Date(NOW.getTime() + 5 * HOUR),
+          starts_at: windowEnd,
           ends_at: new Date(NOW.getTime() + 8 * HOUR),
+        }),
+      );
+      await h.seedCampaign(
+        campaign(TH_EARLY, {
+          title: 'Hits',
+          starts_at: new Date(NOW.getTime() + 2 * HOUR),
+          ends_at: new Date(NOW.getTime() + 3 * HOUR),
         }),
       );
       const hit = await inTx(h, (tx, port) =>
@@ -446,13 +542,19 @@ export function describeFlashSalePortContract(
       await inTx(h, (tx, port) => port.bumpMarketLock('TH', tx));
       await h.port().provisionMarketLock('TH');
       await h.port().provisionMarketLock('VN');
+      await inTx(h, (tx, port) => port.bumpMarketLock('VN', tx));
+      await h.port().provisionMarketLock('SG');
+      await inTx(h, (tx, port) => port.bumpMarketLock('PH', tx));
       const locks = await h.locks();
       expect(locks).toEqual(
         expect.arrayContaining([
           { _id: 'TH', rev: 1 },
-          { _id: 'VN', rev: 0 },
+          { _id: 'VN', rev: 1 },
+          { _id: 'SG', rev: 0 },
+          { _id: 'PH', rev: 1 },
         ]),
       );
+      expect(locks).toHaveLength(4);
       for (const lock of locks) expect(typeof lock._id).toBe('string');
     });
 
@@ -478,8 +580,8 @@ export function describeFlashSalePortContract(
       const found = await inTx(h, (tx, port) =>
         port.findCampaignById(TH_EARLY, tx),
       );
+      expectExactPortRow(found, CAMPAIGN_KEYS);
       expect(found?.title).toBe('Found');
-      expect(typeof found?._id).toBe('string');
       const missing = await inTx(h, (tx, port) =>
         port.findCampaignById(VN_LATER, tx),
       );
