@@ -4,6 +4,18 @@ import type { TrackingLivenessStoreFault } from '../involve-tracking-liveness.po
 
 type Doc = Record<string, unknown>;
 
+class FakeHydratedRunDoc {
+  [key: string]: unknown;
+
+  constructor(private readonly raw: Doc) {
+    Object.assign(this, raw);
+  }
+
+  toObject(): Doc {
+    return { ...this.raw };
+  }
+}
+
 function lazyPromise<T>(run: () => Promise<T>): Promise<T> {
   return {
     then(onFulfilled, onRejected) {
@@ -555,7 +567,8 @@ export class FakeRunCollection {
     if (!target) return null;
     const before = { ...target };
     Object.assign(target, $set);
-    return opts?.returnDocument === 'after' ? { ...target } : before;
+    const out = opts?.returnDocument === 'after' ? { ...target } : before;
+    return new FakeHydratedRunDoc(out);
   }
 
   async create(doc: Doc): Promise<Doc> {
@@ -574,7 +587,7 @@ export class FakeRunCollection {
     }
     const row = { _id: new Types.ObjectId(), createdAt: new Date(), ...doc };
     this.docs.push(row);
-    return { ...row };
+    return new FakeHydratedRunDoc(row);
   }
 
   findOne(filter: Doc): {

@@ -50,6 +50,29 @@ const RUN_5 = 'bbbbbbbbbbbbbbbbbbbbbbb5';
 
 const NOW = new Date('2026-11-17T05:00:00.000Z');
 
+async function withFakeDateAt<T>(at: Date, body: () => Promise<T>): Promise<T> {
+  jest.useFakeTimers({
+    now: at,
+    doNotFake: [
+      'hrtime',
+      'nextTick',
+      'performance',
+      'queueMicrotask',
+      'setImmediate',
+      'clearImmediate',
+      'setInterval',
+      'clearInterval',
+      'setTimeout',
+      'clearTimeout',
+    ],
+  });
+  try {
+    return await body();
+  } finally {
+    jest.useRealTimers();
+  }
+}
+
 function liveOfferSeed(
   id: string,
   extra: Record<string, unknown> = {},
@@ -309,14 +332,26 @@ export function describeInvolveTrackingLivenessPortContract(
         liveOfferSeed(OTHER, {
           partner_availability: 'unknown',
           tracking_hop_status: 200,
+          updatedAt: NOW,
         }),
       );
       await h.seedOffer(
         liveOfferSeed(OFFER, {
           partner_availability: 'unknown',
           tracking_hop_status: 200,
+          updatedAt: NOW,
         }),
       );
+
+      const idempotent = await withFakeDateAt(NOW, () =>
+        h
+          .port()
+          .offerUpdateOne(
+            { _id: new Types.ObjectId(OFFER) },
+            { $set: { tracking_hop_status: 200 } },
+          ),
+      );
+      expect(idempotent.matchedCount ?? idempotent.n ?? 0).toBe(1);
 
       const updated = await h
         .port()
@@ -325,14 +360,6 @@ export function describeInvolveTrackingLivenessPortContract(
           { $set: { partner_availability: 'available' } },
         );
       expect(updated.matchedCount ?? updated.n ?? 0).toBe(1);
-
-      const idempotent = await h
-        .port()
-        .offerUpdateOne(
-          { _id: new Types.ObjectId(OFFER) },
-          { $set: { tracking_hop_status: 200 } },
-        );
-      expect(idempotent.matchedCount ?? idempotent.n ?? 0).toBe(1);
 
       const missed = await h
         .port()
