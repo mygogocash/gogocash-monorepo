@@ -5772,21 +5772,79 @@ test('hook docs and ship-pr notes admit Depot CI (not the only check)', () => {
 
 // Depot cost cut (2026-11-11): lane pushes reuse the main scan of the same SHA.
 // The aggregate gate and its success-only rule are untouched; what is pinned
-// here is that reuse happens ONLY on a preview/production push, ONLY on a
-// completed+successful run of the same check on the same commit, and that any
-// other answer (API error, empty, failure, still running) scans in full.
+// here is that reuse happens ONLY on a preview/production push, ONLY on
+// completed+successful runs of the same check on the same commit, and that any
+// other answer (API error, empty, failure, nothing completed) scans in full.
+// The step as written: the raw job block (comment stripping would cut a line
+// with " #" in it), up to the next step, its comment lines or the next job.
 const devsecopsReuseScript = (job) => {
-  const block = jobBlock(read(DEVSECOPS), job);
-  const lines = block.split('\n');
+  const lines = rawJobBlock(read(DEVSECOPS), job).split('\n');
   const start = lines.indexOf('      - name: Reuse the main scan of this exact commit (lane pushes only)');
   assert.notEqual(start, -1, `${job} must carry the lane reuse step`);
   const runAt = lines.indexOf('        run: |', start);
   const script = [];
   for (const line of lines.slice(runAt + 1)) {
-    if (line.startsWith('      - ') || /^  [a-zA-Z0-9_-]+:$/.test(line)) break;
+    if (/^ {6}(- |#)/.test(line) || /^  [a-zA-Z0-9_-]+:\s*$/.test(line)) break;
+    assert.ok(line === '' || line.startsWith('          '), `${job}: unexpected lane reuse indentation`);
     script.push(line.slice(10));
   }
   return { header: lines.slice(start, runAt).join('\n'), script: script.join('\n') };
+};
+const LANE_SCANNERS = [
+  ['gitleaks', 'gitleaks · HEAD history'],
+  ['semgrep', 'semgrep · JS/TS'],
+  ['trivy-fs', 'trivy · filesystem'],
+];
+// The lane reuse step of `job`, run as written with a fake curl: the list only
+// at this commit, and raw only when asked for raw; then one page of check runs.
+// Each call answers the step's reused= line.
+const laneReuseRunner = (job, check) => {
+  const root = mkdtempSync(join(tmpdir(), 'devsecops-reuse-'));
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, 'curl'),
+    [
+      '#!/usr/bin/env bash',
+      'url="${@: -1}"',
+      'case "$url" in',
+      '  "$GITHUB_API_URL/repos/o/r/contents/.depot/check-run-apps.json?ref=$SHA")',
+      '    [ -z "${FAKE_APPS_FAIL:-}" ] || exit 22',
+      '    case "$*" in *"Accept: application/vnd.github.raw+json"*) printf %s "$FAKE_APPS" ;; *) printf %s \'{"type":"file","encoding":"base64"}\' ;; esac ;;',
+      '  "$GITHUB_API_URL/repos/o/r/commits/$SHA/check-runs?"*) [ -z "${FAKE_CURL_FAIL:-}" ] || exit 22; printf %s "$FAKE_BODY" ;;',
+      '  *) exit 22 ;;',
+      'esac',
+      '',
+    ].join('\n'),
+  );
+  chmodSync(join(bin, 'curl'), 0o755);
+  const LIST = read('.depot/check-run-apps.json');
+  const { script } = devsecopsReuseScript(job);
+  return (body, { fail = false, apps = LIST, appsFail = false } = {}) => {
+    const out = join(root, `out-${Math.random().toString(16).slice(2)}`);
+    const summary = `${out}-summary`;
+    writeFileSync(out, '');
+    const result = spawnSync('bash', ['-e', '-c', script], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        FAKE_BODY: body,
+        FAKE_CURL_FAIL: fail ? '1' : '',
+        FAKE_APPS: apps,
+        FAKE_APPS_FAIL: appsFail ? '1' : '',
+        GITHUB_API_URL: 'https://api.example.test',
+        GITHUB_OUTPUT: out,
+        GITHUB_STEP_SUMMARY: summary,
+        GH_TOKEN: 'x',
+        REPO: 'o/r',
+        SHA: 'a'.repeat(40),
+        CHECK_NAME: check,
+      },
+    });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    return readFileSync(out, 'utf8').trim();
+  };
 };
 
 test('DevSecOps scanners reuse the main verdict only on lane pushes of the same commit', () => {
@@ -5818,62 +5876,12 @@ test('DevSecOps scanners reuse the main verdict only on lane pushes of the same 
 
 // 26 Nov 2026: each lane reuse reads .depot/check-run-apps.json at the pushed
 // commit through the API (no checkout runs before it), counts only runs from
-// those apps, and reuses only when every such run of its check passed.
+// those apps, and reuses only when every completed such run of its check passed.
 test('DevSecOps lane reuse fails toward a full scan, and counts only runs from an app on .depot/check-run-apps.json', () => {
-  const root = mkdtempSync(join(tmpdir(), 'devsecops-reuse-'));
-  const bin = join(root, 'bin');
-  mkdirSync(bin);
-  // The list only at this commit, and raw only when asked for raw; then the check runs.
-  writeFileSync(
-    join(bin, 'curl'),
-    [
-      '#!/usr/bin/env bash',
-      'url="${@: -1}"',
-      'case "$url" in',
-      '  "$GITHUB_API_URL/repos/o/r/contents/.depot/check-run-apps.json?ref=$SHA")',
-      '    [ -z "${FAKE_APPS_FAIL:-}" ] || exit 22',
-      '    case "$*" in *"Accept: application/vnd.github.raw+json"*) printf %s "$FAKE_APPS" ;; *) printf %s \'{"type":"file","encoding":"base64"}\' ;; esac ;;',
-      '  "$GITHUB_API_URL/repos/o/r/commits/$SHA/check-runs?"*) [ -z "${FAKE_CURL_FAIL:-}" ] || exit 22; printf %s "$FAKE_BODY" ;;',
-      '  *) exit 22 ;;',
-      'esac',
-      '',
-    ].join('\n'),
-  );
-  chmodSync(join(bin, 'curl'), 0o755);
-  const LIST = read('.depot/check-run-apps.json');
   const DEPOT_CHECKS = { id: 4964980, slug: 'depot-checks' };
   const JOB_TOKEN = { id: 219785, slug: 'depot-code-access' };
-  for (const [job, check] of [
-    ['gitleaks', 'gitleaks · HEAD history'],
-    ['semgrep', 'semgrep · JS/TS'],
-    ['trivy-fs', 'trivy · filesystem'],
-  ]) {
-    const { script } = devsecopsReuseScript(job);
-    const run = (body, { fail = false, apps = LIST, appsFail = false } = {}) => {
-      const out = join(root, `out-${Math.random().toString(16).slice(2)}`);
-      const summary = `${out}-summary`;
-      writeFileSync(out, '');
-      const result = spawnSync('bash', ['-e', '-c', script], {
-        encoding: 'utf8',
-        env: {
-          ...process.env,
-          PATH: `${bin}:${process.env.PATH ?? ''}`,
-          FAKE_BODY: body,
-          FAKE_CURL_FAIL: fail ? '1' : '',
-          FAKE_APPS: apps,
-          FAKE_APPS_FAIL: appsFail ? '1' : '',
-          GITHUB_API_URL: 'https://api.example.test',
-          GITHUB_OUTPUT: out,
-          GITHUB_STEP_SUMMARY: summary,
-          GH_TOKEN: 'x',
-          REPO: 'o/r',
-          SHA: 'a'.repeat(40),
-          CHECK_NAME: check,
-        },
-      });
-      assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-      return readFileSync(out, 'utf8').trim();
-    };
+  for (const [job, check] of LANE_SCANNERS) {
+    const run = laneReuseRunner(job, check);
     // Depot names check runs "<workflow> / <job name>".
     const runOf = (status, conclusion, app = DEPOT_CHECKS, over = {}) => ({ name: `DevSecOps / ${check}`, status, conclusion, app, ...over });
     const body = (...runs) => JSON.stringify({ total_count: runs.length, check_runs: runs });
@@ -5901,6 +5909,52 @@ test('DevSecOps lane reuse fails toward a full scan, and counts only runs from a
     for (const list of ['not json', '{"acceptedCheckApps": []}', '{"acceptedCheckApps": [219785]}', '{"apps": [4964980]}']) {
       scans(`the list ${list}`, fromJobToken, { apps: list });
     }
+  }
+});
+
+// #7064 review M1 (26 Nov 2026): Depot creates a job's check run when the job
+// starts, with the name and external_id of main's run of that job on the same
+// commit. So a lane push's reuse step lists its own run, in progress or queued.
+// The step decides on the COMPLETED runs from an accepted app: at least one,
+// and every one passed; a run not yet completed is left out. Promote pushes a
+// commit only once release readiness saw every DevSecOps run on it completed,
+// so on a lane push the run still going is the job's own.
+test("DevSecOps lane reuse leaves out runs not yet completed, its own job's among them, and decides on the completed runs from an accepted app (#7064 review M1)", () => {
+  const DEPOT_CHECKS = { id: 4964980, slug: 'depot-checks' };
+  for (const [job, check] of LANE_SCANNERS) {
+    const run = laneReuseRunner(job, check);
+    // One job on one commit: main's run and the lane's carry the same external_id.
+    const runOf = (id, status, conclusion, app = DEPOT_CHECKS) => ({
+      id,
+      name: `DevSecOps / ${check}`,
+      external_id: `ci:sr:${job}`,
+      status,
+      conclusion,
+      app,
+    });
+    const body = (...runs) => JSON.stringify({ total_count: runs.length, check_runs: runs });
+    const main = runOf(101, 'completed', 'success');
+    const own = runOf(205, 'in_progress', null);
+    const reuses = (label, text, options) => assert.equal(run(text, options), 'reused=true', `${job}: ${label}`);
+    const scans = (label, text, options) => assert.equal(run(text, options), 'reused=false', `${job}: ${label}`);
+    reuses("main's completed pass, and this job's own run in progress", body(main, own));
+    reuses("main's completed pass, and this job's own run listed first", body(own, main));
+    reuses("main's completed pass, and this job's own run still queued", body(main, runOf(205, 'queued', null)));
+    reuses("a production push: main's pass, preview's pass, and this job's own run", body(main, runOf(150, 'completed', 'success'), own));
+    // A completed run from an accepted app that did not pass still scans.
+    scans("a completed failure, and this job's own run", body(runOf(101, 'completed', 'failure'), own));
+    scans("main's pass, a lane run that failed, and this job's own run", body(main, runOf(150, 'completed', 'failure'), own));
+    scans("main's pass, a lane run that was cancelled, and this job's own run", body(main, runOf(150, 'completed', 'cancelled'), own));
+    // Nothing completed scans.
+    scans("only this job's own run, in progress", body(own));
+    scans("only this job's own run, queued", body(runOf(205, 'queued', null)));
+    // A pass only from an app that is not on the list scans.
+    scans("a pass only from Depot Code Access (219785), and this job's own run", body(runOf(101, 'completed', 'success', { id: 219785, slug: 'depot-code-access' }), own));
+    scans("a pass only from another app, and this job's own run", body(runOf(101, 'completed', 'success', { id: 15368 }), own));
+    // The other rules hold with this job's own run listed.
+    scans("a page that does not hold every run, with this job's own run", JSON.stringify({ total_count: 3, check_runs: [main, own] }));
+    scans("an empty list, with main's pass and this job's own run", body(main, own), { apps: '{"acceptedCheckApps": []}' });
+    scans("a list GitHub will not give, with main's pass and this job's own run", body(main, own), { appsFail: true });
   }
 });
 
