@@ -29,6 +29,7 @@ import { changedRowsIn } from 'src/test-support/recorded-rows';
 import { summarizeMongoCommand } from 'src/test-support/recorded-service-call';
 
 import { TrackingLinksController } from './tracking-links.controller';
+import { TRACKING_LINKS_PORT_PROVIDER } from './tracking-links.mongo.adapter';
 import { TrackingLinksService } from './tracking-links.service';
 
 /**
@@ -59,7 +60,14 @@ import { TrackingLinksService } from './tracking-links.service';
     UserDataModule,
   ],
   controllers: [TrackingLinksController],
-  providers: [TrackingLinksService, AdminActivityService, RolesGuard],
+  providers: [
+    TrackingLinksService,
+    // #6402 Part 31: the service reads through its port, as AdminModule
+    // wires it; the models it holds are registered above.
+    TRACKING_LINKS_PORT_PROVIDER,
+    AdminActivityService,
+    RolesGuard,
+  ],
 })
 class TrackingLinksRecordedModule {}
 

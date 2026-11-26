@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/update-user/68650100000000000000000a",
+    "body": {
+      "mobile": "0800000010"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "168",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a8-6U4fos8pw1RakIPp+Yii+qPkoqM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T07:16:00.000Z",
+      "path": "/admin/update-user/68650100000000000000000a"
+    }
+  },
+  "effects": {
+    "wire": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"68650100000000000000000a\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "68650100000000000000000a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "userService": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/update-user/68650100000000000000000a -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

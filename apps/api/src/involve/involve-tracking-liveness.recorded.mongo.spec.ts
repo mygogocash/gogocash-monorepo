@@ -1,13 +1,9 @@
-import http from 'node:http';
-import type { ClientRequest, RequestOptions } from 'node:http';
-import https from 'node:https';
-import net from 'node:net';
-
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
+import { probeAccesstradeTrackingHop } from 'src/accesstrade/accesstrade-tracking-hop';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
@@ -21,6 +17,8 @@ import { everyLogEffect } from 'src/offer/testing/every-log-effect';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
 import { useAdminSlice } from 'src/test-support/admin-slice';
+import { blockLiveHttp } from 'src/test-support/block-live-http';
+import { restoreProcessEnv } from 'src/test-support/restore-process-env';
 import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
@@ -38,7 +36,6 @@ import {
 
 import {
   commandLog,
-  pinObjectIds,
   rowChanges,
   type Row,
 } from '../admin/brand-grouping/testing/recorded-effects';
@@ -54,7 +51,10 @@ import {
 } from './schemas/involve-tracking-liveness-run.schema';
 import { InvolveService } from './involve.service';
 import { InvolveTrackingLivenessCron } from './involve-tracking-liveness.cron';
-import { INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER } from './involve-tracking-liveness.mongo.adapter';
+import {
+  INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER,
+  offerHopPersistPort,
+} from './involve-tracking-liveness.mongo.adapter';
 import { InvolveTrackingLivenessService } from './involve-tracking-liveness.service';
 import {
   probeInvolveTrackingHop,
@@ -64,7 +64,7 @@ import {
   checkEveryStepReplayed,
   jestRunFilter,
 } from 'src/test-support/recorded-boot';
-import { offerHopPersistPort } from './involve-tracking-liveness.mongo.adapter';
+import { registerInvolveLivenessFixRoundSteps } from './testing/involve-tracking-liveness.fixround-steps';
 import { persistHopObservationAndMaybeHide } from './involve-tracking-liveness-persist';
 
 jest.mock('./involve-tracking-hop', () => {
@@ -142,126 +142,9 @@ jest.mock('src/impact/impact-tracking-hop', () => {
 });
 
 const probeHop = probeInvolveTrackingHop as jest.Mock;
+const accessProbe = probeAccesstradeTrackingHop as jest.Mock;
 
 const liveHttpTargets: string[] = [];
-
-function isLoopbackHost(host: string | undefined): boolean {
-  if (!host) return false;
-  const name = host.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
-  return name === '127.0.0.1' || name === 'localhost' || name === '::1';
-}
-
-function requestHost(input: unknown, options: unknown): string {
-  if (typeof input === 'string') {
-    try {
-      return new URL(input).host;
-    } catch {
-      return input;
-    }
-  }
-  if (input instanceof URL) return input.host;
-  const record =
-    input && typeof input === 'object'
-      ? (input as RequestOptions & { href?: string })
-      : undefined;
-  const fromOptions =
-    options && typeof options === 'object'
-      ? (options as RequestOptions).hostname || (options as RequestOptions).host
-      : undefined;
-  return (
-    record?.hostname ||
-    record?.host ||
-    (typeof record?.href === 'string' ? new URL(record.href).host : '') ||
-    fromOptions ||
-    ''
-  );
-}
-
-function requestLabel(input: unknown, options: unknown): string {
-  if (typeof input === 'string') return input;
-  if (input instanceof URL) return input.href;
-  const record = (input ?? {}) as RequestOptions & { href?: string };
-  const protocol = record.protocol ?? 'https:';
-  const host = requestHost(input, options) || 'unknown';
-  const path = record.path ?? '/';
-  return `${protocol}//${host}${path}`;
-}
-
-/**
- * Count and refuse any HTTP that is not loopback. Mongo stays on
- * `127.0.0.1`. A hop probe that forgets its mock increments the count and
- * never opens a socket.
- */
-function blockLiveHttp(): () => void {
-  const originalHttp = http.request;
-  const originalHttps = https.request;
-  const originalFetch = globalThis.fetch;
-  const wrap = (protocol: 'http' | 'https', original: typeof http.request) =>
-    function blockedRequest(
-      this: unknown,
-      input: string | URL | RequestOptions,
-      options?: RequestOptions | ((res: http.IncomingMessage) => void),
-      callback?: (res: http.IncomingMessage) => void,
-    ): ClientRequest {
-      const host = requestHost(input, options);
-      if (isLoopbackHost(host)) {
-        return original.apply(this, [input, options, callback] as never);
-      }
-      const label = requestLabel(input, options);
-      liveHttpTargets.push(`${protocol} ${label}`);
-      const Agent = protocol === 'https' ? https.Agent : http.Agent;
-      const agent = new Agent();
-      agent.createConnection = ((_opts, cb) => {
-        const error = Object.assign(new Error(`live HTTP blocked: ${label}`), {
-          code: 'ENETUNREACH',
-        });
-        const socket = new net.Socket();
-        if (typeof cb === 'function') {
-          process.nextTick(() => cb(error, socket));
-        }
-        return socket;
-      }) as typeof agent.createConnection;
-      if (typeof input === 'string' || input instanceof URL) {
-        const opts = {
-          ...(typeof options === 'object' && options ? options : {}),
-          agent,
-        };
-        const cb = typeof options === 'function' ? options : callback;
-        return original.call(this, input, opts, cb);
-      }
-      return original.call(
-        this,
-        { ...input, agent },
-        typeof options === 'function' ? options : callback,
-      );
-    };
-  http.request = wrap('http', originalHttp) as typeof http.request;
-  https.request = wrap('https', originalHttps) as typeof https.request;
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url =
-      typeof input === 'string'
-        ? input
-        : input instanceof URL
-          ? input.href
-          : input.url;
-    let host = '';
-    try {
-      host = new URL(url).host;
-    } catch {
-      host = url;
-    }
-    if (!isLoopbackHost(host)) {
-      liveHttpTargets.push(`fetch ${url}`);
-      throw new Error(`live HTTP blocked: ${url}`);
-    }
-    return originalFetch(input, init);
-  }) as typeof fetch;
-  return () => {
-    http.request = originalHttp;
-    https.request = originalHttps;
-    globalThis.fetch = originalFetch;
-  };
-}
 
 /**
  * #6398 Part 4 (PR A). Admin tracking-liveness routes, cron drain, hop persist
@@ -320,8 +203,15 @@ const feedRow = {
 };
 
 let feedWarm = false;
+const fixSeams = {
+  extraFeed: [] as Row[],
+  feedLoadError: null as Error | null,
+  programmeRules: {
+    assertGoLiveAllowed: async () => undefined as unknown,
+  },
+};
 const feedIndex = () =>
-  new Map([
+  new Map<number, Row>([
     [
       5103,
       {
@@ -331,11 +221,15 @@ const feedIndex = () =>
     ],
     [4216, { ...feedRow, offer_id: 4216 }],
     [6002, { ...feedRow, offer_id: 6002 }],
+    ...fixSeams.extraFeed.map(
+      (row) => [Number(row.offer_id), row] as [number, Row],
+    ),
   ]);
 
 const involveStandIn = {
   peekWarmOfferIndex: () => (feedWarm ? feedIndex() : null),
   loadOfferIndex: async () => {
+    if (fixSeams.feedLoadError) throw fixSeams.feedLoadError;
     involveCalls.record('loadOfferIndex');
     return feedIndex();
   },
@@ -618,7 +512,7 @@ const BASE_OFFERS: Row[] = [
     },
     {
       provide: ProgrammeRulesService,
-      useValue: { assertGoLiveAllowed: async () => undefined },
+      useValue: fixSeams.programmeRules,
     },
   ],
 })
@@ -710,7 +604,7 @@ describeLocalMongo(
     });
 
     beforeAll(async () => {
-      restoreLiveHttp = blockLiveHttp();
+      restoreLiveHttp = blockLiveHttp(liveHttpTargets);
       side = await mongoose
         .createConnection(
           localMongoDatabaseUri(baseMongoUri!, connection().db!.databaseName),
@@ -723,26 +617,32 @@ describeLocalMongo(
       ) as Model<InvolveTrackingLivenessRun>;
       liveness = nestApp().get(InvolveTrackingLivenessService);
       cron = nestApp().get(InvolveTrackingLivenessCron);
+      await connection().db!.command({
+        collMod: 'involve_tracking_liveness_runs',
+        index: {
+          name: 'involve_tracking_liveness_finished_ttl',
+          expireAfterSeconds: 50 * 365 * 24 * 60 * 60,
+        },
+      });
     });
 
     afterAll(async () => {
       console.info(`live_http_calls=${liveHttpTargets.length}`);
       try {
-        expect(liveHttpTargets).toEqual([]);
-        process.env = { ...OLD_ENV };
+        restoreProcessEnv(OLD_ENV);
         await side?.close().catch(() => undefined);
-        checkEveryStepReplayed(
-          replayCall.unreplayed(),
-          callRecordings,
-          jestRunFilter(),
-        );
       } finally {
         restoreLiveHttp();
       }
+      expect(liveHttpTargets).toEqual([]);
+      checkEveryStepReplayed(
+        replayCall.unreplayed(),
+        callRecordings,
+        jestRunFilter(),
+      );
     });
 
     beforeEach(async () => {
-      pinObjectIds([6, 4, 7, 8]);
       const objectId = Types.ObjectId as unknown as {
         PROCESS_UNIQUE: Uint8Array;
         index: number;
@@ -751,7 +651,23 @@ describeLocalMongo(
       objectId.index = 0;
       probeHop.mockReset();
       probeHop.mockResolvedValue(MERCHANT_HOP);
+      accessProbe.mockReset();
+      accessProbe.mockResolvedValue({
+        class: 'unknown',
+        status: 404,
+        host: null,
+        error: null,
+        remap_previous_offer_id: null,
+        remap_next_offer_id: null,
+      });
       feedWarm = false;
+      fixSeams.extraFeed.length = 0;
+      fixSeams.feedLoadError = null;
+      fixSeams.programmeRules.assertGoLiveAllowed = async () => undefined;
+      (liveness as unknown as { drainInFlight?: Promise<void> }).drainInFlight =
+        undefined;
+      (cron as unknown as { drainInFlight?: Promise<void> }).drainInFlight =
+        undefined;
       await side.collection('offers').deleteMany({});
       await side.collection('involve_tracking_liveness_runs').deleteMany({});
       await side.collection('admin_activity_events').deleteMany({});
@@ -815,12 +731,76 @@ describeLocalMongo(
       runStep(
         '02-list-with-summary',
         get('/admin/tracking-liveness?page=1&limit=10'),
+        async () => {
+          await side.collection('offers').updateOne(
+            { _id: OID(3) },
+            {
+              $set: {
+                tracking_hop_probed_at: new Date('2026-11-01T00:00:00.000Z'),
+              },
+            },
+          );
+          await side.collection('offers').updateOne(
+            { _id: OID(4) },
+            {
+              $set: {
+                tracking_hop_probed_at: new Date('2026-10-01T00:00:00.000Z'),
+              },
+            },
+          );
+          await side.collection('involve_tracking_liveness_runs').insertMany([
+            {
+              _id: RUN_ID(30),
+              kind: 'catalog_probe',
+              status: 'succeeded',
+              total: 1,
+              completed: 1,
+              counts: {},
+              error_code: null,
+              actor_type: 'admin',
+              actor_id: 'recorder-admin',
+              actor_label: 'recorder@example.invalid',
+              country_set: 'all',
+              finished_at: new Date('2099-06-01T00:00:00.000Z'),
+              progressed_at: STEP_BASE,
+              createdAt: STEP_BASE,
+              updatedAt: STEP_BASE,
+            },
+            {
+              _id: RUN_ID(31),
+              kind: 'catalog_probe',
+              status: 'succeeded',
+              total: 1,
+              completed: 1,
+              counts: {},
+              error_code: null,
+              actor_type: 'admin',
+              actor_id: 'recorder-admin',
+              actor_label: 'recorder@example.invalid',
+              country_set: 'all',
+              finished_at: new Date('2099-01-01T00:00:00.000Z'),
+              progressed_at: STEP_BASE,
+              createdAt: STEP_BASE,
+              updatedAt: STEP_BASE,
+            },
+          ]);
+        },
       ));
 
     it('03-list-page-two', () =>
       runStep(
         '03-list-page-two',
         get('/admin/tracking-liveness?page=2&limit=2'),
+        async () => {
+          await side.collection('offers').updateOne(
+            { _id: OID(4) },
+            {
+              $set: {
+                tracking_hop_probed_at: new Date('2026-11-01T00:00:00.000Z'),
+              },
+            },
+          );
+        },
       ));
 
     it('04-list-hop-class', () =>
@@ -854,7 +834,17 @@ describeLocalMongo(
       ));
 
     it('09-list-market', () =>
-      runStep('09-list-market', get('/admin/tracking-liveness?market=TH')));
+      runStep(
+        '09-list-market',
+        get('/admin/tracking-liveness?market=TH'),
+        async () => {
+          await side
+            .collection('offers')
+            .insertOne(
+              offerSeed(12, { countries_iso: ['VN'], offer_id: 8812 }),
+            );
+        },
+      ));
 
     it('10-get-one', () =>
       runStep(
@@ -880,7 +870,7 @@ describeLocalMongo(
             actor_label: 'recorder@example.invalid',
             country_set: 'all',
             started_at: STEP_BASE,
-            finished_at: STEP_BASE,
+            finished_at: new Date('2099-01-01T00:00:00.000Z'),
             progressed_at: STEP_BASE,
             createdAt: STEP_BASE,
             updatedAt: STEP_BASE,
@@ -1313,5 +1303,34 @@ describeLocalMongo(
           await seedRelinkCandidate();
         },
       ));
+
+    registerInvolveLivenessFixRoundSteps({
+      seams: fixSeams,
+      caller,
+      approver: APPROVER,
+      oid: OID,
+      runId: RUN_ID,
+      stepBase: STEP_BASE,
+      replacementPreview: REPLACEMENT_PREVIEW,
+      offerSeed,
+      merchantHop: MERCHANT_HOP,
+      pausedHop: PAUSED_HOP,
+      get,
+      post,
+      side: () => side,
+      offers: () => offers,
+      runs: () => runs,
+      liveness: () => liveness,
+      cron: () => cron,
+      nestApp: () => nestApp() as { get(token: unknown): unknown },
+      runStep,
+      runCall,
+      seedRelinkCandidate,
+      probeHop,
+      accessProbe,
+      setFeedWarm: (value) => {
+        feedWarm = value;
+      },
+    });
   },
 );

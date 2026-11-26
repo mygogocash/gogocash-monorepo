@@ -1,0 +1,117 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/list-mycashback-users",
+    "body": {
+      "sort": "balance"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "129",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"81-WJ/SXlxP2GRcT1PHc5uaCe8Qg58\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T11:33:00.000Z",
+      "path": "/admin/list-mycashback-users"
+    }
+  },
+  "effects": {
+    "wire": [
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$match\":{}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "usermycashbacks",
+        "pipeline": [
+          {
+            "$match": {}
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "userService": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/list-mycashback-users -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "UserMyCashback",
+        "method": "aggregate",
+        "nth": 1,
+        "call": [
+          [
+            {
+              "$match": {}
+            },
+            {
+              "$addFields": {
+                "_balanceTotal": {
+                  "$sum": {
+                    "$map": {
+                      "input": {
+                        "$ifNull": [
+                          "$balance",
+                          []
+                        ]
+                      },
+                      "as": "b",
+                      "in": {
+                        "$ifNull": [
+                          "$$b.amount",
+                          0
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "$sort": {
+                "_balanceTotal": -1,
+                "createdAt": -1
+              }
+            },
+            {
+              "$skip": 0
+            },
+            {
+              "$limit": 12
+            },
+            {
+              "$project": {
+                "withdrawalPassword": 0,
+                "buyerToken": 0,
+                "_balanceTotal": 0
+              }
+            }
+          ]
+        ]
+      }
+    ]
+  }
+}

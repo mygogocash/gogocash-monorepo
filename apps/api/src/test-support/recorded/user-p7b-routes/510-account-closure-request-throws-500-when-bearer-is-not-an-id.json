@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/user/account-deletion"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "123",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7b-G3RXDr+0kLGGdPfBMgHR0clRst8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T13:30:00.000Z",
+      "path": "/user/account-deletion"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /user/account-deletion -> 500: input must be a 24 character hex string, 12 byte Uint8Array, or an integer",
+          "BSONError: input must be a 24 character hex string, 12 byte Uint8Array, or an integer"
+        ]
+      }
+    ]
+  }
+}

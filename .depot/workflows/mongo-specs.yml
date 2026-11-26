@@ -70,10 +70,10 @@ name: Real-MongoDB specs in shards
 # depot-ubuntu-24.04-8). Depot also counts the machine start and the post
 # steps, so `depot ci metrics` stays the billing source.
 #
-# Caches: setup-node-monorepo restores node_modules and the turbo cache and
-# never saves them here (cache-write keeps its "false" default). Each shard
-# downloads the mongod archive and checks its pinned hashes, as the nightly
-# does. This workflow saves no cache.
+# Caches: none. setup-node-monorepo restores only in a pull request run
+# (#7011 item 5) and saves only in ci.yml cache-writer, so each shard runs
+# npm ci from a clean tree. Each shard downloads the mongod archive and
+# checks its pinned hashes, as the nightly does.
 #
 # A `depot ci run` (how the trials ran) sends no inputs and is not a
 # workflow_dispatch event, so mode and shards fall back to affected and 4.

@@ -1,0 +1,15 @@
+{
+  "file": "user/mycashback-link-subject.ts",
+  "module": "user",
+  "calls": 2,
+  "inTransaction": 2,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "User",
+      "calls": 2,
+      "passingSession": 2
+    }
+  ]
+}

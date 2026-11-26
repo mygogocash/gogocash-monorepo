@@ -1,0 +1,37 @@
+{
+  "file": "admin/withdraw-fee-coupons/withdraw-fee-coupons.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "admin/withdraw-fee-coupons/withdraw-fee-coupons.service.ts",
+      "enclosing": "WithdrawFeeCouponsService.create",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "couponModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/withdraw-fee-coupons/withdraw-fee-coupons.service.ts",
+      "enclosing": "WithdrawFeeCouponsService.update",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "couponModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "existing.save",
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    }
+  ]
+}

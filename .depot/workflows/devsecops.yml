@@ -23,21 +23,24 @@ concurrency:
 permissions:
   contents: read
   pull-requests: read
-  # Lane pushes read this commit's earlier check runs to reuse the main scan.
+  # Lane pushes read this commit's earlier check runs to reuse the main scan,
+  # and a main push reads its pull request head's to reuse semgrep (#7020).
   checks: read
 
 jobs:
   gitleaks:
     name: gitleaks · HEAD history
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 20
     steps:
       # Depot cost cut (2026-11-11): a preview or production push is a fast-
       # forward of a commit that is already on main (the provenance job below
       # fails the lane otherwise), and the main push already ran this exact
       # scanner on this exact SHA. Reuse that verdict instead of rescanning.
-      # Only a COMPLETED, SUCCESSFUL run of this same check on this same SHA
-      # counts. Any other answer, including an API error, scans as before.
+      # Only COMPLETED runs of this same check on this same SHA, from an app in
+      # .depot/check-run-apps.json, count: at least one, and every one passed.
+      # A run not yet completed is left out, since this job's own run is one
+      # (#7064 review M1). Any other answer, including an API error, scans as before.
       # PRs, main pushes, the weekly schedule and manual runs always scan.
       - name: Reuse the main scan of this exact commit (lane pushes only)
         id: reuse
@@ -54,12 +57,28 @@ jobs:
           # release-readiness.mjs matches with endsWith(" / <name>")).
           full_name="DevSecOps / ${CHECK_NAME}"
           name_q="$(jq -rn --arg v "$full_name" '$v|@uri')"
+          # Only runs from the apps in .depot/check-run-apps.json count, never
+          # 219785, Depot Code Access, which every job token can write as. No
+          # checkout runs before this step, so the list is this commit's own
+          # copy, read through the API. A list that cannot be used scans.
+          apps="$(curl -fsS --max-time 20 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github.raw+json" \
+            "${api}/repos/${REPO}/contents/.depot/check-run-apps.json?ref=${SHA}" 2>/dev/null \
+            | jq -ce '.acceptedCheckApps | select(type == "array" and length > 0 and all(.[]; type == "number" and . == floor and . > 0 and . != 219785))' 2>/dev/null)" \
+            || { apps='[]'; echo "No usable accepted check-run app list at ${SHA}." | tee -a "$GITHUB_STEP_SUMMARY"; }
           body="$(curl -fsS --max-time 20 \
             -H "Authorization: Bearer ${GH_TOKEN}" \
             -H "Accept: application/vnd.github+json" \
             "${api}/repos/${REPO}/commits/${SHA}/check-runs?check_name=${name_q}&filter=all&per_page=100" 2>/dev/null || true)"
-          passed="$(printf '%s' "$body" | jq -r --arg n "$full_name" \
-            '[.check_runs[]? | select(.name == $n and .status == "completed" and .conclusion == "success")] | length' 2>/dev/null || echo 0)"
+          # The completed runs of this check from an accepted app all passed, at
+          # least one, and the page holds every run. A run still queued or in
+          # progress is left out, as this job's own run is: Depot creates it when
+          # the job starts, with the name of main's run.
+          passed="$(printf '%s' "$body" | jq -r --arg n "$full_name" --argjson apps "$apps" '
+            [.check_runs[]? | select(.name == $n and .status == "completed" and (.app.id as $id | any($apps[]; . == $id)))] as $r
+            | if .total_count == (.check_runs | length) and all($r[]; .conclusion == "success")
+              then $r | length else 0 end' 2>/dev/null || echo 0)"
           if [ "${passed:-0}" -gt 0 ] 2>/dev/null; then
             echo "reused=true" >> "$GITHUB_OUTPUT"
             echo "\`${CHECK_NAME}\` already passed on ${SHA} (main push). Reused; not rescanned." | tee -a "$GITHUB_STEP_SUMMARY"
@@ -99,23 +118,10 @@ jobs:
             --verbose \
             --config .gitleaks.toml \
             --log-opts=HEAD
-      - name: Scheduled public source-map exposure probe
-        if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-        env:
-          CF_ACCESS_CLIENT_ID: ${{ secrets.CLOUDFLARE_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CLOUDFLARE_ACCESS_CLIENT_SECRET }}
-        run: |
-          set -euo pipefail
-          mkdir -p release-evidence
-          node scripts/probe-public-sourcemaps.mjs --receipt release-evidence/public-sourcemaps.md
-      - name: Upload scheduled source-map evidence
-        if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: public-sourcemaps-${{ github.sha }}
-          path: release-evidence/public-sourcemaps.md
-          if-no-files-found: warn
-          retention-days: 30
+      # The weekly public source-map exposure probe ran here until 26 Nov
+      # 2026. It needs the Cloudflare Access pair, and a pull request starts
+      # this workflow, so it moved to public-sourcemap-probe.yml, which only a
+      # schedule or a dispatch starts (secret scoping, step 1).
 
   semgrep:
     name: semgrep · JS/TS
@@ -125,10 +131,13 @@ jobs:
       # Depot cost cut (2026-11-11): a preview or production push is a fast-
       # forward of a commit that is already on main (the provenance job below
       # fails the lane otherwise), and the main push already ran this exact
-      # scanner on this exact SHA. Reuse that verdict instead of rescanning.
-      # Only a COMPLETED, SUCCESSFUL run of this same check on this same SHA
-      # counts. Any other answer, including an API error, scans as before.
-      # PRs, main pushes, the weekly schedule and manual runs always scan.
+      # scanner on this exact SHA, or reused a pull request's scan of the same
+      # tree (next step). Reuse that verdict instead of rescanning.
+      # Only COMPLETED runs of this same check on this same SHA, from an app in
+      # .depot/check-run-apps.json, count: at least one, and every one passed.
+      # A run not yet completed is left out, since this job's own run is one
+      # (#7064 review M1). Any other answer, including an API error, scans as before.
+      # PRs, the weekly schedule and manual runs always scan.
       - name: Reuse the main scan of this exact commit (lane pushes only)
         id: reuse
         if: github.event_name == 'push' && (github.ref == 'refs/heads/preview' || github.ref == 'refs/heads/production')
@@ -144,12 +153,28 @@ jobs:
           # release-readiness.mjs matches with endsWith(" / <name>")).
           full_name="DevSecOps / ${CHECK_NAME}"
           name_q="$(jq -rn --arg v "$full_name" '$v|@uri')"
+          # Only runs from the apps in .depot/check-run-apps.json count, never
+          # 219785, Depot Code Access, which every job token can write as. No
+          # checkout runs before this step, so the list is this commit's own
+          # copy, read through the API. A list that cannot be used scans.
+          apps="$(curl -fsS --max-time 20 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github.raw+json" \
+            "${api}/repos/${REPO}/contents/.depot/check-run-apps.json?ref=${SHA}" 2>/dev/null \
+            | jq -ce '.acceptedCheckApps | select(type == "array" and length > 0 and all(.[]; type == "number" and . == floor and . > 0 and . != 219785))' 2>/dev/null)" \
+            || { apps='[]'; echo "No usable accepted check-run app list at ${SHA}." | tee -a "$GITHUB_STEP_SUMMARY"; }
           body="$(curl -fsS --max-time 20 \
             -H "Authorization: Bearer ${GH_TOKEN}" \
             -H "Accept: application/vnd.github+json" \
             "${api}/repos/${REPO}/commits/${SHA}/check-runs?check_name=${name_q}&filter=all&per_page=100" 2>/dev/null || true)"
-          passed="$(printf '%s' "$body" | jq -r --arg n "$full_name" \
-            '[.check_runs[]? | select(.name == $n and .status == "completed" and .conclusion == "success")] | length' 2>/dev/null || echo 0)"
+          # The completed runs of this check from an accepted app all passed, at
+          # least one, and the page holds every run. A run still queued or in
+          # progress is left out, as this job's own run is: Depot creates it when
+          # the job starts, with the name of main's run.
+          passed="$(printf '%s' "$body" | jq -r --arg n "$full_name" --argjson apps "$apps" '
+            [.check_runs[]? | select(.name == $n and .status == "completed" and (.app.id as $id | any($apps[]; . == $id)))] as $r
+            | if .total_count == (.check_runs | length) and all($r[]; .conclusion == "success")
+              then $r | length else 0 end' 2>/dev/null || echo 0)"
           if [ "${passed:-0}" -gt 0 ] 2>/dev/null; then
             echo "reused=true" >> "$GITHUB_OUTPUT"
             echo "\`${CHECK_NAME}\` already passed on ${SHA} (main push). Reused; not rescanned." | tee -a "$GITHUB_STEP_SUMMARY"
@@ -157,10 +182,155 @@ jobs:
             echo "reused=false" >> "$GITHUB_OUTPUT"
             echo "No completed passing \`${CHECK_NAME}\` run on ${SHA}; scanning in full." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
+      # #7020 cut 4 (2026-11-25): a push to main reuses the merged pull
+      # request's semgrep result when GitHub's own records show it is the same
+      # scan of the same tree. Depot posts a pull request run's check runs on
+      # the head commit H, not on the merge-ref commit it scanned, and GitHub
+      # deletes refs/pull/<n>/merge at merge, so the rules prove that commit's
+      # tree through H. Reuse needs ALL of:
+      #   1. commits/<sha>/pulls answers exactly one pull request, merged into
+      #      main, whose merge_commit_sha is this commit. Never the commit
+      #      subject: a title is author-controlled and can carry a false (#N).
+      #   2. One non-forced commit: one parent P, and the push moved main from P.
+      #   3. P is an ancestor of H (compare P...H: behind_by 0), and H's tree is
+      #      this commit's tree.
+      #   4. Every "DevSecOps / semgrep · JS/TS" check run on H completed
+      #      success, from an app in .depot/check-run-apps.json (this commit's
+      #      copy), and the latest started at most 24 hours before this lookup:
+      #      semgrep fetches its registry rules live.
+      #   5. Main had no force push and no deletion since H was made or the
+      #      pull request was opened, whichever is earlier, and in the past
+      #      week at least: the activity log's week, month, quarter or year,
+      #      whichever first covers that age (up to 6, 27, 88 or 360 days).
+      #      Anything older scans.
+      # Why that is the same tree: every run on H scanned H, or GitHub's merge
+      # of H into main's tip when that run was built, which was after H was
+      # made (a re-run keeps its merge, and H may be the head of more than one
+      # pull request). By 5 that tip is an ancestor of P, so of H (3), and
+      # merging H into its own ancestor gives H's tree, which is this commit's
+      # tree (3). Any other answer, an API error or a timeout scans as before;
+      # the lookup never fails the job. Gitleaks, trivy (its vulnerability
+      # data is live), hidden code and provenance never reuse on main.
+      - name: Reuse the pull request scan of this exact tree (main pushes only)
+        id: pr-reuse
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          BEFORE: ${{ github.event.before }}
+          FORCED: ${{ github.event.forced }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          CHECK_NAME: "semgrep · JS/TS"
+          MAX_AGE_SECONDS: "86400"
+        run: |
+          set -uo pipefail
+          api="${GITHUB_API_URL:-https://api.github.com}"
+          full_name="DevSecOps / ${CHECK_NAME}"
+          hex40='^[0-9a-f]{40}$'
+          decimal='^(0|[1-9][0-9]*)$'
+          scan() {
+            echo "reused=false" >> "$GITHUB_OUTPUT"
+            echo "Scanning in full: $1." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          }
+          get() {
+            curl -fsS --max-time 20 \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: ${2:-application/vnd.github+json}" \
+              "${api}/repos/${REPO}/$1" 2>/dev/null
+          }
+          [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ] || scan "not a push to main"
+          [ "$FORCED" = false ] || scan "the push was forced, or did not say"
+          [[ "$SHA" =~ $hex40 ]] || scan "the push names no commit"
+          [[ "$BEFORE" =~ $hex40 ]] || scan "the push names no earlier tip"
+
+          # 1. Exactly one pull request, merged into main, whose merge commit is this commit.
+          pulls="$(get "commits/${SHA}/pulls?per_page=100")" || scan "the pull request lookup failed"
+          found="$(printf '%s' "$pulls" | jq -er --arg sha "$SHA" '
+            if type == "array" and length == 1 and (.[0].merged_at | type) == "string"
+              and .[0].merged_at != "" and .[0].base.ref == "main" and .[0].merge_commit_sha == $sha
+            then "\(.[0].number) \(.[0].head.sha)" else empty end' 2>/dev/null)" \
+            || scan "GitHub did not name exactly one pull request merged into main as this commit"
+          pr="${found%% *}"
+          head="${found#* }"
+          [[ "$pr" =~ $decimal ]] && [[ "$head" =~ $hex40 ]] || scan "the pull request names no head commit"
+          opened="$(printf '%s' "$pulls" | jq -er '.[0].created_at | fromdateiso8601 | floor' 2>/dev/null)" \
+            || scan "the pull request has no readable opening time"
+          [[ "$opened" =~ $decimal ]] || scan "the pull request has no readable opening time"
+
+          # 2. One non-forced commit: one parent P, and the push moved main from P.
+          commit="$(get "git/commits/${SHA}")" || scan "the commit lookup failed"
+          parent="$(printf '%s' "$commit" | jq -er 'if (.parents | length) == 1 then .parents[0].sha else empty end' 2>/dev/null)" \
+            || scan "GitHub did not show exactly one parent for this commit"
+          [ "$parent" = "$BEFORE" ] || scan "the push did not move main from the parent of this commit"
+          tree="$(printf '%s' "$commit" | jq -er '.tree.sha' 2>/dev/null)" || scan "this commit has no readable tree"
+          [[ "$tree" =~ $hex40 ]] || scan "this commit has no readable tree"
+
+          # 3. P is an ancestor of the head H, and H has the tree of this commit.
+          behind="$(get "compare/${parent}...${head}?per_page=1" | jq -e '.behind_by' 2>/dev/null)" \
+            || scan "the compare lookup failed or gave no behind_by"
+          [ "$behind" = 0 ] || scan "main moved after the pull request head was made"
+          headc="$(get "git/commits/${head}")" || scan "the head commit lookup failed or gave no tree"
+          head_tree="$(printf '%s' "$headc" | jq -er '.tree.sha' 2>/dev/null)" || scan "the head commit lookup failed or gave no tree"
+          [ "$head_tree" = "$tree" ] || scan "the pull request head has a different tree"
+          made="$(printf '%s' "$headc" | jq -er '.committer.date | fromdateiso8601 | floor' 2>/dev/null)" \
+            || scan "the head commit has no readable date"
+          [[ "$made" =~ $decimal ]] || scan "the head commit has no readable date"
+
+          # 4. Every run of this check on H passed, from an accepted app, the latest within the age limit.
+          #    The apps are .depot/check-run-apps.json at this commit, read through the API (no
+          #    checkout runs before this step), never 219785, Depot Code Access, which every job
+          #    token can write as.
+          apps="$(get "contents/.depot/check-run-apps.json?ref=${SHA}" application/vnd.github.raw+json \
+            | jq -ce '.acceptedCheckApps | select(type == "array" and length > 0 and all(.[]; type == "number" and . == floor and . > 0 and . != 219785))' 2>/dev/null)" \
+            || scan "no usable accepted check-run app list at this commit"
+          name_q="$(jq -rn --arg v "$full_name" '$v|@uri')" || scan "the check name could not be encoded"
+          runs="$(get "commits/${head}/check-runs?check_name=${name_q}&filter=all&per_page=100")" \
+            || scan "the check-run lookup failed"
+          now="$(date -u +%s)" || scan "the clock could not be read"
+          [[ "$now" =~ $decimal ]] || scan "the clock could not be read"
+          latest="$(printf '%s' "$runs" | jq -er --arg n "$full_name" --argjson apps "$apps" \
+            --argjson now "$now" --argjson max "$MAX_AGE_SECONDS" '
+            .check_runs as $r
+            | if ($r | type) == "array" and ($r | length) > 0 and .total_count == ($r | length)
+                and all($r[]; .name == $n and .status == "completed"
+                  and .conclusion == "success" and (.app.id as $id | any($apps[]; . == $id)))
+              then $r | max_by(.started_at | fromdateiso8601)
+                | select($now - (.started_at | fromdateiso8601) <= $max)
+                | "check run \(.id), started \(.started_at): \(.details_url)"
+              else empty end' 2>/dev/null)" \
+            || scan "not every ${CHECK_NAME} run on the pull request head passed, or the latest is too old"
+
+          # 5. Main only moved forward since H was made or the pull request was opened, and in the past week at least.
+          since=$(( made < opened ? made : opened ))
+          age=$(( now - since ))
+          if [ "$age" -le $(( 6 * 86400 )) ]; then period=week
+          elif [ "$age" -le $(( 27 * 86400 )) ]; then period=month
+          elif [ "$age" -le $(( 88 * 86400 )) ]; then period=quarter
+          elif [ "$age" -le $(( 360 * 86400 )) ]; then period=year
+          else scan "the pull request or its head is older than the activity log covers"
+          fi
+          for kind in force_push branch_deletion; do
+            log="$(get "activity?ref=refs/heads/main&time_period=${period}&activity_type=${kind}&per_page=100")" \
+              || scan "the activity log lookup failed"
+            printf '%s' "$log" | jq -e 'type == "array" and length == 0' >/dev/null 2>&1 \
+              || scan "the activity log shows a ${kind} of main in the past ${period}, or is unreadable"
+          done
+
+          echo "reused=true" >> "$GITHUB_OUTPUT"
+          {
+            echo "\`${CHECK_NAME}\` reused the scan of pull request ${pr}; not rescanned."
+            echo "- This commit ${SHA} has tree ${tree} and parent ${parent}."
+            echo "- The pull request head ${head} has the same tree, and that parent is its ancestor."
+            echo "- Main had no force push and no deletion in the past ${period}, which covers the time since the head was made and the pull request was opened."
+            echo "- Reused ${latest}. That Depot run names the merge-ref commit it scanned; GitHub keeps no record of it."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.reuse.outputs.reused != 'true'
+        if: steps.reuse.outputs.reused != 'true' && steps.pr-reuse.outputs.reused != 'true'
       - name: Run Semgrep (owasp + typescript)
-        if: steps.reuse.outputs.reused != 'true'
+        if: steps.reuse.outputs.reused != 'true' && steps.pr-reuse.outputs.reused != 'true'
         run: |
           set -euo pipefail
           pipx run --spec semgrep==1.171.0 semgrep scan \
@@ -175,7 +345,7 @@ jobs:
 
   trivy-fs:
     name: trivy · filesystem
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 20
     env:
       # Pinned so the warm step and the scan step provably share one cache
@@ -186,8 +356,10 @@ jobs:
       # forward of a commit that is already on main (the provenance job below
       # fails the lane otherwise), and the main push already ran this exact
       # scanner on this exact SHA. Reuse that verdict instead of rescanning.
-      # Only a COMPLETED, SUCCESSFUL run of this same check on this same SHA
-      # counts. Any other answer, including an API error, scans as before.
+      # Only COMPLETED runs of this same check on this same SHA, from an app in
+      # .depot/check-run-apps.json, count: at least one, and every one passed.
+      # A run not yet completed is left out, since this job's own run is one
+      # (#7064 review M1). Any other answer, including an API error, scans as before.
       # PRs, main pushes, the weekly schedule and manual runs always scan.
       - name: Reuse the main scan of this exact commit (lane pushes only)
         id: reuse
@@ -204,12 +376,28 @@ jobs:
           # release-readiness.mjs matches with endsWith(" / <name>")).
           full_name="DevSecOps / ${CHECK_NAME}"
           name_q="$(jq -rn --arg v "$full_name" '$v|@uri')"
+          # Only runs from the apps in .depot/check-run-apps.json count, never
+          # 219785, Depot Code Access, which every job token can write as. No
+          # checkout runs before this step, so the list is this commit's own
+          # copy, read through the API. A list that cannot be used scans.
+          apps="$(curl -fsS --max-time 20 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github.raw+json" \
+            "${api}/repos/${REPO}/contents/.depot/check-run-apps.json?ref=${SHA}" 2>/dev/null \
+            | jq -ce '.acceptedCheckApps | select(type == "array" and length > 0 and all(.[]; type == "number" and . == floor and . > 0 and . != 219785))' 2>/dev/null)" \
+            || { apps='[]'; echo "No usable accepted check-run app list at ${SHA}." | tee -a "$GITHUB_STEP_SUMMARY"; }
           body="$(curl -fsS --max-time 20 \
             -H "Authorization: Bearer ${GH_TOKEN}" \
             -H "Accept: application/vnd.github+json" \
             "${api}/repos/${REPO}/commits/${SHA}/check-runs?check_name=${name_q}&filter=all&per_page=100" 2>/dev/null || true)"
-          passed="$(printf '%s' "$body" | jq -r --arg n "$full_name" \
-            '[.check_runs[]? | select(.name == $n and .status == "completed" and .conclusion == "success")] | length' 2>/dev/null || echo 0)"
+          # The completed runs of this check from an accepted app all passed, at
+          # least one, and the page holds every run. A run still queued or in
+          # progress is left out, as this job's own run is: Depot creates it when
+          # the job starts, with the name of main's run.
+          passed="$(printf '%s' "$body" | jq -r --arg n "$full_name" --argjson apps "$apps" '
+            [.check_runs[]? | select(.name == $n and .status == "completed" and (.app.id as $id | any($apps[]; . == $id)))] as $r
+            | if .total_count == (.check_runs | length) and all($r[]; .conclusion == "success")
+              then $r | length else 0 end' 2>/dev/null || echo 0)"
           if [ "${passed:-0}" -gt 0 ] 2>/dev/null; then
             echo "reused=true" >> "$GITHUB_OUTPUT"
             echo "\`${CHECK_NAME}\` already passed on ${SHA} (main push). Reused; not rescanned." | tee -a "$GITHUB_STEP_SUMMARY"
@@ -219,6 +407,15 @@ jobs:
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.reuse.outputs.reused != 'true'
+      # Node 26.5.1, as in hidden-code and provenance below. Without this step
+      # the node --test step ran on the runner image's own Node, where a test
+      # that passed in every Node 26.5.1 job failed only here (#6969). The npm
+      # cache stays off as there: nothing installs (#4079).
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        if: steps.reuse.outputs.reused != 'true'
+        with:
+          node-version: "26.5.1"
+          package-manager-cache: false
       - name: Validate Trivy exceptions and image parser inputs
         if: steps.reuse.outputs.reused != 'true'
         # Both scripts are zero-dependency node:test suites. Keep them in the
@@ -265,13 +462,22 @@ jobs:
       # CDN outage; it does not eliminate it. Version is in the key: a trivy
       # upgrade must not inherit the old DB layout. The main- namespace started
       # empty with #6768, so no DB a pull request run saved before then matches.
+      #
+      # Only a pull request run restores (#7011 item 5): a pull request job
+      # can save an entry under any key (probe #7012), so a newer
+      # trivy-db-main- entry could be one it planted, and actions/cache
+      # unpacks with tar -P. A push, the weekly schedule, a manual run and a
+      # depot ci run download the DB and scan with it, so a planted DB cannot
+      # turn their verdict green; a push to main then saves it for pull
+      # request runs. The cost: a registry outage now reaches those runs, as
+      # it did before the cache existed.
       - name: Resolve cache day (UTC)
         if: steps.reuse.outputs.reused != 'true'
         id: cache-day
         run: echo "utc=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
       - name: Restore Trivy DB cache
         id: trivy-db
-        if: steps.reuse.outputs.reused != 'true'
+        if: steps.reuse.outputs.reused != 'true' && github.event_name == 'pull_request'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.TRIVY_CACHE_DIR }}
@@ -294,6 +500,7 @@ jobs:
           # Attempt 1 doubles as the cache fast path: if the step above restored
           # a DB whose NextUpdate has not passed, trivy returns instantly without
           # touching either --db-repository, so a CDN outage is invisible here.
+          # Only a pull request run restores one; every other run downloads.
           #
           # Six attempts, not four: the 2026-08-07 outage exhausted four while
           # mirror.gcr.io was intermittently 404ing a layer mid-download, and it
@@ -373,7 +580,9 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.TRIVY_CACHE_DIR }}
-          key: ${{ steps.trivy-db.outputs.cache-primary-key }}
+          # The restore step is skipped on a push, so its outputs are empty:
+          # the key pull request runs restore is spelled out here.
+          key: trivy-db-main-0.72.0-${{ steps.cache-day.outputs.utc }}
 
   # #2785: the lanes were rewritten four times by force-push, each time with an
   # unsigned copy of GitHub's merge commit carrying a payload in one build

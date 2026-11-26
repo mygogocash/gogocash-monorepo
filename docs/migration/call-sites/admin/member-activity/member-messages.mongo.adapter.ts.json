@@ -1,0 +1,15 @@
+{
+  "file": "admin/member-activity/member-messages.mongo.adapter.ts",
+  "module": "admin/member-activity",
+  "calls": 2,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "NotificationDelivery",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

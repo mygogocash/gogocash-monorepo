@@ -1,0 +1,35 @@
+{
+  "file": "quest-task-engine/account-registration.service.ts",
+  "module": "quest-task-engine",
+  "calls": 13,
+  "inTransaction": 8,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "User",
+      "calls": 8,
+      "passingSession": 4
+    },
+    {
+      "model": "TermsAcceptance",
+      "calls": 2,
+      "passingSession": 1
+    },
+    {
+      "model": "QuestAccountTransition",
+      "calls": 1,
+      "passingSession": 1
+    },
+    {
+      "model": "QuestOutbox",
+      "calls": 1,
+      "passingSession": 1
+    },
+    {
+      "model": "TermsDecision",
+      "calls": 1,
+      "passingSession": 1
+    }
+  ]
+}

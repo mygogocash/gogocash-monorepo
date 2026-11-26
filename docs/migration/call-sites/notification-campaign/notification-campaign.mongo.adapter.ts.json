@@ -1,0 +1,15 @@
+{
+  "file": "notification-campaign/notification-campaign.mongo.adapter.ts",
+  "module": "notification-campaign",
+  "calls": 19,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "NotificationCampaignDoc",
+      "calls": 19,
+      "passingSession": 0
+    }
+  ]
+}

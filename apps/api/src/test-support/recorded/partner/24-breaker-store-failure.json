@@ -1,0 +1,33 @@
+{
+  "call": {
+    "method": "evaluate",
+    "persistFailed": true
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "outcome": "quarantine",
+      "reason": "kill_switch",
+      "breaker_event_id": "ephemeral-6b027c700908070605000963"
+    }
+  },
+  "effects": {
+    "flushAsync": null,
+    "logs": [
+      {
+        "level": "warn",
+        "message": "partner_circuit_breaker trip partner=minipay action=- reason=kill_switch day=- attempted=0 cap=-"
+      },
+      {
+        "level": "error",
+        "message": "partner_circuit_breaker persist_failed partner=minipay reason=kill_switch error=mongo down"
+      }
+    ],
+    "commands": [],
+    "partnerApps": [],
+    "partnerCredentials": [],
+    "partnerReceipts": [],
+    "breakerEvents": [],
+    "questOutbox": []
+  }
+}

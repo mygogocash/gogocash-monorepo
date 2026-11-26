@@ -6,7 +6,7 @@ import {
   HttpException,
   NotFoundException,
 } from '@nestjs/common';
-import { Types } from 'mongoose';
+import { Types, type ClientSession } from 'mongoose';
 import {
   ADMIN_V2_BRAND_JOIN_BAD_ID_MESSAGE,
   ADMIN_V2_BRAND_JOIN_BRAND_DELETED_MESSAGE,
@@ -30,6 +30,7 @@ import {
 } from '@gogocash/contracts';
 
 import { FEATURE_ERROR_CODES } from 'src/common/feature-error-codes';
+import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
@@ -37,7 +38,17 @@ import {
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import { BRAND_JOIN_CODES } from './brand-join.codes';
+import { MongoBrandJoinAdapter } from './brand-join.mongo.adapter';
 import { BrandJoinService } from './brand-join.service';
+
+/** The session of the unit's transaction: a stand-in the transaction bridge accepts. */
+const SESSION = { transaction: { isActive: true } } as unknown as ClientSession;
+/**
+ * A fresh token of that transaction for each run: a duplicate key poisons the
+ * token it ends, as a run's token, so one test's duplicate must not reach the
+ * next. The adapter (#6402 Part 38) reads `SESSION` from it.
+ */
+const freshToken = () => mongoTokenFor(SESSION);
 
 const PROGRAM = new Types.ObjectId();
 const SIBLING = new Types.ObjectId();
@@ -143,7 +154,7 @@ describe('BrandJoinService (#5486 slice C)', () => {
   let routeModel: { countDocuments: jest.Mock };
   let categoryIntegrity: {
     withNormalWrite: jest.Mock;
-    withIntegrityMutation: jest.Mock;
+    withIntegrityMutationWithTx: jest.Mock;
   };
   let activity: { appendRequired: jest.Mock };
   let campaignRows: Array<Record<string, unknown>>;
@@ -188,14 +199,16 @@ describe('BrandJoinService (#5486 slice C)', () => {
     routeModel = { countDocuments: jest.fn(() => q(0)) };
     categoryIntegrity = {
       withNormalWrite: jest.fn(({ enforced }) => enforced()),
-      withIntegrityMutation: jest.fn((writer) => writer('session-1')),
+      withIntegrityMutationWithTx: jest.fn((work) => work(freshToken())),
     };
     activity = { appendRequired: jest.fn().mockResolvedValue(undefined) };
     service = new BrandJoinService(
-      offerModel as never,
-      brandModel as never,
-      joinModel as never,
-      routeModel as never,
+      new MongoBrandJoinAdapter(
+        offerModel as never,
+        brandModel as never,
+        joinModel as never,
+        routeModel as never,
+      ),
       categoryIntegrity as never,
       activity as never,
     );
@@ -212,7 +225,9 @@ describe('BrandJoinService (#5486 slice C)', () => {
     it('given the same brand in every country of the link > then only brand_id is written, in one transaction, with its record and activity entry', async () => {
       const result = await service.join(DTO, HQ_ACCESS, ACTOR);
 
-      expect(categoryIntegrity.withIntegrityMutation).toHaveBeenCalledTimes(1);
+      expect(
+        categoryIntegrity.withIntegrityMutationWithTx,
+      ).toHaveBeenCalledTimes(1);
       // The campaign is read as the brand match reads it (Involve's legacy
       // null source included), at most two rows.
       expect(offerModel.find).toHaveBeenCalledWith({
@@ -233,16 +248,16 @@ describe('BrandJoinService (#5486 slice C)', () => {
         is_global: null,
       });
       expect(update).toEqual({ $set: { brand_id: SHOPEE } });
-      expect(options).toEqual({ session: 'session-1' });
+      expect(options).toEqual({ session: SESSION });
       // The brand must still be there and on: writing it makes a racing
       // delete or switch-off conflict with this transaction.
       expect(brandModel.updateOne).toHaveBeenCalledWith(
         { _id: SHOPEE, disabled: { $ne: true } },
         { $set: { updatedAt: expect.any(Date) } },
-        { session: 'session-1' },
+        { session: SESSION },
       );
       const [[docs, createOptions]] = joinModel.create.mock.calls;
-      expect(createOptions).toEqual({ session: 'session-1' });
+      expect(createOptions).toEqual({ session: SESSION });
       expect(docs[0]).toMatchObject({
         request_id: 'join-12345678',
         payload_hash: expect.stringMatching(/^[a-f0-9]{64}$/),
@@ -283,7 +298,7 @@ describe('BrandJoinService (#5486 slice C)', () => {
             program_after: { brand_id: String(SHOPEE) },
           }),
         }),
-        'session-1',
+        SESSION,
       );
       expect(result).toEqual({
         join: {
@@ -712,7 +727,7 @@ describe('BrandJoinService (#5486 slice C)', () => {
       expect(offerModel.updateOne.mock.calls[1]).toEqual([
         { _id: SIBLING, brand_id: null },
         { $set: { updatedAt: expect.any(Date) } },
-        { session: 'session-1' },
+        { session: SESSION },
       ]);
     });
 
@@ -873,7 +888,9 @@ describe('BrandJoinService (#5486 slice C)', () => {
         'audit down',
       );
 
-      expect(categoryIntegrity.withIntegrityMutation).not.toHaveBeenCalled();
+      expect(
+        categoryIntegrity.withIntegrityMutationWithTx,
+      ).not.toHaveBeenCalled();
       expect(offerModel.updateOne.mock.calls[0][2]).toBeUndefined();
       // The put-back matches only the program as the join left it, so it
       // never takes the brand off a program approved or switched meanwhile.
@@ -952,7 +969,9 @@ describe('BrandJoinService (#5486 slice C)', () => {
     it('given a join nothing has touched since > then the program has no brand again, in one transaction, recorded and audited', async () => {
       const result = await service.undo(String(JOIN), HQ_ACCESS, ACTOR);
 
-      expect(categoryIntegrity.withIntegrityMutation).toHaveBeenCalledTimes(1);
+      expect(
+        categoryIntegrity.withIntegrityMutationWithTx,
+      ).toHaveBeenCalledTimes(1);
       expect(routeModel.countDocuments).toHaveBeenCalledWith({
         brand_id: SHOPEE,
         integration_id: PROGRAM,
@@ -972,7 +991,7 @@ describe('BrandJoinService (#5486 slice C)', () => {
           is_global: null,
         },
         { $unset: { brand_id: 1 } },
-        { session: 'session-1' },
+        { session: SESSION },
       );
       expect(joinModel.findOneAndUpdate).toHaveBeenCalledWith(
         { _id: JOIN, status: 'joined' },
@@ -983,7 +1002,7 @@ describe('BrandJoinService (#5486 slice C)', () => {
             undone_at: expect.any(Date),
           },
         },
-        { session: 'session-1', returnDocument: 'after' },
+        { session: SESSION, returnDocument: 'after' },
       );
       expect(activity.appendRequired).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1002,7 +1021,7 @@ describe('BrandJoinService (#5486 slice C)', () => {
             program_after: { brand_id: null },
           }),
         }),
-        'session-1',
+        SESSION,
       );
       expect(result).toMatchObject({
         replayed: false,

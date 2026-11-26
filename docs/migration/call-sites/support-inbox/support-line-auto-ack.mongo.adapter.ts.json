@@ -1,0 +1,25 @@
+{
+  "file": "support-inbox/support-line-auto-ack.mongo.adapter.ts",
+  "module": "support-inbox",
+  "calls": 6,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "SupportThread",
+      "calls": 4,
+      "passingSession": 0
+    },
+    {
+      "model": "SupportMessage",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

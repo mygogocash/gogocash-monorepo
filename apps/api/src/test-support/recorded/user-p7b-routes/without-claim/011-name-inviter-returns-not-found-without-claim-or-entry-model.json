@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/user/referral-inviter",
+    "body": {
+      "code": "W4R8PT"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "36",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"24-p2Z5OaGkfMDWe11B8HfoiKle5y8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "named": false,
+      "reason": "not_found"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "639901000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "referred_by": 1,
+          "merged_into_user_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "639901000000000000000007"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referred_by": 1,
+          "createdAt": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "referral_code": "W4R8PT"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "merged_into_user_id": 1
+        }
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [],
+    "logs": []
+  }
+}

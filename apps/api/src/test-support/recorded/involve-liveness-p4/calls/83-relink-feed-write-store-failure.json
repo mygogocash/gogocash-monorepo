@@ -1,0 +1,156 @@
+{
+  "call": "drainNextRun",
+  "output": {
+    "_id": "64b200000000000000000019",
+    "kind": "relink_scan",
+    "status": "failed",
+    "total": 0,
+    "completed": 0,
+    "counts": {},
+    "error_code": "mongo down",
+    "actor_type": "admin",
+    "actor_id": "recorder-admin",
+    "actor_label": "recorder@example.invalid",
+    "country_set": "all",
+    "progressed_at": "2026-11-15T06:23:00.000Z",
+    "createdAt": "2026-11-15T05:00:00.000Z",
+    "updatedAt": "2026-11-15T06:23:00.000Z",
+    "started_at": "2026-11-15T06:23:00.000Z",
+    "finished_at": "2026-11-15T06:23:00.000Z"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "update",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "status": "running",
+          "started_at": {
+            "$lt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "failed",
+            "error_code": "JOB_STALE",
+            "finished_at": {
+              "$date": "2026-11-15T06:23:00.000Z"
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T06:23:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:23:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "status": "queued"
+        },
+        "update": {
+          "$set": {
+            "status": "running",
+            "started_at": {
+              "$date": "2026-11-15T06:23:00.000Z"
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T06:23:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:23:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000019"
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "failed",
+            "error_code": "mongo down",
+            "finished_at": {
+              "$date": "2026-11-15T06:23:00.000Z"
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T06:23:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:23:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "warnings": [],
+    "rows": {
+      "involve_tracking_liveness_runs": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b200000000000000000019"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "completed": 0,
+            "country_set": "all",
+            "counts": {},
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "error_code": "mongo down",
+            "finished_at": {
+              "$date": "2026-11-15T06:23:00.000Z"
+            },
+            "kind": "relink_scan",
+            "progressed_at": {
+              "$date": "2026-11-15T06:23:00.000Z"
+            },
+            "started_at": {
+              "$date": "2026-11-15T06:23:00.000Z"
+            },
+            "status": "failed",
+            "total": 0,
+            "updatedAt": {
+              "$date": "2026-11-15T06:23:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "audit": [],
+    "involve": [],
+    "alerts": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "event=tracking_liveness_run kind=relink_scan status=failed",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

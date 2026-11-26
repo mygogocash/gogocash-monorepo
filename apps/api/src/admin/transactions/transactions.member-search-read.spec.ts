@@ -19,6 +19,7 @@ import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { TransactionsController } from './transactions.controller';
+import { MongoTransactionsAdapter } from './transactions.mongo.adapter';
 import { TransactionsService } from './transactions.service';
 
 /**
@@ -369,11 +370,14 @@ describe('Transactions search by User ID is a personal-data read (#5303)', () =>
     });
     const adminActivity = { appendRead: jest.fn(async () => undefined) };
     const service = new TransactionsService(
-      modelOver(conversions) as never,
-      modelOver(withdrawals) as never,
+      new MongoTransactionsAdapter(
+        modelOver(conversions) as never,
+        modelOver(withdrawals) as never,
+        // A User ID search reads no MyCashback account and no linked member.
+        modelOver([]) as never,
+        {} as never,
+      ),
       adminActivity as never,
-      // A User ID search reads no MyCashback account and no linked member.
-      modelOver([]) as never,
       new MongoUserReadAdapter(modelOver([]) as never),
     );
     const controller = new TransactionsController(

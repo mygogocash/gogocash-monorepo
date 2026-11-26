@@ -22,6 +22,7 @@ import type {
   AppendActivityInput,
 } from '../activity/admin-activity.service';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import { MongoTransactionsAdapter } from './transactions.mongo.adapter';
 import { TransactionsService } from './transactions.service';
 
 /*
@@ -106,10 +107,13 @@ describeLocalMongo('transaction flag source on a real Mongo (#5305)', () => {
     withdrawWrites: unknown = withdrawModel,
   ) =>
     new TransactionsService(
-      conversionWrites as never,
-      withdrawWrites as never,
+      new MongoTransactionsAdapter(
+        conversionWrites as never,
+        withdrawWrites as never,
+        {} as never,
+        {} as never,
+      ),
       activity,
-      {} as never,
       new MongoUserReadAdapter({} as never),
     );
 
@@ -137,6 +141,91 @@ describeLocalMongo('transaction flag source on a real Mongo (#5305)', () => {
         }),
       }),
     };
+  };
+
+  /**
+   * #6405 Part 2 (#6846 Open Low L2): the Withdraw model, with
+   * `beforeFirstWrite` run once just before the route's first write reaches
+   * the server, as `racingConversions` does for a conversion.
+   */
+  const racingWithdrawals = (beforeFirstWrite: () => Promise<unknown>) => {
+    let raced = false;
+    return {
+      findById: (rowId: Types.ObjectId) => withdrawModel.findById(rowId),
+      findOneAndUpdate: (filter: Doc, update: Doc, options: Doc) => ({
+        lean: () => ({
+          exec: async () => {
+            if (!raced) {
+              raced = true;
+              await beforeFirstWrite();
+            }
+            return withdrawModel
+              .findOneAndUpdate(filter, update, options)
+              .lean()
+              .exec();
+          },
+        }),
+      }),
+    };
+  };
+
+  /**
+   * #6405 Part 2: two admins' Flag on one row at once, in the order that
+   * races: both routes read the row (not flagged) before either writes, then
+   * the first admin's compare-and-set reaches the server, then the second's.
+   * Barriers, not timers, hold that order. `writes` keeps each write with
+   * the note it sent and whether it matched a row.
+   */
+  const twoAdminsAtOnce = (
+    model: Model<Conversion> | Model<Withdraw>,
+    first: string,
+    second: string,
+  ) => {
+    const rows = model as unknown as Model<Doc>;
+    let reads = 0;
+    let bothRead!: () => void;
+    const bothHaveRead = new Promise<void>((resolve) => {
+      bothRead = resolve;
+    });
+    let firstSet!: () => void;
+    const firstHasSet = new Promise<void>((resolve) => {
+      firstSet = resolve;
+    });
+    const writes: Array<{
+      note: unknown;
+      compareAndSet: boolean;
+      matched: boolean;
+    }> = [];
+    const models = {
+      findById: (rowId: Types.ObjectId) => ({
+        lean: () => ({
+          exec: async () => {
+            const row = await rows.findById(rowId).lean().exec();
+            reads += 1;
+            if (reads === 2) bothRead();
+            await bothHaveRead;
+            return row;
+          },
+        }),
+      }),
+      findOneAndUpdate: (filter: Doc, update: Doc, options: Doc) => ({
+        lean: () => ({
+          exec: async () => {
+            const note = (update.$set as Doc).admin_flag_reason;
+            const compareAndSet = 'flagged' in filter;
+            if (compareAndSet && note === second) await firstHasSet;
+            const result = await rows
+              .findOneAndUpdate(filter, update, options)
+              .lean()
+              .exec();
+            writes.push({ note, compareAndSet, matched: result !== null });
+            if (compareAndSet && note === first) firstSet();
+            return result;
+          },
+        }),
+      }),
+    };
+    return { models, writes };
   };
 
   const insertConversion = async (fields: Doc) => {
@@ -307,6 +396,24 @@ describeLocalMongo('transaction flag source on a real Mongo (#5305)', () => {
       expect(await storedConversion(rowId)).toEqual(before);
     });
 
+    it('refuses a system flag stored before the stamp on a withdrawal too: flagged with a machine reason and no source', async () => {
+      const rowId = await insertWithdrawal({
+        flagged: true,
+        flag_reason: 'chain_record_failed_after_external_submission',
+      });
+      const before = await storedWithdrawal(rowId);
+      await expect(
+        serviceOver().flagTransaction(
+          rowId.toHexString(),
+          'withdrawal',
+          false,
+          'ok',
+          ACTOR,
+        ),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(await storedWithdrawal(rowId)).toEqual(before);
+    });
+
     it("removes an admin's flag: the flag and its source go, the note and what it was sent with stay, the machine reason is untouched", async () => {
       const rowId = await insertConversion({
         flagged: true,
@@ -399,6 +506,46 @@ describeLocalMongo('transaction flag source on a real Mongo (#5305)', () => {
         'transaction.flag_refused',
       ]);
     });
+
+    it("refuses when the system flags a withdrawal between the route's read and its write, and the system's flag stays", async () => {
+      const rowId = await insertWithdrawal({
+        flagged: true,
+        flag_source: 'admin',
+        admin_flag_reason: 'Checking with the bank',
+        admin_flag_reason_flagged: true,
+      });
+      const service = serviceOver(
+        conversionModel,
+        racingWithdrawals(() =>
+          withdraws().updateOne(
+            { _id: rowId },
+            {
+              $set: systemFlag('chain_record_failed_after_external_submission'),
+            },
+          ),
+        ),
+      );
+      await expect(
+        service.flagTransaction(
+          rowId.toHexString(),
+          'withdrawal',
+          false,
+          'The bank confirmed the payout',
+          ACTOR,
+        ),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(await storedWithdrawal(rowId)).toMatchObject({
+        flagged: true,
+        flag_source: 'system',
+        flag_reason: 'chain_record_failed_after_external_submission',
+        // The admin's earlier note is not overwritten by the refused one.
+        admin_flag_reason: 'Checking with the bank',
+        admin_flag_reason_flagged: true,
+      });
+      expect(events.map((event) => event.action)).toEqual([
+        'transaction.flag_refused',
+      ]);
+    });
   });
 
   describe('Flag', () => {
@@ -479,6 +626,115 @@ describeLocalMongo('transaction flag source on a real Mongo (#5305)', () => {
         admin_flag_reason: 'Partner says this order was cancelled',
       });
     });
+
+    it("never relabels a system flag that lands on a withdrawal between the route's read and its write", async () => {
+      const rowId = await insertWithdrawal({ flagged: false });
+      const service = serviceOver(
+        conversionModel,
+        racingWithdrawals(() =>
+          withdraws().updateOne(
+            { _id: rowId },
+            { $set: systemFlag('payout_details_mismatch') },
+          ),
+        ),
+      );
+      const row = await service.flagTransaction(
+        rowId.toHexString(),
+        'withdrawal',
+        true,
+        'Bank name does not match the account',
+        ACTOR,
+      );
+      expect(row).toMatchObject({ flagged: true, flag_source: 'system' });
+      expect(await storedWithdrawal(rowId)).toMatchObject({
+        flagged: true,
+        flag_source: 'system',
+        flag_reason: 'payout_details_mismatch',
+        admin_flag_reason: 'Bank name does not match the account',
+      });
+    });
+
+    it.each(['conversion', 'withdrawal'] as const)(
+      "two admins' Flag on one %s at once: both resolve, the row keeps the admin's source, and the note of the admin whose compare-and-set lost is the one stored",
+      async (kind) => {
+        const rowId =
+          kind === 'conversion'
+            ? await insertConversion({ flagged: false })
+            : await insertWithdrawal({ flagged: false });
+        const race = twoAdminsAtOnce(
+          kind === 'conversion' ? conversionModel : withdrawModel,
+          'First admin: checking',
+          'Second admin: also checking',
+        );
+        const service =
+          kind === 'conversion'
+            ? serviceOver(race.models, withdrawModel)
+            : serviceOver(conversionModel, race.models);
+        const [first, second] = await Promise.allSettled([
+          service.flagTransaction(
+            rowId.toHexString(),
+            kind,
+            true,
+            'First admin: checking',
+            ACTOR,
+          ),
+          service.flagTransaction(
+            rowId.toHexString(),
+            kind,
+            true,
+            'Second admin: also checking',
+            { id: 'admin-2', label: 'ops2@gogocash.co', role: 'approver' },
+          ),
+        ]);
+        expect(first).toMatchObject({
+          status: 'fulfilled',
+          value: {
+            flagged: true,
+            flag_source: 'admin',
+            admin_flag_reason: 'First admin: checking',
+          },
+        });
+        expect(second).toMatchObject({
+          status: 'fulfilled',
+          value: {
+            flagged: true,
+            flag_source: 'admin',
+            admin_flag_reason: 'Second admin: also checking',
+          },
+        });
+        // The second admin's compare-and-set missed and fell through to the
+        // note edit, which ran last; no admin-against-admin 409 exists.
+        expect(race.writes).toEqual([
+          { note: 'First admin: checking', compareAndSet: true, matched: true },
+          {
+            note: 'Second admin: also checking',
+            compareAndSet: true,
+            matched: false,
+          },
+          {
+            note: 'Second admin: also checking',
+            compareAndSet: false,
+            matched: true,
+          },
+        ]);
+        const stored =
+          kind === 'conversion'
+            ? await storedConversion(rowId)
+            : await storedWithdrawal(rowId);
+        expect(stored).toMatchObject({
+          flagged: true,
+          flag_source: 'admin',
+          admin_flag_reason: 'Second admin: also checking',
+          admin_flag_reason_flagged: true,
+        });
+        expect(
+          events.map((event) => [event.action, event.metadata?.flag_source]),
+        ).toEqual([
+          ['transaction.flag', 'admin'],
+          ['transaction.flag', 'admin'],
+        ]);
+      },
+    );
   });
 
   it("switched off (unset): Remove flag removes the system's flag, as before", async () => {

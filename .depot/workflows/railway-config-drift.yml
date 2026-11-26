@@ -22,6 +22,13 @@ jobs:
     # network/poll bound or a short tree scan, so more CPUs only cost more.
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
+    # The preview leg reads the app image's preview lane tag on GHCR, so this
+    # job, and no other, adds packages: read (orchestrator, 25 Nov, option a).
+    # A job-level block replaces the workflow-level one, so contents: read is
+    # repeated. No pull_request trigger starts this workflow.
+    permissions:
+      contents: read
+      packages: read
     strategy:
       fail-fast: false
       matrix:
@@ -37,14 +44,60 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
+          # No npm cache (#6768): a pull request job can save the entry this
+          # would restore, and the Railway tokens are in later steps.
+          package-manager-cache: false
 
       - name: Install pinned Railway CLI
         run: npm install --global @railway/cli@5.28.1
+
+      # gogocash-app-preview runs an exact GHCR digest, so its expected value
+      # is the digest the Images workflow last promoted to the preview lane
+      # tag. Depot's compatibility page says GitHub Packages accepts only
+      # personal access tokens, not the GitHub App token Depot CI issues
+      # (docs/depot.md). If the login or the read fails, app_image stays empty
+      # and the check reports gogocash-app-preview as drift
+      # (image:expected:missing). It never reports no drift.
+      - name: Read the preview app image digest from GHCR
+        id: ghcr
+        if: matrix.environment == 'preview'
+        env:
+          GHCR_READ_TOKEN: ${{ github.token }}
+          GHCR_READ_USER: ${{ github.actor }}
+        run: |
+          set -uo pipefail
+          lane_tag="ghcr.io/mygogocash/gogocash-app-web:preview"
+          inspect_digest() {
+            docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' \
+              | node -e '
+                  let raw = "";
+                  process.stdin.on("data", chunk => raw += chunk);
+                  process.stdin.on("end", () => {
+                    const digest = JSON.parse(raw).digest;
+                    if (!/^sha256:[0-9a-f]{64}$/.test(digest ?? "")) process.exit(1);
+                    process.stdout.write(digest);
+                  });
+                '
+          }
+          app_image=""
+          # The token goes in on stdin, never on a command line.
+          if printf '%s' "$GHCR_READ_TOKEN" \
+               | docker login ghcr.io --username "$GHCR_READ_USER" --password-stdin >/dev/null \
+             && digest="$(inspect_digest "$lane_tag")"; then
+            app_image="ghcr.io/mygogocash/gogocash-app-web@${digest}"
+          else
+            echo "::error::Could not read the digest of ${lane_tag}. The drift check reports gogocash-app-preview as drift (image:expected:missing)."
+          fi
+          docker logout ghcr.io >/dev/null 2>&1 || true
+          echo "app_image=${app_image}" >> "$GITHUB_OUTPUT"
 
       - name: Compare deployed config with the promoted branch
         env:
           ENVIRONMENT: ${{ matrix.environment }}
           RAILWAY_PROJECT_ID: ${{ vars.RAILWAY_PROJECT_ID }}
+          # Empty on the production leg, and on the preview leg when the read
+          # above failed: preview then fails closed on the app image.
+          RAILWAY_EXPECTED_PREVIEW_APP_IMAGE: ${{ steps.ghcr.outputs.app_image }}
         run: |
           set -euo pipefail
           test -n "${RAILWAY_TOKEN:-}" || {

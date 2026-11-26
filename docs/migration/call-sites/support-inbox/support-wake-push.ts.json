@@ -1,0 +1,15 @@
+{
+  "file": "support-inbox/support-wake-push.ts",
+  "module": "support-inbox",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

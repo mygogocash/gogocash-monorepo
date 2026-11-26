@@ -6,9 +6,9 @@
   "response": {
     "status": 200,
     "headers": {
-      "content-length": "3751",
+      "content-length": "3817",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"ea7-ON6OZODUakTsPcDu6bKyQqMI0Fo\"",
+      "etag": "W/\"ee9-fMLE0c7gIFqS7/mLbTfTA79Uats\"",
       "x-powered-by": "Express"
     },
     "body": {
@@ -53,13 +53,13 @@
           "can_unhide": false
         },
         {
-          "_id": "64b100000000000000000004",
-          "offer_id": 6004,
-          "merchant_id": 7004,
-          "offer_name": "Synthetic Brand 4",
-          "offer_name_display": "Synthetic Brand 4",
-          "source": "accesstrade",
-          "tracking_link_host": "atth.me",
+          "_id": "64b100000000000000000003",
+          "offer_id": 6003,
+          "merchant_id": 7003,
+          "offer_name": "Synthetic Brand 3",
+          "offer_name_display": "Synthetic Brand 3",
+          "source": "involve",
+          "tracking_link_host": "invl.me",
           "preview_host": "synthetic-shop.example.test",
           "provider_offer_id": null,
           "provider_merchant_id": null,
@@ -70,7 +70,7 @@
             "product_authority": "preview_url_fallback"
           },
           "hop_class": "never_probed",
-          "hop_probed_at": null,
+          "hop_probed_at": "2026-11-01T00:00:00.000Z",
           "hop_status": null,
           "hop_host": null,
           "hop_error": null,
@@ -92,13 +92,13 @@
           "can_unhide": false
         },
         {
-          "_id": "64b100000000000000000003",
-          "offer_id": 6003,
-          "merchant_id": 7003,
-          "offer_name": "Synthetic Brand 3",
-          "offer_name_display": "Synthetic Brand 3",
-          "source": "involve",
-          "tracking_link_host": "invl.me",
+          "_id": "64b100000000000000000004",
+          "offer_id": 6004,
+          "merchant_id": 7004,
+          "offer_name": "Synthetic Brand 4",
+          "offer_name_display": "Synthetic Brand 4",
+          "source": "accesstrade",
+          "tracking_link_host": "atth.me",
           "preview_host": "synthetic-shop.example.test",
           "provider_offer_id": null,
           "provider_merchant_id": null,
@@ -109,7 +109,7 @@
             "product_authority": "preview_url_fallback"
           },
           "hop_class": "never_probed",
-          "hop_probed_at": null,
+          "hop_probed_at": "2026-10-01T00:00:00.000Z",
           "hop_status": null,
           "hop_host": null,
           "hop_error": null,
@@ -181,7 +181,7 @@
         "unknown": 0,
         "never_probed": 2,
         "unavailable_count": 1,
-        "last_catalog_probe_at": null
+        "last_catalog_probe_at": "2099-06-01T00:00:00.000Z"
       }
     }
   },

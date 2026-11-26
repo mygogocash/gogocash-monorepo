@@ -1,0 +1,5 @@
+# A differential probe must show the work it compared, not only that old and new agree
+
+- Lesson: When a probe drives main's class and the moved class through the same scenarios, print per scenario the command count, the outcome and the log count, and read them before trusting "equal": a scenario that did nothing is equal too. Seed values the code under test accepts (the order-number rule needs a digit, so `ORD-A` was skipped), run on one pooled connection as the recorded specs do (`maxPoolSize: 1`; on a parallel pool the wire order of concurrent reads depends on whether the run was cold or warm, which a swapped run order and an old-against-old run show), and normalise what differs by nature: random cursor ids in `getMore`, and the `updatedAt` that Mongoose stamps with `new Date()`, which a `Date.now` mock does not reach.
+- Why: On #6402 Part 34 the first probe passed 18 of 18 while every partner-record sync scenario sent one command and linked nothing. With valid seeds, three write scenarios then differed on `updatedAt` alone, and the tracer scenario that differed on a parallel pool differed the same way old against old.
+- Source: #6402 (Part 34)
