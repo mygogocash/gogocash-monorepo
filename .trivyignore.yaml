@@ -1,29 +1,4 @@
-vulnerabilities:
-  - id: CVE-2026-112366
-    purls:
-      - "pkg:npm/picomatch@2.3.2"
-      - "pkg:npm/picomatch@4.0.7"
-    expired_at: 2026-11-25
-    statement: >-
-      Reachability derived 2026-11-18 from the lockfile, the installed source
-      and the first-party code; independent review is on the PR.
-      GHSA-fc5q-39xc-vjpf: a glob PATTERN such as +(*) or +(*a) compiles to a
-      regex that backtracks exponentially on a short crafted string. Every
-      release through 4.0.7 (npm latest) is affected and none is fixed, so
-      there is no pin to take. The DoS needs an attacker-chosen pattern, and
-      no served process is given one: no copy is in the production closure of
-      apps/api (the API and worker image), apps/admin, the MCP servers or the
-      web worker, and no first-party code imports a glob matcher. Only
-      apps/app has consumers, through Expo CLI and Metro build tooling whose
-      patterns come from repo config and installed package.json sideEffects,
-      never from a request, row, feed, upload or runtime env value. Residual
-      risk accepted: a hostile pattern could stall a build or a test run, not a
-      served process. Exit: when picomatch publishes a fixed release and it
-      clears min-release-age=7, pin every copy in the root overrides block and
-      delete this entry, its ACCEPTED_TRIVY_EXCEPTIONS row and the picomatch
-      pins in dependency-hygiene.test.mjs in the same PR. Expires 2026-11-25:
-      re-derive reachability and scan with no ignore file before any renewal,
-      do not extend.
+vulnerabilities: []
 
 # CVE-2026-112366 (picomatch 2.3.2 and 4.0.7, GHSA-fc5q-39xc-vjpf) waived
 # 2026-11-18, expires 2026-11-25. Advisory: picomatch through 4.0.7 skips

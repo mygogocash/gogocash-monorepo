@@ -1,9 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
-import { mongoFilter, requireObjectId } from 'src/common/mongo-query';
-import { Deeplink } from 'src/involve/schemas/deeplink.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
+import { requireObjectIdHex } from 'src/common/mongo-query';
 import { UserReadPort } from 'src/user/user-read.port';
 import {
   HQ_ACCESS,
@@ -11,22 +7,18 @@ import {
   isHqCountrySet,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+import {
+  TrackingLinksPort,
+  type TrackingLinkCriteria,
+  type TrackingLinkRow,
+} from './tracking-links.port';
 
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
 /** Caps the email lookup so a one-letter search cannot expand to every user. */
 const MAX_EMAIL_MATCHES = 500;
 
-type LinkRow = {
-  _id: unknown;
-  user_id?: { _id?: unknown; email?: string } | unknown;
-  offer_id?: number;
-  deeplink?: string;
-  source?: string;
-  click_date?: Date[];
-  createdAt?: Date;
-  updatedAt?: Date;
-};
+type LinkRow = TrackingLinkRow;
 
 export type TrackingLinkListRow = {
   _id: unknown;
@@ -50,11 +42,10 @@ export type TrackingLinkListRow = {
 @Injectable()
 export class TrackingLinksService {
   constructor(
-    @InjectModel(Deeplink.name)
-    private readonly deeplinkModel: Model<Deeplink>,
+    // #6402 Part 31: the links and the offer names are read only through the
+    // port; the service builds no store filter.
+    private readonly port: TrackingLinksPort,
     private readonly users: UserReadPort,
-    @InjectModel(Offer.name)
-    private readonly offerModel: Model<Offer>,
   ) {}
 
   async list(
@@ -67,45 +58,36 @@ export class TrackingLinksService {
       return { data: [], meta: { total: 0, page, limit, totalPages: 0 } };
     }
 
-    const and: Record<string, unknown>[] = [];
-    if (query.userId) {
-      and.push({ user_id: requireObjectId(query.userId, 'user id') });
+    const memberId = query.userId
+      ? requireObjectIdHex(query.userId, 'user id')
+      : null;
+
+    let search: TrackingLinkCriteria['search'] = null;
+    const text = query.search?.trim();
+    if (text) {
+      const searchMemberId = OBJECT_ID_HEX.test(text)
+        ? text.toLowerCase()
+        : null;
+      const emailMemberIds = (
+        await this.users.listMemberIdsByEmailSearch(text, MAX_EMAIL_MATCHES)
+      ).map((id) => String(id));
+      search = {
+        source: text.toLowerCase(),
+        memberId: searchMemberId,
+        emailMemberIds,
+      };
     }
 
-    const search = query.search?.trim();
-    if (search) {
-      const or: Record<string, unknown>[] = [{ source: search.toLowerCase() }];
-      if (OBJECT_ID_HEX.test(search)) {
-        or.push({ user_id: new Types.ObjectId(search) });
-      }
-      const byEmail = (
-        await this.users.listMemberIdsByEmailSearch(search, MAX_EMAIL_MATCHES)
-      ).map((id) => new Types.ObjectId(String(id)));
-      if (byEmail.length) or.push({ user_id: { $in: byEmail } });
-      and.push({ $or: or });
-    }
+    const scopeMemberIds = isHqCountrySet(access.countrySet)
+      ? null
+      : (await this.users.listMemberIdsInMarketScope(access.countrySet)).map(
+          (id) => String(id),
+        );
 
-    if (!isHqCountrySet(access.countrySet)) {
-      and.push({
-        user_id: {
-          $in: (
-            await this.users.listMemberIdsInMarketScope(access.countrySet)
-          ).map((id) => new Types.ObjectId(String(id))),
-        },
-      });
-    }
-
-    const filter = and.length ? { $and: and } : {};
+    const criteria: TrackingLinkCriteria = { memberId, search, scopeMemberIds };
     const [rows, total] = await Promise.all([
-      this.deeplinkModel
-        .find(mongoFilter(filter))
-        .populate('user_id', 'email')
-        .sort({ updatedAt: -1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .lean()
-        .exec() as Promise<LinkRow[]>,
-      this.deeplinkModel.countDocuments(mongoFilter(filter)).exec(),
+      this.port.listLinks(criteria, page, limit),
+      this.port.countLinks(criteria),
     ]);
 
     const offerNames = await this.offerNames(rows);
@@ -124,11 +106,7 @@ export class TrackingLinksService {
       ),
     ];
     if (!ids.length) return new Map();
-    const offers = (await this.offerModel
-      .find(mongoFilter({ offer_id: { $in: ids } }))
-      .select('offer_id offer_name')
-      .lean()
-      .exec()) as { offer_id: number; offer_name?: string }[];
+    const offers = await this.port.offerNames(ids);
     return new Map(offers.map((o) => [o.offer_id, o.offer_name ?? '']));
   }
 }

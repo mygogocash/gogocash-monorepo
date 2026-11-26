@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/tracking-liveness/64b100000000000000000004/relink"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "235",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"eb-oZ3igHFpCOEoXt8kyiVO+IrsnMA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This brand is not on a partner network with hop probes (Involve, AccessTrade, Optimise, or Impact).",
+      "timestamp": "2026-11-15T05:43:00.000Z",
+      "path": "/admin/tracking-liveness/64b100000000000000000004/relink"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/tracking-liveness/64b100000000000000000004/relink -> 409: This brand is not on a partner network with hop probes (Involve, AccessTrade, Optimise, or Impact).",
+          "HttpException: This brand is not on a partner network with hop probes (Involve, AccessTrade, Optimise, or Impact)."
+        ]
+      }
+    ],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "audit": [],
+    "involve": [],
+    "alerts": []
+  }
+}

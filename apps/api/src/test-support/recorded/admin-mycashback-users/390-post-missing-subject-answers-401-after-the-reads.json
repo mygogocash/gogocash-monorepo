@@ -1,0 +1,131 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/list-mycashback-users",
+    "body": {}
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "172",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ac-6i6b9wC40BteJL6JkoUEOwzaJE8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2026-11-15T11:30:00.000Z",
+      "path": "/admin/list-mycashback-users"
+    }
+  },
+  "effects": {
+    "wire": [
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$match\":{}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{},\"sort\":{\"createdAt\":-1},\"projection\":{\"withdrawalPassword\":0,\"buyerToken\":0},\"skip\":0,\"limit\":12}",
+      "find users {\"find\":\"users\",\"filter\":{\"mycashback_linked_ids\":{\"$in\":[{\"$oid\":\"686502000000000000000010\"},{\"$oid\":\"68650200000000000000000f\"},{\"$oid\":\"68650200000000000000000e\"},{\"$oid\":\"68650200000000000000000d\"},{\"$oid\":\"68650200000000000000000c\"},{\"$oid\":\"68650200000000000000000b\"},{\"$oid\":\"68650200000000000000000a\"},{\"$oid\":\"686502000000000000000009\"},{\"$oid\":\"686502000000000000000008\"},{\"$oid\":\"686502000000000000000007\"},{\"$oid\":\"686502000000000000000006\"},{\"$oid\":\"686502000000000000000005\"}]}},\"projection\":{\"mycashback_linked_ids\":1}}"
+    ],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "usermycashbacks",
+        "pipeline": [
+          {
+            "$match": {}
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "usermycashbacks",
+        "filter": {},
+        "limit": 12,
+        "sort": [
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "projection": {
+          "withdrawalPassword": 0,
+          "buyerToken": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "mycashback_linked_ids": {
+            "$in": [
+              {
+                "$oid": "686502000000000000000010"
+              },
+              {
+                "$oid": "68650200000000000000000f"
+              },
+              {
+                "$oid": "68650200000000000000000e"
+              },
+              {
+                "$oid": "68650200000000000000000d"
+              },
+              {
+                "$oid": "68650200000000000000000c"
+              },
+              {
+                "$oid": "68650200000000000000000b"
+              },
+              {
+                "$oid": "68650200000000000000000a"
+              },
+              {
+                "$oid": "686502000000000000000009"
+              },
+              {
+                "$oid": "686502000000000000000008"
+              },
+              {
+                "$oid": "686502000000000000000007"
+              },
+              {
+                "$oid": "686502000000000000000006"
+              },
+              {
+                "$oid": "686502000000000000000005"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "mycashback_linked_ids": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "userService": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/list-mycashback-users -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

@@ -30,18 +30,14 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
-import { Brand, type BrandProgramOrder } from 'src/brand/schemas/brand.schema';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
-import { Offer } from 'src/offer/schemas/offer.schema';
 
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { activityGeoMetadata, HQ_ACCESS } from '../scope/admin-geo-scope';
 import {
-  BRAND_PAGE_OFFER_FIELDS,
   programmeView,
   serving,
   type ProgrammeOffer,
@@ -55,6 +51,7 @@ import {
   programInUse,
   savedOrderFor,
 } from './program-order.util';
+import { BrandPagesPort, type ProgramOrderEntry } from './brand-pages.port';
 
 /** The system's line in the brand history. */
 export const TAKEOVER_ACTION = 'brand.program_order.took_over';
@@ -76,8 +73,6 @@ const TAKEOVER_TRIGGERS: ReadonlySet<string> = new Set([
 ]);
 
 const SYSTEM_ACTOR = { id: 'program-order', label: 'Program order' };
-
-const TAKEOVER_OFFER_FIELDS = `${BRAND_PAGE_OFFER_FIELDS} partner_hidden_reason`;
 
 export type TakeoverReason =
   | 'paused_by_partner'
@@ -211,16 +206,9 @@ export type TakeoverEvent = {
   metadata?: Record<string, unknown>;
 };
 
-type StoredOrder = BrandProgramOrder & {
-  in_use_offer_id?: Types.ObjectId | null;
-};
-type OrderBrand = {
-  _id: Types.ObjectId;
-  brand_name?: string;
-  program_orders?: StoredOrder[];
-};
+type StoredOrders = ProgramOrderEntry[] | undefined;
 type TakeoverOffer = ProgrammeOffer & {
-  _id: Types.ObjectId;
+  _id: string;
   partner_hidden_reason?: unknown;
 };
 
@@ -236,8 +224,7 @@ export class ProgramTakeoverService implements OnModuleInit, OnModuleDestroy {
   private readonly pending = new Set<Promise<void>>();
 
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
-    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
+    private readonly port: BrandPagesPort,
     private readonly activity: AdminActivityService,
   ) {}
 
@@ -273,10 +260,8 @@ export class ProgramTakeoverService implements OnModuleInit, OnModuleDestroy {
   async sweep(): Promise<void> {
     if (!isLegacyCronEnabled()) return;
     try {
-      const brands = (await this.brandModel
-        .find({ 'program_orders.0': { $exists: true } }, '_id')
-        .lean()) as unknown as Array<{ _id: unknown }>;
-      for (const brand of brands) await this.schedule(String(brand._id));
+      const brandIds = await this.port.brandsWithSavedProgramOrders();
+      for (const brandId of brandIds) await this.schedule(brandId);
     } catch (error) {
       this.logger.error(
         `Program takeover sweep failed: ${
@@ -298,29 +283,29 @@ export class ProgramTakeoverService implements OnModuleInit, OnModuleDestroy {
    * writes the system's line where it changed since the last look.
    */
   async check(brandId: string): Promise<void> {
-    const brand = (await this.brandModel
-      .findById(brandId, '_id brand_name program_orders')
-      .lean()) as unknown as OrderBrand | null;
+    const brand = await this.port.brandForProgramTakeover(brandId);
+    const programOrders: StoredOrders = brand?.program_orders
+      ? [...brand.program_orders]
+      : undefined;
     const countries = [
       ...new Set(
-        (brand?.program_orders ?? [])
+        (programOrders ?? [])
           .map((entry) => entry?.country)
           .filter((c): c is string => typeof c === 'string' && !!c),
       ),
     ];
     if (!brand || !countries.length) return;
 
-    const offers = (await this.offerModel
-      .find({ brand_id: brand._id }, TAKEOVER_OFFER_FIELDS)
-      .lean()) as unknown as TakeoverOffer[];
+    const offers = (await this.port.offersForProgramTakeover(
+      brand._id,
+    )) as unknown as TakeoverOffer[];
     const views = offers.map((offer) => programmeView(offer));
     const hiddenWhy = new Map(
       offers.map((offer) => [String(offer._id), offer.partner_hidden_reason]),
     );
-    const idOf = new Map(offers.map((offer) => [String(offer._id), offer._id]));
 
     for (const country of countries) {
-      const saved = savedOrderFor(brand.program_orders, country);
+      const saved = savedOrderFor(programOrders, country);
       if (!saved) continue;
       const here = serving(views, country);
       const byId = new Map(here.map((v) => [v.offer_id, v]));
@@ -332,30 +317,20 @@ export class ProgramTakeoverService implements OnModuleInit, OnModuleDestroy {
         : null;
       if (known && previous === inUse) continue;
 
-      const moved = await this.brandModel.updateOne(
-        { _id: brand._id },
-        {
-          $set: {
-            'program_orders.$[o].in_use_offer_id': inUse
-              ? idOf.get(inUse)!
-              : null,
-          },
-        },
-        {
-          arrayFilters: [
-            {
-              'o.country': country,
-              'o.set_at': saved.set_at ?? null,
-              'o.in_use_offer_id': known
-                ? (saved.in_use_offer_id ?? null)
-                : { $exists: false },
-            },
-          ],
-        },
-      );
+      const moved = await this.port.moveProgramInUseSnapshot(brand._id, {
+        country,
+        setAt: saved.set_at ?? null,
+        knownPrevious: known,
+        previousInUseOfferId: known
+          ? saved.in_use_offer_id
+            ? String(saved.in_use_offer_id)
+            : null
+          : null,
+        nextInUseOfferId: inUse,
+      });
       // An order saved before the snapshot gets one quietly; a takeover
       // another process already wrote gets no second line.
-      if (!known || !moved?.modifiedCount) continue;
+      if (!known || !moved) continue;
 
       const reason = reasonFor(
         order,
@@ -388,7 +363,7 @@ export class ProgramTakeoverService implements OnModuleInit, OnModuleDestroy {
           actor_label: SYSTEM_ACTOR.label,
           action: TAKEOVER_ACTION,
           entity_type: 'brand',
-          entity_id: String(brand._id),
+          entity_id: brand._id,
           summary: takeoverSummary({
             country,
             previous: nameOf(previous),
@@ -399,8 +374,8 @@ export class ProgramTakeoverService implements OnModuleInit, OnModuleDestroy {
           }),
           metadata: {
             ...activityGeoMetadata([country], HQ_ACCESS),
-            brand_id: String(brand._id),
-            subject_ids: [String(brand._id)],
+            brand_id: brand._id,
+            subject_ids: [brand._id],
             country,
             reason,
             offer_id: inUse,
@@ -448,12 +423,10 @@ export class ProgramTakeoverService implements OnModuleInit, OnModuleDestroy {
         .filter((id) => Types.ObjectId.isValid(id))
         .map((id) => new Types.ObjectId(id));
       if (offerIds.length) {
-        const back = (await this.offerModel
-          .find({ _id: { $in: offerIds } }, 'brand_id')
-          .lean()) as unknown as Array<{ brand_id?: unknown }>;
-        for (const offer of back) {
-          if (offer.brand_id) ids.add(String(offer.brand_id));
-        }
+        const brandIds = await this.port.brandIdsOfOffers(
+          offerIds.map((id) => String(id)),
+        );
+        for (const id of brandIds) ids.add(id);
       }
     }
     const offerId = event.entity_id;
@@ -463,20 +436,13 @@ export class ProgramTakeoverService implements OnModuleInit, OnModuleDestroy {
       offerId &&
       Types.ObjectId.isValid(offerId)
     ) {
-      const offer = (await this.offerModel
-        .findById(offerId, 'brand_id')
-        .lean()) as { brand_id?: unknown } | null;
-      if (offer?.brand_id) {
-        ids.add(String(offer.brand_id));
+      const brandId = await this.port.brandIdOfOffer(offerId);
+      if (brandId) {
+        ids.add(brandId);
       } else {
         // Deleted: the brands whose order still names it.
-        const brands = (await this.brandModel
-          .find(
-            { 'program_orders.offer_ids': new Types.ObjectId(offerId) },
-            '_id',
-          )
-          .lean()) as unknown as Array<{ _id: unknown }>;
-        for (const brand of brands) ids.add(String(brand._id));
+        const brands = await this.port.brandsWithOfferInProgramOrders(offerId);
+        for (const id of brands) ids.add(id);
       }
     }
     return [...ids].filter((id) => Types.ObjectId.isValid(id));

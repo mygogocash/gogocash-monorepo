@@ -17,6 +17,16 @@ baseline in place.
   [`privacy-notice-v3.4-neon-move.bilingual.md`](./privacy-notice-v3.4-neon-move.bilingual.md),
   a redline against 3.3 for the database move (#6351). It lists its open
   placeholders and what each waits for. It also records two places set up to hold the production database that 3.3 does not name (the nightly R2 backup, where an archive existed on 28 Jul 2026, and the Depot restore drill, which holds a copy during a run; whether either has run is not verified), and lists other places that may hold member data. Marks in this README and in the other drafts are not part of the gate of that file.
+- **Working copy for a correction of 3.3 (#6460):**
+  [`privacy-notice-v3.3.1-backups.bilingual.md`](./privacy-notice-v3.3.1-backups.bilingual.md),
+  a redline against 3.3 that changes only what 3.3 gets wrong today: it adds a
+  row for the nightly archive in a Cloudflare R2 bucket set up as private (not verified in production), adds a row for
+  the weekly restore test on a Depot runner, and adds member profile avatars to
+  the Google Drive archive row where that archive is enabled. Its retention sentence follows the founder's
+  answer "archive-0728: A" of 17 Nov 2026 (no archive is named as an exception). It does not decide
+  whether Section 20's 30 days apply, and it changes nothing by itself:
+  publishing is a production step on the founder's go. If it is published before
+  3.4, the 3.4 draft replaces its R2 and Depot rows.
 - **Source of truth for processors and transfers:** the published notice is
   what members are told. The processor list in the code
   (`apps/api/src/legal-documents/data-processor-registry.ts`) is expected to

@@ -1,0 +1,20 @@
+{
+  "file": "saved/saved-items.mongo.adapter.ts",
+  "module": "saved",
+  "calls": 7,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "SavedItem",
+      "calls": 6,
+      "passingSession": 0
+    },
+    {
+      "model": "InvolveShop",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "file": "withdraw/partner-reversal-line.ts",
+  "module": "withdraw",
+  "calls": 7,
+  "inTransaction": 5,
+  "moved": false,
+  "locked": true,
+  "models": [
+    {
+      "model": "conversionModel",
+      "calls": 2,
+      "passingSession": 2
+    },
+    {
+      "model": "feeRateModel",
+      "calls": 2,
+      "passingSession": 1
+    },
+    {
+      "model": "walletAdjustmentModel",
+      "calls": 2,
+      "passingSession": 1
+    },
+    {
+      "model": "offerModel",
+      "calls": 1,
+      "passingSession": 1
+    }
+  ]
+}

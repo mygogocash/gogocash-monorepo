@@ -1,0 +1,93 @@
+{
+  "call": {
+    "service": "AdminActivityService",
+    "method": "listEntityHistory",
+    "input": {
+      "entity_type": "user",
+      "entity_id": "6402020e0000000000000002",
+      "actions": [
+        "wallet.frozen",
+        "wallet.unfrozen"
+      ],
+      "limit": 100,
+      "page": 100000
+    }
+  },
+  "output": {
+    "returned": {
+      "rows": [],
+      "total": 4,
+      "page": 100000,
+      "limit": 100
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "admin_activity_events",
+        "pipeline": [
+          {
+            "$match": {
+              "entity_type": "user",
+              "entity_id": "6402020e0000000000000002",
+              "action": {
+                "$in": [
+                  "wallet.frozen",
+                  "wallet.unfrozen"
+                ]
+              },
+              "access_kind": {
+                "$ne": "read"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {
+          "entity_type": "user",
+          "entity_id": "6402020e0000000000000002",
+          "action": {
+            "$in": [
+              "wallet.frozen",
+              "wallet.unfrozen"
+            ]
+          },
+          "access_kind": {
+            "$ne": "read"
+          }
+        },
+        "limit": 100,
+        "sort": [
+          [
+            "occurred_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "skip": 9999900,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate admin_activity_events {\"aggregate\":\"admin_activity_events\",\"pipeline\":[{\"$match\":{\"entity_type\":\"user\",\"entity_id\":\"6402020e0000000000000002\",\"action\":{\"$in\":[\"wallet.frozen\",\"wallet.unfrozen\"]},\"access_kind\":{\"$ne\":\"read\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find admin_activity_events {\"find\":\"admin_activity_events\",\"filter\":{\"entity_type\":\"user\",\"entity_id\":\"6402020e0000000000000002\",\"action\":{\"$in\":[\"wallet.frozen\",\"wallet.unfrozen\"]},\"access_kind\":{\"$ne\":\"read\"}},\"sort\":{\"occurred_at\":-1},\"skip\":9999900,\"limit\":100}"
+    ],
+    "rows": {},
+    "heard": [],
+    "logs": [],
+    "failures": []
+  }
+}

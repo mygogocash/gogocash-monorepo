@@ -37,18 +37,6 @@
       "count": 4
     },
     {
-      "file": "apps/api/src/spend/mappers/parse-spend-file.ts",
-      "rule": "no-raw-money-reduce",
-      "snippet": "((sum, row) => sum + row.amount_minor, 0)",
-      "count": 1
-    },
-    {
-      "file": "apps/api/src/spend/spend.service.ts",
-      "rule": "no-raw-money-reduce",
-      "snippet": "((sum, row) => sum + row.amount_minor, 0)",
-      "count": 2
-    },
-    {
       "file": "apps/api/src/user/user.service.ts",
       "rule": "no-raw-money-reduce",
       "snippet": "( (acc, cashback) => { cashback.balance?.forEach((balance) => { const currency = balance.currency || 'THB'; acc[currency] = { ...balance, am",

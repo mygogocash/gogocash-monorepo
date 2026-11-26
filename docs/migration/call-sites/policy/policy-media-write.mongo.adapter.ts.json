@@ -1,0 +1,15 @@
+{
+  "file": "policy/policy-media-write.mongo.adapter.ts",
+  "module": "policy",
+  "calls": 10,
+  "inTransaction": 10,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "PolicyMediaWriteCommand",
+      "calls": 10,
+      "passingSession": 10
+    }
+  ]
+}

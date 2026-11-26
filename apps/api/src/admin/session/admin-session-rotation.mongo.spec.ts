@@ -11,6 +11,7 @@ import {
   UserAdmin,
   UserAdminSchema,
 } from '../user-admin/schemas/user-admin.schema';
+import { MongoAdminSessionAdapter } from './admin-session.mongo.adapter';
 import {
   ADMIN_REFRESH_REUSE_DETECTION_FLAG,
   ADMIN_REFRESH_TOKEN_TYPE,
@@ -67,8 +68,7 @@ suite('Admin refresh rotation on a real Mongo (#5604 sweep)', () => {
     await chainModel.createIndexes();
     service = new AdminSessionService(
       new JwtService({}),
-      adminModel,
-      chainModel,
+      new MongoAdminSessionAdapter(adminModel, chainModel),
     );
   });
 

@@ -12,7 +12,20 @@ import {
   PartnerIngestService,
   type PartnerIngestBatchResult,
 } from 'src/partner/partner-ingest.service';
+import { PARTNER_PORT_PROVIDER } from 'src/partner/partner.mongo.adapter';
 import { PartnerRegistryService } from 'src/partner/partner-registry.service';
+import {
+  PartnerApp,
+  PartnerAppSchema,
+} from 'src/partner/schemas/partner-app.schema';
+import {
+  PartnerCircuitBreakerEvent,
+  PartnerCircuitBreakerEventSchema,
+} from 'src/partner/schemas/partner-circuit-breaker-event.schema';
+import {
+  PartnerCredential,
+  PartnerCredentialSchema,
+} from 'src/partner/schemas/partner-credential.schema';
 import {
   PartnerEventReceipt,
   PartnerEventReceiptSchema,
@@ -348,7 +361,13 @@ class QuestOutboxRecordedController {
   imports: [
     MongooseModule.forFeature([
       { name: QuestOutbox.name, schema: QuestOutboxSchema },
+      { name: PartnerApp.name, schema: PartnerAppSchema },
+      { name: PartnerCredential.name, schema: PartnerCredentialSchema },
       { name: PartnerEventReceipt.name, schema: PartnerEventReceiptSchema },
+      {
+        name: PartnerCircuitBreakerEvent.name,
+        schema: PartnerCircuitBreakerEventSchema,
+      },
       { name: User.name, schema: UserSchema },
       {
         name: QuestAccountTransition.name,
@@ -364,6 +383,7 @@ class QuestOutboxRecordedController {
   providers: [
     PartnerIngestService,
     PartnerIdentityReattributionService,
+    PARTNER_PORT_PROVIDER,
     {
       provide: QuestOutboxPort,
       useFactory: (outbox: Model<QuestOutbox>) =>

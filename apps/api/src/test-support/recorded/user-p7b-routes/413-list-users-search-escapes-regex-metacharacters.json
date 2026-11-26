@@ -1,0 +1,177 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/user?search=a.b%2Bc"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "193",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c1-SBvK8njH9BTfkg3FBirMKNAIEFM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "639901000000000000000024",
+          "username": "a.b+c_exact",
+          "email": "six@example.invalid",
+          "address": "0x6666",
+          "market": "TH"
+        }
+      ],
+      "pagination": {
+        "page": 1,
+        "limit": 10,
+        "total": 1,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "username": {
+                    "$regex": "a\\.b\\+c",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "email": {
+                    "$regex": "a\\.b\\+c",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "address": {
+                    "$regex": "a\\.b\\+c",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "mobile": {
+                    "$regex": "a\\.b\\+c",
+                    "$options": "i"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "$or": [
+            {
+              "username": {
+                "$regex": "a\\.b\\+c",
+                "$options": "i"
+              }
+            },
+            {
+              "email": {
+                "$regex": "a\\.b\\+c",
+                "$options": "i"
+              }
+            },
+            {
+              "address": {
+                "$regex": "a\\.b\\+c",
+                "$options": "i"
+              }
+            },
+            {
+              "mobile": {
+                "$regex": "a\\.b\\+c",
+                "$options": "i"
+              }
+            }
+          ]
+        },
+        "limit": 10,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "username": 1,
+          "email": 1,
+          "address": 1,
+          "market": 1
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T11:53:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "user.list_viewed",
+          "entity_type": "user",
+          "summary": "Viewed customer list",
+          "metadata": {
+            "result_count": 1,
+            "page": 1,
+            "limit": 10,
+            "query_kind": "text",
+            "query_len": 5,
+            "subject_ids": [
+              "639901000000000000000024"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T11:53:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "rows": {},
+    "activity": [
+      {
+        "access_kind": "read",
+        "action": "user.list_viewed",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "actor_type": "admin",
+        "entity_type": "user",
+        "expire_at": "occurred_at + 365 days",
+        "metadata": {
+          "limit": 10,
+          "page": 1,
+          "query_kind": "text",
+          "query_len": 5,
+          "result_count": 1,
+          "subject_ids": [
+            "639901000000000000000024"
+          ]
+        },
+        "occurred_at": {},
+        "summary": "Viewed customer list"
+      }
+    ],
+    "standInCalls": [],
+    "logs": []
+  }
+}

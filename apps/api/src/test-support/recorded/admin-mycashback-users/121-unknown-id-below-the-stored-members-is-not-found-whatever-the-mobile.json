@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/update-user/686501000000000000000000",
+    "body": {
+      "mobile": "0800000001"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "137",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"89-qk3A0+Hf1zQpA/gK5xoNQ4EcjFw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User not found",
+      "timestamp": "2026-11-15T07:01:00.000Z",
+      "path": "/admin/update-user/686501000000000000000000"
+    }
+  },
+  "effects": {
+    "wire": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"686501000000000000000000\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "686501000000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "userService": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/update-user/686501000000000000000000 -> 404: User not found",
+          "NotFoundException: User not found"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

@@ -1,46 +1,471 @@
+import { spawnSync } from 'node:child_process';
 import {
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
+  readlinkSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { scrubGitEnv } from 'src/test-support/scrub-git-env';
+
+import { listShardSourceFiles } from './inventory-rows';
 import {
   TRANSACTION_INVENTORY_JSON_PATH,
   TRANSACTION_INVENTORY_MARKDOWN_PATH,
-  renderTransactionInventoryMarkdown,
+  TRANSACTION_INVENTORY_SHARDS_DIR,
   scanTransactionSites,
-  serializeTransactionInventory,
+  serializeTransactionInventoryShard,
+  transactionInventoryFilesToWrite,
+  transactionInventoryShardPath,
+  transactionInventoryShards,
+  transactionInventoryShardsToDelete,
+  transactionInventoryTotalsFiles,
+  writeTransactionInventoryShards,
 } from './transaction-inventory';
 
 /**
- * Drift guard (#6347): the committed list of transaction sites is what the
+ * Drift guard (#6347): the committed shards of transaction sites are what the
  * code says today.
  *
  * The Neon move (plan on #2137) puts a data-access layer under the API, and
- * every transaction has to cross it. `docs/migration/tx-sites.json` is the one
- * list of them. A transaction added without a row would be missed when its
- * module moves behind the layer, so this spec re-runs the scan and compares.
+ * every transaction has to cross it. One file under `docs/migration/tx-sites/`
+ * lists the wrappers and sites of one source file. A transaction added without
+ * its shard would be missed when its module moves behind the layer, so this
+ * spec re-runs the scan and compares. Counts are computed from that scan.
+ * `tx-sites.json` and `tx-sites.md` are written only with `--totals`. This
+ * spec does not compare the committed copies with the scan: one test checks
+ * that the committed page names `--totals` and that the committed JSON parses.
+ * Other tests pin, from the scan in memory, the two files a `--totals` run
+ * writes: the whole JSON as a parsed value, with its final newline, and from
+ * the page its title line, that it names `--totals`, the words 'may be
+ * behind the shard files' in its first six lines, its four count rows, its
+ * Wrappers heading with its count, and every Wrappers row and every Sites
+ * row, cell by cell and in order. The rest of the page is fixed text that
+ * does not come from the scan (the rest of its banner, the note under it,
+ * its other headings and its table header rows), and it is not pinned.
  *
  * When it fails: run `npm run audit:transaction-inventory -w gogocash-api`
- * and commit both files.
+ * and commit the shard files that changed.
  */
 describe('transaction inventory', () => {
   const inventory = scanTransactionSites();
+  const shards = transactionInventoryShards(inventory);
 
-  it('the committed JSON is what the scan finds today', () => {
-    expect(readFileSync(TRANSACTION_INVENTORY_JSON_PATH, 'utf8')).toBe(
-      serializeTransactionInventory(inventory),
+  it('has a shard for every source file that has a wrapper or a site', () => {
+    const onDisk = new Set(
+      listShardSourceFiles(TRANSACTION_INVENTORY_SHARDS_DIR),
+    );
+    expect(
+      shards.map((shard) => shard.file).filter((file) => !onDisk.has(file)),
+    ).toEqual([]);
+  });
+
+  it('has no shard for a source file with no wrapper and no site', () => {
+    const expected = new Set(shards.map((shard) => shard.file));
+    expect(
+      listShardSourceFiles(TRANSACTION_INVENTORY_SHARDS_DIR).filter(
+        (file) => !expected.has(file),
+      ),
+    ).toEqual([]);
+  });
+
+  it('every shard matches the scan byte for byte', () => {
+    for (const shard of shards) {
+      expect(
+        readFileSync(transactionInventoryShardPath(shard.file), 'utf8'),
+      ).toBe(serializeTransactionInventoryShard(shard));
+    }
+  });
+
+  it('the committed shards add up to the counts of the scan', () => {
+    const sum = { opening: 0, wrapper: 0, 'wrapper-caller': 0, unresolved: 0 };
+    for (const file of listShardSourceFiles(TRANSACTION_INVENTORY_SHARDS_DIR)) {
+      const { sites } = JSON.parse(
+        readFileSync(transactionInventoryShardPath(file), 'utf8'),
+      ) as { sites: { kind: keyof typeof sum; unresolved: boolean }[] };
+      for (const site of sites) {
+        sum[site.kind] += 1;
+        if (site.unresolved) sum.unresolved += 1;
+      }
+    }
+    expect(sum).toEqual(inventory.counts);
+  });
+
+  it('refuses a symbolic link inside a shard folder and leaves the target in place', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'tx-shard-link-'));
+    const scratch = mkdtempSync(path.join(os.tmpdir(), 'tx-shard-target-'));
+    const victim = path.join(scratch, 'victim.json');
+    const victim2 = path.join(scratch, 'sub', 'victim2.json');
+    try {
+      writeFileSync(victim, '{}\n');
+      mkdirSync(path.dirname(victim2), { recursive: true });
+      writeFileSync(victim2, '{}\n');
+      symlinkSync(scratch, path.join(dir, 'zz-link'));
+      expect(() => listShardSourceFiles(dir)).toThrow(/symbolic link/);
+      expect(readFileSync(victim, 'utf8')).toBe('{}\n');
+      expect(readFileSync(victim2, 'utf8')).toBe('{}\n');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a shard file that does not end in .json', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'tx-shard-stray-'));
+    try {
+      writeFileSync(path.join(dir, 'notes.json.orig'), '{}\n');
+      expect(() => listShardSourceFiles(dir)).toThrow(/must end in \.json/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a plain run writes only shards and --totals adds the two whole-API files', () => {
+    const plain = transactionInventoryFilesToWrite(inventory, false);
+    const withTotals = transactionInventoryFilesToWrite(inventory, true);
+    expect(plain.map((file) => file.path).sort()).toEqual(
+      shards.map((shard) => transactionInventoryShardPath(shard.file)).sort(),
+    );
+    expect(
+      plain.some((file) => file.path === TRANSACTION_INVENTORY_JSON_PATH),
+    ).toBe(false);
+    expect(
+      plain.some((file) => file.path === TRANSACTION_INVENTORY_MARKDOWN_PATH),
+    ).toBe(false);
+    expect(withTotals.slice(0, plain.length)).toEqual(plain);
+    expect(withTotals.slice(plain.length).map((file) => file.path)).toEqual([
+      TRANSACTION_INVENTORY_JSON_PATH,
+      TRANSACTION_INVENTORY_MARKDOWN_PATH,
+    ]);
+  });
+
+  it('each shard entry of the write list holds the committed text at its path', () => {
+    const plain = transactionInventoryFilesToWrite(inventory, false);
+    expect(plain).toHaveLength(shards.length);
+    expect(
+      plain
+        .filter((file) => file.text !== readFileSync(file.path, 'utf8'))
+        .map((file) => file.path),
+    ).toEqual([]);
+  });
+
+  it('the --totals JSON entry parses to the whole scan, counts included', () => {
+    const text =
+      transactionInventoryFilesToWrite(inventory, true).find(
+        (file) => file.path === TRANSACTION_INVENTORY_JSON_PATH,
+      )?.text ?? '';
+    expect(text.endsWith('\n')).toBe(true);
+    const parsed = JSON.parse(text) as { counts: unknown };
+    expect(parsed).toEqual(JSON.parse(JSON.stringify(inventory)));
+    expect(parsed.counts).toEqual(inventory.counts);
+  });
+
+  it('the --totals page entry has the banner and the counts of the scan', () => {
+    const page =
+      transactionInventoryFilesToWrite(inventory, true).find(
+        (file) => file.path === TRANSACTION_INVENTORY_MARKDOWN_PATH,
+      )?.text ?? '';
+    expect(page.startsWith('# Transaction sites in the API\n')).toBe(true);
+    expect(page).toMatch(/--totals/);
+    expect(page.split('\n').slice(0, 6).join('\n')).toMatch(
+      /may be behind the shard files/i,
+    );
+    const { counts, definitions } = inventory;
+    for (const row of [
+      `| Opening sites | ${counts.opening} | ${definitions.opening} |`,
+      `| Wrapper sites | ${counts.wrapper} | ${definitions.wrapper} |`,
+      `| Wrapper callers | ${counts['wrapper-caller']} | ${definitions['wrapper-caller']} |`,
+      `| Unresolved | ${counts.unresolved} | ${definitions.unresolved} |`,
+    ]) {
+      expect(page).toContain(`\n${row}\n`);
+    }
+    const lines = page.split('\n');
+    expect(lines).toContain(`## Wrappers (${inventory.wrappers.length})`);
+    expect(lines.filter((line) => line.startsWith('| `'))).toEqual(
+      inventory.wrappers.map(
+        (w) => `| \`${w.name}\` | \`${w.file}\` | ${w.reach} |`,
+      ),
+    );
+    const cell = (values: string[]) =>
+      values.map((value) => `\`${value}\``).join(', ');
+    expect(
+      lines.filter((line) =>
+        /^\| (opening|wrapper|wrapper-caller)( \(unresolved\))? \|/.test(line),
+      ),
+    ).toEqual(
+      inventory.sites.map(
+        (s) =>
+          `| ${s.kind}${s.unresolved ? ' (unresolved)' : ''} | \`${s.file}\` | \`${s.enclosing}\` | \`${s.via}\` | ${s.ordinal} | ${cell(s.models)} | ${cell(s.collections)} | ${cell(s.sessionPassedTo)} |`,
+      ),
     );
   });
 
-  it('the committed table is built from that JSON', () => {
-    expect(readFileSync(TRANSACTION_INVENTORY_MARKDOWN_PATH, 'utf8')).toBe(
-      renderTransactionInventoryMarkdown(inventory),
+  it('the --totals files are the two whole-API entries the write list ends with', () => {
+    const totalsFiles = transactionInventoryTotalsFiles(inventory);
+    expect(totalsFiles.map((file) => file.path)).toEqual([
+      TRANSACTION_INVENTORY_JSON_PATH,
+      TRANSACTION_INVENTORY_MARKDOWN_PATH,
+    ]);
+    expect(transactionInventoryFilesToWrite(inventory, true).slice(-2)).toEqual(
+      totalsFiles,
     );
+  });
+
+  it('deletes the shard when its source file loses its last site', () => {
+    const file = shards[0].file;
+    const without = {
+      ...inventory,
+      wrappers: inventory.wrappers.filter((wrapper) => wrapper.file !== file),
+      sites: inventory.sites.filter((site) => site.file !== file),
+    };
+    expect(
+      transactionInventoryShardsToDelete(
+        shards.map((shard) => shard.file),
+        without,
+      ),
+    ).toEqual([file]);
+    expect(
+      transactionInventoryFilesToWrite(without, false).some((written) =>
+        written.path.endsWith(`/${file}.json`),
+      ),
+    ).toBe(false);
+  });
+
+  it("refuses a shard path of '../x'", () => {
+    expect(() => transactionInventoryShardPath('../x')).toThrow(
+      /not a source file/,
+    );
+  });
+
+  it.each([
+    ['an empty path', ''],
+    ['an absolute path', '/etc/passwd'],
+    ['a path with a backslash', 'a\\..\\..\\x'],
+  ])('refuses %s as a shard path', (_label, file) => {
+    expect(() => transactionInventoryShardPath(file)).toThrow(
+      /not a source file/,
+    );
+  });
+
+  describe('writeTransactionInventoryShards', () => {
+    /** Each entry under `root`, sorted: a folder, a link and its target, or a file and its text. */
+    const snapshot = (root: string): string[] =>
+      readdirSync(root, { encoding: 'utf8', recursive: true })
+        .sort()
+        .map((entry) => {
+          const full = path.join(root, entry);
+          const stat = lstatSync(full);
+          if (stat.isSymbolicLink()) return `${entry} -> ${readlinkSync(full)}`;
+          if (stat.isDirectory()) return `${entry}/`;
+          return `${entry}: ${readFileSync(full, 'utf8')}`;
+        });
+    const inTempFolders = (run: (dir: string, outside: string) => void) => {
+      const dir = mkdtempSync(path.join(os.tmpdir(), 'tx-shard-write-'));
+      const outside = mkdtempSync(path.join(os.tmpdir(), 'tx-shard-outside-'));
+      try {
+        run(dir, outside);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+        rmSync(outside, { recursive: true, force: true });
+      }
+    };
+    const shardFiles = () => shards.map((shard) => shard.file);
+
+    it('writes one file per shard into an empty folder, and a second run changes no byte', () => {
+      inTempFolders((dir) => {
+        expect(writeTransactionInventoryShards(inventory, dir)).toBe(
+          shards.length,
+        );
+        expect(listShardSourceFiles(dir)).toEqual(shardFiles());
+        for (const shard of shards) {
+          expect(
+            readFileSync(
+              transactionInventoryShardPath(shard.file, dir),
+              'utf8',
+            ),
+          ).toBe(serializeTransactionInventoryShard(shard));
+        }
+        const first = snapshot(dir);
+        expect(writeTransactionInventoryShards(inventory, dir)).toBe(
+          shards.length,
+        );
+        expect(snapshot(dir)).toEqual(first);
+      });
+    });
+
+    it('creates the shard folder when it is missing', () => {
+      inTempFolders((dir) => {
+        const missing = path.join(dir, 'tx-sites');
+        expect(writeTransactionInventoryShards(inventory, missing)).toBe(
+          shards.length,
+        );
+        expect(listShardSourceFiles(missing)).toEqual(shardFiles());
+      });
+    });
+
+    it('deletes a stale shard and keeps the others', () => {
+      inTempFolders((dir) => {
+        const stale = 'main.ts';
+        expect(shardFiles()).not.toContain(stale);
+        writeTransactionInventoryShards(inventory, dir);
+        writeFileSync(path.join(dir, `${stale}.json`), '{}\n');
+        expect(writeTransactionInventoryShards(inventory, dir)).toBe(
+          shards.length,
+        );
+        expect(listShardSourceFiles(dir)).toEqual(shardFiles());
+      });
+    });
+
+    it('refuses a shard folder that is a symbolic link before its first write', () => {
+      inTempFolders((dir, outside) => {
+        const folder = shardFiles()
+          .find((file) => file.includes('/'))
+          ?.split('/')[0];
+        expect(folder).toBeDefined();
+        writeFileSync(path.join(outside, 'keep.txt'), 'OUTSIDE\n');
+        const before = snapshot(outside);
+        symlinkSync(outside, path.join(dir, folder ?? ''));
+        expect(() => writeTransactionInventoryShards(inventory, dir)).toThrow(
+          /symbolic link/,
+        );
+        expect(snapshot(outside)).toEqual(before);
+        expect(readdirSync(dir)).toEqual([folder]);
+      });
+    });
+
+    it('refuses a shard file that is a symbolic link and leaves its target as it was', () => {
+      inTempFolders((dir, outside) => {
+        const victim = path.join(outside, 'victim.json');
+        writeFileSync(victim, 'OUTSIDE\n');
+        const linked = transactionInventoryShardPath(shards[0].file, dir);
+        mkdirSync(path.dirname(linked), { recursive: true });
+        symlinkSync(victim, linked);
+        expect(() => writeTransactionInventoryShards(inventory, dir)).toThrow(
+          /symbolic link/,
+        );
+        expect(readFileSync(victim, 'utf8')).toBe('OUTSIDE\n');
+      });
+    });
+
+    it('refuses a shard folder whose own path is a symbolic link', () => {
+      inTempFolders((dir, outside) => {
+        const linkedDir = path.join(dir, 'tx-sites');
+        symlinkSync(outside, linkedDir);
+        expect(() =>
+          writeTransactionInventoryShards(inventory, linkedDir),
+        ).toThrow(/symbolic link/);
+        expect(readdirSync(outside)).toEqual([]);
+      });
+    });
+  });
+
+  it('the totals page names --totals and the totals JSON parses', () => {
+    const page = readFileSync(TRANSACTION_INVENTORY_MARKDOWN_PATH, 'utf8');
+    expect(page).toMatch(/--totals/);
+    expect(page.split('\n').slice(0, 6).join('\n')).toMatch(
+      /may be behind the shard files/i,
+    );
+    expect(() =>
+      JSON.parse(readFileSync(TRANSACTION_INVENTORY_JSON_PATH, 'utf8')),
+    ).not.toThrow();
+  });
+
+  it('two pulls that add sites in different source files merge with no conflict and the sum of the sites', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'tx-shard-merge-'));
+    const git = (args: string[]) => {
+      const result = spawnSync('git', args, {
+        cwd: dir,
+        encoding: 'utf8',
+        env: {
+          ...scrubGitEnv(),
+          GIT_AUTHOR_NAME: 'proof',
+          GIT_AUTHOR_EMAIL: 'proof@example.invalid',
+          GIT_COMMITTER_NAME: 'proof',
+          GIT_COMMITTER_EMAIL: 'proof@example.invalid',
+          GIT_CONFIG_NOSYSTEM: '1',
+          GIT_CONFIG_GLOBAL: '/dev/null',
+        },
+      });
+      return result;
+    };
+    const shardText = (file: string, via: string) =>
+      `${JSON.stringify(
+        {
+          file,
+          wrappers: [],
+          sites: [
+            {
+              kind: 'opening',
+              file,
+              enclosing: 'Example.go',
+              via,
+              ordinal: 1,
+              models: [],
+              collections: [],
+              sessionPassedTo: [],
+              unresolved: true,
+            },
+          ],
+        },
+        null,
+        2,
+      )}\n`;
+    const commitShard = (branch: string, file: string, via: string) => {
+      expect(git(['checkout', '-q', '-B', branch, 'main']).status).toBe(0);
+      const full = path.join(dir, 'docs/migration/tx-sites', `${file}.json`);
+      mkdirSync(path.dirname(full), { recursive: true });
+      writeFileSync(full, shardText(file, via));
+      expect(git(['add', '-A']).status).toBe(0);
+      expect(git(['commit', '-q', '-m', `add ${file}`]).status).toBe(0);
+    };
+    try {
+      expect(git(['init', '-q', '-b', 'main']).status).toBe(0);
+      writeFileSync(path.join(dir, 'README'), 'base\n');
+      expect(git(['add', 'README']).status).toBe(0);
+      expect(git(['commit', '-q', '-m', 'base']).status).toBe(0);
+      commitShard('pull-a', 'admin/a.service.ts', 'withTransaction');
+      commitShard('pull-b', 'offer/b.service.ts', 'runInTransaction');
+      const names = (range: string) =>
+        (git(['diff', '--name-only', range]).stdout ?? '')
+          .split('\n')
+          .filter((line) => line !== '');
+      const filesA = names('main...pull-a');
+      const filesB = names('main...pull-b');
+      expect(filesA.filter((file) => filesB.includes(file))).toEqual([]);
+      expect(filesA).toEqual([
+        'docs/migration/tx-sites/admin/a.service.ts.json',
+      ]);
+      expect(filesB).toEqual([
+        'docs/migration/tx-sites/offer/b.service.ts.json',
+      ]);
+      expect(git(['checkout', '-q', 'pull-b']).status).toBe(0);
+      const merged = git(['merge', '--no-edit', 'pull-a']);
+      expect(merged.status).toBe(0);
+      const siteCount = ['admin/a.service.ts', 'offer/b.service.ts']
+        .map((file) =>
+          JSON.parse(
+            readFileSync(
+              path.join(dir, 'docs/migration/tx-sites', `${file}.json`),
+              'utf8',
+            ),
+          ),
+        )
+        .reduce(
+          (sum: number, shard: { sites: unknown[] }) =>
+            sum + shard.sites.length,
+          0,
+        );
+      expect(siteCount).toBe(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   // A scan that silently found nothing would agree with an empty file. These
@@ -127,10 +552,13 @@ describe('transaction inventory', () => {
   // The wrapper is the function around it, and its callers must be found.
   it('names a wrapper after its own declaration, not an inner arrow', () => {
     const names = inventory.wrappers.map((w) => w.name);
-    expect(names).toContain('runInOneUnit');
+    expect(names).toContain('runInOneUnitWithTx');
     expect(names).not.toContain('enforced');
+    // Brand grouping (#6402 Part 37) and the brand join (Part 38) both run in
+    // the token unit: the grouping's private `inOneUnit` and the join's two
+    // callers name it.
     expect(
-      inventory.sites.filter((s) => s.via === 'runInOneUnit').length,
+      inventory.sites.filter((s) => s.via === 'runInOneUnitWithTx').length,
     ).toBeGreaterThanOrEqual(3);
   });
 
@@ -185,12 +613,23 @@ describe('transaction inventory', () => {
     const wrappers = inventory.wrappers.filter(
       (w) => w.file === 'policy/policy-media-write.service.ts',
     );
-    expect(wrappers.map((w) => w.name).sort()).toEqual(['commit', 'execute']);
+    // `executeWithTx` hands its owner commit the run's token, `execute` the
+    // session: both run the caller's work (#6402 Part 43).
+    expect(wrappers.map((w) => w.name).sort()).toEqual([
+      'commit',
+      'execute',
+      'executeWithTx',
+    ]);
     expect(
       inventory.sites
         .filter((s) => s.kind === 'wrapper-caller' && s.via === 'execute')
         .map((s) => s.file),
     ).toEqual(expect.arrayContaining(['brand/brand.service.ts']));
+    expect(
+      inventory.sites
+        .filter((s) => s.kind === 'wrapper-caller' && s.via === 'executeWithTx')
+        .map((s) => s.enclosing),
+    ).toEqual(['AdminService.updateOfferWithIntegrity']);
   });
 
   it('finds a wrapper that is an arrow a method returns, by the method name', () => {
@@ -338,6 +777,42 @@ describe('transaction inventory', () => {
            withHook({ beforeWrite: async (session) => session, id: 1 }, conn);`,
       );
       expect(scanCallers()).toEqual(['a/destructured.ts withHook']);
+    });
+
+    // #6402 Part 43: a hook handed the run's token (`input.commit(assets,
+    // tx)`) is the caller's work, as one handed the session is.
+    it('finds a wrapper that hands its hook the run token, and its callers', () => {
+      write(
+        'a/token-hook.ts',
+        `export class Writer {
+           async writeWithTx(input) {
+             return this.commitRun((assets, tx) => input.commit(assets, tx));
+           }
+           async commitRun(owner) {
+             const session = await this.conn.startSession();
+             return session.withTransaction(() => owner({}, session));
+           }
+           go() { return this.writeWithTx({ commit: async (assets, tx) => tx }); }
+         }`,
+      );
+      expect(scanCallers()).toEqual(['a/token-hook.ts writeWithTx']);
+    });
+
+    it('does not take a member handed only plain data of the run for a hook', () => {
+      write(
+        'a/data-hook.ts',
+        `export class Writer {
+           async write(input) {
+             return this.commitRun((assets, tx) => input.log(assets));
+           }
+           async commitRun(owner) {
+             const session = await this.conn.startSession();
+             return session.withTransaction(() => owner({}, session));
+           }
+           go() { return this.write({ log: (assets) => assets }); }
+         }`,
+      );
+      expect(scanCallers()).toEqual(['a/data-hook.ts commitRun']);
     });
 
     it('finds a wrapper that is an arrow on a class property', () => {

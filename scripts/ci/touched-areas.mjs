@@ -11,6 +11,7 @@
  * Zero npm deps: Node built-ins only (path.matchesGlob).
  */
 import { spawnSync } from 'node:child_process';
+import { scrubGitEnv } from '../lib/scrub-git-env.mjs';
 import { readFileSync } from 'node:fs';
 import { dirname, matchesGlob, resolve } from 'node:path';
 import { isatty } from 'node:tty';
@@ -208,6 +209,7 @@ function gitChangedFiles(baseRef) {
   const result = spawnSync('git', ['diff', '--name-only', `${base}...HEAD`], {
     cwd: repoRoot,
     encoding: 'utf8',
+    env: scrubGitEnv(),
   });
   if (result.status !== 0) {
     throw new Error(`git diff failed: ${result.stderr || result.stdout}`);
@@ -220,11 +222,13 @@ function defaultBase() {
     const check = spawnSync('git', ['rev-parse', '--verify', '--quiet', ref], {
       cwd: repoRoot,
       encoding: 'utf8',
+      env: scrubGitEnv(),
     });
     if (check.status === 0) {
       const mb = spawnSync('git', ['merge-base', 'HEAD', ref], {
         cwd: repoRoot,
         encoding: 'utf8',
+        env: scrubGitEnv(),
       });
       if (mb.status === 0) return mb.stdout.trim();
     }

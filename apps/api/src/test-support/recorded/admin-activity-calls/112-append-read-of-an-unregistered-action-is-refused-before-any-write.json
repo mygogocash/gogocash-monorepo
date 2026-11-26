@@ -1,0 +1,40 @@
+{
+  "call": {
+    "service": "AdminActivityService",
+    "method": "appendRead",
+    "input": {
+      "actor_id": "6402020a0000000000000001",
+      "actor_label": "Synthetic Admin 1",
+      "action": "brand.updated",
+      "entity_type": "user",
+      "entity_id": "6402020e0000000000000002",
+      "summary": "Looked up a member",
+      "metadata": {
+        "result_count": 1,
+        "query_kind": "email",
+        "query_len": 26,
+        "subject_ids": [
+          "6402020e0000000000000002",
+          "not-an-id"
+        ],
+        "market": "TH",
+        "search": "synthetic.member@example.invalid",
+        "email": "synthetic.member@example.invalid"
+      },
+      "via": "webmcp"
+    }
+  },
+  "output": {
+    "threw": "BadRequestException",
+    "status": 400,
+    "message": "action is not a registered read event"
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "heard": [],
+    "logs": [],
+    "failures": []
+  }
+}

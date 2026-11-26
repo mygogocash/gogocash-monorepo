@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { scrubGitEnv } from '../test-support/scrub-git-env';
 import {
   mkdirSync,
   mkdtempSync,
@@ -198,12 +199,12 @@ describe('script inventory', () => {
       writeFileSync(path.join(repo, name), text);
     };
     const listed = () => {
-      execFileSync('git', ['add', '-A'], { cwd: repo });
+      execFileSync('git', ['add', '-A'], { cwd: repo, env: scrubGitEnv() });
       return scanScripts(repo).rows.map((row) => row.file);
     };
     beforeEach(() => {
       repo = mkdtempSync(path.join(os.tmpdir(), 'script-inventory-'));
-      execFileSync('git', ['init', '-q'], { cwd: repo });
+      execFileSync('git', ['init', '-q'], { cwd: repo, env: scrubGitEnv() });
       write(
         'apps/api/package.json',
         JSON.stringify({
@@ -302,7 +303,7 @@ describe('script inventory', () => {
         'scripts/run-writer.sh',
         `#!/bin/sh\nnode apps/api/scripts/writer.ts\n`,
       );
-      execFileSync('git', ['add', '-A'], { cwd: repo });
+      execFileSync('git', ['add', '-A'], { cwd: repo, env: scrubGitEnv() });
       const row = scanScripts(repo).rows.find(
         (r) => r.file === 'scripts/run-writer.sh',
       );

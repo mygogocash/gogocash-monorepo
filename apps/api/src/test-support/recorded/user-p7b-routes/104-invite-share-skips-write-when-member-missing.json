@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/user/referral-share",
+    "body": {
+      "channel": "copy"
+    }
+  },
+  "response": {
+    "status": 202,
+    "headers": {
+      "content-length": "17",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"11-Kbo0Dq8tyyMMZRkmV8ZM/mDsODo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "recorded": true
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "639901000000000000000063"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referral_code": 1
+        }
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [],
+    "logs": []
+  }
+}

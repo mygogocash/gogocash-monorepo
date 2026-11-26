@@ -33,10 +33,16 @@ import { AuthAdminGuard } from './jwt-auth-admin.guard';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
 import { ADMIN_BANNERS_PORT_PROVIDER } from './admin-banners.mongo.adapter';
+import { ADMIN_CATEGORY_PORT_PROVIDER } from './admin-category.mongo.adapter';
 import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.adapter';
+import { ADMIN_DEEP_LINK_LIST_PORT_PROVIDER } from './admin-deep-link-list.mongo.adapter';
+import { ADMIN_MYCASHBACK_USERS_PORT_PROVIDER } from './admin-mycashback-users.mongo.adapter';
 import { ADMIN_OFFER_REVIEW_PORT_PROVIDER } from './admin-offer-review.mongo.adapter';
+import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from './admin-offer-save.mongo.adapter';
+import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
 import { UserAdminService } from './user-admin/user-admin-service';
 import { AdminLoginLockout } from './user-admin/admin-login-lockout';
+import { ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER } from './user-admin/admin-login-lockout.mongo.adapter';
 import { AdminInviteService } from './admin-invite.service';
 import { CLOSED_BETA_INVITE_PORT_PROVIDER } from './closed-beta-invite.mongo.adapter';
 import { ClosedBetaInviteService } from './closed-beta-invite.service';
@@ -60,7 +66,12 @@ import { WithdrawalDetailService } from './withdrawal-detail/withdrawal-detail.s
 
 // Phase 2A: Transactions
 import { TransactionsController } from './transactions/transactions.controller';
+import { TRANSACTIONS_PORT_PROVIDER } from './transactions/transactions.mongo.adapter';
 import { TransactionsService } from './transactions/transactions.service';
+import {
+  AdminActivityEvent,
+  AdminActivityEventSchema,
+} from './activity/schemas/admin-activity-event.schema';
 
 // Phase 2B: Wallets
 import { WalletsController } from './wallets/wallets.controller';
@@ -77,6 +88,7 @@ import { RewardKeyReleaseService } from './rewards/reward-key-release.service';
 // Phase 3A: Missing Orders
 import { MissingOrdersController } from './missing-orders/missing-orders.controller';
 import { MissingOrdersService } from './missing-orders/missing-orders.service';
+import { MISSING_ORDERS_PORT_PROVIDER } from './missing-orders/missing-orders.mongo.adapter';
 import { MissingOrderPartnerTracer } from './missing-orders/missing-order-partner-tracer.service';
 import { MissingOrderPartnerRecordSync } from './missing-orders/missing-order-partner-record.sync';
 import { MissingOrderPartnerRecordCron } from './missing-orders/missing-order-partner-record.cron';
@@ -104,6 +116,7 @@ import { MembershipSummaryService } from './membership/membership-summary.servic
 import { MEMBERSHIP_PORT_PROVIDER } from './membership/membership.mongo.adapter';
 import { TrackingLinksController } from './tracking-links/tracking-links.controller';
 import { TrackingLinksService } from './tracking-links/tracking-links.service';
+import { TRACKING_LINKS_PORT_PROVIDER } from './tracking-links/tracking-links.mongo.adapter';
 import { FeatureStatusController } from './feature-status/feature-status.controller';
 import { FeatureStatusService } from './feature-status/feature-status.service';
 
@@ -138,6 +151,7 @@ import { DataAccessModule } from 'src/data-access/data-access.module';
 import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
+import { BRAND_PAGES_PORT_PROVIDER } from './brand-pages/brand-pages.mongo.adapter';
 import { BrandPagesService } from './brand-pages/brand-pages.service';
 import { ProgramTakeoverService } from './brand-pages/program-takeover';
 import { MainLinkAutoPickCron } from './brand-pages/main-link-auto-pick.cron';
@@ -155,6 +169,7 @@ import {
   ShopLinkSchema,
 } from './shop-links/schemas/shop-link.schema';
 import { ShopLinksController } from './shop-links/shop-links.controller';
+import { SHOP_LINKS_PORT_PROVIDER } from './shop-links/shop-links.mongo.adapter';
 import { ShopLinksService } from './shop-links/shop-links.service';
 import { ShopLinksXtraImportService } from './shop-links/shop-links-xtra-import.service';
 import {
@@ -202,6 +217,7 @@ import { AffiliateCatalogAdminService } from './affiliate-catalog/affiliate-cata
 import { AFFILIATE_CATALOG_PORT_PROVIDER } from './affiliate-catalog/affiliate-catalog.mongo.adapter';
 import { AdminSessionController } from './session/admin-session.controller';
 import { AdminSessionService } from './session/admin-session.service';
+import { ADMIN_SESSION_PORT_PROVIDER } from './session/admin-session.mongo.adapter';
 import { StuckReservationAdminService } from './stuck-reservations/stuck-reservation-admin.service';
 import { StuckReservationAutoClearCron } from './stuck-reservations/stuck-reservation-autoclear.cron';
 import {
@@ -449,6 +465,10 @@ import {
       // `autoIndex: false`: registering it builds nothing on deploy.
       { name: MemberMerge.name, schema: MemberMergeSchema },
       { name: UserMyCashback.name, schema: UserMyCashbackSchema },
+      // #6405 Part 2: the Transactions port's adapter reads the flag events
+      // the flag-market backfill stamps. AdminActivityModule registers the
+      // model for itself and exports only its service.
+      { name: AdminActivityEvent.name, schema: AdminActivityEventSchema },
       { name: MyCashbackClaimOtp.name, schema: MyCashbackClaimOtpSchema },
       { name: Banner.name, schema: BannerSchema },
       {
@@ -645,7 +665,23 @@ import {
     // #6402 Part 42: the offer review's port (the Offer, FeeRate, InvolveShop
     // and BrandTermsVersion models).
     ADMIN_OFFER_REVIEW_PORT_PROVIDER,
+    // #6402 Part 27c: the Top brands' port (the TopBrandConfig, Offer and
+    // Brand models).
+    ADMIN_TOP_BRANDS_PORT_PROVIDER,
+    // #6402 Part 43: the offer save's port (the Offer and BrandTermsVersion
+    // models).
+    ADMIN_OFFER_SAVE_PORT_PROVIDER,
+    // #6402 Part 28: the category update methods' port (the Category model).
+    ADMIN_CATEGORY_PORT_PROVIDER,
+    // #6402 Part 31: the deep-link list's port (the Deeplink model).
+    ADMIN_DEEP_LINK_LIST_PORT_PROVIDER,
+    // #6402 Part 12: the MyCashback-user methods' port (the UserMyCashback
+    // and User models).
+    ADMIN_MYCASHBACK_USERS_PORT_PROVIDER,
     BrandPagesService,
+    // #6402 Part 40a: the brand pages' port (the Offer, Brand, Coupon and
+    // FeeRate models).
+    BRAND_PAGES_PORT_PROVIDER,
     // #4537: writes the system's line when a takeover happens.
     ProgramTakeoverService,
     // #3883: the daily auto-pick of a Primary where none is chosen.
@@ -661,13 +697,21 @@ import {
     CATEGORY_ORDER_PORT_PROVIDER,
     ShopLinksService,
     ShopLinksXtraImportService,
+    // #6402 Part 30: the shop links' port (ShopLink, Offer, Conversion and
+    // InvolveShop models); the Xtra import's apply runs in
+    // TRANSACTION_PORT_PROVIDER, listed below.
+    SHOP_LINKS_PORT_PROVIDER,
     AffiliateCatalogAdminService,
     // #6402 Part 41: the catalogue coverage read's port (Offer model).
     AFFILIATE_CATALOG_PORT_PROVIDER,
     UserAdminService,
     AdminLoginLockout,
+    // #6402 Part 16: the sign-in lockout's streaks (its raw collection).
+    ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER,
     AdminMyCashbackClaimService,
     AdminSessionService,
+    // #6402 Part 16: the session store (UserAdmin and AdminRefreshChain models).
+    ADMIN_SESSION_PORT_PROVIDER,
     AdminInviteService,
     ClosedBetaInviteService,
     // #6402 Part 8: the closed-beta invite's member read (User model).
@@ -690,6 +734,9 @@ import {
     WITHDRAWAL_DETAIL_PORT_PROVIDER,
     MEMBER_SUMMARY_PORT_PROVIDER,
     TransactionsService,
+    // #6405 Part 2: the Transactions port (Conversion, Withdraw,
+    // UserMyCashback and AdminActivityEvent models).
+    TRANSACTIONS_PORT_PROVIDER,
     WalletsService,
     RewardsService,
     RewardListService,
@@ -701,6 +748,10 @@ import {
     // #5484: a money approver releases a refused reward key that never paid.
     RewardKeyReleaseService,
     MissingOrdersService,
+    // #6402 Part 33: the missing-order claims' port (MissionOrder, Offer,
+    // User, Conversion and FeeRate models). Each hand-off and note runs in
+    // TRANSACTION_PORT_PROVIDER, listed below.
+    MISSING_ORDERS_PORT_PROVIDER,
     MissingOrderPartnerTracer,
     MissingOrderPartnerRecordSync,
     MissingOrderPartnerRecordCron,
@@ -718,6 +769,9 @@ import {
     // change runs in TRANSACTION_PORT_PROVIDER, listed below.
     MEMBERSHIP_PORT_PROVIDER,
     TrackingLinksService,
+    // #6402 Part 31: the tracking links' port (the Deeplink and Offer models;
+    // its populate reads members through the User model registered here).
+    TRACKING_LINKS_PORT_PROVIDER,
     FeatureStatusService,
     SubscriptionsService,
     // #6402 Part 22: the subscription plans' port (SubscriptionPlan model), and

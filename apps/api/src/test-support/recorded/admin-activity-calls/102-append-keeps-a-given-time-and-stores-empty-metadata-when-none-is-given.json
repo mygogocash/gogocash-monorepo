@@ -1,0 +1,75 @@
+{
+  "call": {
+    "service": "AdminActivityService",
+    "method": "append",
+    "input": {
+      "actor_type": "system",
+      "action": "campaign.ended",
+      "entity_type": "campaign",
+      "entity_id": "6402020e0000000000000003",
+      "summary": "A synthetic campaign ended on its own",
+      "occurred_at": "2026-11-14T23:59:59.999Z"
+    }
+  },
+  "output": {
+    "returned": null
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-14T23:59:59.999Z"
+          },
+          "actor_type": "system",
+          "action": "campaign.ended",
+          "entity_type": "campaign",
+          "entity_id": "6402020e0000000000000003",
+          "summary": "A synthetic campaign ended on its own",
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-14T23:59:59.999Z\"},\"actor_type\":\"system\",\"action\":\"campaign.ended\",\"entity_type\":\"campaign\",\"entity_id\":\"6402020e0000000000000003\",\"summary\":\"A synthetic campaign ended on its own\",\"_id\":{\"$oid\":\"6af954386402000202000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af954386402000202000001"
+            },
+            "action": "campaign.ended",
+            "actor_type": "system",
+            "entity_id": "6402020e0000000000000003",
+            "entity_type": "campaign",
+            "occurred_at": {
+              "$date": "2026-11-14T23:59:59.999Z"
+            },
+            "summary": "A synthetic campaign ended on its own"
+          }
+        }
+      ]
+    },
+    "heard": [
+      {
+        "listener": "first",
+        "input": {
+          "actor_type": "system",
+          "action": "campaign.ended",
+          "entity_type": "campaign",
+          "entity_id": "6402020e0000000000000003",
+          "summary": "A synthetic campaign ended on its own",
+          "occurred_at": "2026-11-14T23:59:59.999Z"
+        }
+      }
+    ],
+    "logs": [],
+    "failures": []
+  }
+}

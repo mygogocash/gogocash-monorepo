@@ -1,0 +1,5 @@
+# An @Optional() dependency kept for founder-locked specs fails closed at its call site
+
+- Lesson: When a new erasure step must run for every account but founder-locked specs build the service by hand (`user-referral-*.spec.ts`, `account-closure-*.spec.ts` for `UserService`), keep the constructor argument `@Optional()` so those specs still compile, and make the call itself fail closed: inside the step's existing `try`, throw when the dependency is missing, so the sweep logs the step and retries the account instead of skipping it the way `this.x?.purgeForUser(...)` does. Pin the module graph by metadata (the module's providers and its `MongooseModule.forFeature` tokens), and keep a test that leaves the provider out and expects the account not erased.
+- Why: #6834 step 2 moved the Spend purge out of the removed GoGoSpend module. The old call `this.spendImport?.purgeForUser(...)` would have skipped silently once the module was gone; a required (non-optional) argument would have broken seven founder-locked specs that list `UserService` providers by hand.
+- Source: #6834 (step 2, `apps/api/src/user/user.service.ts`, `spend-data-erasure.wiring.spec.ts`)

@@ -1,0 +1,110 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rejection-reasons/unmapped"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1086",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"43e-sQbJTE3wFWP2GPLrD5O989g0iFs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "note_key": "shop could not find order",
+          "sample_note": "Shop could not find order",
+          "source": "involve",
+          "sightings": 0,
+          "first_seen_at": "2099-11-09T05:00:00.000Z",
+          "last_seen_at": "2099-11-11T04:00:00.000Z",
+          "example_conversion_ids": []
+        },
+        {
+          "note_key": "partner says fraud",
+          "sample_note": "Partner says fraud.",
+          "source": "involve",
+          "sightings": 3,
+          "first_seen_at": "2099-11-09T05:00:00.000Z",
+          "last_seen_at": "2099-11-11T03:00:00.000Z",
+          "example_conversion_ids": [
+            1001,
+            1002
+          ]
+        },
+        {
+          "note_key": "duplicate order",
+          "sample_note": "Duplicate order",
+          "source": "optimise",
+          "sightings": 2,
+          "first_seen_at": "2099-11-09T05:00:00.000Z",
+          "last_seen_at": "2099-11-10T09:00:00.000Z",
+          "example_conversion_ids": []
+        },
+        {
+          "note_key": "order was returned",
+          "sample_note": "Order was returned.",
+          "source": "involve",
+          "sightings": 1,
+          "first_seen_at": "2099-11-09T05:00:00.000Z",
+          "last_seen_at": "2099-11-10T04:00:00.000Z",
+          "example_conversion_ids": []
+        },
+        {
+          "note_key": "old note",
+          "sample_note": "Old note",
+          "source": "involve",
+          "sightings": 1,
+          "first_seen_at": "2099-11-09T05:00:00.000Z",
+          "last_seen_at": "2099-11-09T23:00:00.000Z",
+          "example_conversion_ids": []
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "open": true
+        },
+        "limit": 100,
+        "sort": [
+          [
+            "last_seen_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find unmapped_rejection_notes {\"find\":\"unmapped_rejection_notes\",\"filter\":{\"open\":true},\"sort\":{\"last_seen_at\":-1},\"limit\":100}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "file": "shop-links/shop-links-member.mongo.adapter.ts",
+  "module": "shop-links",
+  "calls": 2,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "ShopLink",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

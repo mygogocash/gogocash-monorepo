@@ -1,0 +1,20 @@
+{
+  "file": "admin/payout-details-expiry/payout-details-expiry.service.ts",
+  "module": "admin/payout-details-expiry",
+  "calls": 16,
+  "inTransaction": 3,
+  "moved": false,
+  "locked": true,
+  "models": [
+    {
+      "model": "Withdraw",
+      "calls": 15,
+      "passingSession": 3
+    },
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

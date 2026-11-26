@@ -1,0 +1,25 @@
+{
+  "file": "quest-task-engine/quest-reconciliation.service.ts",
+  "module": "quest-task-engine",
+  "calls": 5,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "QuestConversionQuarantine",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "QuestAccountTransition",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "QuestConversionTransition",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

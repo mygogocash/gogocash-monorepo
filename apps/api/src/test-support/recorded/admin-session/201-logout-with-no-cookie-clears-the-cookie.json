@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/session/logout",
+    "headers": {
+      "origin": "https://admin.gogocash.co"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "11",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b-Ai2R8hgEarLmHKwesT1qcY913ys\"",
+      "set-cookie": [
+        "admin_refresh_token=; Max-Age=0; Path=/admin/session; Expires=Sun, 15 Nov 2099 08:21:00 GMT; HttpOnly; SameSite=Strict"
+      ],
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": true
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "accessCheck": []
+  }
+}

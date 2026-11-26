@@ -21,6 +21,12 @@ import { UnmappedRejectionNote } from './schemas/unmapped-rejection-note.schema'
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { MintLedgerRetentionCron } from './mint-ledger-retention.cron';
 import { MintLedgerRetentionService } from './mint-ledger-retention.service';
+import { INVOLVE_MINT_QUOTA_PORT_PROVIDER } from './involve-mint-quota.mongo.adapter';
+import { InvolveMintQuotaPort } from './involve-mint-quota.port';
+import { MINT_LEDGER_RETENTION_PORT_PROVIDER } from './mint-ledger-retention.mongo.adapter';
+import { MintLedgerRetentionPort } from './mint-ledger-retention.port';
+import { REJECTION_REASON_PORT_PROVIDER } from './rejection-reason.mongo.adapter';
+import { RejectionReasonPort } from './rejection-reason.port';
 
 /**
  * Boot guard for the models `ConversionIngestService` injects NON-optionally.
@@ -117,37 +123,60 @@ describe('InvolveModule wiring', () => {
     expect(importedModules()).toContain(ProgrammeRulesModule);
   });
 
-  it('registers InvolveMintQuotaService so a dropped provider cannot silently skip #2258', () => {
+  it('registers InvolveMintQuotaService and its port so a dropped provider cannot silently skip #2258', () => {
     const providers =
       (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
         unknown[] | undefined) ?? [];
     expect(providers).toContain(InvolveMintQuotaService);
+    expect(providers).toContain(INVOLVE_MINT_QUOTA_PORT_PROVIDER);
+    expect(INVOLVE_MINT_QUOTA_PORT_PROVIDER).toEqual({
+      provide: InvolveMintQuotaPort,
+      useClass: expect.any(Function),
+    });
+    expect(registeredModelTokens()).toContain(getModelToken(Deeplink.name));
   });
 
   // #3109 (D28): unregistered, nothing fails at boot; mint-ledger rows just
   // keep expiring 90 days after their last write, whatever their orders say.
-  it('registers the mint-ledger retention service and its daily run', () => {
+  it('registers the mint-ledger retention service, its port and its daily run', () => {
     const providers =
       (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
         unknown[] | undefined) ?? [];
     expect(providers).toEqual(
       expect.arrayContaining([
+        MINT_LEDGER_RETENTION_PORT_PROVIDER,
         MintLedgerRetentionService,
         MintLedgerRetentionCron,
+      ]),
+    );
+    expect(MINT_LEDGER_RETENTION_PORT_PROVIDER).toEqual({
+      provide: MintLedgerRetentionPort,
+      useClass: expect.any(Function),
+    });
+    expect(registeredModelTokens()).toEqual(
+      expect.arrayContaining([
+        getModelToken(Conversion.name),
+        getModelToken(User.name),
+        getModelToken(Offer.name),
       ]),
     );
   });
 
   // #3131 — ConversionIngestService injects RejectionReasonService
   // @Optional(), so a dropped provider would silently stop typing rejected
-  // orders. Its two models must be registered for it to boot.
-  it('registers RejectionReasonService and its two models', () => {
+  // orders. The port adapter's two models must stay registered.
+  it('registers RejectionReasonService, its port and the adapter models', () => {
     const providers =
       (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
         unknown[] | undefined) ?? [];
     const exported =
       (Reflect.getMetadata(MODULE_METADATA.EXPORTS, InvolveModule) as
         unknown[] | undefined) ?? [];
+    expect(providers).toContain(REJECTION_REASON_PORT_PROVIDER);
+    expect(REJECTION_REASON_PORT_PROVIDER).toEqual({
+      provide: RejectionReasonPort,
+      useClass: expect.any(Function),
+    });
     expect(providers).toContain(RejectionReasonService);
     expect(exported).toContain(RejectionReasonService);
     expect(registeredModelTokens()).toEqual(

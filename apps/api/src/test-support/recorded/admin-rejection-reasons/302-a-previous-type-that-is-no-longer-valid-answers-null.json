@@ -1,0 +1,173 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rejection-reasons/map",
+    "body": {
+      "note": "legacy type",
+      "type": "repeat"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "63",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3f-T2kG6auK2efnItf80u8bo2ExdDg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "note_key": "legacy type",
+      "type": "repeat",
+      "previous_type": null
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "rejection_reason_note_maps",
+        "filter": {
+          "note_key": "legacy type"
+        },
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2099-11-15T10:02:00.000Z"
+            },
+            "__v": 0
+          },
+          "$set": {
+            "type": "repeat",
+            "mapped_by": "13a001000000000000000002",
+            "mapped_at": {
+              "$date": "2099-11-15T10:02:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-11-15T10:02:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "note_key": "legacy type"
+        },
+        "update": {
+          "$set": {
+            "open": false,
+            "mapped_type": "repeat",
+            "mapped_by": "13a001000000000000000002",
+            "mapped_at": {
+              "$date": "2099-11-15T10:02:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-11-15T10:02:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-15T10:02:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "13a001000000000000000002",
+          "actor_label": "Synthetic Admin 2",
+          "action": "rejection_reason.note_mapped",
+          "entity_type": "rejection_reason_note",
+          "entity_id": "legacy type",
+          "summary": "Set the rejection reason type for a partner note to repeat",
+          "metadata": {
+            "type": "repeat",
+            "previous_type": null
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "findAndModify rejection_reason_note_maps {\"findAndModify\":\"rejection_reason_note_maps\",\"query\":{\"note_key\":\"legacy type\"},\"remove\":false,\"new\":false,\"upsert\":true,\"update\":{\"$setOnInsert\":{\"createdAt\":{\"$date\":\"2099-11-15T10:02:00.000Z\"},\"__v\":0},\"$set\":{\"type\":\"repeat\",\"mapped_by\":\"13a001000000000000000002\",\"mapped_at\":{\"$date\":\"2099-11-15T10:02:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T10:02:00.000Z\"}}}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T10:02:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"13a001000000000000000002\",\"actor_label\":\"Synthetic Admin 2\",\"action\":\"rejection_reason.note_mapped\",\"entity_type\":\"rejection_reason_note\",\"entity_id\":\"legacy type\",\"summary\":\"Set the rejection reason type for a partner note to repeat\",\"metadata\":{\"type\":\"repeat\",\"previous_type\":null},\"_id\":{\"$oid\":\"f448ed9801030a0103000001\"},\"__v\":0}],\"ordered\":true}",
+      "update unmapped_rejection_notes {\"update\":\"unmapped_rejection_notes\",\"updates\":[{\"q\":{\"note_key\":\"legacy type\"},\"u\":{\"$set\":{\"open\":false,\"mapped_type\":\"repeat\",\"mapped_by\":\"13a001000000000000000002\",\"mapped_at\":{\"$date\":\"2099-11-15T10:02:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T10:02:00.000Z\"}}},\"multi\":true}],\"ordered\":true}"
+    ],
+    "rows": {
+      "rejection_reason_note_maps": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "13a007000000000000000004"
+            },
+            "createdAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "mapped_at": {
+              "$date": "2099-11-15T10:02:00.000Z"
+            },
+            "mapped_by": "13a001000000000000000002",
+            "note_key": "legacy type",
+            "type": "repeat",
+            "updatedAt": {
+              "$date": "2099-11-15T10:02:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448ed9801030a0103000001"
+            },
+            "action": "rejection_reason.note_mapped",
+            "actor_id": "13a001000000000000000002",
+            "actor_label": "Synthetic Admin 2",
+            "actor_type": "admin",
+            "entity_id": "legacy type",
+            "entity_type": "rejection_reason_note",
+            "metadata": {
+              "previous_type": null,
+              "type": "repeat"
+            },
+            "occurred_at": {
+              "$date": "2099-11-15T10:02:00.000Z"
+            },
+            "summary": "Set the rejection reason type for a partner note to repeat"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

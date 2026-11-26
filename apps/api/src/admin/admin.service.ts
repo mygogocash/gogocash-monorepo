@@ -149,12 +149,10 @@ import { Brand } from 'src/brand/schemas/brand.schema';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
 import { OfferDisplayTags } from 'src/offer/offer-display-tags.util';
 import { assertMaxCapNotNegative } from 'src/offer/negative-max-cap';
-import { Category } from 'src/offer/schemas/category.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
 import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
-import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import {
   AdminBannersPort,
   type BannerFields,
@@ -162,11 +160,26 @@ import {
   type HomeBannerSlot,
   type PageBannerSlot,
 } from './admin-banners.port';
+import { AdminCategoryPort } from './admin-category.port';
 import {
   AdminCuratedListsPort,
   type RailScope,
 } from './admin-curated-lists.port';
+import { AdminDeepLinkListPort } from './admin-deep-link-list.port';
+import {
+  AdminMyCashbackUsersPort,
+  type MyCashbackUsersCriteria,
+} from './admin-mycashback-users.port';
 import { AdminOfferReviewPort } from './admin-offer-review.port';
+import {
+  AdminOfferSavePort,
+  type ProgrammeEdit,
+  type ProgrammeRow,
+} from './admin-offer-save.port';
+import {
+  AdminTopBrandsPort,
+  type TopBrandScope,
+} from './admin-top-brands.port';
 import {
   DEFAULT_BANNER_LINK_KIND,
   isBannerAppDestination,
@@ -199,7 +212,6 @@ import {
 } from 'src/offer/top-brand-membership';
 import { UserService } from 'src/user/user.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
-import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { anomalousApprovedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { resolvePaidOnlyWithdrawFrom } from 'src/common/confirmed-conversion';
 import {
@@ -229,7 +241,6 @@ import {
 import {
   partnerCurrencyAcceptedEntry,
   partnerCurrencyNotHeld,
-  writePartnerCurrencyAccept,
 } from './offer-partner-currency-accept';
 import {
   CONVERSION_EXPORT_MARKET_MESSAGE,
@@ -254,7 +265,6 @@ import {
   isEmptyCountryAssignment,
   isHqCountrySet,
   marketCodesOf,
-  marketScopeFilter,
   mergeMarketScope,
   requireAdminGeoAccess,
   tokensFromOffer,
@@ -270,9 +280,15 @@ import {
   normalizeSlugSegment,
   requireFiniteNumber,
   requireObjectId,
+  requireObjectIdHex,
   requireOneOf,
   requireTrimmedString,
 } from 'src/common/mongo-query';
+import {
+  mongoSessionOf,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { resolveAdminOfferLinkFields } from './admin-offer-link-fields';
 import {
   heldMemberId,
@@ -351,7 +367,6 @@ import type { CompetitorRate } from 'src/offer/competitor-rates';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
 import { buildSuggestedAppDeeplink } from './commission-management/commission-partner.util';
 import { toPublicMyCashbackRow } from 'src/user/mycashback-public-row';
-import { buildMyCashbackLinkOwnerFilter } from 'src/user/mycashback-link';
 import type {
   AdminV2ConversionListCounts,
   AdminV2ConversionListSummary,
@@ -372,6 +387,18 @@ import {
  * save names no admin: no history row.
  */
 type OfferProgrammeAudit = { actor: AdminActor; access: AdminGeoAccess };
+
+/**
+ * #6402 Part 43: a programme row from `AdminOfferSavePort`, read with the
+ * offer schema's field types. The port types its rows loosely; each holds
+ * the fields its read selects, with the values the service read before the
+ * move (as stored, or as the schema reads them back).
+ */
+type StoredOffer = Offer & { _id: unknown };
+
+/** A port row read as `StoredOffer` (a type assertion only; nothing is copied). */
+const storedOffer = (row: ProgrammeRow | null) =>
+  row as unknown as StoredOffer | null;
 
 type AdminOfferUpdateData = {
   logo_desktop?: Express.Multer.File;
@@ -862,6 +889,20 @@ function railScopeOf(
     : { by: 'market', market: resolved.market };
 }
 
+/**
+ * The Top brands config a resolved merchandising market means (#6402 Part
+ * 27c): head office with no market means the first config the store holds,
+ * whatever its market, as the Top brands calls always did; any other caller
+ * one market.
+ */
+function topBrandScopeOf(
+  resolved: { kind: 'legacy' } | { kind: 'market'; market: string },
+): TopBrandScope {
+  return resolved.kind === 'legacy'
+    ? { by: 'any-market' }
+    : { by: 'market', market: resolved.market };
+}
+
 @Injectable()
 export class AdminService {
   /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
@@ -879,10 +920,18 @@ export class AdminService {
     @InjectModel(FeeRate.name) private feeRateModel: Model<FeeRate>,
     @InjectModel(Offer.name) private offerModel: Model<Offer>,
     @InjectModel(Brand.name) private brandModel: Model<Brand>,
-    @InjectModel(Category.name) private categoryModel: Model<Category>,
+    // #6402 Part 28: the categories the update methods read and save, only
+    // through their port. In the Category model's place, so no positional
+    // argument moves. Required: a module without
+    // ADMIN_CATEGORY_PORT_PROVIDER fails to boot.
+    private readonly adminCategory: AdminCategoryPort,
     @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
-    @InjectModel(UserMyCashback.name)
-    private userMyCashbackModel: Model<UserMyCashback>,
+    // #6402 Part 12: the MyCashback accounts and the members the
+    // MyCashback-user methods read, only through their port. In the
+    // UserMyCashback model's place, so no positional argument moves.
+    // Required: a module without ADMIN_MYCASHBACK_USERS_PORT_PROVIDER fails
+    // to boot.
+    private readonly myCashbackUsers: AdminMyCashbackUsersPort,
     // #6402 Part 27: the home, page and legacy all-brand banners, read and
     // written only through their port (the three banner models).
     private readonly banners: AdminBannersPort,
@@ -891,7 +940,11 @@ export class AdminService {
     // #6402 Part 27b: the landing rails and the curated-list offer check, read
     // and written only through their port (the LandingRailConfig model).
     private readonly curatedLists: AdminCuratedListsPort,
-    @InjectModel(Deeplink.name) private deeplinkModel: Model<Deeplink>,
+    // #6402 Part 31: the deep-link list, read only through its port (the
+    // Deeplink model). In the model's place, so no positional argument
+    // moves. Required: a module without ADMIN_DEEP_LINK_LIST_PORT_PROVIDER
+    // fails to boot.
+    private readonly deepLinkList: AdminDeepLinkListPort,
 
     private readonly storedMediaService: StoredMediaService,
     private involveService: InvolveService,
@@ -945,6 +998,23 @@ export class AdminService {
     // ADMIN_OFFER_REVIEW_PORT_PROVIDER fails to boot; the `?` only lets the
     // older positional constructions that stop before it compile.
     private readonly offerReview?: AdminOfferReviewPort,
+    // #6402 Part 27c: the Top brands config and the offer and brand reads
+    // around it, read and written only through their port. Last, so no
+    // positional argument moves (the TopBrandConfig and Brand models stay in
+    // their places until Part 44, the first for the offer module's membership
+    // bridge). Not `@Optional()`: a module without
+    // ADMIN_TOP_BRANDS_PORT_PROVIDER fails to boot; the `?` only lets the
+    // older positional constructions that stop before it compile.
+    private readonly topBrands?: AdminTopBrandsPort,
+    // #6402 Part 43: the offer save's reads and writes (the brand page's
+    // save, its checks and the programme history's before, the partner
+    // currency accept and the brand terms history), read and written only
+    // through their port. Last, so no positional argument moves (the Offer
+    // and BrandTermsVersion models stay injected until Part 44, for the
+    // money half). Not `@Optional()`: a module without
+    // ADMIN_OFFER_SAVE_PORT_PROVIDER fails to boot; the `?` only lets the
+    // older positional constructions that stop before it compile.
+    private readonly offerSave?: AdminOfferSavePort,
   ) {}
 
   private async registeredCmsCodes(): Promise<readonly string[]> {
@@ -3191,7 +3261,9 @@ export class AdminService {
     assertMaxCapNotNegative(updateData.max_cap, 'Max cap');
     assertMaxCapNotNegative(updateData.upsize_max_cap, 'Upsize Max cap');
     if (!isHqCountrySet(access.countrySet)) {
-      const existingOffer = await this.offerModel.findById(id).lean().exec();
+      const existingOffer = storedOffer(
+        await this.offerSave.programmeForMarkets(id),
+      );
       if (!existingOffer) {
         throw new HttpException('Offer not found', 404);
       }
@@ -3212,11 +3284,9 @@ export class AdminService {
       typeof updateData.tracking_link === 'string' &&
       isAccesstradeTrackingLink(updateData.tracking_link.trim())
     ) {
-      const row = await this.offerModel
-        .findById(requireObjectId(id))
-        .select('source')
-        .lean()
-        .exec();
+      const row = storedOffer(
+        await this.offerSave.programmeSource(requireObjectIdHex(id)),
+      );
       if (row && row.source !== 'accesstrade') {
         throw accesstradeLinkRefused();
       }
@@ -3349,11 +3419,9 @@ export class AdminService {
       return rest;
     }
     if (capCurrencyGuardMode() !== 'on') return rest;
-    const stored = (await this.offerModel
-      .findById(requireObjectId(id))
-      .select('currency cap_currency max_cap upsize_max_cap')
-      .lean()
-      .exec()) as StoredCaps | null;
+    const stored = (await this.offerSave.programmeCaps(
+      requireObjectIdHex(id),
+    )) as StoredCaps | null;
     // Throws the 400 before any upload, Top Brands sync or write. The write
     // decides again on the row it loads (`capCurrencySavePatch`).
     capCurrencySavePatch(stored, rest, 'on');
@@ -3382,11 +3450,9 @@ export class AdminService {
     const { upsize_max_cap_currency: sentCurrency, ...rest } = updateData;
     let stored: { upsize_max_cap?: unknown; currency?: unknown } | null = null;
     if (sentCurrency !== undefined) {
-      stored = (await this.offerModel
-        .findById(requireObjectId(id))
-        .select('upsize_max_cap currency')
-        .lean()
-        .exec()) as typeof stored;
+      stored = (await this.offerSave.programmeUpsizeCap(
+        requireObjectIdHex(id),
+      )) as typeof stored;
       if (!stored) return rest;
     }
     const check = checkAdminV2UpsizeMaxCapCurrency({
@@ -3432,10 +3498,9 @@ export class AdminService {
   ): Promise<Record<string, unknown>> {
     requireAdminGeoAccess(access);
     const objectId = requireObjectId(id);
-    const before = (await this.offerModel
-      .findById(objectId)
-      .lean()
-      .exec()) as unknown as Record<string, unknown> | null;
+    const before = (await this.offerSave.programmeToAccept(
+      objectId.toHexString(),
+    )) as unknown as Record<string, unknown> | null;
     if (!before) throw new NotFoundException('Offer not found');
     assertOfferWritable(tokensFromOffer(before), access);
     const check = checkAdminV2PartnerCurrencyAccept({
@@ -3449,22 +3514,22 @@ export class AdminService {
         ? partnerCurrencyNotHeld(check.message)
         : new BadRequestException(check.message);
     }
-    const save = async (session?: import('mongoose').ClientSession) => {
-      const after = await writePartnerCurrencyAccept(
-        this.offerModel as never,
-        {
-          programId: objectId,
-          storedCurrency: before.currency,
-          storedCaps: {
-            max_cap: before.max_cap,
-            upsize_max_cap: before.upsize_max_cap,
+    const save = async (tx: TransactionToken | null) => {
+      const after: Record<string, unknown> =
+        await this.offerSave.acceptPartnerCurrency(
+          {
+            programId: objectId.toHexString(),
+            storedCurrency: before.currency,
+            storedCaps: {
+              max_cap: before.max_cap,
+              upsize_max_cap: before.upsize_max_cap,
+            },
+            held: check.held,
+            write: check.write,
           },
-          held: check.held,
-          write: check.write,
-        },
-        session,
-      );
-      await this.recordOfferTermsVersion(before, after, actor, session);
+          tx,
+        );
+      await this.recordOfferTermsVersion(before, after, actor, tx);
       // The accept's own entry names both cap currencies. The program
       // history row of an ordinary save would print the old cap in the new
       // currency, so it is not written here.
@@ -3480,16 +3545,14 @@ export class AdminService {
         ),
         now: new Date(),
       });
-      if (session) await this.adminActivity.appendRequired(entry, session);
+      if (tx) await this.appendActivityInRun(entry, tx);
       else await this.adminActivity.append(entry);
       return after;
     };
     return this.categoryIntegrity.withNormalWrite({
-      legacy: () => save(),
+      legacy: () => save(null),
       enforced: () =>
-        this.categoryIntegrity.withIntegrityMutation((session) =>
-          save(session),
-        ),
+        this.categoryIntegrity.withIntegrityMutationWithTx((tx) => save(tx)),
     });
   }
 
@@ -3515,7 +3578,7 @@ export class AdminService {
      * so it commits or aborts with the save, and a row that cannot be saved
      * fails the save. Without one (the legacy path) it is appended after.
      */
-    session?: import('mongoose').ClientSession;
+    tx?: TransactionToken;
   }): Promise<void> {
     const fields = OFFER_PROGRAMME_AUDIT_FIELDS.filter(
       (field) => input.patch[field] !== undefined,
@@ -3556,11 +3619,25 @@ export class AdminService {
         ...offerProgrammeActivityMetadata({ brandId, changes }),
       },
     };
-    if (input.session) {
-      await this.adminActivity.appendRequired(entry, input.session);
+    if (input.tx) {
+      await this.appendActivityInRun(entry, input.tx);
       return;
     }
     await this.adminActivity.append(entry);
+  }
+
+  /**
+   * #6402 Part 43: an activity row of the offer save written in its run.
+   * `AdminActivityService.appendRequired` still takes a MongoDB session, so
+   * the run's token hands its session over until that service moves behind
+   * the data-access layer. This is the one reference to `mongoSessionOf` in
+   * this file. A failed write is not caught: it ends the run.
+   */
+  private appendActivityInRun(
+    entry: AppendActivityInput,
+    tx: TransactionToken,
+  ): Promise<void> {
+    return this.adminActivity.appendRequired(entry, mongoSessionOf(tx));
   }
 
   /**
@@ -3575,25 +3652,12 @@ export class AdminService {
    */
   private async offerProgrammeBefore(
     id: string,
-    session?: import('mongoose').ClientSession,
+    tx?: TransactionToken,
   ): Promise<Record<string, unknown> | null> {
-    const query = this.offerModel.findById(requireObjectId(id));
-    if (session) query.session(session);
-    const row = await query
-      .select(
-        [
-          '_id',
-          'brand_id',
-          'offer_name',
-          'offer_name_display',
-          'currency',
-          'countries',
-          'countries_iso',
-          ...OFFER_PROGRAMME_AUDIT_FIELDS,
-        ].join(' '),
-      )
-      .lean()
-      .exec();
+    const row = await this.offerSave.programmeHistoryFields(
+      requireObjectIdHex(id),
+      tx,
+    );
     return row as unknown as Record<string, unknown> | null;
   }
 
@@ -3608,11 +3672,9 @@ export class AdminService {
     id: string,
     updateData: AdminOfferUpdateData,
   ): Promise<AdminOfferUpdateData> {
-    const offer = await this.offerModel
-      .findById(requireObjectId(id))
-      .select('source offer_id merchant_id tracking_link merchant_domains')
-      .lean()
-      .exec();
+    const offer = storedOffer(
+      await this.offerSave.programmeShopNowFields(requireObjectIdHex(id)),
+    );
     if (!offer) throw new NotFoundException('Offer not found');
     const page = updateData.shop_now_url;
     if (typeof page !== 'string' || !page.trim()) {
@@ -3724,9 +3786,8 @@ export class AdminService {
       | undefined,
     after: unknown,
     actor?: AdminActor,
-    session?: import('mongoose').ClientSession,
+    tx?: TransactionToken | null,
   ): Promise<void> {
-    if (!this.brandTermsVersionModel) return;
     const record = offerTermsVersionRecord({
       before,
       after: after as { max_cap?: unknown; commission_store?: unknown } | null,
@@ -3734,12 +3795,12 @@ export class AdminService {
       actor,
     });
     if (!record) return;
-    if (session) {
-      await this.brandTermsVersionModel.create([record], { session });
+    if (tx) {
+      await this.offerSave.addOfferTermsVersion(record, tx);
       return;
     }
     try {
-      await this.brandTermsVersionModel.create([record]);
+      await this.offerSave.addOfferTermsVersion(record, null);
     } catch (error) {
       new Logger('AdminService').error(
         `brand_terms_version_not_recorded offer=${String(before._id)} reason=${
@@ -3783,13 +3844,9 @@ export class AdminService {
   ): Promise<{ stored: boolean | null; markets: string[] } | undefined> {
     const sendsAnswer = typeof updateData.cashback_allowed === 'boolean';
     if (!sendsAnswer && updateData.extra_store !== true) return undefined;
-    const offer = await this.offerModel
-      .findById(requireObjectId(id))
-      .select(
-        'status disabled extra_store partner_availability cashback_allowed countries countries_iso commission_store product_type source tracking_link',
-      )
-      .lean()
-      .exec();
+    const offer = storedOffer(
+      await this.offerSave.programmeGoLiveFields(requireObjectIdHex(id)),
+    );
     if (!offer) throw new NotFoundException('Offer not found');
     if (!sendsAnswer) {
       assertAdminSaveGoLiveAnswered(offer, updateData);
@@ -3887,11 +3944,7 @@ export class AdminService {
       ...new Set(lists.flatMap((list) => list.map((entry) => entry.offerId))),
     ];
     if (offerIds.length === 0) return lists.map((list) => [...list]);
-    const offers = await this.offerModel
-      .find({ _id: { $in: offerIds } })
-      .select('_id brand_id')
-      .lean()
-      .exec();
+    const offers = await this.topBrands.offerBrandLinks(offerIds);
     const brandIdByOfferId = new Map(
       offers.map((offer) => [
         String(offer._id),
@@ -3935,11 +3988,7 @@ export class AdminService {
       ),
     ];
     const offers = offerIds.length
-      ? await this.offerModel
-          .find({ _id: { $in: offerIds } })
-          .select('_id offer_name brand_id')
-          .lean()
-          .exec()
+      ? await this.topBrands.activityOffers(offerIds)
       : [];
     const brandIds = [
       ...new Set(
@@ -3952,11 +4001,7 @@ export class AdminService {
       ),
     ];
     const brands = brandIds.length
-      ? await this.brandModel
-          .find({ _id: { $in: brandIds } })
-          .select('_id brand_name')
-          .lean()
-          .exec()
+      ? await this.topBrands.activityBrands(brandIds)
       : [];
     const brandNameById = new Map(
       brands.map((brand) => [String(brand._id), brand.brand_name]),
@@ -4058,7 +4103,8 @@ export class AdminService {
     updateData: AdminOfferUpdateData,
     actor?: AdminActor,
   ) {
-    const offer = await this.offerModel.findById(requireObjectId(id)).exec();
+    const offerKey = requireObjectIdHex(id);
+    const offer = storedOffer(await this.offerSave.programmeToEdit(offerKey));
     if (!offer) throw new NotFoundException('Offer not found');
     // #3112: before any media upload or write.
     assertAdminSaveGoLiveAnswered(offer, updateData);
@@ -4097,10 +4143,10 @@ export class AdminService {
       (isOfferCoverMediaRef(String(offer.logo_circle ?? ''), offer)
         ? null
         : offer.logo_circle);
-    const saved = await this.offerModel
-      .findByIdAndUpdate(
-        requireObjectId(id),
-        mongoSetUpdate({
+    const saved = await this.offerSave.editProgramme(
+      offerKey,
+      {
+        set: {
           logo_desktop: nextLogoDesktop,
           logo_mobile: nextLogoMobile,
           logo: nextLogoDesktop || nextLogoMobile || offer.logo,
@@ -4198,10 +4244,10 @@ export class AdminService {
             ? { brand_color: updateData.brand_color }
             : {}),
           ...resolveAdminOfferLifecyclePatch(offer, updateData),
-        }),
-        { returnDocument: 'after' },
-      )
-      .exec();
+        },
+      },
+      null,
+    );
     await this.recordOfferTermsVersion(offer, saved, actor);
     return saved;
   }
@@ -4212,7 +4258,8 @@ export class AdminService {
     actor?: AdminActor,
     programmeAudit?: OfferProgrammeAudit,
   ) {
-    const offer = await this.offerModel.findById(requireObjectId(id)).exec();
+    const offerKey = requireObjectIdHex(id);
+    const offer = storedOffer(await this.offerSave.programmeToEdit(offerKey));
     if (!offer) {
       throw new NotFoundException('Offer not found');
     }
@@ -4367,11 +4414,11 @@ export class AdminService {
     const cleanupAttemptToken = cleanupRequestKey ? randomUUID() : undefined;
     const save = async (
       assignment: Record<string, unknown>,
-      session?: import('mongoose').ClientSession,
+      tx?: TransactionToken,
     ) => {
       let currentForCleanup = offer;
       if (cleanupRequestKey) {
-        if (!session) {
+        if (!tx) {
           throw new ServiceUnavailableException(
             'Brand media could not be saved: the integrity-write transaction ' +
               'was unavailable (a database session is required for media ' +
@@ -4379,41 +4426,38 @@ export class AdminService {
               'integrity/transaction backend needs attention.',
           );
         }
-        const current = await this.offerModel
-          .findById(requireObjectId(id))
-          .session(session)
-          .lean();
+        const current = storedOffer(
+          await this.offerSave.programmeInRun(offerKey, tx),
+        );
         if (!current) throw new NotFoundException('Offer not found');
-        currentForCleanup = current as typeof offer;
+        currentForCleanup = current;
       }
       const { unset_policy_category_id, ...assignmentSet } = assignment;
       const updateDocument = buildUpdateDocument();
-      if (cleanupRequestKey && session) {
+      if (cleanupRequestKey && tx) {
         for (const url of new Set(
           [logoAsset, bannerAsset].filter((value): value is string =>
             Boolean(value),
           ),
         )) {
-          await this.policyMediaRegistry.touchAttachInSession(url, session);
+          await this.policyMediaRegistry.touchAttach(url, tx);
         }
       }
-      const mutation = mongoSetUpdate({
-        ...updateDocument.$set,
-        ...assignmentSet,
-      }) as Record<string, unknown>;
-      if (unset_policy_category_id === true) {
-        mutation.$unset = { policy_category_id: 1 };
-      }
+      const edit: ProgrammeEdit = {
+        set: { ...updateDocument.$set, ...assignmentSet },
+        ...(unset_policy_category_id === true
+          ? { unsetPolicyCategory: true as const }
+          : {}),
+      };
       // #3982, #5466: the programme history's before, in this transaction.
       const programmeBefore = programmeAudit
-        ? await this.offerProgrammeBefore(id, session)
+        ? await this.offerProgrammeBefore(id, tx)
         : null;
-      const saved = await this.offerModel
-        .findByIdAndUpdate(requireObjectId(id), mutation, {
-          returnDocument: 'after',
-          ...(session ? { session } : {}),
-        })
-        .exec();
+      const saved = await this.offerSave.editProgramme(
+        offerKey,
+        edit,
+        tx ?? null,
+      );
       if (cleanupRequestKey && cleanupAttemptToken) {
         const replacedReferences = new Set<unknown>();
         if (logoAsset) {
@@ -4460,10 +4504,10 @@ export class AdminService {
             reason: 'offer-replaced',
             references: [...replacedReferences],
           },
-          session,
+          tx,
         );
       }
-      await this.recordOfferTermsVersion(offer, saved, actor, session);
+      await this.recordOfferTermsVersion(offer, saved, actor, tx);
       if (programmeAudit && programmeBefore && saved) {
         await this.recordOfferProgrammeActivity({
           offerId: id,
@@ -4471,7 +4515,7 @@ export class AdminService {
           after: saved as unknown as Record<string, unknown>,
           patch: updateData as unknown as Record<string, unknown>,
           ...programmeAudit,
-          session,
+          tx,
         });
       }
       return saved;
@@ -4479,7 +4523,7 @@ export class AdminService {
     let saved: unknown;
     if (cleanupRequestKey) {
       const ownerId = requireObjectId(id);
-      saved = await this.policyMediaWrite.execute({
+      saved = await this.policyMediaWrite.executeWithTx({
         requestKey: cleanupRequestKey,
         payloadHash: policyMediaWritePayloadHash({
           request_key: cleanupRequestKey,
@@ -4514,49 +4558,45 @@ export class AdminService {
               ]
             : []),
         ],
-        commit: async (assets, session) => {
+        commit: async (assets, tx) => {
           logoAssetProof = assets.logo;
           bannerAssetProof = assets.banner;
           logoAsset = logoAssetProof?.url;
           bannerAsset = bannerAssetProof?.url;
           let assignment: Record<string, unknown> = {};
           if (updateData.policy_category_id !== undefined) {
-            const current = await this.offerModel
-              .findById(ownerId)
-              .session(session)
-              .select('categories')
-              .lean();
+            const current = await this.offerSave.programmeCategories(
+              offerKey,
+              tx,
+            );
             if (!current) throw new NotFoundException('Offer not found');
-            assignment =
-              await this.categoryIntegrity.policyCategoryAssignmentInSession(
-                updateData.policy_category_id,
-                current.categories,
-                session,
-              );
+            assignment = await this.categoryIntegrity.policyCategoryAssignment(
+              updateData.policy_category_id,
+              current.categories,
+              tx,
+            );
           }
-          return save(assignment, session);
+          return save(assignment, tx);
         },
-        readCommittedOwner: () =>
-          this.offerModel.findById(ownerId).read('primary').exec(),
+        readCommittedOwner: () => this.offerSave.committedProgramme(offerKey),
       });
     } else {
       saved =
         updateData.policy_category_id !== undefined
-          ? await this.categoryIntegrity.withPolicyCategoryAssignment(
+          ? await this.categoryIntegrity.withPolicyCategoryAssignmentWithTx(
               updateData.policy_category_id,
-              async (session) => {
-                const current = await this.offerModel
-                  .findById(requireObjectId(id))
-                  .session(session)
-                  .select('categories')
-                  .lean();
+              async (tx) => {
+                const current = await this.offerSave.programmeCategories(
+                  offerKey,
+                  tx,
+                );
                 if (!current) throw new NotFoundException('Offer not found');
                 return current.categories;
               },
               save,
             )
-          : await this.categoryIntegrity.withIntegrityMutation((session) =>
-              save({}, session),
+          : await this.categoryIntegrity.withIntegrityMutationWithTx((tx) =>
+              save({}, tx),
             );
     }
     if (cleanupRequestKey) {
@@ -4612,7 +4652,7 @@ export class AdminService {
     // Only read the before snapshot when an actor will write an activity row,
     // so media-integrity recovery paths keep their existing findById order.
     const before = actor?.id
-      ? await this.categoryModel.findById(id).lean()
+      ? await this.adminCategory.storedCategory(id)
       : null;
     const result = await this.categoryIntegrity.withNormalWrite({
       legacy: () => this.updateCategoryLegacy(id, updateData),
@@ -4660,7 +4700,7 @@ export class AdminService {
     id: string,
     updateData: AdminCategoryUpdateData,
   ) {
-    const data = await this.categoryModel.findById(id).exec();
+    const data = await this.adminCategory.categoryToEdit(id);
     if (!data) throw new NotFoundException('Category not found');
     const image = updateData.image
       ? await this.storedMediaService.replace(
@@ -4676,39 +4716,30 @@ export class AdminService {
           data.banner,
         )
       : undefined;
-    try {
-      return await this.categoryModel
-        .findByIdAndUpdate(
-          requireObjectId(id),
-          {
-            ...(updateData.name !== undefined ? { name: updateData.name } : {}),
-            image: image ?? data.image,
-            banner: banner ?? data.banner,
-          },
-          { returnDocument: 'after' },
-        )
-        .exec();
-    } catch (error) {
-      if (
-        error &&
-        typeof error === 'object' &&
-        'code' in error &&
-        error.code === 11000 &&
-        updateData.name !== undefined
-      ) {
-        throw new BadRequestException(
-          `A category named "${updateData.name}" already exists.`,
-        );
-      }
-      throw error;
+    // #6402 Part 28: a duplicate key on a save that carries a name comes back
+    // as the named result; any other store error (a duplicate on a save with
+    // no name included) leaves the port as the store threw it, as before.
+    const saved = await this.adminCategory.saveLegacyCategory(
+      requireObjectId(id).toHexString(),
+      {
+        ...(updateData.name !== undefined ? { name: updateData.name } : {}),
+        image: image ?? data.image,
+        banner: banner ?? data.banner,
+      },
+    );
+    if (saved.outcome === 'duplicate') {
+      throw new BadRequestException(
+        `A category named "${updateData.name}" already exists.`,
+      );
     }
+    return saved.category;
   }
 
   private async updateCategoryWithIntegrity(
     id: string,
     updateData: AdminCategoryUpdateData,
   ) {
-    const data = await this.categoryModel.findById(id).exec();
+    const data = await this.adminCategory.categoryToEdit(id);
     if (!data) {
       throw new NotFoundException('Category not found');
     }
@@ -4719,6 +4750,7 @@ export class AdminService {
       );
     }
     const ownerId = requireObjectId(id);
+    const categoryKey = ownerId.toHexString();
     const requestKey = `category-media:${ownerId}:${randomUUID()}`;
     const cleanupAttemptToken = randomUUID();
     const saved = await this.policyMediaWrite.execute({
@@ -4753,11 +4785,25 @@ export class AdminService {
             ]
           : []),
       ],
+      // #6402 Part 28: the owner commit keeps `execute`'s session, through
+      // the Part 1 bridge, as the #6402 Plan says for this Part: the rename
+      // reservation still takes the session, and the category reads and
+      // writes and the cleanup journal take a token bridged from it
+      // (`mongoTokenFor`). A duplicate key in the save ends the run as
+      // `DuplicateKeyError` (the adapter's `duplicateIn` spoils this token),
+      // and `execute` hands the store's own error to the failure resolution,
+      // as before: the command's `last_error` and the 500's log line keep the
+      // store's text, which `executeWithTx` would replace with the port's.
+      // Nothing in this commit may catch a store error: only this token is
+      // spoiled, so a swallowed duplicate would leave the run's own token
+      // usable and the driver would run the commit again for up to 120 s
+      // (the #6668 review's L1).
       commit: async (assets, session) => {
-        const current = await this.categoryModel
-          .findOne({ _id: ownerId, lifecycle_status: 'active' })
-          .session(session)
-          .lean();
+        const tx = mongoTokenFor(session);
+        const current = await this.adminCategory.activeCategoryInRun(
+          categoryKey,
+          tx,
+        );
         if (!current) {
           throw new NotFoundException('Category not found or inactive');
         }
@@ -4783,17 +4829,12 @@ export class AdminService {
           set.banner_asset = assets.banner;
           replaced.push(current.banner_asset ?? current.banner);
         }
-        const updated = await this.categoryModel
-          .findOneAndUpdate(
-            {
-              _id: ownerId,
-              lifecycle_status: 'active',
-              revision: current.revision,
-            },
-            { $set: set, $inc: { revision: 1 } },
-            { returnDocument: 'after', session },
-          )
-          .lean();
+        const updated = await this.adminCategory.saveCategoryAtRevision(
+          categoryKey,
+          current.revision,
+          set,
+          tx,
+        );
         if (!updated) {
           throw new ConflictException(
             'Category changed; refresh and try again.',
@@ -4808,12 +4849,12 @@ export class AdminService {
             reason: 'legacy-category-replaced',
             references: replaced.filter(Boolean),
           },
-          session,
+          tx,
         );
         return updated;
       },
       readCommittedOwner: () =>
-        this.categoryModel.findById(ownerId).read('primary').lean(),
+        this.adminCategory.committedCategory(categoryKey),
     });
     return this.surfaceMediaCleanup(
       saved,
@@ -4829,8 +4870,8 @@ export class AdminService {
     actor?: AdminActor,
   ) {
     requireAdminGeoAccess(access);
-    const userId = requireObjectId(id);
-    const user = await this.userModel.findById(userId).lean();
+    const userId = requireObjectIdHex(id);
+    const user = await this.myCashbackUsers.findMemberById(userId);
     if (!user) {
       throw new NotFoundException('User not found');
     }
@@ -4865,22 +4906,17 @@ export class AdminService {
     if (!/^[0-9a-f]{24}$/i.test(trimmed)) {
       return [];
     }
-    const row = await this.userMyCashbackModel
-      .findById(trimmed)
-      // buyerToken is read only so toPublicMyCashbackRow can build the
-      // preview; the sanitiser below removes it before anything is returned.
-      .select('-withdrawalPassword')
-      .lean()
-      .exec();
+    // The buyer token is read only so toPublicMyCashbackRow can build the
+    // preview; the sanitiser below removes it before anything is returned.
+    const row = await this.myCashbackUsers.findMyCashbackUserById(trimmed);
     if (row) {
       // A MyCashback row has no market of its own: country tokens see it only
       // through its linked owner's market, and never an unlinked row (the same
       // rule as the withdraw detail page, #810).
       if (!isHqCountrySet(access.countrySet)) {
-        const ownerFilter = buildMyCashbackLinkOwnerFilter(row._id);
-        const owner = ownerFilter
-          ? await this.userModel.findOne(ownerFilter).select('market').lean()
-          : null;
+        const owner = await this.myCashbackUsers.findLinkOwnerMarket(
+          String(row._id),
+        );
         assertInScope(owner ? marketCodesOf(owner) : [], access.countrySet);
       }
       return [toPublicMyCashbackRow(row)];
@@ -4966,46 +5002,22 @@ export class AdminService {
         ? await this.allLinkedMyCashbackIds()
         : undefined;
 
-    const query = this.buildMyCashbackUsersQuery(
+    const criteria: MyCashbackUsersCriteria = {
       search,
       status,
-      linkedIds,
       bannedFilter,
-    );
+      linkedIds,
+    };
 
     // Balance sort sums every currency row (not FX-normalized). Primary-row
-    // sort would under-rank multi-wallet users; aggregation is required.
+    // sort would under-rank multi-wallet users; the port aggregates.
     if (sortKey === 'balance') {
       const [data, total] = await Promise.all([
-        this.userMyCashbackModel
-          .aggregate([
-            { $match: query },
-            {
-              $addFields: {
-                _balanceTotal: {
-                  $sum: {
-                    $map: {
-                      input: { $ifNull: ['$balance', []] },
-                      as: 'b',
-                      in: { $ifNull: ['$$b.amount', 0] },
-                    },
-                  },
-                },
-              },
-            },
-            { $sort: { _balanceTotal: -1, createdAt: -1 } },
-            { $skip: skip },
-            { $limit: limit },
-            {
-              $project: {
-                withdrawalPassword: 0,
-                buyerToken: 0,
-                _balanceTotal: 0,
-              },
-            },
-          ])
-          .exec(),
-        this.userMyCashbackModel.countDocuments(query).exec(),
+        this.myCashbackUsers.listMyCashbackUsersByBalance(criteria, {
+          skip,
+          limit,
+        }),
+        this.myCashbackUsers.countMyCashbackUsers(criteria),
       ]);
 
       return {
@@ -5020,27 +5032,12 @@ export class AdminService {
       };
     }
 
-    let sort: Record<string, 1 | -1>;
-    switch (sortKey) {
-      case 'name':
-        sort = { firstName: 1, lastName: 1, email: 1 };
-        break;
-      case 'newest':
-      default:
-        sort = { createdAt: -1 };
-        break;
-    }
-
     const [data, total] = await Promise.all([
-      this.userMyCashbackModel
-        .find(query)
-        .select('-withdrawalPassword -buyerToken')
-        .sort(sort)
-        .skip(skip)
-        .limit(limit)
-        .lean()
-        .exec(),
-      this.userMyCashbackModel.countDocuments(query).exec(),
+      this.myCashbackUsers.listMyCashbackUsers(criteria, sortKey, {
+        skip,
+        limit,
+      }),
+      this.myCashbackUsers.countMyCashbackUsers(criteria),
     ]);
 
     // Match findAll / mock paginate: empty result sets report totalPages 0.
@@ -5065,20 +5062,15 @@ export class AdminService {
    * the linked/unlinked list filter and its frame counts (#4361), which bound
    * the read with `maxTimeMS`; the list reads it unbounded, as before.
    */
-  private async allLinkedMyCashbackIds(
-    maxTimeMS?: number,
-  ): Promise<Types.ObjectId[]> {
-    const read = this.userModel.distinct('mycashback_linked_ids');
-    if (maxTimeMS !== undefined) read.maxTimeMS(maxTimeMS);
-    const raw = await read.exec();
+  private async allLinkedMyCashbackIds(maxTimeMS?: number): Promise<string[]> {
+    // Each linked value as its text, nulls left out (the port's reading).
+    const raw = await this.myCashbackUsers.listLinkedMyCashbackIds(maxTimeMS);
     const seen = new Set<string>();
-    const ids: Types.ObjectId[] = [];
-    for (const value of raw as unknown[]) {
-      if (value === null || value === undefined) continue;
-      const asString = String(value);
+    const ids: string[] = [];
+    for (const asString of raw) {
       if (!Types.ObjectId.isValid(asString) || seen.has(asString)) continue;
       seen.add(asString);
-      ids.push(new Types.ObjectId(asString));
+      ids.push(asString);
     }
     return ids;
   }
@@ -5104,17 +5096,10 @@ export class AdminService {
 
     const linked = new Set<string>();
     if (pageIds.length > 0) {
-      const owners = await this.userModel
-        .find({
-          mycashback_linked_ids: {
-            $in: pageIds.map((id) => new Types.ObjectId(id)),
-          },
-        })
-        .select('mycashback_linked_ids')
-        .lean()
-        .exec();
+      const owners = await this.myCashbackUsers.findMembersLinkingAny(pageIds);
       for (const owner of owners) {
-        for (const id of owner?.mycashback_linked_ids ?? []) {
+        for (const id of (owner?.mycashback_linked_ids as
+          unknown[] | undefined) ?? []) {
           const asString = String(id);
           // A user may link several accounts; only stamp ones on this page.
           if (pageSet.has(asString)) linked.add(asString);
@@ -5153,17 +5138,10 @@ export class AdminService {
         ADMIN_V2_SUMMARY_MAX_TIME_MS,
       );
       const count = (status: keyof AdminV2MyCashbackUsersCounts) =>
-        this.userMyCashbackModel
-          .countDocuments(
-            this.buildMyCashbackUsersQuery(
-              search,
-              status,
-              linkedIds,
-              bannedFilter,
-            ),
-          )
-          .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
-          .exec();
+        this.myCashbackUsers.countMyCashbackUsersWithin(
+          { search, status, bannedFilter, linkedIds },
+          ADMIN_V2_SUMMARY_MAX_TIME_MS,
+        );
       const [linked, unlinked, banned] = await Promise.all([
         count('linked'),
         count('unlinked'),
@@ -5194,15 +5172,13 @@ export class AdminService {
     requireAdminGeoAccess(access);
     const { search, bannedFilter } = this.myCashbackUsersFilterInput(query);
     if (!search || !isHqCountrySet(access.countrySet)) return [];
-    const rows = await this.userMyCashbackModel
-      .find(this.buildMyCashbackUsersQuery(search, '', undefined, bannedFilter))
-      .select('_id')
-      .sort({ createdAt: -1, _id: -1 })
-      .limit(MYCASHBACK_USERS_MAX_LIMIT)
-      .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
-      .lean()
-      .exec();
-    return rows.map((row) => String(row._id));
+    return this.myCashbackUsers.listMatchedMyCashbackUserIds(
+      { search, status: '', bannedFilter },
+      {
+        limit: MYCASHBACK_USERS_MAX_LIMIT,
+        maxTimeMS: ADMIN_V2_SUMMARY_MAX_TIME_MS,
+      },
+    );
   }
 
   /**
@@ -5223,55 +5199,6 @@ export class AdminService {
       status: String(params.status ?? '').trim(),
       bannedFilter: String(params.banned ?? '').trim(),
     };
-  }
-
-  private buildMyCashbackUsersQuery(
-    search: string,
-    status: string,
-    linkedIds?: Types.ObjectId[],
-    bannedFilter?: string,
-  ): Record<string, unknown> {
-    const query: Record<string, unknown> = {};
-    if (search) {
-      const safe = escapeRegexLiteral(search);
-      const or: Record<string, unknown>[] = [
-        { email: { $regex: safe, $options: 'i' } },
-        { phoneNumber: { $regex: safe, $options: 'i' } },
-        { buyerId: { $regex: safe, $options: 'i' } },
-        { firstName: { $regex: safe, $options: 'i' } },
-        { lastName: { $regex: safe, $options: 'i' } },
-      ];
-      // Exact 24-char hex only — Types.ObjectId.isValid also accepts any
-      // 12-char string, which would wrongly coerce free-text searches.
-      if (/^[0-9a-f]{24}$/i.test(search)) {
-        const objectId = new Types.ObjectId(search);
-        or.push({ _id: objectId }, { publisherId: objectId });
-      }
-      query.$or = or;
-    }
-    if (status === 'active') {
-      // Treat missing `banned` as active (legacy rows).
-      query.banned = { $ne: true };
-    } else if (status === 'banned') {
-      query.banned = true;
-    } else if (status === 'linked') {
-      // An undefined `linkedIds` here would silently match everything, so treat
-      // a missing set as "no links exist" rather than as "no filter".
-      query._id = { $in: linkedIds ?? [] };
-    } else if (status === 'unlinked') {
-      query._id = { $nin: linkedIds ?? [] };
-    }
-
-    // Independent of `status`, and applied AFTER it so an explicit ban filter
-    // wins over the legacy `status=active|banned` spelling of the same thing.
-    // Ban state and link state are separate facts and compose with AND.
-    if (bannedFilter === 'active') {
-      // Treat missing `banned` as active (legacy rows).
-      query.banned = { $ne: true };
-    } else if (bannedFilter === 'banned') {
-      query.banned = true;
-    }
-    return query;
   }
 
   private async updateBanner(
@@ -5870,53 +5797,8 @@ export class AdminService {
   async getDeepLinkList(access: AdminGeoAccess) {
     requireAdminGeoAccess(access);
     if (isEmptyCountryAssignment(access.countrySet)) return [];
-    const memberScope = marketScopeFilter(access.countrySet);
-    return this.deeplinkModel.aggregate([
-      {
-        // offer_id is unique only WITHIN a source; key the join off the
-        // deeplink's own source (defaulted to 'involve') so a same-id offer
-        // from another network can't be $unwind-joined. For Involve-only data
-        // $$src === 'involve' — byte-identical to the previous behaviour.
-        $lookup: {
-          from: 'offers',
-          let: {
-            oid: '$offer_id',
-            src: { $ifNull: ['$source', 'involve'] },
-          },
-          pipeline: [
-            {
-              $match: {
-                $expr: {
-                  $and: [
-                    { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
-                    { $eq: ['$offer_id', '$$oid'] },
-                  ],
-                },
-              },
-            },
-            { $limit: 1 },
-          ],
-          as: 'offer',
-        },
-      },
-      { $unwind: '$offer' },
-      {
-        // Same shape as the tracking-links list: in-scope members only, and
-        // only their email. The bare join returned the raw users document.
-        // The $unwind below drops deeplinks whose member is out of scope.
-        $lookup: {
-          from: 'users',
-          localField: 'user_id',
-          foreignField: '_id',
-          pipeline: [
-            ...(memberScope ? [{ $match: memberScope }] : []),
-            { $project: { email: 1 } },
-          ],
-          as: 'user',
-        },
-      },
-      { $unwind: '$user' },
-    ]);
+    // #6402 Part 31: the join and the member scope run behind the port.
+    return this.deepLinkList.listDeepLinks(access.countrySet);
   }
 
   /** Return conversions manually created by admins, including legacy quest rewards. */
@@ -5984,13 +5866,9 @@ export class AdminService {
         maxBrands: MAX_TOP_BRANDS,
       };
     }
-    const config =
-      resolved.kind === 'legacy'
-        ? await this.topBrandConfigModel.findOne().lean().exec()
-        : await this.topBrandConfigModel
-            .findOne({ market: resolved.market })
-            .lean()
-            .exec();
+    const config = await this.topBrands.topBrandConfig(
+      topBrandScopeOf(resolved),
+    );
     const brandsDesktop = resolveDeviceBrandEntries(config, 'desktop');
     const brandsMobile = resolveDeviceBrandEntries(config, 'mobile');
     const orderDesktop = brandsDesktop.map((entry) => entry.offerId);
@@ -6015,10 +5893,7 @@ export class AdminService {
     // spreads each offer, and a spread document keeps only `$__`, `$isNew` and
     // `_doc`, which dropped `_id`, `commission_store` and `product_type`, so
     // every label was '' and `items` was empty (#3129).
-    const offers = await this.offerModel
-      .find({ _id: { $in: unionIds } })
-      .lean()
-      .exec();
+    const offers = await this.topBrands.listedOffers(unionIds);
     const brandIds = [
       ...new Set(
         offers
@@ -6030,21 +5905,16 @@ export class AdminService {
       ),
     ];
     const brands = brandIds.length
-      ? await this.brandModel
-          .find({ _id: { $in: brandIds } })
-          .select(
-            'brand_name logo logo_asset logo_circle logo_circle_asset banner banner_asset',
-          )
-          .lean()
+      ? await this.topBrands.listedBrands(brandIds)
       : [];
     const brandById = new Map(
-      brands.map((brand) => [String((brand as { _id: unknown })._id), brand]),
+      brands.map((brand) => [String(brand._id), brand]),
     );
     const presentedOffers = offers.map((offer) =>
       projectIntegrationWithBrandPresentation(
         ((offer.brand_id ? brandById.get(String(offer.brand_id)) : undefined) ??
-          {}) as Brand,
-        offer,
+          {}) as unknown as Brand,
+        offer as unknown as Offer & { _id: string },
       ),
     );
     const offerById = new Map(
@@ -6133,8 +6003,6 @@ export class AdminService {
       if (resolved.kind === 'empty') {
         throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
       }
-      const configFilter =
-        resolved.kind === 'legacy' ? {} : { market: resolved.market };
       // #3960: saved-list names are checked before the write so a failed
       // lookup refuses the save. The previous lists come from the atomic
       // write's before-document (#4176 LOW).
@@ -6144,23 +6012,11 @@ export class AdminService {
           persistedMobile,
         );
       }
-      const previousConfig = await this.topBrandConfigModel
-        .findOneAndUpdate(
-          configFilter,
-          {
-            $set: {
-              brands: persistedDesktop,
-              brandsDesktop: persistedDesktop,
-              brandsMobile: persistedMobile,
-              ...(resolved.kind === 'market'
-                ? { market: resolved.market }
-                : {}),
-            },
-          },
-          { upsert: true, returnDocument: 'before' },
-        )
-        .lean()
-        .exec();
+      const previousConfig = await this.topBrands.writeTopBrandLists(
+        topBrandScopeOf(resolved),
+        persistedDesktop,
+        persistedMobile,
+      );
       await mirrorTopBrandExtraStoreFlags(
         this.offerModel,
         topBrandMemberIds(brandsDesktop, brandsMobile),
@@ -6212,26 +6068,14 @@ export class AdminService {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
     }
 
-    const configFilter =
-      resolved.kind === 'legacy' ? {} : { market: resolved.market };
     if (actor?.id) {
       await this.assertTopBrandActivityNames(persistedBrands, persistedBrands);
     }
-    const previousConfig = await this.topBrandConfigModel
-      .findOneAndUpdate(
-        configFilter,
-        {
-          $set: {
-            brands: persistedBrands,
-            brandsDesktop: persistedBrands,
-            brandsMobile: persistedBrands,
-            ...(resolved.kind === 'market' ? { market: resolved.market } : {}),
-          },
-        },
-        { upsert: true, returnDocument: 'before' },
-      )
-      .lean()
-      .exec();
+    const previousConfig = await this.topBrands.writeTopBrandLists(
+      topBrandScopeOf(resolved),
+      persistedBrands,
+      persistedBrands,
+    );
     await mirrorTopBrandExtraStoreFlags(
       this.offerModel,
       topBrandMemberIds(normalizedBrands, normalizedBrands),
@@ -6611,13 +6455,9 @@ export class AdminService {
     feePercent: number,
     mode: MemberRateRefuseMode,
   ): Promise<boolean> {
-    const stored = await this.offerModel
-      .findById(requireObjectId(id))
-      .select(
-        'source offer_id commission_store commissions product_type upsize_special_commission upsize_product_types',
-      )
-      .lean()
-      .exec();
+    const stored = storedOffer(
+      await this.offerSave.programmeMemberRates(requireObjectIdHex(id)),
+    );
     if (!stored) return false;
     return enforceMemberRateCeiling({
       mode,

@@ -1,0 +1,81 @@
+{
+  "call": {
+    "service": "AdminActivityService",
+    "method": "listEntityHistory",
+    "input": {
+      "entity_type": "user",
+      "entity_id": "6402020e0000000000000002",
+      "actions": [
+        "wallet.frozen",
+        "wallet.unfrozen"
+      ]
+    }
+  },
+  "output": {
+    "threw": "Error",
+    "code": null,
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "admin_activity_events",
+        "pipeline": [
+          {
+            "$match": {
+              "entity_type": "user",
+              "entity_id": "6402020e0000000000000002",
+              "action": {
+                "$in": [
+                  "wallet.frozen",
+                  "wallet.unfrozen"
+                ]
+              },
+              "access_kind": {
+                "$ne": "read"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate admin_activity_events {\"aggregate\":\"admin_activity_events\",\"pipeline\":[{\"$match\":{\"entity_type\":\"user\",\"entity_id\":\"6402020e0000000000000002\",\"action\":{\"$in\":[\"wallet.frozen\",\"wallet.unfrozen\"]},\"access_kind\":{\"$ne\":\"read\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ],
+    "rows": {},
+    "heard": [],
+    "logs": [],
+    "failures": [
+      {
+        "model": "AdminActivityEvent",
+        "method": "find",
+        "nth": 1,
+        "call": [
+          {
+            "entity_type": "user",
+            "entity_id": "6402020e0000000000000002",
+            "action": {
+              "$in": [
+                "wallet.frozen",
+                "wallet.unfrozen"
+              ]
+            },
+            "access_kind": {
+              "$ne": "read"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
