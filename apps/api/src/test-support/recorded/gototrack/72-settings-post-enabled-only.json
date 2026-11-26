@@ -11,11 +11,11 @@
     "headers": {
       "content-length": "260",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"104-9SjrJpundO+ioqyHPkNgvRekdZk\"",
+      "etag": "W/\"104-lGLbdke9c+Y1JcMgj9pv8IANmqI\"",
       "x-powered-by": "Express"
     },
     "body": {
-      "_id": "f448a6d00401050902000001",
+      "_id": "64b000000000000000000255",
       "user_id": "64b000000000000000000001",
       "enabled": false,
       "usage_stats_enabled": true,
@@ -98,7 +98,7 @@
         "op": "updated",
         "row": {
           "_id": {
-            "$oid": "f448a6d00401050902000001"
+            "$oid": "64b000000000000000000255"
           },
           "user_id": "64b000000000000000000001",
           "enabled": false,

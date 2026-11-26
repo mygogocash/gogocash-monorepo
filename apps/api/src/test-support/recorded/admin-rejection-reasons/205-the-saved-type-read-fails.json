@@ -1,0 +1,64 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rejection-reasons/mapped"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "132",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"84-XrEolVtujjdSO+6p8m9orremRr4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T08:25:00.000Z",
+      "path": "/admin/rejection-reasons/mapped"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/rejection-reasons/mapped -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "RejectionReasonNoteMap",
+        "method": "find",
+        "nth": 1,
+        "call": [
+          {}
+        ]
+      }
+    ],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

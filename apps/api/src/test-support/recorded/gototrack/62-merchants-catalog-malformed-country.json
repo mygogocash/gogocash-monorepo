@@ -6,9 +6,9 @@
   "response": {
     "status": 200,
     "headers": {
-      "content-length": "829",
+      "content-length": "1086",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"33d-2FcieshIXtGuRKc7zLB1EJvBKoE\"",
+      "etag": "W/\"43e-6LSqsqTNQnM01TzYEinGofv1iPs\"",
       "x-powered-by": "Express"
     },
     "body": [
@@ -61,6 +61,24 @@
         "affiliate_network": "involve",
         "supported_platforms": [
           "android"
+        ],
+        "enabled": true
+      },
+      {
+        "merchant_id": "offer-involve-5045",
+        "merchant_name": "SG Direct",
+        "brand_slug": "sg-direct",
+        "android_packages": [],
+        "domains": [
+          "sgdirect.sg"
+        ],
+        "cashback_rate": "6%",
+        "affiliate_network": "involve",
+        "supported_platforms": [
+          "android",
+          "ios",
+          "web",
+          "line"
         ],
         "enabled": true
       }

@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/session/refresh",
+    "headers": {
+      "origin": "https://admin.gogocash.co",
+      "cookie": "admin_refresh_token=<token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a001000000000000000002\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"session_version\":3,\"remember\":false,\"jti\":\"13a0aaaa-0000-4000-8000-000000000002\",\"chain\":\"13a0cccc-0000-4000-8000-000000000002\",\"chain_persisted\":true,\"iat\":4098408480,\"exp\":4099013280}>"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "162",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a2-p8Bvi7GliYC6Abs+GZqyancyXv0\"",
+      "set-cookie": [
+        "admin_refresh_token=; Max-Age=0; Path=/admin/session; Expires=Sun, 15 Nov 2099 06:48:00 GMT; HttpOnly; SameSite=Strict"
+      ],
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is no longer valid. Please sign in again.",
+      "timestamp": "2099-11-15T06:48:00.000Z",
+      "path": "/admin/session/refresh"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.warn",
+        "args": [
+          "Admin refresh rejected: token is not an admin refresh token"
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/session/refresh -> 401: Your admin session is no longer valid. Please sign in again.",
+          "UnauthorizedException: Your admin session is no longer valid. Please sign in again."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "accessCheck": []
+  }
+}

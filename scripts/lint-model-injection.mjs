@@ -251,6 +251,13 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'customer-billing/gogopass-index-readiness.service.ts',
   'customer-billing/gogopass-billing-ledger.service.ts',
   'customer-billing/gogopass-billing-member-data.service.ts',
+  // #6404 Part 6: the entitlement service (the pilot slots, the RevenueCat
+  // app user id and the paid membership) reads and writes only through
+  // CustomerEntitlementPort. User, Membership, MembershipTier and Quest are
+  // owned by other modules and injected only inside the adapter (#6402
+  // question 2, option A). The RevenueCat webhook and the entitlement
+  // refresh have not moved (#6404 Step 5).
+  'customer-billing/customer-entitlement.service.ts',
   // #6402 Part 25b: the admin search folder. The featured terms and the
   // blacklist are behind SearchTermsPort (Part 25a), the rules behind
   // SearchRulesPort. Offer is owned by the offer module and injected only
@@ -289,6 +296,23 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // builds its own models with `mongoose.model` and injects nothing (Plan
   // line 256).
   'admin/membership',
+  // #6402 Part 33: the admin missing-order claims service. Its claim reads,
+  // the hand-off and the note are behind MissingOrdersPort; MissionOrder,
+  // Offer, User, Conversion and FeeRate are owned by other modules and
+  // injected only inside the adapter (#6402 question 2, option A). The two
+  // writes' activity row is the one named exception below. The file alone:
+  // the tracer and the partner record sync still inject models until #6402
+  // Part 34, which lists the folder instead.
+  'admin/missing-orders/missing-orders.service.ts',
+  // #6402 Part 30: the admin Shops page and its Commissions Xtra import. The
+  // shop links, programmes, order counts and feed are behind ShopLinksPort;
+  // ShopLink is admin's own, Offer, Conversion and InvolveShop are owned by
+  // other modules, and all four are injected only inside the adapter (#6402
+  // question 2, option A). The import's activity event is the one named
+  // exception below. `shop-link-index.migration.ts` takes a raw database
+  // handle and injects nothing. (The `shop-links` entry above is the member
+  // folder of #6397, another path.)
+  'admin/shop-links',
 ]);
 
 /**
@@ -521,6 +545,20 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "A tier create, edit or delete writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the tier write's transaction (appendTierActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6402 Part 33
+  {
+    file: 'admin/missing-orders/missing-orders.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "A claim's hand-off or note writes its activity row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the claim write (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6402 Part 30
+  {
+    file: 'admin/shop-links/shop-links-xtra-import.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "An Xtra import's apply writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the import's writes (appendImportActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
 ]);
 

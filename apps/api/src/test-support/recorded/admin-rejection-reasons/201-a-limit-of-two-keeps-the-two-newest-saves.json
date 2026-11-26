@@ -1,0 +1,126 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rejection-reasons/mapped?limit=2"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "260",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"104-ACMnhzuk7ek2a4w9eYYZZYqDwxY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "note_key": "item not eligible",
+          "sample_note": "Item not eligible.",
+          "source": "involve",
+          "type": "item_no_earn",
+          "mapped_by": "13a00100000000000000000a",
+          "mapped_by_label": "label-by-id@example.invalid",
+          "mapped_at": "2099-11-11T04:00:00.000Z",
+          "sightings": 4
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "rejection_reason_note_maps",
+        "filter": {},
+        "limit": 2,
+        "sort": [
+          [
+            "mapped_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "note_key": {
+            "$in": [
+              "legacy type",
+              "item not eligible"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "$or": [
+            {
+              "_id": {
+                "$in": [
+                  {
+                    "$oid": "13a00100000000000000000a"
+                  }
+                ]
+              }
+            },
+            {
+              "email": {
+                "$in": [
+                  "13a00100000000000000000a"
+                ]
+              }
+            },
+            {
+              "username": {
+                "$in": [
+                  "13a00100000000000000000a"
+                ]
+              }
+            }
+          ]
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find rejection_reason_note_maps {\"find\":\"rejection_reason_note_maps\",\"filter\":{},\"sort\":{\"mapped_at\":-1},\"limit\":2}",
+      "find unmapped_rejection_notes {\"find\":\"unmapped_rejection_notes\",\"filter\":{\"note_key\":{\"$in\":[\"legacy type\",\"item not eligible\"]}}}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"$or\":[{\"_id\":{\"$in\":[{\"$oid\":\"13a00100000000000000000a\"}]}},{\"email\":{\"$in\":[\"13a00100000000000000000a\"]}},{\"username\":{\"$in\":[\"13a00100000000000000000a\"]}}]},\"projection\":{\"email\":1,\"username\":1}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

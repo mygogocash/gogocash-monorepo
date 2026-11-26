@@ -4,6 +4,8 @@ import { HttpException, Logger } from '@nestjs/common';
 import mongoose, { type ClientSession, type Connection, Types } from 'mongoose';
 
 import { BrandService } from 'src/brand/brand.service';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import {
   BrandRoute,
@@ -12,6 +14,7 @@ import {
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import { MongoBrandGroupingAdapter } from './brand-grouping.mongo.adapter';
 import { BrandGrouping, BrandGroupingSchema } from './brand-grouping.schema';
 import { BrandGroupingService } from './brand-grouping.service';
 import { BrandJoin, BrandJoinSchema } from './brand-join.schema';
@@ -124,6 +127,11 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
         }
         return result as T;
       },
+      // Brand grouping runs in the token's transaction (#6402 Part 37); the
+      // join still runs in a session until Part 38.
+      withIntegrityMutationWithTx: <T>(
+        fn: (tx: TransactionToken) => Promise<T>,
+      ): Promise<T> => new MongoTransactionAdapter(connection).run(fn),
     };
     const activity = {
       appendRequired: async (
@@ -189,10 +197,12 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
       activity as never,
     );
     groupings = new BrandGroupingService(
-      offerModel as never,
-      brandModel as never,
-      groupingModel as never,
-      routeModel as never,
+      new MongoBrandGroupingAdapter(
+        offerModel as never,
+        brandModel as never,
+        groupingModel as never,
+        routeModel as never,
+      ),
       integrity as never,
       { touchAttachInSession: async () => ({ tracked: false }) } as never,
       activity as never,
@@ -1189,10 +1199,12 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
         mode === 'in a transaction'
           ? groupings
           : new BrandGroupingService(
-              connection.model(Offer.name) as never,
-              connection.model(Brand.name) as never,
-              connection.model(BrandGrouping.name) as never,
-              connection.model(BrandRoute.name) as never,
+              new MongoBrandGroupingAdapter(
+                connection.model(Offer.name) as never,
+                connection.model(Brand.name) as never,
+                connection.model(BrandGrouping.name) as never,
+                connection.model(BrandRoute.name) as never,
+              ),
               {
                 withNormalWrite: ({
                   legacy,

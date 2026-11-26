@@ -145,11 +145,11 @@ export class PolicyController {
   async upsert(@Body() dto: UpsertPolicyDto, @Req() req?: Request) {
     await this.requireGlobalWrite(req);
     return this.categoryIntegrity.withNormalWrite({
-      legacy: () => this.policy.upsert(dto),
+      legacy: () => this.policy.upsert(dto, null),
       enforced: () =>
-        this.categoryIntegrity.withPolicyContentMutation(
+        this.categoryIntegrity.withPolicyContentMutationWithTx(
           dto.category_id,
-          (session) => this.policy.upsert(dto, session),
+          (tx) => this.policy.upsert(dto, tx),
         ),
     });
   }

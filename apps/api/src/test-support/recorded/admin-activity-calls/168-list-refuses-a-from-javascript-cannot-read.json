@@ -1,0 +1,22 @@
+{
+  "call": {
+    "service": "AdminActivityService",
+    "method": "list",
+    "input": {
+      "from": "not a date"
+    }
+  },
+  "output": {
+    "threw": "BadRequestException",
+    "status": 400,
+    "message": "from must be a valid date"
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "heard": [],
+    "logs": [],
+    "failures": []
+  }
+}

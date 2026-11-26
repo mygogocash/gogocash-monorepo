@@ -33,6 +33,7 @@ import {
   MissionOrderSchema,
 } from 'src/offer/schemas/missing-order.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { captureEveryLog } from 'src/test-support/capture-every-log';
 import {
   localMongoDatabaseUri,
@@ -58,6 +59,7 @@ import {
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
 import { MissingOrderPartnerTracer } from './missing-order-partner-tracer.service';
+import { MISSING_ORDERS_PORT_PROVIDER } from './missing-orders.mongo.adapter';
 import { MissingOrdersController } from './missing-orders.controller';
 import { MissingOrdersService } from './missing-orders.service';
 
@@ -145,6 +147,9 @@ class SortedStatusKeys implements NestInterceptor {
   controllers: [MissingOrdersController],
   providers: [
     MissingOrdersService,
+    // #6402 Part 33: the service's two ports, as AdminModule provides them.
+    MISSING_ORDERS_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     MissingOrderPartnerTracer,
     AdminActivityService,
     RolesGuard,

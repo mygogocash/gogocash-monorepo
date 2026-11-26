@@ -13,6 +13,11 @@ import {
 } from '@nestjs/common';
 import { createConnection, Types } from 'mongoose';
 import {
+  mongoSessionOf,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
+import {
   ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES,
   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
@@ -40,6 +45,8 @@ import {
   ADMIN_OFFER_REVIEW_PORT_PROVIDER,
   MongoAdminOfferReviewAdapter,
 } from './admin-offer-review.mongo.adapter';
+import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
+import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from './admin-offer-save.mongo.adapter';
 import { AdminService } from './admin.service';
 import { ROLE_GRANT_FORBIDDEN_MESSAGE } from './admin-role-grant';
 import { SELF_APPROVAL_FORBIDDEN_MESSAGE } from './two-person-approval';
@@ -203,6 +210,38 @@ function makeOfferDocumentQuery(rows: Record<string, unknown>[]) {
   return query;
 }
 
+/**
+ * #6402 Part 43: a run token for a stand-in session, as `mongoTokenFor`
+ * makes one for a session whose transaction is open. The open transaction
+ * is a property that is not enumerable, so the session still equals the
+ * stand-in session the specs expect wherever the adapter hands it on.
+ */
+function standInToken(session: object): TransactionToken {
+  if (!(session as { transaction?: unknown }).transaction) {
+    Object.defineProperty(session, 'transaction', {
+      value: { isActive: true },
+      enumerable: false,
+    });
+  }
+  return mongoTokenFor(session as never);
+}
+
+/** Matches a run token whose session (`mongoSessionOf`) matches `session`. */
+function tokenOf(session: unknown) {
+  return {
+    asymmetricMatch: (actual: unknown) => {
+      try {
+        return expect
+          .objectContaining(session as object)
+          .asymmetricMatch(mongoSessionOf(actual as TransactionToken));
+      } catch {
+        return false;
+      }
+    },
+    toAsymmetricMatcher: () => 'a run token of the stand-in session',
+  };
+}
+
 describe('AdminService', () => {
   let service: AdminService;
   // The live regions an invite or edit names a region against (#5650).
@@ -246,14 +285,20 @@ describe('AdminService', () => {
     reserveLegacyCategoryRenameInSession: jest.Mock;
     withIntegrityMutation: jest.Mock;
     policyCategoryAssignmentInSession: jest.Mock;
+    withIntegrityMutationWithTx: jest.Mock;
+    withPolicyCategoryAssignmentWithTx: jest.Mock;
+    policyCategoryAssignment: jest.Mock;
   };
   let policyMediaCleanup: {
     journalLegacyReplacements: jest.Mock;
     journalUncertainUploads: jest.Mock;
     processRequest: jest.Mock;
   };
-  let policyMediaWrite: { execute: jest.Mock };
-  let policyMediaRegistry: { touchAttachInSession: jest.Mock };
+  let policyMediaWrite: { execute: jest.Mock; executeWithTx: jest.Mock };
+  let policyMediaRegistry: {
+    touchAttachInSession: jest.Mock;
+    touchAttach: jest.Mock;
+  };
   let adminActivity: {
     append: jest.Mock;
     appendRequired: jest.Mock;
@@ -510,6 +555,36 @@ describe('AdminService', () => {
             (assignment) => assignment,
           ),
       ),
+      // #6402 Part 43: the offer save speaks the token forms. Each one runs
+      // through its session form above and hands on a run token whose session
+      // is the stand-in session that form hands over, so the specs'
+      // overrides and expectations of the session forms stay as they were.
+      withIntegrityMutationWithTx: jest.fn((fn) =>
+        categoryIntegrity.withIntegrityMutation((session: object) =>
+          fn(standInToken(session)),
+        ),
+      ),
+      withPolicyCategoryAssignmentWithTx: jest.fn(
+        (policyCategoryId, rawCategory, writer) =>
+          categoryIntegrity.withPolicyCategoryAssignment(
+            policyCategoryId,
+            typeof rawCategory === 'function'
+              ? (session: object) => rawCategory(standInToken(session))
+              : rawCategory,
+            (assignment: unknown, session?: object) =>
+              writer(
+                assignment,
+                session === undefined ? undefined : standInToken(session),
+              ),
+          ),
+      ),
+      policyCategoryAssignment: jest.fn((policyCategoryId, rawCategory, tx) =>
+        categoryIntegrity.policyCategoryAssignmentInSession(
+          policyCategoryId,
+          rawCategory,
+          mongoSessionOf(tx),
+        ),
+      ),
     };
     policyMediaCleanup = {
       journalLegacyReplacements: jest.fn().mockResolvedValue([]),
@@ -518,6 +593,10 @@ describe('AdminService', () => {
     };
     policyMediaRegistry = {
       touchAttachInSession: jest.fn().mockResolvedValue({ tracked: false }),
+      // #6402 Part 43: the token form runs through the session form.
+      touchAttach: jest.fn((url, tx) =>
+        policyMediaRegistry.touchAttachInSession(url, mongoSessionOf(tx)),
+      ),
     };
     policyMediaWrite = {
       execute: jest.fn(async (input) => {
@@ -533,6 +612,15 @@ describe('AdminService', () => {
           input.commit(assets, session),
         );
       }),
+      // #6402 Part 43: the token form runs through the session form, its
+      // owner commit handed the run token of the stand-in session.
+      executeWithTx: jest.fn((input) =>
+        policyMediaWrite.execute({
+          ...input,
+          commit: (assets: unknown, session: object) =>
+            input.commit(assets, standInToken(session)),
+        }),
+      ),
     };
 
     adminScope = {
@@ -557,6 +645,14 @@ describe('AdminService', () => {
         // Structure, Xtra shop and terms history stand-ins below, so the
         // offer review specs keep their stand-ins and expectations.
         ADMIN_OFFER_REVIEW_PORT_PROVIDER,
+        // #6402 Part 27c: the real Top brands adapter over the Top brand
+        // config, offer and brand model stand-ins below, so the Top brands
+        // specs keep their stand-ins and expectations.
+        ADMIN_TOP_BRANDS_PORT_PROVIDER,
+        // #6402 Part 43: the real offer save adapter over the offer and
+        // terms history model stand-ins below, so the offer save specs keep
+        // their stand-ins and expectations.
+        ADMIN_OFFER_SAVE_PORT_PROVIDER,
         { provide: AdminScopeService, useValue: adminScope },
         { provide: getModelToken(UserAdmin.name), useValue: userAdminModel },
         { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
@@ -9137,7 +9233,7 @@ describe('AdminService', () => {
           reason: 'offer-replaced',
           references: expect.arrayContaining(['old-logo', 'keep-mobile']),
         }),
-        expect.objectContaining({ id: 'integrity-session' }),
+        tokenOf({ id: 'integrity-session' }),
       );
       expect(policyMediaCleanup.processRequest).toHaveBeenCalledWith(
         expect.stringMatching(/^offer-media:/),
@@ -9257,7 +9353,7 @@ describe('AdminService', () => {
             'old-mobile-banner',
           ]),
         }),
-        expect.objectContaining({ id: 'integrity-session' }),
+        tokenOf({ id: 'integrity-session' }),
       );
       expect(storedMediaService.deleteStored).not.toHaveBeenCalledWith(
         'old-banner',

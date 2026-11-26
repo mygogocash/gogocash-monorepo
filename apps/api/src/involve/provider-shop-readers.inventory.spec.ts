@@ -10,6 +10,10 @@ const API_SRC = path.resolve(__dirname, '..');
 
 const ALLOWED = [
   'admin/shop-links/shop-link-order-counts.ts',
+  // #6402 Part 30: the shop-links port's contract, test code without the
+  // `.spec.ts` suffix, stores conversions with these fields to pin the
+  // Shops page count on every store. It reads no order for any path.
+  'admin/shop-links/shop-links.port.contract.ts',
   'involve/involve-shopee-shop.ts',
   'involve/provider-shop-backfill.ts',
   'withdraw/schemas/conversion.schema.ts',

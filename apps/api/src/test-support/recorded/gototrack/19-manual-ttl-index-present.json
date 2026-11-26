@@ -8,7 +8,7 @@
     "headers": {
       "content-length": "243",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"f3-5KytxcbfLAGMv47AXMAPaRZ3Gr0\"",
+      "etag": "W/\"f3-aP7k5jaP4yy1k6pLeV1LBR9qdZQ\"",
       "x-powered-by": "Express"
     },
     "body": {
@@ -18,7 +18,7 @@
       "notification_listener_enabled": true,
       "screenshot_recovery_enabled": true,
       "background_prompts_enabled": false,
-      "_id": "f448a6d00401050902000001",
+      "_id": "64b000000000000000000255",
       "feature_enabled": true
     }
   },

@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/session/refresh",
+    "headers": {
+      "origin": "https://admin-staging.gogocash.co",
+      "cookie": "admin_refresh_token=<token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a001000000000000000002\",\"typ\":\"admin_refresh\",\"session_channel\":\"web\",\"session_version\":3,\"remember\":false,\"jti\":\"13a0aaaa-0000-4000-8000-000000000002\",\"chain\":\"13a0cccc-0000-4000-8000-000000000002\",\"chain_persisted\":true,\"iat\":4098408180,\"exp\":4099012980}>"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "162",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a2-spfMKil7r/HL4wryiHh/5icKBL4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This endpoint may only be called from the admin application.",
+      "timestamp": "2099-11-15T06:43:00.000Z",
+      "path": "/admin/session/refresh"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/session/refresh -> 403: This endpoint may only be called from the admin application.",
+          "ForbiddenException: This endpoint may only be called from the admin application."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "accessCheck": []
+  }
+}

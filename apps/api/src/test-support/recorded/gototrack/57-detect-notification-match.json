@@ -14,7 +14,7 @@
     "headers": {
       "content-length": "255",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"ff-HoHSrCAK4GozVfHDE5YRJbplwtc\"",
+      "etag": "W/\"ff-/n3r1nb1hNisRRlQd/zi8Ef2Ees\"",
       "x-powered-by": "Express"
     },
     "body": {
@@ -27,7 +27,7 @@
       "cashbackRate": "7.5%",
       "confidenceScore": 0.8,
       "recommendedAction": "activate",
-      "detectionEventId": "f448a6d00401050902000002"
+      "detectionEventId": "f448a6d00401050902000001"
     }
   },
   "effects": {

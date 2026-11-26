@@ -1,14 +1,14 @@
 {
   "counts": {
-    "rows": 183,
+    "rows": 184,
     "apiScripts": 149,
-    "rootScripts": 34,
-    "keepAndPort": 181,
-    "keepAndPortReadOnly": 54,
-    "keepAndPortWriting": 127,
+    "rootScripts": 35,
+    "keepAndPort": 184,
+    "keepAndPortReadOnly": 56,
+    "keepAndPortWriting": 128,
     "keepAndPortWritingOnlyThroughImports": 56,
     "retire": 0,
-    "ask": 2
+    "ask": 0
   },
   "rows": [
     {
@@ -867,9 +867,11 @@
       "writes": false,
       "writesBecause": [],
       "writesOnlyThroughImports": false,
-      "callers": [],
-      "verdict": "ask",
-      "reason": "Nothing in the repo names it, and its name does not say."
+      "callers": [
+        "API source or test"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: API source or test."
     },
     {
       "file": "apps/api/scripts/gototrack-recorded-probes.mjs",
@@ -878,9 +880,11 @@
         "write method"
       ],
       "writesOnlyThroughImports": false,
-      "callers": [],
-      "verdict": "ask",
-      "reason": "Nothing in the repo names it, and its name does not say."
+      "callers": [
+        "API source or test"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: API source or test."
     },
     {
       "file": "apps/api/scripts/ingest-impact-active-offers.ts",
@@ -2084,6 +2088,18 @@
       "reason": "A test: it follows mongo-r2-backup.sh."
     },
     {
+      "file": "scripts/ci/mongo-specs.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [
+        "another script",
+        "workflow"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: another script, workflow."
+    },
+    {
       "file": "scripts/e2e-init-mongo-rs.sh",
       "writes": false,
       "writesBecause": [],
@@ -2401,10 +2417,11 @@
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
-        "another script"
+        "another script",
+        "document"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: API source or test, another script."
+      "reason": "Named by: API source or test, another script, document."
     },
     {
       "file": "scripts/staging-coupon-qa.sh",

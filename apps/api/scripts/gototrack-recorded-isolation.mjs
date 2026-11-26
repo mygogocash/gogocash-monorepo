@@ -4,6 +4,7 @@
  */
 import { execSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const root = path.join(import.meta.dirname, '../../..');
@@ -47,9 +48,11 @@ const report = {
   fail: titles.length - pass,
   results,
 };
-writeFileSync(
-  path.join(import.meta.dirname, 'gototrack-recorded-isolation-report.json'),
-  JSON.stringify(report, null, 2),
+const reportPath = path.join(
+  tmpdir(),
+  'gototrack-recorded-isolation-report.json',
 );
+writeFileSync(reportPath, JSON.stringify(report, null, 2));
+console.error(`report: ${reportPath}`);
 console.log(JSON.stringify({ total: report.total, pass, fail: report.fail }));
 process.exit(pass === titles.length ? 0 : 1);
