@@ -361,9 +361,10 @@ test('the main push reuse entry is an exact path: its neighbours in scripts/ci/ 
 // #7055 fix round 1: the lookup runs every repo file it imports, so a change
 // to one of them changes the reuse decision as a change to the lookup does.
 // Automerge locks each file of that import closure by its exact path, and the
-// tests below compute the closure from the source, so a new import cannot slip
-// out of the lock. GATE_CODE_ROOTS lists the scripts whose closure must stay
-// locked; the follow-up row adds the other gate scripts here.
+// tests below compute the closure from the source, so a new import in the
+// forms the walk reads fails here until it is locked. GATE_CODE_ROOTS lists
+// the scripts whose closure must stay locked; the follow-up row adds the other
+// gate scripts here.
 const GATE_CODE_ROOTS = Object.freeze([MAIN_PUSH_REUSE]);
 const SCRUB_GIT_ENV = 'scripts/lib/scrub-git-env.mjs';
 
@@ -393,8 +394,10 @@ const isLineEnd = (code) => code === 0x0a || code === 0x0d || code === 0x2028 ||
 /**
  * The tokens of a JavaScript file that its imports are read from: names,
  * punctuators and string literals. Comments are dropped, and a template or a
- * regular expression literal is one token whose text is never read. A file
- * the lexer cannot finish throws, naming the file.
+ * regular expression literal is one token whose text is never read. A `/`
+ * right after `)`, `]`, `}` or a name other than an operand keyword is read as
+ * a division, so a regular expression after `if (...)` or a block is misread.
+ * A file the lexer cannot finish throws, naming the file.
  */
 function moduleTokens(source, file) {
   const tokens = [];
@@ -498,7 +501,9 @@ function moduleTokens(source, file) {
  * The specifiers a JavaScript file loads, in source order: `import ... from`,
  * `import '...'`, `export ... from`, and `import()` or `require()` of one
  * string literal. A use of those it cannot read, such as `import(name)`, and
- * `createRequire` throw, naming the file, so the walk never skips an import.
+ * `createRequire` throw, naming the file. A load it does not see as one of
+ * these forms, such as `module.require` in a CommonJS file or an import its
+ * lexer misreads, is not followed.
  */
 function moduleSpecifiers(source, file) {
   const tokens = moduleTokens(source, file);
@@ -703,7 +708,7 @@ const UNFOLLOWABLE_IMPORTS = [
   ['a TypeScript file', "import target from './target.ts';\n", /^gate\.mjs imports "\.\/target\.ts": target\.ts is not a JavaScript file/],
 ];
 
-test('the closure walk fails, naming the file, on an import it cannot follow, and never skips one (#7055)', (t) => {
+test('the closure walk fails, naming the file, on each import form it cannot follow (#7055)', (t) => {
   for (const [label, gate, error] of UNFOLLOWABLE_IMPORTS) {
     const root = fixtureRoot(t, { 'gate.mjs': gate, 'target.mjs': '', 'target.ts': '', 'folder/index.mjs': '' });
     symlinkSync('target.mjs', join(root, 'link.mjs'));

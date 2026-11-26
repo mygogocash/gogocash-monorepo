@@ -16,7 +16,7 @@
  * rule is not `founderLocked`: the reuse script decides whether a push to
  * main re-runs CI or reuses the pull request's result, and that decision runs
  * the files it imports. A test in risk-tier.test.mjs computes those imports
- * from the source and fails when one is not locked, so the list stays whole.
+ * from the source and fails when one is not locked; no CI job runs it yet.
  * An unreadable list or a longer list exits non-zero (fail closed). Matching
  * is any founderLocked glob, not first-match, so a later low rule cannot
  * exempt a locked path.

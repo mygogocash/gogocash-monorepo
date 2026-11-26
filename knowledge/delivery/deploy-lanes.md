@@ -71,7 +71,8 @@ in `scripts/risk-tier.config.json`, or when the path is `.depot/**`,
 decides whether a push to main re-runs CI or reuses the pull request's
 result) or a repo file that lookup imports, since the reuse decision runs
 that code too. A test in `scripts/risk-tier.test.mjs` computes those imports
-from the source and fails when one is not locked, so the list stays whole.
+from the source and fails when one is not locked. No CI job runs it yet, so
+it is run by hand when the lookup or a file it imports changes.
 A changed-file list that cannot be computed, or more
 than 100 changed files, is treated as locked. The job logs and comments
 `founder-locked path; founder merges` and leaves the PR open for the founder.
