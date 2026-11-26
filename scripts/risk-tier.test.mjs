@@ -309,7 +309,7 @@ test('founder-lock blocks when more than 100 files change and allows exactly 100
   assert.equal(FOUNDER_LOCKED_FILE_CAP, 100);
   assert.deepEqual(
     [...AUTOMERGE_LOCK_EXTRA_GLOBS],
-    ['.depot/**', 'scripts/risk-tier.*', 'scripts/ci/main-push-reuse.mjs', 'scripts/lib/scrub-git-env.mjs'],
+    ['.depot/**', 'scripts/risk-tier.*', 'scripts/ci/main-push-reuse.mjs', 'scripts/lib/scrub-git-env.mjs', 'scripts/ci/check-run-apps.mjs'],
   );
   const oneHundred = Array.from({ length: FOUNDER_LOCKED_FILE_CAP }, (_, i) => `docs/founder-lock-cap-${i}.md`);
   const allowed = runFounderLock(['--files', ...oneHundred]);
@@ -744,6 +744,24 @@ const SCRUB_GIT_ENV_UNLOCKED = [
 test('the git environment helper entry is an exact path: its test and its neighbours stay unlocked', () => {
   const config = loadConfig(configPath);
   for (const path of SCRUB_GIT_ENV_UNLOCKED) {
+    assert.equal(evaluateFounderLock([path], config).blocked, false, path);
+    const run = runFounderLock(['--files', path]);
+    assert.equal(run.status, 0, `${path}\n${run.stdout}\n${run.stderr}`);
+    assert.match(run.stdout, /founder-lock: ok/);
+  }
+});
+
+// #7062: the lookup imports scripts/ci/check-run-apps.mjs, so that path is
+// locked too, by its exact path; the list it reads sits under .depot/**.
+const CHECK_RUN_APPS_UNLOCKED = [
+  'scripts/ci/check-run-apps.test.mjs',
+  'scripts/ci/check-run-apps-notes.md',
+  'scripts/lib/check-run-apps.mjs',
+];
+
+test('the check-run app list reader entry is an exact path: its near names stay unlocked', () => {
+  const config = loadConfig(configPath);
+  for (const path of CHECK_RUN_APPS_UNLOCKED) {
     assert.equal(evaluateFounderLock([path], config).blocked, false, path);
     const run = runFounderLock(['--files', path]);
     assert.equal(run.status, 0, `${path}\n${run.stdout}\n${run.stderr}`);
