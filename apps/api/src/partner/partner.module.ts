@@ -20,6 +20,7 @@ import { PartnerCredentialService } from './partner-credential.service';
 import { PartnerIdentityReattributionService } from './partner-identity-reattribution.service';
 import { PartnerIngestController } from './partner-ingest.controller';
 import { PartnerIngestService } from './partner-ingest.service';
+import { PARTNER_PORT_PROVIDER } from './partner.mongo.adapter';
 import { PartnerRegistryService } from './partner-registry.service';
 import { PartnerApp, PartnerAppSchema } from './schemas/partner-app.schema';
 import {
@@ -97,6 +98,7 @@ import {
   ],
   controllers: [PartnerAdminController, PartnerIngestController],
   providers: [
+    PARTNER_PORT_PROVIDER,
     PartnerRegistryService,
     PartnerCredentialService,
     PartnerCredentialGuard,
