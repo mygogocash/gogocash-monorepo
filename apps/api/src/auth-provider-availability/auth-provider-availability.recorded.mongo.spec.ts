@@ -55,6 +55,30 @@ const ACTOR = {
   role: 'superadmin' as const,
 };
 
+/**
+ * `value` as JSON text with the keys of every object in sorted order.
+ *
+ * `changedRowsIn` puts two inserted rows that have no `_id` in the order of
+ * `JSON.stringify(row)`, which follows the key order each document was stored
+ * in. For an upsert MongoDB builds the new document from the filter's
+ * equality fields in an order of its own choosing, and once the connection
+ * has served an earlier write it stores the two documents of one write in
+ * different orders, so Google could come back before Apple with no value
+ * different. With the keys sorted the text, and so the order, depends on the
+ * values alone.
+ */
+function textWithSortedKeys(value: unknown): string {
+  return JSON.stringify(value, (_key, inner: unknown) =>
+    inner !== null && typeof inner === 'object' && !Array.isArray(inner)
+      ? Object.fromEntries(
+          Object.entries(inner as Record<string, unknown>).sort(([a], [b]) =>
+            a < b ? -1 : a > b ? 1 : 0,
+          ),
+        )
+      : inner,
+  );
+}
+
 function rowsWithoutId(
   connection: () => Connection,
   collection: string,
@@ -67,7 +91,17 @@ function rowsWithoutId(
         op: string;
         row: Record<string, unknown>;
       }>;
-      return changes.map((change) => {
+      // The inserted rows come first and carry no `_id`, so only their order
+      // depends on stored key order: put them in the order of their text with
+      // sorted keys. The updated and deleted rows keep the `_id` order they
+      // were given.
+      const inserted = changes
+        .filter((change) => change.op === 'inserted')
+        .map((change) => ({ change, text: textWithSortedKeys(change.row) }))
+        .sort((a, b) => (a.text < b.text ? -1 : a.text > b.text ? 1 : 0))
+        .map(({ change }) => change);
+      const others = changes.filter((change) => change.op !== 'inserted');
+      return [...inserted, ...others].map((change) => {
         const row = { ...change.row };
         delete row._id;
         return { op: change.op, row };
@@ -426,5 +460,125 @@ describeLocalMongo(
           ),
       );
     });
+  },
+);
+
+/**
+ * Step 07 stores Apple and Google with one upserting write. For an upsert
+ * MongoDB builds each new document from the filter's equality fields in an
+ * order of its own choosing (the filter reads platform, provider, market; the
+ * recording holds platform, market, provider), and it can store the two
+ * documents of one write in different orders. The recorder breaks a tie
+ * between two inserted rows that have no `_id` by their JSON text, which
+ * follows the stored key order, so a pair stored in different orders could
+ * come back Google first with no value different. Here every combination of
+ * stored key orders and of write orders is made on purpose, and the rows must
+ * come back Apple first each time.
+ */
+describeLocalMongo(
+  'auth provider availability recorded rows, stored key order (#6396 Part 5)',
+  () => {
+    jest.setTimeout(120_000);
+    let connection: Connection;
+    let collections = 0;
+
+    beforeAll(async () => {
+      const database = `recorded_auth_provider_row_order_${process.pid}_${Date.now()}`;
+      connection = await mongoose
+        .createConnection(localMongoDatabaseUri(baseMongoUri!, database))
+        .asPromise();
+    });
+
+    afterAll(async () => {
+      await connection?.dropDatabase().catch(() => undefined);
+      await connection?.close();
+    });
+
+    const PLATFORM_FIRST = [
+      'platform',
+      'market',
+      'provider',
+      'enabled',
+      'updated_at',
+      'updated_by',
+    ];
+    const PROVIDER_FIRST = [
+      'provider',
+      'market',
+      'platform',
+      'enabled',
+      'updated_at',
+      'updated_by',
+    ];
+
+    const storedCell = (provider: string, keys: string[]) => {
+      const values: Record<string, unknown> = {
+        platform: 'ios',
+        market: null,
+        provider,
+        enabled: true,
+        updated_at: RECORDED_AT,
+        updated_by: ACTOR.id,
+      };
+      return Object.fromEntries(keys.map((key) => [key, values[key]]));
+    };
+
+    const cases = [PLATFORM_FIRST, PROVIDER_FIRST].flatMap((apple) =>
+      [PLATFORM_FIRST, PROVIDER_FIRST].flatMap((google) =>
+        [false, true].map((googleFirst) => ({
+          name: `Apple stored ${apple[0]} first, Google stored ${google[0]} first, ${googleFirst ? 'Google' : 'Apple'} written first`,
+          apple,
+          google,
+          googleFirst,
+        })),
+      ),
+    );
+
+    it.each(cases)(
+      'returns Apple before Google: $name',
+      async ({ apple, google, googleFirst }) => {
+        collections += 1;
+        const collection = `row_order_${collections}`;
+        const source = rowsWithoutId(() => connection, collection);
+        await source.begin();
+
+        const documents = [
+          { provider: 'apple', keys: apple },
+          { provider: 'google', keys: google },
+        ];
+        for (const { provider, keys } of googleFirst
+          ? [...documents].reverse()
+          : documents) {
+          await connection
+            .collection(collection)
+            .insertOne(storedCell(provider, keys));
+        }
+
+        // The premise: each document is stored in the key order this case asks for.
+        const stored = await connection
+          .collection(collection)
+          .find({})
+          .toArray();
+        expect(
+          Object.fromEntries(
+            stored.map((doc) => [
+              doc.provider,
+              Object.keys(doc).filter((key) => key !== '_id'),
+            ]),
+          ),
+        ).toEqual({ apple, google });
+
+        const changes = (await source.end()) as Array<{
+          op: string;
+          row: { provider: string };
+        }>;
+        expect(
+          changes.map((change) => [change.op, change.row.provider]),
+        ).toEqual([
+          ['inserted', 'apple'],
+          ['inserted', 'google'],
+        ]);
+      },
+    );
   },
 );

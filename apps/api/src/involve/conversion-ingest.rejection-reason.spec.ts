@@ -3,6 +3,7 @@ import { queryReturning } from 'src/test-support/query-returning';
 
 import { ConversionIngestService } from './conversion-ingest.service';
 import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
+import { MongoRejectionReasonAdapter } from './rejection-reason.mongo.adapter';
 import { RejectionReasonService } from './rejection-reason.service';
 
 /**
@@ -65,7 +66,12 @@ describe('conversion ingest > rejection reason type (#3131)', () => {
       undefined,
       undefined,
       withReasons
-        ? new RejectionReasonService(unmappedModel as never, mapModel as never)
+        ? new RejectionReasonService(
+            new MongoRejectionReasonAdapter(
+              unmappedModel as never,
+              mapModel as never,
+            ),
+          )
         : undefined,
     );
   }

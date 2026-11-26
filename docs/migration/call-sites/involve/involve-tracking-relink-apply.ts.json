@@ -1,0 +1,15 @@
+{
+  "file": "involve/involve-tracking-relink-apply.ts",
+  "module": "involve",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "offerModel",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

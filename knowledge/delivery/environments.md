@@ -3,7 +3,7 @@ type: Environment
 title: Environments and hosts
 description: Canonical hostnames for dev, staging, and production. Hyphens, not dots.
 tags: [audience:internal, delivery]
-timestamp: 2026-10-16T00:00:00Z
+timestamp: 2026-11-25T00:00:00Z
 ---
 
 # Environments and hosts
@@ -92,28 +92,34 @@ the preview environment. Shared service IDs cannot do exact-SHA isolation —
 see [deploy-lanes](./deploy-lanes.md) and
 [docs/railway-preview-service-split.md](../../docs/railway-preview-service-split.md).
 
-`*-staging` names are Cloudflare aliases onto the same preview services in some
-lanes; CI `pre-deploy-verify` smokes the `*-preview` / `preview.gogocash.co` pair.
+CI `pre-deploy-verify` and the twice-daily Staging smoke both test these
+`*-preview` / `preview.gogocash.co` addresses. Of the `*-staging` names,
+`app-staging` and `admin-staging` were retired on 25 Nov 2026 and `api-staging`
+is still an alias (see Staging below).
 
 A Cloudflare Worker route on `preview.gogocash.co/*` bypasses Railway entirely
 (stale build, no `x-railway-request-id` header), so it must not exist.
 
 ## Staging
 
-`https://admin-staging.gogocash.co` and `https://app-staging.gogocash.co` are
-live aliases onto the preview services. **Hyphen domains**, not
+There is no separate staging: staging is the preview environment, reached
+through preview's own addresses. `https://app-staging.gogocash.co` and
+`https://admin-staging.gogocash.co` were retired on 25 Nov 2026, on Fronk's
+word. The Staging smoke (`.depot/workflows/staging-smoke.yml`) tests
+`https://preview.gogocash.co`, `https://admin-preview.gogocash.co` and
+`https://api-preview.gogocash.co`. The DNS records of the retired names still
+exist; removing one is a separate decision. **Hyphen domains**, not
 `api.staging.gogocash.co`.
 
 **`api-staging.gogocash.co` is only an alias.** It is a custom domain on
 `gogocash-api-preview` (re-attached 2026-10-16; from about 2026-09-07 until then
 no service claimed it and it returned Railway's `Application not found` 404).
-The staging fronts are builds of the preview services and call the preview API:
-`app-staging.gogocash.co/env-manifest.json` names
-`https://api-preview.gogocash.co`. So do the staging smoke
-(`.depot/workflows/staging-smoke.yml`), `scripts/staging-money-contract-qa.sh`,
-`scripts/staging-policy-qa.sh`, and `scripts/setup-local-staging.mjs`. Pointing
-the smoke's `API_URL` at `api-staging` fails `railway-acceptance.sh`, which
-expects the fronts' API host to equal `API_URL`'s host.
+The preview fronts call the preview API: `preview.gogocash.co/env-manifest.json`
+names `https://api-preview.gogocash.co`. So do the Staging smoke,
+`scripts/staging-money-contract-qa.sh`, `scripts/staging-policy-qa.sh`, and
+`scripts/setup-local-staging.mjs`. Pointing the smoke's `API_URL` at
+`api-staging` fails `railway-acceptance.sh`, which expects the fronts' API host
+to equal `API_URL`'s host.
 
 Three write-path QA scripts still name `api-staging` **and** require
 `/offer/deployment-proof` to report `environment` `dev` or `staging`:

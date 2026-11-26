@@ -1,0 +1,20 @@
+{
+  "file": "policy/policy.mongo.adapter.ts",
+  "module": "policy",
+  "calls": 7,
+  "inTransaction": 1,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Policy",
+      "calls": 5,
+      "passingSession": 1
+    },
+    {
+      "model": "Category",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rejection-reasons/map",
+    "body": {
+      "note": "Admin mapped note",
+      "type": "item_no_earn"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "165",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a5-vADZ+DWH2gfBPPIoNM4z3fk2OYY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Unsorted rejection notes are for head-office admins only.",
+      "timestamp": "2026-11-22T05:36:00.000Z",
+      "path": "/admin/rejection-reasons/map"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {}
+  }
+}

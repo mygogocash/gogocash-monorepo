@@ -3,11 +3,8 @@ import {
   Logger,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
 
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
-import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import {
   INVOLVE_MINT_QUOTA_RATIONED_CODE,
   INVOLVE_MINT_QUOTA_RATIONED_MESSAGE,
@@ -19,6 +16,10 @@ import {
   type InvolveMintQuotaPolicy,
   type InvolveMintQuotaTier,
 } from './involve-mint-quota.policy';
+import { InvolveMintQuotaPort } from './involve-mint-quota.port';
+
+/** @deprecated Import from `involve-mint-quota.port` instead. */
+export { INVOLVE_MINT_QUOTA_MATCH } from './involve-mint-quota.port';
 
 export type InvolveMintQuotaSnapshot = {
   readonly cap: number;
@@ -32,17 +33,12 @@ export type InvolveMintQuotaSnapshot = {
   readonly used_by_tier: Readonly<Record<InvolveMintQuotaTier, number>>;
 };
 
-/** Rows that spend Involve mint quota. Xtra clicks are not mints. */
-export const INVOLVE_MINT_QUOTA_MATCH = {
-  source: { $ne: XTRA_CLICK_SOURCE },
-} as const;
-
 @Injectable()
 export class InvolveMintQuotaService {
   private readonly logger = new Logger(InvolveMintQuotaService.name);
 
   constructor(
-    @InjectModel(Deeplink.name) private readonly deeplinkModel: Model<Deeplink>,
+    private readonly store: InvolveMintQuotaPort,
     private readonly opsAlerts: OpsAlertService,
   ) {}
 
@@ -80,10 +76,7 @@ export class InvolveMintQuotaService {
     const { usedTotal, usedByTier } = await this.rollingUsage(policy);
     await this.warnIfNeeded(policy, usedTotal);
 
-    const merchants = await this.deeplinkModel.distinct('merchant_id', {
-      user_id: new Types.ObjectId(userId),
-      ...INVOLVE_MINT_QUOTA_MATCH,
-    });
+    const merchants = await this.store.distinctMerchantsForMember(userId);
     const alreadyHasBrand = merchants.some(
       (id) => Number(id) === Number(merchantId),
     );
@@ -117,25 +110,10 @@ export class InvolveMintQuotaService {
     usedByTier: Record<InvolveMintQuotaTier, number>;
   }> {
     const since = this.windowStart(policy);
-    const [windowRows, allTimeBrands] = await Promise.all([
-      this.deeplinkModel
-        .find({
-          ...INVOLVE_MINT_QUOTA_MATCH,
-          createdAt: { $gte: since },
-        })
-        .select('user_id')
-        .lean(),
-      this.deeplinkModel.aggregate<{ _id: Types.ObjectId; n: number }>([
-        { $match: INVOLVE_MINT_QUOTA_MATCH },
-        {
-          $group: {
-            _id: '$user_id',
-            merchants: { $addToSet: '$merchant_id' },
-          },
-        },
-        { $project: { n: { $size: '$merchants' } } },
-      ]),
-    ]);
+    // The recorded command log runs aggregate before find (step 23–25); keep
+    // that order so replay stays stable without editing the JSON.
+    const allTimeBrands = await this.store.aggregateBrandCountsPerMember();
+    const windowRows = await this.store.listWindowMints(since);
 
     const brandCountByUser = new Map<string, number>();
     for (const row of allTimeBrands) {
