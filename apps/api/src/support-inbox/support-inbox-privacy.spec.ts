@@ -13,6 +13,7 @@ import { SupportChatContextService } from './support-chat-context.service';
 import { MongoSupportChatAdapter } from './support-chat.mongo.adapter';
 import { SupportChatService } from './support-chat.service';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
+import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { MongoSupportInboxNotesAdapter } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
@@ -939,6 +940,10 @@ describe('SupportInboxService PDPA export and erasure (S14, T5)', () => {
         fake.models.threadModel as never,
         fake.models.messageModel as never,
         fake.models.userModel as never,
+      ),
+      new MongoSupportInboxSendAdapter(
+        fake.models.threadModel as never,
+        fake.models.messageModel as never,
       ),
     );
     await expect(
@@ -2545,6 +2550,10 @@ function makeFakes() {
       threadModel as never,
       messageModel as never,
       userModel as never,
+    ),
+    new MongoSupportInboxSendAdapter(
+      threadModel as never,
+      messageModel as never,
     ),
     undefined,
     new SupportInboxNotesService(

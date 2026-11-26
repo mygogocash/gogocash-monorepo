@@ -174,6 +174,7 @@ describe('SupportInboxService LINE auto-ack on a stub port (#6468 Part 6)', () =
       port as never,
       {} as never,
       {} as never,
+      {} as never,
     );
 
     function event(timestamp = NOW.getTime() - 60_000) {

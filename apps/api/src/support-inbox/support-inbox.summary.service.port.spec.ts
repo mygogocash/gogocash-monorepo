@@ -144,6 +144,7 @@ function serviceOn(list: unknown): SupportInboxService {
     refusingModel('lineAck') as never,
     list as never,
     refusingModel('threadPort') as never,
+    refusingModel('sendPort') as never,
   );
 }
 
