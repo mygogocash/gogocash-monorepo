@@ -3,7 +3,7 @@ type: Environment
 title: Environments and hosts
 description: Canonical hostnames for dev, staging, and production. Hyphens, not dots.
 tags: [audience:internal, delivery]
-timestamp: 2026-11-25T00:00:00Z
+timestamp: 2026-11-26T00:00:00Z
 ---
 
 # Environments and hosts
@@ -142,7 +142,8 @@ have been retired:
 
 The two dangling CNAMEs still exist in DNS and are a subdomain-takeover
 surface until they are deleted. Do not point `NEXTAUTH_URL` or any client
-config at them; use the `*-staging` hosts.
+config at them; use the preview hosts (`*-preview` and `preview.gogocash.co`,
+see Preview above).
 
 There is no `dev` lane, deliberately. It pointed `api` at
 `api-beta.gogocash.co`, which `packages/contracts` lists in

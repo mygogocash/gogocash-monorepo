@@ -1,4 +1,3 @@
-import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Types } from 'mongoose';
 
@@ -6,8 +5,9 @@ import { MongoQuestOutboxAdapter } from 'src/quest-task-engine/quest-outbox.mong
 import { QuestOutboxPort } from 'src/quest-task-engine/quest-outbox.port';
 
 import { PartnerIdentityReattributionService } from './partner-identity-reattribution.service';
+import { PartnerPort } from './partner.port';
 import { PartnerRegistryService } from './partner-registry.service';
-import { PartnerEventReceipt } from './schemas/partner-event-receipt.schema';
+import { partnerPortFromModels } from './testing/partner-port-test-adapter';
 
 const USER_ID = new Types.ObjectId();
 const RECEIPT_ID = new Types.ObjectId();
@@ -159,8 +159,8 @@ async function makeService(input: {
     providers: [
       PartnerIdentityReattributionService,
       {
-        provide: getModelToken(PartnerEventReceipt.name),
-        useValue: input.receiptModel,
+        provide: PartnerPort,
+        useValue: partnerPortFromModels({ receipts: input.receiptModel }),
       },
       {
         provide: QuestOutboxPort,
