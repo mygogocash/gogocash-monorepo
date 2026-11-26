@@ -117,12 +117,14 @@ jobs:
           # EAS_USE_CACHE for ccache only: build-tools 21.1.0, which eas-cli
           # 21.2.0 runs, reads them for the ccache restore (and its stats
           # printout) and the ccache save, and nowhere else. Its Gradle cache
-          # follows EAS_GRADLE_CACHE, and eas.json's profile env outranks the
-          # two knobs above. A --local build at that version skips the restore
-          # and the save, so no knob here reads or writes an EAS cache today.
-          # Check again on an eas-cli bump: the EAS Gradle restore appends
-          # org.gradle.caching=true to ~/.gradle/gradle.properties, after the
-          # step above.
+          # follows EAS_GRADLE_CACHE. build-tools spreads eas.json's profile
+          # env, then the job's EAS environment variables (environmentSecrets),
+          # over this env, so both outrank every knob here. A --local build at
+          # that version skips the restore and the save, so no knob here reads
+          # or writes an EAS cache today. Check again on an eas-cli bump, in
+          # eas.json and in the EAS environment variables (#7034 review N1):
+          # the EAS Gradle restore appends org.gradle.caching=true to
+          # ~/.gradle/gradle.properties, after the step above.
           EAS_RESTORE_CACHE: "0"
           EAS_SAVE_CACHE: "0"
           ORG_GRADLE_PROJECT_org.gradle.configuration-cache: "true"
