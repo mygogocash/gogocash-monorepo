@@ -8,7 +8,7 @@
     "headers": {
       "content-length": "3751",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"ea7-0WDth2BmZNlAq4t0v+J6ooTN2wI\"",
+      "etag": "W/\"ea7-Ldrpa1aDL/uVIU0D/PnwydnX7oM\"",
       "x-powered-by": "Express"
     },
     "body": {
@@ -53,13 +53,13 @@
           "can_unhide": false
         },
         {
-          "_id": "64b100000000000000000004",
-          "offer_id": 6004,
-          "merchant_id": 7004,
-          "offer_name": "Synthetic Brand 4",
-          "offer_name_display": "Synthetic Brand 4",
-          "source": "accesstrade",
-          "tracking_link_host": "atth.me",
+          "_id": "64b100000000000000000003",
+          "offer_id": 6003,
+          "merchant_id": 7003,
+          "offer_name": "Synthetic Brand 3",
+          "offer_name_display": "Synthetic Brand 3",
+          "source": "involve",
+          "tracking_link_host": "invl.me",
           "preview_host": "synthetic-shop.example.test",
           "provider_offer_id": null,
           "provider_merchant_id": null,
@@ -92,13 +92,13 @@
           "can_unhide": false
         },
         {
-          "_id": "64b100000000000000000003",
-          "offer_id": 6003,
-          "merchant_id": 7003,
-          "offer_name": "Synthetic Brand 3",
-          "offer_name_display": "Synthetic Brand 3",
-          "source": "involve",
-          "tracking_link_host": "invl.me",
+          "_id": "64b100000000000000000004",
+          "offer_id": 6004,
+          "merchant_id": 7004,
+          "offer_name": "Synthetic Brand 4",
+          "offer_name_display": "Synthetic Brand 4",
+          "source": "accesstrade",
+          "tracking_link_host": "atth.me",
           "preview_host": "synthetic-shop.example.test",
           "provider_offer_id": null,
           "provider_merchant_id": null,

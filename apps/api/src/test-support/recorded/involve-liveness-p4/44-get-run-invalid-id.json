@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/tracking-liveness/runs/not-an-object-id"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "158",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9e-KOOojnaLrAlFyNvE4PMuXfuxdsw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "That tracking job was not found.",
+      "timestamp": "2026-11-15T05:44:00.000Z",
+      "path": "/admin/tracking-liveness/runs/not-an-object-id"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/tracking-liveness/runs/not-an-object-id -> 404: That tracking job was not found.",
+          "HttpException: That tracking job was not found."
+        ]
+      }
+    ],
+    "warnings": [],
+    "commands": [],
+    "rows": {},
+    "audit": [],
+    "involve": [],
+    "alerts": []
+  }
+}
