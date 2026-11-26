@@ -192,6 +192,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'involve/involve-mint-quota.service.ts',
   // #6398 Part 4
   'accesstrade',
+  // #6398 Part 7: partner registry, credentials, ingest receipts, breaker
+  'partner',
   // #6397 Part 5, the last Part of the catalogue modules for sponsor. Every
   // sponsor service reads through a port, and the models are injected only
   // inside the sponsor adapters, so no named exception is needed.
@@ -240,6 +242,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // modules and injected only inside the four adapters (#6402 question 2,
   // option A).
   'admin/brand-match',
+  // #6402 Part 40b: every production file in admin/brand-pages reads and
+  // writes through BrandPagesPort. Offer, Brand, Coupon and FeeRate stay in
+  // the adapter only (#6402 question 2, option A).
+  'admin/brand-pages',
   'admin/find-campaign',
   'admin/affiliate-catalog',
   'admin/commission-management',
@@ -523,19 +529,19 @@ export const EXCEPTIONS = Object.freeze([
     file: 'involve/conversion-ingest.service.ts',
     call: '@InjectModel(Conversion.name)',
     ticket: '#6466',
-    why: 'The ingest reads and writes conversions: the helper-wrapped writes and the legacy whole-row upsert move in Part 9, keep and keep-note under a session in Part 10, and the fence and transaction cluster in Part 11.',
+    why: 'The ingest still writes conversions itself under a session: keep and keep-note move in Part 10, and the fence and transaction cluster (the transaction it opens and the session forms of the cashback lock and the take-back line) in Part 11. The helper-wrapped writes and the legacy whole-row upsert, without a session, are behind ConversionIngestPort (Part 9).',
   },
   {
     file: 'involve/conversion-ingest.service.ts',
     call: '@InjectModel(Offer.name)',
     ticket: '#6466',
-    why: "The ingest's own catalogue reads are behind ConversionIngestPort. It still hands the Offer model to three founder-locked withdraw/ helpers: applyPartnerReversal, the wallet take-back line of Part 9 (Part 11 with a session), and stampPurchaseTermsSnapshot and stampUpsizeMaxCapSnapshot, for which the Plan names no Part.",
+    why: "The ingest's own catalogue reads (Part 4) and the forms without a session of the founder-locked withdraw/ helpers it handed the Offer model to (Part 9: the take-back line, the purchase-terms stamp and the upsize stamp) are behind ConversionIngestPort. It still hands the model to applyPartnerReversal in its session form, which moves in Part 11.",
   },
   {
     file: 'involve/conversion-ingest.service.ts',
     call: '@InjectModel(User.name)',
     ticket: '#6466',
-    why: 'The member reads move in Part 8, onto UserReadPort (#6399). The service also hands the model to applyPartnerReversal, which moves in Part 9 (Part 11 with a session).',
+    why: 'The member reads move in Part 8, onto UserReadPort (#6399). The service also hands the model to applyPartnerReversal in its session form, which moves in Part 11; the form without a session is behind ConversionIngestPort (Part 9).',
   },
   {
     file: 'involve/conversion-ingest.service.ts',
@@ -547,19 +553,19 @@ export const EXCEPTIONS = Object.freeze([
     file: 'involve/conversion-ingest.service.ts',
     call: '@InjectModel(FeeRate.name)',
     ticket: '#6466',
-    why: 'The service only hands the Fee Structure to helpers: applyPartnerReversal, which moves in Part 9 (Part 11 with a session), and stampPurchaseTermsSnapshot, for which the Plan names no Part.',
+    why: 'The service only hands the Fee Structure to the session forms of the cashback lock and applyPartnerReversal, which move in Part 11; their forms without a session and the purchase-terms stamp are behind ConversionIngestPort (Part 9).',
   },
   {
     file: 'involve/conversion-ingest.service.ts',
     call: '@InjectModel(WalletAdjustment.name)',
     ticket: '#6466',
-    why: 'The compensation read is behind ConversionIngestPort (Part 7). The service keeps the optional model as the switch that turns it on (the guard of findOrderCompensation) and hands it to applyPartnerReversal, which moves in Part 9 (Part 11 with a session).',
+    why: 'The compensation read is behind ConversionIngestPort (Part 7). The service keeps the optional model as the switch that turns it on (the guard of findOrderCompensation) and hands it to applyPartnerReversal in its session form, which moves in Part 11; the form without a session is behind the port (Part 9).',
   },
   {
     file: 'involve/conversion-ingest.service.ts',
     call: '@InjectModel(BrandTermsVersion.name)',
     ticket: '#6466',
-    why: 'The service only hands the brand-terms history to stampPurchaseTermsSnapshot, for which the Plan names no Part.',
+    why: 'The service no longer reads or hands on the brand-terms history: the purchase-terms stamp reads it behind ConversionIngestPort (Part 9). The parameter keeps its place because two constructions by position pass the next one (flaggedProgrammes) after it: the recorded kit (involve/testing/conversion-ingest-recording.ts) and involve/conversion-ingest.cap-currency-hold.mongo.spec.ts.',
   },
   // #6402 Part 22b
   {
@@ -595,6 +601,20 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "Accepting a list writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the accept's transaction (appendAcceptActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6398 Part 7 PR B: chain claims stay on PartnerChainClaim until a follow-on
+  // part extends PartnerPort (Plan: four registry/ingest models only).
+  {
+    file: 'partner/chain/evm-chain-receipt-verifier.ts',
+    call: '@InjectModel(PartnerChainClaim.name)',
+    ticket: '#6398',
+    why: 'EVM chain receipt verification still reads and writes PartnerChainClaim outside the four models moved behind PartnerPort in Part 7 PR B.',
+  },
+  {
+    file: 'partner/chain/evm-chain-receipt-verifier.ts',
+    call: '11000',
+    ticket: '#6398',
+    why: 'The chain verifier reads a duplicate PartnerChainClaim insert as already claimed until chain claims move behind the layer.',
   },
 ]);
 

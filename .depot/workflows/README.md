@@ -10,6 +10,8 @@ directory's README). Project: `8jr212srbj` (`depot.json`).
 | --- | --- | --- | --- |
 | `ci.yml` | PR → `main`, push → `main` | Path-filtered FAST gate on sized Depot runners. Push runs bind `CI gate` to the exact merge SHA and are never cancelled (concurrency keys on the SHA); a newer PR push cancels its older run. A push whose tree and first parent equal those of the merge commit the pull request's last passing CI run tested, when that run started at most 24 hours before, reuses that result: every job but `Detect changed areas` and the cache writer skips, and `CI gate` passes on the exact SHA, naming the reused run (#7020 cut 2, `scripts/ci/main-push-reuse.mjs`). Any other push runs every job. Advisory jobs outside `CI gate`: `risk-tier`, and `mutation` (#6454: StrykerJS on the lines a pull request adds to `apps/api/src/{audit,withdraw,point}`; score table in the job summary, reports as an artifact). | none |
 | `devsecops.yml` | PR → `main`, push → `main` / `preview` / `production`, weekly | Gitleaks `HEAD` baseline, Semgrep `1.171.0`, Trivy vulnerability + misconfiguration scan, and blocking `Release readiness · DevSecOps`. Lane pushes reuse the main scan of the same SHA (scanners only; hidden-code and provenance always run). A `main` push reuses the merged pull request's Semgrep result only when GitHub's records show the same tree (#7020 cut 4: one merged pull request by commit association, a one-commit non-forced push, `main`'s parent an ancestor of the pull request head with the same tree, every Semgrep run on that head passed and the latest started within 24 h, no force push or deletion of `main` since the pull request's head was made or the pull request was opened, whichever is earlier, and in the past week at least); any doubt scans. Gitleaks, Trivy, hidden code and provenance run on every `main` push. | none |
+| `public-sourcemap-probe.yml` | weekly (cron `0 4 * * 1`) + manual | The weekly public source-map exposure probe (`scripts/probe-public-sourcemaps.mjs`), which left `devsecops.yml` on 26 Nov 2026 so that no workflow a pull request starts names a secret. Fails when the Access pair does not reach it, since the probe would otherwise skip the admin host and still pass. Keeps its receipt as `public-sourcemaps-<sha>` for 30 days. | `CLOUDFLARE_ACCESS_CLIENT_ID` / `CLOUDFLARE_ACCESS_CLIENT_SECRET` |
+| `automerge.yml` | cron `7,37 * * * *` (every 30 minutes) + manual, `main` only; never a pull request (since 26 Nov 2026) | Sweeps every open PR into `main` labelled `automerge`: skips drafts and other bases, refuses a conflicting PR, runs `main`'s `scripts/risk-tier.mjs --founder-locked` (one refusal comment per PR), and squash-merges once a `CI gate` from an app in `.depot/check-run-apps.json` passes on the exact head. A pull request run receives `GH_AUTOMATION_PAT` (probe 5), so only `main`'s copy runs. | `GH_AUTOMATION_PAT` (the merge only) |
 | `docker-cache.yml` | Dockerfile / bake / lockfile on PR + `main` | A pull request validates the image inputs only. A push to `main` scans the commit for hidden code, then `depot/bake-action` warms the cache into Depot Registry. No pull request bakes: `images.yml` builds in the same Depot project, and any build there can write its cache (#7011 item 3). That guard covers this file's build steps only: the bake authenticates with the `DEPOT_TOKEN` Depot CI injects into every job, not with OIDC, and pull-request jobs hold that token too (#7026 review L1 and O1). | none (Depot CI's injected `DEPOT_TOKEN`) |
 | `images.yml` | push → `preview` / `production` | Build immutable candidates, inject/upload private PostHog web maps, publish map-free GHCR images only after exact-digest Trivy scans. The bake runs with `no-cache: true` because any build in project `8jr212srbj` can write its cache, and a pull-request job has built there (#7026 open item O1). So a candidate reuses no build-step layer from that cache: every `RUN`, and every later step in its stage, re-runs. Each stage's base image, the two `# syntax` frontend images and the `WORKDIR` before each stage's first `RUN` can still come from that cache. Any build in the project can edit or plant those entries (Depot's security page), and BuildKit saves cache entries it imports into the builder's own cache. The bake also still writes its layers there. Only the Depot-side control, which is Fronk's, closes this: keeping pull-request jobs from building there, which no workflow change can make (#7011). | `GHCR_TOKEN`; branch-scoped `POSTHOG_CLI_*`; lane-scoped `*_PUBLIC_BUILD_CONFIG_JSON` |
 | `pre-deploy-verify.yml` | push → `preview` / `production` | Prove exact Railway deployment identity for API/admin/app and production backup, assert `/legal-documents/readiness` on the target API, then run acceptance smoke. A fresh database has no legal revisions and nothing in CI seeds them, so a first promotion fails readiness with no code fault — run `npm run seed:legal-documents` (dry run) then `seed:legal-documents:apply` from `apps/api` against that database. Each run keys its concurrency group on its lane and commit, so a newer push never cancels an older push's run; an older run whose service a newer push redeploys before the run sees its own commit ends red, by design (#5677). | environment-scoped Railway read token |
@@ -72,13 +74,26 @@ release-age window.
 
 ## Secrets (Depot CI settings)
 
-Depot never receives `MONGO_BACKUP_URI` and never produces a dump. The restore
-workflow receives only four workflow-scoped, read-only
+**What a pull request run can read.** Probe 5 (Draft #7072, 26 Nov 2026) ran
+a new workflow file from a branch of this repository on a pull request event
+and tested only whether each of the 29 secret names main's workflows name was
+present; no value was read. 13 were present: `ACCEPTANCE_ADMIN_EMAIL`,
+`ACCEPTANCE_ADMIN_PASSWORD`, `EXPO_TOKEN`, `GHCR_TOKEN`, `GHCR_USERNAME`,
+`GH_AUTOMATION_PAT`, `INVOLVE_POSTBACK_TEST_TOKEN`, the four
+`MONGO_BACKUP_R2_*`, `MONGO_BACKUP_URI` and `RESTORE_DRILL_DEADMAN_URL`. So
+Depot does hold a secret named `MONGO_BACKUP_URI`, although only retired
+workflows name it, and the restore drill's R2 values are not limited to
+`mongo-restore-drill.yml`. No workflow a pull request can start names a secret
+(`scripts/ci-workflows.test.mjs`). Limiting each secret in Depot to the
+branches its jobs run on is Fronk's step; probe 6 then checks it.
+
+No active workflow produces a dump: Railway's `mongo-backup` service does. The
+restore workflow names four
 `MONGO_BACKUP_R2_{ACCOUNT_ID,ACCESS_KEY_ID,SECRET_ACCESS_KEY,BUCKET}` values
-for the private bucket. Never reuse app `R2_*` (public media).
-The producer publishes a SHA-256 sidecar beside each archive; the drill
-requires an exact digest match before restoring into an authenticated Mongo
-container exposed only on runner loopback.
+for the private bucket, meant to be read-only. Never reuse app `R2_*` (public
+media). The producer publishes a SHA-256 sidecar beside each archive; the
+drill requires an exact digest match before restoring into an authenticated
+Mongo container exposed only on runner loopback.
 
 Image publish: set `GHCR_TOKEN` (PAT with `write:packages`) if the default
 `GITHUB_TOKEN` cannot publish to the `mygogocash` GHCR namespace.

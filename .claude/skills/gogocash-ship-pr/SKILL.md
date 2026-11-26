@@ -134,15 +134,22 @@ Link the PR to the T3 thread when `link_pull_request` exists.
 ## 4. Merge on green
 
 A new PR's rollup starts **empty** and reads as all-green. `gh pr checks
---watch` has the same flaw. Poll the gate by name:
+--watch` has the same flaw. A read of the gate by name alone is no better: any
+Depot job token can post a run named `CI / CI gate` (as app 219785, Depot Code
+Access), and `filter=latest` hides an earlier gate run that failed. Poll the
+gate with the pinned reader:
 
 ```bash
-gh api "repos/mygogocash/gogocash-monorepo/commits/<head-sha>/check-runs?filter=latest&per_page=100" \
-  --jq '.check_runs[] | select(.name=="CI / CI gate") | "\(.status) \(.conclusion)"'
+.claude/skills/gogocash-card-delivery/scripts/gate.sh <n>
 ```
 
-Keep polling until it prints `completed success`. No output means the gate has
-not started. If it fails, fix it, push, and poll again.
+It prints `<n> <head-sha> <status> <conclusion>` for the gate on that exact
+head. It counts only runs from the apps in the `.depot/check-run-apps.json` of
+the checkout that holds the script; for a PR that changes that file, run it
+from a checkout of `main`. If any accepted gate run failed or is still running,
+that is what it prints. Keep polling until it prints `completed success`.
+`none` means the gate has not started, or only another app posted one. `ERROR`
+means the read failed: never a pass. If it fails, fix it, push, and poll again.
 
 **Stale base.** A PR green on its own head can still break `main` after `main`
 moves (#5318 review, H1: a test that landed 32 s after the gate passed turned

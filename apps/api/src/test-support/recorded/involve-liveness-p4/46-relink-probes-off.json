@@ -1,0 +1,243 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/tracking-liveness/64b100000000000000000002/relink"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "946",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3b2-qn/aME0u4Z7ITaoLPkX8mMphPuE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "64b100000000000000000002",
+      "offer_id": 8802,
+      "merchant_id": 7002,
+      "offer_name": "Synthetic Trip",
+      "offer_name_display": "Synthetic Trip",
+      "source": "involve",
+      "tracking_link_host": "invl.me",
+      "preview_host": "trip.example.test",
+      "provider_offer_id": 5103,
+      "provider_merchant_id": 103949,
+      "partner_availability": "available",
+      "mintability": {
+        "can_mint": true,
+        "reason": "ok",
+        "product_authority": "preview_url_fallback"
+      },
+      "hop_class": "paused_interstitial",
+      "hop_probed_at": null,
+      "hop_status": null,
+      "hop_host": null,
+      "hop_error": null,
+      "remap_previous_offer_id": null,
+      "remap_next_offer_id": null,
+      "relinked_at": "2026-11-15T05:46:00.000Z",
+      "relink_from_offer_id": 8802,
+      "relink_to_offer_id": 5103,
+      "applied_by_type": "admin",
+      "applied_by_label": "recorder@example.invalid",
+      "applied_at": "2026-11-15T05:46:00.000Z",
+      "unhide_override_reason": null,
+      "hidden_reason": null,
+      "hidden_at": null,
+      "hidden_by_type": null,
+      "hidden_by_label": null,
+      "skip_auto_hide": false,
+      "can_relink": false,
+      "can_unhide": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:46:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "tracking_liveness.relink",
+        "entity_type": "offer",
+        "entity_id": "64b100000000000000000002",
+        "summary": "Relinked Synthetic Trip to Involve offer 5103",
+        "metadata": {
+          "offer_id": 8802,
+          "merchant_id": 7002,
+          "provider_offer_id": 5103,
+          "provider_merchant_id": 103949,
+          "relinked": 1
+        }
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "event=tracking_liveness_relink offer_id=8802 from=8802 to=5103 actor=admin"
+        ]
+      }
+    ],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "tracking_link": "https://invl.me/synthetic/replacement",
+            "provider_offer_id": 5103,
+            "provider_merchant_id": 103949,
+            "partner_availability": "available",
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:46:00.000Z"
+            },
+            "partner_hidden_reason": null,
+            "partner_hidden_at": null,
+            "partner_hidden_by_type": null,
+            "partner_hidden_by_id": null,
+            "partner_hidden_by_label": null,
+            "partner_hidden_was_live": null,
+            "tracking_relinked_at": {
+              "$date": "2026-11-15T05:46:00.000Z"
+            },
+            "tracking_relink_from_offer_id": 8802,
+            "tracking_relink_to_offer_id": 5103,
+            "tracking_liveness_applied_by_type": "admin",
+            "tracking_liveness_applied_by_id": "recorder-admin",
+            "tracking_liveness_applied_by_label": "recorder@example.invalid",
+            "tracking_liveness_applied_at": {
+              "$date": "2026-11-15T05:46:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:46:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b100000000000000000002"
+            },
+            "cashback_allowed": true,
+            "commission_store": 5,
+            "countries_iso": [
+              "TH"
+            ],
+            "disabled": false,
+            "merchant_id": 7002,
+            "offer_id": 8802,
+            "offer_name": "Synthetic Trip",
+            "offer_name_display": "Synthetic Trip",
+            "partner_availability": "available",
+            "partner_hidden_at": null,
+            "partner_hidden_by_id": null,
+            "partner_hidden_by_label": null,
+            "partner_hidden_by_type": null,
+            "partner_hidden_reason": null,
+            "partner_hidden_was_live": null,
+            "partner_last_sync_error": null,
+            "partner_last_sync_state": "succeeded",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:46:00.000Z"
+            },
+            "preview_url": "https://trip.example.test/",
+            "product_type": [],
+            "provider_merchant_id": 103949,
+            "provider_offer_id": 5103,
+            "source": "involve",
+            "status": "approved",
+            "tracking_hop_class": "paused_interstitial",
+            "tracking_link": "https://invl.me/synthetic/replacement",
+            "tracking_liveness_applied_at": {
+              "$date": "2026-11-15T05:46:00.000Z"
+            },
+            "tracking_liveness_applied_by_id": "recorder-admin",
+            "tracking_liveness_applied_by_label": "recorder@example.invalid",
+            "tracking_liveness_applied_by_type": "admin",
+            "tracking_relink_from_offer_id": 8802,
+            "tracking_relink_to_offer_id": 5103,
+            "tracking_relinked_at": {
+              "$date": "2026-11-15T05:46:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:46:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "audit": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:46:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "tracking_liveness.relink",
+          "entity_type": "offer",
+          "entity_id": "64b100000000000000000002",
+          "summary": "Relinked Synthetic Trip to Involve offer 5103",
+          "metadata": {
+            "offer_id": 8802,
+            "merchant_id": 7002,
+            "provider_offer_id": 5103,
+            "provider_merchant_id": 103949,
+            "relinked": 1
+          }
+        }
+      }
+    ],
+    "involve": [
+      [
+        "loadOfferIndex"
+      ]
+    ],
+    "alerts": []
+  }
+}

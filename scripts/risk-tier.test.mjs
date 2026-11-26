@@ -11,8 +11,19 @@
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { isBuiltin } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
@@ -296,7 +307,10 @@ test('founder-lock matches founderLocked globs even when an earlier rule is unlo
 
 test('founder-lock blocks when more than 100 files change and allows exactly 100', () => {
   assert.equal(FOUNDER_LOCKED_FILE_CAP, 100);
-  assert.deepEqual([...AUTOMERGE_LOCK_EXTRA_GLOBS], ['.depot/**', 'scripts/risk-tier.*']);
+  assert.deepEqual(
+    [...AUTOMERGE_LOCK_EXTRA_GLOBS],
+    ['.depot/**', 'scripts/risk-tier.*', 'scripts/ci/main-push-reuse.mjs', 'scripts/lib/scrub-git-env.mjs', 'scripts/ci/check-run-apps.mjs'],
+  );
   const oneHundred = Array.from({ length: FOUNDER_LOCKED_FILE_CAP }, (_, i) => `docs/founder-lock-cap-${i}.md`);
   const allowed = runFounderLock(['--files', ...oneHundred]);
   assert.equal(allowed.status, 0, `${allowed.stdout}\n${allowed.stderr}`);
@@ -307,6 +321,452 @@ test('founder-lock blocks when more than 100 files change and allows exactly 100
   assert.match(tooMany.stderr, /founder-lock: too-many-files/);
   assert.match(output, /founder-locked path; founder merges/);
   assert.doesNotMatch(tooMany.stdout, /docs\/founder-lock-cap-0\.md/);
+});
+
+// #7040 first pass F7: the main push reuse lookup decides whether a push to
+// main re-runs CI or reuses the pull request's result, so automerge refuses a
+// change to it as it refuses gate code. The entry is one exact path.
+const MAIN_PUSH_REUSE = 'scripts/ci/main-push-reuse.mjs';
+
+const MAIN_PUSH_REUSE_UNLOCKED = [
+  'scripts/ci/api-test-shards.mjs',
+  'scripts/ci/main-push-reuse.test.mjs',
+  'scripts/ci/main-push-reuse-notes.md',
+];
+
+test('founder-lock refuses a change to the main push reuse lookup, as it refuses gate code (#7040 F7)', () => {
+  const run = runFounderLock(['--files', 'knowledge/index.md', MAIN_PUSH_REUSE]);
+  const output = `${run.stdout}\n${run.stderr}`;
+  assert.equal(run.status, 1, output);
+  assert.equal(run.stdout, `${MAIN_PUSH_REUSE}\n`);
+  assert.match(run.stderr, /^founder-locked path; founder merges$/m);
+  assert.match(run.stderr, /^founder-lock: locked$/m);
+  assert.deepEqual(evaluateFounderLock([MAIN_PUSH_REUSE], loadConfig(configPath)), {
+    blocked: true,
+    locked: [MAIN_PUSH_REUSE],
+    reason: 'locked',
+  });
+});
+
+test('the main push reuse entry is an exact path: its neighbours in scripts/ci/ stay unlocked', () => {
+  const config = loadConfig(configPath);
+  for (const path of MAIN_PUSH_REUSE_UNLOCKED) {
+    assert.equal(evaluateFounderLock([path], config).blocked, false, path);
+    const run = runFounderLock(['--files', path]);
+    assert.equal(run.status, 0, `${path}\n${run.stdout}\n${run.stderr}`);
+    assert.match(run.stdout, /founder-lock: ok/);
+  }
+});
+
+// #7055 fix round 1: the lookup runs every repo file it imports, so a change
+// to one of them changes the reuse decision as a change to the lookup does.
+// Automerge locks each file of that import closure by its exact path, and the
+// tests below compute the closure from the source, so a new import in the
+// forms the walk reads fails here until it is locked. GATE_CODE_ROOTS lists
+// the scripts whose closure must stay locked; the follow-up row adds the other
+// gate scripts here.
+const GATE_CODE_ROOTS = Object.freeze([MAIN_PUSH_REUSE]);
+const SCRUB_GIT_ENV = 'scripts/lib/scrub-git-env.mjs';
+
+// A name right before an operand: a `/` after it starts a regular expression.
+const OPERAND_KEYWORDS = new Set([
+  'await',
+  'case',
+  'default',
+  'delete',
+  'do',
+  'else',
+  'in',
+  'instanceof',
+  'new',
+  'of',
+  'return',
+  'throw',
+  'typeof',
+  'void',
+  'yield',
+]);
+const NAME = /[\p{ID_Start}$_#][\p{ID_Continue}$]*/uy;
+const NUMBER = /\d[\w.]*/y;
+// By code point, so this file holds no escape of them: LF, CR, LS and PS.
+const isLineEnd = (code) => code === 0x0a || code === 0x0d || code === 0x2028 || code === 0x2029;
+
+/**
+ * The tokens of a JavaScript file that its imports are read from: names,
+ * punctuators and string literals. Comments are dropped, and a template or a
+ * regular expression literal is one token whose text is never read. A `/`
+ * right after `)`, `]`, `}` or a name other than an operand keyword is read as
+ * a division, so a regular expression after `if (...)` or a block is misread.
+ * A file the lexer cannot finish throws, naming the file.
+ */
+function moduleTokens(source, file) {
+  const tokens = [];
+  const braces = []; // one per open `{`: true when it is a template's `${`
+  let i = 0;
+  const fail = (what) => {
+    throw new Error(`${file}: ${what} at offset ${i}; the walk cannot read it`);
+  };
+  const punct = (value) => tokens.push({ type: 'punct', value });
+  const isProperty = (k) => tokens[k - 1]?.type === 'punct' && ['.', '?.'].includes(tokens[k - 1].value);
+  const operandNext = () => {
+    const k = tokens.length - 1;
+    if (k < 0) return true;
+    if (tokens[k].type === 'name') return OPERAND_KEYWORDS.has(tokens[k].value) && !isProperty(k);
+    return tokens[k].type === 'punct' && ![')', ']', '}'].includes(tokens[k].value);
+  };
+  // Template text from i to its closing backtick (one token) or its next `${`.
+  const template = () => {
+    for (;;) {
+      if (i >= source.length) fail('an unterminated template literal');
+      if (source[i] === '\\') {
+        i += 2;
+      } else if (source[i] === '`') {
+        i += 1;
+        tokens.push({ type: 'template' });
+        return;
+      } else if (source.startsWith('${', i)) {
+        i += 2;
+        braces.push(true);
+        punct('${');
+        return;
+      } else {
+        i += 1;
+      }
+    }
+  };
+  if (source.startsWith('#!')) while (i < source.length && !isLineEnd(source.charCodeAt(i))) i += 1;
+  while (i < source.length) {
+    const char = source[i];
+    if (/\s/.test(char)) {
+      i += 1;
+    } else if (source.startsWith('//', i)) {
+      while (i < source.length && !isLineEnd(source.charCodeAt(i))) i += 1;
+    } else if (source.startsWith('/*', i)) {
+      const end = source.indexOf('*/', i + 2);
+      if (end < 0) fail('an unterminated comment');
+      i = end + 2;
+    } else if (char === "'" || char === '"') {
+      const start = i + 1;
+      for (i = start; source[i] !== char; i += source[i] === '\\' ? 2 : 1) {
+        if (i >= source.length || source[i] === '\n' || source[i] === '\r') fail('an unterminated string');
+      }
+      tokens.push({ type: 'string', value: source.slice(start, i) });
+      i += 1;
+    } else if (char === '`') {
+      i += 1;
+      template();
+    } else if (char === '/' && operandNext()) {
+      let inClass = false;
+      for (i += 1; inClass || source[i] !== '/'; i += 1) {
+        if (i >= source.length || isLineEnd(source.charCodeAt(i))) fail('an unterminated regular expression');
+        if (source[i] === '\\') i += 1;
+        else if (source[i] === '[') inClass = true;
+        else if (source[i] === ']') inClass = false;
+      }
+      i += 1;
+      NAME.lastIndex = i; // the flags
+      if (NAME.exec(source)) i = NAME.lastIndex;
+      tokens.push({ type: 'regex' });
+    } else if (char === '{') {
+      braces.push(false);
+      punct('{');
+      i += 1;
+    } else if (char === '}') {
+      i += 1;
+      if (braces.pop()) template();
+      else punct('}');
+    } else {
+      NAME.lastIndex = i;
+      NUMBER.lastIndex = i;
+      if (NAME.exec(source)) {
+        tokens.push({ type: 'name', value: source.slice(i, NAME.lastIndex) });
+        i = NAME.lastIndex;
+      } else if (NUMBER.exec(source)) {
+        tokens.push({ type: 'number' });
+        i = NUMBER.lastIndex;
+      } else if (char === '\\') {
+        fail('an escaped name');
+      } else {
+        const optional = source.startsWith('?.', i) && !/\d/.test(source[i + 2] ?? '');
+        const value = source.startsWith('...', i) ? '...' : optional ? '?.' : char;
+        punct(value);
+        i += value.length;
+      }
+    }
+  }
+  return tokens;
+}
+
+/**
+ * The specifiers a JavaScript file loads, in source order: `import ... from`,
+ * `import '...'`, `export ... from`, and `import()` or `require()` of one
+ * string literal. A use of those it cannot read, such as `import(name)`, and
+ * `createRequire` throw, naming the file. A load it does not see as one of
+ * these forms, such as `module.require` in a CommonJS file or an import its
+ * lexer misreads, is not followed.
+ */
+function moduleSpecifiers(source, file) {
+  const tokens = moduleTokens(source, file);
+  const at = (k) => tokens[k] ?? { type: 'end' };
+  const isPunct = (k, value) => at(k).type === 'punct' && at(k).value === value;
+  const isName = (k, value) => at(k).type === 'name' && (value === undefined || at(k).value === value);
+  const fail = (what) => {
+    throw new Error(`${file}: ${what}; the walk cannot follow it`);
+  };
+  const specifiers = [];
+  // The token at k must be a string literal with no escape in it.
+  const specifier = (k, form) => {
+    if (at(k).type !== 'string' || at(k).value.includes('\\')) fail(`${form} without a plain string literal`);
+    specifiers.push(at(k).value);
+  };
+  // The index just past the `}` that closes the `{` at k.
+  const pastBraces = (k) => {
+    for (let j = k, depth = 0; j < tokens.length; j += 1) {
+      if (isPunct(j, '{')) depth += 1;
+      else if (isPunct(j, '}') && (depth -= 1) === 0) return j + 1;
+    }
+    return fail('an unclosed brace');
+  };
+  for (let k = 0; k < tokens.length; k += 1) {
+    if (isName(k, 'createRequire')) fail('createRequire, whose require can take any name');
+    if (!isName(k, 'import') && !isName(k, 'export') && !isName(k, 'require')) continue;
+    // A property (`x.require`) or an object key (`{ import: 1 }`) loads nothing.
+    if (isPunct(k - 1, '.') || isPunct(k - 1, '?.') || isPunct(k + 1, ':')) continue;
+    if (isName(k, 'require')) {
+      if (!isPunct(k + 1, '(')) continue; // a mention, such as `typeof require`
+      specifier(k + 2, 'require()');
+      if (!isPunct(k + 3, ')')) fail('require() of more than a string literal');
+    } else if (isName(k, 'export')) {
+      // `export * from`, `export * as name from` and `export { ... } from`
+      // load a file; every other export declares a local name.
+      if (isPunct(k + 1, '*')) {
+        const from = isName(k + 2, 'as') ? k + 4 : k + 2;
+        if (!isName(from, 'from')) fail('an export * it cannot read');
+        specifier(from + 1, 'export * from');
+      } else if (isPunct(k + 1, '{')) {
+        const end = pastBraces(k + 1);
+        if (isName(end, 'from')) specifier(end + 1, 'export { } from');
+      }
+    } else if (isPunct(k + 1, '(')) {
+      specifier(k + 2, 'import()');
+      if (!isPunct(k + 3, ')') && !isPunct(k + 3, ',')) fail('import() of more than a string literal');
+    } else if (isPunct(k + 1, '.')) {
+      // import.meta loads nothing.
+    } else if (at(k + 1).type === 'string') {
+      specifier(k + 1, "import '...'");
+    } else {
+      // import name, import * as name, import { ... }, or a name and then
+      // one of the other two after a comma; then `from` and the specifier.
+      let j = k + 1;
+      const named = isName(j);
+      if (named) j += 1;
+      if (!named || isPunct(j, ',')) {
+        if (named) j += 1;
+        if (isPunct(j, '*') && isName(j + 1, 'as') && isName(j + 2)) j += 3;
+        else if (isPunct(j, '{')) j = pastBraces(j);
+        else fail('an import statement it cannot read');
+      }
+      if (!isName(j, 'from')) fail('an import statement it cannot read');
+      specifier(j + 1, 'import ... from');
+    }
+  }
+  return specifiers;
+}
+
+/**
+ * Every repo file the roots load, the roots included, sorted: each import is
+ * followed to the file it names, and that file's imports to theirs. A Node
+ * built-in is not a repo file. Anything else the walk cannot follow, such as
+ * a package, a missing file or a symbolic link, throws, naming the importer.
+ */
+function importClosure(roots, root = repoRoot) {
+  const realRoot = realpathSync(root);
+  const found = new Set();
+  const pending = roots.map((path) => ({ path, via: `the root ${path}` }));
+  while (pending.length > 0) {
+    const { path, via } = pending.pop();
+    if (found.has(path)) continue;
+    const cannot = (why) => new Error(`${via}: ${why}; the walk cannot follow it`);
+    if (path === '..' || path.startsWith('../') || posix.isAbsolute(path)) throw cannot(`${path} is outside the repository`);
+    let real;
+    try {
+      real = realpathSync(join(root, path));
+    } catch {
+      throw cannot(`${path} does not exist`);
+    }
+    if (real !== join(realRoot, path)) throw cannot(`${path} is reached through a symbolic link`);
+    if (!statSync(real).isFile()) throw cannot(`${path} is not a file`);
+    found.add(path);
+    if (path.endsWith('.json')) continue; // JSON imports nothing
+    if (!/\.[cm]?js$/.test(path)) throw cannot(`${path} is not a JavaScript file, so its imports cannot be read`);
+    for (const specifier of moduleSpecifiers(readFileSync(real, 'utf8'), path)) {
+      if (isBuiltin(specifier)) continue;
+      const how = `${path} imports ${JSON.stringify(specifier)}`;
+      if (!specifier.startsWith('./') && !specifier.startsWith('../')) {
+        throw new Error(`${how}: not a relative path or a Node built-in; the walk cannot follow it`);
+      }
+      pending.push({ path: posix.normalize(posix.join(posix.dirname(path), specifier)), via: how });
+    }
+  }
+  return [...found].sort();
+}
+
+/** Writes `files` (path to text) under a new temporary folder that is removed after the test. */
+function fixtureRoot(t, files) {
+  const root = mkdtempSync(join(tmpdir(), 'gate-closure-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  return root;
+}
+
+test('the closure walk follows each import form to the file it loads, and nothing else (#7055)', (t) => {
+  const gate = [
+    '#!/usr/bin/env node',
+    "import { readFileSync } from 'node:fs';",
+    "import path from 'path';",
+    "import first from './lib/default.mjs';",
+    'import {',
+    '  named as alias,',
+    '  other,',
+    "} from './named.mjs';",
+    "import * as everything from './namespace.mjs';",
+    "import './side-effect.mjs';",
+    "export { reexported } from './export-named.mjs';",
+    "export * from './export-star.mjs';",
+    "export * as grouped from './export-namespace.mjs';",
+    "const later = await import('./dynamic.mjs');",
+    "const data = await import('./data.json', { with: { type: 'json' } });",
+    "const legacy = require('./legacy.cjs');",
+    // Text that names an import is not one: comments, a string, a regular
+    // expression, template text, a division, object keys and import.meta.
+    "// import commented from './comment.mjs';",
+    "/* export * from './block-comment.mjs'; */",
+    'const text = "import quoted from \'./string.mjs\'";',
+    "const pattern = /import\\('.\\/regex.mjs'\\)/;",
+    "const template = `export * from './template.mjs' ${alias}`;",
+    "const half = later / 2; // import divided from './division.mjs';",
+    'export const keys = { import: 1, require: 2, url: import.meta.url };',
+    '',
+  ].join('\n');
+  const root = fixtureRoot(t, {
+    'gate.mjs': gate,
+    'lib/default.mjs': "export { shared as default } from '../shared.mjs';\n",
+    'shared.mjs': 'export const shared = 1;\n',
+    'named.mjs': 'export const named = 1;\nexport const other = 2;\n',
+    'namespace.mjs': 'export const value = 1;\n',
+    'side-effect.mjs': '',
+    'export-named.mjs': 'export const reexported = 1;\n',
+    'export-star.mjs': 'export const star = 1;\n',
+    'export-namespace.mjs': 'export const value = 1;\n',
+    'dynamic.mjs': 'export default 1;\n',
+    'data.json': '{}\n',
+    'legacy.cjs': 'module.exports = 1;\n',
+    // Decoys: a walk that read any of these from the text above lists them.
+    'comment.mjs': '',
+    'block-comment.mjs': '',
+    'string.mjs': '',
+    'regex.mjs': '',
+    'template.mjs': '',
+    'division.mjs': '',
+  });
+  assert.deepEqual(importClosure(['gate.mjs'], root), [
+    'data.json',
+    'dynamic.mjs',
+    'export-named.mjs',
+    'export-namespace.mjs',
+    'export-star.mjs',
+    'gate.mjs',
+    'legacy.cjs',
+    'lib/default.mjs',
+    'named.mjs',
+    'namespace.mjs',
+    'shared.mjs',
+    'side-effect.mjs',
+  ]);
+});
+
+// Each is an import the walk cannot follow to one repo file. The walk must
+// fail and name the importing file, never skip the import.
+const UNFOLLOWABLE_IMPORTS = [
+  ['import(name)', "const name = './target.mjs';\nawait import(name);\n", /^gate\.mjs: import\(\) without a plain string literal; the walk cannot follow it$/],
+  ['import() of a template', 'await import(`./target.mjs`);\n', /^gate\.mjs: import\(\) without a plain string literal/],
+  ['import() of a sum', "await import('./target' + '.mjs');\n", /^gate\.mjs: import\(\) of more than a string literal/],
+  ['require(name)', "const name = './target.mjs';\nrequire(name);\n", /^gate\.mjs: require\(\) without a plain string literal/],
+  ['createRequire', "import { createRequire } from 'node:module';\nconst load = createRequire(import.meta.url);\n", /^gate\.mjs: createRequire/],
+  ['an import it cannot read', "import type { Target } from './target.mjs';\n", /^gate\.mjs: an import statement it cannot read/],
+  ['an export * it cannot read', "export * as\n", /^gate\.mjs: an export \* it cannot read/],
+  ['an escaped specifier', "import target from './" + '\\' + "u0074arget.mjs';\n", /^gate\.mjs: import \.\.\. from without a plain string literal/],
+  ['an unterminated string', "import target from './target.mjs;\n", /^gate\.mjs: an unterminated string/],
+  ['a package', "import target from 'some-package';\n", /^gate\.mjs imports "some-package": not a relative path or a Node built-in/],
+  ['a missing file', "import target from './missing.mjs';\n", /^gate\.mjs imports "\.\/missing\.mjs": missing\.mjs does not exist/],
+  ['a path out of the repository', "import target from '../target.mjs';\n", /^gate\.mjs imports "\.\.\/target\.mjs": \.\.\/target\.mjs is outside the repository/],
+  ['a folder', "import target from './folder';\n", /^gate\.mjs imports "\.\/folder": folder is not a file/],
+  ['a symbolic link', "import target from './link.mjs';\n", /^gate\.mjs imports "\.\/link\.mjs": link\.mjs is reached through a symbolic link/],
+  ['a TypeScript file', "import target from './target.ts';\n", /^gate\.mjs imports "\.\/target\.ts": target\.ts is not a JavaScript file/],
+];
+
+test('the closure walk fails, naming the file, on each import form it cannot follow (#7055)', (t) => {
+  for (const [label, gate, error] of UNFOLLOWABLE_IMPORTS) {
+    const root = fixtureRoot(t, { 'gate.mjs': gate, 'target.mjs': '', 'target.ts': '', 'folder/index.mjs': '' });
+    symlinkSync('target.mjs', join(root, 'link.mjs'));
+    assert.throws(() => importClosure(['gate.mjs'], root), { message: error }, label);
+  }
+});
+
+test('every repo file the gate scripts load is locked for automerge, so a change to one cannot merge itself (#7055)', () => {
+  const closure = importClosure(GATE_CODE_ROOTS);
+  // The control: the walk found the lookup's own import, so the check is not empty.
+  assert.ok(closure.includes(SCRUB_GIT_ENV), `the walk found only ${closure.join(', ')}`);
+  const config = loadConfig(configPath);
+  for (const file of closure) {
+    assert.equal(
+      evaluateFounderLock([file], config).blocked,
+      true,
+      `${file} is loaded by ${GATE_CODE_ROOTS.join(', ')} and automerge does not lock it: add its exact path to AUTOMERGE_LOCK_EXTRA_GLOBS`,
+    );
+  }
+  // The gate as automerge runs it refuses a change to any of them, and names each one.
+  const run = runFounderLock(['--files', 'knowledge/index.md', ...closure]);
+  assert.equal(run.status, 1, `${run.stdout}\n${run.stderr}`);
+  assert.equal(run.stdout, `${closure.join('\n')}\n`);
+  assert.match(run.stderr, /^founder-locked path; founder merges$/m);
+});
+
+const SCRUB_GIT_ENV_UNLOCKED = [
+  'scripts/scrub-git-env.test.mjs',
+  'scripts/lib/scrub-git-env.test.mjs',
+  'scripts/lib/another-helper.mjs',
+];
+
+test('the git environment helper entry is an exact path: its test and its neighbours stay unlocked', () => {
+  const config = loadConfig(configPath);
+  for (const path of SCRUB_GIT_ENV_UNLOCKED) {
+    assert.equal(evaluateFounderLock([path], config).blocked, false, path);
+    const run = runFounderLock(['--files', path]);
+    assert.equal(run.status, 0, `${path}\n${run.stdout}\n${run.stderr}`);
+    assert.match(run.stdout, /founder-lock: ok/);
+  }
+});
+
+// #7062: the lookup imports scripts/ci/check-run-apps.mjs, so that path is
+// locked too, by its exact path; the list it reads sits under .depot/**.
+const CHECK_RUN_APPS_UNLOCKED = [
+  'scripts/ci/check-run-apps.test.mjs',
+  'scripts/ci/check-run-apps-notes.md',
+  'scripts/lib/check-run-apps.mjs',
+];
+
+test('the check-run app list reader entry is an exact path: its near names stay unlocked', () => {
+  const config = loadConfig(configPath);
+  for (const path of CHECK_RUN_APPS_UNLOCKED) {
+    assert.equal(evaluateFounderLock([path], config).blocked, false, path);
+    const run = runFounderLock(['--files', path]);
+    assert.equal(run.status, 0, `${path}\n${run.stdout}\n${run.stderr}`);
+    assert.match(run.stdout, /founder-lock: ok/);
+  }
 });
 
 const CI_REVIEWER_LOCKED_PATHS = [

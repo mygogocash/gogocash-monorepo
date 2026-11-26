@@ -1,0 +1,46 @@
+{
+  "call": "drainNextRun",
+  "output": {
+    "error": "mongo down"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "update",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "status": "running",
+          "started_at": {
+            "$lt": {
+              "$date": "2026-11-15T05:57:00.000Z"
+            }
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "failed",
+            "error_code": "JOB_STALE",
+            "finished_at": {
+              "$date": "2026-11-15T06:17:00.000Z"
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T06:17:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:17:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "no transaction"
+      }
+    ],
+    "warnings": [],
+    "rows": {},
+    "audit": [],
+    "involve": [],
+    "alerts": [],
+    "logs": []
+  }
+}

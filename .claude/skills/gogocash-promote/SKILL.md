@@ -44,9 +44,12 @@ gh api -X PUT repos/mygogocash/gogocash-monorepo/pulls/<n>/merge \
 ```
 
 Label `automerge` is the standing "squash when green" instruction
-(`.depot/workflows/automerge.yml`). It skips drafts, does not run again when a
-draft is marked ready (it runs on `labeled` and `synchronize`), and checks only
-the head, not the base. So: stale-base check, `gh pr ready`, then the label.
+(`.depot/workflows/automerge.yml`). Since 26 Nov 2026 (#7077) a pull request no
+longer starts it: `main`'s copy sweeps every open labelled PR every 30 minutes
+(and on a manual dispatch on `main`), so the merge comes up to about half an
+hour after the gate passes. It skips drafts until they are marked ready, and
+checks only the head, not the base. So: stale-base check, `gh pr ready`, then
+the label.
 Do not also push the feature branch onto `preview`.
 
 Squash-merging a **lane-reconcile** PR that must restore orphan commits is

@@ -14,6 +14,10 @@ const ALLOWED = [
   // `.spec.ts` suffix, stores conversions with these fields to pin the
   // Shops page count on every store. It reads no order for any path.
   'admin/shop-links/shop-links.port.contract.ts',
+  // #6466 Part 9: the ingest port's contract, test code without the
+  // `.spec.ts` suffix, stores conversions with these fields and checks that
+  // the Shopee shop stamp writes them once. It reads no order for any path.
+  'involve/conversion-ingest.port.contract.ts',
   'involve/involve-shopee-shop.ts',
   'involve/provider-shop-backfill.ts',
   'withdraw/schemas/conversion.schema.ts',
