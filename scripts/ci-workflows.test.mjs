@@ -3075,6 +3075,13 @@ const STAGING_SMOKE_STEP_NAMES = [
 // addresses and kept every check. Before this value moves, show that the
 // changed step's pass condition is no weaker.
 const STAGING_SMOKE_STEPS_SHA256 = '751cfa9407bd40065b1d256f29458986ef4d40d353951555bc268dca4c9c4246';
+// The hash covers the steps' text, not what they run with, so the keys around
+// them are exact too (#7038 review, L2). Another top-level env key
+// (railway-acceptance.sh reads ADMIN_WEB_URL before ADMIN_URL), a job-level
+// env:, container: or defaults:, a checkout of another ref, or a second smoke
+// job could each change what a pinned step does while its text stays the same.
+const STAGING_SMOKE_TOP_LEVEL_KEYS = ['name', 'on', 'permissions', 'concurrency', 'env', 'jobs'];
+const STAGING_SMOKE_JOB_KEYS = ['name', 'runs-on', 'timeout-minutes', 'steps'];
 
 test('staging smoke tests the preview environment through its own addresses and keeps every step (25 Nov 2026)', () => {
   const w = read(STAGING_SMOKE);
@@ -3099,10 +3106,16 @@ test('staging smoke tests the preview environment through its own addresses and 
       `${name} is set once, in the top-level env, so no job or step can override it`,
     );
   }
+  assert.deepEqual(
+    env,
+    STAGING_SMOKE_ENV,
+    'the top-level env holds the three addresses and nothing else: railway-acceptance.sh reads ADMIN_WEB_URL before ADMIN_URL, so a fourth key can turn a check into a false pass',
+  );
   assert.doesNotMatch(code, /app-staging|admin-staging|api-staging/, 'no staging host in the smoke: preview only');
   assert.doesNotMatch(code, /railway\.app/, 'preview through its custom domains, never a railway.app address');
 
-  const [checkout, ...steps] = jobSteps(jobBlock(w, 'smoke'));
+  const job = jobBlock(w, 'smoke');
+  const [checkout, ...steps] = jobSteps(job);
   assert.match(checkout, /^ {6}- uses: actions\/checkout@/, 'the smoke checks out first: the acceptance step runs a repo script');
   assert.deepEqual(
     steps.map((step) => step.match(/^ {6}- name: (.*)$/m)?.[1]),
@@ -3121,6 +3134,36 @@ test('staging smoke tests the preview environment through its own addresses and 
     'a smoke step changed: show its pass condition is no weaker, then update STAGING_SMOKE_STEPS_SHA256',
   );
   assert.doesNotMatch(code, /continue-on-error|^\s*if:/m, 'no job or step of the smoke may be skipped or allowed to fail');
+
+  // What the pinned steps run with (#7038 review, L2).
+  assert.doesNotMatch(code, /^\s*(?:- )?(?:shell|defaults):/m, 'no shell: or defaults: may change how the pinned steps run');
+  // In a block mapping, each line at the mapping's own indent starts one of its
+  // keys, so this list also sees a quoted key or a `? ` key.
+  const keysAt = (body, indent) =>
+    body
+      .split('\n')
+      .filter((line) => new RegExp(`^ {${indent}}\\S`).test(line))
+      .map((line) => line.trim().replace(/:.*$/, ''));
+  assert.deepEqual(
+    keysAt(code, 0),
+    STAGING_SMOKE_TOP_LEVEL_KEYS,
+    'the workflow keeps exactly these top-level keys, so no defaults: or second env:, quoted or not, reaches the steps',
+  );
+  assert.deepEqual(
+    keysAt(code.slice(code.search(/^jobs:\s*$/m)), 2),
+    ['smoke'],
+    'the smoke is the only job, so no later copy of it can replace the job these checks read',
+  );
+  assert.deepEqual(
+    keysAt(job, 4),
+    STAGING_SMOKE_JOB_KEYS,
+    'the smoke job keeps exactly these keys: a job-level env:, container: or defaults: would change what a pinned step does',
+  );
+  assert.match(
+    checkout,
+    /^ {6}- uses: actions\/checkout@\S+\s*$/,
+    'the checkout takes no with:, so no other ref or repository can supply railway-acceptance.sh',
+  );
 });
 
 // Owner-approved 2026-10-22: the customer-app Playwright suite runs against the
@@ -6357,6 +6400,19 @@ const assertChecksOutTheScannedCommit = (steps) => {
   assert.equal(checkouts.length, 1, 'one checkout, of the commit the scan reads');
   assert.doesNotMatch(checkouts[0], /^\s*with:/m, "the checkout takes no input, so it checks out the run's own commit");
 };
+// The non-blank lines of a step that jobSteps read (its comments are already
+// stripped), with trailing spaces trimmed.
+const stepLines = (step) => step.split('\n').map((line) => line.trimEnd()).filter(Boolean);
+// #7034 review L2: the scan step runs the scan alone. Besides its name and
+// any if:, it is one run line, with no continuation line, env, shell or other
+// key: a run line ending `&& git checkout FETCH_HEAD`, which would check out
+// another tree after a clean scan, passed every test.
+const assertRunsOnlyTheScan = (step) =>
+  assert.deepEqual(
+    stepLines(step).filter((line) => !/^ {6}- name: /.test(line) && !/^ {8}if: /.test(line)),
+    [`        run: ${HIDDEN_CODE_AT_SHA}`],
+    `${stepTitle(step)}: the scan step runs the scan and nothing else`,
+  );
 const CACHE_PIN = '55cc8345863c7cc4c66a329aec7e433d2d1c52a9';
 // Keys saved before #6768, when every pull request run could save.
 const PRE_6768_KEYS = [
@@ -6511,6 +6567,7 @@ test('exactly one job writes caches: ci.yml cache-writer, on a push to main, aft
   assertChecksOutTheScannedCommit(steps);
   const scanAt = steps.findIndex((step) => step.includes(HIDDEN_CODE_AT_SHA));
   assert.ok(scanAt > 0, 'the writer scans the exact commit it saves');
+  assertRunsOnlyTheScan(steps[scanAt]);
   for (const step of steps.slice(0, scanAt)) {
     assert.match(step, /^ {6}- uses:\s*actions\/(checkout|setup-node)@/, 'only checkout and setup-node run before the scan');
   }
@@ -6594,6 +6651,7 @@ test('pull request runs only read the Trivy DB; a push to main saves it after a 
   // Last, as the post step was (post-if: success()): only a green scan saves.
   assert.equal(saveAt, steps.length - 1, 'the save is the last step');
   assert.equal(scanAt, saveAt - 1, 'the hidden-code scan runs right before the save');
+  assertRunsOnlyTheScan(steps[scanAt]);
   const condition = `steps.reuse.outputs.reused != 'true' && ${CACHE_WRITER_IF}`;
   assert.equal(stepCondition(steps[scanAt]), condition);
   assert.equal(stepCondition(steps[saveAt]), condition);
@@ -6754,6 +6812,14 @@ const activeSteps = () =>
     ];
     const keys = stripComments(body).match(/\buses\b["']?[ \t]*:/g)?.length ?? 0;
     assert.equal(steps.filter(({ step }) => usesOf(step)).length, keys, `${file}: a uses key not read as uses: <value> in a step`);
+    // The same for run keys (#7034 first pass F4): a step list at another
+    // indent hid its run-only steps from every sweep.
+    const runKeys = (text) => text.match(/^[ \t]*(?:-[ \t]+)?["']?run["']?[ \t]*:/gm)?.length ?? 0;
+    assert.equal(
+      steps.reduce((count, { step }) => count + runKeys(step), 0),
+      runKeys(stripComments(body)),
+      `${file}: a run key outside the steps read`,
+    );
     return steps;
   });
 const placeOf = ({ file, job, step }) => `${file}${job ? ` ${job}` : ''}: ${stepTitle(step)}`;
@@ -7596,24 +7662,45 @@ test('CI gate names the merge commit a pull request run tested, and the pull req
 // continued with `\` are joined first. Code a step runs (a test file, an
 // install script) can still build with the DEPOT_TOKEN Depot CI injects into
 // every job, pull requests included (#7026 review O1), and no sweep sees that.
+//
+// #7034 first pass F1 and F3, review L3: global flags may come before a
+// subcommand (`depot --config <dir> bake`, `docker --debug build`, `docker
+// buildx --builder <name> bake`); Depot's npm package @depot/cli runs the same
+// CLI (its bin is depot); `depot exec` runs a command with a BuildKit
+// connection to the project; every action under depot/ counts, since
+// depot/use-action runs `depot configure-docker`; and a root script counts by
+// its name wherever a step writes it (`npm run -s <name>`, `node --run <name>`,
+// a quoted name), as does a root script that runs one.
+const CLI_FLAGS = String.raw`(?:\s+-{1,2}\w[\w-]*(?:=\S*|\s+[^-\s]\S*)?)*`;
+const DEPOT_CLI = String.raw`(?:\bdepot|@depot\/cli(?:@\S+)?)${CLI_FLAGS}\s+`;
 const DEPOT_BUILD_ACTION = /^(depot|docker)\/(bake|build-push)-action@/;
-const DEPOT_BUILD_RUN =
-  /\bdepot\s+(bake|build)\b|\bdocker\s+((buildx|image|builder|depot)\s+)?(build|bake)\b|\bdocker(\s+|-)compose\b.*\bbuild\b/;
-const DEPOT_SCRIPT_RUN = new RegExp(
-  `\\bnpm\\s+run(-script)?\\s+(${
-    Object.entries(JSON.parse(read('package.json')).scripts)
-      .filter(([, command]) => DEPOT_BUILD_RUN.test(command))
-      .map(([name]) => escapeRegExp(name))
-      .join('|') || '(?!)'
-  })(?=\\s|$)`,
+const DEPOT_BUILD_RUN = new RegExp(
+  [
+    `${DEPOT_CLI}(bake|build|exec)\\b`,
+    String.raw`\bdocker${CLI_FLAGS}\s+((buildx|image|builder|depot)${CLI_FLAGS}\s+)?(build|bake)\b`,
+    String.raw`\bdocker(\s+|-)compose\b.*\bbuild\b`,
+  ].join('|'),
 );
+const scriptNamed = (names) =>
+  new RegExp(`(?<![\\w:.@/-])(${names.map(escapeRegExp).join('|') || '(?!)'})(?![\\w:.@/-])`);
+const depotScriptNames = (scripts) => {
+  const names = scripts.filter(([, command]) => DEPOT_BUILD_RUN.test(command)).map(([name]) => name);
+  for (let added = names.length; added > 0; ) {
+    const runsOne = scriptNamed(names);
+    const more = scripts.filter(([name, command]) => !names.includes(name) && runsOne.test(command));
+    names.push(...more.map(([name]) => name));
+    added = more.length;
+  }
+  return names;
+};
+const DEPOT_SCRIPT_RUN = scriptNamed(depotScriptNames(Object.entries(JSON.parse(read('package.json')).scripts)));
 const joinedLines = (step) => step.replace(/\\\r?\n/g, ' ');
 const buildsWithDepot = (step) =>
   DEPOT_BUILD_ACTION.test(actionOf(step)) || DEPOT_BUILD_RUN.test(joinedLines(step)) || DEPOT_SCRIPT_RUN.test(joinedLines(step));
-// A step after which any later step of its job can build in Depot: the CLI's
-// setup, or Docker's builds routed there.
+// A step after which any later step of its job can build in Depot: any Depot
+// action (the CLI's setup among them), or Docker's builds routed there.
 const opensDepotBuilds = (step) =>
-  /^depot\/setup-action@/.test(actionOf(step)) || /\bdepot\s+configure-docker\b/.test(joinedLines(step));
+  /^depot\//.test(actionOf(step)) || new RegExp(`${DEPOT_CLI}configure-docker\\b`).test(joinedLines(step));
 // A workflow's triggers: the keys two spaces deep under its `on:` block. Any
 // other shape fails here instead of reading as no trigger.
 const workflowTriggers = (body) => {
@@ -7634,7 +7721,7 @@ test('no workflow step a pull-request run reaches builds in Depot (written forms
       `${IMAGES} publish: depot/setup-action`,
       `${IMAGES} publish: Bake immutable candidates`,
     ].sort(),
-    'a new Depot build, Depot CLI setup or `depot configure-docker` needs its own pull-request scope test first',
+    'a new Depot build, Depot action or `depot configure-docker` needs its own pull-request scope test first',
   );
   for (const place of builds) {
     const body = read(place.file);
@@ -7675,11 +7762,29 @@ test('the docker-cache bake scans the exact commit for hidden code before it bak
   const steps = jobSteps(jobBlock(read(DOCKER_CACHE), 'bake'));
   const scanAt = steps.findIndex((step) => step.includes(HIDDEN_CODE_AT_SHA));
   assert.ok(scanAt > 0, 'the bake job scans the exact commit it bakes');
+  assertRunsOnlyTheScan(steps[scanAt]);
   for (const step of steps.slice(0, scanAt)) {
     assert.match(step, /^ {6}- uses:\s*actions\/(checkout|setup-node)@/, 'only checkout and setup-node run before the scan');
   }
   const bakeAt = steps.findIndex(buildsWithDepot);
   assert.ok(scanAt < bakeAt, 'the scan passes before the bake starts');
+  // #7034 review L2, first pass F6: the bake's own inputs are pinned whole.
+  // bake-action passes `set` straight to `depot bake --set`, so a `set:
+  // "*.context=<git url>#preview"` would point every target at another ref's
+  // tree after the scan, and it passed every test.
+  assert.deepEqual(
+    stepLines(steps[bakeAt]).map((line) => line.replace(/^( {8}uses: depot\/bake-action@)[0-9a-f]{40}$/, '$1<pin>')),
+    [
+      '      - name: Bake cache-warm group',
+      '        uses: depot/bake-action@<pin>',
+      '        with:',
+      '          project: 8jr212srbj',
+      '          files: docker-bake.hcl',
+      '          targets: cache-warm',
+      '          save: true',
+    ],
+    'the bake takes these inputs only: no set, source, workdir or env',
+  );
   // #7026 review L3: the bake builds the commit the scan read. Nothing but the
   // Depot CLI's setup runs between the two to change the tree.
   assertChecksOutTheScannedCommit(steps);
@@ -7780,6 +7885,7 @@ const nativeAndroidProfiles = () => {
 // as the runner resolves it, and the org.gradle.caching value in
 // GRADLE_USER_HOME after every step before the build has run (a later key in
 // a properties file wins).
+const GRADLE_CACHING_LINE = /^[ \t\f]*org\.gradle\.caching(?:[ \t\f]*[=:][ \t\f]*|[ \t\f]+)(.*)$/gm;
 const simulateNativeAndroid = (profile) => {
   const values = {
     'inputs.profile': profile,
@@ -7812,9 +7918,11 @@ const simulateNativeAndroid = (profile) => {
       const result = spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } });
       assert.equal(result.status, 0, `${stepTitle(step)}: ${result.stderr}`);
     }
+    // gradle.properties is a Java properties file: a key ends at `=`, `:` or
+    // whitespace, with spaces allowed around the separator (#7034 review N2).
     const properties = join(home, '.gradle', 'gradle.properties');
     const caching = existsSync(properties)
-      ? readFileSync(properties, 'utf8').match(/^org\.gradle\.caching=(.*)$/gm)?.at(-1)?.split('=')[1]
+      ? [...readFileSync(properties, 'utf8').matchAll(GRADLE_CACHING_LINE)].at(-1)?.[1]
       : undefined;
     return { ran, env, caching };
   } finally {
@@ -7850,7 +7958,7 @@ test('every native-android build has the Gradle build cache off in GRADLE_USER_H
   }
   assert.doesNotMatch(
     stripComments(read(NATIVE_ANDROID)),
-    /secrets\.DEPOT_TOKEN|--build-cache|-Dorg\.gradle\.caching|org\.gradle\.caching=true/,
+    /secrets\.DEPOT_TOKEN|--build-cache|-Dorg\.gradle\.caching|org\.gradle\.caching[ \t]*[=: \t][ \t]*true/,
     'nothing in the workflow may pass a Depot token or turn the build cache back on',
   );
 });
