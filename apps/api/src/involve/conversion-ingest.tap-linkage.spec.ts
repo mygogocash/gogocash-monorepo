@@ -127,6 +127,7 @@ function build(
       conversionModel as never,
       activationEventModel as never,
       undefined as never,
+      userModel as never,
     ),
     userModel as never,
     opts.lifecycle as never,

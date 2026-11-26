@@ -1,7 +1,7 @@
 {
   "file": "involve/conversion-ingest.service.ts",
   "module": "involve",
-  "calls": 8,
+  "calls": 7,
   "inTransaction": 2,
   "moved": false,
   "locked": false,
@@ -13,7 +13,7 @@
     },
     {
       "model": "Conversion",
-      "calls": 3,
+      "calls": 2,
       "passingSession": 2
     }
   ]

@@ -14,12 +14,8 @@ import {
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { conversionRowMarket } from './conversion-row-market';
-import { stampUpsizeMaxCapSnapshot } from 'src/withdraw/upsize-max-cap-snapshot';
 import { cutMoney2 } from 'src/withdraw/cut-money';
-import {
-  PURCHASE_TERMS_SNAPSHOT_FIELDS,
-  stampPurchaseTermsSnapshot,
-} from 'src/withdraw/purchase-terms-snapshot';
+import { PURCHASE_TERMS_SNAPSHOT_FIELDS } from 'src/withdraw/purchase-terms-snapshot';
 import {
   CASHBACK_LOCK_FIELDS,
   type CashbackLockStage,
@@ -182,7 +178,7 @@ import {
   type LegacyHoldKeep,
   withoutLegacyKeepStamp,
 } from './hold-keep-record';
-import { PROVIDER_SHOP_FIELDS, stampProviderShop } from './involve-shopee-shop';
+import { PROVIDER_SHOP_FIELDS } from './involve-shopee-shop';
 import {
   PartnerOrderNoticeService,
   type RecordPartnerNoticeInput,
@@ -1296,8 +1292,9 @@ export class ConversionIngestService {
     // missing, rows are stored untyped and the member list types them on read.
     @Optional()
     private readonly rejectionReasons?: RejectionReasonService,
-    // #3106 — the Fee Structure singleton, read only to save a new purchase's
-    // brand terms. Missing = nothing saved; the purchase keeps the live terms.
+    // #3106: the Fee Structure singleton. #6466 Part 9: the stamps, the lock
+    // and the take-back line read it through the port; the service hands it
+    // only to the session forms of the lock and the line (#6466 Part 11).
     @Optional()
     @InjectModel(FeeRate.name)
     private readonly feeRateModel?: Model<FeeRate>,
@@ -1306,11 +1303,15 @@ export class ConversionIngestService {
     // hold, see heldCompensationOf), so InvolveModule registers the model and
     // involve.module.spec asserts it is registered. #6466 Part 7: the read goes
     // through the port; this model is the switch that turns it on, and it is
-    // still handed to applyPartnerReversal.
+    // still handed to the session form of applyPartnerReversal (#6466 Part 9
+    // moved the form without a session behind the port).
     @Optional()
     @InjectModel(WalletAdjustment.name)
     private readonly walletAdjustmentModel?: Model<WalletAdjustment>,
-    // #3106: the brand-terms history the purchase-terms stamp reads.
+    // #3106: the brand-terms history. #6466 Part 9: the purchase-terms stamp
+    // reads it through the port, so the service no longer uses it. It keeps
+    // its place because constructions by position pass `flaggedProgrammes`
+    // after it (the recorded kit and the cap-currency hold spec).
     @Optional()
     @InjectModel(BrandTermsVersion.name)
     private readonly brandTermsVersionModel?: Model<BrandTermsVersion>,
@@ -3394,11 +3395,10 @@ export class ConversionIngestService {
       );
     }
 
-    await this.conversionModel.findOneAndUpdate(
-      { conversion_id: conversionId },
-      priced,
-      { upsert: true, returnDocument: 'after' },
-    );
+    // #6466 Part 9: the whole-row write goes through the port, kept as found
+    // (it relies on whatever unique index the environment holds on
+    // `conversion_id`; production's `conversion_id_1` is unique, S0.10).
+    await this.store.upsertLegacyConversion(conversionId, priced);
     // #3107: this branch always writes the notice (`legacy_applied`, as below).
     if (writeReceipt) writeReceipt.outcome = 'legacy_applied';
     await this.stampUpsizeSnapshot(priced);
@@ -3456,9 +3456,11 @@ export class ConversionIngestService {
   }
 
   /**
-   * `applyPartnerReversal` with this service's stores, unlogged. With a
-   * session (#6358 Part 2 A3) every read and write runs in that transaction
-   * and no store error is caught, a duplicate line key included.
+   * `applyPartnerReversal`, unlogged. Without a session it runs behind the
+   * port (`applyPartnerReversal`, #6466 Part 9), on the adapter's stores.
+   * With a session (#6358 Part 2 A3) it runs here, on this service's stores,
+   * every read and write in that transaction, and no store error is caught, a
+   * duplicate line key included; that form moves in #6466 Part 11.
    */
   private async judgePartnerReversal(
     priced: Record<string, unknown>,
@@ -3466,6 +3468,12 @@ export class ConversionIngestService {
     partner: PartnerStatusReceipt | null,
     session?: ClientSession,
   ): Promise<PartnerReversalVerdict> {
+    const notice = {
+      adapter: lifecycleOptions.adapter,
+      authoritative: lifecycleOptions.authoritative === true,
+      partnerWord: partner?.word,
+    };
+    if (!session) return this.store.applyPartnerReversal(priced, notice);
     return applyPartnerReversal(
       {
         conversionModel: this.conversionModel as never,
@@ -3474,14 +3482,10 @@ export class ConversionIngestService {
         walletAdjustmentModel: (this.walletAdjustmentModel ?? null) as never,
         // #5862 X2: a line follows the order's owner through a merge.
         userModel: this.userModel as never,
-        ...(session ? { session } : {}),
+        session,
       },
       priced,
-      {
-        adapter: lifecycleOptions.adapter,
-        authoritative: lifecycleOptions.authoritative === true,
-        partnerWord: partner?.word,
-      },
+      notice,
     );
   }
 
@@ -3772,23 +3776,19 @@ export class ConversionIngestService {
    * logged and swallowed: the purchase then keeps the live terms, as every
    * purchase did before #3106, and is never stamped later by a re-ingest.
    * With BRAND_TERMS_HISTORY_FROM set, the terms are the ones in force at the
-   * purchase time (#3106).
+   * purchase time (#3106). The stamp runs behind the port
+   * (`stampPurchaseTerms`, #6466 Part 9); a failed history read is warned on
+   * this service's logger, as before.
    */
   private async stampPurchaseTerms(
     conversion: Record<string, unknown>,
     firstStoredFrom: Date,
   ): Promise<void> {
     try {
-      const outcome = await stampPurchaseTermsSnapshot(
-        {
-          conversionModel: this.conversionModel as never,
-          offerModel: this.offerModel as never,
-          feeRateModel: (this.feeRateModel ?? null) as never,
-          termsVersionModel: (this.brandTermsVersionModel ?? null) as never,
-          warn: (message: string) => this.logger.warn(message),
-        },
+      const outcome = await this.store.stampPurchaseTerms(
         conversion,
-        { firstStoredFrom },
+        firstStoredFrom,
+        (message: string) => this.logger.warn(message),
       );
       if (
         outcome === 'fee_missing' ||
@@ -3833,6 +3833,10 @@ export class ConversionIngestService {
    * 0 for a missing commission, and repeats on every re-read of an order that
    * stays at 0, so it is logged, not warned. `raced`, `payout_unreadable` and
    * `fee_limit_unreadable` are warnings.
+   *
+   * Without a session the lock runs behind the port (`lockConfirmedCashback`,
+   * #6466 Part 9), on the adapter's stores, with this logger and `failClosed`
+   * passed through. With one it runs here until #6466 Part 11.
    */
   private async lockCashback(
     conversion: Record<string, unknown>,
@@ -3841,19 +3845,28 @@ export class ConversionIngestService {
     logger: LockLogger = this.logger,
     failClosed = false,
   ): Promise<void> {
+    if (!session) {
+      // #6358 "Q3 legacy: A": the first lock of a fenced write lets a store
+      // error escape with no session too.
+      await this.store.lockConfirmedCashback(
+        conversion,
+        stage,
+        logger,
+        failClosed,
+      );
+      return;
+    }
     await lockConfirmedCashbackAndLog(
       {
         conversionModel: this.conversionModel as never,
         feeRateModel: (this.feeRateModel ?? null) as never,
         // #6358 Part 2 A3: in the caller's transaction, where a store error
         // escapes instead of being swallowed (A2).
-        ...(session ? { session } : {}),
+        session,
       },
       conversion,
       stage,
       logger,
-      // #6358 "Q3 legacy: A": the first lock of a fenced write lets a store
-      // error escape with no session too.
       { failClosed },
     );
   }
@@ -3899,7 +3912,9 @@ export class ConversionIngestService {
    * #2845 — save the upsize Max cap decision on the stored row, once. Off (no
    * reads, no writes) while UPSIZE_MAX_CAP_ENFORCE_FROM is unset. A failure is
    * logged and swallowed: the row then reads the live offer, as every row did
-   * before the snapshot existed, and the next ingest of it tries again.
+   * before the snapshot existed, and the next ingest of it tries again. The
+   * stamp runs behind the port (`stampUpsizeSnapshot`, #6466 Part 9); the
+   * switch is read here, so with it unset the port is not asked.
    */
   private async stampUpsizeSnapshot(
     conversion: Record<string, unknown>,
@@ -3907,14 +3922,7 @@ export class ConversionIngestService {
     const enforceFrom = upsizeMaxCapEnforceFromEnv();
     if (!enforceFrom) return;
     try {
-      await stampUpsizeMaxCapSnapshot(
-        {
-          conversionModel: this.conversionModel as never,
-          offerModel: this.offerModel as never,
-          enforceFrom,
-        },
-        conversion,
-      );
+      await this.store.stampUpsizeSnapshot(conversion, enforceFrom);
     } catch (error) {
       this.logger.warn(
         `upsize_snapshot_failed conversion_id=${String(conversion.conversion_id)} reason=${
@@ -3928,13 +3936,14 @@ export class ConversionIngestService {
    * #2835 — keep Shopee's shop on an Involve Shopee TH order, once
    * (`stampProviderShop`). Bookkeeping only. A failure is logged and
    * swallowed, so it can never block the stamps or the partner word after it,
-   * and the next ingest of the order tries again.
+   * and the next ingest of the order tries again. The stamp runs behind the
+   * port (`stampProviderShop`, #6466 Part 9).
    */
   private async stampProviderShopFields(
     conversion: Record<string, unknown>,
   ): Promise<void> {
     try {
-      await stampProviderShop(this.conversionModel as never, conversion);
+      await this.store.stampProviderShop(conversion);
     } catch (error) {
       this.logger.warn(
         `provider_shop_stamp_failed conversion_id=${String(conversion.conversion_id)} reason=${

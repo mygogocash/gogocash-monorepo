@@ -1,0 +1,204 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/tracking-liveness/64b100000000000000000001/clear-override"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "927",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"39f-4ZtY0STyUZKStjkblFa90tGCgBg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "64b100000000000000000001",
+      "offer_id": 6001,
+      "merchant_id": 7001,
+      "offer_name": "Synthetic Brand 1",
+      "offer_name_display": "Synthetic Brand 1",
+      "source": "involve",
+      "tracking_link_host": "invl.me",
+      "preview_host": "synthetic-shop.example.test",
+      "provider_offer_id": null,
+      "provider_merchant_id": null,
+      "partner_availability": "available",
+      "mintability": {
+        "can_mint": true,
+        "reason": "ok",
+        "product_authority": "preview_url_fallback"
+      },
+      "hop_class": "merchant",
+      "hop_probed_at": null,
+      "hop_status": null,
+      "hop_host": null,
+      "hop_error": null,
+      "remap_previous_offer_id": null,
+      "remap_next_offer_id": null,
+      "relinked_at": null,
+      "relink_from_offer_id": null,
+      "relink_to_offer_id": null,
+      "applied_by_type": "admin",
+      "applied_by_label": "recorder@example.invalid",
+      "applied_at": "2026-11-15T05:26:00.000Z",
+      "unhide_override_reason": null,
+      "hidden_reason": null,
+      "hidden_at": null,
+      "hidden_by_type": null,
+      "hidden_by_label": null,
+      "skip_auto_hide": false,
+      "can_relink": false,
+      "can_unhide": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:26:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "tracking_liveness.unhide",
+        "entity_type": "offer",
+        "entity_id": "64b100000000000000000001",
+        "summary": "Cleared skip-auto-hide override on Synthetic Brand 1",
+        "metadata": {
+          "offer_id": 6001,
+          "merchant_id": 7001,
+          "provider_offer_id": null,
+          "provider_merchant_id": null,
+          "override": false,
+          "skip_auto_hide": false
+        }
+      }
+    ],
+    "logs": [],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "tracking_liveness_skip_auto_hide": false,
+            "tracking_liveness_unhide_override_reason": null,
+            "tracking_liveness_applied_by_type": "admin",
+            "tracking_liveness_applied_by_id": "recorder-admin",
+            "tracking_liveness_applied_by_label": "recorder@example.invalid",
+            "tracking_liveness_applied_at": {
+              "$date": "2026-11-15T05:26:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:26:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b100000000000000000001"
+            },
+            "cashback_allowed": true,
+            "commission_store": 5,
+            "countries_iso": [
+              "TH"
+            ],
+            "disabled": false,
+            "merchant_id": 7001,
+            "offer_id": 6001,
+            "offer_name": "Synthetic Brand 1",
+            "offer_name_display": "Synthetic Brand 1",
+            "partner_availability": "available",
+            "preview_url": "https://www.synthetic-shop.example.test/",
+            "product_type": [],
+            "source": "involve",
+            "status": "approved",
+            "tracking_hop_class": "merchant",
+            "tracking_link": "https://invl.me/synthetic/track",
+            "tracking_liveness_applied_at": {
+              "$date": "2026-11-15T05:26:00.000Z"
+            },
+            "tracking_liveness_applied_by_id": "recorder-admin",
+            "tracking_liveness_applied_by_label": "recorder@example.invalid",
+            "tracking_liveness_applied_by_type": "admin",
+            "tracking_liveness_skip_auto_hide": false,
+            "tracking_liveness_unhide_override_reason": null,
+            "updatedAt": {
+              "$date": "2026-11-15T05:26:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "audit": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:26:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "tracking_liveness.unhide",
+          "entity_type": "offer",
+          "entity_id": "64b100000000000000000001",
+          "summary": "Cleared skip-auto-hide override on Synthetic Brand 1",
+          "metadata": {
+            "offer_id": 6001,
+            "merchant_id": 7001,
+            "provider_offer_id": null,
+            "provider_merchant_id": null,
+            "override": false,
+            "skip_auto_hide": false
+          }
+        }
+      }
+    ],
+    "involve": [
+      [
+        "loadOfferIndex"
+      ]
+    ],
+    "alerts": []
+  }
+}
