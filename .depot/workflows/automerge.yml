@@ -17,6 +17,8 @@
 #     that copy of `scripts/risk-tier.mjs --founder-locked` before `gh pr merge`.
 #     A founderLocked glob, `.depot/**`, `scripts/risk-tier.*`,
 #     `scripts/ci/main-push-reuse.mjs` (it decides whether main's CI re-runs),
+#     every repo file that script imports (the reuse decision runs them; a test
+#     in `scripts/risk-tier.test.mjs` keeps that list whole),
 #     an unreadable changed-file list, or more than 100 changed files logs and
 #     comments "founder-locked path; founder merges" and leaves the PR open.
 name: Automerge
