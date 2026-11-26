@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { scrubGitEnv } from "./lib/scrub-git-env.mjs";
 
 import {
   readAndValidateGitleaksIgnore,
@@ -32,7 +33,7 @@ function git(cwd, ...args) {
     cwd,
     encoding: "utf8",
     env: {
-      ...process.env,
+      ...scrubGitEnv(),
       GIT_AUTHOR_NAME: "Gitleaks Canary",
       GIT_AUTHOR_EMAIL: "gitleaks-canary@test.invalid",
       GIT_COMMITTER_NAME: "Gitleaks Canary",
@@ -76,7 +77,7 @@ test("baseline > metadata is complete, value-free, and matches the ignore", () =
   const sourceIsReachable = spawnSync(
     "git",
     ["merge-base", "--is-ancestor", metadata.source_sha, "HEAD"],
-    { cwd: repoRoot, encoding: "utf8" },
+    { cwd: repoRoot, encoding: "utf8", env: scrubGitEnv() },
   );
   assert.equal(sourceIsReachable.status, 0);
   assert.equal(

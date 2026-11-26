@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/update-user/686501000000000000000001",
+    "body": {
+      "mobile": "0800000001"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "187",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bb-t5JNj7FiVuAYQFlQUTy1K1NyVcw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2026-11-15T07:48:00.000Z",
+      "path": "/admin/update-user/686501000000000000000001"
+    }
+  },
+  "effects": {
+    "wire": [],
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "userService": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/update-user/686501000000000000000001 -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

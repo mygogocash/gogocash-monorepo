@@ -7,9 +7,9 @@
   },
   "counts": {
     "opening": 58,
-    "wrapper": 47,
+    "wrapper": 46,
     "wrapper-caller": 91,
-    "unresolved": 74
+    "unresolved": 82
   },
   "wrappers": [
     {
@@ -21,11 +21,6 @@
       "name": "inOneUnit",
       "file": "admin/brand-grouping/brand-grouping.service.ts",
       "reach": "private"
-    },
-    {
-      "name": "runInOneUnit",
-      "file": "admin/brand-grouping/brand-grouping.unit.ts",
-      "reach": "function"
     },
     {
       "name": "runInOneUnitWithTx",
@@ -442,15 +437,14 @@
       "enclosing": "AdminService.updateCategoryWithIntegrity",
       "via": "execute",
       "ordinal": 1,
-      "models": [
-        "categoryModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.categoryIntegrity.reserveLegacyCategoryRenameInSession",
-        "this.policyMediaCleanup.journalLegacyReplacements"
+        "mongoTokenFor",
+        "this.adminCategory.committedCategory (no session)",
+        "this.categoryIntegrity.reserveLegacyCategoryRenameInSession"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -544,19 +538,6 @@
     {
       "kind": "wrapper",
       "file": "admin/brand-grouping/brand-grouping.unit.ts",
-      "enclosing": "runInOneUnit > enforced",
-      "via": "withIntegrityMutation",
-      "ordinal": 1,
-      "models": [],
-      "collections": [],
-      "sessionPassedTo": [
-        "work"
-      ],
-      "unresolved": true
-    },
-    {
-      "kind": "wrapper",
-      "file": "admin/brand-grouping/brand-grouping.unit.ts",
       "enclosing": "runInOneUnitWithTx > enforced",
       "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
@@ -571,35 +552,37 @@
       "kind": "wrapper-caller",
       "file": "admin/brand-grouping/brand-join.service.ts",
       "enclosing": "BrandJoinService.join",
-      "via": "runInOneUnit",
+      "via": "runInOneUnitWithTx",
       "ordinal": 1,
-      "models": [
-        "brandModel",
-        "joinModel",
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.port.claimProgram",
+        "this.port.createJoin",
+        "this.port.holdCampaignRow",
+        "this.port.touchLiveBrand",
+        "this.sessionOf"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "admin/brand-grouping/brand-join.service.ts",
       "enclosing": "BrandJoinService.undo",
-      "via": "runInOneUnit",
+      "via": "runInOneUnitWithTx",
       "ordinal": 1,
-      "models": [
-        "joinModel",
-        "offerModel",
-        "routeModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.port.countRoutesToProgram",
+        "this.port.markJoinUndone",
+        "this.port.programState",
+        "this.port.releaseProgram",
+        "this.sessionOf"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -841,14 +824,16 @@
       "kind": "opening",
       "file": "admin/partner-lists/partner-lists.service.ts",
       "enclosing": "PartnerListsService.accept",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "baselines"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.acceptInSession"
+        "PartnerListsPort.acceptRefusedList",
+        "PartnerListsPort.readBaseline",
+        "this.acceptInRun"
       ],
       "unresolved": false
     },
@@ -2080,24 +2065,20 @@
       "kind": "wrapper-caller",
       "file": "offer/offer.service.ts",
       "enclosing": "OfferService.removeOfferWithIntegrity",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "conversionModel",
-        "deeplinkModel",
-        "favoriteOfferModel",
-        "missionOrderModel",
-        "offerModel",
-        "searchBoostModel",
-        "topBrandConfigModel",
-        "trackingTapModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.assertOfferMayBeDeleted",
+        "this.offerDelete.deleteFavorites",
+        "this.offerDelete.deleteOfferUnlessProviderBoundInRun",
+        "this.offerDelete.deleteSearchBoosts",
+        "this.offerDelete.findOffer",
+        "this.offerDelete.removeFromTopBrands",
         "this.policyMediaCleanup.journalCommandOwnedAssets"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -2555,59 +2536,53 @@
       "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.recoverExpiredCommands",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.moveExpiredToCompensating"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.recoverExpiredCommands",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 2,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.store.failExpiredAttempt"
+      ],
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.recoverExpiredCommands",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 3,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.renewExpiredCompensation"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.claimCommand",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.claimCommandStep"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "opening",
@@ -2654,6 +2629,7 @@
       "sessionPassedTo": [
         "this.assertSourceIdentityAvailable",
         "this.categoryIntegrity.fenceReady",
+        "this.commitToken",
         "this.findDuplicateCategory",
         "this.mediaCleanup.journalCommandOwnedAssets",
         "this.mediaRegistry.touchAttachInSession"
@@ -2664,14 +2640,14 @@
       "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.beginCompensation",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.store.beginCompensation"
+      ],
+      "unresolved": true
     },
     {
       "kind": "wrapper",

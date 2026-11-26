@@ -59,6 +59,7 @@ import {
   withdrawal,
 } from './testing/recorded-transaction-rows';
 import { TransactionsController } from './transactions.controller';
+import { TRANSACTIONS_PORT_PROVIDER } from './transactions.mongo.adapter';
 import { TransactionsService } from './transactions.service';
 
 /**
@@ -96,7 +97,14 @@ import { TransactionsService } from './transactions.service';
     ]),
   ],
   controllers: [TransactionsController],
-  providers: [TransactionsService, AdminActivityService, RolesGuard],
+  // #6405 Part 2: the service reads and writes through TransactionsPort, as
+  // AdminModule wires it.
+  providers: [
+    TransactionsService,
+    TRANSACTIONS_PORT_PROVIDER,
+    AdminActivityService,
+    RolesGuard,
+  ],
 })
 class TransactionsRecordedModule {}
 

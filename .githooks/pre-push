@@ -189,6 +189,8 @@ fi
 
 if [ "$DELIVERY_SCRIPTS" = 1 ]; then
   run 'repo · delivery guards' npm run test:delivery-scripts
+  # Runs jest for real, so not in the delivery suite's parallel run (#6994).
+  run 'repo · api test shards' npm run test:api-test-shards
   run 'repo · hidden-code tests' npm run test:hidden-code
 fi
 

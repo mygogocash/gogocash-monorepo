@@ -102,16 +102,23 @@
  *     (`import { useRecordedApp as boot }`), with the string literal
  *     '<name>' as its first argument. A recording-name helper joins its first
  *     argument to src/test-support/recorded/: useRecordedApp
- *     (src/test-support/recorded-response.ts) does it itself, and a named
+ *     (src/test-support/recorded-response.ts) does it itself; so does a named
  *     function (a `function`, or an arrow or a function expression held by a
- *     const, let or var) whose body passes its own first parameter on as the
- *     first argument of a recording-name helper, and never binds that name
- *     again, is one too (recordingNameHelpers). Today they are useAdminSlice
- *     (src/test-support/admin-slice.ts), useIdentityApp
- *     (src/admin/testing/admin-identity-recording.ts), useCategoryRoutesApp,
+ *     const, let or var) whose body joins its own first parameter onto the
+ *     recordings root, a `join` or `resolve` call with a string that ends in
+ *     `recorded` and then that parameter (useIdentityApp, which boots its own
+ *     app: src/admin/testing/admin-identity-recording.ts); and a named
+ *     function whose body passes its own first parameter on as the first
+ *     argument of a recording-name helper is one too. Neither may bind that
+ *     name again or assign it (recordingNameHelpers). Today they are
+ *     useAdminSlice (src/test-support/admin-slice.ts), useIdentityApp,
+ *     useActivityRoutes (src/admin/activity/testing/), useCategoryRoutesApp,
  *     useMerchandisingApp and useOfferRoutesApp (src/admin/testing/), and
  *     recordedBillingApp
- *     (src/customer-billing/customer-billing.recorded.mongo.spec.ts).
+ *     (src/customer-billing/customer-billing.recorded.mongo.spec.ts). The file
+ *     that holds a join onto the root still names every folder (below), so the
+ *     specs that import it are selected by any recording as well as by the
+ *     folders their calls bind.
  * A call of a recording-name helper with any other first argument (a
  * variable, a constant, an expression, a template with ${...}, a name bound
  * again) names every recordings folder; a helper the rules above do not
@@ -145,6 +152,7 @@
  * steps, so `depot ci metrics --run <id>` stays the billing source.
  */
 import { execFileSync } from "node:child_process";
+import { scrubGitEnv } from "../lib/scrub-git-env.mjs";
 import {
   appendFileSync,
   existsSync,
@@ -221,6 +229,19 @@ const BINDS_A_BASE = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]*?)?=\
 const RUNS = /\.(ts|tsx|js|mjs|cjs|sh|bash|py)$/;
 /** Joins its first argument to src/test-support/recorded/ (recorded-response.ts: `path.join(RECORDINGS_ROOT, name)`). */
 const ROOT_NAME_HELPER = "useRecordedApp";
+/**
+ * A path segment that is the recordings root: its last segment is `recorded`
+ * ('recorded', 'recorded/', '../../test-support/recorded'), the ending
+ * NAMES_RECORDING_SEGMENTS reads.
+ */
+const RECORDINGS_ROOT_SEGMENT = /(?:^|\/)recorded\/?$/;
+/**
+ * A string that ends in `recorded` (or `recorded/`) with another argument after
+ * it: where a name may be joined onto the recordings root. A quick test of
+ * which files rootJoiningFunctions reads; it only has to let every real match
+ * through, and the function decides.
+ */
+const ROOT_THEN_AN_ARGUMENT = /recorded\/?["'`]\s*,/;
 /** The functions that read recording files; the files that declare them are the recording readers. */
 const RECORDING_READERS = ["useRecordedApp", "recordedResponses", "recordedServiceCalls"];
 const DECLARES_A_RECORDING_READER = new RegExp(`\\bfunction\\s+(?:${RECORDING_READERS.join("|")})\\s*[<(]`);
@@ -477,6 +498,32 @@ function expressionEnd(masked, from) {
 }
 
 /**
+ * The arguments of the call whose brackets sit at `open` and `close` in a
+ * masked source, split at its top-level commas: the text of each (read from
+ * `source`, trimmed) and the index of its first character.
+ */
+function splitArguments(masked, source, open, close) {
+  const args = [];
+  let depth = 0;
+  let start = open + 1;
+  const add = (end) => {
+    const text = source.slice(start, end);
+    args.push({ text: text.trim(), index: start + text.length - text.trimStart().length });
+  };
+  for (let i = open + 1; i < close; i += 1) {
+    const ch = masked[i];
+    if ("([{".includes(ch)) depth += 1;
+    else if (")]}".includes(ch)) depth -= 1;
+    else if (ch === "," && depth === 0) {
+      add(i);
+      start = i + 1;
+    }
+  }
+  add(close);
+  return args;
+}
+
+/**
  * The named functions of a masked source: each name, its first parameter
  * (null for a pattern, a rest parameter or none) and the span of its body. A
  * method, or a function whose type annotations hold brackets, is not found;
@@ -663,6 +710,34 @@ function forwardingFunction(functions, call, masked, scopes) {
 }
 
 /**
+ * The named functions that join their own first parameter onto the recordings
+ * root themselves: a path call (`join`, `resolve` or a local alias) with a
+ * string whose last segment is `recorded` ('../../test-support/recorded'),
+ * then, as the very next argument, the function's first parameter, which the
+ * function never binds again or assigns (forwardingFunction). Such a function
+ * reads recordings folder <its first argument> as useRecordedApp does, with no
+ * other helper behind it: useIdentityApp (src/admin/testing/
+ * admin-identity-recording.ts) boots its own app and joins `name` onto the
+ * root in place of calling useRecordedApp. A join of any other argument (a
+ * constant, a second parameter, a value after another segment) is not one.
+ */
+function rootJoiningFunctions(source, masked, functions, scopes) {
+  const owners = new Set();
+  for (const match of masked.matchAll(pathCallPattern(pathAliases(masked)))) {
+    const open = match.index + match[0].length - 1;
+    const args = splitArguments(masked, source, open, closingBracket(masked, open));
+    for (let i = 0; i + 1 < args.length; i += 1) {
+      const root = PLAIN_STRING.exec(args[i].text)?.[2];
+      const name = args[i + 1];
+      if (root === undefined || !RECORDINGS_ROOT_SEGMENT.test(root)) continue;
+      const owner = forwardingFunction(functions, { index: name.index, value: name.text }, masked, scopes);
+      if (owner !== null) owners.add(owner);
+    }
+  }
+  return owners;
+}
+
+/**
  * The names a file calls the recording-name helpers by: each helper, and
  * each local alias (`import { useRecordedApp as boot }`,
  * `const { useRecordedApp: boot } = require(...)`).
@@ -680,16 +755,23 @@ function helperNamesIn(masked, helpers) {
 
 /**
  * The recording-name helpers, each with the files where it passes its first
- * parameter on: ROOT_NAME_HELPER, and every named function whose body passes
- * its own first parameter on as the first argument of a recording-name
- * helper, until no new one turns up. `sources` maps each code file to its
- * text; `parse(file)` gives its mask and named functions.
+ * parameter on: ROOT_NAME_HELPER, every named function that joins its own
+ * first parameter onto the recordings root itself (rootJoiningFunctions), and
+ * every named function whose body passes its own first parameter on as the
+ * first argument of a recording-name helper, until no new one turns up.
+ * `sources` maps each code file to its text; `parse(file)` gives its mask and
+ * named functions.
  */
 function recordingNameHelpers(sources, parse) {
-  const helpers = new Map([
-    [ROOT_NAME_HELPER, new Set()],
-    ["useIdentityApp", new Set(["src/admin/testing/admin-identity-recording.ts"])],
-  ]);
+  const helpers = new Map([[ROOT_NAME_HELPER, new Set()]]);
+  for (const [file, source] of sources) {
+    if (!ROOT_THEN_AN_ARGUMENT.test(source)) continue;
+    const { masked, functions, scopes } = parse(file);
+    for (const owner of rootJoiningFunctions(source, masked, functions, scopes)) {
+      if (!helpers.has(owner.name)) helpers.set(owner.name, new Set());
+      helpers.get(owner.name).add(file);
+    }
+  }
   for (let grew = true; grew; ) {
     grew = false;
     const names = new Set(helpers.keys());
@@ -857,22 +939,7 @@ function namedPaths({ text, source, masked, repoFile, specifiers, typeOnly, repo
     if (!fromDirname && !inCall && !specifiers.includes(match[2]) && !typeOnly.has(match[2])) place(workingFolder, [value], template, true);
   }
   // Each path call's arguments, split at its top-level commas.
-  const callArgs = callSpans.map(([open, close]) => {
-    const args = [];
-    let depth = 0;
-    let start = open + 1;
-    for (let i = open + 1; i < close; i += 1) {
-      const ch = masked[i];
-      if ("([{".includes(ch)) depth += 1;
-      else if (")]}".includes(ch)) depth -= 1;
-      else if (ch === "," && depth === 0) {
-        args.push(source.slice(start, i).trim());
-        start = i + 1;
-      }
-    }
-    args.push(source.slice(start, close).trim());
-    return args;
-  });
+  const callArgs = callSpans.map(([open, close]) => splitArguments(masked, source, open, close).map(({ text: arg }) => arg));
   const literal = (arg) => PLAIN_STRING.exec(arg)?.[2] ?? null;
   // Path constants: each name a declaration binds to `__dirname`,
   // `process.cwd()` or a path call read below with string segments only,
@@ -1215,7 +1282,12 @@ export function selectAffected({ specs, changed, outside = [], graph, hasModuleF
 }
 
 function git(args, cwd) {
-  return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  return execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    env: scrubGitEnv(),
+  });
 }
 
 /**

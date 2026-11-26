@@ -1,0 +1,35 @@
+{
+  "file": "admin/transactions/transactions.mongo.adapter.ts",
+  "module": "admin/transactions",
+  "calls": 16,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Conversion or Withdraw",
+      "calls": 5,
+      "passingSession": 0
+    },
+    {
+      "model": "Conversion",
+      "calls": 4,
+      "passingSession": 0
+    },
+    {
+      "model": "Withdraw",
+      "calls": 4,
+      "passingSession": 0
+    },
+    {
+      "model": "AdminActivityEvent",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "UserMyCashback",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

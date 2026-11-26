@@ -1,0 +1,15 @@
+{
+  "file": "tracking-tap/tap-snapshot.ts",
+  "module": "tracking-tap",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "TrackingTap",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

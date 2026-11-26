@@ -1,0 +1,15 @@
+{
+  "file": "partner/partner-circuit-breaker.service.ts",
+  "module": "partner",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "PartnerCircuitBreakerEvent",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

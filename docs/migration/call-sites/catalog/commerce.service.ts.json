@@ -1,0 +1,40 @@
+{
+  "file": "catalog/commerce.service.ts",
+  "module": "catalog",
+  "calls": 36,
+  "inTransaction": 1,
+  "moved": false,
+  "locked": true,
+  "models": [
+    {
+      "model": "CommerceOrder",
+      "calls": 11,
+      "passingSession": 1
+    },
+    {
+      "model": "CatalogProduct",
+      "calls": 9,
+      "passingSession": 0
+    },
+    {
+      "model": "PaymentAttempt",
+      "calls": 6,
+      "passingSession": 0
+    },
+    {
+      "model": "Cart",
+      "calls": 5,
+      "passingSession": 0
+    },
+    {
+      "model": "User",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "InventoryReservation",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

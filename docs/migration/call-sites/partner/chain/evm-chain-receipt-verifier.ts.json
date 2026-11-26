@@ -1,0 +1,15 @@
+{
+  "file": "partner/chain/evm-chain-receipt-verifier.ts",
+  "module": "partner/chain",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "PartnerChainClaim",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}
