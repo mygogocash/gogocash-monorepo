@@ -1,0 +1,15 @@
+{
+  "file": "analytics/posthog-person-deletion.mongo.adapter.ts",
+  "module": "analytics",
+  "calls": 18,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "PosthogPersonDeletion",
+      "calls": 18,
+      "passingSession": 0
+    }
+  ]
+}

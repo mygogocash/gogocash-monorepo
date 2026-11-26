@@ -21,6 +21,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { scrubGitEnv } from "./lib/scrub-git-env.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const promoteScript = resolve(repoRoot, "scripts/promote.sh");
@@ -44,9 +45,7 @@ const ambientGitVariables = [
 ];
 
 function isolatedGitEnv(env = process.env) {
-  const isolated = { ...env };
-  for (const variable of ambientGitVariables) delete isolated[variable];
-  return isolated;
+  return scrubGitEnv(env);
 }
 
 function git(cwd, ...args) {
@@ -144,7 +143,10 @@ function runPromote(cwd, args, options = {}) {
   ];
   const checksPath = join(fixtureRoot, "checks.json");
   const reviewsPath = join(fixtureRoot, "reviews.json");
-  writeFileSync(checksPath, JSON.stringify({ total_count: checks.length, check_runs: checks }));
+  // A check run with no app named is one Depot Checks (on .depot/check-run-apps.json) posted;
+  // release-readiness.mjs reads every page, as `gh api --paginate --slurp` returns them.
+  const runs = checks.map((check) => ("app" in check ? check : { ...check, app: { id: 4964980 } }));
+  writeFileSync(checksPath, JSON.stringify([{ total_count: runs.length, check_runs: runs }]));
   writeFileSync(
     reviewsPath,
     JSON.stringify([
@@ -171,7 +173,10 @@ function runPromote(cwd, args, options = {}) {
 set -euo pipefail
 endpoint="\${@: -1}"
 case "$endpoint" in
-  *"/check-runs?"*) exec cat "${checksPath}" ;;
+  *"/check-runs?"*)
+    [[ "$*" == *"--paginate"* && "$*" == *"--slurp"* ]] || { echo "check runs must be read on every page" >&2; exit 2; }
+    exec cat "${checksPath}"
+    ;;
 ${pullCases}
   *"/pulls/42/reviews?"*) exec cat "${reviewsPath}" ;;
   *"/collaborators/"*"/permission"*)

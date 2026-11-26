@@ -1,0 +1,72 @@
+{
+  "file": "admin/subscriptions/subscriptions.service.ts",
+  "wrappers": [
+    {
+      "name": "inTransaction",
+      "file": "admin/subscriptions/subscriptions.service.ts",
+      "reach": "private"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/subscriptions/subscriptions.service.ts",
+      "enclosing": "SubscriptionsService.createPlan",
+      "via": "inTransaction",
+      "ordinal": 1,
+      "models": [
+        "plans"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.appendPlanActivity"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/subscriptions/subscriptions.service.ts",
+      "enclosing": "SubscriptionsService.updatePlan",
+      "via": "inTransaction",
+      "ordinal": 1,
+      "models": [
+        "plans"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.appendPlanActivity",
+        "this.plans.update"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/subscriptions/subscriptions.service.ts",
+      "enclosing": "SubscriptionsService.deletePlan",
+      "via": "inTransaction",
+      "ordinal": 1,
+      "models": [
+        "plans"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.appendPlanActivity",
+        "this.plans.deleteById"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "admin/subscriptions/subscriptions.service.ts",
+      "enclosing": "SubscriptionsService.inTransaction",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "work (work passed in)"
+      ],
+      "unresolved": true
+    }
+  ]
+}

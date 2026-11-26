@@ -134,15 +134,22 @@ Link the PR to the T3 thread when `link_pull_request` exists.
 ## 4. Merge on green
 
 A new PR's rollup starts **empty** and reads as all-green. `gh pr checks
---watch` has the same flaw. Poll the gate by name:
+--watch` has the same flaw. A read of the gate by name alone is no better: any
+Depot job token can post a run named `CI / CI gate` (as app 219785, Depot Code
+Access), and `filter=latest` hides an earlier gate run that failed. Poll the
+gate with the pinned reader:
 
 ```bash
-gh api "repos/mygogocash/gogocash-monorepo/commits/<head-sha>/check-runs?filter=latest&per_page=100" \
-  --jq '.check_runs[] | select(.name=="CI / CI gate") | "\(.status) \(.conclusion)"'
+.claude/skills/gogocash-card-delivery/scripts/gate.sh <n>
 ```
 
-Keep polling until it prints `completed success`. No output means the gate has
-not started. If it fails, fix it, push, and poll again.
+It prints `<n> <head-sha> <status> <conclusion>` for the gate on that exact
+head. It counts only runs from the apps in the `.depot/check-run-apps.json` of
+the checkout that holds the script; for a PR that changes that file, run it
+from a checkout of `main`. If any accepted gate run failed or is still running,
+that is what it prints. Keep polling until it prints `completed success`.
+`none` means the gate has not started, or only another app posted one. `ERROR`
+means the read failed: never a pass. If it fails, fix it, push, and poll again.
 
 **Stale base.** A PR green on its own head can still break `main` after `main`
 moves (#5318 review, H1: a test that landed 32 s after the gate passed turned
@@ -167,18 +174,18 @@ The pre-commit hook refuses staged markers, and CI refuses markers in the lines
 a PR adds, which also catches a rebase or a `--no-verify` commit
 (`scripts/check-conflict-markers.mjs`).
 
-**Generated inventories.** The call-site lists are per-module rows
-(`docs/migration/call-sites.rows.jsonl` and `stage-1-modules.rows.jsonl`) and
-the Mongo feature inventory is per-file rows
-(`docs/migration/mongo-feature-inventory.rows.jsonl`), so two PRs that touch
-different modules or files merge without a conflict (#6667). A new file's row
-that lands directly before a row another PR changed still conflicts:
-regenerate, as below. Never
-merge a generated list by hand. After EVERY merge of `main`, conflict or not,
-regenerate from the merged code and check: two PRs that each move a call in the
-same module can merge cleanly into a row that is wrong by one, and only the
-regeneration (or the guard spec in CI) shows it. On a conflict, take either
-side first.
+**Generated inventories.** The call-site lists are per-file shards under
+`docs/migration/call-sites/` (#6982), so two PRs that touch different source
+files merge without a conflict. Two PRs that edit the same source file
+conflict on that file's shard, or merge cleanly into a shard that is wrong by
+one, which `every shard matches the scan` fails. The rows files
+(`call-sites.rows.jsonl` and `stage-1-modules.rows.jsonl`) are `--totals` only
+and are not what a Part commits. The Mongo feature inventory is still per-file
+rows in one file (`docs/migration/mongo-feature-inventory.rows.jsonl`): two
+PRs on different files merge cleanly, but a new file's row that lands directly
+before a row another PR changed still conflicts. Never merge a generated shard
+or list by hand. After EVERY merge of `main`, conflict or not, regenerate from
+the merged code and check `git status`. On a conflict, take either side first.
 
 ```bash
 npm run audit:call-sites -w gogocash-api

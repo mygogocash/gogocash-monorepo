@@ -75,24 +75,6 @@ const RATE_LIMIT_ERROR_CODES = new Set<string>([
 ]);
 
 /**
- * Why the slip-read codes are here: `POST /spend/slips/read` is the only spend
- * path that reports a parse failure through an exception rather than a job
- * document, and the add panel picks different copy per code — "no QR on that
- * photo" versus "that is not a slip" versus "over 12 MB". Without the
- * passthrough all five collapse into the generic import failure line.
- *
- * None of them carries anything but the code itself: they describe the file
- * the member just chose, not our internals.
- */
-const SLIP_READ_ERROR_CODES = new Set<string>([
-  'SLIP_NO_QR',
-  'SLIP_OCR_EMPTY',
-  'NOT_A_SLIP',
-  'TOO_LARGE',
-  'BAD_AMOUNT',
-]);
-
-/**
  * Play Integrity refusals on the withdraw money routes. The app words its
  * error from the code, and for PLAY_INTEGRITY_FAILED may open the Google Play
  * dialog named in `remediation` — so both must survive this filter. Nothing
@@ -136,7 +118,6 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // that is not the admin server (security decision 05). Only the code passes.
   'ADMIN_FORWARDER_REQUIRED',
   ...RATE_LIMIT_ERROR_CODES,
-  ...SLIP_READ_ERROR_CODES,
   ...PLAY_INTEGRITY_ERROR_CODES,
   // Support chat + admin Customer Inbox, and the campaign admin + "GoGoCash
   // updates" routes: the shared contract lists are the codes those clients

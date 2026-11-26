@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { type CallSite } from './call-site-inventory';
+import {
+  callSiteShards,
+  type CallSite,
+  type CallSiteShard,
+} from './call-site-inventory';
 import { serializeRows } from './inventory-rows';
 import { byCodeUnit } from './mongo-feature-inventory';
 
@@ -14,7 +18,7 @@ import { byCodeUnit } from './mongo-feature-inventory';
  */
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-/** Committed with every Part and checked by the guard spec: one row per module (#6667). */
+/** Written only by `--totals`. The guard spec sums the call-site shards instead. */
 export const STAGE_1_ROWS_PATH = path.join(
   REPO_ROOT,
   'docs/migration/stage-1-modules.rows.jsonl',
@@ -121,97 +125,116 @@ const byCallsThenName =
   (a: T, b: T) =>
     b.calls - a.calls || byCodeUnit(name(a), name(b));
 
-/** An adapter behind a port, by its name (the convention of `scripts/lint-model-injection.mjs`). */
-const ADAPTER_FILE = /\.mongo\.adapter\.ts$/;
+const emptyModuleRow = (
+  module: string,
+): Omit<ModuleRow, 'models' | 'files' | 'distinctModels'> => ({
+  module,
+  calls: 0,
+  passingSession: 0,
+  movedCalls: 0,
+  movedPassingSession: 0,
+  lockedCalls: 0,
+  lockedPassingSession: 0,
+  lockedRemainingCalls: 0,
+  lockedRemainingPassingSession: 0,
+});
 
-export function buildStage1Modules(
-  sites: CallSite[],
-  isLocked: (file: string) => boolean,
-): Stage1Modules {
+/**
+ * Every module row, by summing that module's file shards. A file is one
+ * shard, so `files` is the shard count. `moved` and `locked` are file flags:
+ * the call counts of a flagged shard add to the matching module fields.
+ * `lockedRemaining*` counts a shard that is locked and not moved.
+ */
+export function moduleRowsFromShards(
+  shards: readonly CallSiteShard[],
+): ModuleRow[] {
   const folders = new Map<
     string,
     {
-      files: Set<string>;
+      files: number;
       models: Map<string, ModelRow>;
       row: Omit<ModuleRow, 'models' | 'files' | 'distinctModels'>;
     }
   >();
-  for (const site of sites) {
-    const folder = folders.get(site.module) ?? {
-      files: new Set<string>(),
+  for (const shard of shards) {
+    const folder = folders.get(shard.module) ?? {
+      files: 0,
       models: new Map<string, ModelRow>(),
-      row: {
-        module: site.module,
-        calls: 0,
-        passingSession: 0,
-        movedCalls: 0,
-        movedPassingSession: 0,
-        lockedCalls: 0,
-        lockedPassingSession: 0,
-        lockedRemainingCalls: 0,
-        lockedRemainingPassingSession: 0,
-      },
+      row: emptyModuleRow(shard.module),
     };
-    folders.set(site.module, folder);
-    const model = folder.models.get(site.model) ?? {
-      model: site.model,
-      calls: 0,
-      passingSession: 0,
-    };
-    folder.models.set(site.model, model);
-    const session = site.inTransaction ? 1 : 0;
-    const locked = isLocked(site.file);
-    folder.files.add(site.file);
-    folder.row.calls += 1;
-    folder.row.passingSession += session;
-    model.calls += 1;
-    model.passingSession += session;
-    const moved = ADAPTER_FILE.test(site.file);
-    if (moved) {
-      folder.row.movedCalls += 1;
-      folder.row.movedPassingSession += session;
+    folders.set(shard.module, folder);
+    folder.files += 1;
+    folder.row.calls += shard.calls;
+    folder.row.passingSession += shard.inTransaction;
+    if (shard.moved) {
+      folder.row.movedCalls += shard.calls;
+      folder.row.movedPassingSession += shard.inTransaction;
     }
-    if (locked) {
-      folder.row.lockedCalls += 1;
-      folder.row.lockedPassingSession += session;
-      if (!moved) {
-        folder.row.lockedRemainingCalls += 1;
-        folder.row.lockedRemainingPassingSession += session;
+    if (shard.locked) {
+      folder.row.lockedCalls += shard.calls;
+      folder.row.lockedPassingSession += shard.inTransaction;
+      if (!shard.moved) {
+        folder.row.lockedRemainingCalls += shard.calls;
+        folder.row.lockedRemainingPassingSession += shard.inTransaction;
       }
     }
+    for (const model of shard.models) {
+      const row = folder.models.get(model.model) ?? {
+        model: model.model,
+        calls: 0,
+        passingSession: 0,
+      };
+      row.calls += model.calls;
+      row.passingSession += model.passingSession;
+      folder.models.set(model.model, row);
+    }
   }
-  const remainingPairs = new Set<string>();
-  const remainingModels = new Set<string>();
-  const perFolder = new Map<string, { calls: number; models: Set<string> }>();
-  for (const site of sites) {
-    if (ADAPTER_FILE.test(site.file)) continue;
-    const f = perFolder.get(site.module) ?? {
-      calls: 0,
-      models: new Set<string>(),
-    };
-    f.calls += 1;
-    f.models.add(site.model);
-    perFolder.set(site.module, f);
-    remainingPairs.add(JSON.stringify([site.module, site.model]));
-    remainingModels.add(site.model);
-  }
-  const modules = [...folders.values()]
+  return [...folders.values()]
     .map(({ files, models, row }) => ({
       ...row,
       distinctModels: models.size,
-      files: files.size,
+      files,
       models: [...models.values()].sort(byCallsThenName((r) => r.model)),
     }))
     .sort(byCallsThenName((r) => r.module));
+}
+
+/** The stage-1 table, derived only by summing file shards. */
+export function stage1ModulesFromShards(
+  shards: readonly CallSiteShard[],
+): Stage1Modules {
+  const modules = moduleRowsFromShards(shards);
+  const remainingPairs = new Set<string>();
+  const remainingModels = new Set<string>();
+  const allModels = new Set<string>();
+  const perFolder = new Map<string, { calls: number; models: Set<string> }>();
+  let calls = 0;
+  let passingSession = 0;
+  for (const shard of shards) {
+    calls += shard.calls;
+    passingSession += shard.inTransaction;
+    for (const model of shard.models) allModels.add(model.model);
+    if (shard.moved) continue;
+    const folder = perFolder.get(shard.module) ?? {
+      calls: 0,
+      models: new Set<string>(),
+    };
+    for (const model of shard.models) {
+      folder.calls += model.calls;
+      folder.models.add(model.model);
+      remainingPairs.add(JSON.stringify([shard.module, model.model]));
+      remainingModels.add(model.model);
+    }
+    perFolder.set(shard.module, folder);
+  }
   return {
     definitions: DEFINITIONS,
     counts: {
-      'model calls': sites.length,
-      'model calls that pass a session': sites.filter((s) => s.inTransaction)
-        .length,
+      'model calls': calls,
+      'model calls that pass a session': passingSession,
       'module folders': modules.length,
-      'distinct models': new Set(sites.map((s) => s.model)).size,
-      'files with a model call': new Set(sites.map((s) => s.file)).size,
+      'distinct models': allModels.size,
+      'files with a model call': shards.length,
     },
     modules,
     options: buildOptions(
@@ -229,6 +252,13 @@ export function buildStage1Modules(
         .slice(0, 10),
     ),
   };
+}
+
+export function buildStage1Modules(
+  sites: CallSite[],
+  isLocked: (file: string) => boolean,
+): Stage1Modules {
+  return stage1ModulesFromShards(callSiteShards(sites, isLocked));
 }
 
 /**
@@ -685,7 +715,7 @@ export function renderStage1ModulesMarkdown(
   return `${[
     '# Model calls per module folder, for the Stage 1 re-plan (#6529)',
     '',
-    'Generated by `npm run audit:call-sites -w gogocash-api -- --totals`. Do not edit by hand. This page is refreshed with `--totals` by whoever ends a merge batch, and may be behind the rows file `stage-1-modules.rows.jsonl`, which every Part regenerates and a test checks. For current numbers at any commit, run `--totals` locally. Counts only: no file name, function or line. The explanation and the limits are in [stage-1-replan.md](stage-1-replan.md).',
+    'Generated by `npm run audit:call-sites -w gogocash-api -- --totals`. Do not edit by hand. This page is refreshed with `--totals` by whoever ends a merge batch, and may be behind the shard files under `docs/migration/call-sites/`, which every Part regenerates and a test checks. For current numbers at any commit, run `--totals` locally. Counts only: no file name, function or line. `stage-1-modules.rows.jsonl` is written only with `--totals` and may be behind those shards. The explanation and the limits are in [stage-1-replan.md](stage-1-replan.md).',
     '',
     '## Terms',
     '',

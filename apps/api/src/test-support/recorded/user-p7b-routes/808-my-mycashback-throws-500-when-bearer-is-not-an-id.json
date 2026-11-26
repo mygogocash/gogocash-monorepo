@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/user/balance/me/mycashback"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "128",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"80-gjpkO+HEhD5sdinnaiuEEf5Kqos\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T18:28:00.000Z",
+      "path": "/user/balance/me/mycashback"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /user/balance/me/mycashback -> 500: input must be a 24 character hex string, 12 byte Uint8Array, or an integer",
+          "BSONError: input must be a 24 character hex string, 12 byte Uint8Array, or an integer"
+        ]
+      }
+    ]
+  }
+}

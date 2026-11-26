@@ -188,6 +188,7 @@ describeLocalMongo(
           conversionModel as never,
           undefined as never,
           undefined as never,
+          userModel as never,
         ),
         userModel as never,
         lifecycle,

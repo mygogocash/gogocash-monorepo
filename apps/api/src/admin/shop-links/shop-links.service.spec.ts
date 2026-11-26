@@ -12,6 +12,7 @@ import {
   SHOP_LINK_REQUIRED_INDEXES,
   SHOP_LINK_INDEXES_NOT_READY,
 } from './shop-link-index.migration';
+import { MongoShopLinksAdapter } from './shop-links.mongo.adapter';
 import { ShopLinksService } from './shop-links.service';
 
 const ACTOR = { id: 'admin-1', label: 'ops@gogocash.co' };
@@ -132,11 +133,16 @@ function makeService(
   const conversionModel = {
     aggregate: jest.fn().mockResolvedValue(orderCounts),
   };
+  // #6402 Part 30: the service reads and writes through the port's MongoDB
+  // adapter, over the same stand-ins (the feed model is the import's).
   const service = new ShopLinksService(
-    shopLinkModel as never,
-    offerModel as never,
+    new MongoShopLinksAdapter(
+      shopLinkModel as never,
+      offerModel as never,
+      conversionModel as never,
+      {} as never,
+    ),
     activity as never,
-    conversionModel as never,
   );
   return {
     service,

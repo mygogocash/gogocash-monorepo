@@ -1,0 +1,146 @@
+{
+  "call": {
+    "method": "reattributeQuarantined",
+    "legacyOutbox": ":vN"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "promoted": 1,
+      "awards": [
+        {
+          "source_type": "partner_action",
+          "source_event_id": "partner:minipay:evt-reattribute-legacy:v2",
+          "available_at": "2026-11-22T05:00:00.000Z",
+          "payload": {
+            "user_id": "66f000000000000000000001",
+            "partner_key": "minipay",
+            "action_key": "signup",
+            "legacy": "v2"
+          }
+        }
+      ]
+    }
+  },
+  "effects": {
+    "flushAsync": null,
+    "logs": [
+      {
+        "level": "log",
+        "message": "Promoted 1 partner receipt(s) for provider=minipay external=0xfake0000000000000000000000000000000099"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000099",
+          "outcome": "quarantined",
+          "quarantine_reason": "PARTNER_IDENTITY_UNLINKED",
+          "user_id": null
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "partner_apps",
+        "filter": {
+          "partner_key": "minipay"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "partner_action",
+          "source_event_id": "partner:minipay:evt-reattribute-legacy"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "partner_action",
+          "source_event_id": {
+            "$regex": "^partner:minipay:evt-reattribute-legacy:v\\d+$"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "findAndModify",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "_id": {
+            "$oid": "66f100000000000000000109"
+          },
+          "outcome": "quarantined",
+          "quarantine_reason": "PARTNER_IDENTITY_UNLINKED",
+          "user_id": null
+        },
+        "update": {
+          "$set": {
+            "user_id": {
+              "$oid": "66f000000000000000000001"
+            },
+            "outcome": "accepted",
+            "quarantine_reason": null,
+            "updatedAt": {
+              "$date": "2026-11-22T06:15:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      }
+    ],
+    "partnerApps": [],
+    "partnerCredentials": [],
+    "partnerReceipts": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "66f100000000000000000109"
+          },
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-reattribute-legacy",
+          "action_key": "signup",
+          "outcome": "accepted",
+          "quarantine_reason": null,
+          "user_id": {
+            "$oid": "66f000000000000000000001"
+          },
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000099",
+          "occurred_at": {
+            "$date": "2026-11-22T05:00:00.000Z"
+          },
+          "config_revision": 3,
+          "updatedAt": {
+            "$date": "2026-11-22T06:15:00.000Z"
+          }
+        }
+      }
+    ],
+    "breakerEvents": [],
+    "questOutbox": []
+  }
+}

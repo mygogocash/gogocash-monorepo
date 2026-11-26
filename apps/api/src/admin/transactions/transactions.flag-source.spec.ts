@@ -30,6 +30,7 @@ import {
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { TransactionsController } from './transactions.controller';
+import { MongoTransactionsAdapter } from './transactions.mongo.adapter';
 import { TransactionsService } from './transactions.service';
 
 /**
@@ -312,10 +313,13 @@ function harness(
     }),
   };
   const service = new TransactionsService(
-    conversions.model as never,
-    withdraws.model as never,
+    new MongoTransactionsAdapter(
+      conversions.model as never,
+      withdraws.model as never,
+      {} as never,
+      {} as never,
+    ),
     activity as never,
-    {} as never,
     new MongoUserReadAdapter({} as never),
   );
   return { service, conversions, withdraws, activity, events };
@@ -909,10 +913,13 @@ describe('Every new transaction.flag event names the row market (#5305)', () => 
     const activity = new AdminActivityService(store.model as never);
     const conversions = storeOver(CONVERSIONS);
     const service = new TransactionsService(
-      conversions.model as never,
-      storeOver(WITHDRAWALS).model as never,
+      new MongoTransactionsAdapter(
+        conversions.model as never,
+        storeOver(WITHDRAWALS).model as never,
+        {} as never,
+        {} as never,
+      ),
       activity,
-      {} as never,
       new MongoUserReadAdapter({} as never),
     );
     await service.flagTransaction(
@@ -946,10 +953,13 @@ describe('Every new transaction.flag event names the row market (#5305)', () => 
     const store = activityStore();
     const activity = new AdminActivityService(store.model as never);
     const service = new TransactionsService(
-      storeOver(CONVERSIONS).model as never,
-      storeOver(WITHDRAWALS).model as never,
+      new MongoTransactionsAdapter(
+        storeOver(CONVERSIONS).model as never,
+        storeOver(WITHDRAWALS).model as never,
+        {} as never,
+        {} as never,
+      ),
       activity,
-      {} as never,
       new MongoUserReadAdapter({} as never),
     );
     await expect(

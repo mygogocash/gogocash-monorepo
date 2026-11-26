@@ -25,6 +25,7 @@ import {
   Conversion,
   ConversionSchema,
 } from '../src/withdraw/schemas/conversion.schema';
+import { MongoRejectionReasonAdapter } from '../src/involve/rejection-reason.mongo.adapter';
 import { RejectionReasonService } from '../src/involve/rejection-reason.service';
 import {
   parseRejectionReasonBackfillOptions,
@@ -105,7 +106,9 @@ async function main() {
       {
         conversionModel:
           conversionModel as unknown as RejectionReasonBackfillConversionModel,
-        rejectionReasons: new RejectionReasonService(unmappedModel, mapModel),
+        rejectionReasons: new RejectionReasonService(
+          new MongoRejectionReasonAdapter(unmappedModel, mapModel),
+        ),
       },
       options,
     );

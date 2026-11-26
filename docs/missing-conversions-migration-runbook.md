@@ -458,6 +458,11 @@ Only after development passes may the owner repeat sections 2-7 with:
 - authenticated `admin-staging.gogocash.co` and
   `app-staging.gogocash.co` against `api-staging.gogocash.co`.
 
+`admin-staging` and `app-staging` were retired on 25 Nov 2026, on Fronk's word,
+so the last item names hosts that no longer serve staging. Read
+[Environments and hosts](../knowledge/delivery/environments.md) for the hosts
+staging uses now before this run.
+
 Do not reuse development authorization or evidence. Close #351 only after the
 staging apply is authorized, rerun proves zero changes, quarantines have an
 explicit disposition, marker cleanup/absence passes, and the evidence privacy

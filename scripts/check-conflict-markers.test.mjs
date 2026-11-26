@@ -28,6 +28,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import { findConflictMarkers } from "./check-conflict-markers.mjs";
+import { scrubGitEnv } from "./lib/scrub-git-env.mjs";
 
 const script = fileURLToPath(new URL("./check-conflict-markers.mjs", import.meta.url));
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -48,9 +49,7 @@ const SPLIT = "=".repeat(7);
 const THEIRS = `${">".repeat(7)} origin/main`;
 
 // A hook that runs these tests must not point the fixture repos at its own.
-const env = Object.fromEntries(
-  Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
-);
+const env = scrubGitEnv();
 
 const IDENTITY = [
   "-c",

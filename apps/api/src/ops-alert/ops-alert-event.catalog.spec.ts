@@ -1146,6 +1146,24 @@ describe('ops.account.erasure_incomplete', () => {
     );
     expect(rendered.subject).not.toContain('0 ');
   });
+
+  it('given a machine reason > then the Cause row carries it', () => {
+    const rendered = renderOpsAlertEvent('ops.account.erasure_incomplete', {
+      count: '0',
+      loginsPending: '2',
+      reason: 'missing_credential',
+      occurredAt: '2026-11-22',
+    });
+
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: 'Cause',
+          value: 'missing_credential',
+        }),
+      ]),
+    );
+  });
 });
 
 /**

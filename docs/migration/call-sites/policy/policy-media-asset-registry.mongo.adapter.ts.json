@@ -1,0 +1,30 @@
+{
+  "file": "policy/policy-media-asset-registry.mongo.adapter.ts",
+  "module": "policy",
+  "calls": 10,
+  "inTransaction": 10,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "PolicyMediaAssetRegistry",
+      "calls": 7,
+      "passingSession": 7
+    },
+    {
+      "model": "Brand",
+      "calls": 1,
+      "passingSession": 1
+    },
+    {
+      "model": "Category",
+      "calls": 1,
+      "passingSession": 1
+    },
+    {
+      "model": "Offer",
+      "calls": 1,
+      "passingSession": 1
+    }
+  ]
+}

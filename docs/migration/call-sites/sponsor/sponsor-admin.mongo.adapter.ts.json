@@ -1,0 +1,40 @@
+{
+  "file": "sponsor/sponsor-admin.mongo.adapter.ts",
+  "module": "sponsor",
+  "calls": 30,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "SponsorAccount",
+      "calls": 6,
+      "passingSession": 0
+    },
+    {
+      "model": "SponsorInvoice",
+      "calls": 6,
+      "passingSession": 0
+    },
+    {
+      "model": "SponsoredMission",
+      "calls": 6,
+      "passingSession": 0
+    },
+    {
+      "model": "SponsorCampaign",
+      "calls": 5,
+      "passingSession": 0
+    },
+    {
+      "model": "SponsorLink",
+      "calls": 5,
+      "passingSession": 0
+    },
+    {
+      "model": "AttributionEvent",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

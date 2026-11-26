@@ -1,0 +1,93 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/activity"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "41",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"29-2ECpYb9SNS/Qga4RU8YzS4cX55M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [],
+      "total": 0,
+      "page": 1,
+      "limit": 20
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "admin_activity_events",
+        "pipeline": [
+          {
+            "$match": {
+              "access_kind": {
+                "$ne": "read"
+              },
+              "metadata.market": {
+                "$in": []
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {
+          "access_kind": {
+            "$ne": "read"
+          },
+          "metadata.market": {
+            "$in": []
+          }
+        },
+        "limit": 20,
+        "sort": [
+          [
+            "occurred_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate admin_activity_events {\"aggregate\":\"admin_activity_events\",\"pipeline\":[{\"$match\":{\"access_kind\":{\"$ne\":\"read\"},\"metadata.market\":{\"$in\":[]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find admin_activity_events {\"find\":\"admin_activity_events\",\"filter\":{\"access_kind\":{\"$ne\":\"read\"},\"metadata.market\":{\"$in\":[]}},\"sort\":{\"occurred_at\":-1},\"skip\":0,\"limit\":20}",
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": []
+  }
+}

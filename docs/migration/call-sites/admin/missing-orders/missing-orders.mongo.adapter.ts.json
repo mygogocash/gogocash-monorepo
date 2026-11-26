@@ -1,0 +1,50 @@
+{
+  "file": "admin/missing-orders/missing-orders.mongo.adapter.ts",
+  "module": "admin/missing-orders",
+  "calls": 26,
+  "inTransaction": 2,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "MissionOrder",
+      "calls": 12,
+      "passingSession": 2
+    },
+    {
+      "model": "Offer",
+      "calls": 4,
+      "passingSession": 0
+    },
+    {
+      "model": "User",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "Conversion",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "TrackingTap",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "Deeplink",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "FeeRate",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "GototrackActivationEvent",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

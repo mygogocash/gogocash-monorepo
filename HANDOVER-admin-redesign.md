@@ -83,7 +83,11 @@ Every worktree is under `/Users/kunanonjarat/Developer/gogocash/.claude/worktree
 - **Tests:** admin uses vitest (`cd apps/admin && npx vitest run <files>`). Render tests need `// @vitest-environment happy-dom` and `cleanup()` in afterEach. The API uses jest: `cd apps/api && NODE_OPTIONS=--experimental-vm-modules npx jest <path> --runInBand`.
 - **Before pushing:** `npx tsc --noEmit`, `npm run lint:ci` and `npx vitest run` in apps/admin; `npm exec -- knip --no-progress` at the root.
 - **Push** an explicit SHA (zsh eats `$S:r`): `S=$(git rev-parse HEAD); git push origin "${S}:refs/heads/<branch>"`. The pre-push gate runs for 5 to 15 minutes. Never `--no-verify`.
-- **PR:** `gh pr create --base main --head <branch> --label automerge ...`. The `automerge` label squash-merges when `CI / CI gate` is green. Check the gate with `gh api "repos/mygogocash/gogocash-monorepo/commits/<sha>/check-runs?filter=latest&per_page=100" --jq '.check_runs[] | select(.name=="CI / CI gate") | "\(.status) \(.conclusion)"'`. Read a failing job with `depot ci logs <job-id> --org rf185j2sr5`.
+- **PR (interim rule, 26 Nov 2026; revisit this line after probe 6):**
+  - No `automerge` label until Fronk's Depot step and probe 6 are both done (`.depot/workflows/README.md`, "Secrets (Depot CI settings)").
+  - Until then, open a Draft PR (`gh pr create --draft --base main --head <branch> ...`) and merge it through the Rule 30 routine (rule 30 in `.claude/skills/gogocash-founder-decisions/SKILL.md`: a PR merges once its reviews are clean and the full routine passes).
+  - Automerge stays a feature; this line states only the interim rule. What the label does today: since #7077, `main`'s sweep at :07 and :37 squash-merges a labelled PR that passes its rules (`.depot/workflows/automerge.yml`).
+  - Check the gate with `.claude/skills/gogocash-card-delivery/scripts/gate.sh <n>`. It counts only gate runs from the apps in `.depot/check-run-apps.json`, reads every run on the exact head, and prints an accepted run that failed or is still running. A run of that name from any other app does not count: any Depot job token can post one as app 219785. Read a failing job with `depot ci logs <job-id> --org rf185j2sr5`.
 - **After merge:** `git worktree remove <path>`, `git branch -D <branch>`. GitHub usually deletes the remote branch itself.
 
 ## Gotchas found this session

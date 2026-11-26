@@ -1,0 +1,5 @@
+# Drop the read-event TTL index before a recorded spec logs reads
+
+- Lesson: A recorded spec whose route logs an admin read drops `ttl_admin_activity_read_event` on its own test database once, after the app boots (the boot's `model.init()` builds it) and before the first step. The row's `expire_at` is the frozen clock plus 365 days (15 Nov 2027 at the recorded clock), so after that date the TTL monitor, which runs about once a minute on the server's real clock, can delete the row between its insert and the effect's read, or delete a row an earlier step left inside a later step, which a row-change effect would record as `deleted`. Marking `expire_at` in the effect keeps the text stable but not the row.
+- Why: The new #6865 step 2 spec drops the index in `beforeAll` (a missing index fails the hook rather than passing quietly) and still pins the 365-day stamp in the insert's wire text and in the row change. The #6809 lesson marks the field and leaves the deletion.
+- Source: #6865 (step 2), after #6809 (`2026-11-19-omit-or-mark-read-event-expire-at-before-ttl-expiry-date.md`)

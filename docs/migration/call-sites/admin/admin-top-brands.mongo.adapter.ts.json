@@ -1,0 +1,25 @@
+{
+  "file": "admin/admin-top-brands.mongo.adapter.ts",
+  "module": "admin",
+  "calls": 8,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "TopBrandConfig",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "Brand",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

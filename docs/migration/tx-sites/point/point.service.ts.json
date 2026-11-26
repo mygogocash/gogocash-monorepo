@@ -1,0 +1,105 @@
+{
+  "file": "point/point.service.ts",
+  "wrappers": [
+    {
+      "name": "taskV2EconomicCommitFence",
+      "file": "point/point.service.ts",
+      "reach": "private"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "point/point.service.ts",
+      "enclosing": "PointService.adminCreatePoint",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "pointModel",
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.assertAdminPointRecipientOpen"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "point/point.service.ts",
+      "enclosing": "PointService.taskV2EconomicCommitFence",
+      "via": "withTaskConfigEditFence",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "commit"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "point/point.service.ts",
+      "enclosing": "PointService.updateQuestTasks",
+      "via": "withTaskConfigEditFence",
+      "ordinal": 1,
+      "models": [
+        "membershipTierModel",
+        "offerModel",
+        "questModel",
+        "rewardModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "persist",
+        "this.adminActivity.appendRequired",
+        "this.assertActiveMembershipAudienceTiers",
+        "this.mirrorActiveQuestExtraPoints"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "point/point.service.ts",
+      "enclosing": "PointService.updateQuestRewards",
+      "via": "taskV2EconomicCommitFence",
+      "ordinal": 1,
+      "models": [
+        "membershipTierModel",
+        "offerModel",
+        "questModel",
+        "rewardModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "persist",
+        "this.adminActivity.appendRequired",
+        "this.assertActiveMembershipAudienceTiers",
+        "this.mirrorActiveQuestExtraPoints"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "point/point.service.ts",
+      "enclosing": "PointService.createQuest",
+      "via": "taskV2EconomicCommitFence",
+      "ordinal": 1,
+      "models": [
+        "membershipTierModel",
+        "offerModel",
+        "questModel",
+        "rewardModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "persist",
+        "this.adminActivity.appendRequired",
+        "this.assertActiveMembershipAudienceTiers",
+        "this.mirrorActiveQuestExtraPoints"
+      ],
+      "unresolved": false
+    }
+  ]
+}

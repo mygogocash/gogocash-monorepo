@@ -1,0 +1,15 @@
+{
+  "file": "ops-alert/alert-ledger.mongo.adapter.ts",
+  "module": "ops-alert",
+  "calls": 3,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "OpsAlertDelivery",
+      "calls": 3,
+      "passingSession": 0
+    }
+  ]
+}

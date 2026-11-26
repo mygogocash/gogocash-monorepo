@@ -1,0 +1,20 @@
+{
+  "file": "tasks/legacy-purchase-writer.ts",
+  "module": "tasks",
+  "calls": 8,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "conversionModel",
+      "calls": 7,
+      "passingSession": 0
+    },
+    {
+      "model": "userModel",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

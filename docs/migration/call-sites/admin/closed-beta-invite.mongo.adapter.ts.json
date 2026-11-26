@@ -1,0 +1,15 @@
+{
+  "file": "admin/closed-beta-invite.mongo.adapter.ts",
+  "module": "admin",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

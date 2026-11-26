@@ -1,0 +1,15 @@
+{
+  "file": "media/media.mongo.adapter.ts",
+  "module": "media",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "MediaOriginalArchive",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { MongoAdminMyCashbackUsersAdapter } from './admin-mycashback-users.mongo.adapter';
 import { AdminService } from './admin.service';
 import { HQ_ACCESS, type AdminGeoAccess } from './scope/admin-geo-scope';
 
@@ -222,7 +223,14 @@ function makeService(accounts: Row[] = ACCOUNTS, users: Row[] = USERS) {
     }),
   };
   const service = Object.create(AdminService.prototype) as AdminService;
-  Object.assign(service as unknown as Row, { userMyCashbackModel, userModel });
+  // #6402 Part 12: the real adapter over the same stand-ins.
+  Object.assign(service as unknown as Row, {
+    myCashbackUsers: new MongoAdminMyCashbackUsersAdapter(
+      userMyCashbackModel as never,
+      userModel as never,
+    ),
+    userModel,
+  });
   return { service, userMyCashbackModel, userModel };
 }
 

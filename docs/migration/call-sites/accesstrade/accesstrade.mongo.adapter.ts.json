@@ -1,0 +1,20 @@
+{
+  "file": "accesstrade/accesstrade.mongo.adapter.ts",
+  "module": "accesstrade",
+  "calls": 7,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 4,
+      "passingSession": 0
+    },
+    {
+      "model": "Deeplink",
+      "calls": 3,
+      "passingSession": 0
+    }
+  ]
+}

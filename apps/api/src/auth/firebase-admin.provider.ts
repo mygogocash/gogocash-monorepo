@@ -59,8 +59,15 @@ export function getAdminAuth() {
     }
 
     const options: AppOptions = { projectId };
-    // Railway has no ambient GCP identity. verifyIdToken only needs projectId +
-    // Google's public certs; a credential is needed only for privileged ops.
+    // Prefer the explicit service-account JSON (Railway-safe). ADC via
+    // GOOGLE_APPLICATION_CREDENTIALS is local/GCP only — Railway has no
+    // ambient identity. If NEITHER is set, initializeApp gets no credential:
+    // verifyIdToken still works (public certs), but privileged calls
+    // (getUser / deleteUser / getUserByPhoneNumber) make the Admin SDK fall
+    // back to application default credentials and fail with
+    // app/invalid-credential ("Could not load the default credentials").
+    // The erasure cron soft-skips login removal when the key is missing so
+    // money crons still boot (see hasFirebasePrivilegedCredential).
     const keyCredential = serviceAccountCredential(projectId);
     if (keyCredential) {
       options.credential = keyCredential;
@@ -102,6 +109,59 @@ export function getSecondaryAdminAuth(): ReturnType<typeof getAuth> | null {
   );
   if (keyCredential) options.credential = keyCredential;
   return getAuth(initializeApp(options, SECONDARY_APP_NAME));
+}
+
+/**
+ * Whether this process has the Railway-safe privileged key for Firebase Admin
+ * erasure (getUser / deleteUser / getUserByPhoneNumber). Presence only — never
+ * read or echo the value.
+ *
+ * Deliberately ignores GOOGLE_APPLICATION_CREDENTIALS: on Railway that path
+ * resolves to application default credentials, which fail with
+ * app/invalid-credential ("Could not load the default credentials"). The
+ * worker must use FIREBASE_SERVICE_ACCOUNT_JSON + cert(), same as #2781.
+ */
+export function hasFirebasePrivilegedCredential(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return Boolean(env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim());
+}
+
+/** Cutover project is named and distinct from primary (GGC-774). */
+export function isFirebaseSecondaryProjectConfigured(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const secondaryId = env.FIREBASE_SECONDARY_PROJECT_ID?.trim();
+  const primaryId = env.FIREBASE_PROJECT_ID?.trim();
+  return Boolean(secondaryId && secondaryId !== primaryId);
+}
+
+export type PrivilegedSecondaryResolution =
+  | { status: 'none' }
+  | { status: 'missing_credential' }
+  | { status: 'ready'; auth: ReturnType<typeof getAuth> };
+
+/**
+ * Cutover-project Admin client for privileged erasure ops only.
+ *
+ * - `none`: no secondary project → primary not-found means the login is gone.
+ * - `missing_credential`: secondary is named (often on the API for token
+ *   verify) but FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON is unset → primary
+ *   not-found must NOT clear the queue; the login may still live on cutover.
+ * - `ready`: secondary JSON present → use cert() only, never ADC.
+ */
+export function resolvePrivilegedSecondaryAdminAuth(
+  env: NodeJS.ProcessEnv = process.env,
+): PrivilegedSecondaryResolution {
+  if (!isFirebaseSecondaryProjectConfigured(env)) {
+    return { status: 'none' };
+  }
+  if (!env.FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON?.trim()) {
+    return { status: 'missing_credential' };
+  }
+  const auth = getSecondaryAdminAuth();
+  if (!auth) return { status: 'missing_credential' };
+  return { status: 'ready', auth };
 }
 
 /**

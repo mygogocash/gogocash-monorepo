@@ -1,0 +1,15 @@
+{
+  "call": {
+    "method": "sweep",
+    "cronEnabled": "false"
+  },
+  "output": {
+    "returned": null
+  },
+  "effects": {
+    "wire": [],
+    "rows": {},
+    "topBrands": [],
+    "logs": []
+  }
+}

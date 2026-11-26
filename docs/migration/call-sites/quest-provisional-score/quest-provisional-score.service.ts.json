@@ -1,0 +1,45 @@
+{
+  "file": "quest-provisional-score/quest-provisional-score.service.ts",
+  "module": "quest-provisional-score",
+  "calls": 22,
+  "inTransaction": 16,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "Point",
+      "calls": 5,
+      "passingSession": 3
+    },
+    {
+      "model": "QuestConversionScoreState",
+      "calls": 5,
+      "passingSession": 4
+    },
+    {
+      "model": "Quest",
+      "calls": 4,
+      "passingSession": 2
+    },
+    {
+      "model": "QuestConversionScoreEvent",
+      "calls": 3,
+      "passingSession": 3
+    },
+    {
+      "model": "Conversion",
+      "calls": 2,
+      "passingSession": 1
+    },
+    {
+      "model": "QuestUserScoreProjection",
+      "calls": 2,
+      "passingSession": 2
+    },
+    {
+      "model": "Offer",
+      "calls": 1,
+      "passingSession": 1
+    }
+  ]
+}

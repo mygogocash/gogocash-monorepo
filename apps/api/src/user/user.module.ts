@@ -70,7 +70,6 @@ import { USER_IDENTITY_PORT_PROVIDER } from './user-identity.mongo.adapter';
 import { ReferralReconcileCron } from './referral-reconcile.cron';
 import { ReferralReconcileService } from './referral-reconcile.service';
 import { ProductAccessModule } from 'src/product-access/product-access.module';
-import { SpendModule } from 'src/spend/spend.module';
 import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
 import { PdpaModule } from 'src/pdpa/pdpa.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
@@ -114,6 +113,24 @@ import {
   DataExportClaim,
   DataExportClaimSchema,
 } from 'src/pdpa/schemas/data-export-claim.schema';
+import {
+  SpendBankConnection,
+  SpendBankConnectionSchema,
+} from 'src/spend-data/schemas/spend-bank-connection.schema';
+import {
+  SpendCategory,
+  SpendCategorySchema,
+} from 'src/spend-data/schemas/spend-category.schema';
+import {
+  SpendImportJob,
+  SpendImportJobSchema,
+} from 'src/spend-data/schemas/spend-import-job.schema';
+import { SpendTx, SpendTxSchema } from 'src/spend-data/schemas/spend-tx.schema';
+import {
+  SpendWallet,
+  SpendWalletSchema,
+} from 'src/spend-data/schemas/spend-wallet.schema';
+import { SpendDataErasureService } from './spend-data-erasure.service';
 
 @Module({
   imports: [
@@ -174,12 +191,23 @@ import {
       { name: PushDevice.name, schema: PushDeviceSchema },
       { name: PushOutbox.name, schema: PushOutboxSchema },
       { name: DataExportClaim.name, schema: DataExportClaimSchema },
+      // #6834 step 2: the GoGoSpend routes are gone, but its five collections
+      // stay until the founder decides what happens to the data, so account
+      // erasure still deletes the member's rows (SpendDataErasureService).
+      // Registered here, as PdpaModule registers three of them for the export.
+      { name: SpendImportJob.name, schema: SpendImportJobSchema },
+      { name: SpendTx.name, schema: SpendTxSchema },
+      { name: SpendWallet.name, schema: SpendWalletSchema },
+      { name: SpendCategory.name, schema: SpendCategorySchema },
+      {
+        name: SpendBankConnection.name,
+        schema: SpendBankConnectionSchema,
+      },
     ]),
     MediaModule,
     EmailModule,
     LegalDocumentModule,
     AdminScopeModule,
-    SpendModule,
     SupportInboxModule,
     PdpaModule,
     ProductAccessModule,
@@ -225,6 +253,7 @@ import {
     GoGoPassAccountLifecycleService,
     ReferralReconcileService,
     ReferralReconcileCron,
+    SpendDataErasureService,
   ],
   exports: [UserService, UserIdentityService],
 })
