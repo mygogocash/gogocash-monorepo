@@ -7,8 +7,12 @@ import { describeSupportInboxSendPortContract } from './support-inbox-send.port.
  * The same contract on the MongoDB adapter over an in-memory store, so CI
  * (which skips the replica-set spec) still runs it (#6468 Part 9a).
  * The store compares an ObjectId only to an equal ObjectId and a Date only
- * to an equal Date. `$max` keeps the later Date. A second insert of the
- * same channel and provider message id throws code 11000.
+ * to an equal Date, and a missing field equals null. It reads `$eq`, `$ne`,
+ * `$in`, `$nin` and `$exists` in a filter as MongoDB does, so a widened
+ * clause matches the rows it would match on MongoDB, and it refuses any
+ * other operator rather than match nothing. `$max` keeps the later Date. An
+ * update answers `modifiedCount: 0` when no stored value changed. A second
+ * insert of the same channel and provider message id throws code 11000.
  */
 
 type Doc = Record<string, unknown>;
@@ -20,12 +24,40 @@ function same(left: unknown, right: unknown): boolean {
   if (left instanceof Date && right instanceof Date) {
     return left.getTime() === right.getTime();
   }
+  if (right === null) return left === null || left === undefined;
   return left === right;
+}
+
+function isOperators(value: unknown): value is Doc {
+  if (typeof value !== 'object' || value === null) return false;
+  if (value instanceof Types.ObjectId || value instanceof Date) return false;
+  const keys = Object.keys(value);
+  return keys.length > 0 && keys.every((key) => key.startsWith('$'));
+}
+
+function fits(actual: unknown, expected: unknown): boolean {
+  if (!isOperators(expected)) return same(actual, expected);
+  return Object.entries(expected).every(([operator, argument]) => {
+    switch (operator) {
+      case '$eq':
+        return same(actual, argument);
+      case '$ne':
+        return !same(actual, argument);
+      case '$in':
+        return (argument as unknown[]).some((item) => same(actual, item));
+      case '$nin':
+        return !(argument as unknown[]).some((item) => same(actual, item));
+      case '$exists':
+        return (actual !== undefined) === Boolean(argument);
+      default:
+        throw new Error(`the fake store does not read ${operator}`);
+    }
+  });
 }
 
 function matches(row: Doc, filter: Doc): boolean {
   return Object.entries(filter).every(([key, expected]) =>
-    same(row[key], expected),
+    fits(row[key], expected),
   );
 }
 
@@ -34,6 +66,22 @@ function later(current: unknown, next: unknown): unknown {
     return next > current ? next : current;
   }
   return next;
+}
+
+/** Applies `$max` then `$set`; true when a stored value changed. */
+function apply(row: Doc, update: Doc): boolean {
+  let changed = false;
+  const write = (key: string, value: unknown) => {
+    if (!(key in row) || !same(row[key], value)) changed = true;
+    row[key] = value;
+  };
+  for (const [key, value] of Object.entries((update.$max as Doc) ?? {})) {
+    write(key, later(row[key], value));
+  }
+  for (const [key, value] of Object.entries((update.$set as Doc) ?? {})) {
+    write(key, value);
+  }
+  return changed;
 }
 
 class Memory {
@@ -56,15 +104,7 @@ function models(memory: Memory, broken: boolean) {
         if (broken) refuse();
         const row = memory.threads.find((item) => matches(item, filter));
         if (!row) return { matchedCount: 0, modifiedCount: 0 };
-        const max = update.$max as Doc | undefined;
-        if (max) {
-          for (const [key, value] of Object.entries(max)) {
-            row[key] = later(row[key], value);
-          }
-        }
-        const set = update.$set as Doc | undefined;
-        if (set) Object.assign(row, set);
-        return { matchedCount: 1, modifiedCount: 1 };
+        return { matchedCount: 1, modifiedCount: apply(row, update) ? 1 : 0 };
       },
     },
     messages: {
@@ -93,15 +133,14 @@ function models(memory: Memory, broken: boolean) {
         if (broken) refuse();
         const row = memory.messages.find((item) => matches(item, filter));
         if (!row) return null;
-        Object.assign(row, (update.$set as Doc | undefined) ?? {});
+        apply(row, update);
         return row;
       },
       updateOne: async (filter: Doc, update: Doc) => {
         if (broken) refuse();
         const row = memory.messages.find((item) => matches(item, filter));
         if (!row) return { matchedCount: 0, modifiedCount: 0 };
-        Object.assign(row, (update.$set as Doc | undefined) ?? {});
-        return { matchedCount: 1, modifiedCount: 1 };
+        return { matchedCount: 1, modifiedCount: apply(row, update) ? 1 : 0 };
       },
     },
   };

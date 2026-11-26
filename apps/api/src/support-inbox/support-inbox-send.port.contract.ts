@@ -8,7 +8,10 @@ import type {
  * The contract every `SupportInboxSendPort` adapter keeps (#6468 Part 9a).
  * The MongoDB adapter runs it now; a later adapter runs the same suite.
  * Data is synthetic. Another member's row is stored beside every read and
- * write, and it must stay unseen or unchanged.
+ * write, and it must stay unseen or unchanged. That twin is stored BEFORE
+ * its target: none of these calls sends a sort, the fake returns the first
+ * match, and a MongoDB collection scan returns insertion order, so a call
+ * that drops a predicate reaches the twin first and fails by its answer.
  */
 export interface SupportInboxSendContractHarness {
   port(): SupportInboxSendPort;
@@ -138,7 +141,7 @@ export function describeSupportInboxSendPortContract(
     });
 
     it('returns only the fields the service reads, and a same key on another channel stays unseen', async () => {
-      await box.storeMessage(message(MESSAGE));
+      // Stored first, so a lookup that drops `channel` finds this twin.
       await box.storeMessage(
         message(OTHER_MESSAGE, {
           channel: 'line_oa',
@@ -147,6 +150,7 @@ export function describeSupportInboxSendPortContract(
           body: 'made up other member',
         }),
       );
+      await box.storeMessage(message(MESSAGE));
       const found = await box.port().findClaim('in_app', KEY);
       expect(found).toEqual({
         id: MESSAGE,
@@ -184,8 +188,8 @@ export function describeSupportInboxSendPortContract(
     });
 
     it('holds the chat and leaves another chat alone, and a missing chat is false', async () => {
-      await box.storeThread(thread(THREAD));
       await box.storeThread(thread(OTHER_THREAD));
+      await box.storeThread(thread(THREAD));
       await expect(box.port().holdThread(THREAD, RETAIN)).resolves.toBe(true);
       await expect(box.port().holdThread(ABSENT_THREAD, RETAIN)).resolves.toBe(
         false,
@@ -196,9 +200,10 @@ export function describeSupportInboxSendPortContract(
       expect(byId(rows, THREAD).status).toBe('open');
     });
 
-    it('a hold does not move retain_until backward', async () => {
+    it('a hold that changes nothing still answers true for an existing chat, and does not move retain_until backward', async () => {
       await box.storeThread(thread(THREAD, { retain_until: LATER }));
-      await box.port().holdThread(THREAD, NOW);
+      // The chat exists, so the answer is true although no value changed.
+      await expect(box.port().holdThread(THREAD, NOW)).resolves.toBe(true);
       const rows = await box.storedThreads();
       expect(byId(rows, THREAD).retain_until).toEqual(LATER);
     });
@@ -244,16 +249,17 @@ export function describeSupportInboxSendPortContract(
     });
 
     it('reclaims a failed claim, mints a retry key only when asked, and leaves another failed row', async () => {
-      await box.storeMessage(
-        message(MESSAGE, {
-          delivery_state: 'failed',
-          provider_retry_key: undefined,
-        }),
-      );
+      // Stored first, so a reclaim that drops `_id` takes this failed row.
       await box.storeMessage(
         message(OTHER_MESSAGE, {
           delivery_state: 'failed',
           provider_message_id: OTHER_KEY,
+        }),
+      );
+      await box.storeMessage(
+        message(MESSAGE, {
+          delivery_state: 'failed',
+          provider_retry_key: undefined,
         }),
       );
       const reclaimed = await box.port().reclaimFailedClaim({
@@ -261,12 +267,22 @@ export function describeSupportInboxSendPortContract(
         actorId: 'other-admin',
         retryKey: '00000000-0000-4000-8000-000000000010',
       });
+      expect(reclaimed?.id).toBe(MESSAGE);
       expect(reclaimed?.deliveryState).toBe('pending');
       expect(reclaimed?.providerRetryKey).toBe(
         '00000000-0000-4000-8000-000000000010',
       );
       const rows = await box.storedMessages();
-      expect(byId(rows, OTHER_MESSAGE).delivery_state).toBe('failed');
+      expect(byId(rows, MESSAGE)).toMatchObject({
+        delivery_state: 'pending',
+        sent_by_admin_id: 'other-admin',
+        provider_retry_key: '00000000-0000-4000-8000-000000000010',
+      });
+      expect(byId(rows, OTHER_MESSAGE)).toMatchObject({
+        delivery_state: 'failed',
+        sent_by_admin_id: 'recorder-admin',
+        provider_retry_key: '00000000-0000-4000-8000-000000000001',
+      });
     });
 
     it('a reclaim that already has a retry key does not replace it', async () => {
@@ -294,9 +310,43 @@ export function describeSupportInboxSendPortContract(
       expect(byId(rows, MESSAGE).delivery_state).toBe('sent');
     });
 
+    it('a reclaim loses when a concurrent retry left the row pending, and the row stays', async () => {
+      await box.storeMessage(message(MESSAGE, { delivery_state: 'pending' }));
+      await expect(
+        box.port().reclaimFailedClaim({
+          messageId: MESSAGE,
+          actorId: 'other-admin',
+          retryKey: '00000000-0000-4000-8000-000000000010',
+        }),
+      ).resolves.toBeNull();
+      const rows = await box.storedMessages();
+      expect(byId(rows, MESSAGE)).toMatchObject({
+        delivery_state: 'pending',
+        sent_by_admin_id: 'recorder-admin',
+        provider_retry_key: '00000000-0000-4000-8000-000000000001',
+      });
+    });
+
+    it('a reclaim loses when the row has no delivery state, and the row stays', async () => {
+      const row = message(MESSAGE);
+      delete row.delivery_state;
+      await box.storeMessage(row);
+      await expect(
+        box.port().reclaimFailedClaim({
+          messageId: MESSAGE,
+          actorId: 'other-admin',
+          retryKey: '00000000-0000-4000-8000-000000000010',
+        }),
+      ).resolves.toBeNull();
+      const rows = await box.storedMessages();
+      expect(byId(rows, MESSAGE).delivery_state).toBeUndefined();
+      expect(byId(rows, MESSAGE).sent_by_admin_id).toBe('recorder-admin');
+    });
+
     it('marks the claim sent, and a visible time is stored as the create time', async () => {
-      await box.storeMessage(message(MESSAGE));
+      // Stored first, so a mark that drops `_id` writes this row.
       await box.storeMessage(message(OTHER_MESSAGE));
+      await box.storeMessage(message(MESSAGE));
       await box.port().markClaimState({
         messageId: MESSAGE,
         state: 'sent',
@@ -321,8 +371,9 @@ export function describeSupportInboxSendPortContract(
     });
 
     it('notes the reply on the chat, and a chat with the same status and inbound time is left', async () => {
-      await box.storeThread(thread(THREAD));
+      // Stored first, so either write that drops `_id` changes this chat.
       await box.storeThread(thread(OTHER_THREAD));
+      await box.storeThread(thread(THREAD));
       await box.port().noteReplyOnThread(note());
       const rows = await box.storedThreads();
       expect(byId(rows, THREAD).status).toBe('waiting_customer');
@@ -330,6 +381,7 @@ export function describeSupportInboxSendPortContract(
       expect(byId(rows, THREAD).retain_until).toEqual(RETAIN);
       expect(byId(rows, OTHER_THREAD).status).toBe('open');
       expect(byId(rows, OTHER_THREAD).last_message_at).toEqual(EARLIER);
+      expect(byId(rows, OTHER_THREAD).retain_until).toEqual(EARLIER);
     });
 
     it('the status write does not run when the chat status no longer matches', async () => {
