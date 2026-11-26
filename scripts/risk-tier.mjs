@@ -11,10 +11,12 @@
  * `--founder-locked` is the automerge gate, not the advisory classifier.
  * It exits 0 only when the changed-file list was computed, contains at most
  * 100 paths, and none of those paths match a `founderLocked: true` glob.
- * `.depot/**` and `scripts/risk-tier.*` are locked even when their config
- * rule is not `founderLocked`. An unreadable list or a longer list exits
- * non-zero (fail closed). Matching is any founderLocked glob, not first-match,
- * so a later low rule cannot exempt a locked path.
+ * `.depot/**`, `scripts/risk-tier.*` and `scripts/ci/main-push-reuse.mjs`
+ * are locked even when their config rule is not `founderLocked`; the last
+ * decides whether a push to main re-runs CI or reuses the pull request's
+ * result. An unreadable list or a longer list exits non-zero (fail closed).
+ * Matching is any founderLocked glob, not first-match, so a later low rule
+ * cannot exempt a locked path.
  */
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -31,8 +33,15 @@ export const FOUNDER_LOCKED_FILE_CAP = 100;
  * Locked for automerge even when the config rule is not `founderLocked`.
  * Keeps a PR from editing the gate or the classifier and then merging itself
  * while `main`'s copy of this script is what automerge runs.
+ * `scripts/ci/main-push-reuse.mjs` decides whether a push to main re-runs CI
+ * or reuses the pull request's result, so a change to it is gate code too
+ * (#7040 F7). It is one exact path: the rest of `scripts/ci/` stays unlocked.
  */
-export const AUTOMERGE_LOCK_EXTRA_GLOBS = Object.freeze(['.depot/**', 'scripts/risk-tier.*']);
+export const AUTOMERGE_LOCK_EXTRA_GLOBS = Object.freeze([
+  '.depot/**',
+  'scripts/risk-tier.*',
+  'scripts/ci/main-push-reuse.mjs',
+]);
 
 const FOUNDER_LOCK_REFUSAL = 'founder-locked path; founder merges';
 

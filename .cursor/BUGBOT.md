@@ -25,7 +25,7 @@ Do not expand a review or fix into these paths unless the founder named them:
 - catalog stock
 - programme hold
 - auto-pick and program order
-- Automerge refuses founder-locked paths, `.depot/**`, and `scripts/risk-tier.*` (`founder-locked path; founder merges`).
+- Automerge refuses founder-locked paths, `.depot/**`, `scripts/risk-tier.*`, and `scripts/ci/main-push-reuse.mjs` (`founder-locked path; founder merges`).
 
 ## Test-first
 

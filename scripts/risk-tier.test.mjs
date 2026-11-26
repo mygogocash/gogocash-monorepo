@@ -296,7 +296,10 @@ test('founder-lock matches founderLocked globs even when an earlier rule is unlo
 
 test('founder-lock blocks when more than 100 files change and allows exactly 100', () => {
   assert.equal(FOUNDER_LOCKED_FILE_CAP, 100);
-  assert.deepEqual([...AUTOMERGE_LOCK_EXTRA_GLOBS], ['.depot/**', 'scripts/risk-tier.*']);
+  assert.deepEqual(
+    [...AUTOMERGE_LOCK_EXTRA_GLOBS],
+    ['.depot/**', 'scripts/risk-tier.*', 'scripts/ci/main-push-reuse.mjs'],
+  );
   const oneHundred = Array.from({ length: FOUNDER_LOCKED_FILE_CAP }, (_, i) => `docs/founder-lock-cap-${i}.md`);
   const allowed = runFounderLock(['--files', ...oneHundred]);
   assert.equal(allowed.status, 0, `${allowed.stdout}\n${allowed.stderr}`);
@@ -307,6 +310,41 @@ test('founder-lock blocks when more than 100 files change and allows exactly 100
   assert.match(tooMany.stderr, /founder-lock: too-many-files/);
   assert.match(output, /founder-locked path; founder merges/);
   assert.doesNotMatch(tooMany.stdout, /docs\/founder-lock-cap-0\.md/);
+});
+
+// #7040 first pass F7: the main push reuse lookup decides whether a push to
+// main re-runs CI or reuses the pull request's result, so automerge refuses a
+// change to it as it refuses gate code. The entry is one exact path.
+const MAIN_PUSH_REUSE = 'scripts/ci/main-push-reuse.mjs';
+
+const MAIN_PUSH_REUSE_UNLOCKED = [
+  'scripts/ci/api-test-shards.mjs',
+  'scripts/ci/main-push-reuse.test.mjs',
+  'scripts/ci/main-push-reuse-notes.md',
+];
+
+test('founder-lock refuses a change to the main push reuse lookup, as it refuses gate code (#7040 F7)', () => {
+  const run = runFounderLock(['--files', 'knowledge/index.md', MAIN_PUSH_REUSE]);
+  const output = `${run.stdout}\n${run.stderr}`;
+  assert.equal(run.status, 1, output);
+  assert.equal(run.stdout, `${MAIN_PUSH_REUSE}\n`);
+  assert.match(run.stderr, /^founder-locked path; founder merges$/m);
+  assert.match(run.stderr, /^founder-lock: locked$/m);
+  assert.deepEqual(evaluateFounderLock([MAIN_PUSH_REUSE], loadConfig(configPath)), {
+    blocked: true,
+    locked: [MAIN_PUSH_REUSE],
+    reason: 'locked',
+  });
+});
+
+test('the main push reuse entry is an exact path: its neighbours in scripts/ci/ stay unlocked', () => {
+  const config = loadConfig(configPath);
+  for (const path of MAIN_PUSH_REUSE_UNLOCKED) {
+    assert.equal(evaluateFounderLock([path], config).blocked, false, path);
+    const run = runFounderLock(['--files', path]);
+    assert.equal(run.status, 0, `${path}\n${run.stdout}\n${run.stderr}`);
+    assert.match(run.stdout, /founder-lock: ok/);
+  }
 });
 
 const CI_REVIEWER_LOCKED_PATHS = [

@@ -15,9 +15,10 @@
 #   - Drafts, non-main bases, and conflicting PRs are skipped, not forced.
 #   - Founder-locked paths never automerge. The job checks out `main` and runs
 #     that copy of `scripts/risk-tier.mjs --founder-locked` before `gh pr merge`.
-#     A founderLocked glob, `.depot/**`, `scripts/risk-tier.*`, an unreadable
-#     changed-file list, or more than 100 changed files logs and comments
-#     "founder-locked path; founder merges" and leaves the PR open.
+#     A founderLocked glob, `.depot/**`, `scripts/risk-tier.*`,
+#     `scripts/ci/main-push-reuse.mjs` (it decides whether main's CI re-runs),
+#     an unreadable changed-file list, or more than 100 changed files logs and
+#     comments "founder-locked path; founder merges" and leaves the PR open.
 name: Automerge
 
 on:
