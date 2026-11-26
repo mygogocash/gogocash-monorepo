@@ -150,6 +150,14 @@ export function describePartnerPortContract(
         secret_hash: 'h3',
         secret_salt: 's3',
       });
+      await h.seedCredential({
+        partner_key: PARTNER_A,
+        credential_id: 'pk_alpha_revoked',
+        env: 'live',
+        status: 'revoked',
+        secret_hash: 'h4',
+        secret_salt: 's4',
+      });
       expect(
         await answered(
           h.port().countActivePartnerCredentials(PARTNER_A, 'live'),
@@ -231,6 +239,20 @@ export function describePartnerPortContract(
         user_id: null,
         config_revision: 1,
       });
+      const linked = new Types.ObjectId();
+      await h.seedReceipt({
+        _id: linked,
+        partner_key: PARTNER_A,
+        event_id: 'linked',
+        credential_env: 'live',
+        action_key: 'signup',
+        identity_provider: 'minipay',
+        external_user_id: '0x1',
+        outcome: 'quarantined',
+        quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+        user_id: new Types.ObjectId(),
+        config_revision: 1,
+      });
       const rows = await answered(
         h.port().findIdentityQuarantineReceipts('minipay', '0x1'),
       );
@@ -254,6 +276,20 @@ export function describePartnerPortContract(
         user_id: null,
         config_revision: 1,
       });
+      const decoyId = new Types.ObjectId();
+      await h.seedReceipt({
+        _id: decoyId,
+        partner_key: PARTNER_A,
+        credential_env: 'live',
+        action_key: 'signup',
+        event_id: 'promote-decoy',
+        identity_provider: 'minipay',
+        external_user_id: '0x2',
+        outcome: 'quarantined',
+        quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+        user_id: null,
+        config_revision: 1,
+      });
       const wrongUser = new Types.ObjectId();
       const promoted = await answered(
         h.port().promoteIdentityQuarantineReceipt(receiptId, userId),
@@ -264,6 +300,11 @@ export function describePartnerPortContract(
         h.port().promoteIdentityQuarantineReceipt(receiptId, wrongUser),
       );
       expect(stale).toBeNull();
+      const stillQuarantined = (await h.receipts()).find(
+        (row) => String(row._id) === String(decoyId),
+      );
+      expect(stillQuarantined?.outcome).toBe('quarantined');
+      expect(stillQuarantined?.user_id ?? null).toBeNull();
     });
 
     it('revokePartnerCredential is idempotent', async () => {
@@ -275,6 +316,14 @@ export function describePartnerPortContract(
         secret_hash: 'h',
         secret_salt: 's',
       });
+      await h.seedCredential({
+        partner_key: PARTNER_B,
+        credential_id: CRED_B,
+        env: 'live',
+        status: 'active',
+        secret_hash: 'hb',
+        secret_salt: 'sb',
+      });
       const first = await answered(
         h.port().revokePartnerCredential(PARTNER_A, CRED_A),
       );
@@ -283,6 +332,252 @@ export function describePartnerPortContract(
         h.port().revokePartnerCredential(PARTNER_A, CRED_A),
       );
       expect(again.status).toBe('revoked');
+      const other = (await h.credentials()).find(
+        (row) => row.credential_id === CRED_B,
+      );
+      expect(other?.status).toBe('active');
+    });
+
+    it('mutateAndSavePartnerApp writes the mutated field and misses an unknown key', async () => {
+      await h.seedApp(seedAppDoc({ partner_key: PARTNER_A, display_name: 'A' }));
+      const saved = await answered(
+        h.port().mutateAndSavePartnerApp(PARTNER_A, (doc) => {
+          doc.display_name = 'Renamed';
+        }),
+      );
+      expect(saved.display_name).toBe('Renamed');
+      expectPlainRow(saved);
+      const stored = (await h.apps()).find(
+        (row) => row.partner_key === PARTNER_A,
+      );
+      expect(stored?.display_name).toBe('Renamed');
+      await expect(
+        h.port().mutateAndSavePartnerApp('missing', () => undefined),
+      ).rejects.toThrow();
+    });
+
+    it('createPartnerApp stores a plain app row', async () => {
+      const created = await answered(
+        h.port().createPartnerApp(seedAppDoc({ partner_key: PARTNER_A })),
+      );
+      expect(created.partner_key).toBe(PARTNER_A);
+      expectPlainRow(created);
+      expect(await h.apps()).toHaveLength(1);
+    });
+
+    it('updatePartnerAppSeedOwnedFields returns the after image or null', async () => {
+      await h.seedApp(seedAppDoc({ partner_key: PARTNER_A, display_name: 'A' }));
+      const updated = await answered(
+        h.port().updatePartnerAppSeedOwnedFields(PARTNER_A, {
+          display_name: 'Seeded',
+        }),
+      );
+      expect(updated?.display_name).toBe('Seeded');
+      if (updated) expectPlainRow(updated);
+      expect(
+        await answered(
+          h.port().updatePartnerAppSeedOwnedFields('missing', {
+            display_name: 'Nope',
+          }),
+        ),
+      ).toBeNull();
+    });
+
+    it('listPartnerCredentials filters by env and leaves date order unasserted', async () => {
+      await h.seedCredential({
+        partner_key: PARTNER_A,
+        credential_id: CRED_A,
+        env: 'live',
+        status: 'active',
+        secret_hash: 'h',
+        secret_salt: 's',
+      });
+      await h.seedCredential({
+        partner_key: PARTNER_A,
+        credential_id: 'pk_alpha_sandbox',
+        env: 'sandbox',
+        status: 'active',
+        secret_hash: 'hs',
+        secret_salt: 'ss',
+      });
+      const live = await answered(
+        h.port().listPartnerCredentials({
+          partner_key: PARTNER_A,
+          env: 'live',
+        }),
+      );
+      expect(live.map((row) => row.credential_id)).toEqual([CRED_A]);
+      for (const row of live) expectPlainRow(row);
+      const both = await answered(
+        h.port().listPartnerCredentials({ partner_key: PARTNER_A }),
+      );
+      expect(both.map((row) => row.credential_id).sort()).toEqual(
+        [CRED_A, 'pk_alpha_sandbox'].sort(),
+      );
+    });
+
+    it('createPartnerCredential stores a plain credential row', async () => {
+      const created = await answered(
+        h.port().createPartnerCredential({
+          partner_key: PARTNER_A,
+          credential_id: CRED_A,
+          env: 'live',
+          status: 'active',
+          secret_hash: 'h',
+          secret_salt: 's',
+        }),
+      );
+      expect(created.credential_id).toBe(CRED_A);
+      expectPlainRow(created);
+      expect(await h.credentials()).toHaveLength(1);
+    });
+
+    it('findPartnerCredentialForVerify returns the secrets for that id only', async () => {
+      await h.seedCredential({
+        partner_key: PARTNER_A,
+        credential_id: CRED_A,
+        env: 'live',
+        status: 'active',
+        secret_hash: 'hash-a',
+        secret_salt: 'salt-a',
+      });
+      await h.seedCredential({
+        partner_key: PARTNER_B,
+        credential_id: CRED_B,
+        env: 'live',
+        status: 'active',
+        secret_hash: 'hash-b',
+        secret_salt: 'salt-b',
+      });
+      const row = await answered(
+        h.port().findPartnerCredentialForVerify(CRED_A),
+      );
+      expect(row?.credential_id).toBe(CRED_A);
+      expect(row?.secret_hash).toBe('hash-a');
+      expect(row?.secret_salt).toBe('salt-a');
+      if (row) expectPlainRow(row);
+      expect(
+        await answered(h.port().findPartnerCredentialForVerify('missing')),
+      ).toBeNull();
+    });
+
+    it('touchPartnerCredentialLastUsed writes last_used_at', async () => {
+      await h.seedCredential({
+        partner_key: PARTNER_A,
+        credential_id: CRED_A,
+        env: 'live',
+        status: 'active',
+        secret_hash: 'h',
+        secret_salt: 's',
+      });
+      const at = new Date('2026-11-26T03:00:00.000Z');
+      await answered(h.port().touchPartnerCredentialLastUsed(CRED_A, at));
+      const stored = (await h.credentials()).find(
+        (row) => row.credential_id === CRED_A,
+      );
+      expect(new Date(String(stored?.last_used_at)).toISOString()).toBe(
+        at.toISOString(),
+      );
+    });
+
+    it('countAcceptedLivePartnerReceiptsSince counts live accepted rows in the window', async () => {
+      const start = new Date('2026-11-26T00:00:00.000Z');
+      await h.seedReceipt({
+        partner_key: PARTNER_A,
+        event_id: 'in-window',
+        credential_env: 'live',
+        action_key: 'signup',
+        outcome: 'accepted',
+        config_revision: 1,
+        createdAt: new Date('2026-11-26T01:00:00.000Z'),
+      });
+      await h.seedReceipt({
+        partner_key: PARTNER_A,
+        event_id: 'sandbox',
+        credential_env: 'sandbox',
+        action_key: 'signup',
+        outcome: 'accepted',
+        config_revision: 1,
+        createdAt: new Date('2026-11-26T01:00:00.000Z'),
+      });
+      await h.seedReceipt({
+        partner_key: PARTNER_A,
+        event_id: 'old',
+        credential_env: 'live',
+        action_key: 'signup',
+        outcome: 'accepted',
+        config_revision: 1,
+        createdAt: new Date('2026-11-25T01:00:00.000Z'),
+      });
+      await h.seedReceipt({
+        partner_key: PARTNER_B,
+        event_id: 'other',
+        credential_env: 'live',
+        action_key: 'signup',
+        outcome: 'accepted',
+        config_revision: 1,
+        createdAt: new Date('2026-11-26T01:00:00.000Z'),
+      });
+      expect(
+        await answered(
+          h.port().countAcceptedLivePartnerReceiptsSince(` ${PARTNER_A} `, start),
+        ),
+      ).toBe(1);
+    });
+
+    it('stampIdentityQuarantineUserId sets user_id and leaves the outcome quarantined', async () => {
+      const receiptId = new Types.ObjectId();
+      const userId = new Types.ObjectId();
+      const decoyId = new Types.ObjectId();
+      await h.seedReceipt({
+        _id: receiptId,
+        partner_key: PARTNER_A,
+        event_id: 'stamp',
+        credential_env: 'live',
+        action_key: 'signup',
+        identity_provider: 'minipay',
+        external_user_id: '0x9',
+        outcome: 'quarantined',
+        quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+        user_id: null,
+        config_revision: 1,
+      });
+      await h.seedReceipt({
+        _id: decoyId,
+        partner_key: PARTNER_A,
+        event_id: 'stamp-decoy',
+        credential_env: 'live',
+        action_key: 'signup',
+        identity_provider: 'minipay',
+        external_user_id: '0x9',
+        outcome: 'quarantined',
+        quarantine_reason: 'PARTNER_KILL_SWITCH_TRIPPED',
+        user_id: null,
+        config_revision: 1,
+      });
+      await answered(
+        h.port().stampIdentityQuarantineUserId(receiptId, userId),
+      );
+      const rows = await h.receipts();
+      const stamped = rows.find((row) => String(row._id) === String(receiptId));
+      const decoy = rows.find((row) => String(row._id) === String(decoyId));
+      expect(String(stamped?.user_id)).toBe(String(userId));
+      expect(stamped?.outcome).toBe('quarantined');
+      expect(decoy?.user_id ?? null).toBeNull();
+    });
+
+    it('createPartnerCircuitBreakerEvent stores a plain breaker row', async () => {
+      const created = await answered(
+        h.port().createPartnerCircuitBreakerEvent({
+          partner_key: PARTNER_A,
+          reason: 'kill_switch',
+          attempted_points: 0,
+        }),
+      );
+      expect(created.reason).toBe('kill_switch');
+      expect(created.partner_key).toBe(PARTNER_A);
+      expectPlainRow(created);
+      expect(await h.breakerEvents()).toHaveLength(1);
     });
 
     describe('store failures throw and answer nothing falsey', () => {
