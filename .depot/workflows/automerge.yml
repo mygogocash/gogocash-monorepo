@@ -10,8 +10,10 @@
 #     Depot app token: an app-token merge can be suppressed from triggering
 #     the downstream main-push workflows (CI on the squash commit,
 #     auto-promote), which would silently break release-readiness evidence.
-#   - The `CI gate` check must EXIST and pass on the head SHA. "Every check
-#     green" alone would merge a PR whose checks never started.
+#   - The `CI gate` check must EXIST and pass on the head SHA, from an app in
+#     `.depot/check-run-apps.json` (main's copy), never 219785, Depot Code
+#     Access, which every job token can write as. "Every check green" alone
+#     would merge a PR whose checks never started.
 #   - Drafts, non-main bases, and conflicting PRs are skipped, not forced.
 #   - Founder-locked paths never automerge. The job checks out `main` and runs
 #     that copy of `scripts/risk-tier.mjs --founder-locked` before `gh pr merge`.
@@ -77,6 +79,12 @@ jobs:
             echo "::error::GH_AUTOMATION_PAT is not configured. Create a fine-grained PAT (this repo; Contents + Pull requests read/write) and set it with: depot ci secrets set GH_AUTOMATION_PAT"
             exit 1
           fi
+          # The accepted check-run apps, from this job's checkout of main, so a
+          # pull request cannot widen the list it is judged by.
+          if ! apps="$(jq -ce '.acceptedCheckApps | select(type == "array" and length > 0 and all(.[]; type == "number" and . == floor and . > 0 and . != 219785))' .depot/check-run-apps.json 2>/dev/null)"; then
+            echo "::error::main's .depot/check-run-apps.json holds no usable accepted check-run app list; merging nothing."
+            exit 1
+          fi
 
           if [ -n "${EVENT_PR:-}" ]; then
             prs="$EVENT_PR"
@@ -134,14 +142,18 @@ jobs:
             head_sha="$(gh pr view "$pr" --repo "$REPO" --json headRefOid --jq .headRefOid)"
             merged=0
             for attempt in $(seq 1 80); do
-              checks="$(gh api "repos/$REPO/commits/$head_sha/check-runs?filter=latest&per_page=100" \
-                --jq '[.check_runs[] | select((.name | contains("Automerge") | not) and .name != "CI / mutation · advisory report") | {name, status, conclusion}]')"
+              # filter=all and every page: a newer run of a name cannot hide
+              # an older one that failed or is still running.
+              checks="$(gh api --paginate "repos/$REPO/commits/$head_sha/check-runs?filter=all&per_page=100" \
+                --jq '.check_runs[] | select((.name | contains("Automerge") | not) and .name != "CI / mutation · advisory report") | {name, status, conclusion, app: .app.id} | tojson' | jq -s '.')"
               pending="$(printf '%s' "$checks" | jq '[.[] | select(.status != "completed")] | length')"
               # Allowlist, not denylist: any completed conclusion outside
               # success/skipped/neutral (action_required, startup_failure,
               # stale, failure, cancelled, timed_out, ...) blocks the merge.
               failing="$(printf '%s' "$checks" | jq '[.[] | select(.status == "completed") | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")] | length')"
-              gate_pass="$(printf '%s' "$checks" | jq '[.[] | select((.name | contains("CI gate")) and .conclusion == "success")] | length')"
+              # Only a CI gate from an accepted app passes the gate; a failing
+              # or pending run of any app still blocks above.
+              gate_pass="$(printf '%s' "$checks" | jq --argjson apps "$apps" '[.[] | select((.name | contains("CI gate")) and .status == "completed" and .conclusion == "success" and (.app as $id | any($apps[]; . == $id)))] | length')"
               if [ "$failing" -gt 0 ]; then
                 echo "PR #$pr has $failing failing check(s) — leaving it for a human."
                 break
@@ -167,7 +179,7 @@ jobs:
               # A refusal must be VISIBLE. Run #1 refused and reported green,
               # which reads as "handled" while the PR silently stays open.
               # Deferred so a sweep still processes its remaining PRs.
-              echo "::error::PR $pr was not merged — checks failing, or no passing 'CI gate' appeared within the polling window."
+              echo "::error::PR $pr was not merged — checks failing, or no passing 'CI gate' from an app in .depot/check-run-apps.json appeared within the polling window."
               any_unmerged=1
             fi
           done
