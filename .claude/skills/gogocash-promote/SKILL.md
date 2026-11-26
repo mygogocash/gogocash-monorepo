@@ -20,9 +20,14 @@ Run the stale-base check in `gogocash-ship-pr` section 4 **before** you wait
 for the gate: if the branch is behind, merge `origin/main` and push first, so
 the gate you wait for runs on the new head.
 
-Wait until **`CI / CI gate` is SUCCESS** on the **exact head SHA**. SKIPPED
-siblings are fine. FAILURE/ERROR/CANCELLED/TIMED_OUT are not. Do not merge
-while the gate is QUEUED or IN_PROGRESS.
+Wait until **`CI / CI gate` is SUCCESS** on the **exact head SHA**: poll
+`.claude/skills/gogocash-card-delivery/scripts/gate.sh <n>` until it prints
+`completed success`. It counts only gate runs from the apps in
+`.depot/check-run-apps.json` and prints an accepted run that failed or is still
+running. A run of that name from any other app does not count (any Depot job
+token can post one as app 219785), and `none` or `ERROR` is never a pass.
+SKIPPED siblings are fine. FAILURE/ERROR/CANCELLED/TIMED_OUT are not. Do not
+merge while the gate is QUEUED or IN_PROGRESS.
 
 Run the stale-base check again right before `gh pr ready <n>` (chained with
 `&&`, as in ship-pr section 4), then merge, and `gh pr ready <n> --undo` if the
@@ -93,7 +98,11 @@ git ls-remote origin refs/heads/preview                        # proof: equals S
 
 Then wait for `Pre-deploy verify / Verify deploy is healthy` to succeed on
 that SHA. It runs on every push to preview (no path filter), and the
-production job refuses a SHA without a successful run. A later preview push
+production job refuses a SHA without a successful run. Read it in preview's
+block of `npm run promote:status`: its `Pre-deploy verify` line must read
+`success` (`absent` means it has not run yet). That script and the production
+job count only runs from the apps in `.depot/check-run-apps.json`; a run of
+that name from any other app does not count. A later preview push
 cancels a run in progress. Do **not** push while the scheduled run is working
 (around :17): both are fast-forwards, but the race wastes a lane chain.
 
@@ -106,7 +115,8 @@ npm run promote:preview   # git merge --ff-only; then a human git push
 ## Production (always human-triggered)
 
 After `origin/preview` is the SHA you reviewed **and**
-`Pre-deploy verify / Verify deploy is healthy` is SUCCESS on that SHA:
+`Pre-deploy verify / Verify deploy is healthy` is SUCCESS on that SHA, read
+from the accepted apps only, as in the preview section (`npm run promote:status`):
 
 ```bash
 depot ci dispatch --org rf185j2sr5 \
@@ -132,7 +142,9 @@ After dispatching, prove each step yourself:
    SHA. A finished job is not proof; the branch is.
 2. Wait for the production push's own workflows on that SHA (`images.yml`,
    `pre-deploy-verify.yml`, `production-smoke.yml`, `devsecops.yml`) to finish
-   with no failures.
+   with no failures. Count only check runs from the apps in
+   `.depot/check-run-apps.json`; production's block of `npm run promote:status`
+   reads the checks it lists that way.
 3. Outside in: `https://api.gogocash.co/health` is 200;
    `https://app.gogocash.co/env-manifest.json` `commit` is the new SHA; public
    offer lists carry no raw partner links; a direct `POST /admin/login` is
@@ -170,7 +182,9 @@ npm run railway:lane-check:all
   lockfile-only SHA does get one. `pre-deploy-verify.yml` is **not** filtered: it
   runs on every push to preview and production, and the production promote
   refuses a SHA without a successful run. Required on every tip: `CI gate` and
-  `Release readiness · DevSecOps`.
+  `Release readiness · DevSecOps`, from the apps in `.depot/check-run-apps.json`
+  only (`npm run promote:status` and `release-readiness.mjs --strict` read them
+  that way); a run of either name from any other app does not count.
 - API/admin staying on an older Railway commit after an **app-only** SHA is
   expected (no source change for those services).
 
@@ -183,8 +197,9 @@ Nothing in the promote chain rewinds a lane, and a rollback is a production
 change: the founder's word first.
 
 1. **Roll forward (default).** Revert the bad commit on `main` through a PR
-   (review, `CI / CI gate`), then promote it through preview to production as
-   above. Both lanes keep moving by fast-forward.
+   (review, `CI / CI gate` read with `gate.sh <n>` as in "Merge a PR"), then
+   promote it through preview to production as above. Both lanes keep moving
+   by fast-forward.
 2. **Contain fast.** Restore the recorded previous app-web image digest, or
    redeploy the previous known-good deployment of the affected Railway service
    ([depot-railway-image-cutover](../../../docs/depot-railway-image-cutover.md),
