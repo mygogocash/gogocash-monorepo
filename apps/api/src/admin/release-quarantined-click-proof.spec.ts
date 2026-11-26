@@ -48,6 +48,7 @@ function build(row: Record<string, unknown> = HELD) {
   const lifecycle = {
     ingest: jest.fn().mockResolvedValue({ outcome: 'applied' }),
   };
+  const memberModel = { findById: jest.fn() };
   const ingest = new ConversionIngestService(
     conversionModel as never,
     { findOne: jest.fn() } as never,
@@ -57,8 +58,9 @@ function build(row: Record<string, unknown> = HELD) {
       conversionModel as never,
       undefined as never,
       undefined as never,
+      memberModel as never,
     ),
-    { findById: jest.fn() } as never,
+    memberModel as never,
     lifecycle as unknown as QuestConversionLifecycleService,
   );
   const issuedMintIds = jest

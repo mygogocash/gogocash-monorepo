@@ -87,7 +87,12 @@ secret or editing a dashboard alone is not rotation proof.
 
 ## Staging DNS trap
 
-Staging customer web is Railway `@gogocash/mobile` at
+`app-staging.gogocash.co` was retired on 25 Nov 2026, on Fronk's word: staging
+is the preview environment, and its customer web is `https://preview.gogocash.co`
+(see [Environments and hosts](./environments.md)). The trap below is kept for
+the record.
+
+Staging customer web was Railway `@gogocash/mobile` at
 `https://app-staging.gogocash.co`. If the Cloudflare `app-staging-proxy` Worker
 or DNS still points at GCP / Firebase App Hosting, Firebase returns
 **"Backend Not Found"** and will keep doing so until the Worker or record is

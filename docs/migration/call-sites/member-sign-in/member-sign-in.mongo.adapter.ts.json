@@ -1,0 +1,15 @@
+{
+  "file": "member-sign-in/member-sign-in.mongo.adapter.ts",
+  "module": "member-sign-in",
+  "calls": 5,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "MemberSignInEvent",
+      "calls": 5,
+      "passingSession": 0
+    }
+  ]
+}

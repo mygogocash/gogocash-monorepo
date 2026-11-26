@@ -1,0 +1,56 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/get-mycashback-user/686502000000000000000002"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "152",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"98-MWmlXeOpTjMRAEddsErNy18Adx4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T09:32:00.000Z",
+      "path": "/admin/get-mycashback-user/686502000000000000000002"
+    }
+  },
+  "effects": {
+    "wire": [
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$oid\":\"686502000000000000000002\"}},\"projection\":{\"withdrawalPassword\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "usermycashbacks",
+        "filter": {
+          "_id": {
+            "$oid": "686502000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "withdrawalPassword": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "userService": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/get-mycashback-user/686502000000000000000002 -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

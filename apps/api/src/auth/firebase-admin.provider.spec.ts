@@ -202,6 +202,193 @@ describe('getAdminAuth', () => {
         'cutover-secondary',
       );
     });
+
+    it('resolvePrivilegedSecondaryAdminAuth > given secondary project and key > then uses cert() only, never applicationDefault', () => {
+      process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
+      process.env.FIREBASE_SECONDARY_PROJECT_ID = 'gogocash-staging';
+      process.env.FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON =
+        JSON.stringify(oldProjectKey);
+      process.env.GOOGLE_APPLICATION_CREDENTIALS = '/secrets/adc.json';
+
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const adminApp = require('firebase-admin/app');
+      adminApp.initializeApp.mockImplementation(
+        (options: object, name?: string) => ({
+          name: name ?? '[DEFAULT]',
+          options,
+        }),
+      );
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const {
+        resolvePrivilegedSecondaryAdminAuth,
+      } = require('./firebase-admin.provider');
+
+      const resolved = resolvePrivilegedSecondaryAdminAuth();
+      expect(resolved.status).toBe('ready');
+      expect(adminApp.cert).toHaveBeenCalledWith(oldProjectKey);
+      expect(adminApp.applicationDefault).not.toHaveBeenCalled();
+      expect(adminApp.initializeApp).toHaveBeenCalledWith(
+        {
+          projectId: 'gogocash-staging',
+          credential: { type: 'cert', serviceAccount: oldProjectKey },
+        },
+        'cutover-secondary',
+      );
+    });
+
+    it('resolvePrivilegedSecondaryAdminAuth > given secondary project without key > then missing_credential', () => {
+      process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
+      process.env.FIREBASE_SECONDARY_PROJECT_ID = 'gogocash-staging';
+      delete process.env.FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON;
+
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const {
+        resolvePrivilegedSecondaryAdminAuth,
+      } = require('./firebase-admin.provider');
+
+      expect(resolvePrivilegedSecondaryAdminAuth()).toEqual({
+        status: 'missing_credential',
+      });
+    });
+
+    it('resolvePrivilegedSecondaryAdminAuth > given no secondary project > then none', () => {
+      process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
+      delete process.env.FIREBASE_SECONDARY_PROJECT_ID;
+
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const {
+        resolvePrivilegedSecondaryAdminAuth,
+      } = require('./firebase-admin.provider');
+
+      expect(resolvePrivilegedSecondaryAdminAuth()).toEqual({
+        status: 'none',
+      });
+    });
+  });
+
+  describe('hasFirebasePrivilegedCredential (no boot exit)', () => {
+    it('given no FIREBASE_SERVICE_ACCOUNT_JSON > then reports false without throwing', () => {
+      delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+      process.env.GOOGLE_APPLICATION_CREDENTIALS = '/secrets/adc.json';
+
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const {
+        hasFirebasePrivilegedCredential,
+      } = require('./firebase-admin.provider');
+
+      expect(hasFirebasePrivilegedCredential()).toBe(false);
+    });
+
+    it('given FIREBASE_SERVICE_ACCOUNT_JSON present > then reports true', () => {
+      process.env.FIREBASE_SERVICE_ACCOUNT_JSON =
+        '{"project_id":"gogocash-production"}';
+
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const {
+        hasFirebasePrivilegedCredential,
+      } = require('./firebase-admin.provider');
+
+      expect(hasFirebasePrivilegedCredential()).toBe(true);
+    });
+  });
+
+  /**
+   * #6912 fix round 1 (M1): no other spec runs these gates, because every
+   * spec that imports this provider mocks it. Each conjunct and each trim
+   * boundary gets a step here that fails on an answer when it is dropped.
+   * The gates are called with no argument, as user.service.ts calls them, so
+   * they read process.env.
+   */
+  describe('credential gates: each conjunct and trim boundary', () => {
+    // Every key the gates read is set or removed in each step, so a value in
+    // the runner's own environment cannot reach an answer.
+    const firebaseEnv = (values: Record<string, string>) => {
+      for (const key of [
+        'FIREBASE_PROJECT_ID',
+        'FIREBASE_SECONDARY_PROJECT_ID',
+        'FIREBASE_SERVICE_ACCOUNT_JSON',
+        'FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON',
+        'GOOGLE_APPLICATION_CREDENTIALS',
+      ]) {
+        delete process.env[key];
+      }
+      Object.assign(process.env, values);
+    };
+    const requireGates = () => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const adminApp = require('firebase-admin/app');
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const provider = require('./firebase-admin.provider');
+      return { adminApp, provider };
+    };
+
+    // The documented way to turn the cutover fallback off (provider lines
+    // 83-89). Answering missing_credential here would defer every primary
+    // not-found login for a key that does not exist, so the queue never drains.
+    it('resolvePrivilegedSecondaryAdminAuth > given the secondary project id equals the primary > then none', () => {
+      firebaseEnv({
+        FIREBASE_PROJECT_ID: 'gogocash-production',
+        FIREBASE_SECONDARY_PROJECT_ID: 'gogocash-production',
+      });
+      const { adminApp, provider } = requireGates();
+
+      expect(provider.resolvePrivilegedSecondaryAdminAuth()).toEqual({
+        status: 'none',
+      });
+      expect(provider.isFirebaseSecondaryProjectConfigured()).toBe(false);
+      expect(adminApp.initializeApp).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the primary id', '  gogocash-production\n', 'gogocash-production'],
+      ['the secondary id', 'gogocash-production', '\tgogocash-production  '],
+    ])(
+      'resolvePrivilegedSecondaryAdminAuth > given %s padded with whitespace, equal to the other once trimmed > then none',
+      (_padded, primaryId, secondaryId) => {
+        firebaseEnv({
+          FIREBASE_PROJECT_ID: primaryId,
+          FIREBASE_SECONDARY_PROJECT_ID: secondaryId,
+        });
+        const { provider } = requireGates();
+
+        expect(provider.resolvePrivilegedSecondaryAdminAuth()).toEqual({
+          status: 'none',
+        });
+        expect(provider.isFirebaseSecondaryProjectConfigured()).toBe(false);
+      },
+    );
+
+    it('resolvePrivilegedSecondaryAdminAuth > given a whitespace-only secondary project id > then none', () => {
+      firebaseEnv({
+        FIREBASE_PROJECT_ID: 'gogocash-production',
+        FIREBASE_SECONDARY_PROJECT_ID: ' \t\n ',
+      });
+      const { provider } = requireGates();
+
+      expect(provider.resolvePrivilegedSecondaryAdminAuth()).toEqual({
+        status: 'none',
+      });
+      expect(provider.isFirebaseSecondaryProjectConfigured()).toBe(false);
+    });
+
+    // A blank key is no key: the soft-skip must still run, and the cutover
+    // project must not get a client without a credential (the ADC
+    // fall-through resolvePrivilegedSecondaryAdminAuth promises never happens).
+    it('hasFirebasePrivilegedCredential and resolvePrivilegedSecondaryAdminAuth > given whitespace-only values for both keys > then false and missing_credential, with no client built', () => {
+      firebaseEnv({
+        FIREBASE_PROJECT_ID: 'gogocash-production',
+        FIREBASE_SECONDARY_PROJECT_ID: 'gogocash-staging',
+        FIREBASE_SERVICE_ACCOUNT_JSON: ' \n\t ',
+        FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON: '\t \n',
+      });
+      const { adminApp, provider } = requireGates();
+
+      expect(provider.hasFirebasePrivilegedCredential()).toBe(false);
+      expect(provider.resolvePrivilegedSecondaryAdminAuth()).toEqual({
+        status: 'missing_credential',
+      });
+      expect(adminApp.initializeApp).not.toHaveBeenCalled();
+    });
   });
 
   describe('dual-project verification window (FIREBASE_SECONDARY_PROJECT_ID)', () => {

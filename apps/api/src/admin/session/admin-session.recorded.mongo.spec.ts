@@ -36,12 +36,14 @@ import {
   type Install,
 } from '../testing/admin-identity-recording';
 import { AdminLoginLockout } from '../user-admin/admin-login-lockout';
+import { ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER } from '../user-admin/admin-login-lockout.mongo.adapter';
 import {
   UserAdmin,
   UserAdminSchema,
 } from '../user-admin/schemas/user-admin.schema';
 import { UserAdminService } from '../user-admin/user-admin-service';
 import { AdminSessionController } from './admin-session.controller';
+import { ADMIN_SESSION_PORT_PROVIDER } from './admin-session.mongo.adapter';
 import { AdminSessionService } from './admin-session.service';
 import {
   AdminRefreshChain,
@@ -243,9 +245,11 @@ const presenting =
   controllers: [AdminSessionController],
   providers: [
     AdminSessionService,
+    ADMIN_SESSION_PORT_PROVIDER,
     UserAdminService,
     AdminActivityService,
     AdminLoginLockout,
+    ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER,
   ],
 })
 class AdminSessionRecordedModule implements NestModule {

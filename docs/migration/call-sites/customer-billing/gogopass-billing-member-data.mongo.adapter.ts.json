@@ -1,0 +1,20 @@
+{
+  "file": "customer-billing/gogopass-billing-member-data.mongo.adapter.ts",
+  "module": "customer-billing",
+  "calls": 5,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "GoGoPassBillingEvent",
+      "calls": 4,
+      "passingSession": 0
+    },
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

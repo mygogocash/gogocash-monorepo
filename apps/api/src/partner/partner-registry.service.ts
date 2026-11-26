@@ -5,8 +5,6 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import {
   canonicalizePartnerApp,
@@ -19,6 +17,7 @@ import {
   PartnerAppDocument,
   type PartnerActionDoc,
 } from './schemas/partner-app.schema';
+import { PartnerPort } from './partner.port';
 import type {
   CreatePartnerAppDto,
   UpdatePartnerAppDto,
@@ -121,19 +120,16 @@ function toSummary(doc: PartnerAppDocument | PartnerApp): PartnerAppSummary {
 export class PartnerRegistryService {
   private readonly logger = new Logger(PartnerRegistryService.name);
 
-  constructor(
-    @InjectModel(PartnerApp.name)
-    private readonly partnerModel: Model<PartnerAppDocument>,
-  ) {}
+  constructor(private readonly partnerPort: PartnerPort) {}
 
   async list(): Promise<PartnerAppSummary[]> {
-    const docs = await this.partnerModel.find().sort({ partner_key: 1 }).lean();
+    const docs = await this.partnerPort.listPartnerApps();
     return docs.map((d) => toSummary(d as unknown as PartnerApp));
   }
 
   async getByKey(partnerKey: string): Promise<PartnerAppSummary> {
     const key = normalizeKey(partnerKey);
-    const doc = await this.partnerModel.findOne({ partner_key: key }).lean();
+    const doc = await this.partnerPort.findPartnerAppByKey(key);
     if (!doc) {
       throw new NotFoundException(`Partner "${key}" not found.`);
     }
@@ -142,16 +138,16 @@ export class PartnerRegistryService {
 
   async create(dto: CreatePartnerAppDto): Promise<PartnerAppSummary> {
     const canonical = this.canonicalizeCreate(dto);
-    const existing = await this.partnerModel
-      .findOne({ partner_key: canonical.partner_key })
-      .lean();
+    const existing = await this.partnerPort.findPartnerAppByKey(
+      canonical.partner_key,
+    );
     if (existing) {
       throw new ConflictException(
         `Partner "${canonical.partner_key}" already exists.`,
       );
     }
     this.assertChainConfigMatchesActions(canonical, dto.chain_config ?? null);
-    const created = await this.partnerModel.create({
+    const created = await this.partnerPort.createPartnerApp({
       partner_key: canonical.partner_key,
       display_name: dto.display_name.trim() || canonical.partner_key,
       status: canonical.status,
@@ -174,7 +170,7 @@ export class PartnerRegistryService {
       daily_point_cap: canonical.daily_point_cap,
       config_revision: canonical.config_revision,
     });
-    return toSummary(created);
+    return toSummary(created as unknown as PartnerApp);
   }
 
   async update(
@@ -182,74 +178,75 @@ export class PartnerRegistryService {
     dto: UpdatePartnerAppDto,
   ): Promise<PartnerAppSummary> {
     const key = normalizeKey(partnerKey);
-    const doc = await this.partnerModel.findOne({ partner_key: key });
-    if (!doc) {
-      throw new NotFoundException(`Partner "${key}" not found.`);
-    }
+    const saved = await this.partnerPort.mutateAndSavePartnerApp(key, (doc) => {
+      const stored = doc as unknown as PartnerApp;
 
-    // Rebuild the full canonical config from the incoming patch merged over
-    // the current stored shape, then re-canonicalize. This makes the
-    // contract's rules (rank_bearing requires chain_receipt, duplicate
-    // action_key rejected, etc.) authoritative on every save, not just on
-    // create.
-    const nextRaw = {
-      partner_key: key,
-      status: dto.status ?? doc.status,
-      auth_mode: (dto.auth_mode ?? doc.auth_mode ?? '').trim(),
-      identity: dto.identity ?? doc.identity,
-      deeplink_key: (dto.deeplink_key ?? doc.deeplink_key ?? '').trim(),
-      config_revision: (doc.config_revision ?? 0) + 1,
-      daily_point_cap:
-        dto.daily_point_cap === undefined
-          ? (doc.daily_point_cap ?? null)
-          : dto.daily_point_cap,
-      actions: dto.actions ?? doc.actions,
-    };
-    const canonical = canonicalizePartnerApp(nextRaw);
-
-    const nextChainConfig =
-      dto.chain_config === undefined
-        ? doc.chain_config
-          ? {
-              chain_id: doc.chain_config.chain_id,
-              confirmations: doc.chain_config.confirmations,
-              token_allowlist: [...(doc.chain_config.token_allowlist ?? [])],
-            }
-          : null
-        : dto.chain_config
-          ? {
-              chain_id: dto.chain_config.chain_id,
-              confirmations: dto.chain_config.confirmations ?? 1,
-              token_allowlist: dto.chain_config.token_allowlist ?? [],
-            }
-          : null;
-    this.assertChainConfigMatchesActions(canonical, nextChainConfig);
-
-    doc.status = canonical.status;
-    if (dto.display_name !== undefined) {
-      const trimmed = dto.display_name.trim();
-      if (trimmed) doc.display_name = trimmed;
-    }
-    doc.identity = canonical.identity;
-    doc.auth_mode = canonical.auth_mode;
-    doc.actions = canonical.actions;
-    doc.deeplink_key = canonical.deeplink_key;
-    doc.daily_point_cap = canonical.daily_point_cap;
-    doc.config_revision = canonical.config_revision;
-    doc.chain_config = nextChainConfig;
-    if (dto.ingest_limits) {
-      doc.ingest_limits = {
-        max_batch: dto.ingest_limits.max_batch ?? doc.ingest_limits.max_batch,
-        max_body_bytes:
-          dto.ingest_limits.max_body_bytes ?? doc.ingest_limits.max_body_bytes,
-        replay_window_hours:
-          dto.ingest_limits.replay_window_hours ??
-          doc.ingest_limits.replay_window_hours,
+      // Rebuild the full canonical config from the incoming patch merged over
+      // the current stored shape, then re-canonicalize. This makes the
+      // contract's rules (rank_bearing requires chain_receipt, duplicate
+      // action_key rejected, etc.) authoritative on every save, not just on
+      // create.
+      const nextRaw = {
+        partner_key: key,
+        status: dto.status ?? stored.status,
+        auth_mode: (dto.auth_mode ?? stored.auth_mode ?? '').trim(),
+        identity: dto.identity ?? stored.identity,
+        deeplink_key: (dto.deeplink_key ?? stored.deeplink_key ?? '').trim(),
+        config_revision: (stored.config_revision ?? 0) + 1,
+        daily_point_cap:
+          dto.daily_point_cap === undefined
+            ? (stored.daily_point_cap ?? null)
+            : dto.daily_point_cap,
+        actions: dto.actions ?? stored.actions,
       };
-    }
+      const canonical = canonicalizePartnerApp(nextRaw);
 
-    await doc.save();
-    return toSummary(doc);
+      const nextChainConfig =
+        dto.chain_config === undefined
+          ? stored.chain_config
+            ? {
+                chain_id: stored.chain_config.chain_id,
+                confirmations: stored.chain_config.confirmations,
+                token_allowlist: [
+                  ...(stored.chain_config.token_allowlist ?? []),
+                ],
+              }
+            : null
+          : dto.chain_config
+            ? {
+                chain_id: dto.chain_config.chain_id,
+                confirmations: dto.chain_config.confirmations ?? 1,
+                token_allowlist: dto.chain_config.token_allowlist ?? [],
+              }
+            : null;
+      this.assertChainConfigMatchesActions(canonical, nextChainConfig);
+
+      stored.status = canonical.status;
+      if (dto.display_name !== undefined) {
+        const trimmed = dto.display_name.trim();
+        if (trimmed) stored.display_name = trimmed;
+      }
+      stored.identity = canonical.identity;
+      stored.auth_mode = canonical.auth_mode;
+      stored.actions = canonical.actions;
+      stored.deeplink_key = canonical.deeplink_key;
+      stored.daily_point_cap = canonical.daily_point_cap;
+      stored.config_revision = canonical.config_revision;
+      stored.chain_config = nextChainConfig;
+      if (dto.ingest_limits) {
+        stored.ingest_limits = {
+          max_batch:
+            dto.ingest_limits.max_batch ?? stored.ingest_limits.max_batch,
+          max_body_bytes:
+            dto.ingest_limits.max_body_bytes ??
+            stored.ingest_limits.max_body_bytes,
+          replay_window_hours:
+            dto.ingest_limits.replay_window_hours ??
+            stored.ingest_limits.replay_window_hours,
+        };
+      }
+    });
+    return toSummary(saved as unknown as PartnerApp);
   }
 
   /**
@@ -267,9 +264,7 @@ export class PartnerRegistryService {
     created: boolean;
   }> {
     const partnerKey = MINIPAY_PARTNER_KEY;
-    const existing = await this.partnerModel
-      .findOne({ partner_key: partnerKey })
-      .lean();
+    const existing = await this.partnerPort.findPartnerAppByKey(partnerKey);
 
     const seedRaw = {
       partner_key: partnerKey,
@@ -284,7 +279,7 @@ export class PartnerRegistryService {
     const canonical = canonicalizePartnerApp(seedRaw);
 
     if (!existing) {
-      const created = await this.partnerModel.create({
+      const created = await this.partnerPort.createPartnerApp({
         partner_key: canonical.partner_key,
         display_name: 'MiniPay',
         status: canonical.status,
@@ -301,30 +296,28 @@ export class PartnerRegistryService {
         daily_point_cap: canonical.daily_point_cap,
         config_revision: canonical.config_revision,
       });
-      return { partner: toSummary(created), created: true };
+      return {
+        partner: toSummary(created as unknown as PartnerApp),
+        created: true,
+      };
     }
 
     // Idempotent update — reset the seed-owned fields, keep operator edits.
-    const updated = await this.partnerModel.findOneAndUpdate(
-      { partner_key: partnerKey },
+    const updated = await this.partnerPort.updatePartnerAppSeedOwnedFields(
+      partnerKey,
       {
-        $set: {
-          status: canonical.status,
-          identity: canonical.identity,
-          auth_mode: canonical.auth_mode,
-          actions: canonical.actions,
-          deeplink_key: canonical.deeplink_key,
-        },
+        status: canonical.status,
+        identity: canonical.identity,
+        auth_mode: canonical.auth_mode,
+        actions: canonical.actions,
+        deeplink_key: canonical.deeplink_key,
       },
-      { returnDocument: 'after' },
     );
     if (!updated) {
       // Should be unreachable because we just found `existing`, but a
       // concurrent delete could race us — fall back to a re-read rather
       // than throw an obscure Mongoose error.
-      const reread = await this.partnerModel
-        .findOne({ partner_key: partnerKey })
-        .lean();
+      const reread = await this.partnerPort.findPartnerAppByKey(partnerKey);
       if (!reread) {
         throw new NotFoundException(
           `Partner "${partnerKey}" disappeared during seed.`,
@@ -335,7 +328,10 @@ export class PartnerRegistryService {
         created: false,
       };
     }
-    return { partner: toSummary(updated), created: false };
+    return {
+      partner: toSummary(updated as unknown as PartnerApp),
+      created: false,
+    };
   }
 
   private canonicalizeCreate(dto: CreatePartnerAppDto): PartnerAppConfig {

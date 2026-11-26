@@ -1,0 +1,131 @@
+{
+  "file": "policy/policy-media-cleanup.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-media-cleanup.service.ts",
+      "enclosing": "PolicyMediaCleanupService.compensateMediaWriteCommand",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.cleanups.compensatingMediaWrite",
+        "this.journalCommandOwnedAssets"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-media-cleanup.service.ts",
+      "enclosing": "PolicyMediaCleanupService.compensateMediaWriteCommand",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 2,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.cleanups.failMediaWrite"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-media-cleanup.service.ts",
+      "enclosing": "PolicyMediaCleanupService.compensateLifecycleCommand",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.cleanups.compensatingLifecycle",
+        "this.journalCommandOwnedAssets"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-media-cleanup.service.ts",
+      "enclosing": "PolicyMediaCleanupService.compensateLifecycleCommand",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 2,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.cleanups.failLifecycle"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-media-cleanup.service.ts",
+      "enclosing": "PolicyMediaCleanupService.quarantine",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.cleanups.quarantine"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-media-cleanup.service.ts",
+      "enclosing": "PolicyMediaCleanupService.release",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.cleanups.release"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-media-cleanup.service.ts",
+      "enclosing": "PolicyMediaCleanupService.tryCleanup",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.cleanups.claimWorker",
+        "this.cleanups.holdUntracked",
+        "this.cleanups.noteReferenced",
+        "this.cleanups.stillPending",
+        "this.registry.beginDelete"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-media-cleanup.service.ts",
+      "enclosing": "PolicyMediaCleanupService.tryCleanup",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 2,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.cleanups.completeDeleted",
+        "this.registry.finalizeDeleted"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-media-cleanup.service.ts",
+      "enclosing": "PolicyMediaCleanupService.tryCleanup",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 3,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.cleanups.releaseWorker",
+        "this.registry.failDelete"
+      ],
+      "unresolved": true
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "file": "admin/member-merge/member-merge-write.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "admin/member-merge/member-merge-write.ts",
+      "enclosing": "mergeInTransaction",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "memberMergeModel",
+        "membershipModel",
+        "userModel",
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "claim",
+        "deps.adminActivity.appendRequired",
+        "lockBoth",
+        "mover.move",
+        "pointClosedAtKept",
+        "recheckBlocks"
+      ],
+      "unresolved": false
+    }
+  ]
+}

@@ -1,0 +1,186 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/list-mycashback-users/summary",
+    "headers": {
+      "x-admin-agent": "other"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "117",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"75-iNctfeIXDgmPnb4G4IliSs/eJFs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "counts": {
+          "linked": 4,
+          "unlinked": 12,
+          "banned": 4
+        },
+        "totals": {},
+        "items": {},
+        "asOf": "2026-11-15T14:53:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "wire": [
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$match\":{\"_id\":{\"$in\":[{\"$oid\":\"686502000000000000000002\"},{\"$oid\":\"686502000000000000000004\"},{\"$oid\":\"686502000000000000000007\"},{\"$oid\":\"68650200000000000000000c\"}]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$match\":{\"_id\":{\"$nin\":[{\"$oid\":\"686502000000000000000002\"},{\"$oid\":\"686502000000000000000004\"},{\"$oid\":\"686502000000000000000007\"},{\"$oid\":\"68650200000000000000000c\"}]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$match\":{\"banned\":true}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "distinct users {\"distinct\":\"users\",\"key\":\"mycashback_linked_ids\",\"query\":{},\"maxTimeMS\":5000}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T14:53:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"usermycashback.summary_viewed\",\"entity_type\":\"usermycashback\",\"summary\":\"Viewed MyCashback user counts\",\"metadata\":{\"result_count\":16,\"query_kind\":\"empty\",\"query_len\":0,\"subject_ids\":[]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2027-11-15T14:53:00.000Z\"},\"_id\":{\"$oid\":\"6af9c74c0305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "commands": [
+      {
+        "op": "distinct",
+        "collection": "users",
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "usermycashbacks",
+        "pipeline": [
+          {
+            "$match": {
+              "_id": {
+                "$in": [
+                  {
+                    "$oid": "686502000000000000000002"
+                  },
+                  {
+                    "$oid": "686502000000000000000004"
+                  },
+                  {
+                    "$oid": "686502000000000000000007"
+                  },
+                  {
+                    "$oid": "68650200000000000000000c"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "usermycashbacks",
+        "pipeline": [
+          {
+            "$match": {
+              "_id": {
+                "$nin": [
+                  {
+                    "$oid": "686502000000000000000002"
+                  },
+                  {
+                    "$oid": "686502000000000000000004"
+                  },
+                  {
+                    "$oid": "686502000000000000000007"
+                  },
+                  {
+                    "$oid": "68650200000000000000000c"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "usermycashbacks",
+        "pipeline": [
+          {
+            "$match": {
+              "banned": true
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T14:53:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "usermycashback.summary_viewed",
+          "entity_type": "usermycashback",
+          "summary": "Viewed MyCashback user counts",
+          "metadata": {
+            "result_count": 16,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": []
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T14:53:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T14:53:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "usermycashback.summary_viewed",
+        "entity_type": "usermycashback",
+        "summary": "Viewed MyCashback user counts",
+        "metadata": {
+          "result_count": 16,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "userService": [],
+    "logs": [],
+    "failures": []
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "file": "notification-campaign/campaign-outbox.mongo.adapter.ts",
+  "module": "notification-campaign",
+  "calls": 7,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "CampaignOutbox",
+      "calls": 7,
+      "passingSession": 0
+    }
+  ]
+}

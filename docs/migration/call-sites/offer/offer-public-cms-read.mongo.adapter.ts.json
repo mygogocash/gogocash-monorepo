@@ -1,0 +1,50 @@
+{
+  "file": "offer/offer-public-cms-read.mongo.adapter.ts",
+  "module": "offer",
+  "calls": 9,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "Banner",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Brand",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Conversion",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "LandingRailConfig",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "TopBrandConfig",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "allBrandBannerModel",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "specificPageBannerModel",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

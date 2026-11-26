@@ -1,0 +1,40 @@
+{
+  "file": "policy/category-integrity.mongo.adapter.ts",
+  "module": "policy",
+  "calls": 41,
+  "inTransaction": 36,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Category",
+      "calls": 18,
+      "passingSession": 16
+    },
+    {
+      "model": "PolicyCategorySource",
+      "calls": 16,
+      "passingSession": 15
+    },
+    {
+      "model": "PolicyLifecycleCommand",
+      "calls": 3,
+      "passingSession": 3
+    },
+    {
+      "model": "Policy",
+      "calls": 2,
+      "passingSession": 2
+    },
+    {
+      "model": "Offer",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "PolicyIntegrityState",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

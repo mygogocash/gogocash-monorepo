@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/user/balance/me/mycashback/admin/639901000000000000000063"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "152",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"98-kvA47qpZxYejjijeqf5GRndNR3U\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "User not found",
+      "timestamp": "2026-11-15T20:07:00.000Z",
+      "path": "/user/balance/me/mycashback/admin/639901000000000000000063"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "639901000000000000000063"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /user/balance/me/mycashback/admin/639901000000000000000063 -> 401: User not found",
+          "UnauthorizedException: User not found"
+        ]
+      }
+    ]
+  }
+}

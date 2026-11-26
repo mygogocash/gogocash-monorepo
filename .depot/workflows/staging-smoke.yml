@@ -1,6 +1,7 @@
 name: Staging smoke
 
-# External health + cross-env API-host guard for Railway staging custom domains.
+# External health + cross-env API-host guard for the preview environment, which
+# is staging, through preview's own custom domains.
 # Replaces the retired GitHub Actions staging-smoke.yml (see
 # docs/GITHUB-ACTIONS-RETIREMENT.md). Does NOT deploy. Native Depot CI only.
 
@@ -17,13 +18,18 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # The staging fronts are builds of the preview services and call the preview
-  # API (app-staging.gogocash.co/env-manifest.json), and railway-acceptance.sh
-  # expects their API host to equal API_URL's host. api-staging.gogocash.co is
-  # only an alias of gogocash-api-preview, so the smoke targets api-preview.
+  # There is no separate staging (Fronk, 25 Nov 2026): this smoke tests the
+  # preview environment through preview's own addresses, and app-staging and
+  # admin-staging are retired from the check. The preview fronts call the
+  # preview API (preview.gogocash.co/env-manifest.json names api-preview), and
+  # railway-acceptance.sh expects their API host to equal API_URL's host.
+  # api-staging.gogocash.co is only an alias of gogocash-api-preview. ADMIN_URL
+  # is the preview admin's own custom domain, behind Cloudflare Access like every
+  # admin custom domain; the acceptance step passes the Access service token when
+  # the Depot secret pair is set (it is not, today).
   API_URL: https://api-preview.gogocash.co
-  ADMIN_URL: https://admin-staging.gogocash.co
-  APP_WEB_URL: https://app-staging.gogocash.co
+  ADMIN_URL: https://admin-preview.gogocash.co
+  APP_WEB_URL: https://preview.gogocash.co
 
 jobs:
   smoke:
@@ -76,7 +82,7 @@ jobs:
             echo "::error::Unexpected postback body: $body"; exit 1
           }
 
-      # Foreign-host fail-closed: staging fronts must not inline production API.
+      # Foreign-host fail-closed: the preview fronts must not inline the production API.
       - name: Cross-env acceptance (railway-acceptance.sh)
         env:
           FOREIGN_API_HOSTS: api.gogocash.co

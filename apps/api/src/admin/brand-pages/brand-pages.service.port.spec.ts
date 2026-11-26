@@ -115,6 +115,14 @@ function portOn(stored: { offers: Row[]; brands: Row[] }): PortStub {
     replaceMainLinks: jest.fn(async () => undefined),
     saveSystemPick: jest.fn(async () => true),
     takeBackSystemPick: jest.fn(async () => undefined),
+    brandsWithSavedProgramOrders: jest.fn(async () => []),
+    brandForProgramTakeover: jest.fn(async () => null),
+    offersForProgramTakeover: jest.fn(async () => []),
+    multiLinkAutoPickCandidates: jest.fn(async () => []),
+    brandIdsOfOffers: jest.fn(async () => []),
+    brandIdOfOffer: jest.fn(async () => null),
+    brandsWithOfferInProgramOrders: jest.fn(async () => []),
+    moveProgramInUseSnapshot: jest.fn(async () => false),
   };
 }
 

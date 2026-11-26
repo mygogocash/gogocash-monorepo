@@ -1,0 +1,19 @@
+{
+  "file": "quest-task-engine/quest-reconciliation.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "quest-task-engine/quest-reconciliation.service.ts",
+      "enclosing": "QuestReconciliationService.resolveAuthoritativeQuarantine",
+      "via": "ingest",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "(the wrapper's own work)"
+      ],
+      "unresolved": true
+    }
+  ]
+}

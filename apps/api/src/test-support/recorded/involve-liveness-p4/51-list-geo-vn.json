@@ -1,0 +1,391 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/tracking-liveness?page=1&limit=10"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1090",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"442-slbLpjGXo7ZoBrB0sncSp4xt23U\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "64b100000000000000000012",
+          "offer_id": 8812,
+          "merchant_id": 7012,
+          "offer_name": "Synthetic Brand 12",
+          "offer_name_display": "Synthetic Brand 12",
+          "source": "involve",
+          "tracking_link_host": "invl.me",
+          "preview_host": "synthetic-shop.example.test",
+          "provider_offer_id": null,
+          "provider_merchant_id": null,
+          "partner_availability": "available",
+          "mintability": {
+            "can_mint": true,
+            "reason": "ok",
+            "product_authority": "preview_url_fallback"
+          },
+          "hop_class": "never_probed",
+          "hop_probed_at": null,
+          "hop_status": null,
+          "hop_host": null,
+          "hop_error": null,
+          "remap_previous_offer_id": null,
+          "remap_next_offer_id": null,
+          "relinked_at": null,
+          "relink_from_offer_id": null,
+          "relink_to_offer_id": null,
+          "applied_by_type": null,
+          "applied_by_label": null,
+          "applied_at": null,
+          "unhide_override_reason": null,
+          "hidden_reason": null,
+          "hidden_at": null,
+          "hidden_by_type": null,
+          "hidden_by_label": null,
+          "skip_auto_hide": false,
+          "can_relink": false,
+          "can_unhide": false
+        }
+      ],
+      "page": 1,
+      "limit": 10,
+      "total": 1,
+      "totalPages": 1,
+      "summary": {
+        "merchant": 0,
+        "paused_interstitial": 0,
+        "identity_remap": 0,
+        "unknown": 0,
+        "never_probed": 1,
+        "unavailable_count": 0,
+        "last_catalog_probe_at": null
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "logs": [],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "source": {
+                "$in": [
+                  "involve",
+                  "accesstrade",
+                  "optimise",
+                  "impact",
+                  null
+                ]
+              },
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              },
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "is_global": true
+                    },
+                    {
+                      "countries_iso": {
+                        "$in": [
+                          "VN",
+                          "INTERNATIONAL",
+                          "GLOBAL"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": "$tracking_hop_class",
+              "count": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "is_global": true
+                    },
+                    {
+                      "countries_iso": {
+                        "$in": [
+                          "VN",
+                          "INTERNATIONAL",
+                          "GLOBAL"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ],
+              "source": {
+                "$in": [
+                  "involve",
+                  "accesstrade",
+                  "optimise",
+                  "impact",
+                  null
+                ]
+              },
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              },
+              "partner_availability": "unavailable"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "kind": "catalog_probe",
+          "status": "succeeded"
+        },
+        "limit": 1,
+        "sort": [
+          [
+            "finished_at",
+            -1
+          ]
+        ],
+        "projection": {
+          "finished_at": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "is_global": true
+                    },
+                    {
+                      "countries_iso": {
+                        "$in": [
+                          "VN",
+                          "INTERNATIONAL",
+                          "GLOBAL"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ],
+              "source": {
+                "$in": [
+                  "involve",
+                  "accesstrade",
+                  "optimise",
+                  "impact",
+                  null
+                ]
+              },
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "source": {
+                "$in": [
+                  "involve",
+                  "accesstrade",
+                  "optimise",
+                  "impact",
+                  null
+                ]
+              },
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              },
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "is_global": true
+                    },
+                    {
+                      "countries_iso": {
+                        "$in": [
+                          "VN",
+                          "INTERNATIONAL",
+                          "GLOBAL"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "$addFields": {
+              "_hop_rank": {
+                "$switch": {
+                  "branches": [
+                    {
+                      "case": {
+                        "$eq": [
+                          "$tracking_hop_class",
+                          "paused_interstitial"
+                        ]
+                      },
+                      "then": 0
+                    },
+                    {
+                      "case": {
+                        "$eq": [
+                          "$tracking_hop_class",
+                          "identity_remap"
+                        ]
+                      },
+                      "then": 1
+                    },
+                    {
+                      "case": {
+                        "$eq": [
+                          "$tracking_hop_class",
+                          "unknown"
+                        ]
+                      },
+                      "then": 2
+                    },
+                    {
+                      "case": {
+                        "$eq": [
+                          {
+                            "$ifNull": [
+                              "$tracking_hop_class",
+                              false
+                            ]
+                          },
+                          false
+                        ]
+                      },
+                      "then": 3
+                    },
+                    {
+                      "case": {
+                        "$eq": [
+                          "$tracking_hop_class",
+                          "merchant"
+                        ]
+                      },
+                      "then": 4
+                    }
+                  ],
+                  "default": 5
+                }
+              }
+            }
+          },
+          {
+            "$sort": {
+              "_hop_rank": 1,
+              "tracking_hop_probed_at": -1
+            }
+          },
+          {
+            "$skip": 0
+          },
+          {
+            "$limit": 10
+          }
+        ],
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "audit": [],
+    "involve": [
+      [
+        "loadOfferIndex"
+      ]
+    ],
+    "alerts": []
+  }
+}

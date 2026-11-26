@@ -1,0 +1,20 @@
+{
+  "file": "admin/find-campaign/find-campaign.mongo.adapter.ts",
+  "module": "admin/find-campaign",
+  "calls": 3,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "Brand",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "file": "notification/expo-receipt.mongo.adapter.ts",
+  "module": "notification",
+  "calls": 6,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "ExpoPushReceipt",
+      "calls": 6,
+      "passingSession": 0
+    }
+  ]
+}

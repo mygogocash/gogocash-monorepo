@@ -5,7 +5,7 @@ import { gatedFeatureCustomerCopy } from "./customerFeatureVisibility";
 describe("gatedFeatureCustomerCopy", () => {
   it("country Off hides the product even if who is Everyone", () => {
     const result = gatedFeatureCustomerCopy({
-      productLabel: "GoGoSpend",
+      productLabel: "GoGoCompare",
       countryLive: false,
       mode: "everyone",
       grantCount: 0,
@@ -17,7 +17,7 @@ describe("gatedFeatureCustomerCopy", () => {
 
   it("country On plus who Off means nobody", () => {
     const result = gatedFeatureCustomerCopy({
-      productLabel: "GoGoSpend",
+      productLabel: "GoGoCompare",
       countryLive: true,
       mode: "off",
       grantCount: 0,
@@ -29,7 +29,7 @@ describe("gatedFeatureCustomerCopy", () => {
 
   it("empty allowlist means nobody", () => {
     const result = gatedFeatureCustomerCopy({
-      productLabel: "GoGoSpend",
+      productLabel: "GoGoCompare",
       countryLive: true,
       mode: "allowlist",
       grantCount: 0,
@@ -40,7 +40,7 @@ describe("gatedFeatureCustomerCopy", () => {
 
   it("allowlist with grants is visible", () => {
     const result = gatedFeatureCustomerCopy({
-      productLabel: "GoGoSpend",
+      productLabel: "GoGoCompare",
       countryLive: true,
       mode: "allowlist",
       grantCount: 2,
@@ -51,7 +51,7 @@ describe("gatedFeatureCustomerCopy", () => {
 
   it("Everyone in a live country is visible", () => {
     const result = gatedFeatureCustomerCopy({
-      productLabel: "GoGoSpend",
+      productLabel: "GoGoCompare",
       countryLive: true,
       mode: "everyone",
       grantCount: 0,

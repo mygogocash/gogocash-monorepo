@@ -1,0 +1,104 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/user/referral-inviter",
+    "body": {
+      "code": "W4R8PT"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "40",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"28-w3LVzKsmD4qKIbclu0J59tdPIE8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "named": false,
+      "reason": "self_referral"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "639901000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referred_by": 1,
+          "createdAt": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "referral_code": "W4R8PT"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "merged_into_user_id": 1
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "referralcodeentries",
+        "document": {
+          "user_id": {
+            "$oid": "639901000000000000000002"
+          },
+          "typed": "W4R8PT",
+          "resolved_inviter_id": {
+            "$oid": "639901000000000000000002"
+          },
+          "source": "named_after",
+          "createdAt": {
+            "$date": "2026-11-15T08:35:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T08:35:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "rows": {
+      "referralcodeentries": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af96eb40603090901000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T08:35:00.000Z"
+            },
+            "resolved_inviter_id": {
+              "$oid": "639901000000000000000002"
+            },
+            "source": "named_after",
+            "typed": "W4R8PT",
+            "updatedAt": {
+              "$date": "2026-11-15T08:35:00.000Z"
+            },
+            "user_id": {
+              "$oid": "639901000000000000000002"
+            }
+          }
+        }
+      ]
+    },
+    "activity": [],
+    "standInCalls": [],
+    "logs": []
+  }
+}
