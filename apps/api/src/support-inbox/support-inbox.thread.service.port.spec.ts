@@ -203,6 +203,7 @@ function world(given: World = {}) {
     refusing('lineAck') as never,
     list as never,
     port as never,
+    {} as never,
   );
   const of = (method: PortMethod) =>
     calls.filter((call) => call.method === method).map((call) => call.args);

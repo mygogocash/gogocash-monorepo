@@ -8,38 +8,38 @@
     "locked calls": "Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder."
   },
   "counts": {
-    "model calls": 2556,
+    "model calls": 2554,
     "model calls that pass a session": 445,
     "module folders": 99,
     "distinct models": 211,
-    "files with a model call": 308
+    "files with a model call": 309
   },
   "options": {
     "rows": [
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 1412,
+        "calls": 1403,
         "passingSession": 324,
         "lockedCalls": 707,
-        "lockedPercent": "50.1",
+        "lockedPercent": "50.4",
         "parts": [
-          "244.4",
-          "251.9",
-          "543.4"
+          "243.1",
+          "250.5",
+          "540.4"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 705,
+        "calls": 696,
         "passingSession": 172,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "123.1",
-          "126.9",
-          "273.7"
+          "121.7",
+          "125.5",
+          "270.7"
         ]
       },
       {
@@ -58,14 +58,14 @@
       {
         "option": "c1. Remaining, in folders with no session call",
         "scope": "Folders whose calls (moved ones too) pass no session",
-        "calls": 166,
+        "calls": 157,
         "passingSession": 0,
         "lockedCalls": 9,
-        "lockedPercent": "5.4",
+        "lockedPercent": "5.7",
         "parts": [
-          "24.8",
-          "25.6",
-          "55.2"
+          "23.5",
+          "24.2",
+          "52.2"
         ]
       },
       {
