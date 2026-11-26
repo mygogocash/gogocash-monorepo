@@ -11,13 +11,13 @@ import {
   asCaller,
   failCalls,
   rejectCalls,
-} from '../admin/brand-grouping/testing/recording-kit';
-import type { Row } from '../admin/brand-grouping/testing/recorded-effects';
-import type { InvolveTrackingHopObservation } from './involve-tracking-hop';
-import type { InvolveTrackingLivenessCron } from './involve-tracking-liveness.cron';
-import { persistHopObservationAndMaybeHide } from './involve-tracking-liveness-persist';
-import type { InvolveTrackingLivenessService } from './involve-tracking-liveness.service';
-import type { InvolveTrackingLivenessRun } from './schemas/involve-tracking-liveness-run.schema';
+} from '../../admin/brand-grouping/testing/recording-kit';
+import type { Row } from '../../admin/brand-grouping/testing/recorded-effects';
+import type { InvolveTrackingHopObservation } from '../involve-tracking-hop';
+import type { InvolveTrackingLivenessCron } from '../involve-tracking-liveness.cron';
+import { persistHopObservationAndMaybeHide } from '../involve-tracking-liveness-persist';
+import type { InvolveTrackingLivenessService } from '../involve-tracking-liveness.service';
+import type { InvolveTrackingLivenessRun } from '../schemas/involve-tracking-liveness-run.schema';
 
 /**
  * Recorded steps 41-95 for the #6915 fix round. The recorded spec's describe
@@ -1141,4 +1141,346 @@ export function registerInvolveLivenessFixRoundSteps(
         spy.mockRestore();
       }
     }));
+
+  const vnScope = { kind: 'country' as const, countryCodes: ['VN'] };
+  const vnAccess: AdminGeoAccess = { scope: vnScope, countrySet: ['VN'] };
+  const hqAccess: AdminGeoAccess = {
+    scope: { kind: 'hq' as const },
+    countrySet: 'all',
+  };
+  const adminRequest = {
+    user: {
+      sub: 'recorder-admin',
+      username: 'recorder@example.invalid',
+      role: 'superadmin',
+    },
+  };
+  const vnPreview = 'https://vn-shop.example.test/';
+  const vnReplacementLink = 'https://invl.me/synthetic/vn-replacement';
+
+  async function seedVnRelinkCandidate(): Promise<void> {
+    hooks.seams.extraFeed.push({
+      offer_id: 5104,
+      merchant_id: 103951,
+      offer_name: 'VN Synthetic Shop',
+      preview_url: vnPreview,
+      tracking_link: vnReplacementLink,
+    });
+    await offers().insertOne(
+      hooks.offerSeed(12, {
+        offer_id: 8812,
+        offer_name: 'VN Synthetic Shop',
+        offer_name_display: 'VN Synthetic Shop',
+        preview_url: vnPreview,
+        countries_iso: ['VN'],
+        partner_availability: 'unavailable',
+      }),
+    );
+  }
+
+  it('96-vn-catalog-probe-enqueue', () =>
+    asCaller(hooks.caller, { scope: vnScope }, () =>
+      hooks.runStep(
+        '96-vn-catalog-probe-enqueue',
+        hooks.post(`${list}/catalog-probe`),
+      ),
+    ));
+
+  it('97-vn-drain-catalog-probe', () =>
+    hooks.runCall(
+      '97-vn-drain-catalog-probe',
+      'drainNextRun',
+      async () => {
+        const run = await drain(28);
+        const [th1, vn12] = await Promise.all([
+          offers().findOne({ _id: hooks.oid(1) }),
+          offers().findOne({ _id: hooks.oid(12) }),
+        ]);
+        return {
+          status: run.status ?? null,
+          total: run.total ?? null,
+          completed: run.completed ?? null,
+          counts: run.counts ?? null,
+          th1Availability:
+            (th1 as { partner_availability?: string } | null)
+              ?.partner_availability ?? null,
+          vn12Availability:
+            (vn12 as { partner_availability?: string } | null)
+              ?.partner_availability ?? null,
+        };
+      },
+      async () => {
+        hooks.probeHop.mockResolvedValue(hooks.pausedHop);
+        await offers().insertOne(
+          hooks.offerSeed(12, { countries_iso: ['VN'], offer_id: 8812 }),
+        );
+        await seedRun(28, { country_set: ['VN'] });
+      },
+    ));
+
+  it('98-vn-catalog-probe-roundtrip', () =>
+    hooks.runCall(
+      '98-vn-catalog-probe-roundtrip',
+      'enqueueAndDrainCatalogProbe',
+      async () => {
+        const queued = await hooks
+          .liveness()
+          .enqueueCatalogProbe(vnAccess, adminRequest);
+        await hooks.liveness().drainNextRun();
+        const [run, th1, vn12] = await Promise.all([
+          runs().findOne({ _id: new Types.ObjectId(queued.run_id) }),
+          offers().findOne({ _id: hooks.oid(1) }),
+          offers().findOne({ _id: hooks.oid(12) }),
+        ]);
+        return {
+          total: (run as RunDoc | null)?.total ?? null,
+          counts: (run as RunDoc | null)?.counts ?? null,
+          th1Availability:
+            (th1 as { partner_availability?: string } | null)
+              ?.partner_availability ?? null,
+          vn12Availability:
+            (vn12 as { partner_availability?: string } | null)
+              ?.partner_availability ?? null,
+        };
+      },
+      async () => {
+        hooks.probeHop.mockResolvedValue(hooks.pausedHop);
+        await offers().insertOne(
+          hooks.offerSeed(12, { countries_iso: ['VN'], offer_id: 8812 }),
+        );
+      },
+    ));
+
+  it('99-vn-relink-scan-enqueue', () =>
+    asCaller(hooks.caller, { scope: vnScope }, () =>
+      hooks.runStep(
+        '99-vn-relink-scan-enqueue',
+        hooks.post(`${list}/relink-scan`),
+      ),
+    ));
+
+  it('100-vn-drain-relink-scan', () =>
+    hooks.runCall(
+      '100-vn-drain-relink-scan',
+      'drainNextRun',
+      async () => {
+        const run = await drain(29);
+        const [th2, vn12] = await Promise.all([
+          offers().findOne({ _id: hooks.oid(2) }),
+          offers().findOne({ _id: hooks.oid(12) }),
+        ]);
+        return {
+          status: run.status ?? null,
+          total: run.total ?? null,
+          counts: run.counts ?? null,
+          th2Link:
+            (th2 as { tracking_link?: string } | null)?.tracking_link ?? null,
+          vn12Link:
+            (vn12 as { tracking_link?: string } | null)?.tracking_link ?? null,
+        };
+      },
+      async () => {
+        hooks.setFeedWarm(true);
+        await hooks.seedRelinkCandidate();
+        await seedVnRelinkCandidate();
+        await seedRun(29, { kind: 'relink_scan', country_set: ['VN'] });
+      },
+    ));
+
+  it('101-vn-relink-scan-roundtrip', () =>
+    hooks.runCall(
+      '101-vn-relink-scan-roundtrip',
+      'enqueueAndDrainRelinkScan',
+      async () => {
+        const queued = await hooks
+          .liveness()
+          .enqueueRelinkScan(vnAccess, adminRequest);
+        await hooks.liveness().drainNextRun();
+        const [run, th2, vn12] = await Promise.all([
+          runs().findOne({ _id: new Types.ObjectId(queued.run_id) }),
+          offers().findOne({ _id: hooks.oid(2) }),
+          offers().findOne({ _id: hooks.oid(12) }),
+        ]);
+        return {
+          total: (run as RunDoc | null)?.total ?? null,
+          counts: (run as RunDoc | null)?.counts ?? null,
+          th2Link:
+            (th2 as { tracking_link?: string } | null)?.tracking_link ?? null,
+          vn12Link:
+            (vn12 as { tracking_link?: string } | null)?.tracking_link ?? null,
+        };
+      },
+      async () => {
+        hooks.setFeedWarm(true);
+        await hooks.seedRelinkCandidate();
+        await seedVnRelinkCandidate();
+      },
+    ));
+
+  it('102-empty-scope-get-run-hq-forbidden', () =>
+    asCaller(
+      hooks.caller,
+      { scope: { kind: 'country' as const, countryCodes: [] } },
+      () =>
+        hooks.runStep(
+          '102-empty-scope-get-run-hq-forbidden',
+          hooks.get(`${list}/runs/${hooks.runId(1).toHexString()}`),
+          () =>
+            seedRun(1, {
+              status: 'succeeded',
+              country_set: 'all',
+              finished_at: new Date('2099-01-01T00:00:00.000Z'),
+            }),
+        ),
+    ));
+
+  it('103-vn-probe-th-forbidden', () =>
+    asCaller(hooks.caller, { scope: vnScope }, () =>
+      hooks.runStep(
+        '103-vn-probe-th-forbidden',
+        hooks.post(`${list}/${id(1)}/probe`),
+      ),
+    ));
+
+  it('104-vn-relink-th-forbidden', () =>
+    asCaller(hooks.caller, { scope: vnScope }, () =>
+      hooks.runStep(
+        '104-vn-relink-th-forbidden',
+        hooks.post(`${list}/${id(2)}/relink`),
+        async () => {
+          hooks.setFeedWarm(true);
+          await hooks.seedRelinkCandidate();
+        },
+      ),
+    ));
+
+  it('105-vn-unhide-th-forbidden', () =>
+    asCaller(hooks.caller, { scope: vnScope }, () =>
+      hooks.runStep(
+        '105-vn-unhide-th-forbidden',
+        hooks.post(`${list}/${id(2)}/unhide`, {}),
+      ),
+    ));
+
+  it('106-vn-clear-override-th-forbidden', () =>
+    asCaller(hooks.caller, { scope: vnScope }, () =>
+      hooks.runStep(
+        '106-vn-clear-override-th-forbidden',
+        hooks.post(`${list}/${id(1)}/clear-override`),
+      ),
+    ));
+
+  it('107-list-decoys-page1', () =>
+    hooks.runStep(
+      '107-list-decoys-page1',
+      hooks.get(`${list}?page=1&limit=2`),
+      async () => {
+        await offers().updateOne(
+          { _id: hooks.oid(3) },
+          {
+            $set: {
+              tracking_hop_probed_at: new Date('2026-11-01T00:00:00.000Z'),
+            },
+          },
+        );
+        await offers().updateOne(
+          { _id: hooks.oid(4) },
+          {
+            $set: {
+              tracking_hop_probed_at: new Date('2026-10-01T00:00:00.000Z'),
+            },
+          },
+        );
+        await offers().insertMany([
+          hooks.offerSeed(13, {
+            offer_id: 6013,
+            status: 'pending_review',
+            tracking_hop_class: 'paused_interstitial',
+          }),
+          hooks.offerSeed(14, {
+            offer_id: 6014,
+            disabled: true,
+            tracking_hop_class: 'paused_interstitial',
+          }),
+          hooks.offerSeed(15, {
+            offer_id: 6015,
+            source: 'shopee',
+            tracking_hop_class: 'paused_interstitial',
+          }),
+        ]);
+      },
+    ));
+
+  it('108-enqueue-ignores-other-stale-kind', () =>
+    hooks.runCall(
+      '108-enqueue-ignores-other-stale-kind',
+      'enqueueCatalogProbe',
+      async () => {
+        const queued = await hooks
+          .liveness()
+          .enqueueCatalogProbe(hqAccess, adminRequest);
+        const other = await readRun(32);
+        return {
+          enqueuedStatus: queued.status,
+          otherKindStatus: other.status ?? null,
+        };
+      },
+      async () => {
+        const stale = new Date(hooks.stepBase.getTime() - 25 * 60_000);
+        await seedRun(32, {
+          kind: 'relink_scan',
+          status: 'running',
+          started_at: stale,
+          progressed_at: stale,
+          createdAt: stale,
+          updatedAt: stale,
+        });
+      },
+    ));
+
+  it('109-drain-claims-oldest-first', () =>
+    hooks.runCall(
+      '109-drain-claims-oldest-first',
+      'drainNextRun',
+      async () => {
+        await hooks.liveness().drainNextRun();
+        const [older, newer] = await Promise.all([readRun(33), readRun(34)]);
+        return {
+          olderStatus: older.status ?? null,
+          newerStatus: newer.status ?? null,
+        };
+      },
+      async () => {
+        const olderAt = new Date(hooks.stepBase.getTime() - 10 * 60_000);
+        const newerAt = new Date(hooks.stepBase.getTime() - 5 * 60_000);
+        await seedRun(33, {
+          kind: 'catalog_sync',
+          status: 'queued',
+          createdAt: olderAt,
+          updatedAt: olderAt,
+          progressed_at: olderAt,
+        });
+        await seedRun(34, {
+          kind: 'catalog_probe',
+          status: 'queued',
+          createdAt: newerAt,
+          updatedAt: newerAt,
+          progressed_at: newerAt,
+        });
+      },
+    ));
+
+  it('110-vn-probe-multi-market-forbidden', () =>
+    asCaller(hooks.caller, { scope: vnScope }, () =>
+      hooks.runStep(
+        '110-vn-probe-multi-market-forbidden',
+        hooks.post(`${list}/${id(1)}/probe`),
+        async () => {
+          await offers().updateOne(
+            { _id: hooks.oid(1) },
+            { $set: { countries_iso: ['TH', 'VN'] } },
+          );
+        },
+      ),
+    ));
 }

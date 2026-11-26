@@ -60,7 +60,7 @@ import {
   checkEveryStepReplayed,
   jestRunFilter,
 } from 'src/test-support/recorded-boot';
-import { registerInvolveLivenessFixRoundSteps } from './involve-tracking-liveness.fixround-steps';
+import { registerInvolveLivenessFixRoundSteps } from './testing/involve-tracking-liveness.fixround-steps';
 import { persistHopObservationAndMaybeHide } from './involve-tracking-liveness-persist';
 
 jest.mock('./involve-tracking-hop', () => {
@@ -612,22 +612,29 @@ describeLocalMongo(
       ) as Model<InvolveTrackingLivenessRun>;
       liveness = nestApp().get(InvolveTrackingLivenessService);
       cron = nestApp().get(InvolveTrackingLivenessCron);
+      await connection().db!.command({
+        collMod: 'involve_tracking_liveness_runs',
+        index: {
+          name: 'involve_tracking_liveness_finished_ttl',
+          expireAfterSeconds: 50 * 365 * 24 * 60 * 60,
+        },
+      });
     });
 
     afterAll(async () => {
       console.info(`live_http_calls=${liveHttpTargets.length}`);
       try {
-        expect(liveHttpTargets).toEqual([]);
         restoreProcessEnv(OLD_ENV);
         await side?.close().catch(() => undefined);
-        checkEveryStepReplayed(
-          replayCall.unreplayed(),
-          callRecordings,
-          jestRunFilter(),
-        );
       } finally {
         restoreLiveHttp();
       }
+      expect(liveHttpTargets).toEqual([]);
+      checkEveryStepReplayed(
+        replayCall.unreplayed(),
+        callRecordings,
+        jestRunFilter(),
+      );
     });
 
     beforeEach(async () => {
@@ -779,6 +786,16 @@ describeLocalMongo(
       runStep(
         '03-list-page-two',
         get('/admin/tracking-liveness?page=2&limit=2'),
+        async () => {
+          await side.collection('offers').updateOne(
+            { _id: OID(4) },
+            {
+              $set: {
+                tracking_hop_probed_at: new Date('2026-11-01T00:00:00.000Z'),
+              },
+            },
+          );
+        },
       ));
 
     it('04-list-hop-class', () =>

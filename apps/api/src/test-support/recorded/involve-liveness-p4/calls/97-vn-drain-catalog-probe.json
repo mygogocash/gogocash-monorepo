@@ -1,0 +1,420 @@
+{
+  "call": "drainNextRun",
+  "output": {
+    "status": "succeeded",
+    "total": 1,
+    "completed": 1,
+    "counts": {
+      "paused_interstitial": 1,
+      "hidden": 1
+    },
+    "th1Availability": "available",
+    "vn12Availability": "unavailable"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "update",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "status": "running",
+          "started_at": {
+            "$lt": {
+              "$date": "2026-11-15T06:17:00.000Z"
+            }
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "failed",
+            "error_code": "JOB_STALE",
+            "finished_at": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "status": "queued"
+        },
+        "update": {
+          "$set": {
+            "status": "running",
+            "started_at": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "is_global": true
+            },
+            {
+              "countries_iso": {
+                "$in": [
+                  "VN",
+                  "INTERNATIONAL",
+                  "GLOBAL"
+                ]
+              }
+            }
+          ],
+          "source": {
+            "$in": [
+              "involve",
+              "accesstrade",
+              "optimise",
+              "impact",
+              null
+            ]
+          },
+          "tracking_link": {
+            "$type": "string"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "tracking_link": 1,
+          "merchant_id": 1,
+          "provider_offer_id": 1,
+          "provider_merchant_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000028"
+          }
+        },
+        "update": {
+          "$set": {
+            "total": 1,
+            "progressed_at": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000012"
+          },
+          "tracking_liveness_skip_auto_hide": {
+            "$ne": true
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_availability": "unavailable",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "tracking_hop_class": "paused_interstitial",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            },
+            "tracking_hop_status": 200,
+            "tracking_hop_host": "invl.me",
+            "tracking_hop_error": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_liveness_applied_by_type": "admin",
+            "tracking_liveness_applied_by_id": "recorder-admin",
+            "tracking_liveness_applied_by_label": "recorder@example.invalid",
+            "tracking_liveness_applied_at": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            },
+            "partner_hidden_reason": "link_paused",
+            "partner_hidden_at": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            },
+            "partner_hidden_by_type": "admin",
+            "partner_hidden_by_id": "recorder-admin",
+            "partner_hidden_by_label": "recorder@example.invalid",
+            "partner_hidden_was_live": true,
+            "updatedAt": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000028"
+          }
+        },
+        "update": {
+          "$set": {
+            "completed": 1,
+            "counts": {
+              "paused_interstitial": 1,
+              "hidden": 1
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000028"
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "succeeded",
+            "completed": 1,
+            "total": 1,
+            "counts": {
+              "paused_interstitial": 1,
+              "hidden": 1
+            },
+            "finished_at": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            },
+            "error_code": null,
+            "updatedAt": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "warnings": [],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b100000000000000000012"
+            },
+            "cashback_allowed": true,
+            "commission_store": 5,
+            "countries_iso": [
+              "VN"
+            ],
+            "disabled": false,
+            "merchant_id": 7012,
+            "offer_id": 8812,
+            "offer_name": "Synthetic Brand 12",
+            "offer_name_display": "Synthetic Brand 12",
+            "partner_availability": "unavailable",
+            "partner_hidden_at": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            },
+            "partner_hidden_by_id": "recorder-admin",
+            "partner_hidden_by_label": "recorder@example.invalid",
+            "partner_hidden_by_type": "admin",
+            "partner_hidden_reason": "link_paused",
+            "partner_hidden_was_live": true,
+            "partner_last_sync_error": null,
+            "partner_last_sync_state": "succeeded",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            },
+            "preview_url": "https://www.synthetic-shop.example.test/",
+            "product_type": [],
+            "source": "involve",
+            "status": "approved",
+            "tracking_hop_class": "paused_interstitial",
+            "tracking_hop_error": null,
+            "tracking_hop_host": "invl.me",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            },
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_status": 200,
+            "tracking_link": "https://invl.me/synthetic/track",
+            "tracking_liveness_applied_at": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            },
+            "tracking_liveness_applied_by_id": "recorder-admin",
+            "tracking_liveness_applied_by_label": "recorder@example.invalid",
+            "tracking_liveness_applied_by_type": "admin",
+            "updatedAt": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            }
+          }
+        }
+      ],
+      "involve_tracking_liveness_runs": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b200000000000000000028"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "completed": 1,
+            "country_set": [
+              "VN"
+            ],
+            "counts": {
+              "hidden": 1,
+              "paused_interstitial": 1
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "error_code": null,
+            "finished_at": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            },
+            "kind": "catalog_probe",
+            "progressed_at": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            },
+            "started_at": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            },
+            "status": "succeeded",
+            "total": 1,
+            "updatedAt": {
+              "$date": "2026-11-15T06:37:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "audit": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:37:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "tracking_liveness.catalog_probe",
+          "entity_type": "tracking_liveness_run",
+          "entity_id": "64b200000000000000000028",
+          "summary": "catalog_probe succeeded",
+          "metadata": {
+            "run_id": "64b200000000000000000028",
+            "hidden": 1,
+            "relinked": 0
+          }
+        }
+      }
+    ],
+    "involve": [],
+    "alerts": [
+      [
+        [
+          {
+            "event": "ops.affiliate.tracking_hop_hidden_batch",
+            "occurrenceId": "7d3becbc09c5321837632b175fbd3330",
+            "vars": {
+              "count": "1",
+              "items": "Synthetic Brand 12",
+              "reference": "64b200000000000000000028"
+            },
+            "batchSize": 1
+          }
+        ]
+      ]
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "event=tracking_liveness_probe offer_id=8812 class=paused_interstitial status=200 hidden=true actor=admin"
+        ]
+      },
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "event=tracking_liveness_run kind=catalog_probe status=succeeded hidden=1 duration_ms=0"
+        ]
+      }
+    ]
+  }
+}

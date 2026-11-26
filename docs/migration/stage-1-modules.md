@@ -29,17 +29,17 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2564 | 445 | - | - | - |
-| Moved, in adapter files | 1102 | 121 | - | - | - |
-| Remaining | 1462 | 324 | 251.9 | 259.6 | 560.1 |
+| All model calls | 2560 | 445 | - | - | - |
+| Moved, in adapter files | 1120 | 121 | - | - | - |
+| Remaining | 1440 | 324 | 248.6 | 256.2 | 552.8 |
 | Remaining, in locked files | 707 | 152 | 121.3 | 125.1 | 269.8 |
-| Remaining, not in locked files | 755 | 172 | 130.6 | 134.6 | 290.3 |
+| Remaining, not in locked files | 733 | 172 | 127.3 | 131.2 | 283.0 |
 | Remaining, in folders on the lint list | 81 | 1 | 12.2 | 12.6 | 27.2 |
-| Remaining, in folders not on the lint list | 1381 | 323 | 239.7 | 247.0 | 532.9 |
+| Remaining, in folders not on the lint list | 1359 | 323 | 236.4 | 243.6 | 525.6 |
 
-Totals: 2564 model calls in 99 folders, 1102 moved (in adapter files), 1462 remaining, 324 of them passing a session, 707 remaining in locked files, 81 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 251.9, 259.6, 560.1.
+Totals: 2560 model calls in 99 folders, 1120 moved (in adapter files), 1440 remaining, 324 of them passing a session, 707 remaining in locked files, 81 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 248.6, 256.2, 552.8.
 
-Also: 211 distinct model names in 314 files.
+Also: 211 distinct model names in 310 files.
 
 ## Options
 
@@ -50,10 +50,10 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 1462 | 324 | 707 | 48.4 | 251.9 | 259.6 | 560.1 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 755 | 172 | 0 | 0.0 | 130.6 | 134.6 | 290.3 |
+| a. All remaining calls | Every call not yet in an adapter file | 1440 | 324 | 707 | 49.1 | 248.6 | 256.2 | 552.8 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 733 | 172 | 0 | 0.0 | 127.3 | 131.2 | 283.0 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 707 | 152 | 707 | 100.0 | 121.3 | 125.1 | 269.8 |
-| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 207 | 0 | 9 | 4.3 | 31.0 | 31.9 | 68.9 |
+| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 185 | 0 | 9 | 4.9 | 27.7 | 28.5 | 61.6 |
 | c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1255 | 324 | 698 | 55.6 | 220.9 | 227.7 | 491.2 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
@@ -67,10 +67,10 @@ Per-unit alternatives for row a. A unit is a model, with its port, adapter and c
 
 | Unit | Units still to move | Parts without contract suites (low to high) | Parts with contract suites (low to high) |
 | --- | --- | --- | --- |
-| d1. One port per (folder, model) pair still to move, four plain modules | 268 | 95.8 to 162.8 | 224.4 to 368.5 |
-| d2. One port per model name across the API, four plain modules | 135 | 48.3 to 82.0 | 113.1 to 185.6 |
-| d3. One port per (folder, model) pair, money module in the band | 268 | 95.8 to 301.5 | 224.4 to 597.6 |
-| d4. One port per model name across the API, money module in the band | 135 | 48.3 to 151.9 | 113.1 to 301.1 |
+| d1. One port per (folder, model) pair still to move, four plain modules | 264 | 94.4 to 160.4 | 221.1 to 363.0 |
+| d2. One port per model name across the API, four plain modules | 131 | 46.8 to 79.6 | 109.7 to 180.1 |
+| d3. One port per (folder, model) pair, money module in the band | 264 | 94.4 to 297.0 | 221.1 to 588.7 |
+| d4. One port per model name across the API, money module in the band | 131 | 46.8 to 147.4 | 109.7 to 292.1 |
 
 Calls per model, the ten folders with the most remaining calls (remaining calls over distinct models still called outside an adapter file):
 
@@ -120,7 +120,6 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | admin/money-operations | 23 | 0 | 23 | 0 | 6 | 1 | no | no | 3.4 | 3.5 | 7.7 |  |
 | admin/search | 23 | 23 | 0 | 0 | 4 | 2 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | auth | 23 | 0 | 23 | 1 | 6 | 4 | no | no | 3.5 | 3.7 | 7.9 |  |
-| partner | 22 | 0 | 22 | 0 | 4 | 5 | no | no | 3.3 | 3.4 | 7.3 |  |
 | admin/brand-pages | 21 | 13 | 8 | 0 | 4 | 3 | no | no | 1.2 | 1.2 | 2.7 |  |
 | affiliate | 21 | 0 | 21 | 0 | 4 | 6 | partly (2) | no | 3.1 | 3.2 | 7.0 |  |
 | legal-documents | 21 | 0 | 21 | 10 | 5 | 1 | no | no | 4.2 | 4.3 | 9.3 |  |
@@ -128,6 +127,7 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | ads | 20 | 11 | 9 | 1 | 2 | 3 | no | partly (9 direct calls left) | 1.4 | 1.5 | 3.2 |  |
 | admin/member-merge | 19 | 0 | 19 | 8 | 9 | 2 | no | no | 3.7 | 3.8 | 8.1 |  |
 | gototrack | 19 | 0 | 19 | 0 | 6 | 1 | no | no | 2.8 | 2.9 | 6.3 |  |
+| partner | 18 | 18 | 0 | 0 | 4 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | tasks | 18 | 8 | 10 | 0 | 5 | 3 | no | partly (10 direct calls left) | 1.5 | 1.5 | 3.3 |  |
 | admin/payout-details-expiry | 16 | 0 | 16 | 3 | 2 | 1 | yes | no | 2.7 | 2.8 | 6.0 |  |
 | admin/transactions | 16 | 16 | 0 | 0 | 5 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
@@ -519,10 +519,6 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | auth | MobileAuthHandoff | 2 | 1 |
 | auth | ReauthProof | 2 | 0 |
 | auth | TelegramAuthReplay | 1 | 0 |
-| partner | PartnerApp | 9 | 0 |
-| partner | PartnerCredential | 6 | 0 |
-| partner | PartnerEventReceipt | 6 | 0 |
-| partner | PartnerCircuitBreakerEvent | 1 | 0 |
 | admin/brand-pages | Brand | 12 | 0 |
 | admin/brand-pages | Offer | 7 | 1 |
 | admin/brand-pages | Coupon | 1 | 0 |
@@ -558,6 +554,10 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | gototrack | GototrackMerchant | 2 | 0 |
 | gototrack | GototrackScreenshotJob | 2 | 0 |
 | gototrack | Offer | 1 | 0 |
+| partner | PartnerCredential | 6 | 0 |
+| partner | PartnerEventReceipt | 6 | 0 |
+| partner | PartnerApp | 5 | 0 |
+| partner | PartnerCircuitBreakerEvent | 1 | 0 |
 | tasks | conversionModel | 9 | 0 |
 | tasks | Conversion | 5 | 0 |
 | tasks | Quest | 2 | 0 |
