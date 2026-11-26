@@ -1,0 +1,40 @@
+{
+  "call": {
+    "method": "GET",
+    "path": "/legal-documents"
+  },
+  "output": {
+    "status": 200,
+    "headers": {
+      "cache-control": "public, max-age=0, s-maxage=60, must-revalidate",
+      "content-length": "16",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "\"f332a4181af7c4a82f09927e71369910957b21632a21eb990216dbd59c728dd3\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "documents": []
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_documents",
+        "filter": {
+          "archived_at": null
+        },
+        "projection": {
+          "slug": 1
+        }
+      }
+    ],
+    "logs": [],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

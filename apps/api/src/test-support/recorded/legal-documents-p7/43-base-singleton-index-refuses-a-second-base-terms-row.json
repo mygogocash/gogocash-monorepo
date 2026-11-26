@@ -1,0 +1,94 @@
+{
+  "call": {
+    "call": "documentModel.create singleton"
+  },
+  "output": {
+    "status": "error",
+    "error": {
+      "kind": "store",
+      "name": "MongoServerError",
+      "code": 11000,
+      "codeName": null,
+      "message": "E11000 duplicate key error collection: recorded_db.legal_documents index: uniq_legal_document_singleton_market dup key: { singleton_key: \"terms_of_service\", market: null }"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "insert",
+        "insert": "legal_documents",
+        "documents": [
+          {
+            "slug": "terms-of-service",
+            "type": "terms_of_service",
+            "singleton_key": "terms_of_service",
+            "revision": 0,
+            "archived_at": null,
+            "_id": {
+              "$oid": "6af93c500903090903000029"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "insert",
+        "insert": "legal_documents",
+        "documents": [
+          {
+            "slug": "terms-of-service-base-2",
+            "type": "terms_of_service",
+            "singleton_key": "terms_of_service",
+            "revision": 0,
+            "archived_at": null,
+            "_id": {
+              "$oid": "6af93c50090309090300002a"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true
+      }
+    ],
+    "logs": [],
+    "legal_documents": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500903090903000029"
+          },
+          "slug": "terms-of-service",
+          "type": "terms_of_service",
+          "singleton_key": "terms_of_service",
+          "revision": 0,
+          "archived_at": null,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

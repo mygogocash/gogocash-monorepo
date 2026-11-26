@@ -1,0 +1,462 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "publish snapshot conjuncts"
+  },
+  "output": {
+    "nonStringTitle": {
+      "status": 400,
+      "headers": {
+        "content-length": "185",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"b9-HYEs6BzVoUCQ/wi8HdDp9ZKEuvI\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "Invalid legal document title",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents/snapshot-c1-ph/drafts/64b200000000000000000001/publish"
+      }
+    },
+    "overlongTitle": {
+      "status": 400,
+      "headers": {
+        "content-length": "185",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"b9-u2slYAdGW01Mh/SR2Hg/4ddZg+g\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "Invalid legal document title",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents/snapshot-c2-ph/drafts/64b200000000000000000002/publish"
+      }
+    },
+    "invalidVersion": {
+      "status": 400,
+      "headers": {
+        "content-length": "187",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"bb-Q1cFJYWhJf58Q0989FZ38abFxQs\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "Invalid legal document version",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents/snapshot-c3-ph/drafts/64b200000000000000000003/publish"
+      }
+    },
+    "nonBooleanProfile": {
+      "status": 400,
+      "headers": {
+        "content-length": "190",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"be-gH1O037DDkVsViXrIXUfHHY6z30\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "Invalid legal document navigation",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents/snapshot-c4-ph/drafts/64b200000000000000000004/publish"
+      }
+    },
+    "nonBooleanFooter": {
+      "status": 400,
+      "headers": {
+        "content-length": "190",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"be-ncAdgbhWYKk0DGtmk3pqk7P8kC4\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "Invalid legal document navigation",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents/snapshot-c5-ph/drafts/64b200000000000000000005/publish"
+      }
+    },
+    "nonStringLabelEn": {
+      "status": 400,
+      "headers": {
+        "content-length": "190",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"be-Gs7Z7LU8E0pkDMcyn4LzSJ73O3k\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "Invalid legal document navigation",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents/snapshot-c6-ph/drafts/64b200000000000000000006/publish"
+      }
+    },
+    "overlongLabelEn": {
+      "status": 400,
+      "headers": {
+        "content-length": "190",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"be-kYGXwg2c1Egupl26inaBXY3dEBA\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "Invalid legal document navigation",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents/snapshot-c7-ph/drafts/64b200000000000000000007/publish"
+      }
+    },
+    "nonStringLabelTh": {
+      "status": 400,
+      "headers": {
+        "content-length": "190",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"be-QsrQKCIgOetQMo4ytLlqgLzbWAk\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "Invalid legal document navigation",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents/snapshot-c8-ph/drafts/64b200000000000000000008/publish"
+      }
+    },
+    "blankLabelTh": {
+      "status": 400,
+      "headers": {
+        "content-length": "190",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"be-1qEHYD2FhL5D7hj4HApTKU6WDwo\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "Invalid legal document navigation",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents/snapshot-c9-ph/drafts/64b200000000000000000009/publish"
+      }
+    },
+    "overlongLabelTh": {
+      "status": 400,
+      "headers": {
+        "content-length": "191",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"bf-gKsiE0ArnZqJ5wZTyivhB0Q58io\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "Invalid legal document navigation",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents/snapshot-c10-ph/drafts/64b20000000000000000000a/publish"
+      }
+    },
+    "nonIntegerOrder": {
+      "status": 400,
+      "headers": {
+        "content-length": "191",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"bf-fJQ9KkCZrk7NN8MDTrSEMHJn05g\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "Invalid legal document navigation",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents/snapshot-c11-ph/drafts/64b20000000000000000000b/publish"
+      }
+    },
+    "negativeOrder": {
+      "status": 400,
+      "headers": {
+        "content-length": "191",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"bf-fbo8IlvC7PHdy+YxbctyXL7Rt0w\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "Invalid legal document navigation",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents/snapshot-c12-ph/drafts/64b20000000000000000000c/publish"
+      }
+    },
+    "overMaxOrder": {
+      "status": 400,
+      "headers": {
+        "content-length": "191",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"bf-wcB36oL8hMmnDABByo+Yk9H/Syg\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "Invalid legal document navigation",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents/snapshot-c13-ph/drafts/64b20000000000000000000d/publish"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000001"
+          },
+          "slug": "snapshot-c1-ph"
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000002"
+          },
+          "slug": "snapshot-c2-ph"
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000003"
+          },
+          "slug": "snapshot-c3-ph"
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000004"
+          },
+          "slug": "snapshot-c4-ph"
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000005"
+          },
+          "slug": "snapshot-c5-ph"
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000006"
+          },
+          "slug": "snapshot-c6-ph"
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000007"
+          },
+          "slug": "snapshot-c7-ph"
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000008"
+          },
+          "slug": "snapshot-c8-ph"
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000009"
+          },
+          "slug": "snapshot-c9-ph"
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "_id": {
+            "$oid": "64b20000000000000000000a"
+          },
+          "slug": "snapshot-c10-ph"
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "_id": {
+            "$oid": "64b20000000000000000000b"
+          },
+          "slug": "snapshot-c11-ph"
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "_id": {
+            "$oid": "64b20000000000000000000c"
+          },
+          "slug": "snapshot-c12-ph"
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "_id": {
+            "$oid": "64b20000000000000000000d"
+          },
+          "slug": "snapshot-c13-ph"
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/snapshot-c1-ph/drafts/64b200000000000000000001/publish -> 400: Invalid legal document title",
+          "BadRequestException: Invalid legal document title"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/snapshot-c2-ph/drafts/64b200000000000000000002/publish -> 400: Invalid legal document title",
+          "BadRequestException: Invalid legal document title"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/snapshot-c3-ph/drafts/64b200000000000000000003/publish -> 400: Invalid legal document version",
+          "BadRequestException: Invalid legal document version"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/snapshot-c4-ph/drafts/64b200000000000000000004/publish -> 400: Invalid legal document navigation",
+          "BadRequestException: Invalid legal document navigation"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/snapshot-c5-ph/drafts/64b200000000000000000005/publish -> 400: Invalid legal document navigation",
+          "BadRequestException: Invalid legal document navigation"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/snapshot-c6-ph/drafts/64b200000000000000000006/publish -> 400: Invalid legal document navigation",
+          "BadRequestException: Invalid legal document navigation"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/snapshot-c7-ph/drafts/64b200000000000000000007/publish -> 400: Invalid legal document navigation",
+          "BadRequestException: Invalid legal document navigation"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/snapshot-c8-ph/drafts/64b200000000000000000008/publish -> 400: Invalid legal document navigation",
+          "BadRequestException: Invalid legal document navigation"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/snapshot-c9-ph/drafts/64b200000000000000000009/publish -> 400: Invalid legal document navigation",
+          "BadRequestException: Invalid legal document navigation"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/snapshot-c10-ph/drafts/64b20000000000000000000a/publish -> 400: Invalid legal document navigation",
+          "BadRequestException: Invalid legal document navigation"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/snapshot-c11-ph/drafts/64b20000000000000000000b/publish -> 400: Invalid legal document navigation",
+          "BadRequestException: Invalid legal document navigation"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/snapshot-c12-ph/drafts/64b20000000000000000000c/publish -> 400: Invalid legal document navigation",
+          "BadRequestException: Invalid legal document navigation"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/snapshot-c13-ph/drafts/64b20000000000000000000d/publish -> 400: Invalid legal document navigation",
+          "BadRequestException: Invalid legal document navigation"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}
