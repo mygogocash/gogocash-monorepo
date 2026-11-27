@@ -96,7 +96,16 @@ import {
  * (`usedAt` in both token reads, `leaseOwner` and `leaseExpiresAt` in the
  * lease) has a step whose row is stored raw without that field and matches
  * only through it (134, 135, 221, 424), and each expiry read has a step
- * whose row is stored with no `expiresAt` and is refused (222, 425).
+ * whose row is stored with no `expiresAt` and is refused (222, 425). The
+ * other reads and writes of an optional field have theirs too:
+ * - the accept refuses a live invite whose state row names no active token,
+ *   stored as null (223) or without the field (224): a state row is not the
+ *   same as no state row (210);
+ * - the lease's `$setOnInsert` writes nothing to a row the lease matches, so
+ *   a matched state stored without `activeTokenHash` and `createdAt` still
+ *   lacks both after the call (136);
+ * - the account write's `$exists: false` does not match a generation stored
+ *   as null, so such an admin is refused (426), the twin of 403.
  *
  * THE TRANSACTION. `resetPassword` consumes the token, moves the account's
  * generation and writes the audit row in one transaction. Steps 404 to 422
@@ -1296,6 +1305,23 @@ describeLocalMongo(
           }),
         },
       );
+
+      // The invitee's state row is stored raw with no lease and no
+      // `activeTokenHash` or `createdAt` field: the lease takes it, and its
+      // `$setOnInsert` (both fields) writes nothing to a row it matches. The
+      // send is refused, so no promotion writes a pointer, and after the
+      // release the row still lacks both fields, where a store that filled
+      // the missing `$setOnInsert` fields on a match would write them.
+      invite(
+        '136-a-lease-taken-on-a-state-stored-without-a-pointer-or-creation-date-adds-neither',
+        {},
+        {
+          sends: [{ fail: new EmailDeliveryError('rejected') }],
+          more: () => ({
+            states: [without(inviteeState({}), 'activeTokenHash', 'createdAt')],
+          }),
+        },
+      );
     });
 
     // --- accept an invite ---
@@ -1402,6 +1428,14 @@ describeLocalMongo(
           ),
         };
       };
+
+    /**
+     * `liveInvite(n)` with the acceptor's state row stored as `state` (raw)
+     * in place of the one that names invite `n` active.
+     */
+    const liveInviteUnderState =
+      (n: number, state: Row) =>
+      (at: Date): World => ({ ...liveInvite(n)(at), states: [state] });
 
     describe('accept an invite', () => {
       accept(
@@ -1641,6 +1675,35 @@ describeLocalMongo(
         { token: 73 },
         { more: liveInviteWithout(73, 'expiresAt') },
       );
+
+      // The acceptor's state row is stored with `activeTokenHash: null`, as
+      // the lease's first write of an email leaves it until a promotion: it
+      // names no invite active, so the live invite 76 is refused and nothing
+      // is written, where a read that took a null pointer for no state row
+      // (210) would accept it.
+      accept(
+        '223-an-invite-whose-state-row-names-no-active-token-is-refused',
+        { token: 76 },
+        {
+          more: liveInviteUnderState(
+            76,
+            stateRow(3, ACCEPTOR, { activeTokenHash: null }),
+          ),
+        },
+      );
+
+      // The same, with the acceptor's state row stored raw with no
+      // `activeTokenHash` field.
+      accept(
+        '224-an-invite-whose-state-row-has-no-active-token-field-is-refused',
+        { token: 77 },
+        {
+          more: liveInviteUnderState(
+            77,
+            without(stateRow(3, ACCEPTOR), 'activeTokenHash'),
+          ),
+        },
+      );
     });
 
     // --- forgot password ---
@@ -1838,6 +1901,24 @@ describeLocalMongo(
       (at: Date): World => ({
         tokens: [without(resetTokenRow(n, RESETTER, adminId(4), at), field)],
       });
+
+    /**
+     * `resetWorld` at generation 0 with both admins' `session_version`
+     * stored raw as null (the schema requires a number, so only a raw write
+     * stores a null).
+     */
+    const nullGenerationWorld =
+      (more: (at: Date) => World) =>
+      (at: Date): World => {
+        const world = resetWorld(more, 0)(at);
+        return {
+          ...world,
+          admins: world.admins?.map((row) => ({
+            ...row,
+            session_version: null,
+          })),
+        };
+      };
 
     describe('reset password', () => {
       reset(
@@ -2081,6 +2162,18 @@ describeLocalMongo(
         '425-a-reset-link-stored-without-an-expiry-field-is-refused-and-nothing-commits',
         { token: 75 },
         { more: resetTokenWithout(75, 'expiresAt') },
+      );
+
+      // Admin 4 and its twin are stored raw with `session_version: null`,
+      // the twin of 403's missing field: neither `session_version: 0` nor
+      // `$exists: false` matches a stored null, so the generation-zero token
+      // 78 is refused and nothing commits, where a filter that matched a
+      // null (`session_version: null`) would take the row and fail its
+      // `$inc`.
+      reset(
+        '426-a-generation-zero-token-for-an-admin-stored-with-a-null-generation-is-refused',
+        { token: 78 },
+        { world: nullGenerationWorld(resetToken(78, { sessionVersion: 0 })) },
       );
 
       it('two resets that present one token at once: one resets, the other is refused, the account moves on once', async () => {
