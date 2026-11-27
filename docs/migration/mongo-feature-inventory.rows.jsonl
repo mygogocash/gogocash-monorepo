@@ -156,9 +156,9 @@
 
 {"file":"apps/api/src/admin/universal-search/universal-search.mongo.adapter.ts","countedUses":[{"kind":"pattern-match","enclosing":"MongoUniversalSearchAdapter.findClaims","count":1}]}
 
-{"file":"apps/api/src/admin/user-admin/admin-login-lockout.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoAdminLoginLockoutAdapter.col","ordinal":1,"via":"collection()","target":"ADMIN_LOGIN_FAILURES_COLLECTION"}],"expiryIndexes":[{"enclosing":"MongoAdminLoginLockoutAdapter.ensureIndexes","ordinal":1,"on":"this.col()","fields":["expiresAt"],"time":"0","resolvedTime":"0","partialFilter":""}]}
+{"file":"apps/api/src/admin/user-admin/admin-accounts.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoAdminAccountsAdapter.renameAdmin","count":1},{"kind":"find-and-update","enclosing":"MongoAdminAccountsAdapter.updateAdmin","count":1},{"kind":"increment","enclosing":"MongoAdminAccountsAdapter.changeAdminPassword","count":1}]}
 
-{"file":"apps/api/src/admin/user-admin/user-admin-service.ts","countedUses":[{"kind":"find-and-update","enclosing":"UserAdminService.update","count":1},{"kind":"find-and-update","enclosing":"UserAdminService.updateOwnProfile","count":1},{"kind":"increment","enclosing":"UserAdminService.changeOwnPassword","count":1}]}
+{"file":"apps/api/src/admin/user-admin/admin-login-lockout.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoAdminLoginLockoutAdapter.col","ordinal":1,"via":"collection()","target":"ADMIN_LOGIN_FAILURES_COLLECTION"}],"expiryIndexes":[{"enclosing":"MongoAdminLoginLockoutAdapter.ensureIndexes","ordinal":1,"on":"this.col()","fields":["expiresAt"],"time":"0","resolvedTime":"0","partialFilter":""}]}
 
 {"file":"apps/api/src/admin/wallets/wallet-adjustment-command.ts","countedUses":[{"kind":"find-and-update","enclosing":"commitWalletAdjustmentWithOutcome","count":1},{"kind":"increment","enclosing":"commitWalletAdjustmentWithOutcome","count":1}]}
 

@@ -27,6 +27,7 @@ import {
   UserAdminSchema,
 } from './user-admin/schemas/user-admin.schema';
 import { UserAdminService } from './user-admin/user-admin-service';
+import { MongoAdminAccountsAdapter } from './user-admin/admin-accounts.mongo.adapter';
 
 /*
  * #5112: GET /admin/profile over HTTP, through the real AdminController,
@@ -167,7 +168,7 @@ describe('GET /admin/profile over HTTP (#5112)', () => {
         {
           provide: UserAdminService,
           useValue: new UserAdminService(
-            model as never,
+            new MongoAdminAccountsAdapter(model as never),
             {} as never,
             {} as never,
           ),

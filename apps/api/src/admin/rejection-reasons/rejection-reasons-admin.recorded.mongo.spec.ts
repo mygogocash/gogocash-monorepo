@@ -36,6 +36,7 @@ import {
   withInstalled,
   type Install,
 } from '../testing/admin-identity-recording';
+import { ADMIN_ACCOUNTS_PORT_PROVIDER } from '../user-admin/admin-accounts.mongo.adapter';
 import {
   UserAdmin,
   UserAdminSchema,
@@ -102,6 +103,8 @@ const hoursBefore = (hours: number) =>
     RejectionReasonService,
     REJECTION_REASON_PORT_PROVIDER,
     AdminActivityService,
+    // #6402 Part 14: the controller's admin accounts port (saver labels).
+    ADMIN_ACCOUNTS_PORT_PROVIDER,
   ],
 })
 class RejectionReasonsRecordedModule {}

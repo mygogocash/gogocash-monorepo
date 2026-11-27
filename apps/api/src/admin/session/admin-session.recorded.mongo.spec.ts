@@ -9,6 +9,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import cookieParser from 'cookie-parser';
 
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { optionalLocalMongoUri } from 'src/test-support/local-mongo-uri';
 import {
   callLog,
@@ -35,6 +36,7 @@ import {
   withInstalled,
   type Install,
 } from '../testing/admin-identity-recording';
+import { ADMIN_ACCOUNTS_PORT_PROVIDER } from '../user-admin/admin-accounts.mongo.adapter';
 import { AdminLoginLockout } from '../user-admin/admin-login-lockout';
 import { ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER } from '../user-admin/admin-login-lockout.mongo.adapter';
 import {
@@ -247,6 +249,9 @@ const presenting =
     AdminSessionService,
     ADMIN_SESSION_PORT_PROVIDER,
     UserAdminService,
+    // #6402 Part 14: the service's admin accounts port and transaction port.
+    ADMIN_ACCOUNTS_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     AdminActivityService,
     AdminLoginLockout,
     ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER,

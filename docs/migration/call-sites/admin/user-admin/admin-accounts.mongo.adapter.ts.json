@@ -1,14 +1,14 @@
 {
-  "file": "admin/user-admin/user-admin-service.ts",
+  "file": "admin/user-admin/admin-accounts.mongo.adapter.ts",
   "module": "admin/user-admin",
-  "calls": 14,
+  "calls": 11,
   "inTransaction": 1,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {
       "model": "UserAdmin",
-      "calls": 14,
+      "calls": 11,
       "passingSession": 1
     }
   ]

@@ -41,6 +41,7 @@ import { ADMIN_OFFER_REVIEW_PORT_PROVIDER } from './admin-offer-review.mongo.ada
 import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from './admin-offer-save.mongo.adapter';
 import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
 import { UserAdminService } from './user-admin/user-admin-service';
+import { ADMIN_ACCOUNTS_PORT_PROVIDER } from './user-admin/admin-accounts.mongo.adapter';
 import { AdminLoginLockout } from './user-admin/admin-login-lockout';
 import { ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER } from './user-admin/admin-login-lockout.mongo.adapter';
 import { AdminInviteService } from './admin-invite.service';
@@ -705,6 +706,10 @@ import {
     // #6402 Part 41: the catalogue coverage read's port (Offer model).
     AFFILIATE_CATALOG_PORT_PROVIDER,
     UserAdminService,
+    // #6402 Part 14: the admin accounts store (UserAdmin model) of the sign-in,
+    // the profile, changing one's own password and the rejection-reason saver
+    // labels; changing a password runs in TRANSACTION_PORT_PROVIDER, listed below.
+    ADMIN_ACCOUNTS_PORT_PROVIDER,
     AdminLoginLockout,
     // #6402 Part 16: the sign-in lockout's streaks (its raw collection).
     ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER,
