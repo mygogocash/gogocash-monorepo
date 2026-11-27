@@ -795,6 +795,13 @@ export class AccountRegistrationService {
    * User schema declares hold ObjectIds. A hex string matches nothing on a
    * Mixed path (Point.user_id, Point.referral_id, UserIdentity.user_id) and
    * is stored as a string there.
+   *
+   * One difference from before the move: `mycashback_linked_ids` is a Mixed
+   * list (`[Types.ObjectId]`, listed in audit/mixed-object-id-paths.ts), so
+   * the Mongoose document handed each item back as stored, and an item
+   * stored as a hex string stayed a string. The port answers every item as
+   * hex, so each now comes back as an ObjectId, which is what a later write
+   * to a Mixed path needs. No caller of `registerVerified` reads the list.
    */
   private withCallerUser(
     result: VerifiedRegistrationResult,

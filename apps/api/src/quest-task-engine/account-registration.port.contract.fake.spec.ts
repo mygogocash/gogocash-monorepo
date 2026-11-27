@@ -56,12 +56,13 @@ function immutableId(): Error {
 }
 
 /**
- * A clone in this realm that keeps Dates, as MongoDB answers them.
- * `structuredClone` can land on another prototype, and a JSON round trip
- * turns every Date into its ISO string.
+ * A clone of the tables in this realm: `structuredClone` can land on
+ * another prototype. The tables hold extended JSON only: every date a
+ * write or a seed stores goes through `kept()` (or `userRow()`, which
+ * calls it) as `{ $date }`, so no Date reaches this clone. `answered()`
+ * turns `{ $date }` back into a Date.
  */
 function copy<T>(value: T): T {
-  if (value instanceof Date) return new Date(value.getTime()) as T;
   if (Array.isArray(value)) return value.map((item) => copy(item)) as T;
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {};
