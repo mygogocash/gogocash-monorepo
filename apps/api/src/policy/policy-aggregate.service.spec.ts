@@ -11,6 +11,9 @@ import {
   StoredMediaService,
 } from 'src/media/stored-media.service';
 
+import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
+
+import { MongoPolicyAggregateAdapter } from './policy-aggregate.mongo.adapter';
 import { PolicyAggregateService } from './policy-aggregate.service';
 import { PolicyMediaCleanupSchema } from './schemas/policy-media-cleanup.schema';
 
@@ -285,6 +288,9 @@ function makeHarness(
   };
 
   const session = {
+    // An open transaction, as the driver's session holds one inside
+    // withTransaction, so the port's token for it is live (mongoTokenFor).
+    transaction: { isActive: true },
     withTransaction: jest.fn(async (callback: () => Promise<void>) =>
       callback(),
     ),
@@ -462,6 +468,14 @@ function makeHarness(
       });
       return result;
     }),
+    withIntegrityMutationWithTx: jest.fn(async (fn) => {
+      let result: unknown;
+      await session.withTransaction(async () => {
+        await categoryIntegrity.fenceReady(session);
+        result = await fn(mongoTokenFor(session as never));
+      });
+      return result;
+    }),
   };
   const service = new PolicyAggregateService(
     connection,
@@ -475,6 +489,13 @@ function makeHarness(
     mediaCleanup as never,
     qaFailureInjection as never,
     options.idFactory ?? (() => CATEGORY_ID),
+    new MongoPolicyAggregateAdapter(
+      connection,
+      categoryModel,
+      policyModel,
+      commandModel,
+      sourceModel,
+    ),
   );
 
   return {
@@ -544,7 +565,9 @@ describe('PolicyAggregateService', () => {
     expect(h.commandModel.findOne).toHaveBeenNthCalledWith(2, {
       request_key: { $eq: request.request_key },
     });
-    expect(h.categoryIntegrity.withIntegrityMutation).toHaveBeenCalledTimes(1);
+    expect(
+      h.categoryIntegrity.withIntegrityMutationWithTx,
+    ).toHaveBeenCalledTimes(1);
     expect(h.commandModel.create).toHaveBeenCalledWith(
       [expect.objectContaining({ request_key: request.request_key })],
       { session: h.session },
@@ -553,7 +576,7 @@ describe('PolicyAggregateService', () => {
 
   it('creates no command when the migration marker changes after preflight but before claim', async () => {
     const h = makeHarness();
-    h.categoryIntegrity.withIntegrityMutation.mockRejectedValueOnce(
+    h.categoryIntegrity.withIntegrityMutationWithTx.mockRejectedValueOnce(
       new ServiceUnavailableException('integrity migration applying'),
     );
 
@@ -881,7 +904,7 @@ describe('PolicyAggregateService', () => {
       upload_state: 'confirmed',
       planned_asset: asset,
     });
-    h.categoryIntegrity.withIntegrityMutation.mockRejectedValueOnce(
+    h.categoryIntegrity.withIntegrityMutationWithTx.mockRejectedValueOnce(
       new ServiceUnavailableException('integrity migration applying'),
     );
 

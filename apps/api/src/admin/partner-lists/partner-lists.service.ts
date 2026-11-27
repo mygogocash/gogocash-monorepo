@@ -5,19 +5,25 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import type { ClientSession, Connection, Model } from 'mongoose';
 
 import {
   shortListMinimum,
   type CatalogueSweepSource,
 } from 'src/affiliate/catalogue-visibility';
-import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import {
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
 
 import type { AdminActor } from '../activity/admin-activity.actor';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { isHqCountrySet, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import type { AcceptPartnerListDto } from './partner-lists.dto';
+import {
+  PartnerListsPort,
+  type PartnerFeedBaselineRow,
+} from './partner-lists.port';
 
 /**
  * #3112, "accept this list".
@@ -101,19 +107,7 @@ export type PartnerListAcceptResult = {
   accepted_by_label: string | null;
 };
 
-type BaselineDoc = {
-  _id: string;
-  last_good_count?: unknown;
-  last_good_at?: unknown;
-  last_refused_count?: unknown;
-  last_refused_at?: unknown;
-  last_refused_why?: unknown;
-  accepted_count?: unknown;
-  accepted_previous_count?: unknown;
-  accepted_refused_at?: unknown;
-  accepted_at?: unknown;
-  accepted_by_label?: unknown;
-};
+type BaselineDoc = PartnerFeedBaselineRow;
 
 type Pending = { count: number; at: Date; why: RefusalWhy };
 
@@ -272,18 +266,18 @@ function confirmInput(dto: AcceptPartnerListDto): ConfirmInput {
 @Injectable()
 export class PartnerListsService {
   constructor(
-    @InjectModel(PartnerFeedBaseline.name)
-    private readonly baselines: Model<PartnerFeedBaseline>,
+    // #6402 Part 31: the partner baselines are read and written only through
+    // the port, and an accept runs in one transaction of the transaction
+    // port. `activity` stays parameter 1.
+    private readonly port: PartnerListsPort,
     private readonly activity: AdminActivityService,
-    @InjectConnection() private readonly connection: Connection,
+    private readonly transactions: TransactionPort,
   ) {}
 
   /** Every partner the guard runs for. List sizes and dates only. */
   async status(): Promise<{ data: PartnerListStatus[] }> {
-    const docs = (await this.baselines
-      .find({ _id: { $in: [...SOURCES] } })
-      .lean<BaselineDoc[]>()
-      .exec()) as BaselineDoc[] | null;
+    const docs = (await this.port.listBaselines(SOURCES)) as
+      BaselineDoc[] | null;
     const byId = new Map(
       (Array.isArray(docs) ? docs : []).map((doc) => [String(doc._id), doc]),
     );
@@ -299,7 +293,7 @@ export class PartnerListsService {
   ): Promise<PartnerListAcceptPreview> {
     assertHq(access);
     const src = parseSource(source);
-    const doc = await this.readBaseline(src);
+    const doc = await this.port.readBaseline(src, null);
     const status = statusOf(src, doc);
     const pending = pendingRefusal(doc);
     return {
@@ -327,36 +321,22 @@ export class PartnerListsService {
     const input = confirmInput(dto);
     const now = new Date();
 
-    let outcome: AcceptOutcome | undefined;
-    const session = await this.connection.startSession();
-    try {
-      await session.withTransaction(async () => {
-        outcome = await this.acceptInSession(src, input, actor, now, session);
-      });
-    } finally {
-      await session.endSession();
-    }
+    // The outcome of the run's last, committed attempt (a transient error
+    // runs it again).
+    const outcome: AcceptOutcome | undefined = await this.transactions.run(
+      (tx) => this.acceptInRun(src, input, actor, now, tx),
+    );
     return this.answer(src, outcome, input, actor, now);
   }
 
-  private async readBaseline(
-    source: CatalogueSweepSource,
-    session?: ClientSession,
-  ): Promise<BaselineDoc | null> {
-    return (await this.baselines
-      .findOne({ _id: source }, null, session ? { session } : undefined)
-      .lean<BaselineDoc | null>()
-      .exec()) as BaselineDoc | null;
-  }
-
-  private async acceptInSession(
+  private async acceptInRun(
     source: CatalogueSweepSource,
     input: ConfirmInput,
     actor: AdminActor,
     now: Date,
-    session: ClientSession,
+    tx: TransactionToken,
   ): Promise<AcceptOutcome> {
-    const before = await this.readBaseline(source, session);
+    const before = await this.port.readBaseline(source, tx);
     if (before && sameAcceptedList(before, input)) {
       return { kind: 'already', doc: before };
     }
@@ -372,37 +352,24 @@ export class PartnerListsService {
     if (blocked) return { kind: 'blocked', why: blocked };
 
     const previous = positiveCount(before?.last_good_count);
-    const written = await this.baselines
-      .updateOne(
-        {
-          _id: source,
-          last_refused_at: pending.at,
-          last_refused_count: pending.count,
-          last_refused_why: 'short_list',
-          $or: [{ last_good_at: null }, { last_good_at: { $lt: pending.at } }],
-        },
-        {
-          $set: {
-            last_good_count: pending.count,
-            // The accepted list's own read time, so the guard's history stays
-            // true: this is the list that was read then.
-            last_good_at: pending.at,
-            accepted_count: pending.count,
-            accepted_previous_count: previous,
-            accepted_refused_at: pending.at,
-            accepted_at: now,
-            accepted_by_id: actor.id.slice(0, 128),
-            accepted_by_label: actor.label.slice(0, 320),
-            accepted_reason: input.reason,
-          },
-        },
-        { session },
-      )
-      .exec();
-    if (written.matchedCount !== 1) return { kind: 'stale' };
+    // Guarded on the refusal still being the one previewed and pending.
+    const written = await this.port.acceptRefusedList(
+      source,
+      {
+        refusedAt: pending.at,
+        refusedCount: pending.count,
+        previousCount: previous,
+        acceptedAt: now,
+        acceptedById: actor.id,
+        acceptedByLabel: actor.label,
+        reason: input.reason,
+      },
+      tx,
+    );
+    if (written !== 'accepted') return { kind: 'stale' };
 
     const partner = PARTNER_NAME[source];
-    await this.activity.appendRequired(
+    await this.appendAcceptActivity(
       {
         actor_type: 'admin',
         actor_id: actor.id,
@@ -427,9 +394,25 @@ export class PartnerListsService {
           new_minimum_count: shortListMinimum(pending.count),
         },
       },
-      session,
+      tx,
     );
     return { kind: 'accepted', previous };
+  }
+
+  /**
+   * The accept's activity row, written in its run.
+   * `AdminActivityService.appendRequired` still takes a MongoDB session, so
+   * the run's token hands its session over until the admin activity module
+   * moves behind the data-access layer (#6402 Part 3). This is the one
+   * reference to `mongoSessionOf` in this file, the named exception the lint
+   * lists for it (#6402 Part 31). A failed write is not caught: it ends the
+   * run, and the baseline write with it.
+   */
+  private appendAcceptActivity(
+    entry: Parameters<AdminActivityService['appendRequired']>[0],
+    tx: TransactionToken,
+  ): Promise<void> {
+    return this.activity.appendRequired(entry, mongoSessionOf(tx));
   }
 
   private answer(

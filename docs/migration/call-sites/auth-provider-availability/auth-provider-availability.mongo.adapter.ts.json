@@ -1,0 +1,15 @@
+{
+  "file": "auth-provider-availability/auth-provider-availability.mongo.adapter.ts",
+  "module": "auth-provider-availability",
+  "calls": 2,
+  "inTransaction": 1,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "AuthProviderAvailabilityEntry",
+      "calls": 2,
+      "passingSession": 1
+    }
+  ]
+}

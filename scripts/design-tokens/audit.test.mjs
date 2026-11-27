@@ -11,6 +11,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { scrubGitEnv } from "../lib/scrub-git-env.mjs";
 import { fileURLToPath } from "node:url";
 
 import { compareToBaseline, scanSource } from "./audit.mjs";
@@ -1109,9 +1110,7 @@ const git = (cwd, ...args) =>
     {
       cwd,
       encoding: "utf8",
-      env: Object.fromEntries(
-        Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
-      ),
+      env: scrubGitEnv(),
     },
   );
 const gitOk = (cwd, ...args) => {

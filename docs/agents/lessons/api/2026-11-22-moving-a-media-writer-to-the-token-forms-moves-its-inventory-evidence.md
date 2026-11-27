@@ -1,0 +1,5 @@
+# Moving a media writer to the token forms moves its inventory evidence
+
+- Lesson: `scripts/policy-media-writer-inventory.json` names, for each media writer, strings its source must still contain (`evidence`), and `policy-media-writer-inventory.spec.ts` fails when one is gone. When a service moves from `touchAttachInSession` (or another session form) to its token form, change that entry's evidence to the token form (`"touchAttach("`, as the category entry already reads) in the same PR. Only the full API suite runs that spec; a run of the module's own specs, the recordings and `src/audit` stays green.
+- Why: #6402 Part 43 moved the offer save's image branch to `executeWithTx` and `touchAttach`; every targeted run passed, and the full suite failed 1 of 62,929 tests on the admin entry's `"touchAttachInSession"`. `offer.service.ts`, `brand.service.ts` and `brand-grouping.service.ts` still call `touchAttachInSession`.
+- Source: #6402 Part 43 (`scripts/policy-media-writer-inventory.json`, `admin-offer-category-media`)

@@ -1,0 +1,15 @@
+{
+  "file": "admin/tracking-test-orders/tracking-test-orders.mongo.adapter.ts",
+  "module": "admin/tracking-test-orders",
+  "calls": 3,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "TrackingTestOrder",
+      "calls": 3,
+      "passingSession": 0
+    }
+  ]
+}

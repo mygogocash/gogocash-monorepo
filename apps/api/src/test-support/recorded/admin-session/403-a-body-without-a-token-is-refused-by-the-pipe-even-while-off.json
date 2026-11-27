@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/session/mcp/exchange",
+    "headers": {},
+    "body": {}
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "255",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ff-qwYwzM/tKHwFyDyR1lXS/rNHZNg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "accessToken must be shorter than or equal to 8192 characters, accessToken must be longer than or equal to 1 characters, accessToken must be a string",
+      "timestamp": "2099-11-15T11:43:00.000Z",
+      "path": "/admin/session/mcp/exchange"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/session/mcp/exchange -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "accessCheck": []
+  }
+}

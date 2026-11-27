@@ -1,0 +1,15 @@
+{
+  "file": "common/scheduler-lock/scheduler-lock.mongo.adapter.ts",
+  "module": "common/scheduler-lock",
+  "calls": 7,
+  "inTransaction": 1,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "SchedulerLock",
+      "calls": 7,
+      "passingSession": 1
+    }
+  ]
+}

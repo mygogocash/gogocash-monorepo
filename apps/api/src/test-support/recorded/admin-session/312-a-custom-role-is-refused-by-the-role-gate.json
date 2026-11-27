@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/session/bff/logout",
+    "headers": {
+      "origin": "https://admin.gogocash.co"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "188",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bc-OeXZgjch2Z+e7usfL0t/LAxtUL8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2099-11-15T10:12:00.000Z",
+      "path": "/admin/session/bff/logout"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/session/bff/logout -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "accessCheck": []
+  }
+}

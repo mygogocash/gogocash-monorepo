@@ -244,6 +244,11 @@ exactly `404` or `410`.
 
 ## 4. Prepare-retire phase
 
+`admin-staging.gogocash.co` was retired on 25 Nov 2026, on Fronk's word. The
+`ADMIN_URL` values in sections 4 to 6 still name it. Before a run, read
+[Environments and hosts](../knowledge/delivery/environments.md), which also says
+why this script cannot simply point at the preview API.
+
 The safe default is always inert:
 
 ```bash

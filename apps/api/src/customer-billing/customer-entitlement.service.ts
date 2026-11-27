@@ -6,14 +6,14 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { createHash, randomUUID } from 'node:crypto';
-import { isValidObjectId, Model, Types, type QueryFilter } from 'mongoose';
-import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.schema';
-import { Membership } from 'src/admin/membership/schemas/membership.schema';
-import { Quest } from 'src/point/schemas/quest.schema';
 import { QuestTaskTransactionService } from 'src/quest-task-engine/quest-task-transaction.service';
-import { User } from 'src/user/schemas/user.schema';
+import {
+  CustomerEntitlementPort,
+  type EntitlementMember,
+  type EntitlementMembership,
+  type EntitlementPermit,
+} from './customer-entitlement.port';
 import {
   GOGOPASS_PILOT_MEMBER_CAP,
   resolveGoGoPassPilotGuardrail,
@@ -25,10 +25,7 @@ import {
   type RevenueCatEntitlementPeriod,
 } from './revenuecat-entitlement-periods';
 import { revenueCatMembershipQualifiesForBenefitAt } from './revenuecat-benefit-eligibility';
-import {
-  GoGoPassEnrollmentPermit,
-  type GoGoPassEnrollmentPermitStatus,
-} from './schemas/gogopass-enrollment-permit.schema';
+import type { GoGoPassEnrollmentPermitStatus } from './schemas/gogopass-enrollment-permit.schema';
 import {
   REVENUECAT_ENTITLEMENT_PROVIDER,
   REVENUECAT_OPTIONS,
@@ -37,11 +34,9 @@ import {
 } from './revenuecat.types';
 import { isGoGoPassPurchaseScheduleOpen } from './revenuecat.options';
 
-type BillingUser = User & { _id?: Types.ObjectId };
-type MembershipProjection = Membership & { _id?: Types.ObjectId };
-type EnrollmentPermitProjection = GoGoPassEnrollmentPermit & {
-  _id?: Types.ObjectId;
-};
+type BillingUser = EntitlementMember;
+type MembershipProjection = EntitlementMembership;
+type EnrollmentPermitProjection = EntitlementPermit;
 
 const GOGOPASS_ENROLLMENT_RESERVATION_MS = 24 * 60 * 60 * 1000;
 const GOGOPASS_PURCHASE_RECONCILIATION_MIN_AGE_MS = 72 * 60 * 60 * 1000;
@@ -52,15 +47,9 @@ const REVENUECAT_PERIOD_CONTINUITY_TOLERANCE_MS = 5 * 60 * 1000;
 @Injectable()
 export class CustomerEntitlementService {
   constructor(
-    @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectModel(MembershipTier.name)
-    private readonly membershipTierModel: Model<MembershipTier>,
-    @InjectModel(Membership.name)
-    private readonly membershipModel: Model<Membership>,
-    @InjectModel(GoGoPassEnrollmentPermit.name)
-    private readonly enrollmentPermitModel: Model<GoGoPassEnrollmentPermit>,
-    @InjectModel(Quest.name)
-    private readonly questModel: Model<Quest>,
+    // #6404 Part 6: every store call goes through the port; the service
+    // holds no model.
+    private readonly store: CustomerEntitlementPort,
     private readonly questTransactions: QuestTaskTransactionService,
     @Inject(REVENUECAT_ENTITLEMENT_PROVIDER)
     private readonly provider: RevenueCatEntitlementProvider,
@@ -72,10 +61,7 @@ export class CustomerEntitlementService {
   async getSubscriptionStatus(userId: string, now = new Date()) {
     if (!this.options.enabled) {
       const user = await this.findEligibleBillingUser(userId);
-      const membership = (await this.membershipModel
-        .findOne({ source: 'revenuecat', user_id: user._id })
-        .lean()
-        .exec()) as MembershipProjection | null;
+      const membership = await this.store.findRevenueCatMembership(user._id);
       return {
         enabled: false,
         entitlementId: this.options.entitlementId,
@@ -93,10 +79,7 @@ export class CustomerEntitlementService {
     await this.indexReadiness.assertReady();
 
     const user = await this.ensureAppUserId(userId);
-    const membership = (await this.membershipModel
-      .findOne({ user_id: user._id })
-      .lean()
-      .exec()) as MembershipProjection | null;
+    const membership = await this.store.findMembership(user._id);
     return this.toStatus(user, membership, now);
   }
 
@@ -109,10 +92,7 @@ export class CustomerEntitlementService {
     await this.indexReadiness.assertReady();
     const user = await this.ensureAppUserId(userId);
     await this.assertPurchaseReady(user, now);
-    const existing = (await this.enrollmentPermitModel
-      .findOne({ user_id: user._id })
-      .lean()
-      .exec()) as EnrollmentPermitProjection | null;
+    const existing = await this.store.findPermit(user._id);
     if (existing?.status === 'activated') {
       return { permit: this.toPermitStatus(existing) };
     }
@@ -125,56 +105,28 @@ export class CustomerEntitlementService {
       now.getTime() + GOGOPASS_ENROLLMENT_RESERVATION_MS,
     );
     for (let slot = 1; slot <= GOGOPASS_PILOT_MEMBER_CAP; slot += 1) {
-      try {
-        const permit = (await this.enrollmentPermitModel
-          .findOneAndUpdate(
-            {
-              slot,
-              $or: [
-                { status: 'available' },
-                { status: 'reserved', reserved_until: { $lte: now } },
-              ],
-            },
-            {
-              $set: {
-                app_user_id: String(user.revenuecat_app_user_id),
-                reservation_attempt_id: attemptId,
-                reserved_until: reservedUntil,
-                status: 'reserved',
-                user_id: user._id,
-              },
-              $setOnInsert: { slot },
-              $unset: {
-                activated_at: '',
-                last_provider_inactive_at: '',
-                last_provider_status: '',
-                provider_inactive_observations: '',
-                purchase_started_at: '',
-              },
-            },
-            {
-              returnDocument: 'after',
-              runValidators: true,
-              setDefaultsOnInsert: true,
-              upsert: true,
-            },
-          )
-          .lean()
-          .exec()) as EnrollmentPermitProjection | null;
-        if (permit) return { permit: this.toPermitStatus(permit) };
-      } catch (error) {
-        if ((error as { code?: number })?.code !== 11000) throw error;
-        const concurrent = (await this.enrollmentPermitModel
-          .findOne({ user_id: user._id })
-          .lean()
-          .exec()) as EnrollmentPermitProjection | null;
-        if (concurrent?.status === 'activated') {
-          return { permit: this.toPermitStatus(concurrent) };
-        }
-        this.assertReservationAvailableToAttempt(concurrent, attemptId, now);
-        if (this.reservationBelongsToAttempt(concurrent, attemptId, now)) {
-          return { permit: this.toPermitStatus(concurrent) };
-        }
+      const reserved = await this.store.reserveSlot({
+        appUserId: String(user.revenuecat_app_user_id),
+        attemptId,
+        now,
+        reservedUntil,
+        slot,
+        userId: user._id,
+      });
+      if (reserved.outcome === 'written') {
+        if (reserved.row) return { permit: this.toPermitStatus(reserved.row) };
+        continue;
+      }
+      // A unique index refused the slot: another member holds it, or this
+      // member holds another one. Read the member's permit once, then try
+      // the next slot.
+      const concurrent = await this.store.findPermit(user._id);
+      if (concurrent?.status === 'activated') {
+        return { permit: this.toPermitStatus(concurrent) };
+      }
+      this.assertReservationAvailableToAttempt(concurrent, attemptId, now);
+      if (this.reservationBelongsToAttempt(concurrent, attemptId, now)) {
+        return { permit: this.toPermitStatus(concurrent) };
       }
     }
 
@@ -188,32 +140,8 @@ export class CustomerEntitlementService {
   async releaseEnrollment(userId: string, attemptId: string) {
     await this.indexReadiness.assertReady();
     const user = await this.findEligibleBillingUser(userId);
-    const released = await this.enrollmentPermitModel
-      .findOneAndUpdate(
-        {
-          reservation_attempt_id: attemptId,
-          status: 'reserved',
-          user_id: user._id,
-        },
-        {
-          $set: { status: 'available' },
-          $unset: {
-            activated_at: '',
-            app_user_id: '',
-            reservation_attempt_id: '',
-            reserved_until: '',
-            purchase_started_at: '',
-            last_provider_inactive_at: '',
-            last_provider_status: '',
-            provider_inactive_observations: '',
-            user_id: '',
-          },
-        },
-        { returnDocument: 'before', runValidators: true },
-      )
-      .lean()
-      .exec();
-    return { released: Boolean(released) };
+    const released = await this.store.releaseReservation(user._id, attemptId);
+    return { released };
   }
 
   async startEnrollmentPurchase(
@@ -229,23 +157,12 @@ export class CustomerEntitlementService {
     await this.indexReadiness.assertReady();
     const user = await this.ensureAppUserId(userId);
     await this.assertPurchaseReady(user, now);
-    const permit = (await this.enrollmentPermitModel
-      .findOneAndUpdate(
-        {
-          app_user_id: String(user.revenuecat_app_user_id),
-          reservation_attempt_id: attemptId,
-          reserved_until: { $gt: now },
-          status: 'reserved',
-          user_id: user._id,
-        },
-        {
-          $set: { purchase_started_at: now, status: 'purchase_started' },
-          $unset: { reserved_until: '' },
-        },
-        { returnDocument: 'after', runValidators: true },
-      )
-      .lean()
-      .exec()) as EnrollmentPermitProjection | null;
+    const permit = await this.store.startPurchase({
+      appUserId: String(user.revenuecat_app_user_id),
+      attemptId,
+      now,
+      userId: user._id,
+    });
     if (!permit) {
       throw new ConflictException({
         code: 'GOGOPASS_PERMIT_CONFLICT',
@@ -275,16 +192,7 @@ export class CustomerEntitlementService {
       );
     }
     await this.indexReadiness.assertReady();
-    const users = (await this.userModel
-      .find({
-        anonymized_at: null,
-        deletion_requested_at: null,
-        disabled: { $ne: true },
-        revenuecat_app_user_id: { $in: appUserIds },
-      })
-      .select('_id revenuecat_app_user_id')
-      .lean()
-      .exec()) as BillingUser[];
+    const users = await this.store.findEligibleMembersByAppUserIds(appUserIds);
     const usersByAppUserId = new Map(
       users
         .filter((user) => Boolean(user.revenuecat_app_user_id))
@@ -311,22 +219,12 @@ export class CustomerEntitlementService {
   ): Promise<void> {
     if (!this.options.enabled) return;
     await this.indexReadiness.assertReady();
-    const permit = (await this.enrollmentPermitModel
-      .findOne({ app_user_id: appUserId, status: 'purchase_started' })
-      .select('_id app_user_id user_id status')
-      .lean()
-      .exec()) as EnrollmentPermitProjection | null;
+    const permit = await this.store.findStartedPurchase(appUserId);
     if (!permit?.user_id) return;
 
     const snapshot = await this.provider.getEntitlement(appUserId);
     this.assertProviderProductAllowed(snapshot);
-    const user = (await this.userModel
-      .findById(permit.user_id)
-      .select(
-        '_id revenuecat_app_user_id disabled deletion_requested_at anonymized_at',
-      )
-      .lean()
-      .exec()) as BillingUser | null;
+    const user = await this.store.findBillingMember(permit.user_id);
     const exactEligibleUser = Boolean(
       user &&
       this.billingUserIsEligible(user) &&
@@ -338,27 +236,11 @@ export class CustomerEntitlementService {
         await this.projectSnapshot(user, snapshot, now);
         return;
       }
-      await this.enrollmentPermitModel
-        .findOneAndUpdate(
-          {
-            app_user_id: appUserId,
-            status: 'purchase_started',
-            user_id: permit.user_id,
-          },
-          {
-            $set: { activated_at: now, status: 'activated' },
-            $unset: {
-              last_provider_inactive_at: '',
-              last_provider_status: '',
-              provider_inactive_observations: '',
-              reservation_attempt_id: '',
-              reserved_until: '',
-            },
-          },
-          { returnDocument: 'after', runValidators: true },
-        )
-        .lean()
-        .exec();
+      await this.store.activateStartedPurchase({
+        appUserId,
+        now,
+        userId: permit.user_id,
+      });
       return;
     }
 
@@ -366,7 +248,7 @@ export class CustomerEntitlementService {
       {
         _id: permit.user_id,
         revenuecat_app_user_id: appUserId,
-      } as BillingUser,
+      },
       snapshot,
       now,
     );
@@ -376,32 +258,13 @@ export class CustomerEntitlementService {
     let user = await this.findEligibleBillingUser(userId);
     if (user.revenuecat_app_user_id) return user;
 
-    const objectId = new Types.ObjectId(userId);
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const candidate = randomUUID();
-      try {
-        const claimed = (await this.userModel
-          .findOneAndUpdate(
-            {
-              _id: objectId,
-              anonymized_at: null,
-              deletion_requested_at: null,
-              disabled: { $ne: true },
-              $or: [
-                { revenuecat_app_user_id: { $exists: false } },
-                { revenuecat_app_user_id: null },
-                { revenuecat_app_user_id: '' },
-              ],
-            },
-            { $set: { revenuecat_app_user_id: candidate } },
-            { returnDocument: 'after', runValidators: true },
-          )
-          .select('_id revenuecat_app_user_id')
-          .lean()
-          .exec()) as BillingUser | null;
-        if (claimed?.revenuecat_app_user_id) return claimed;
-      } catch (error) {
-        if ((error as { code?: number })?.code !== 11000) throw error;
+      // 'duplicate': another member already holds the candidate; read the
+      // member again, as for a claim that matched nothing.
+      const claim = await this.store.claimAppUserId(userId, candidate);
+      if (claim.outcome === 'written' && claim.row?.revenuecat_app_user_id) {
+        return claim.row;
       }
 
       user = await this.findEligibleBillingUser(userId);
@@ -413,17 +276,8 @@ export class CustomerEntitlementService {
   }
 
   private async findEligibleBillingUser(userId: string): Promise<BillingUser> {
-    if (!isValidObjectId(userId)) {
-      throw new UnauthorizedException('User not found');
-    }
-    const objectId = new Types.ObjectId(userId);
-    const user = (await this.userModel
-      .findById(objectId)
-      .select(
-        '_id revenuecat_app_user_id disabled deletion_requested_at anonymized_at',
-      )
-      .lean()
-      .exec()) as BillingUser | null;
+    // Text that is not an id answers null without a read: the same 401.
+    const user = await this.store.findBillingMember(userId);
     if (!user || !this.billingUserIsEligible(user)) {
       throw new UnauthorizedException('User not found');
     }
@@ -445,10 +299,7 @@ export class CustomerEntitlementService {
   ): Promise<MembershipProjection | null> {
     const providerObservedAt = this.providerObservation(snapshot);
     const appUserId = String(user.revenuecat_app_user_id);
-    const existing = (await this.membershipModel
-      .findOne({ user_id: user._id })
-      .lean()
-      .exec()) as MembershipProjection | null;
+    const existing = await this.store.findMembership(user._id);
     if (existing && existing.source !== 'revenuecat') {
       throw new ConflictException(
         'This account has a manual membership that must be reconciled before billing sync.',
@@ -475,58 +326,51 @@ export class CustomerEntitlementService {
         'expiresAt' in snapshot && snapshot.expiresAt instanceof Date
           ? snapshot.expiresAt
           : now;
-      const membership = (await this.membershipModel
-        .findOneAndUpdate(
-          this.providerProjectionWriteFilter(user, providerObservedAt),
-          {
-            $set: {
+      const membership = await this.store.expireMembership(
+        { observedAt: providerObservedAt, userId: user._id },
+        {
+          end_date: endedAt,
+          last_verified_at: now,
+          provider_entitlement_periods: this.updatedEntitlementPeriods(
+            existing,
+            {
               end_date: endedAt,
-              last_verified_at: now,
-              provider_entitlement_periods: this.updatedEntitlementPeriods(
-                existing,
-                {
-                  end_date: endedAt,
-                  entitlement_id:
-                    existing.provider_entitlement_id ??
-                    this.options.entitlementId,
-                  environment:
-                    existing.provider_environment ??
-                    this.options.acceptedEnvironment,
-                  product_id:
-                    existing.provider_product_id ??
-                    ('productId' in snapshot ? snapshot.productId : ''),
-                  start_date: new Date(existing.start_date),
-                  tier_id: new Types.ObjectId(existing.tier_id),
-                },
-              ),
-              ...('managementUrl' in snapshot && snapshot.managementUrl
-                ? { provider_management_url: snapshot.managementUrl }
-                : {}),
-              provider_status: snapshot.status,
-              provider_observed_at: providerObservedAt,
-              status: 'expired',
-              will_renew: false,
+              entitlement_id:
+                existing.provider_entitlement_id ?? this.options.entitlementId,
+              environment:
+                existing.provider_environment ??
+                this.options.acceptedEnvironment,
+              product_id:
+                existing.provider_product_id ??
+                ('productId' in snapshot ? snapshot.productId : ''),
+              start_date: new Date(existing.start_date),
+              tier_id: existing.tier_id,
             },
-          },
-          { returnDocument: 'after', runValidators: true },
-        )
-        .lean()
-        .exec()) as MembershipProjection | null;
+          ),
+          ...('managementUrl' in snapshot && snapshot.managementUrl
+            ? { provider_management_url: snapshot.managementUrl }
+            : {}),
+          provider_status: snapshot.status,
+          provider_observed_at: providerObservedAt,
+          status: 'expired',
+          will_renew: false,
+        },
+      );
       if (!membership) return this.resolveProjectionRace(user, now);
       await this.syncCosmeticMembershipTier(user, membership, now);
       return membership;
     }
 
-    const tierObjectId = new Types.ObjectId(this.options.tierId);
-    const tier = await this.membershipTierModel
-      .findById(tierObjectId)
-      .lean()
-      .exec();
+    // An option that is not an id rejects before the tier read is sent, as
+    // it did when the service built the store id here.
+    const tier = await this.store.findPurchaseTier(this.options.tierId);
     if (!tier || tier.is_active !== true) {
       throw new ServiceUnavailableException(
         'Membership tier is not configured for enrollment.',
       );
     }
+    // The tier id as the store prints it: 24 lower-case hex characters.
+    const tierHex = this.options.tierId.toLowerCase();
     await this.activateEnrollmentPermit(user, now);
 
     const previousEnd = existing?.end_date
@@ -536,7 +380,7 @@ export class CustomerEntitlementService {
     const preservesAssignment = Boolean(
       existing &&
       existing.status === 'active' &&
-      String(existing.tier_id) === tierObjectId.toHexString() &&
+      String(existing.tier_id) === tierHex &&
       purchasedAt instanceof Date &&
       !Number.isNaN(purchasedAt.getTime()) &&
       previousEnd instanceof Date &&
@@ -551,7 +395,7 @@ export class CustomerEntitlementService {
     const projection = {
       source: 'revenuecat' as const,
       user_id: user._id,
-      tier_id: tierObjectId,
+      tier_id: tierHex,
       tier_assignment_started_at: preservesAssignment
         ? (existing?.tier_assignment_started_at ??
           existing?.start_date ??
@@ -579,7 +423,7 @@ export class CustomerEntitlementService {
         environment: snapshot.environment,
         product_id: snapshot.productId,
         start_date: startsAt,
-        tier_id: tierObjectId,
+        tier_id: tierHex,
       }),
     };
     const snapshotHash = createHash('sha256')
@@ -595,27 +439,18 @@ export class CustomerEntitlementService {
         }),
       )
       .digest('hex');
-    let membership: MembershipProjection;
-    try {
-      membership = (await this.membershipModel
-        .findOneAndUpdate(
-          this.providerProjectionWriteFilter(user, providerObservedAt),
-          {
-            $set: {
-              ...projection,
-              provider_snapshot_sha256: snapshotHash,
-            },
-          },
-          { returnDocument: 'after', runValidators: true, upsert: true },
-        )
-        .lean()
-        .exec()) as MembershipProjection;
-    } catch (error) {
-      if ((error as { code?: number })?.code === 11000) {
-        return this.resolveProjectionRace(user, now);
-      }
-      throw error;
+    const written = await this.store.writePurchasedMembership(
+      { observedAt: providerObservedAt, userId: user._id },
+      {
+        ...projection,
+        provider_snapshot_sha256: snapshotHash,
+      },
+    );
+    // 'duplicate': the member's one membership is outside the write fence.
+    if (written.outcome === 'duplicate') {
+      return this.resolveProjectionRace(user, now);
     }
+    const membership = written.row;
     if (!membership) return this.resolveProjectionRace(user, now);
     await this.syncCosmeticMembershipTier(user, membership, now);
     return membership;
@@ -648,29 +483,11 @@ export class CustomerEntitlementService {
     }
   }
 
-  private providerProjectionWriteFilter(
-    user: BillingUser,
-    providerObservedAt: Date,
-  ): QueryFilter<Membership> {
-    return {
-      benefits_terminated_at: { $exists: false },
-      user_id: user._id,
-      source: 'revenuecat',
-      $or: [
-        { provider_observed_at: { $exists: false } },
-        { provider_observed_at: { $lte: providerObservedAt } },
-      ],
-    };
-  }
-
   private async resolveProjectionRace(
     user: BillingUser,
     now: Date,
   ): Promise<MembershipProjection | null> {
-    const latest = (await this.membershipModel
-      .findOne({ user_id: user._id })
-      .lean()
-      .exec()) as MembershipProjection | null;
+    const latest = await this.store.findMembership(user._id);
     if (latest && latest.source !== 'revenuecat') {
       throw new ConflictException(
         'This account has a manual membership that must be reconciled before billing sync.',
@@ -698,20 +515,11 @@ export class CustomerEntitlementService {
       ) &&
       new Date(membership.end_date).getTime() > now.getTime(),
     );
-    await this.userModel
-      .findOneAndUpdate(
-        {
-          _id: user._id,
-          anonymized_at: null,
-          deletion_requested_at: null,
-          disabled: { $ne: true },
-          revenuecat_app_user_id: user.revenuecat_app_user_id,
-        },
-        isActive
-          ? { $set: { membership_tier: 'gogopass' } }
-          : { $unset: { membership_tier: '' } },
-      )
-      .exec();
+    await this.store.projectMembershipBadge(
+      user._id,
+      user.revenuecat_app_user_id,
+      isActive,
+    );
   }
 
   private async toStatus(
@@ -720,20 +528,9 @@ export class CustomerEntitlementService {
     now: Date,
   ) {
     const [committedSeats, permit, tier, questCompatible] = await Promise.all([
-      this.enrollmentPermitModel
-        .countDocuments({
-          $or: [
-            { status: 'activated' },
-            { status: 'purchase_started' },
-            { status: 'reserved', reserved_until: { $gt: now } },
-          ],
-        })
-        .exec(),
-      this.enrollmentPermitModel
-        .findOne({ user_id: user._id })
-        .lean()
-        .exec() as Promise<EnrollmentPermitProjection | null>,
-      this.membershipTierModel.findById(this.options.tierId).lean().exec(),
+      this.store.countCommittedSeats(now),
+      this.store.findPermit(user._id),
+      this.store.findEnrollmentTier(this.options.tierId),
       this.questBenefitsCompatible(now),
     ]);
     const hasManualMembership = Boolean(
@@ -852,8 +649,8 @@ export class CustomerEntitlementService {
       });
     }
     const [membership, tier, questCompatible] = await Promise.all([
-      this.membershipModel.findOne({ user_id: user._id }).lean().exec(),
-      this.membershipTierModel.findById(this.options.tierId).lean().exec(),
+      this.store.findMembership(user._id),
+      this.store.findEnrollmentTier(this.options.tierId),
       this.questBenefitsCompatible(now),
     ]);
     if (membership && membership.source !== 'revenuecat') {
@@ -898,26 +695,7 @@ export class CustomerEntitlementService {
     } catch {
       return false;
     }
-    const incompatible = await this.questModel
-      .countDocuments({
-        publication_status: { $ne: 'draft' },
-        status: { $ne: 'close' },
-        end_date: { $gte: now },
-        $or: [
-          { reward_model: { $ne: 'task_v2' } },
-          { 'provisional_scoring.state': { $in: ['live', 'frozen'] } },
-          {
-            tasks: {
-              $elemMatch: {
-                enabled: { $ne: false },
-                task_type: 'brand_purchase',
-                $or: [{ points: { $gt: 0 } }, { extra_point: { $gt: 0 } }],
-              },
-            },
-          },
-        ],
-      })
-      .exec();
+    const incompatible = await this.store.countIncompatibleQuests(now);
     return incompatible === 0;
   }
 
@@ -926,36 +704,13 @@ export class CustomerEntitlementService {
     now: Date,
   ): Promise<void> {
     const identity = {
-      app_user_id: String(user.revenuecat_app_user_id),
-      user_id: user._id,
+      appUserId: String(user.revenuecat_app_user_id),
+      userId: user._id,
     };
-    const activated = await this.enrollmentPermitModel
-      .findOne({ ...identity, status: 'activated' })
-      .lean()
-      .exec();
-    if (activated) return;
+    if (await this.store.hasActivatedPermit(identity)) return;
 
-    const permit = await this.enrollmentPermitModel
-      .findOneAndUpdate(
-        {
-          ...identity,
-          status: 'purchase_started',
-        },
-        {
-          $set: { activated_at: now, status: 'activated' },
-          $unset: {
-            last_provider_inactive_at: '',
-            last_provider_status: '',
-            provider_inactive_observations: '',
-            reservation_attempt_id: '',
-            reserved_until: '',
-          },
-        },
-        { returnDocument: 'after', runValidators: true },
-      )
-      .lean()
-      .exec();
-    if (!permit) {
+    const activated = await this.store.activatePermit({ ...identity, now });
+    if (!activated) {
       throw new ConflictException(
         'A valid GoGoPass pilot enrollment permit is required.',
       );
@@ -982,9 +737,8 @@ export class CustomerEntitlementService {
     now: Date,
   ): Promise<void> {
     const identity = {
-      app_user_id: String(user.revenuecat_app_user_id),
-      status: 'purchase_started' as const,
-      user_id: user._id,
+      appUserId: String(user.revenuecat_app_user_id),
+      userId: user._id,
     };
     const observationCutoff = new Date(
       now.getTime() - GOGOPASS_PURCHASE_RECONCILIATION_INTERVAL_MS,
@@ -992,72 +746,28 @@ export class CustomerEntitlementService {
     const eligibleAfter = new Date(
       now.getTime() - GOGOPASS_PURCHASE_RECONCILIATION_MIN_AGE_MS,
     );
-    const released = await this.enrollmentPermitModel
-      .findOneAndUpdate(
-        {
-          ...identity,
-          last_provider_inactive_at: { $lte: observationCutoff },
-          provider_inactive_observations: {
-            $gte: GOGOPASS_PURCHASE_RECONCILIATION_PRIOR_NEGATIVES,
-          },
-          purchase_started_at: { $lte: eligibleAfter },
-        },
-        {
-          $push: {
-            reconciliation_history: {
-              $each: [
-                {
-                  action: 'released_after_provider_inactive',
-                  at: now,
-                  eligible_after: eligibleAfter,
-                  inactive_observations:
-                    GOGOPASS_PURCHASE_RECONCILIATION_PRIOR_NEGATIVES + 1,
-                  provider_status: snapshot.status,
-                },
-              ],
-              $slice: -20,
-            },
-          },
-          $set: { status: 'available' },
-          $unset: {
-            activated_at: '',
-            app_user_id: '',
-            last_provider_inactive_at: '',
-            last_provider_status: '',
-            provider_inactive_observations: '',
-            purchase_started_at: '',
-            reservation_attempt_id: '',
-            reserved_until: '',
-            user_id: '',
-          },
-        },
-        { returnDocument: 'before', runValidators: true },
-      )
-      .lean()
-      .exec();
+    const released = await this.store.releaseAfterInactiveLooks({
+      ...identity,
+      history: {
+        action: 'released_after_provider_inactive',
+        at: now,
+        eligible_after: eligibleAfter,
+        inactive_observations:
+          GOGOPASS_PURCHASE_RECONCILIATION_PRIOR_NEGATIVES + 1,
+        provider_status: snapshot.status,
+      },
+      minInactiveObservations: GOGOPASS_PURCHASE_RECONCILIATION_PRIOR_NEGATIVES,
+      observationCutoff,
+      startedAtOrBefore: eligibleAfter,
+    });
     if (released) return;
 
-    await this.enrollmentPermitModel
-      .findOneAndUpdate(
-        {
-          ...identity,
-          $or: [
-            { last_provider_inactive_at: { $exists: false } },
-            { last_provider_inactive_at: null },
-            { last_provider_inactive_at: { $lte: observationCutoff } },
-          ],
-        },
-        {
-          $inc: { provider_inactive_observations: 1 },
-          $set: {
-            last_provider_inactive_at: now,
-            last_provider_status: snapshot.status,
-          },
-        },
-        { returnDocument: 'after', runValidators: true },
-      )
-      .lean()
-      .exec();
+    await this.store.recordInactiveLook({
+      ...identity,
+      now,
+      observationCutoff,
+      providerStatus: snapshot.status,
+    });
   }
 
   private assertReservationAvailableToAttempt(
@@ -1122,7 +832,7 @@ export class CustomerEntitlementService {
         ...period,
         end_date: new Date(period.end_date),
         start_date: new Date(period.start_date),
-        tier_id: new Types.ObjectId(period.tier_id),
+        tier_id: period.tier_id,
       }));
     }
     const periods = (existing?.provider_entitlement_periods ?? []).map(
@@ -1130,7 +840,7 @@ export class CustomerEntitlementService {
         ...period,
         end_date: new Date(period.end_date),
         start_date: new Date(period.start_date),
-        tier_id: new Types.ObjectId(period.tier_id),
+        tier_id: period.tier_id,
       }),
     );
     if (
@@ -1146,7 +856,7 @@ export class CustomerEntitlementService {
         environment: existing.provider_environment,
         product_id: existing.provider_product_id,
         start_date: new Date(existing.start_date),
-        tier_id: new Types.ObjectId(existing.tier_id),
+        tier_id: existing.tier_id,
       });
     }
     return mergeRevenueCatEntitlementPeriods(periods, next);

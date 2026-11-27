@@ -1,0 +1,25 @@
+{
+  "file": "withdraw/quest-provisional-score-reconciliation.service.ts",
+  "module": "withdraw",
+  "calls": 13,
+  "inTransaction": 1,
+  "moved": false,
+  "locked": true,
+  "models": [
+    {
+      "model": "QuestProvisionalScoreLease",
+      "calls": 10,
+      "passingSession": 1
+    },
+    {
+      "model": "Conversion",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "Quest",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

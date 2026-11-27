@@ -1,0 +1,53 @@
+{
+  "call": {
+    "service": "AdminLoginLockout",
+    "method": "onModuleInit"
+  },
+  "output": {
+    "answered": null
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "createIndexes",
+        "collection": "admin_login_failures",
+        "indexes": [
+          {
+            "expireAfterSeconds": 0,
+            "name": "expiresAt_1",
+            "key": {
+              "expiresAt": 1
+            }
+          }
+        ],
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "createIndexes admin_login_failures {\"createIndexes\":\"admin_login_failures\",\"indexes\":[{\"expireAfterSeconds\":0,\"name\":\"expiresAt_1\",\"key\":{\"expiresAt\":1}}]}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.warn",
+        "args": [
+          "admin login lockout indexes skipped: Error"
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [
+      {
+        "collection": "admin_login_failures",
+        "method": "createIndex",
+        "nth": 2,
+        "call": [
+          {
+            "account": 1
+          }
+        ]
+      }
+    ],
+    "outbound": []
+  }
+}

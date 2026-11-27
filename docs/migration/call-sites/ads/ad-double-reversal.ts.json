@@ -1,0 +1,15 @@
+{
+  "file": "ads/ad-double-reversal.ts",
+  "module": "ads",
+  "calls": 4,
+  "inTransaction": 1,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "Point",
+      "calls": 4,
+      "passingSession": 1
+    }
+  ]
+}

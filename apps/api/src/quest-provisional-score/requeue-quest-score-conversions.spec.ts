@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { scrubGitEnv } from '../test-support/scrub-git-env';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -1105,7 +1106,12 @@ describe('runs inside the deployed production container', () => {
       return execFileSync(
         'git',
         ['show', `${PRODUCTION_COMMIT}:apps/api/${path}`],
-        { cwd: resolve(__dirname, '../..'), encoding: 'utf8', stdio: 'pipe' },
+        {
+          cwd: resolve(__dirname, '../..'),
+          encoding: 'utf8',
+          stdio: 'pipe',
+          env: scrubGitEnv(),
+        },
       );
     } catch {
       return null;

@@ -22,7 +22,9 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import { FlashSaleAdminController } from './flash-sale-admin.controller';
 import { FlashSaleAdminService } from './flash-sale-admin.service';
 import { FlashSaleController } from './flash-sale.controller';
+import { FLASH_SALE_PORT_PROVIDER } from './flash-sale.mongo.adapter';
 import { FlashSaleService } from './flash-sale.service';
+import { FlashSaleMarketLock } from './schemas/flash-sale-market-lock.schema';
 import { FlashSaleCampaignDto } from './dto/flash-sale-campaign.dto';
 import { FlashSaleCampaignRecord } from './schemas/flash-sale-campaign.schema';
 
@@ -114,6 +116,7 @@ describe('flash-sale HTTP boundary', () => {
         // The REAL public service over models that explode when touched:
         // with the flag unset, nothing may reach Mongo.
         FlashSaleService,
+        FLASH_SALE_PORT_PROVIDER,
         {
           provide: getModelToken(FlashSaleCampaignRecord.name),
           useValue: { findOne: untouchable },
@@ -124,6 +127,10 @@ describe('flash-sale HTTP boundary', () => {
         },
         { provide: getModelToken(Offer.name), useValue: { find: untouchable } },
         { provide: getModelToken(Brand.name), useValue: { find: untouchable } },
+        {
+          provide: getModelToken(FlashSaleMarketLock.name),
+          useValue: { updateOne: untouchable },
+        },
         { provide: FlashSaleAdminService, useValue: adminService },
         {
           provide: getConnectionToken(),

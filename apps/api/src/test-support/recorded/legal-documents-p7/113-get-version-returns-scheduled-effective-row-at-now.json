@@ -1,0 +1,75 @@
+{
+  "call": {
+    "method": "GET",
+    "path": "/legal-documents/programme-notes-ph/versions/1.0"
+  },
+  "output": {
+    "status": 200,
+    "headers": {
+      "cache-control": "public, max-age=31536000, immutable",
+      "content-length": "442",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "\"bb77a9a12f6f85444cac386b6d5124369c620c95f4df9dcd81b085a89d3e1409\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "slug": "programme-notes-ph",
+      "type": "general",
+      "title": "Recorded document",
+      "version": "1.0",
+      "effectiveAt": "2026-11-15T05:00:00.000Z",
+      "publishedAt": "2026-10-01T05:00:00.000Z",
+      "markdown": "# Programme notes\n\nSynthetic English paragraph for a recorded legal document.",
+      "contentSha256": "bb77a9a12f6f85444cac386b6d5124369c620c95f4df9dcd81b085a89d3e1409",
+      "navigation": {
+        "profile": true,
+        "footer": false,
+        "labelEn": "Notes",
+        "labelTh": "Mga Tala",
+        "order": 1
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_documents",
+        "filter": {
+          "slug": "programme-notes-ph",
+          "archived_at": null
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "slug": "programme-notes-ph",
+          "version": "1.0",
+          "publication_status": {
+            "$in": [
+              "published",
+              "scheduled"
+            ]
+          },
+          "effective_at": {
+            "$lte": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ],
+    "logs": [],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

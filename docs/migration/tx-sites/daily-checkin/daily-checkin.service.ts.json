@@ -1,0 +1,22 @@
+{
+  "file": "daily-checkin/daily-checkin.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "daily-checkin/daily-checkin.service.ts",
+      "enclosing": "DailyCheckinService.claim",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "checkinModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "DailyCheckinPort.insert",
+        "this.claimInSession"
+      ],
+      "unresolved": false
+    }
+  ]
+}

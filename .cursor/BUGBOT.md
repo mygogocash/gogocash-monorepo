@@ -25,7 +25,7 @@ Do not expand a review or fix into these paths unless the founder named them:
 - catalog stock
 - programme hold
 - auto-pick and program order
-- Automerge refuses founder-locked paths, `.depot/**`, and `scripts/risk-tier.*` (`founder-locked path; founder merges`).
+- Automerge refuses founder-locked paths, `.depot/**`, `scripts/risk-tier.*`, `scripts/ci/main-push-reuse.mjs`, and every repo file that script imports (`founder-locked path; founder merges`). A test in `scripts/risk-tier.test.mjs` computes those imports from the source and fails when one is not locked. No CI job runs it yet, so run it when that script or a file it imports changes, and read any new import in the diff yourself.
 
 ## Test-first
 

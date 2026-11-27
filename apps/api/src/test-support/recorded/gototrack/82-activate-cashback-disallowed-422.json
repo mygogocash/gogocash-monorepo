@@ -1,0 +1,239 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/gototrack/activate",
+    "body": {
+      "merchantId": "merchant-disallowed",
+      "source": "gototrack",
+      "detectionEventId": "64b000000000000000000524"
+    }
+  },
+  "response": {
+    "status": 422,
+    "headers": {
+      "content-length": "173",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ad-zp+J9UgHSc1tuWTMwvKbyWWkb1o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 422,
+      "message": "This cashback program is not available right now. Please try another shop.",
+      "timestamp": "2099-11-15T05:00:00.000Z",
+      "path": "/gototrack/activate"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "gogosense_user_settings",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_detection_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_activation_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_screenshot_jobs",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "gototrack:activate-mint::127.0.0.1",
+          "$expr": {
+            "$lt": [
+              {
+                "$size": {
+                  "$filter": {
+                    "input": {
+                      "$ifNull": [
+                        "$hits",
+                        []
+                      ]
+                    },
+                    "as": "h",
+                    "cond": {
+                      "$gt": [
+                        "$$h",
+                        4098401940000
+                      ]
+                    }
+                  }
+                }
+              },
+              10
+            ]
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "hits": {
+                "$concatArrays": [
+                  {
+                    "$filter": {
+                      "input": {
+                        "$ifNull": [
+                          "$hits",
+                          []
+                        ]
+                      },
+                      "as": "h",
+                      "cond": {
+                        "$gt": [
+                          "$$h",
+                          4098401940000
+                        ]
+                      }
+                    }
+                  },
+                  [
+                    4098402000000
+                  ]
+                ]
+              },
+              "expiresAt": {
+                "$date": "2099-11-15T06:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "gototrack:activate-mint::127.0.0.1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "rate_limit_hits",
+        "document": {
+          "hits": [
+            4098402000000
+          ],
+          "expiresAt": {
+            "$date": "2099-11-15T06:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_user_settings",
+        "filter": {
+          "user_id": "64b000000000000000000001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_merchants",
+        "filter": {
+          "merchant_id": "merchant-disallowed",
+          "enabled": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_detection_events",
+        "filter": {
+          "_id": {
+            "$oid": "64b000000000000000000524"
+          },
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-disallowed",
+          "network_merchant_id": 104007,
+          "matched": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 5047,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "cashback_allowed": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "AnalyticsService.capture": [],
+    "TrackingTapService": [
+      [
+        [
+          "fail",
+          {
+            "flow": "gototrack_activate",
+            "partner": "involve",
+            "userId": "64b000000000000000000001",
+            "offerId": 5047,
+            "merchantId": 104007,
+            "startedAtMs": 4098402000000,
+            "tapId": "f448a6d00401050902000002"
+          },
+          {
+            "response": {
+              "statusCode": 422,
+              "code": "CASHBACK_NOT_ALLOWED",
+              "message": "This cashback program is not available right now. Please try another shop."
+            },
+            "status": 422,
+            "options": {},
+            "message": "This cashback program is not available right now. Please try another shop.",
+            "name": "UnprocessableEntityException"
+          }
+        ]
+      ]
+    ],
+    "rows:gogosense_user_settings": [],
+    "rows:gogosense_detection_events": [],
+    "rows:gogosense_activation_events": [],
+    "rows:gogosense_screenshot_jobs": []
+  }
+}

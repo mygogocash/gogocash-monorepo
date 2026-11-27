@@ -175,3 +175,15 @@ regexes = [
   # captures this exact string. It is not a credential. Do not widen the pattern.
   '''^tmn\.0812345678$''',
 ]
+
+[[allowlists]]
+description = "#6396 Part 7: generic-api-key only, and only on a line whose publish_request_key is a publish-[a-z0-9-]+ test id. targetRules keeps this entry off the global allowlist, so gitleaks dir still reads every recording in this folder. Other rules stay on."
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = [
+  '''(^|/)apps/api/src/test-support/recorded/legal-documents-p7/.*\.json$''',
+]
+regexTarget = "line"
+regexes = [
+  '''"publish_request_key"\s*:\s*"publish-[a-z0-9-]+"''',
+]

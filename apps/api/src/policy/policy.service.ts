@@ -3,15 +3,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model, QueryFilter, Types } from 'mongoose';
-import { Category } from 'src/offer/schemas/category.schema';
-import {
-  ALLOWED_POLICY_LOCALES,
-  Policy,
-  PolicyDocument,
-} from './schemas/policy.schema';
+import { Types } from 'mongoose';
+import type { TransactionToken } from 'src/data-access/transaction.port';
+import { ALLOWED_POLICY_LOCALES } from './schemas/policy.schema';
 import { PolicyContentDto, UpsertPolicyDto } from './dto/upsert-policy.dto';
+import { PolicyPort, type PolicyWrite } from './policy.port';
 
 /**
  * Per-locale text size cap. Mirrors the Admin's existing STORED_MAX_LENGTH
@@ -20,28 +16,16 @@ import { PolicyContentDto, UpsertPolicyDto } from './dto/upsert-policy.dto';
  */
 const MAX_TRANSLATION_LENGTH = 50_000;
 
-function activeCategoryFilter(
-  categoryId?: Types.ObjectId,
-): QueryFilter<Category> {
-  return {
-    ...(categoryId ? { _id: categoryId } : {}),
-    $or: [
-      { lifecycle_status: 'active' },
-      { lifecycle_status: { $exists: false } },
-    ],
-  };
-}
-
+/**
+ * Category policies (#6462 Part 11: the reads and writes go through
+ * `PolicyPort`; the service holds no model). A category is active when its
+ * `lifecycle_status` is `'active'` or absent (the port's filter).
+ */
 @Injectable()
 export class PolicyService {
   private readonly allowedLocales = new Set<string>(ALLOWED_POLICY_LOCALES);
 
-  constructor(
-    @InjectModel(Policy.name)
-    private readonly policyModel: Model<PolicyDocument>,
-    @InjectModel(Category.name)
-    private readonly categoryModel: Model<Category>,
-  ) {}
+  constructor(private readonly port: PolicyPort) {}
 
   /** Public read — fetch a category's policy for customer-side rendering.
    *  Returns null when no policy has been authored yet (the customer-side
@@ -50,27 +34,19 @@ export class PolicyService {
     if (!Types.ObjectId.isValid(categoryId)) {
       throw new BadRequestException('Invalid category id');
     }
-    const id = new Types.ObjectId(categoryId);
-    const activeCategory = await this.categoryModel
-      .exists(activeCategoryFilter(id))
-      .lean();
+    const activeCategory = await this.port.activeCategoryExists(
+      categoryId,
+      null,
+    );
     if (!activeCategory) return null;
-    return this.policyModel.findOne({ category_id: id }).lean();
+    return this.port.categoryPolicy(categoryId);
   }
 
   /** Public read — list all policies. Used by the Admin index view to show
    *  which categories have policies authored. Plain documents only — no
    *  joins; the Admin already has Category metadata locally. */
   async list() {
-    const categories = await this.categoryModel
-      .find(activeCategoryFilter(), { _id: 1 })
-      .lean();
-    const categoryIds = categories.map((category) => category._id);
-    if (categoryIds.length === 0) return [];
-    return this.policyModel
-      .find({ category_id: { $in: categoryIds } })
-      .sort({ updatedAt: -1 })
-      .lean();
+    return this.port.activeCategoryPolicies();
   }
 
   /** Admin write — upsert (create-or-replace) the policy for a category.
@@ -81,14 +57,13 @@ export class PolicyService {
    *  3. banner.translations / terms.translations only use allow-listed locales
    *  4. each provided block has at least one non-empty translation
    *  5. each translation is within MAX_TRANSLATION_LENGTH
-   */
-  async upsert(dto: UpsertPolicyDto, session?: ClientSession) {
-    const categoryId = new Types.ObjectId(dto.category_id);
-    let categoryExistsQuery = this.categoryModel.exists(
-      activeCategoryFilter(categoryId),
-    );
-    if (session) categoryExistsQuery = categoryExistsQuery.session(session);
-    const categoryExists = await categoryExistsQuery.lean();
+   *
+   *  `tx` is the transaction of the category's revision fence
+   *  (`withPolicyContentMutationWithTx`), or `null` before activation: every
+   *  read and the write go through it. */
+  async upsert(dto: UpsertPolicyDto, tx: TransactionToken | null) {
+    const categoryId = dto.category_id;
+    const categoryExists = await this.port.activeCategoryExists(categoryId, tx);
     if (!categoryExists) {
       throw new NotFoundException('Category not found');
     }
@@ -104,11 +79,7 @@ export class PolicyService {
       );
     }
 
-    let existingPolicyQuery = this.policyModel.exists({
-      category_id: categoryId,
-    });
-    if (session) existingPolicyQuery = existingPolicyQuery.session(session);
-    const existingPolicy = await existingPolicyQuery;
+    const existingPolicy = await this.port.policyExists(categoryId, tx);
     if (!existingPolicy && (!dto.terms || dto.clear_terms)) {
       throw new BadRequestException(
         'Terms & conditions are required for a new policy.',
@@ -118,25 +89,13 @@ export class PolicyService {
     if (dto.banner) this.validateContent(dto.banner, 'banner');
     if (dto.terms) this.validateContent(dto.terms, 'terms');
 
-    const $set: Partial<Policy> = {};
-    if (dto.banner) $set.banner = this.normaliseContent(dto.banner);
-    if (dto.terms) $set.terms = this.normaliseContent(dto.terms);
-    const $unset: { banner?: 1; terms?: 1 } = {};
-    if (dto.clear_banner) $unset.banner = 1;
-    if (dto.clear_terms) $unset.terms = 1;
-    const update = {
-      $set,
-      ...(Object.keys($unset).length > 0 ? { $unset } : {}),
-    };
+    const write: PolicyWrite = { insert: !existingPolicy };
+    if (dto.banner) write.banner = this.normaliseContent(dto.banner);
+    if (dto.terms) write.terms = this.normaliseContent(dto.terms);
+    if (dto.clear_banner) write.clearBanner = true;
+    if (dto.clear_terms) write.clearTerms = true;
 
-    return this.policyModel
-      .findOneAndUpdate({ category_id: categoryId }, update, {
-        upsert: !existingPolicy,
-        returnDocument: 'after',
-        setDefaultsOnInsert: true,
-        ...(session ? { session } : {}),
-      })
-      .lean();
+    return this.port.writePolicy(categoryId, write, tx);
   }
 
   /** Admin write — delete a policy entirely. Idempotent. */
@@ -144,10 +103,7 @@ export class PolicyService {
     if (!Types.ObjectId.isValid(categoryId)) {
       throw new BadRequestException('Invalid category id');
     }
-    const result = await this.policyModel.deleteOne({
-      category_id: new Types.ObjectId(categoryId),
-    });
-    return { deleted: result.deletedCount > 0 };
+    return { deleted: await this.port.deletePolicy(categoryId) };
   }
 
   private validateContent(content: PolicyContentDto, label: string) {

@@ -65,6 +65,7 @@ describe('ConversionIngestService authoritative pull attribution', () => {
           conversionModel as never,
           activationEventModel as never,
           undefined as never,
+          userModel as never,
         ),
         userModel as never,
         undefined,

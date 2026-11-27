@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -13,6 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { scrubGitEnv } from "./lib/scrub-git-env.mjs";
 
 import {
   readAndValidateGitleaksIgnore,
@@ -32,7 +34,7 @@ function git(cwd, ...args) {
     cwd,
     encoding: "utf8",
     env: {
-      ...process.env,
+      ...scrubGitEnv(),
       GIT_AUTHOR_NAME: "Gitleaks Canary",
       GIT_AUTHOR_EMAIL: "gitleaks-canary@test.invalid",
       GIT_COMMITTER_NAME: "Gitleaks Canary",
@@ -76,7 +78,7 @@ test("baseline > metadata is complete, value-free, and matches the ignore", () =
   const sourceIsReachable = spawnSync(
     "git",
     ["merge-base", "--is-ancestor", metadata.source_sha, "HEAD"],
-    { cwd: repoRoot, encoding: "utf8" },
+    { cwd: repoRoot, encoding: "utf8", env: scrubGitEnv() },
   );
   assert.equal(sourceIsReachable.status, 0);
   assert.equal(
@@ -383,6 +385,103 @@ test("regression canary > a JWT inside a URL query is caught (#2819)", () => {
     ),
     "a JWT in a URL query must be reported by gogocash-jwt-in-url, redacted",
   );
+});
+
+test("#6920: a non-publish secret in legal-documents-p7 recordings is still flagged", () => {
+  // gitleaks 8.30.1 scopes a top-level allowlist to rules only through
+  // targetRules. A `rules` key is ignored, the block becomes global, and
+  // `gitleaks dir` then skips every file the path matches. This canary fails
+  // closed on that regression: the publish line stays quiet, and both a
+  // non-publish api_key line and a JWT on a publish line are still reported.
+  // Values are built at runtime so this file never holds a scannable token.
+  const config = readFileSync(configPath, "utf8");
+  assert.match(config, /targetRules = \["generic-api-key"\]/);
+  assert.equal(config.includes('rules = ["generic-api-key"]'), false);
+
+  const segment = (value) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+  const jwt = [
+    segment({ alg: "HS256", typ: "JWT" }),
+    segment({ userId: "canary-not-a-real-user", exp: 1 }),
+    Buffer.from("canary-signature-not-real-0123456789").toString("base64url"),
+  ].join(".");
+  const apiKey = ["0123456789abcdef", "fedcba9876543210", "0011223344556677"].join(
+    "",
+  );
+  const publishLine = 2;
+  const apiLine = 3;
+  const jwtLine = 4;
+  const recording = [
+    "{",
+    '  "publish_request_key": "publish-canary-step",',
+    `  "api_key": "${apiKey}",`,
+    `  "publish_request_key": "publish-canary-step", "session": "${jwt}"`,
+    "}",
+    "",
+  ].join("\n");
+
+  const root = mkdtempSync(join(tmpdir(), "gitleaks-legal-p7-canary-"));
+  temporaryRoots.push(root);
+  const rel =
+    "apps/api/src/test-support/recorded/legal-documents-p7/canary.json";
+  const fixtureConfig = join(root, ".gitleaks.toml");
+  cpSync(configPath, fixtureConfig);
+  mkdirSync(join(root, dirname(rel)), { recursive: true });
+  writeFileSync(join(root, rel), recording, { mode: 0o600 });
+  git(root, "init", "-q", "--initial-branch=main");
+  git(root, "add", rel);
+  git(root, "commit", "-q", "-m", "canary");
+
+  const assertScoped = (report, mode) => {
+    const on = (line) => report.filter((finding) => finding.StartLine === line);
+    assert.deepEqual(
+      on(publishLine).map((finding) => finding.RuleID),
+      [],
+      `${mode}: the publish line must stay allowlisted`,
+    );
+    assert.ok(
+      on(apiLine).some(
+        (finding) =>
+          finding.RuleID === "generic-api-key" &&
+          finding.File.endsWith("canary.json") &&
+          finding.Secret === "REDACTED",
+      ),
+      `${mode}: a non-publish api_key line must still be flagged`,
+    );
+    assert.ok(
+      on(jwtLine).some(
+        (finding) =>
+          finding.RuleID === "jwt" &&
+          finding.File.endsWith("canary.json") &&
+          finding.Secret === "REDACTED",
+      ),
+      `${mode}: a JWT on a publish line must still be flagged`,
+    );
+  };
+
+  for (const mode of ["dir", "git"]) {
+    const reportPath = join(root, `report-${mode}.json`);
+    const args = [
+      mode,
+      "--no-banner",
+      "--redact=100",
+      "--config",
+      fixtureConfig,
+      "--report-format",
+      "json",
+      "--report-path",
+      reportPath,
+    ];
+    if (mode === "git") args.push("--log-opts=HEAD");
+    else args.push(".");
+    const result = spawnSync("gitleaks", args, { cwd: root, encoding: "utf8" });
+    assert.equal(
+      result.status,
+      1,
+      `${mode}: expected leak exit 1, got ${result.status}\n${result.stdout}${result.stderr}`,
+    );
+    assertScoped(JSON.parse(readFileSync(reportPath, "utf8")), mode);
+  }
 });
 
 test("regression canary > a scanner launch failure cannot pass as detection", () => {

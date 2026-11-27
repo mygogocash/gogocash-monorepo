@@ -43,6 +43,7 @@ describe('releaseQuarantinedAttribution', () => {
     const lifecycle = {
       ingest: jest.fn().mockResolvedValue(lifecycleOutcome),
     };
+    const memberModel = { findById: jest.fn() };
     const service = new ConversionIngestService(
       conversionModel as never,
       { findOne: jest.fn() } as never,
@@ -52,8 +53,9 @@ describe('releaseQuarantinedAttribution', () => {
         conversionModel as never,
         undefined as never,
         undefined as never,
+        memberModel as never,
       ),
-      { findById: jest.fn() } as never,
+      memberModel as never,
       withLifecycle
         ? (lifecycle as unknown as QuestConversionLifecycleService)
         : undefined,
@@ -970,6 +972,7 @@ describe('recordQuarantineKeep', () => {
     const conversionModel = {
       updateOne: jest.fn().mockResolvedValue({ matchedCount }),
     };
+    const memberModel = { findById: jest.fn() };
     const service = new ConversionIngestService(
       conversionModel as never,
       { findOne: jest.fn() } as never,
@@ -979,8 +982,9 @@ describe('recordQuarantineKeep', () => {
         conversionModel as never,
         undefined as never,
         undefined as never,
+        memberModel as never,
       ),
-      { findById: jest.fn() } as never,
+      memberModel as never,
       undefined,
     );
     return { service, conversionModel };
@@ -1055,6 +1059,7 @@ describe('recordQuarantineKeepNote', () => {
     const conversionModel = {
       updateOne: jest.fn().mockResolvedValue({ matchedCount }),
     };
+    const memberModel = { findById: jest.fn() };
     const service = new ConversionIngestService(
       conversionModel as never,
       { findOne: jest.fn() } as never,
@@ -1064,8 +1069,9 @@ describe('recordQuarantineKeepNote', () => {
         conversionModel as never,
         undefined as never,
         undefined as never,
+        memberModel as never,
       ),
-      { findById: jest.fn() } as never,
+      memberModel as never,
       undefined,
     );
     return { service, conversionModel };
@@ -1231,6 +1237,7 @@ describe('Involve re-reads and a reviewed release (#3108)', () => {
         ),
       ),
     };
+    const memberModel = { findById: jest.fn(() => queryReturning(null)) };
     const service = new ConversionIngestService(
       conversionModel as never,
       offerModel as never,
@@ -1240,8 +1247,9 @@ describe('Involve re-reads and a reviewed release (#3108)', () => {
         conversionModel as never,
         undefined as never,
         undefined as never,
+        memberModel as never,
       ),
-      { findById: jest.fn(() => queryReturning(null)) } as never,
+      memberModel as never,
       lifecycle as never,
     );
     return { service, lifecycle, projections };

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * usage-census: READ-ONLY count of how much each MongoDB collection is used,
- * joined to the module folders of docs/migration/stage-1-modules.rows.jsonl (#6539,
+ * joined to the module folders summed from docs/migration/call-sites/ (#6539,
  * feeding the re-plan on #6529). A module that production does not use should
  * be retired, not moved behind the data-access layer.
  *
@@ -42,6 +42,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { MongoClient, ObjectId } from "mongodb";
+
+import { readCallSiteModuleModels } from "./read-call-site-shards.mjs";
 
 // The driver's own connection string parser (a dependency of the driver).
 const { ConnectionString } = createRequire(import.meta.url)(
@@ -357,23 +359,12 @@ const PLAN = [
 
 /**
  * collection name -> module folders. Only where the mapping is certain: a
- * model class that stage-1-modules.rows.jsonl names, whose @Schema either names its
+ * model class that the call-site shards name, whose @Schema either names its
  * collection with a literal or a constant, or names none (then Mongoose's own
  * pluralisation of the class name, which every forFeature call here uses).
  */
-export function buildCollectionModules({
-  repoRoot = REPO_ROOT,
-  modulesFile,
-} = {}) {
-  // The rows file (#6667): one JSON object per line, empty lines between rows.
-  const modules = readFileSync(
-    modulesFile ??
-      path.join(repoRoot, "docs/migration/stage-1-modules.rows.jsonl"),
-    "utf8",
-  )
-    .split("\n")
-    .filter((line) => line !== "")
-    .map((line) => JSON.parse(line));
+export function buildCollectionModules({ repoRoot = REPO_ROOT } = {}) {
+  const modules = readCallSiteModuleModels(repoRoot);
   const foldersByModel = new Map();
   for (const m of modules) {
     for (const { model, calls } of m.models) {

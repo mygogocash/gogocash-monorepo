@@ -1,0 +1,15 @@
+{
+  "file": "notification/push-outbox.mongo.adapter.ts",
+  "module": "notification",
+  "calls": 6,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "PushOutbox",
+      "calls": 6,
+      "passingSession": 0
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/guard-probe-public"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "13",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d-O3i+ap2cff5bxhPRN8PyzcjObvA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "user": null
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}
