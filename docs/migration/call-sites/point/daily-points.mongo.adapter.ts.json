@@ -1,0 +1,15 @@
+{
+  "file": "point/daily-points.mongo.adapter.ts",
+  "module": "point",
+  "calls": 5,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "Conversion",
+      "calls": 5,
+      "passingSession": 0
+    }
+  ]
+}

@@ -15,15 +15,15 @@ name: Real-MongoDB recorded specs
 # job cannot reach production, preview, or any other database. No secret.
 #
 # No actions/cache step for the mongod archive, by choice: it is one download
-# a night, and the runner checks its SHA-256. The repository does cache other
-# things (setup-node-monorepo caches node_modules, ~/.npm and .turbo,
-# e2e-preview.yml the Playwright browsers, devsecops.yml the Trivy DB), and a
-# cache would also take fastdl.mongodb.org out of the nightly's path. The
+# a night, and the runner checks its SHA-256. Pull request runs do restore
+# other caches (node_modules, ~/.npm and .turbo through setup-node-monorepo,
+# the Trivy DB in devsecops.yml), but a scheduled run restores none (#7011
+# item 5), and a cache would also take fastdl.mongodb.org out of its path. The
 # runner keeps its own copy under .cache/mongodb on the runner disk, which
 # does not survive the job.
 #
 # Timeout is the local full run of this command, plus headroom for a cold
-# mongod download on this 8-vCPU runner. Jest runs two workers: apps/api's
+# mongod download on this 4-vCPU runner. Jest runs two workers: apps/api's
 # own test script sets --maxWorkers=2 for the src specs, and the runner adds
 # --maxWorkers=2 only for the e2e specs under test.
 #
@@ -46,7 +46,7 @@ concurrency:
 jobs:
   recorded:
     name: Real-MongoDB recorded specs
-    runs-on: depot-ubuntu-24.04-8
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

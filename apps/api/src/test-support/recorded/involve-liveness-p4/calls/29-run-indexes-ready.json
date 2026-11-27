@@ -1,0 +1,15 @@
+{
+  "call": "ensureIndexReady",
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "commands": [],
+    "warnings": [],
+    "rows": {},
+    "audit": [],
+    "involve": [],
+    "alerts": [],
+    "logs": []
+  }
+}

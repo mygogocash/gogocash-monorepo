@@ -29,8 +29,49 @@ const merchant: InvolveTrackingHopObservation = {
   remap_next_offer_id: null,
 };
 
-function offerModel(updateOne: jest.Mock) {
-  return { updateOne } as never;
+function portFromUpdateOne(updateOne: jest.Mock) {
+  return {
+    persistHopFieldsOnly: jest.fn(async (offerId, hopFields) => {
+      await updateOne({ _id: offerId }, { $set: hopFields });
+    }),
+    tryHideLiveOnPausedHop: jest.fn(async (offerId, hideSet, partnerHidden) => {
+      const result = await updateOne(
+        {
+          _id: offerId,
+          tracking_liveness_skip_auto_hide: { $ne: true },
+          ...ACTIVE_OFFER_FILTER,
+        },
+        { $set: { ...hideSet, ...partnerHidden } },
+      );
+      return result ?? { matchedCount: 0 };
+    }),
+    tryHideNotYetUnavailableOnPausedHop: jest.fn(
+      async (offerId, hideSet, partnerHidden) => {
+        const result = await updateOne(
+          {
+            _id: offerId,
+            tracking_liveness_skip_auto_hide: { $ne: true },
+            partner_availability: { $ne: 'unavailable' },
+          },
+          { $set: { ...hideSet, ...partnerHidden } },
+        );
+        return result ?? { matchedCount: 0 };
+      },
+    ),
+    tryHideWhenAutoHideAllowed: jest.fn(async (offerId, hideSet) => {
+      const result = await updateOne(
+        {
+          _id: offerId,
+          tracking_liveness_skip_auto_hide: { $ne: true },
+        },
+        { $set: hideSet },
+      );
+      return result ?? { matchedCount: 0 };
+    }),
+    persistHopFieldsFallback: jest.fn(async (offerId, hopFields) => {
+      await updateOne({ _id: offerId }, { $set: hopFields });
+    }),
+  } as never;
 }
 
 describe('persistHopObservationAndMaybeHide', () => {
@@ -41,7 +82,7 @@ describe('persistHopObservationAndMaybeHide', () => {
       .fn()
       .mockResolvedValueOnce({ matchedCount: 1, n: 1 });
     const result = await persistHopObservationAndMaybeHide({
-      offerModel: offerModel(updateOne),
+      port: portFromUpdateOne(updateOne),
       offerId,
       observation: paused,
       actor,
@@ -74,7 +115,7 @@ describe('persistHopObservationAndMaybeHide', () => {
       .mockResolvedValueOnce({ matchedCount: 0, n: 0 })
       .mockResolvedValueOnce({ matchedCount: 1 });
     const result = await persistHopObservationAndMaybeHide({
-      offerModel: offerModel(updateOne),
+      port: portFromUpdateOne(updateOne),
       offerId,
       observation: paused,
       actor,
@@ -100,7 +141,7 @@ describe('persistHopObservationAndMaybeHide', () => {
     it('saves why, who, when and that it was live on a fresh hide of a live row', async () => {
       const updateOne = jest.fn().mockResolvedValueOnce({ matchedCount: 1 });
       const result = await persistHopObservationAndMaybeHide({
-        offerModel: offerModel(updateOne),
+        port: portFromUpdateOne(updateOne),
         offerId,
         observation: paused,
         actor,
@@ -131,7 +172,7 @@ describe('persistHopObservationAndMaybeHide', () => {
         .mockResolvedValueOnce({ matchedCount: 1 });
       const append = jest.fn().mockResolvedValue(undefined);
       const result = await persistHopObservationAndMaybeHide({
-        offerModel: offerModel(updateOne),
+        port: portFromUpdateOne(updateOne),
         offerId,
         observation: paused,
         actor: system,
@@ -165,7 +206,7 @@ describe('persistHopObservationAndMaybeHide', () => {
         .mockResolvedValueOnce({ matchedCount: 0 })
         .mockResolvedValueOnce({ matchedCount: 1 });
       const result = await persistHopObservationAndMaybeHide({
-        offerModel: offerModel(updateOne),
+        port: portFromUpdateOne(updateOne),
         offerId,
         observation: paused,
         actor,
@@ -192,7 +233,7 @@ describe('persistHopObservationAndMaybeHide', () => {
     it('audits a system hide once, and leaves an admin probe to its caller', async () => {
       const append = jest.fn().mockResolvedValue(undefined);
       await persistHopObservationAndMaybeHide({
-        offerModel: offerModel(
+        port: portFromUpdateOne(
           jest.fn().mockResolvedValueOnce({ matchedCount: 1 }),
         ),
         offerId,
@@ -219,7 +260,7 @@ describe('persistHopObservationAndMaybeHide', () => {
 
       const adminAppend = jest.fn();
       await persistHopObservationAndMaybeHide({
-        offerModel: offerModel(
+        port: portFromUpdateOne(
           jest.fn().mockResolvedValueOnce({ matchedCount: 1 }),
         ),
         offerId,
@@ -235,7 +276,7 @@ describe('persistHopObservationAndMaybeHide', () => {
   it('never hides a merchant hop', async () => {
     const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
     const result = await persistHopObservationAndMaybeHide({
-      offerModel: offerModel(updateOne),
+      port: portFromUpdateOne(updateOne),
       offerId,
       observation: merchant,
       actor,

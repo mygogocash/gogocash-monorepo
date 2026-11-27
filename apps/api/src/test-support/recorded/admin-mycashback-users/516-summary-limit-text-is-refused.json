@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/list-mycashback-users/summary?limit=abc"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "231",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e7-++x+ZAanOmt5Ykln39XQlkVGxak\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "limit must not be greater than 100, limit must not be less than 1, limit must be an integer number",
+      "timestamp": "2026-11-15T13:36:00.000Z",
+      "path": "/admin/list-mycashback-users/summary?limit=[redacted]"
+    }
+  },
+  "effects": {
+    "wire": [],
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "userService": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/list-mycashback-users/summary?limit=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

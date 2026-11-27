@@ -1,0 +1,107 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/admin/legal-documents"
+  },
+  "output": {
+    "termsHeadings": {
+      "status": 400,
+      "headers": {
+        "content-length": "139",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"8b-huk/M9z+Nkug71xwdHqkhPCtQwI\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "Terms of Service headings are missing",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents"
+      }
+    },
+    "privacyHeadings": {
+      "status": 400,
+      "headers": {
+        "content-length": "137",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"89-gP8IRBJUMo/znU1L/YKDfIKfKAM\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "Privacy Notice headings are missing",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents"
+      }
+    },
+    "spacedLink": {
+      "status": 400,
+      "headers": {
+        "content-length": "129",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"81-2p4RwQjmWTfeCnnOBdrimJLhyDs\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "invalid legal markdown link",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents"
+      }
+    },
+    "relativeLink": {
+      "status": 400,
+      "headers": {
+        "content-length": "139",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"8b-2TWyJCp+5FFAjBGUHTc3W0gN6F8\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "legal markdown links must be absolute",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents"
+      }
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents -> 400: Terms of Service headings are missing",
+          "BadRequestException: Terms of Service headings are missing"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents -> 400: Privacy Notice headings are missing",
+          "BadRequestException: Privacy Notice headings are missing"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents -> 400: invalid legal markdown link",
+          "BadRequestException: invalid legal markdown link"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents -> 400: legal markdown links must be absolute",
+          "BadRequestException: legal markdown links must be absolute"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

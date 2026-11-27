@@ -87,7 +87,6 @@ const seededView = {
 };
 
 const defaultAccess = {
-  spend: { product: "spend" as const, mode: "off" as const, grant_count: 0 },
   compare: {
     product: "compare" as const,
     mode: "off" as const,
@@ -113,7 +112,7 @@ beforeEach(() => {
   updateAppChrome.mockResolvedValue(seededView);
   getProductAccess.mockResolvedValue(defaultAccess);
   updateProductAccessMode.mockResolvedValue({
-    product: "spend",
+    product: "compare",
     mode: "everyone",
   });
 });
@@ -259,7 +258,6 @@ describe("AppMenuPanel", () => {
           referral: "live",
           credit_score: "live",
           missing_order: "live",
-          spend: "hidden",
           compare: "hidden",
           onboarding: "hidden",
           chat: "hidden",
@@ -273,7 +271,6 @@ describe("AppMenuPanel", () => {
           referral: "none",
           credit_score: "none",
           missing_order: "none",
-          spend: "none",
           compare: "none",
           onboarding: "none",
         },
@@ -306,7 +303,6 @@ describe("AppMenuPanel", () => {
           referral: "live",
           credit_score: "live",
           missing_order: "live",
-          spend: "hidden",
           compare: "hidden",
           onboarding: "hidden",
           chat: "hidden",
@@ -320,7 +316,6 @@ describe("AppMenuPanel", () => {
           referral: "none",
           credit_score: "none",
           missing_order: "none",
-          spend: "none",
           compare: "none",
           onboarding: "none",
         },
@@ -368,7 +363,6 @@ describe("AppMenuPanel", () => {
           referral: "live",
           credit_score: "live",
           missing_order: "live",
-          spend: "hidden",
           compare: "hidden",
           onboarding: "hidden",
           chat: "hidden",
@@ -382,7 +376,6 @@ describe("AppMenuPanel", () => {
           referral: "none",
           credit_score: "none",
           missing_order: "none",
-          spend: "none",
           compare: "none",
           onboarding: "none",
         },
@@ -391,11 +384,11 @@ describe("AppMenuPanel", () => {
     });
   });
 
-  it("country On plus who Off tells the operator nobody sees GoGoSpend", async () => {
+  it("country On plus who Off tells the operator nobody sees GoGoCompare", async () => {
     render(<AppMenuPanel />);
     await screen.findByRole("heading", { name: /Thailand/ });
     await userEvent.click(
-      within(screen.getByRole("radiogroup", { name: "GoGoSpend" })).getByRole(
+      within(screen.getByRole("radiogroup", { name: "GoGoCompare" })).getByRole(
         "radio",
         { name: /^On/ },
       ),
@@ -404,11 +397,11 @@ describe("AppMenuPanel", () => {
     expect(screen.getAllByText(/unsaved/i).length).toBeGreaterThan(0);
   });
 
-  it("Save writes GoGoSpend live for one market", async () => {
+  it("Save writes GoGoCompare live for one market", async () => {
     render(<AppMenuPanel />);
     await screen.findByRole("heading", { name: /Thailand/ });
     await userEvent.click(
-      within(screen.getByRole("radiogroup", { name: "GoGoSpend" })).getByRole(
+      within(screen.getByRole("radiogroup", { name: "GoGoCompare" })).getByRole(
         "radio",
         { name: /^On/ },
       ),
@@ -419,7 +412,7 @@ describe("AppMenuPanel", () => {
       expect(updateAppChrome).toHaveBeenCalledWith(
         expect.objectContaining({
           market: "TH",
-          features: expect.objectContaining({ spend: "live" }),
+          features: expect.objectContaining({ compare: "live" }),
         }),
       );
     });
@@ -448,87 +441,83 @@ describe("AppMenuPanel", () => {
     await screen.findByRole("heading", { name: /Thailand/ });
     await userEvent.click(
       within(
-        screen.getByRole("radiogroup", { name: "GoGoSpend who can use it" }),
+        screen.getByRole("radiogroup", { name: "GoGoCompare who can use it" }),
       ).getByRole("radio", { name: /^Everyone/ }),
     );
 
     await waitFor(() => {
-      expect(updateProductAccessMode).toHaveBeenCalledWith("spend", "everyone");
+      expect(updateProductAccessMode).toHaveBeenCalledWith(
+        "compare",
+        "everyone",
+      );
     });
     expect(updateAppChrome).not.toHaveBeenCalled();
   });
 });
 
 /*
- * #5367 (founder decision, 3 Nov 2026): who can use GoGoSpend and GoGoCompare
- * is one setting for every country, so only head office changes it (#5326),
- * on the classic country page and on the Markets redesign page (#5289) alike.
- * The country's own On and Off stay this market's.
+ * #5367 (founder decision, 3 Nov 2026): who can use GoGoCompare is one
+ * setting for every country, so only head office changes it (#5326), on the
+ * classic country page and on the Markets redesign page (#5289) alike. The
+ * country's own On and Off stay this market's.
  */
 describe("AppMenuPanel who can use it is head office's (#5367)", () => {
   it.each(["region", "country"] as const)(
-    "given a %s admin > then both Who choices are greyed with the reason, and nothing is sent",
+    "given a %s admin > then the Who choice is greyed with the reason, and nothing is sent",
     async (scope) => {
       perms.scope = scope;
       const user = userEvent.setup();
       render(<AppMenuPanel lockedMarket="VN" />);
       await screen.findByRole("heading", { name: /Vietnam/ });
 
-      for (const product of ["GoGoSpend", "GoGoCompare"]) {
-        const group = whoGroup(product);
-        for (const radio of within(group).getAllByRole("radio")) {
-          expect(radio).toBeDisabled();
-        }
-        expect(group).toHaveAccessibleDescription(whoNote(product));
-        expect(screen.getByText(whoNote(product))).toBeInTheDocument();
+      const group = whoGroup("GoGoCompare");
+      for (const radio of within(group).getAllByRole("radio")) {
+        expect(radio).toBeDisabled();
       }
-      expect(
-        within(whoGroup("GoGoSpend")).getByRole("radio", { name: /^Off/ }),
-      ).toBeChecked();
+      expect(group).toHaveAccessibleDescription(whoNote("GoGoCompare"));
+      expect(screen.getByText(whoNote("GoGoCompare"))).toBeInTheDocument();
+      expect(within(group).getByRole("radio", { name: /^Off/ })).toBeChecked();
 
       await user.click(
-        within(whoGroup("GoGoSpend")).getByRole("radio", {
+        within(group).getByRole("radio", {
           name: /^Everyone/,
         }),
       );
       expect(updateProductAccessMode).not.toHaveBeenCalled();
       // The market's own switch is still this admin's to change.
       expect(
-        within(screen.getByRole("radiogroup", { name: "GoGoSpend" })).getByRole(
-          "radio",
-          { name: /^On/ },
-        ),
+        within(
+          screen.getByRole("radiogroup", { name: "GoGoCompare" }),
+        ).getByRole("radio", { name: /^On/ }),
       ).toBeEnabled();
     },
   );
 
   it.each(["hq", "region"] as const)(
-    "given a %s session whose access is still loading > then the Who choices stay greyed, with no reason yet",
+    "given a %s session whose access is still loading > then the Who choice stays greyed, with no reason yet",
     async (scope) => {
       perms.scope = scope;
       perms.ready = false;
       render(<AppMenuPanel />);
       await screen.findByRole("heading", { name: /Thailand/ });
 
-      for (const product of ["GoGoSpend", "GoGoCompare"]) {
-        for (const radio of within(whoGroup(product)).getAllByRole("radio")) {
-          expect(radio).toBeDisabled();
-        }
-        expect(screen.queryByText(whoNote(product))).toBeNull();
+      for (const radio of within(whoGroup("GoGoCompare")).getAllByRole(
+        "radio",
+      )) {
+        expect(radio).toBeDisabled();
       }
+      expect(screen.queryByText(whoNote("GoGoCompare"))).toBeNull();
     },
   );
 
-  it("given head office > then the Who choices are open, with no note", async () => {
+  it("given head office > then the Who choice is open, with no note", async () => {
     render(<AppMenuPanel />);
     await screen.findByRole("heading", { name: /Thailand/ });
 
-    for (const product of ["GoGoSpend", "GoGoCompare"]) {
-      for (const radio of within(whoGroup(product)).getAllByRole("radio")) {
-        expect(radio).toBeEnabled();
-      }
-      expect(screen.queryByText(whoNote(product))).toBeNull();
+    for (const radio of within(whoGroup("GoGoCompare")).getAllByRole("radio")) {
+      expect(radio).toBeEnabled();
     }
+    expect(screen.queryByText(whoNote("GoGoCompare"))).toBeNull();
   });
 
   it("given head office and the server refuses the change > then its words show and the saved choice stays", async () => {
@@ -543,7 +532,7 @@ describe("AppMenuPanel who can use it is head office's (#5367)", () => {
     await screen.findByRole("heading", { name: /Thailand/ });
 
     await user.click(
-      within(whoGroup("GoGoSpend")).getByRole("radio", { name: /^Everyone/ }),
+      within(whoGroup("GoGoCompare")).getByRole("radio", { name: /^Everyone/ }),
     );
 
     await waitFor(() =>
@@ -551,7 +540,78 @@ describe("AppMenuPanel who can use it is head office's (#5367)", () => {
     );
     expect(toast.success).not.toHaveBeenCalled();
     expect(
-      within(whoGroup("GoGoSpend")).getByRole("radio", { name: /^Off/ }),
+      within(whoGroup("GoGoCompare")).getByRole("radio", { name: /^Off/ }),
     ).toBeChecked();
+  });
+});
+
+/*
+ * #6834 step 3: the Spend controls are gone from this menu. The API keeps the
+ * `spend` product key and the `feature.spend` chrome slot until step 4, so a
+ * market can still hold it live with a Beta badge and the access read still
+ * answers with a `spend` entry. The panel must draw none of it and must not
+ * send it back on Save.
+ */
+describe("AppMenuPanel after the GoGoSpend removal (#6834 step 3)", () => {
+  beforeEach(() => {
+    getAppChrome.mockResolvedValue({
+      ...seededView,
+      chrome: resolveAppChromeMatrix([
+        {
+          market: "TH",
+          slot: "feature.spend",
+          destination: "live",
+          badge: "beta",
+        },
+      ]),
+    });
+    getProductAccess.mockResolvedValue({
+      ...defaultAccess,
+      spend: { product: "spend", mode: "everyone", grant_count: 2 },
+    });
+  });
+
+  it("draws no GoGoSpend radio, Who control or Beta badge, and still draws GoGoCompare's", async () => {
+    const { container } = render(<AppMenuPanel />);
+    await screen.findByRole("heading", { name: /Thailand/ });
+
+    expect(
+      screen.queryAllByRole("radiogroup", { name: /spend/i }),
+    ).toHaveLength(0);
+    expect(screen.queryAllByRole("checkbox", { name: /spend/i })).toHaveLength(
+      0,
+    );
+    expect(container.querySelector('input[name="spend"]')).toBeNull();
+    expect(container.querySelector('input[name="spend-who"]')).toBeNull();
+    expect(container.innerHTML).not.toMatch(/gogospend/i);
+
+    // GoGoCompare keeps its country switch, its Who control and its badge.
+    expect(
+      screen.getByRole("radiogroup", { name: "GoGoCompare" }),
+    ).toBeInTheDocument();
+    expect(whoGroup("GoGoCompare")).toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: "GoGoCompare Beta badge" }),
+    ).toBeInTheDocument();
+  });
+
+  it("Save sends no spend feature or badge, so a stored one is left alone", async () => {
+    render(<AppMenuPanel />);
+    await screen.findByRole("heading", { name: /Thailand/ });
+    await userEvent.click(
+      within(screen.getByRole("radiogroup", { name: "GoGoPass" })).getByRole(
+        "radio",
+        { name: /^Off/ },
+      ),
+    );
+    await userEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
+
+    await waitFor(() => expect(updateAppChrome).toHaveBeenCalledTimes(1));
+    const [sent] = updateAppChrome.mock.calls[0];
+    expect(sent.features).toEqual(
+      expect.objectContaining({ gogopass: "hidden" }),
+    );
+    expect(sent.features).not.toHaveProperty("spend");
+    expect(sent.feature_badges).not.toHaveProperty("spend");
   });
 });

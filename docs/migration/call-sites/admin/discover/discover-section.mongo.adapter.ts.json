@@ -1,0 +1,15 @@
+{
+  "file": "admin/discover/discover-section.mongo.adapter.ts",
+  "module": "admin/discover",
+  "calls": 7,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "DiscoverSection",
+      "calls": 7,
+      "passingSession": 0
+    }
+  ]
+}

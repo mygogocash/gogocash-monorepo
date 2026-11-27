@@ -1,0 +1,103 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/flash-sales/65a000000000000000000001",
+    "body": {
+      "market": "TH",
+      "title": "Update Refused",
+      "subtitle": "Three hours only",
+      "startsAt": "2026-11-15T13:00:00+07:00",
+      "endsAt": "2026-11-15T16:00:00+07:00",
+      "enabled": true,
+      "items": [
+        {
+          "kind": "coupon",
+          "refId": "64c000000000000000000001"
+        },
+        {
+          "kind": "offer",
+          "refId": "64b000000000000000000001"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "144",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"90-+bzz+DerdxLszPCXUm0s6rfR/aM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/flash-sales/65a000000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"op\":\"find\",\"command\":{\"find\":\"coupons\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c000000000000000000001\"}]},\"archived_at\":{\"$exists\":false}},\"projection\":{\"_id\":1,\"offer_id\":1}}}",
+      "{\"op\":\"find\",\"command\":{\"find\":\"offers\",\"filter\":{\"$and\":[{\"$or\":[{\"is_global\":true},{\"countries_iso\":{\"$in\":[\"TH\",\"INTERNATIONAL\",\"GLOBAL\"]}}]}],\"_id\":{\"$in\":[{\"$oid\":\"64b000000000000000000001\"}]}},\"projection\":{\"_id\":1,\"source\":1,\"offer_id\":1,\"merchant_id\":1}}}",
+      "{\"op\":\"update\",\"command\":{\"update\":\"flash_sale_market_locks\",\"updates\":[{\"q\":{\"_id\":\"TH\"},\"u\":{\"$setOnInsert\":{\"rev\":0}},\"upsert\":true}],\"ordered\":true}}",
+      "{\"op\":\"find\",\"command\":{\"find\":\"flash_sale_campaigns\",\"filter\":{\"_id\":{\"$oid\":\"65a000000000000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}}",
+      "{\"op\":\"update\",\"command\":{\"update\":\"flash_sale_market_locks\",\"updates\":[{\"q\":{\"_id\":\"TH\"},\"u\":{\"$inc\":{\"rev\":1}},\"upsert\":true}],\"ordered\":true,\"autocommit\":false}}",
+      "{\"op\":\"find\",\"command\":{\"find\":\"flash_sale_campaigns\",\"filter\":{\"market\":\"TH\",\"enabled\":true,\"starts_at\":{\"$lt\":{\"$date\":\"2026-11-15T09:00:00.000Z\"}},\"ends_at\":{\"$gt\":{\"$date\":\"2026-11-15T06:00:00.000Z\"}},\"_id\":{\"$ne\":{\"$oid\":\"65a000000000000000000001\"}}},\"projection\":{\"_id\":1,\"title\":1,\"starts_at\":1,\"ends_at\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}}",
+      "{\"op\":\"findAndModify\",\"command\":{\"findAndModify\":\"flash_sale_campaigns\",\"query\":{\"_id\":{\"$oid\":\"65a000000000000000000001\"},\"market\":\"TH\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"market\":\"TH\",\"title\":\"Update Refused\",\"subtitle\":\"Three hours only\",\"starts_at\":{\"$date\":\"2026-11-15T06:00:00.000Z\"},\"ends_at\":{\"$date\":\"2026-11-15T09:00:00.000Z\"},\"enabled\":true,\"items\":[{\"kind\":\"coupon\",\"ref_id\":{\"$oid\":\"64c000000000000000000001\"},\"position\":0},{\"kind\":\"offer\",\"ref_id\":{\"$oid\":\"64b000000000000000000001\"},\"position\":1}],\"updated_by\":\"recorder-admin\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}},\"autocommit\":false}}",
+      "{\"op\":\"abortTransaction\",\"command\":{\"abortTransaction\":1,\"autocommit\":false}}"
+    ],
+    "warnings": [],
+    "tables": {
+      "campaigns": [
+        {
+          "_id": {
+            "$oid": "65a000000000000000000001"
+          },
+          "market": "TH",
+          "title": "Stays",
+          "subtitle": "Stays subtitle",
+          "starts_at": {
+            "$date": "2026-11-15T04:00:00.000Z"
+          },
+          "ends_at": {
+            "$date": "2026-11-15T08:00:00.000Z"
+          },
+          "enabled": true,
+          "items": [
+            {
+              "kind": "coupon",
+              "ref_id": {
+                "$oid": "64c000000000000000000001"
+              },
+              "position": 0
+            },
+            {
+              "kind": "offer",
+              "ref_id": {
+                "$oid": "64b000000000000000000001"
+              },
+              "position": 1
+            }
+          ],
+          "created_by": "seed-admin",
+          "updated_by": "seed-admin",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      ],
+      "locks": [
+        {
+          "_id": "TH",
+          "rev": 7
+        }
+      ],
+      "activity": []
+    }
+  }
+}

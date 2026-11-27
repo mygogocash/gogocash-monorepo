@@ -1,0 +1,52 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "publish not draft"
+  },
+  "output": {
+    "status": 409,
+    "headers": {
+      "content-length": "190",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"be-7hW+WNTIjpT4Ev7slPR97Xpf9Zk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Only a draft can be published",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/legal-documents/programme-notes-ph/drafts/64b200000000000000000001/publish"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000001"
+          },
+          "slug": "programme-notes-ph"
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/programme-notes-ph/drafts/64b200000000000000000001/publish -> 409: Only a draft can be published",
+          "ConflictException: Only a draft can be published"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

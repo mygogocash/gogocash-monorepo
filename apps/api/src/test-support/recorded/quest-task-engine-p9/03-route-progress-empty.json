@@ -1,0 +1,44 @@
+{
+  "call": {
+    "route": "GET /point/quest-progress",
+    "user": "000000000000000000000001"
+  },
+  "output": {
+    "ok": []
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          },
+          "start_date": {
+            "$lte": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          },
+          "end_date": {
+            "$gte": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": {
+          "start_date": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      }
+    ],
+    "rows": {}
+  }
+}

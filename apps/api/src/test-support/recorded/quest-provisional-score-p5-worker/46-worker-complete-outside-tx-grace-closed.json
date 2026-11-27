@@ -1,0 +1,180 @@
+{
+  "call": {
+    "service": "QuestProvisionalScoreWorker",
+    "method": "drainOne",
+    "outcome": "grace_closed"
+  },
+  "output": {
+    "ok": true,
+    "value": true
+  },
+  "effects": {
+    "logs": [],
+    "jobs": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "640300000000000000000301"
+          },
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "completed_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "conversion_id": {
+            "$oid": "640300000000000000000201"
+          },
+          "createdAt": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "job_key": "job-640300000000000000000301",
+          "last_error_code": "post_grace_observation",
+          "observed_at": {
+            "$date": "2026-11-25T00:00:00.000Z"
+          },
+          "quest_id": {
+            "$oid": "640300000000000000000001"
+          },
+          "source_authoritative": false,
+          "source_payload_hash": "d375e31f3617966e1319a8a35d85b5128202bf530c89791dfca720652ed9228b",
+          "status": "completed",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "leases": [],
+    "states": [],
+    "events": [],
+    "projections": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "quest_provisional_score_jobs",
+        "filter": {
+          "$or": [
+            {
+              "status": "pending",
+              "$or": [
+                {
+                  "available_at": {
+                    "$lte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "available_at": {
+                    "$exists": false
+                  }
+                }
+              ]
+            },
+            {
+              "status": "retryable",
+              "$or": [
+                {
+                  "available_at": {
+                    "$lte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "available_at": {
+                    "$exists": false
+                  }
+                }
+              ]
+            },
+            {
+              "status": "leased",
+              "lease_expires_at": {
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          ]
+        },
+        "update": {
+          "$unset": {
+            "last_error_code": 1
+          },
+          "$inc": {
+            "attempts": 1
+          },
+          "$set": {
+            "status": "leased",
+            "lease_token": "00000000-0000-4000-8000-000000000001",
+            "lease_expires_at": {
+              "$date": "2026-11-15T05:00:30.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "640300000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "640300000000000000000201"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "quest_provisional_score_jobs",
+        "filter": {
+          "_id": {
+            "$oid": "640300000000000000000301"
+          },
+          "status": "leased",
+          "lease_token": "00000000-0000-4000-8000-000000000001"
+        },
+        "update": {
+          "$unset": {
+            "lease_token": 1,
+            "lease_expires_at": 1
+          },
+          "$set": {
+            "status": "completed",
+            "completed_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "last_error_code": "post_grace_observation",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ]
+  }
+}

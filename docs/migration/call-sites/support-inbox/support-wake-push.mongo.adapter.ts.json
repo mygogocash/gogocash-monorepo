@@ -1,0 +1,15 @@
+{
+  "file": "support-inbox/support-wake-push.mongo.adapter.ts",
+  "module": "support-inbox",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "SupportThread",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

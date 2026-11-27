@@ -11,10 +11,15 @@
  * `--founder-locked` is the automerge gate, not the advisory classifier.
  * It exits 0 only when the changed-file list was computed, contains at most
  * 100 paths, and none of those paths match a `founderLocked: true` glob.
- * `.depot/**` and `scripts/risk-tier.*` are locked even when their config
- * rule is not `founderLocked`. An unreadable list or a longer list exits
- * non-zero (fail closed). Matching is any founderLocked glob, not first-match,
- * so a later low rule cannot exempt a locked path.
+ * `.depot/**`, `scripts/risk-tier.*`, `scripts/ci/main-push-reuse.mjs` and
+ * every repo file the reuse script imports are locked even when their config
+ * rule is not `founderLocked`: the reuse script decides whether a push to
+ * main re-runs CI or reuses the pull request's result, and that decision runs
+ * the files it imports. A test in risk-tier.test.mjs computes those imports
+ * from the source and fails when one is not locked; no CI job runs it yet.
+ * An unreadable list or a longer list exits non-zero (fail closed). Matching
+ * is any founderLocked glob, not first-match, so a later low rule cannot
+ * exempt a locked path.
  */
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -31,8 +36,26 @@ export const FOUNDER_LOCKED_FILE_CAP = 100;
  * Locked for automerge even when the config rule is not `founderLocked`.
  * Keeps a PR from editing the gate or the classifier and then merging itself
  * while `main`'s copy of this script is what automerge runs.
+ * `scripts/ci/main-push-reuse.mjs` decides whether a push to main re-runs CI
+ * or reuses the pull request's result, so a change to it is gate code too
+ * (#7040 F7). The reuse decision also runs every repo file that script
+ * imports, so each of those is locked by its exact path as well (#7055). The
+ * closure test in risk-tier.test.mjs computes those imports from the source
+ * and fails when one is not locked. The reuse script and each file it imports
+ * are exact paths: the rest of `scripts/ci/` and `scripts/lib/` stays unlocked.
  */
-export const AUTOMERGE_LOCK_EXTRA_GLOBS = Object.freeze(['.depot/**', 'scripts/risk-tier.*']);
+export const AUTOMERGE_LOCK_EXTRA_GLOBS = Object.freeze([
+  '.depot/**',
+  'scripts/risk-tier.*',
+  'scripts/ci/main-push-reuse.mjs',
+  // Imported by scripts/ci/main-push-reuse.mjs: the reuse decision runs it
+  // to build the environment of every git call the script makes.
+  'scripts/lib/scrub-git-env.mjs',
+  // Imported by scripts/ci/main-push-reuse.mjs: the reuse decision runs it
+  // to load the accepted check-run app list (.depot/check-run-apps.json) and
+  // to decide which check runs count.
+  'scripts/ci/check-run-apps.mjs',
+]);
 
 const FOUNDER_LOCK_REFUSAL = 'founder-locked path; founder merges';
 

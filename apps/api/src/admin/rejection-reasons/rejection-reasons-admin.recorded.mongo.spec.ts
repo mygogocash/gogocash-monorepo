@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { REJECTION_REASON_PORT_PROVIDER } from 'src/involve/rejection-reason.mongo.adapter';
 import { RejectionReasonService } from 'src/involve/rejection-reason.service';
 import {
   RejectionReasonNoteMap,
@@ -97,7 +98,11 @@ const hoursBefore = (hours: number) =>
     AdminRoleModule,
   ],
   controllers: [RejectionReasonsAdminController],
-  providers: [RejectionReasonService, AdminActivityService],
+  providers: [
+    RejectionReasonService,
+    REJECTION_REASON_PORT_PROVIDER,
+    AdminActivityService,
+  ],
 })
 class RejectionReasonsRecordedModule {}
 

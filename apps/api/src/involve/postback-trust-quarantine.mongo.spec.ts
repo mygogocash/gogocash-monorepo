@@ -108,6 +108,7 @@ describeLocalMongo('postback trust quarantine (local Mongo)', () => {
         conversionModel as never,
         undefined as never,
         undefined as never,
+        userModel as never,
       ),
       userModel as never,
       lifecycle,

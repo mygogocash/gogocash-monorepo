@@ -1,0 +1,50 @@
+{
+  "call": {
+    "method": "GET",
+    "path": "/legal-documents/missing-programme/versions/9.9"
+  },
+  "output": {
+    "status": 404,
+    "headers": {
+      "content-length": "151",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"97-ZjYori3nEk1xVrEPkliO7ghzkvY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Legal document not found",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/legal-documents/missing-programme/versions/9.9"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_documents",
+        "filter": {
+          "slug": "missing-programme",
+          "archived_at": null
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "GET /legal-documents/missing-programme/versions/9.9 -> 404: Legal document not found",
+          "NotFoundException: Legal document not found"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

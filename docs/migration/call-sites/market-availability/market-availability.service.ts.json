@@ -1,0 +1,20 @@
+{
+  "file": "market-availability/market-availability.service.ts",
+  "module": "market-availability",
+  "calls": 2,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "FeeRate",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "LegalDocument",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

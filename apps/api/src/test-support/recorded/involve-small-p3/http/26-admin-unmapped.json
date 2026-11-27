@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rejection-reasons/unmapped"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "222",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"de-h1OKio6BYi8nFPG7vpBpuQsa4PI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "note_key": "admin open note",
+          "sample_note": "Admin open note",
+          "source": "involve",
+          "sightings": 2,
+          "first_seen_at": "2026-11-12T05:00:00.000Z",
+          "last_seen_at": "2026-11-21T05:00:00.000Z",
+          "example_conversion_ids": [
+            42
+          ]
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "open": true
+        },
+        "limit": 100,
+        "sort": [
+          [
+            "last_seen_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {}
+  }
+}

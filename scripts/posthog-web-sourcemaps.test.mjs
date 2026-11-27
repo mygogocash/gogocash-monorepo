@@ -283,6 +283,7 @@ test("source-map contracts are part of the local and Depot delivery gates", () =
     ".githooks/pre-push",
     ".depot/workflows/ci.yml",
     ".depot/workflows/devsecops.yml",
+    ".depot/workflows/public-sourcemap-probe.yml",
     ".depot/workflows/pre-deploy-verify.yml",
     "scripts/posthog-web-sourcemaps.test.mjs",
     "scripts/probe-public-sourcemaps.mjs",
@@ -306,9 +307,12 @@ test("source-map contracts are part of the local and Depot delivery gates", () =
   }
 });
 
-test("the hard live probe runs after production acceptance and on the scheduled security lane", () => {
+test("the hard live probe runs after production acceptance and on its own weekly schedule", () => {
   const preDeploy = read(".depot/workflows/pre-deploy-verify.yml");
-  const devsecops = read(".depot/workflows/devsecops.yml");
+  // The weekly probe left devsecops.yml on 26 Nov 2026 (secret scoping,
+  // step 1): a pull request starts devsecops.yml, and the probe needs the
+  // Access pair, so it runs from a workflow only a schedule or a dispatch starts.
+  const probe = read(".depot/workflows/public-sourcemap-probe.yml");
 
   assert.match(
     preDeploy,
@@ -322,17 +326,19 @@ test("the hard live probe runs after production acceptance and on the scheduled 
     preDeploy,
     /steps\.env\.outputs\.lane == 'production'.*steps\.acceptance\.outcome == 'success'/,
   );
-  assert.match(devsecops, /schedule:\s*\n\s*# Weekly/m);
+  assert.match(probe, /schedule:\s*\n\s*# Weekly/m);
   assert.match(
-    devsecops,
+    probe,
     /node scripts\/probe-public-sourcemaps\.mjs --receipt release-evidence\/public-sourcemaps\.md/,
   );
+  // Only a schedule (Monday 04:00 UTC, as before) or a dispatch starts it.
   assert.match(
-    devsecops,
-    /github\.event_name == 'schedule'.*github\.event_name == 'workflow_dispatch'/,
+    probe,
+    /^on:\n {2}schedule:\n(?: {4}#.*\n)* {4}- cron: "0 4 \* \* 1"\n {2}workflow_dispatch:\n\n/m,
   );
+  assert.doesNotMatch(probe, /^ {2}(?:pull_request\w*|push|merge_group):/m);
   assert.match(
-    devsecops,
+    probe,
     /Upload scheduled source-map evidence[\s\S]*uses: actions\/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7\.0\.1/,
   );
 });

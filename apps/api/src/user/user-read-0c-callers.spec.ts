@@ -9,7 +9,9 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { SubscriptionsService } from 'src/admin/subscriptions/subscriptions.service';
+import { MongoTrackingLinksAdapter } from 'src/admin/tracking-links/tracking-links.mongo.adapter';
 import { TrackingLinksService } from 'src/admin/tracking-links/tracking-links.service';
+import { MongoTransactionsAdapter } from 'src/admin/transactions/transactions.mongo.adapter';
 import { TransactionsService } from 'src/admin/transactions/transactions.service';
 import {
   classifyUniversalQuery,
@@ -134,10 +136,10 @@ describe('admin member searches call the User port', () => {
     const email = called('listMemberIdsByEmailSearch');
     const market = called('listMemberIdsInMarketScope');
     const links = emptyFind();
+    // #6402 Part 31: the links and offer names sit behind the port's adapter.
     const service = new TrackingLinksService(
-      links as never,
+      new MongoTrackingLinksAdapter(links as never, emptyFind() as never),
       { [email.name]: email.fn, [market.name]: market.fn } as never,
-      emptyFind() as never,
     );
     await service.list({ search: 'a.b' }, HQ_ACCESS);
     await service.list({}, TH);
@@ -156,10 +158,13 @@ describe('admin member searches call the User port', () => {
       }),
     };
     const service = new TransactionsService(
+      new MongoTransactionsAdapter(
+        {} as never,
+        {} as never,
+        accounts as never,
+        {} as never,
+      ),
       {} as never,
-      {} as never,
-      {} as never,
-      accounts as never,
       { [read.name]: read.fn } as never,
     ) as unknown as {
       myCashbackPeopleOf(subs: readonly unknown[]): Promise<unknown>;

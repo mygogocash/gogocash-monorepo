@@ -1,0 +1,70 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "invite",
+    "email": "new.admin@example.invalid",
+    "role": "editor",
+    "actor": {
+      "id": "synthetic-approver-17",
+      "label": "approver@example.invalid",
+      "role": "approver"
+    },
+    "scope": {
+      "kind": "country",
+      "countryCodes": [
+        "TH"
+      ]
+    },
+    "access": {
+      "scope": {
+        "kind": "country",
+        "countryCodes": [
+          "TH"
+        ]
+      },
+      "countrySet": [
+        "TH"
+      ]
+    }
+  },
+  "output": {
+    "threw": "ForbiddenException",
+    "status": 403,
+    "response": {
+      "message": "Country teams cannot invite admin users.",
+      "error": "Forbidden",
+      "statusCode": 403
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "email": "new.admin@example.invalid"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"email\":\"new.admin@example.invalid\"},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true,\"collation\":{\"locale\":\"en\",\"strength\":2}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [
+      {
+        "standIn": "AdminScopeService.listRegions"
+      }
+    ],
+    "injected": []
+  }
+}

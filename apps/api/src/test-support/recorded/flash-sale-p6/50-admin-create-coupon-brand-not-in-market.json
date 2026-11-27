@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/flash-sales",
+    "body": {
+      "market": "TH",
+      "title": "Payday Flash",
+      "subtitle": "Three hours only",
+      "startsAt": "2026-11-15T13:00:00+07:00",
+      "endsAt": "2026-11-15T16:00:00+07:00",
+      "enabled": true,
+      "items": [
+        {
+          "kind": "coupon",
+          "refId": "64c000000000000000000001"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "177",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b1-r1Jn2+efd+2MYoEIVl/w5yt0Jf8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Coupon 64c000000000000000000001 belongs to a brand that is not available in TH.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/flash-sales"
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"op\":\"find\",\"command\":{\"find\":\"coupons\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c000000000000000000001\"}]},\"archived_at\":{\"$exists\":false}},\"projection\":{\"_id\":1,\"offer_id\":1}}}",
+      "{\"op\":\"find\",\"command\":{\"find\":\"offers\",\"filter\":{\"$and\":[{\"$or\":[{\"is_global\":true},{\"countries_iso\":{\"$in\":[\"TH\",\"INTERNATIONAL\",\"GLOBAL\"]}}]}],\"_id\":{\"$in\":[{\"$oid\":\"64b000000000000000000001\"}]}},\"projection\":{\"_id\":1,\"source\":1,\"offer_id\":1,\"merchant_id\":1}}}"
+    ],
+    "warnings": [],
+    "tables": {
+      "campaigns": [],
+      "locks": [],
+      "activity": []
+    }
+  }
+}

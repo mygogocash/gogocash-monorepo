@@ -1,0 +1,700 @@
+{
+  "call": {
+    "call": "applyOutboxInSession",
+    "gate": "fx"
+  },
+  "output": {
+    "ok": {
+      "effects": [
+        {
+          "quest_id": "00000000000000000000001e",
+          "task_key": "task_spend_001",
+          "scope_key": "user:000000000000000000000009",
+          "current": 33000,
+          "completed": true,
+          "award_epoch": 0,
+          "ledger_key": "quest:00000000000000000000001e:task:task_spend_001:user:000000000000000000000009:epoch:0",
+          "ledger_type": "add",
+          "beneficiary_user_id": "000000000000000000000009",
+          "points_awarded": 80
+        }
+      ],
+      "effect_count": 1
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_event_ingestions",
+        "filter": {
+          "source_type": "affiliate_conversion",
+          "source_event_id": "conversion:involve:default:C-33:transition:v1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "quest_event_ingestions",
+        "document": {
+          "source_type": "affiliate_conversion",
+          "source_event_id": "conversion:involve:default:C-33:transition:v1",
+          "status": "processing",
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000009"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$or": [
+            {
+              "start_date": {
+                "$lte": {
+                  "$date": "2026-07-17T05:00:00.000Z"
+                }
+              },
+              "end_date": {
+                "$gte": {
+                  "$date": "2026-07-17T05:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quests",
+        "filter": {
+          "$or": [
+            {
+              "task_v2_state_frozen_at": {
+                "$exists": false
+              }
+            },
+            {
+              "task_v2_state_frozen_at": null
+            },
+            {
+              "task_v2_state_frozen_revision": 1
+            }
+          ],
+          "_id": {
+            "$oid": "00000000000000000000001e"
+          },
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "config_revision": 1
+        },
+        "update": {
+          "$set": {
+            "task_v2_state_frozen_at": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            },
+            "task_v2_state_frozen_revision": 1,
+            "task_v2_state_frozen_reason": "outbox",
+            "updatedAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_progress",
+        "filter": {
+          "quest_id": {
+            "$oid": "00000000000000000000001e"
+          },
+          "task_key": "task_spend_001",
+          "progress_scope_key": "user:000000000000000000000009"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_conversion_state",
+        "filter": {
+          "quest_id": {
+            "$oid": "00000000000000000000001e"
+          },
+          "task_key": "task_spend_001",
+          "progress_scope_key": "user:000000000000000000000009",
+          "conversion_identity": "involve:default:C-33"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quest_task_conversion_state",
+        "filter": {
+          "quest_id": {
+            "$oid": "00000000000000000000001e"
+          },
+          "task_key": "task_spend_001",
+          "progress_scope_key": "user:000000000000000000000009",
+          "conversion_identity": "involve:default:C-33"
+        },
+        "update": {
+          "$setOnInsert": {
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            },
+            "quest_id": {
+              "$oid": "00000000000000000000001e"
+            },
+            "task_key": "task_spend_001",
+            "progress_scope_key": "user:000000000000000000000009",
+            "conversion_identity": "involve:default:C-33"
+          },
+          "$set": {
+            "high_water_version": 1,
+            "high_water_event_id": "conversion:involve:default:C-33:transition:v1",
+            "status": "approved",
+            "active_value": 33000,
+            "ever_audience_qualified": true,
+            "active_thb_minor": 33000,
+            "updatedAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "quest_task_contributions",
+        "document": {
+          "quest_id": {
+            "$oid": "00000000000000000000001e"
+          },
+          "task_key": "task_spend_001",
+          "progress_scope_key": "user:000000000000000000000009",
+          "source_type": "affiliate_conversion",
+          "source_aggregate_id": "involve:default:C-33",
+          "source_transition_version": 1,
+          "source_event_id": "conversion:involve:default:C-33:transition:v1",
+          "delta_value": 33000,
+          "original_amount_minor": 1000,
+          "original_currency": "USD",
+          "fx_rate_to_thb": 33,
+          "fx_as_of": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "fx_source": "recorded-fx",
+          "normalized_thb_minor": 33000,
+          "snapshot": {
+            "original_amount_minor": 1000,
+            "original_currency": "USD",
+            "fx_rate_to_thb": 33,
+            "fx_as_of": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            },
+            "fx_source": "recorded-fx",
+            "normalized_thb_minor": 33000
+          },
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000009"
+          },
+          "merged_into_user_id": null
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "quest_task_award_lock_seq": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "points",
+        "filter": {
+          "idempotency_key": "quest:00000000000000000000001e:task:task_spend_001:user:000000000000000000000009:epoch:0"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "user_id": {
+              "$oid": "000000000000000000000009"
+            },
+            "conversion_id": 0,
+            "point": 80,
+            "type": "add",
+            "action": "quest_task_v2",
+            "idempotency_key": "quest:00000000000000000000001e:task:task_spend_001:user:000000000000000000000009:epoch:0",
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "idempotency_key": "quest:00000000000000000000001e:task:task_spend_001:user:000000000000000000000009:epoch:0"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "000000000000000000000009"
+          },
+          "_id": {
+            "$exists": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quest_task_progress",
+        "filter": {
+          "quest_id": {
+            "$oid": "00000000000000000000001e"
+          },
+          "task_key": "task_spend_001",
+          "progress_scope_key": "user:000000000000000000000009"
+        },
+        "update": {
+          "$setOnInsert": {
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            },
+            "quest_id": {
+              "$oid": "00000000000000000000001e"
+            },
+            "task_key": "task_spend_001",
+            "progress_scope_key": "user:000000000000000000000009",
+            "beneficiary_user_id": {
+              "$oid": "000000000000000000000009"
+            },
+            "task_type": "spend_target",
+            "config_revision": 1
+          },
+          "$set": {
+            "current_value": 33000,
+            "target_value": 20000,
+            "completed": true,
+            "active_award": true,
+            "award_epoch": 0,
+            "active_awarded_points": 80,
+            "active_gogopass_bonus_points": 0,
+            "cap_reached": false,
+            "cap_reason": null,
+            "completed_at": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quest_event_ingestions",
+        "filter": {
+          "source_type": "affiliate_conversion",
+          "source_event_id": "conversion:involve:default:C-33:transition:v1"
+        },
+        "update": {
+          "$set": {
+            "status": "completed",
+            "outcome": {
+              "effects": [
+                {
+                  "quest_id": "00000000000000000000001e",
+                  "task_key": "task_spend_001",
+                  "scope_key": "user:000000000000000000000009",
+                  "current": 33000,
+                  "completed": true,
+                  "award_epoch": 0,
+                  "ledger_key": "quest:00000000000000000000001e:task:task_spend_001:user:000000000000000000000009:epoch:0",
+                  "ledger_type": "add",
+                  "beneficiary_user_id": "000000000000000000000009",
+                  "points_awarded": 80
+                }
+              ],
+              "effect_count": 1
+            },
+            "completed_at": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "quests": [
+        {
+          "_id": {
+            "$oid": "000000000000000000000005"
+          },
+          "audience": {
+            "kind": "all",
+            "tier_ids": []
+          },
+          "config_revision": 1,
+          "end_date": {
+            "$date": "2026-07-31T16:59:59.999Z"
+          },
+          "publication_status": "draft",
+          "reward_caps": {
+            "max_awards_per_user": null,
+            "max_referrals_per_user": 20
+          },
+          "reward_model": "task_v2",
+          "start_date": {
+            "$date": "2026-07-01T00:00:00.000Z"
+          },
+          "status": "open",
+          "tasks": [
+            {
+              "enabled": true,
+              "notes": "",
+              "points": 80,
+              "sort_order": 0,
+              "target_thb_minor": 1,
+              "task_key": "task_spend_001",
+              "task_type": "spend_target",
+              "wording_en": "Spend",
+              "wording_th": "Spend"
+            }
+          ],
+          "timezone": "Asia/Bangkok"
+        },
+        {
+          "_id": {
+            "$oid": "00000000000000000000001e"
+          },
+          "audience": {
+            "kind": "all",
+            "tier_ids": []
+          },
+          "config_revision": 1,
+          "end_date": {
+            "$date": "2026-07-31T16:59:59.999Z"
+          },
+          "publication_status": "published",
+          "reward_caps": {
+            "max_awards_per_user": null,
+            "max_referrals_per_user": 20
+          },
+          "reward_model": "task_v2",
+          "start_date": {
+            "$date": "2026-07-01T00:00:00.000Z"
+          },
+          "status": "open",
+          "task_v2_state_frozen_at": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "task_v2_state_frozen_reason": "outbox",
+          "task_v2_state_frozen_revision": 1,
+          "tasks": [
+            {
+              "enabled": true,
+              "notes": "",
+              "points": 80,
+              "sort_order": 0,
+              "target_thb_minor": 20000,
+              "task_key": "task_spend_001",
+              "task_type": "spend_target",
+              "wording_en": "Spend",
+              "wording_th": "Spend"
+            }
+          ],
+          "timezone": "Asia/Bangkok",
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          }
+        }
+      ],
+      "users": [
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "000000000000000000000009"
+          },
+          "address": "",
+          "anonymized_at": null,
+          "avatar_url": "",
+          "city": "",
+          "country": "TH",
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "credit_score": 0,
+          "credit_tier": "none",
+          "deletion_requested_at": null,
+          "deletion_scheduled_for": null,
+          "disabled": false,
+          "email": "firebase-fx-buyer@example.com",
+          "email_mcb": "",
+          "email_verified": false,
+          "id_crossmint": "",
+          "id_firebase": "firebase-fx-buyer",
+          "legal_address": "",
+          "locale": "en",
+          "market": "TH",
+          "mycashback_linked_ids": [],
+          "quest_task_award_lock_seq": 1,
+          "session_version": 0,
+          "state": "",
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "wallet_frozen": false,
+          "withdraw_lock_seq": 0,
+          "zip": ""
+        }
+      ],
+      "points": [
+        {
+          "__v": 0,
+          "action": "quest_task_v2",
+          "conversion_id": 0,
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "idempotency_key": "quest:00000000000000000000001e:task:task_spend_001:user:000000000000000000000009:epoch:0",
+          "point": 80,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "user_id": {
+            "$oid": "000000000000000000000009"
+          }
+        }
+      ],
+      "quest_event_ingestions": [
+        {
+          "__v": 0,
+          "completed_at": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "outcome": {
+            "effect_count": 1,
+            "effects": [
+              {
+                "award_epoch": 0,
+                "beneficiary_user_id": "000000000000000000000009",
+                "completed": true,
+                "current": 33000,
+                "ledger_key": "quest:00000000000000000000001e:task:task_spend_001:user:000000000000000000000009:epoch:0",
+                "ledger_type": "add",
+                "points_awarded": 80,
+                "quest_id": "00000000000000000000001e",
+                "scope_key": "user:000000000000000000000009",
+                "task_key": "task_spend_001"
+              }
+            ]
+          },
+          "source_event_id": "conversion:involve:default:C-33:transition:v1",
+          "source_type": "affiliate_conversion",
+          "status": "completed",
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          }
+        }
+      ],
+      "quest_task_progress": [
+        {
+          "__v": 0,
+          "active_award": true,
+          "active_awarded_points": 80,
+          "active_gogopass_bonus_points": 0,
+          "award_epoch": 0,
+          "beneficiary_user_id": {
+            "$oid": "000000000000000000000009"
+          },
+          "cap_reached": false,
+          "cap_reason": null,
+          "completed": true,
+          "completed_at": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "config_revision": 1,
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "current_value": 33000,
+          "progress_scope_key": "user:000000000000000000000009",
+          "quest_id": {
+            "$oid": "00000000000000000000001e"
+          },
+          "target_value": 20000,
+          "task_key": "task_spend_001",
+          "task_type": "spend_target",
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          }
+        }
+      ],
+      "quest_task_contributions": [
+        {
+          "__v": 0,
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "delta_value": 33000,
+          "fx_as_of": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "fx_rate_to_thb": 33,
+          "fx_source": "recorded-fx",
+          "normalized_thb_minor": 33000,
+          "original_amount_minor": 1000,
+          "original_currency": "USD",
+          "progress_scope_key": "user:000000000000000000000009",
+          "quest_id": {
+            "$oid": "00000000000000000000001e"
+          },
+          "snapshot": {
+            "fx_as_of": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            },
+            "fx_rate_to_thb": 33,
+            "fx_source": "recorded-fx",
+            "normalized_thb_minor": 33000,
+            "original_amount_minor": 1000,
+            "original_currency": "USD"
+          },
+          "source_aggregate_id": "involve:default:C-33",
+          "source_event_id": "conversion:involve:default:C-33:transition:v1",
+          "source_transition_version": 1,
+          "source_type": "affiliate_conversion",
+          "task_key": "task_spend_001",
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          }
+        }
+      ],
+      "quest_task_conversion_state": [
+        {
+          "__v": 0,
+          "active_thb_minor": 33000,
+          "active_value": 33000,
+          "conversion_identity": "involve:default:C-33",
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "ever_audience_qualified": true,
+          "high_water_event_id": "conversion:involve:default:C-33:transition:v1",
+          "high_water_version": 1,
+          "progress_scope_key": "user:000000000000000000000009",
+          "quest_id": {
+            "$oid": "00000000000000000000001e"
+          },
+          "status": "approved",
+          "task_key": "task_spend_001",
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "file": "admin/wallets/wallet-adjustment-command.ts",
+  "module": "admin/wallets",
+  "calls": 4,
+  "inTransaction": 4,
+  "moved": false,
+  "locked": true,
+  "models": [
+    {
+      "model": "WalletAdjustment",
+      "calls": 3,
+      "passingSession": 3
+    },
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 1
+    }
+  ]
+}

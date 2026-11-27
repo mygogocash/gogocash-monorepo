@@ -149,12 +149,10 @@ import { Brand } from 'src/brand/schemas/brand.schema';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
 import { OfferDisplayTags } from 'src/offer/offer-display-tags.util';
 import { assertMaxCapNotNegative } from 'src/offer/negative-max-cap';
-import { Category } from 'src/offer/schemas/category.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
 import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
-import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import {
   AdminBannersPort,
   type BannerFields,
@@ -162,10 +160,16 @@ import {
   type HomeBannerSlot,
   type PageBannerSlot,
 } from './admin-banners.port';
+import { AdminCategoryPort } from './admin-category.port';
 import {
   AdminCuratedListsPort,
   type RailScope,
 } from './admin-curated-lists.port';
+import { AdminDeepLinkListPort } from './admin-deep-link-list.port';
+import {
+  AdminMyCashbackUsersPort,
+  type MyCashbackUsersCriteria,
+} from './admin-mycashback-users.port';
 import { AdminOfferReviewPort } from './admin-offer-review.port';
 import {
   AdminOfferSavePort,
@@ -208,7 +212,6 @@ import {
 } from 'src/offer/top-brand-membership';
 import { UserService } from 'src/user/user.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
-import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { anomalousApprovedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { resolvePaidOnlyWithdrawFrom } from 'src/common/confirmed-conversion';
 import {
@@ -262,7 +265,6 @@ import {
   isEmptyCountryAssignment,
   isHqCountrySet,
   marketCodesOf,
-  marketScopeFilter,
   mergeMarketScope,
   requireAdminGeoAccess,
   tokensFromOffer,
@@ -282,7 +284,10 @@ import {
   requireOneOf,
   requireTrimmedString,
 } from 'src/common/mongo-query';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import {
+  mongoSessionOf,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { resolveAdminOfferLinkFields } from './admin-offer-link-fields';
 import {
@@ -362,7 +367,6 @@ import type { CompetitorRate } from 'src/offer/competitor-rates';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
 import { buildSuggestedAppDeeplink } from './commission-management/commission-partner.util';
 import { toPublicMyCashbackRow } from 'src/user/mycashback-public-row';
-import { buildMyCashbackLinkOwnerFilter } from 'src/user/mycashback-link';
 import type {
   AdminV2ConversionListCounts,
   AdminV2ConversionListSummary,
@@ -916,10 +920,18 @@ export class AdminService {
     @InjectModel(FeeRate.name) private feeRateModel: Model<FeeRate>,
     @InjectModel(Offer.name) private offerModel: Model<Offer>,
     @InjectModel(Brand.name) private brandModel: Model<Brand>,
-    @InjectModel(Category.name) private categoryModel: Model<Category>,
+    // #6402 Part 28: the categories the update methods read and save, only
+    // through their port. In the Category model's place, so no positional
+    // argument moves. Required: a module without
+    // ADMIN_CATEGORY_PORT_PROVIDER fails to boot.
+    private readonly adminCategory: AdminCategoryPort,
     @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
-    @InjectModel(UserMyCashback.name)
-    private userMyCashbackModel: Model<UserMyCashback>,
+    // #6402 Part 12: the MyCashback accounts and the members the
+    // MyCashback-user methods read, only through their port. In the
+    // UserMyCashback model's place, so no positional argument moves.
+    // Required: a module without ADMIN_MYCASHBACK_USERS_PORT_PROVIDER fails
+    // to boot.
+    private readonly myCashbackUsers: AdminMyCashbackUsersPort,
     // #6402 Part 27: the home, page and legacy all-brand banners, read and
     // written only through their port (the three banner models).
     private readonly banners: AdminBannersPort,
@@ -928,7 +940,11 @@ export class AdminService {
     // #6402 Part 27b: the landing rails and the curated-list offer check, read
     // and written only through their port (the LandingRailConfig model).
     private readonly curatedLists: AdminCuratedListsPort,
-    @InjectModel(Deeplink.name) private deeplinkModel: Model<Deeplink>,
+    // #6402 Part 31: the deep-link list, read only through its port (the
+    // Deeplink model). In the model's place, so no positional argument
+    // moves. Required: a module without ADMIN_DEEP_LINK_LIST_PORT_PROVIDER
+    // fails to boot.
+    private readonly deepLinkList: AdminDeepLinkListPort,
 
     private readonly storedMediaService: StoredMediaService,
     private involveService: InvolveService,
@@ -4636,7 +4652,7 @@ export class AdminService {
     // Only read the before snapshot when an actor will write an activity row,
     // so media-integrity recovery paths keep their existing findById order.
     const before = actor?.id
-      ? await this.categoryModel.findById(id).lean()
+      ? await this.adminCategory.storedCategory(id)
       : null;
     const result = await this.categoryIntegrity.withNormalWrite({
       legacy: () => this.updateCategoryLegacy(id, updateData),
@@ -4684,7 +4700,7 @@ export class AdminService {
     id: string,
     updateData: AdminCategoryUpdateData,
   ) {
-    const data = await this.categoryModel.findById(id).exec();
+    const data = await this.adminCategory.categoryToEdit(id);
     if (!data) throw new NotFoundException('Category not found');
     const image = updateData.image
       ? await this.storedMediaService.replace(
@@ -4700,39 +4716,30 @@ export class AdminService {
           data.banner,
         )
       : undefined;
-    try {
-      return await this.categoryModel
-        .findByIdAndUpdate(
-          requireObjectId(id),
-          {
-            ...(updateData.name !== undefined ? { name: updateData.name } : {}),
-            image: image ?? data.image,
-            banner: banner ?? data.banner,
-          },
-          { returnDocument: 'after' },
-        )
-        .exec();
-    } catch (error) {
-      if (
-        error &&
-        typeof error === 'object' &&
-        'code' in error &&
-        error.code === 11000 &&
-        updateData.name !== undefined
-      ) {
-        throw new BadRequestException(
-          `A category named "${updateData.name}" already exists.`,
-        );
-      }
-      throw error;
+    // #6402 Part 28: a duplicate key on a save that carries a name comes back
+    // as the named result; any other store error (a duplicate on a save with
+    // no name included) leaves the port as the store threw it, as before.
+    const saved = await this.adminCategory.saveLegacyCategory(
+      requireObjectId(id).toHexString(),
+      {
+        ...(updateData.name !== undefined ? { name: updateData.name } : {}),
+        image: image ?? data.image,
+        banner: banner ?? data.banner,
+      },
+    );
+    if (saved.outcome === 'duplicate') {
+      throw new BadRequestException(
+        `A category named "${updateData.name}" already exists.`,
+      );
     }
+    return saved.category;
   }
 
   private async updateCategoryWithIntegrity(
     id: string,
     updateData: AdminCategoryUpdateData,
   ) {
-    const data = await this.categoryModel.findById(id).exec();
+    const data = await this.adminCategory.categoryToEdit(id);
     if (!data) {
       throw new NotFoundException('Category not found');
     }
@@ -4743,6 +4750,7 @@ export class AdminService {
       );
     }
     const ownerId = requireObjectId(id);
+    const categoryKey = ownerId.toHexString();
     const requestKey = `category-media:${ownerId}:${randomUUID()}`;
     const cleanupAttemptToken = randomUUID();
     const saved = await this.policyMediaWrite.execute({
@@ -4777,11 +4785,25 @@ export class AdminService {
             ]
           : []),
       ],
+      // #6402 Part 28: the owner commit keeps `execute`'s session, through
+      // the Part 1 bridge, as the #6402 Plan says for this Part: the rename
+      // reservation still takes the session, and the category reads and
+      // writes and the cleanup journal take a token bridged from it
+      // (`mongoTokenFor`). A duplicate key in the save ends the run as
+      // `DuplicateKeyError` (the adapter's `duplicateIn` spoils this token),
+      // and `execute` hands the store's own error to the failure resolution,
+      // as before: the command's `last_error` and the 500's log line keep the
+      // store's text, which `executeWithTx` would replace with the port's.
+      // Nothing in this commit may catch a store error: only this token is
+      // spoiled, so a swallowed duplicate would leave the run's own token
+      // usable and the driver would run the commit again for up to 120 s
+      // (the #6668 review's L1).
       commit: async (assets, session) => {
-        const current = await this.categoryModel
-          .findOne({ _id: ownerId, lifecycle_status: 'active' })
-          .session(session)
-          .lean();
+        const tx = mongoTokenFor(session);
+        const current = await this.adminCategory.activeCategoryInRun(
+          categoryKey,
+          tx,
+        );
         if (!current) {
           throw new NotFoundException('Category not found or inactive');
         }
@@ -4807,17 +4829,12 @@ export class AdminService {
           set.banner_asset = assets.banner;
           replaced.push(current.banner_asset ?? current.banner);
         }
-        const updated = await this.categoryModel
-          .findOneAndUpdate(
-            {
-              _id: ownerId,
-              lifecycle_status: 'active',
-              revision: current.revision,
-            },
-            { $set: set, $inc: { revision: 1 } },
-            { returnDocument: 'after', session },
-          )
-          .lean();
+        const updated = await this.adminCategory.saveCategoryAtRevision(
+          categoryKey,
+          current.revision,
+          set,
+          tx,
+        );
         if (!updated) {
           throw new ConflictException(
             'Category changed; refresh and try again.',
@@ -4832,12 +4849,12 @@ export class AdminService {
             reason: 'legacy-category-replaced',
             references: replaced.filter(Boolean),
           },
-          session,
+          tx,
         );
         return updated;
       },
       readCommittedOwner: () =>
-        this.categoryModel.findById(ownerId).read('primary').lean(),
+        this.adminCategory.committedCategory(categoryKey),
     });
     return this.surfaceMediaCleanup(
       saved,
@@ -4853,8 +4870,8 @@ export class AdminService {
     actor?: AdminActor,
   ) {
     requireAdminGeoAccess(access);
-    const userId = requireObjectId(id);
-    const user = await this.userModel.findById(userId).lean();
+    const userId = requireObjectIdHex(id);
+    const user = await this.myCashbackUsers.findMemberById(userId);
     if (!user) {
       throw new NotFoundException('User not found');
     }
@@ -4889,22 +4906,17 @@ export class AdminService {
     if (!/^[0-9a-f]{24}$/i.test(trimmed)) {
       return [];
     }
-    const row = await this.userMyCashbackModel
-      .findById(trimmed)
-      // buyerToken is read only so toPublicMyCashbackRow can build the
-      // preview; the sanitiser below removes it before anything is returned.
-      .select('-withdrawalPassword')
-      .lean()
-      .exec();
+    // The buyer token is read only so toPublicMyCashbackRow can build the
+    // preview; the sanitiser below removes it before anything is returned.
+    const row = await this.myCashbackUsers.findMyCashbackUserById(trimmed);
     if (row) {
       // A MyCashback row has no market of its own: country tokens see it only
       // through its linked owner's market, and never an unlinked row (the same
       // rule as the withdraw detail page, #810).
       if (!isHqCountrySet(access.countrySet)) {
-        const ownerFilter = buildMyCashbackLinkOwnerFilter(row._id);
-        const owner = ownerFilter
-          ? await this.userModel.findOne(ownerFilter).select('market').lean()
-          : null;
+        const owner = await this.myCashbackUsers.findLinkOwnerMarket(
+          String(row._id),
+        );
         assertInScope(owner ? marketCodesOf(owner) : [], access.countrySet);
       }
       return [toPublicMyCashbackRow(row)];
@@ -4990,46 +5002,22 @@ export class AdminService {
         ? await this.allLinkedMyCashbackIds()
         : undefined;
 
-    const query = this.buildMyCashbackUsersQuery(
+    const criteria: MyCashbackUsersCriteria = {
       search,
       status,
-      linkedIds,
       bannedFilter,
-    );
+      linkedIds,
+    };
 
     // Balance sort sums every currency row (not FX-normalized). Primary-row
-    // sort would under-rank multi-wallet users; aggregation is required.
+    // sort would under-rank multi-wallet users; the port aggregates.
     if (sortKey === 'balance') {
       const [data, total] = await Promise.all([
-        this.userMyCashbackModel
-          .aggregate([
-            { $match: query },
-            {
-              $addFields: {
-                _balanceTotal: {
-                  $sum: {
-                    $map: {
-                      input: { $ifNull: ['$balance', []] },
-                      as: 'b',
-                      in: { $ifNull: ['$$b.amount', 0] },
-                    },
-                  },
-                },
-              },
-            },
-            { $sort: { _balanceTotal: -1, createdAt: -1 } },
-            { $skip: skip },
-            { $limit: limit },
-            {
-              $project: {
-                withdrawalPassword: 0,
-                buyerToken: 0,
-                _balanceTotal: 0,
-              },
-            },
-          ])
-          .exec(),
-        this.userMyCashbackModel.countDocuments(query).exec(),
+        this.myCashbackUsers.listMyCashbackUsersByBalance(criteria, {
+          skip,
+          limit,
+        }),
+        this.myCashbackUsers.countMyCashbackUsers(criteria),
       ]);
 
       return {
@@ -5044,27 +5032,12 @@ export class AdminService {
       };
     }
 
-    let sort: Record<string, 1 | -1>;
-    switch (sortKey) {
-      case 'name':
-        sort = { firstName: 1, lastName: 1, email: 1 };
-        break;
-      case 'newest':
-      default:
-        sort = { createdAt: -1 };
-        break;
-    }
-
     const [data, total] = await Promise.all([
-      this.userMyCashbackModel
-        .find(query)
-        .select('-withdrawalPassword -buyerToken')
-        .sort(sort)
-        .skip(skip)
-        .limit(limit)
-        .lean()
-        .exec(),
-      this.userMyCashbackModel.countDocuments(query).exec(),
+      this.myCashbackUsers.listMyCashbackUsers(criteria, sortKey, {
+        skip,
+        limit,
+      }),
+      this.myCashbackUsers.countMyCashbackUsers(criteria),
     ]);
 
     // Match findAll / mock paginate: empty result sets report totalPages 0.
@@ -5089,20 +5062,15 @@ export class AdminService {
    * the linked/unlinked list filter and its frame counts (#4361), which bound
    * the read with `maxTimeMS`; the list reads it unbounded, as before.
    */
-  private async allLinkedMyCashbackIds(
-    maxTimeMS?: number,
-  ): Promise<Types.ObjectId[]> {
-    const read = this.userModel.distinct('mycashback_linked_ids');
-    if (maxTimeMS !== undefined) read.maxTimeMS(maxTimeMS);
-    const raw = await read.exec();
+  private async allLinkedMyCashbackIds(maxTimeMS?: number): Promise<string[]> {
+    // Each linked value as its text, nulls left out (the port's reading).
+    const raw = await this.myCashbackUsers.listLinkedMyCashbackIds(maxTimeMS);
     const seen = new Set<string>();
-    const ids: Types.ObjectId[] = [];
-    for (const value of raw as unknown[]) {
-      if (value === null || value === undefined) continue;
-      const asString = String(value);
+    const ids: string[] = [];
+    for (const asString of raw) {
       if (!Types.ObjectId.isValid(asString) || seen.has(asString)) continue;
       seen.add(asString);
-      ids.push(new Types.ObjectId(asString));
+      ids.push(asString);
     }
     return ids;
   }
@@ -5128,17 +5096,10 @@ export class AdminService {
 
     const linked = new Set<string>();
     if (pageIds.length > 0) {
-      const owners = await this.userModel
-        .find({
-          mycashback_linked_ids: {
-            $in: pageIds.map((id) => new Types.ObjectId(id)),
-          },
-        })
-        .select('mycashback_linked_ids')
-        .lean()
-        .exec();
+      const owners = await this.myCashbackUsers.findMembersLinkingAny(pageIds);
       for (const owner of owners) {
-        for (const id of owner?.mycashback_linked_ids ?? []) {
+        for (const id of (owner?.mycashback_linked_ids as
+          unknown[] | undefined) ?? []) {
           const asString = String(id);
           // A user may link several accounts; only stamp ones on this page.
           if (pageSet.has(asString)) linked.add(asString);
@@ -5177,17 +5138,10 @@ export class AdminService {
         ADMIN_V2_SUMMARY_MAX_TIME_MS,
       );
       const count = (status: keyof AdminV2MyCashbackUsersCounts) =>
-        this.userMyCashbackModel
-          .countDocuments(
-            this.buildMyCashbackUsersQuery(
-              search,
-              status,
-              linkedIds,
-              bannedFilter,
-            ),
-          )
-          .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
-          .exec();
+        this.myCashbackUsers.countMyCashbackUsersWithin(
+          { search, status, bannedFilter, linkedIds },
+          ADMIN_V2_SUMMARY_MAX_TIME_MS,
+        );
       const [linked, unlinked, banned] = await Promise.all([
         count('linked'),
         count('unlinked'),
@@ -5218,15 +5172,13 @@ export class AdminService {
     requireAdminGeoAccess(access);
     const { search, bannedFilter } = this.myCashbackUsersFilterInput(query);
     if (!search || !isHqCountrySet(access.countrySet)) return [];
-    const rows = await this.userMyCashbackModel
-      .find(this.buildMyCashbackUsersQuery(search, '', undefined, bannedFilter))
-      .select('_id')
-      .sort({ createdAt: -1, _id: -1 })
-      .limit(MYCASHBACK_USERS_MAX_LIMIT)
-      .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
-      .lean()
-      .exec();
-    return rows.map((row) => String(row._id));
+    return this.myCashbackUsers.listMatchedMyCashbackUserIds(
+      { search, status: '', bannedFilter },
+      {
+        limit: MYCASHBACK_USERS_MAX_LIMIT,
+        maxTimeMS: ADMIN_V2_SUMMARY_MAX_TIME_MS,
+      },
+    );
   }
 
   /**
@@ -5247,55 +5199,6 @@ export class AdminService {
       status: String(params.status ?? '').trim(),
       bannedFilter: String(params.banned ?? '').trim(),
     };
-  }
-
-  private buildMyCashbackUsersQuery(
-    search: string,
-    status: string,
-    linkedIds?: Types.ObjectId[],
-    bannedFilter?: string,
-  ): Record<string, unknown> {
-    const query: Record<string, unknown> = {};
-    if (search) {
-      const safe = escapeRegexLiteral(search);
-      const or: Record<string, unknown>[] = [
-        { email: { $regex: safe, $options: 'i' } },
-        { phoneNumber: { $regex: safe, $options: 'i' } },
-        { buyerId: { $regex: safe, $options: 'i' } },
-        { firstName: { $regex: safe, $options: 'i' } },
-        { lastName: { $regex: safe, $options: 'i' } },
-      ];
-      // Exact 24-char hex only — Types.ObjectId.isValid also accepts any
-      // 12-char string, which would wrongly coerce free-text searches.
-      if (/^[0-9a-f]{24}$/i.test(search)) {
-        const objectId = new Types.ObjectId(search);
-        or.push({ _id: objectId }, { publisherId: objectId });
-      }
-      query.$or = or;
-    }
-    if (status === 'active') {
-      // Treat missing `banned` as active (legacy rows).
-      query.banned = { $ne: true };
-    } else if (status === 'banned') {
-      query.banned = true;
-    } else if (status === 'linked') {
-      // An undefined `linkedIds` here would silently match everything, so treat
-      // a missing set as "no links exist" rather than as "no filter".
-      query._id = { $in: linkedIds ?? [] };
-    } else if (status === 'unlinked') {
-      query._id = { $nin: linkedIds ?? [] };
-    }
-
-    // Independent of `status`, and applied AFTER it so an explicit ban filter
-    // wins over the legacy `status=active|banned` spelling of the same thing.
-    // Ban state and link state are separate facts and compose with AND.
-    if (bannedFilter === 'active') {
-      // Treat missing `banned` as active (legacy rows).
-      query.banned = { $ne: true };
-    } else if (bannedFilter === 'banned') {
-      query.banned = true;
-    }
-    return query;
   }
 
   private async updateBanner(
@@ -5894,53 +5797,8 @@ export class AdminService {
   async getDeepLinkList(access: AdminGeoAccess) {
     requireAdminGeoAccess(access);
     if (isEmptyCountryAssignment(access.countrySet)) return [];
-    const memberScope = marketScopeFilter(access.countrySet);
-    return this.deeplinkModel.aggregate([
-      {
-        // offer_id is unique only WITHIN a source; key the join off the
-        // deeplink's own source (defaulted to 'involve') so a same-id offer
-        // from another network can't be $unwind-joined. For Involve-only data
-        // $$src === 'involve' — byte-identical to the previous behaviour.
-        $lookup: {
-          from: 'offers',
-          let: {
-            oid: '$offer_id',
-            src: { $ifNull: ['$source', 'involve'] },
-          },
-          pipeline: [
-            {
-              $match: {
-                $expr: {
-                  $and: [
-                    { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
-                    { $eq: ['$offer_id', '$$oid'] },
-                  ],
-                },
-              },
-            },
-            { $limit: 1 },
-          ],
-          as: 'offer',
-        },
-      },
-      { $unwind: '$offer' },
-      {
-        // Same shape as the tracking-links list: in-scope members only, and
-        // only their email. The bare join returned the raw users document.
-        // The $unwind below drops deeplinks whose member is out of scope.
-        $lookup: {
-          from: 'users',
-          localField: 'user_id',
-          foreignField: '_id',
-          pipeline: [
-            ...(memberScope ? [{ $match: memberScope }] : []),
-            { $project: { email: 1 } },
-          ],
-          as: 'user',
-        },
-      },
-      { $unwind: '$user' },
-    ]);
+    // #6402 Part 31: the join and the member scope run behind the port.
+    return this.deepLinkList.listDeepLinks(access.countrySet);
   }
 
   /** Return conversions manually created by admins, including legacy quest rewards. */

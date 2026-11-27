@@ -1,0 +1,25 @@
+{
+  "file": "admin/admin-invite.service.ts",
+  "module": "admin",
+  "calls": 17,
+  "inTransaction": 2,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "AdminToken",
+      "calls": 8,
+      "passingSession": 1
+    },
+    {
+      "model": "UserAdmin",
+      "calls": 5,
+      "passingSession": 1
+    },
+    {
+      "model": "AdminInviteState",
+      "calls": 4,
+      "passingSession": 0
+    }
+  ]
+}
