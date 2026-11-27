@@ -476,6 +476,41 @@ export function describeAdminInvitePortContract(
         },
       );
 
+      // MongoDB's null match also takes a row that has no such field (#7091
+      // review H1): each row is stored without one lease field and is free
+      // through that field's branch alone.
+      it.each([
+        [
+          'no owner field (a lease that still has an end)',
+          without(
+            state(2, EMAIL, { leaseExpiresAt: plus(NOW, 60_000) }),
+            'leaseOwner',
+          ),
+        ],
+        [
+          'no end field (a lease that still has an owner)',
+          without(
+            state(2, EMAIL, { leaseOwner: 'crashed-sender' }),
+            'leaseExpiresAt',
+          ),
+        ],
+      ])(
+        'takes a lease stored with %s, through that branch alone',
+        async (_label, stored) => {
+          await h.store({ states: [freeDecoy(), stored as ContractState] });
+          const expected = {
+            email: EMAIL,
+            activeTokenHash: null,
+            leaseOwner: 'lease-owner-1',
+            leaseExpiresAt: plus(NOW, 120_000),
+          };
+          expect(await h.port().acquireInviteLease(request())).toEqual(
+            expected,
+          );
+          expect((await h.states())[1]).toEqual(expected);
+        },
+      );
+
       it('answers held, and writes nothing, while a lease ends a millisecond after this instant', async () => {
         const held = state(2, EMAIL, {
           leaseOwner: 'live-sender',
@@ -807,6 +842,37 @@ export function describeAdminInvitePortContract(
         expect(await h.port().findLiveInviteToken(lookup)).toBeNull();
       });
 
+      // #7091 review H1: the `usedAt: null` match also takes a row that has
+      // no `usedAt` field, and `$gt` never matches a row with no `expiresAt`.
+      it('finds an unused invite stored with no usedAt field', async () => {
+        await h.store({
+          tokens: [
+            without(
+              token(2, EMAIL, 'hash-of-the-invite'),
+              'usedAt',
+            ) as ContractToken,
+          ],
+        });
+        expect(await h.port().findLiveInviteToken(lookup)).toEqual({
+          _id: contractId(2),
+          email: EMAIL,
+          role: 'editor',
+          scope: { kind: 'hq' },
+        });
+      });
+
+      it('answers null for an invite stored with no expiresAt field', async () => {
+        await h.store({
+          tokens: [
+            without(
+              token(2, EMAIL, 'hash-of-the-invite'),
+              'expiresAt',
+            ) as ContractToken,
+          ],
+        });
+        expect(await h.port().findLiveInviteToken(lookup)).toBeNull();
+      });
+
       it('answers null for an invite that expires at now, and finds one that expires a millisecond later', async () => {
         await h.store({
           tokens: [
@@ -966,6 +1032,13 @@ export function describeAdminInvitePortContract(
           'a token that expires at this instant',
           resetToken(2, EMAIL, 'hash-of-the-reset', { expiresAt: NOW }),
         ],
+        [
+          'a token stored with no expiresAt field',
+          without(
+            resetToken(2, EMAIL, 'hash-of-the-reset'),
+            'expiresAt',
+          ) as ContractToken,
+        ],
       ])(
         'answers null, and writes nothing, for %s under the hash',
         async (_label, row) => {
@@ -990,6 +1063,32 @@ export function describeAdminInvitePortContract(
         expect(
           await h.run((tx) => h.port().consumeResetToken(consume(), tx)),
         ).toMatchObject({ _id: contractId(2), usedAt: used });
+      });
+
+      // #7091 review H1: the `usedAt: null` match also takes a row that has
+      // no `usedAt` field.
+      it('consumes a live token stored with no usedAt field, past a live token stored first', async () => {
+        await h.store({
+          tokens: [
+            decoy(),
+            without(
+              resetToken(2, EMAIL, 'hash-of-the-reset'),
+              'usedAt',
+            ) as ContractToken,
+          ],
+        });
+        expect(
+          await h.run((tx) => h.port().consumeResetToken(consume(), tx)),
+        ).toEqual({
+          _id: contractId(2),
+          email: EMAIL,
+          adminId: contractId(1),
+          sessionVersion: 3,
+          usedAt: used,
+        });
+        const rows = await h.tokens();
+        expect(byId(rows, contractId(2))?.usedAt).toEqual(used);
+        expect(byId(rows, contractId(1))?.usedAt).toBeNull();
       });
 
       it('answers the admin and the generation absent when the row has none', async () => {

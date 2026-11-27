@@ -25,7 +25,8 @@ import {
  * leg PR CI runs (the MongoDB leg needs a replica set). The stand-in keeps
  * what MongoDB does for every value the contract stores: insertion order,
  * the case-blind admin read and retire (ASCII), the exact-email fences, the
- * three unique keys, `null` matching a missing field, the schema's defaults
+ * three unique keys, `null` matching a missing field, an expiry compare that
+ * never matches a missing `expiresAt`, the schema's defaults
  * (generation 0, role `viewer`), the lease upsert and the row after each
  * write. A transaction restores the rows it began with when its function
  * throws, and runs one at a time. Not kept: the empty `regionIds` and
@@ -39,11 +40,24 @@ const caseBlind = (a: unknown, b: string) =>
 
 const copy = (rows: Row[]): Row[] => rows.map((row) => ({ ...row }));
 
-/** A lease is free with no owner, no end, or an end at or before `now`. */
+/**
+ * `expiresAt` after `at`, as MongoDB reads `$gt` with a date: only a stored
+ * date later than `at` matches, and a row with no `expiresAt` never does
+ * (#7091 review H1).
+ */
+const expiresAfter = (row: Row, at: Date) =>
+  row.expiresAt instanceof Date && row.expiresAt.getTime() > at.getTime();
+
+/**
+ * A lease is free with no owner, no end, or an end at or before `now`. The
+ * last branch is MongoDB's `$lte` on a date: a row with no stored date never
+ * matches it, so it never reads a missing end.
+ */
 const leaseFree = (row: Row, now: Date) =>
   row.leaseOwner == null ||
   row.leaseExpiresAt == null ||
-  (row.leaseExpiresAt as Date).getTime() <= now.getTime();
+  (row.leaseExpiresAt instanceof Date &&
+    row.leaseExpiresAt.getTime() <= now.getTime());
 
 function stateOf(row: Row): AdminInviteStateRow {
   return {
@@ -248,7 +262,7 @@ class FakeAdminInviteStore extends AdminInvitePort {
         token.tokenHash === lookup.tokenHash &&
         token.purpose === 'invite' &&
         token.usedAt == null &&
-        (token.expiresAt as Date).getTime() > lookup.now.getTime(),
+        expiresAfter(token, lookup.now),
     );
     if (!row) return null;
     return {
@@ -311,7 +325,7 @@ class FakeAdminInviteStore extends AdminInvitePort {
         token.purpose === 'reset' &&
         token.email === consume.email &&
         token.usedAt == null &&
-        (token.expiresAt as Date).getTime() > consume.notExpiredAt.getTime(),
+        expiresAfter(token, consume.notExpiredAt),
     );
     if (!row) return null;
     row.usedAt = consume.usedAt;
