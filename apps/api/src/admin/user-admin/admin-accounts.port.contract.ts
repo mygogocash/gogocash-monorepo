@@ -20,8 +20,12 @@ import type { AdminAccountsPort } from './admin-accounts.port';
  * another type answers what the schema reads (its defaults and casts); the
  * labels read answers rows as stored. Generation 0 of the password write
  * matches through each of its two spellings alone (a stored 0, a row with no
- * generation) and never a stored null. A store failure is a rejection from
- * every method, never a null, an empty list or a count.
+ * generation) and never a stored null; generation 3 matches neither a row with
+ * no generation nor a stored null. Each filter on a field a stored row may
+ * lack (an email, a username, a generation) meets such a row that no text or
+ * value names, so a form that also matches a missing field (`null` in an
+ * `$in`, or an `$exists: false` branch) changes an answer. A store failure is
+ * a rejection from every method, never a null, an empty list or a count.
  */
 export type SeedAccount = { _id: string } & Record<string, unknown>;
 
@@ -745,6 +749,15 @@ export function describeAdminAccountsPortContract(
         }
       });
 
+      // The exact shape's stored-null row (recording 530: a rival sets the
+      // generation to null after the read found 3).
+      it('at generation 3 matches no generation stored as null', async () => {
+        const rows = twinAndTarget({ session_version: null });
+        await h.store(rows);
+        expect(await change(3)).toStrictEqual({ matchedCount: 0 });
+        expect(await h.stored()).toStrictEqual(rows.map(asStored));
+      });
+
       it('matches nothing for an id no account has', async () => {
         const rows = twinAndTarget();
         await h.store(rows);
@@ -823,8 +836,11 @@ export function describeAdminAccountsPortContract(
       };
       // Account 15 matches no text and is stored first. Account 10 is named by
       // its id only, 11 by its email only, 12 by its username only, 13 (no
-      // email) by its username, and 16 (no username, an email no text names)
-      // by nothing. The unique email index holds one row without an email.
+      // email) by its username in the first test only, and 16 (no username,
+      // an email no text names) by nothing. The unique email index holds one
+      // row without an email, so 13 is the email branches' row without the
+      // field and 16 the username branches': each read shape (a text that is
+      // an id, and none) has a test that names neither.
       const saverRows = (): SeedAccount[] => [
         account(15, {
           email: 'unrelated@example.invalid',
@@ -869,6 +885,22 @@ export function describeAdminAccountsPortContract(
             label(rows[4]),
           ]),
         );
+      });
+
+      it('with a text that is an id, matches no account through a field it lacks', async () => {
+        const rows = saverRows();
+        await h.store(rows);
+        expect(
+          byId(
+            await h
+              .port()
+              .findAdminLabels([
+                accountHex(10),
+                'label-by-email@example.invalid',
+                'label_by_username',
+              ]),
+          ),
+        ).toStrictEqual(byId([label(rows[1]), label(rows[2]), label(rows[3])]));
       });
 
       it('with no text that is an id, matches by email and username only', async () => {

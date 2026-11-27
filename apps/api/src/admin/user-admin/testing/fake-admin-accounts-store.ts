@@ -15,15 +15,18 @@ import { UserAdmin, UserAdminSchema } from '../schemas/user-admin.schema';
  *   stores its `toObject()` with the times and the version key, and each
  *   `$set` value is cast by the schema (a field it does not know is dropped);
  * - values compare without casts: an ObjectId only to an equal ObjectId, a
- *   string only to an equal string; a field the row lacks matches only
- *   `$exists: false`;
+ *   string only to an equal string; a field the row lacks matches
+ *   `$exists: false` and, as on MongoDB, `null` (bare, under `$eq` or in an
+ *   `$in`), which also matches a stored null; `undefined` reads as `null`, as
+ *   the driver sends it;
  * - an id is cast as Mongoose casts its text (24 hex digits); anything else
  *   rejects with Mongoose's `CastError` before the rows are read;
  * - `email` is unique, a row without one counting as null (the index is not
  *   sparse): a create or a stored row of an email already stored fails with
  *   MongoDB's duplicate-key error (11000);
- * - a read leaves out `password` unless it selects `+password`, as the
- *   schema's `select: false` does; the lean read answers its projection;
+ * - a hydrated read (`findOne`, `findById`, `find`) leaves out `password`
+ *   unless it selects `+password`, as the schema's `select: false` does; the
+ *   lean read answers its projection;
  * - `$inc` creates a field the row lacks and refuses one that is not a number;
  * - `findByIdAndUpdate` answers the row from before the write unless asked
  *   for the one after (`returnDocument: 'after'`), as Mongoose does;
@@ -67,6 +70,18 @@ function same(a: unknown, b: unknown): boolean {
   return a === b;
 }
 
+/**
+ * A row's field against one value of an equality or an `$in`, as MongoDB
+ * reads it: `null` matches a field the row lacks and a stored null (the
+ * driver sends `undefined` as `null`); any other value needs the field.
+ */
+function fieldEquals(has: boolean, value: unknown, wanted: unknown): boolean {
+  if (wanted === null || wanted === undefined) {
+    return !has || value === null || value === undefined;
+  }
+  return has && same(value, wanted);
+}
+
 function isOperatorObject(value: unknown): value is Row {
   return (
     value !== null &&
@@ -96,15 +111,15 @@ function matches(row: Row, filter: Row): boolean {
     }
     const has = Object.prototype.hasOwnProperty.call(row, key);
     const value = row[key];
-    if (!isOperatorObject(wanted)) return has && same(value, wanted);
+    if (!isOperatorObject(wanted)) return fieldEquals(has, value, wanted);
     const [operator, ...rest] = Object.keys(wanted);
     if (rest.length > 0) {
       throw new Error('the in-memory admin accounts store takes one operator');
     }
     if (operator === '$exists') return has === Boolean(wanted.$exists);
-    if (operator === '$eq') return has && same(value, wanted.$eq);
+    if (operator === '$eq') return fieldEquals(has, value, wanted.$eq);
     if (operator === '$in') {
-      return has && (wanted.$in as unknown[]).some((v) => same(value, v));
+      return (wanted.$in as unknown[]).some((v) => fieldEquals(has, value, v));
     }
     throw new Error(`the in-memory admin accounts store has no ${operator}`);
   });
@@ -239,9 +254,9 @@ export function fakeAdminAccountsStore() {
     },
     find(filter: Row = {}, projection?: Record<string, 1>) {
       calls.push({ method: 'find', args: [filter, projection] });
-      return new FakeQuery(async ({ lean }) => {
+      return new FakeQuery(async ({ lean, projection: selected }) => {
         const found = rows.filter((candidate) => matches(candidate, filter));
-        if (!lean) return found.map((row) => hydrate(row));
+        if (!lean) return found.map((row) => hydrate(row, selected));
         return found.map((row) => {
           const out: Row = { _id: row._id };
           for (const field of Object.keys(projection ?? {})) {
