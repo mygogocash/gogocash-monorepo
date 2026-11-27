@@ -29,17 +29,17 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2542 | 445 | - | - | - |
-| Moved, in adapter files | 1184 | 127 | - | - | - |
-| Remaining | 1358 | 318 | 235.7 | 243.0 | 524.1 |
+| All model calls | 2541 | 444 | - | - | - |
+| Moved, in adapter files | 1198 | 133 | - | - | - |
+| Remaining | 1343 | 311 | 232.8 | 239.9 | 517.5 |
 | Remaining, in locked files | 707 | 152 | 121.3 | 125.1 | 269.8 |
-| Remaining, not in locked files | 651 | 166 | 114.4 | 117.9 | 254.3 |
-| Remaining, in folders on the lint list | 72 | 1 | 10.9 | 11.2 | 24.2 |
-| Remaining, in folders not on the lint list | 1286 | 317 | 224.8 | 231.7 | 499.9 |
+| Remaining, not in locked files | 636 | 159 | 111.4 | 114.8 | 247.7 |
+| Remaining, in folders on the lint list | 78 | 4 | 12.1 | 12.5 | 26.9 |
+| Remaining, in folders not on the lint list | 1265 | 307 | 220.7 | 227.5 | 490.7 |
 
-Totals: 2542 model calls in 99 folders, 1184 moved (in adapter files), 1358 remaining, 318 of them passing a session, 707 remaining in locked files, 72 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 235.7, 243.0, 524.1.
+Totals: 2541 model calls in 99 folders, 1198 moved (in adapter files), 1343 remaining, 311 of them passing a session, 707 remaining in locked files, 78 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 232.8, 239.9, 517.5.
 
-Also: 211 distinct model names in 307 files.
+Also: 211 distinct model names in 308 files.
 
 ## Options
 
@@ -50,11 +50,11 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 1358 | 318 | 707 | 52.1 | 235.7 | 243.0 | 524.1 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 651 | 166 | 0 | 0.0 | 114.4 | 117.9 | 254.3 |
+| a. All remaining calls | Every call not yet in an adapter file | 1343 | 311 | 707 | 52.6 | 232.8 | 239.9 | 517.5 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 636 | 159 | 0 | 0.0 | 111.4 | 114.8 | 247.7 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 707 | 152 | 707 | 100.0 | 121.3 | 125.1 | 269.8 |
 | c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 157 | 0 | 9 | 5.7 | 23.5 | 24.2 | 52.2 |
-| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1201 | 318 | 698 | 58.1 | 212.2 | 218.7 | 471.9 |
+| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1186 | 311 | 698 | 58.9 | 209.3 | 215.7 | 465.3 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
 
@@ -122,9 +122,9 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | auth | 23 | 0 | 23 | 1 | 6 | 4 | no | no | 3.5 | 3.7 | 7.9 |  |
 | admin/brand-pages | 21 | 21 | 0 | 0 | 4 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | affiliate | 21 | 0 | 21 | 0 | 4 | 6 | partly (2) | no | 3.1 | 3.2 | 7.0 |  |
-| legal-documents | 21 | 0 | 21 | 10 | 5 | 1 | no | no | 4.2 | 4.3 | 9.3 |  |
 | admin/membership | 20 | 16 | 4 | 0 | 5 | 3 | no | partly (4 direct calls left) | 0.6 | 0.6 | 1.3 |  |
 | ads | 20 | 11 | 9 | 1 | 2 | 3 | no | partly (9 direct calls left) | 1.4 | 1.5 | 3.2 |  |
+| legal-documents | 20 | 14 | 6 | 3 | 5 | 2 | no | partly (6 direct calls left) | 1.2 | 1.2 | 2.7 |  |
 | admin/member-merge | 19 | 0 | 19 | 8 | 9 | 2 | no | no | 3.7 | 3.8 | 8.1 |  |
 | partner | 18 | 18 | 0 | 0 | 4 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | tasks | 18 | 8 | 10 | 0 | 5 | 3 | no | partly (10 direct calls left) | 1.5 | 1.5 | 3.3 |  |
@@ -527,11 +527,6 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | affiliate | any | 4 | 0 |
 | affiliate | Brand | 2 | 0 |
 | affiliate | PartnerFeedBaseline | 2 | 0 |
-| legal-documents | LegalDocumentRevision | 12 | 5 |
-| legal-documents | LegalDocument | 5 | 2 |
-| legal-documents | TermsDecision | 2 | 1 |
-| legal-documents | TermsAcceptance | 1 | 1 |
-| legal-documents | User | 1 | 1 |
 | admin/membership | Membership | 7 | 2 |
 | admin/membership | MembershipTier | 6 | 5 |
 | admin/membership | membershipModel | 4 | 0 |
@@ -539,6 +534,11 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | admin/membership | GoGoPassBillingEvent | 1 | 0 |
 | ads | RewardedAdPermit | 11 | 0 |
 | ads | Point | 9 | 1 |
+| legal-documents | LegalDocumentRevision | 11 | 4 |
+| legal-documents | LegalDocument | 5 | 2 |
+| legal-documents | TermsDecision | 2 | 1 |
+| legal-documents | TermsAcceptance | 1 | 1 |
+| legal-documents | User | 1 | 1 |
 | admin/member-merge | User | 7 | 4 |
 | admin/member-merge | MemberMerge | 3 | 2 |
 | admin/member-merge | Membership | 2 | 1 |
