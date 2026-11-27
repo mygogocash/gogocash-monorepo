@@ -69,7 +69,9 @@ import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
  * field at 107 and 108, where the other member holds the uid in `id_google`
  * and no retired uid. At 109 and 110 the retired lookup is down and that
  * row still answers held: the list is asked only after the login fields
- * miss.
+ * miss. At 111 and 112 the caller narrows the fields as the link check
+ * does for a member's own main login: the retired list is still asked
+ * (111), and a copy in a field it did not name does not count (112).
  * The `$type: 'string'` beside each uid equality is the partial index's
  * shape: no row matches the equality and fails it. A field that a filter
  * or an update can find missing has a row lacking it: the replace filter's
@@ -2173,6 +2175,56 @@ describeLocalMongo(
           retiredOnlyDown.firebaseLoginHeldByAnyAccount('uid-google'),
         ),
       () => seedUsers({}, { id_google: 'uid-google' }),
+    );
+
+    // Every caller of the another-account lookup sends a field list. When the
+    // uid is the member's own main login, that list is `id_firebase` and the
+    // field being linked (`firebaseLoginFieldsToCheck` in auth.service.ts).
+    // The retired list is not one of those fields: with the index ready it is
+    // asked whatever the caller names, so the other member, who retired this
+    // uid, counts at 111. At 112 the other member holds only a copy in
+    // `id_password`, which the caller did not name, and the member's own row
+    // is left out: the answer is free.
+    itStep(
+      '111-firebase-on-own-login-retired-by-other',
+      'with the index ready and the fields narrowed, a uid another member retired still counts',
+      'firebaseLoginHeldByAnotherAccount',
+      {
+        userId: MEMBER.toHexString(),
+        uid: 'firebase-member',
+        fields: ['id_firebase', 'id_google'],
+        ready: true,
+        otherHolds: 'retired_password_uids',
+      },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: 'true' }, () =>
+          service.firebaseLoginHeldByAnotherAccount(MEMBER, 'firebase-member', [
+            'id_firebase',
+            'id_google',
+          ]),
+        ),
+      () => seedUsers({}, { retired_password_uids: ['firebase-member'] }),
+    );
+
+    itStep(
+      '112-firebase-on-own-login-copy-in-unnamed-field',
+      'with the index ready and the fields narrowed, a copy in a field the caller did not name does not count',
+      'firebaseLoginHeldByAnotherAccount',
+      {
+        userId: MEMBER.toHexString(),
+        uid: 'firebase-member',
+        fields: ['id_firebase', 'id_google'],
+        ready: true,
+        otherHolds: 'id_password',
+      },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: 'true' }, () =>
+          service.firebaseLoginHeldByAnotherAccount(MEMBER, 'firebase-member', [
+            'id_firebase',
+            'id_google',
+          ]),
+        ),
+      () => seedUsers({}, { id_password: 'firebase-member' }),
     );
   },
 );
