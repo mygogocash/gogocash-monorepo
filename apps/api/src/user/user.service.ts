@@ -77,6 +77,7 @@ import {
 } from './referral-visit';
 import { normalizeUserLocale, type UserLocale } from '@gogocash/contracts';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { MongoUserAccountAdapter } from './user-account.mongo.adapter';
 import {
   UserAccountPort,
   type UserAccountWriteOptions,
@@ -400,12 +401,12 @@ type ErasureTally = {
   loginRemovalReason?: string;
 };
 
-/** A duplicate key from the port, or from the model when the port is absent. */
+/**
+ * A duplicate key from the account port. Every identity write goes through
+ * the port, which turns MongoDB's 11000 and 11001 into `DuplicateKeyError`.
+ */
 function isDuplicateKey(error: unknown): boolean {
-  return (
-    error instanceof DuplicateKeyError ||
-    (error as { code?: number })?.code === 11000
-  );
+  return error instanceof DuplicateKeyError;
 }
 
 @Injectable()
@@ -575,65 +576,43 @@ export class UserService {
     @InjectModel(DataExportClaim.name)
     private readonly dataExportClaimModel?: Model<DataExportClaim>,
     /**
-     * #6399 Part 7a. Optional and last, so every `new UserService(...)`
-     * keeps the arguments it already passes. UserModule provides it.
-     * Absent, these paths call the User model as they did before the move.
+     * #6399 Part 7a: the 17 member identity methods read and write through
+     * this port and never call the User model. UserModule provides it.
+     *
+     * It stays `@Optional()` only because five founder-locked specs build
+     * this service through Nest without it (`user-referral-claim-cycle`,
+     * `-claim-review`, `-inviter-bonus`, `-join-points`, which claims a
+     * phone, and `account-closure-payout-count`). A build without it, Nest's
+     * or a positional `new UserService(...)`, gets the MongoDB adapter over
+     * the User model above, which sends the same commands (#6926 fix
+     * round 1, M3). `user-account.wiring.spec.ts` pins that every method
+     * calls the port it is given, with a User model that throws.
      */
     @Optional()
     @Inject(UserAccountPort)
-    private readonly userAccountPort?: UserAccountPort | null,
-  ) {}
+    userAccountPort?: UserAccountPort | null,
+  ) {
+    this.userAccountPort =
+      userAccountPort ?? new MongoUserAccountAdapter(userModel);
+  }
+
+  /** The member identity paths' store (#6399 Part 7a). */
+  private readonly userAccountPort: UserAccountPort;
 
   private readUser(
     filter: Record<string, unknown>,
   ): Query<UserDocument | null, UserDocument> {
-    if (this.userAccountPort) {
-      return this.userAccountPort.findOne(filter) as unknown as Query<
-        UserDocument | null,
-        UserDocument
-      >;
-    }
-    return this.userModel.findOne(filter);
+    return this.userAccountPort.findOne(filter) as unknown as Query<
+      UserDocument | null,
+      UserDocument
+    >;
   }
 
   private readUserById(id: unknown): Query<UserDocument | null, UserDocument> {
-    if (this.userAccountPort) {
-      return this.userAccountPort.findById(id) as unknown as Query<
-        UserDocument | null,
-        UserDocument
-      >;
-    }
-    return this.userModel.findById(id);
-  }
-
-  private countUsers(
-    filter: { [key: string]: string | Types.ObjectId },
-    limit: number,
-  ) {
-    if (this.userAccountPort) return this.userAccountPort.count(filter, limit);
-    return this.userModel.countDocuments(filter, { limit }).exec();
-  }
-
-  private userExists(filter: Record<string, unknown>, hint?: string) {
-    if (this.userAccountPort) return this.userAccountPort.exists(filter, hint);
-    const query = this.userModel.exists(filter);
-    return hint ? query.hint(hint) : query;
-  }
-
-  private accountWriteOptions(options: UserAccountWriteOptions) {
-    const out: {
-      upsert?: boolean;
-      returnDocument?: 'before' | 'after';
-      runValidators?: boolean;
-    } = {};
-    if (options.upsert !== undefined) out.upsert = options.upsert;
-    if (options.returnDocument !== undefined) {
-      out.returnDocument = options.returnDocument;
-    }
-    if (options.runValidators !== undefined) {
-      out.runValidators = options.runValidators;
-    }
-    return out;
+    return this.userAccountPort.findById(id) as unknown as Query<
+      UserDocument | null,
+      UserDocument
+    >;
   }
 
   private writeUserById(
@@ -641,22 +620,11 @@ export class UserService {
     update: object,
     options: UserAccountWriteOptions,
   ): Query<UserDocument | null, UserDocument> {
-    if (this.userAccountPort) {
-      return this.userAccountPort.modifyById(
-        id,
-        update as Record<string, unknown>,
-        options,
-      ) as unknown as Query<UserDocument | null, UserDocument>;
-    }
-    const query = this.userModel.findByIdAndUpdate(
+    return this.userAccountPort.modifyById(
       id,
-      update,
-      this.accountWriteOptions(options),
-    );
-    return (options.lean ? query.lean().exec() : query) as Query<
-      UserDocument | null,
-      UserDocument
-    >;
+      update as Record<string, unknown>,
+      options,
+    ) as unknown as Query<UserDocument | null, UserDocument>;
   }
 
   private writeUserOne(
@@ -664,22 +632,11 @@ export class UserService {
     update: object,
     options: UserAccountWriteOptions,
   ): Query<UserDocument | null, UserDocument> {
-    if (this.userAccountPort) {
-      return this.userAccountPort.modifyOne(
-        filter,
-        update as Record<string, unknown>,
-        options,
-      ) as unknown as Query<UserDocument | null, UserDocument>;
-    }
-    const query = this.userModel.findOneAndUpdate(
+    return this.userAccountPort.modifyOne(
       filter,
-      update,
-      this.accountWriteOptions(options),
-    );
-    return (options.lean ? query.lean().exec() : query) as Query<
-      UserDocument | null,
-      UserDocument
-    >;
+      update as Record<string, unknown>,
+      options,
+    ) as unknown as Query<UserDocument | null, UserDocument>;
   }
 
   private duplicateKey(error: unknown): boolean {
@@ -1627,7 +1584,7 @@ export class UserService {
     data: { [key: string]: string | Types.ObjectId },
     limit = 2,
   ): Promise<number> {
-    return this.countUsers(data, limit);
+    return this.userAccountPort.count(data, limit);
   }
 
   /**
@@ -1685,12 +1642,9 @@ export class UserService {
     };
     const options = { returnDocument: 'after' as const, runValidators: true };
     try {
-      // A stand-in caller passes only `userModel`, so the model path stays on
-      // this method and does not call another method of `this`.
-      if (this.userAccountPort) {
-        return await this.userAccountPort.modifyById(id, update, options);
-      }
-      return await this.userModel.findByIdAndUpdate(id, update, options);
+      // A stand-in caller passes only `userAccountPort`, so this method
+      // calls no other method of `this`.
+      return await this.userAccountPort.modifyById(id, update, options);
     } catch (error) {
       if (isDuplicateKey(error)) {
         throw new ConflictException(
@@ -1780,12 +1734,9 @@ export class UserService {
     };
     const options = { returnDocument: 'after' as const, runValidators: true };
     try {
-      // A stand-in caller passes only `userModel`, so the model path stays on
-      // this method and does not call another method of `this`.
-      if (this.userAccountPort) {
-        return await this.userAccountPort.modifyOne(filter, update, options);
-      }
-      return await this.userModel.findOneAndUpdate(filter, update, options);
+      // A stand-in caller passes only `userAccountPort`, so this method
+      // calls no other method of `this`.
+      return await this.userAccountPort.modifyOne(filter, update, options);
     } catch (error) {
       if (isDuplicateKey(error)) {
         throw new ConflictException({
@@ -1998,7 +1949,7 @@ export class UserService {
     firebaseUid: string,
     fields: readonly FirebaseLoginField[] = FIREBASE_LOGIN_FIELDS,
   ): Promise<boolean> {
-    const holder = await this.userExists({
+    const holder = await this.userAccountPort.exists({
       _id: { $ne: userId },
       $or: UserService.firebaseLoginClauses(firebaseUid, fields),
     });
@@ -2006,7 +1957,7 @@ export class UserService {
     if (!isRetiredPasswordUidsIndexReady()) return false;
     let retiredHolder: unknown;
     try {
-      retiredHolder = await this.userExists(
+      retiredHolder = await this.userAccountPort.exists(
         {
           _id: { $ne: userId },
           ...retiredPasswordUidFilter(firebaseUid),
@@ -2050,21 +2001,18 @@ export class UserService {
     const clauses = {
       $or: UserService.firebaseLoginClauses(firebaseUid),
     };
-    // A stand-in caller passes only `userModel`, so the model path is the
-    // exists().hint() chain and does not call another method of `this`.
-    const holder = this.userAccountPort
-      ? await this.userExists(clauses)
-      : await this.userModel.exists(clauses);
+    // A stand-in caller passes only `userAccountPort` (and `logger`), so
+    // this method calls no other method of `this`.
+    const holder = await this.userAccountPort.exists(clauses);
     if (holder) return true;
     if (!isRetiredPasswordUidsIndexReady()) return false;
     let retiredHolder: unknown;
     try {
       const retired = retiredPasswordUidFilter(firebaseUid);
-      retiredHolder = this.userAccountPort
-        ? await this.userExists(retired, RETIRED_PASSWORD_UIDS_INDEX.name)
-        : await this.userModel
-            .exists(retired)
-            .hint(RETIRED_PASSWORD_UIDS_INDEX.name);
+      retiredHolder = await this.userAccountPort.exists(
+        retired,
+        RETIRED_PASSWORD_UIDS_INDEX.name,
+      );
     } catch (error) {
       // The driver's message can quote the query, uid included, so only the
       // error's name is logged, as the order-key search does.

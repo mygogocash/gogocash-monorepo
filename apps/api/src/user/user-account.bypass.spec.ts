@@ -96,18 +96,15 @@ describe('UserService identity paths stay on the account port (#6399 Part 7a)', 
       users: { exists: jest.fn() },
     });
     await service.firebaseLoginHeldByAnotherAccount(MEMBER, 'uid-1');
-    expect(port.exists).toHaveBeenCalledWith(
-      {
-        _id: { $ne: MEMBER },
-        $or: [
-          { id_firebase: { $eq: 'uid-1', $type: 'string' } },
-          { id_google: { $eq: 'uid-1', $type: 'string' } },
-          { id_facebook: { $eq: 'uid-1', $type: 'string' } },
-          { id_password: { $eq: 'uid-1', $type: 'string' } },
-        ],
-      },
-      undefined,
-    );
+    expect(port.exists).toHaveBeenCalledWith({
+      _id: { $ne: MEMBER },
+      $or: [
+        { id_firebase: { $eq: 'uid-1', $type: 'string' } },
+        { id_google: { $eq: 'uid-1', $type: 'string' } },
+        { id_facebook: { $eq: 'uid-1', $type: 'string' } },
+        { id_password: { $eq: 'uid-1', $type: 'string' } },
+      ],
+    });
   });
 
   it('replacing an email keeps the current address in the filter', async () => {
