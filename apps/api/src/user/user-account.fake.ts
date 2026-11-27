@@ -1,229 +1,398 @@
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 
+import { RETIRED_PASSWORD_UIDS_INDEX } from './retired-password-uids-index.migration';
+import { User, UserSchema } from './schemas/user.schema';
 import {
   UserAccountPort,
   type UserAccountWriteOptions,
 } from './user-account.port';
 
 /**
- * In-memory `UserAccountPort` for the store-neutral contract. It applies
- * `$set`, `$unset`, `$inc`, `$addToSet` and a plain update (which MongoDB
- * stores as `$set`). Unique fields match the account indexes the contract
- * cares about: `id_firebase`, a non-empty `email`, a non-empty
- * `verified_phone_e164`, and a non-empty social or password id.
+ * In-memory `UserAccountPort` for the store-neutral contract (#6399 Part 7a),
+ * the leg PR CI runs. It answers as the MongoDB adapter does (fix round 1,
+ * H1, M1, M2, L3):
+ * - a hydrated answer is `Model.hydrate(row).toJSON()` from the real schema
+ *   on a Mongoose instance with no connection: the schema's defaults and
+ *   casts, `_id` an ObjectId, no `id` virtual. A lean write answers the
+ *   stored row itself;
+ * - values compare without casts, except an `_id`, which is cast from its
+ *   24 hex digits as Mongoose casts it (anything else is a `CastError`); a
+ *   field the row lacks matches `null` (bare or under `$eq`), as on MongoDB,
+ *   and an array field matches a value it holds;
+ * - a write sets `updatedAt`; an upsert's insert also sets `createdAt`, the
+ *   filter's equality fields, the schema's defaults (Mongoose's
+ *   `setDefaultsOnInsert`) and `__v: 0`; a plain update is a `$set`, also beside
+ *   operators; `$addToSet` takes `$each`; `$inc` starts a missing field at 0
+ *   and refuses a value that is not a number;
+ * - a write answers the row from before it unless asked for the one after,
+ *   as Mongoose does;
+ * - the unique keys are production's: `id_firebase` (a row without it counts
+ *   as null), `email`, `mobile` and `verified_phone_e164` (sparse: a row
+ *   without the field is skipped, `''` and null are keys), and the social
+ *   and password ids and the referral code (only a non-empty string is a
+ *   key). A clash is a `DuplicateKeyError`;
+ * - a hint must name an index the store has (the retired-uid index), or the
+ *   read fails, as MongoDB fails it;
+ * - rows keep their stored order, and the first row that matches is the one
+ *   a write changes.
+ * A filter or update operator, or a write option, that the service never
+ * sends is refused with an error.
  */
+type Row = Record<string, unknown>;
 
-const UNIQUE_FIELDS = [
-  'id_firebase',
-  'email',
-  'verified_phone_e164',
-  'id_line',
-  'id_google',
-  'id_facebook',
-  'id_telegram',
-  'id_password',
-] as const;
+const offline = new mongoose.Mongoose();
+const OfflineUser = offline.model<User>(User.name, UserSchema.clone());
 
-function idOf(value: unknown): string {
-  if (value instanceof Types.ObjectId) return value.toHexString();
-  if (value && typeof value === 'object' && 'toHexString' in value) {
-    const hex = (value as { toHexString?: () => string }).toHexString;
-    if (typeof hex === 'function') return hex.call(value);
+/** The schema's defaults, as an upsert's insert stores them. */
+const INSERT_DEFAULTS: Row = (() => {
+  const doc = new OfflineUser({}).toObject() as unknown as Row;
+  delete doc._id;
+  return doc;
+})();
+
+const UNIQUE_KEYS: ReadonlyArray<{
+  field: string;
+  kind: 'full' | 'sparse' | 'nonEmptyString';
+}> = [
+  { field: 'id_firebase', kind: 'full' },
+  { field: 'email', kind: 'sparse' },
+  { field: 'mobile', kind: 'sparse' },
+  { field: 'verified_phone_e164', kind: 'sparse' },
+  { field: 'id_line', kind: 'nonEmptyString' },
+  { field: 'id_google', kind: 'nonEmptyString' },
+  { field: 'id_facebook', kind: 'nonEmptyString' },
+  { field: 'id_password', kind: 'nonEmptyString' },
+  { field: 'id_telegram', kind: 'nonEmptyString' },
+  { field: 'referral_code', kind: 'nonEmptyString' },
+];
+
+const WRITE_OPTIONS = new Set([
+  'upsert',
+  'returnDocument',
+  'runValidators',
+  'lean',
+]);
+const UPDATE_OPERATORS = new Set(['$set', '$unset', '$inc', '$addToSet']);
+
+function clone(value: unknown): unknown {
+  if (value instanceof Types.ObjectId) return value;
+  if (value instanceof Date) return new Date(value.getTime());
+  if (Array.isArray(value)) return value.map(clone);
+  if (value !== null && typeof value === 'object') {
+    const out: Row = {};
+    for (const [key, inner] of Object.entries(value)) out[key] = clone(inner);
+    return out;
   }
-  return String(value);
+  return value;
 }
 
-function sameId(left: unknown, right: unknown): boolean {
-  return idOf(left) === idOf(right);
+function cloneRow(row: Row): Row {
+  return clone(row) as Row;
 }
 
-function isOperator(update: Record<string, unknown>): boolean {
-  return Object.keys(update).some((key) => key.startsWith('$'));
+function hydrated(row: Row): Row {
+  return OfflineUser.hydrate(cloneRow(row)).toJSON() as unknown as Row;
 }
 
-function matchesClause(row: Record<string, unknown>, clause: unknown): boolean {
-  if (!clause || typeof clause !== 'object' || Array.isArray(clause)) {
-    return false;
+function same(a: unknown, b: unknown): boolean {
+  if (a instanceof Types.ObjectId || b instanceof Types.ObjectId) {
+    return (
+      a instanceof Types.ObjectId && b instanceof Types.ObjectId && a.equals(b)
+    );
   }
-  return Object.entries(clause as Record<string, unknown>).every(
-    ([key, expected]) => matchesValue(row[key], expected),
+  if (a instanceof Date && b instanceof Date) {
+    return a.getTime() === b.getTime();
+  }
+  return a === b;
+}
+
+function isOperatorObject(value: unknown): value is Row {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !(value instanceof Types.ObjectId) &&
+    !(value instanceof Date) &&
+    !Array.isArray(value)
   );
 }
 
-function matchesValue(actual: unknown, expected: unknown): boolean {
-  if (expected instanceof Types.ObjectId) return sameId(actual, expected);
-  if (expected && typeof expected === 'object' && !Array.isArray(expected)) {
-    const op = expected as Record<string, unknown>;
-    if ('$ne' in op) return !sameId(actual, op.$ne) && actual !== op.$ne;
-    if ('$eq' in op) {
-      if (op.$type === 'string' && typeof actual !== 'string') {
-        if (Array.isArray(actual)) {
-          return actual.some(
-            (item) => typeof item === 'string' && item === op.$eq,
-          );
-        }
-        return false;
-      }
-      return actual === op.$eq || sameId(actual, op.$eq);
-    }
-    return false;
+/** An id as Mongoose casts it: an ObjectId, or its 24 hex digits. */
+function castId(value: unknown): Types.ObjectId {
+  if (value instanceof Types.ObjectId) return value;
+  if (typeof value === 'string' && /^[0-9a-fA-F]{24}$/.test(value)) {
+    return new Types.ObjectId(value);
   }
-  if (actual instanceof Types.ObjectId) return sameId(actual, expected);
-  return actual === expected;
+  throw new mongoose.Error.CastError('ObjectId', value, '_id');
 }
 
-function matches(
-  row: Record<string, unknown>,
-  filter: Record<string, unknown>,
-): boolean {
-  return Object.entries(filter).every(([key, expected]) => {
-    if (key === '$or' && Array.isArray(expected)) {
-      return expected.some((clause) => matchesClause(row, clause));
+/** The filter with its `_id` operands cast, as Mongoose casts a query. */
+function castFilter(filter: Row): Row {
+  if (!('_id' in filter)) return filter;
+  const id = filter._id;
+  if (!isOperatorObject(id)) return { ...filter, _id: castId(id) };
+  const cast: Row = {};
+  for (const [operator, operand] of Object.entries(id)) {
+    cast[operator] = castId(operand);
+  }
+  return { ...filter, _id: cast };
+}
+
+/**
+ * One value of an equality against the row's field, as MongoDB reads it:
+ * null matches a field the row lacks and a stored null; an array field
+ * matches a value it holds.
+ */
+function fieldEquals(has: boolean, value: unknown, wanted: unknown): boolean {
+  if (wanted === null || wanted === undefined) {
+    return !has || value === null || value === undefined;
+  }
+  if (!has) return false;
+  if (Array.isArray(value) && !Array.isArray(wanted)) {
+    return value.some((item) => same(item, wanted));
+  }
+  return same(value, wanted);
+}
+
+function isString(has: boolean, value: unknown): boolean {
+  if (!has) return false;
+  if (Array.isArray(value))
+    return value.some((item) => typeof item === 'string');
+  return typeof value === 'string';
+}
+
+function matches(row: Row, filter: Row): boolean {
+  return Object.entries(filter).every(([key, wanted]) => {
+    if (key === '$or') {
+      if (!Array.isArray(wanted)) {
+        throw new Error('the in-memory users store takes $or as a list');
+      }
+      return wanted.some((branch) => matches(row, branch as Row));
     }
-    return matchesValue(row[key], expected);
+    if (key.startsWith('$')) {
+      throw new Error(`the in-memory users store has no ${key}`);
+    }
+    const has = Object.prototype.hasOwnProperty.call(row, key);
+    const value = row[key];
+    if (!isOperatorObject(wanted)) return fieldEquals(has, value, wanted);
+    return Object.entries(wanted).every(([operator, operand]) => {
+      if (operator === '$eq') return fieldEquals(has, value, operand);
+      if (operator === '$ne') return !fieldEquals(has, value, operand);
+      if (operator === '$type' && operand === 'string') {
+        return isString(has, value);
+      }
+      throw new Error(`the in-memory users store has no ${operator}`);
+    });
   });
 }
 
-function clone(row: Record<string, unknown>): Record<string, unknown> {
-  return { ...row };
-}
-
-export class FakeUserAccount extends UserAccountPort {
-  readonly rows: Record<string, unknown>[] = [];
-  fail: Error | null = null;
-
-  findOne(
-    filter: Record<string, unknown>,
-  ): Promise<Record<string, unknown> | null> {
-    const refused = this.refused();
-    if (refused) return refused;
-    const found = this.rows.find((row) => matches(row, filter));
-    return Promise.resolve(found ? clone(found) : null);
-  }
-
-  findById(id: unknown): Promise<Record<string, unknown> | null> {
-    return this.findOne({ _id: id });
-  }
-
-  count(filter: Record<string, unknown>, limit: number): Promise<number> {
-    const refused = this.refused();
-    if (refused) return refused;
-    const n = this.rows.filter((row) => matches(row, filter)).length;
-    return Promise.resolve(Math.min(n, limit));
-  }
-
-  exists(filter: Record<string, unknown>): Promise<boolean> {
-    const refused = this.refused();
-    if (refused) return refused;
-    return Promise.resolve(this.rows.some((row) => matches(row, filter)));
-  }
-
-  modifyById(
-    id: unknown,
-    update: Record<string, unknown>,
-    options: UserAccountWriteOptions,
-  ): Promise<Record<string, unknown> | null> {
-    return this.modify({ _id: id }, update, options);
-  }
-
-  modifyOne(
-    filter: Record<string, unknown>,
-    update: Record<string, unknown>,
-    options: UserAccountWriteOptions,
-  ): Promise<Record<string, unknown> | null> {
-    return this.modify(filter, update, options);
-  }
-
-  private modify(
-    filter: Record<string, unknown>,
-    update: Record<string, unknown>,
-    options: UserAccountWriteOptions,
-  ): Promise<Record<string, unknown> | null> {
-    const refused = this.refused();
-    if (refused) return refused;
-    try {
-      const index = this.rows.findIndex((row) => matches(row, filter));
-      if (index < 0 && options.upsert !== true) return Promise.resolve(null);
-      const base =
-        index < 0
-          ? { _id: filter._id ?? new Types.ObjectId(), ...plainFilter(filter) }
-          : clone(this.rows[index]);
-      const next = apply(base, update, index < 0);
-      this.assertUnique(next, index);
-      if (index < 0) this.rows.push(next);
-      else this.rows[index] = next;
-      return Promise.resolve(clone(next));
-    } catch (error) {
-      return Promise.reject(error);
-    }
-  }
-
-  private assertUnique(next: Record<string, unknown>, index: number): void {
-    for (const field of UNIQUE_FIELDS) {
-      const value = next[field];
-      if (typeof value !== 'string' || value === '') continue;
-      const clash = this.rows.findIndex(
-        (row, i) => i !== index && row[field] === value,
-      );
-      if (clash >= 0) {
-        throw new DuplicateKeyError('A unique key refused the write.');
-      }
-    }
-  }
-
-  private refused(): Promise<never> | null {
-    return this.fail ? Promise.reject(this.fail) : null;
-  }
-}
-
-function plainFilter(filter: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
+/** The equality fields of a filter, which an upsert's insert copies. */
+function equalityFields(filter: Row): Row {
+  const out: Row = {};
   for (const [key, value] of Object.entries(filter)) {
-    if (!key.startsWith('$') && (typeof value !== 'object' || value === null)) {
-      out[key] = value;
+    if (!key.startsWith('$') && !isOperatorObject(value)) {
+      out[key] = clone(value);
     }
-    if (value instanceof Types.ObjectId) out[key] = value;
   }
   return out;
 }
 
-function apply(
-  row: Record<string, unknown>,
-  update: Record<string, unknown>,
-  inserting: boolean,
-): Record<string, unknown> {
-  const next = clone(row);
-  if (!isOperator(update)) {
-    Object.assign(next, update);
-    return next;
+/** A plain update, and plain fields beside operators, are a `$set`. */
+function operatorsOf(update: Row): Row {
+  const set: Row = {};
+  const out: Row = {};
+  for (const [key, value] of Object.entries(update)) {
+    if (key.startsWith('$')) {
+      if (!UPDATE_OPERATORS.has(key)) {
+        throw new Error(`the in-memory users store has no ${key}`);
+      }
+      out[key] = value;
+    } else {
+      set[key] = value;
+    }
   }
-  const set = update.$set as Record<string, unknown> | undefined;
-  if (set) Object.assign(next, set);
-  const setOnInsert = update.$setOnInsert as
-    Record<string, unknown> | undefined;
-  if (inserting && setOnInsert) Object.assign(next, setOnInsert);
-  const unset = update.$unset as Record<string, unknown> | undefined;
+  if (Object.keys(set).length > 0) {
+    out.$set = { ...((out.$set as Row | undefined) ?? {}), ...set };
+  }
+  return out;
+}
+
+function apply(row: Row, update: Row, now: Date, inserting: boolean): Row {
+  const next = cloneRow(row);
+  const operators = operatorsOf(update);
+  const set = operators.$set as Row | undefined;
+  if (set) {
+    for (const [key, value] of Object.entries(set)) next[key] = clone(value);
+  }
+  const unset = operators.$unset as Row | undefined;
   if (unset) {
     for (const key of Object.keys(unset)) delete next[key];
   }
-  const inc = update.$inc as Record<string, unknown> | undefined;
+  const inc = operators.$inc as Row | undefined;
   if (inc) {
     for (const [key, by] of Object.entries(inc)) {
-      const current = typeof next[key] === 'number' ? next[key] : 0;
-      next[key] = (current as number) + (by as number);
+      const has = Object.prototype.hasOwnProperty.call(next, key);
+      if (has && typeof next[key] !== 'number') {
+        throw new Error(
+          `Cannot apply $inc to a value of non-numeric type (${key})`,
+        );
+      }
+      next[key] = (has ? (next[key] as number) : 0) + (by as number);
     }
   }
-  const add = update.$addToSet as Record<string, unknown> | undefined;
+  const add = operators.$addToSet as Row | undefined;
   if (add) {
     for (const [key, value] of Object.entries(add)) {
-      const list = Array.isArray(next[key])
-        ? [...(next[key] as unknown[])]
-        : [];
-      if (!list.includes(value)) list.push(value);
+      const has = Object.prototype.hasOwnProperty.call(next, key);
+      if (has && !Array.isArray(next[key])) {
+        throw new Error(`Cannot apply $addToSet to a non-array field (${key})`);
+      }
+      const list = has ? [...(next[key] as unknown[])] : [];
+      const items =
+        isOperatorObject(value) && '$each' in value
+          ? (value.$each as unknown[])
+          : [value];
+      for (const item of items) {
+        if (!list.some((existing) => same(existing, item))) {
+          list.push(clone(item));
+        }
+      }
       next[key] = list;
     }
   }
+  if (inserting) {
+    for (const [key, value] of Object.entries(INSERT_DEFAULTS)) {
+      if (!Object.prototype.hasOwnProperty.call(next, key)) {
+        next[key] = clone(value);
+      }
+    }
+    next.createdAt = new Date(now.getTime());
+    next.__v = 0;
+  }
+  next.updatedAt = new Date(now.getTime());
   return next;
+}
+
+function uniqueKey(
+  row: Row,
+  field: string,
+  kind: string,
+): { key: unknown } | null {
+  const has = Object.prototype.hasOwnProperty.call(row, field);
+  const value = row[field];
+  if (kind === 'full') return { key: has ? (value ?? null) : null };
+  if (kind === 'sparse') return has ? { key: value ?? null } : null;
+  return typeof value === 'string' && value > '' ? { key: value } : null;
+}
+
+export class FakeUserAccount extends UserAccountPort {
+  fail: Error | null = null;
+  /** The indexes a hint may name, as the replica set holds them. */
+  readonly indexes = new Set<string>([RETIRED_PASSWORD_UIDS_INDEX.name]);
+
+  constructor(readonly rows: Row[] = []) {
+    super();
+  }
+
+  findOne(filter: Row): Promise<Row | null> {
+    return this.answer(() => {
+      const found = this.rows.find((row) => matches(row, castFilter(filter)));
+      return found ? hydrated(found) : null;
+    });
+  }
+
+  findById(id: unknown): Promise<Row | null> {
+    return this.answer(() => {
+      const _id = castId(id);
+      const found = this.rows.find((row) => same(row._id, _id));
+      return found ? hydrated(found) : null;
+    });
+  }
+
+  count(filter: Row, limit: number): Promise<number> {
+    return this.answer(() => {
+      const n = this.rows.filter((row) =>
+        matches(row, castFilter(filter)),
+      ).length;
+      return limit > 0 ? Math.min(n, limit) : n;
+    });
+  }
+
+  exists(filter: Row, hint?: string): Promise<boolean> {
+    return this.answer(() => {
+      if (hint !== undefined && !this.indexes.has(hint)) {
+        throw Object.assign(
+          new Error('hint provided does not correspond to an existing index'),
+          { name: 'MongoServerError', code: 2 },
+        );
+      }
+      return this.rows.some((row) => matches(row, castFilter(filter)));
+    });
+  }
+
+  modifyById(
+    id: unknown,
+    update: Row,
+    options: UserAccountWriteOptions,
+  ): Promise<Row | null> {
+    return this.answer(() => this.modify({ _id: castId(id) }, update, options));
+  }
+
+  modifyOne(
+    filter: Row,
+    update: Row,
+    options: UserAccountWriteOptions,
+  ): Promise<Row | null> {
+    return this.answer(() => this.modify(castFilter(filter), update, options));
+  }
+
+  private modify(
+    filter: Row,
+    update: Row,
+    options: UserAccountWriteOptions,
+  ): Row | null {
+    for (const key of Object.keys(options)) {
+      if (!WRITE_OPTIONS.has(key)) {
+        throw new Error(`the in-memory users store has no option ${key}`);
+      }
+    }
+    const index = this.rows.findIndex((row) => matches(row, filter));
+    if (index < 0 && options.upsert !== true) return null;
+    const now = new Date();
+    const inserting = index < 0;
+    const before = inserting ? null : this.rows[index];
+    const base = inserting
+      ? { _id: new Types.ObjectId(), ...equalityFields(filter) }
+      : before!;
+    const after = apply(base, update, now, inserting);
+    this.assertUnique(after, index);
+    if (inserting) this.rows.push(after);
+    else this.rows[index] = after;
+    const answered = options.returnDocument === 'after' ? after : before;
+    if (!answered) return null;
+    return options.lean ? cloneRow(answered) : hydrated(answered);
+  }
+
+  private assertUnique(next: Row, index: number): void {
+    for (const { field, kind } of UNIQUE_KEYS) {
+      const mine = uniqueKey(next, field, kind);
+      if (!mine) continue;
+      const clash = this.rows.some((row, i) => {
+        if (i === index) return false;
+        const theirs = uniqueKey(row, field, kind);
+        return theirs !== null && same(theirs.key, mine.key);
+      });
+      if (clash) throw new DuplicateKeyError('A unique key refused the write.');
+    }
+  }
+
+  private answer<T>(read: () => T): Promise<T> {
+    if (this.fail) return Promise.reject(this.fail);
+    try {
+      return Promise.resolve(read());
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
 }

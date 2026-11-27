@@ -42,9 +42,16 @@ describeLocalMongo('MongoUserAccountAdapter on a real MongoDB (#6399)', () => {
     users = connection.model(User.name, UserSchema);
     await users.createCollection();
     await users.createIndexes();
+    // Production's unique sparse indexes the schema does not declare
+    // (docs/mongo-index-baseline.md): `email_1`, and `mobile_1`, which a
+    // phone claim writes (fix round 1, L3).
     await users.collection.createIndex(
       { email: 1 },
       { name: 'email_1', unique: true, sparse: true },
+    );
+    await users.collection.createIndex(
+      { mobile: 1 },
+      { name: 'mobile_1', unique: true, sparse: true },
     );
     await users.collection.createIndex(RETIRED_PASSWORD_UIDS_INDEX.key, {
       name: RETIRED_PASSWORD_UIDS_INDEX.name,
@@ -80,7 +87,13 @@ describeLocalMongo('MongoUserAccountAdapter on a real MongoDB (#6399)', () => {
         findOne: reject,
         findById: reject,
         countDocuments: () => ({ exec: reject }),
-        exists: () => ({ hint: () => Promise.reject(down), then: reject }),
+        exists: () => ({
+          hint: reject,
+          then: (
+            onFulfilled: (value: unknown) => unknown,
+            onRejected: (reason: unknown) => unknown,
+          ) => reject().then(onFulfilled, onRejected),
+        }),
         findByIdAndUpdate: reject,
         findOneAndUpdate: reject,
       };
@@ -106,7 +119,7 @@ describeLocalMongo('MongoUserAccountAdapter on a real MongoDB (#6399)', () => {
     expect(found).toMatchObject({ id_firebase: 'legacy' });
   });
 
-  it('findOne adds no field the stored row does not hold', async () => {
+  it("findOne answers the model's toJSON: the stored fields and the schema's defaults, nothing more", async () => {
     await users.deleteMany({});
     await connection.collection('users').insertOne({
       _id: new Types.ObjectId('639907a00000000000000001'),
@@ -114,7 +127,11 @@ describeLocalMongo('MongoUserAccountAdapter on a real MongoDB (#6399)', () => {
       email: 'plain@example.test',
     });
     const found = await port.findOne({ id_firebase: 'plain' });
+    const model = await users.findOne({ id_firebase: 'plain' });
+    expect(found).toStrictEqual(model?.toJSON());
+    expect(found).toHaveProperty('session_version', 0);
     expect(found).not.toHaveProperty('password');
+    expect(found).not.toHaveProperty('id');
     expect(Object.getPrototypeOf(found)).toBe(Object.prototype);
   });
 

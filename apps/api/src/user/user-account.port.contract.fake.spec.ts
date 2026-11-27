@@ -9,6 +9,19 @@ import type { UserAccountPort } from './user-account.port';
 
 const fake = new FakeUserAccount();
 
+/** A deep copy that keeps ObjectIds and Dates as they are. */
+function copy(value: unknown): unknown {
+  if (value instanceof Types.ObjectId) return value;
+  if (value instanceof Date) return new Date(value.getTime());
+  if (Array.isArray(value)) return value.map(copy);
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, inner]) => [key, copy(inner)]),
+    );
+  }
+  return value;
+}
+
 const harness: UserAccountContractHarness = {
   port: () => fake,
   reset: () => {
@@ -16,13 +29,17 @@ const harness: UserAccountContractHarness = {
     fake.fail = null;
     return Promise.resolve();
   },
-  stored: () => Promise.resolve(fake.rows.map((row) => ({ ...row }))),
+  stored: () =>
+    Promise.resolve(
+      fake.rows.map((row) => copy(row) as Record<string, unknown>),
+    ),
   seed: (row) => {
-    fake.rows.push({ ...row });
+    fake.rows.push(copy(row) as Record<string, unknown>);
     return Promise.resolve();
   },
+  // Over the same rows, so "writes nothing" reads the rows it would write.
   brokenPort: () => {
-    const broken = new FakeUserAccount();
+    const broken = new FakeUserAccount(fake.rows);
     broken.fail = Object.assign(new Error('users store is down'), {
       name: 'MongoServerError',
     });
