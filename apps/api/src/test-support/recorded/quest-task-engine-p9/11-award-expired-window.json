@@ -1,0 +1,127 @@
+{
+  "call": {
+    "call": "applyOutboxInSession",
+    "source": "account_registration",
+    "window": "expired"
+  },
+  "output": {
+    "ok": {
+      "effects": [],
+      "effect_count": 0
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_event_ingestions",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": "signup-expired"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "quest_event_ingestions",
+        "document": {
+          "source_type": "account_registration",
+          "source_event_id": "signup-expired",
+          "status": "processing",
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$or": [
+            {
+              "start_date": {
+                "$lte": {
+                  "$date": "2026-07-17T05:00:00.000Z"
+                }
+              },
+              "end_date": {
+                "$gte": {
+                  "$date": "2026-07-17T05:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quest_event_ingestions",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": "signup-expired"
+        },
+        "update": {
+          "$set": {
+            "status": "ignored",
+            "outcome": {
+              "effects": [],
+              "effect_count": 0
+            },
+            "completed_at": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "quest_event_ingestions": [
+        {
+          "__v": 0,
+          "completed_at": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "outcome": {
+            "effect_count": 0,
+            "effects": []
+          },
+          "source_event_id": "signup-expired",
+          "source_type": "account_registration",
+          "status": "ignored",
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          }
+        }
+      ]
+    }
+  }
+}

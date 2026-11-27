@@ -1,0 +1,102 @@
+{
+  "call": {
+    "service": "InvolveMintQuotaService",
+    "method": "assertAllows",
+    "userId": "6398a1000000000000000005",
+    "merchantId": 42
+  },
+  "output": {
+    "result": {
+      "code": "INVOLVE_MINT_QUOTA_RATIONED"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "deeplinks",
+        "pipeline": [
+          {
+            "$match": {
+              "source": {
+                "$ne": "involve_xtra_click"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$user_id",
+              "merchants": {
+                "$addToSet": "$merchant_id"
+              }
+            }
+          },
+          {
+            "$project": {
+              "n": {
+                "$size": "$merchants"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": {
+            "$ne": "involve_xtra_click"
+          },
+          "createdAt": {
+            "$gte": {
+              "$date": "2026-10-23T05:56:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "user_id": 1
+        }
+      },
+      {
+        "op": "distinct",
+        "collection": "deeplinks",
+        "key": "merchant_id",
+        "query": {
+          "user_id": {
+            "$oid": "6398a1000000000000000005"
+          },
+          "source": {
+            "$ne": "involve_xtra_click"
+          }
+        }
+      }
+    ],
+    "warnings": [
+      [
+        "Involve mint quota rationed (used=9/10 tier=regular)"
+      ]
+    ],
+    "unmapped_rejection_notes": [],
+    "rejection_reason_note_maps": [],
+    "affiliate_mint_reservations": [],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
+    "opsAlertCalls": [
+      [
+        {
+          "event": "ops.affiliate.involve_mint_quota_warn",
+          "occurrenceId": "involve-mint-quota-warn:2026-11-22",
+          "vars": {
+            "count": "9",
+            "reference": "10",
+            "occurredAt": "2026-11-22T05:56:00.000Z"
+          }
+        }
+      ]
+    ]
+  }
+}

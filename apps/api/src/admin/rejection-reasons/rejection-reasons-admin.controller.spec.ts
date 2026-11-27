@@ -7,6 +7,7 @@ import {
 
 import { RejectionNoteMapError } from 'src/involve/rejection-reason.service';
 import { RejectionReasonsAdminController } from './rejection-reasons-admin.controller';
+import { MongoAdminAccountsAdapter } from '../user-admin/admin-accounts.mongo.adapter';
 
 const HQ = { scope: { kind: 'all' }, countrySet: 'all' as const };
 const TH = {
@@ -61,7 +62,7 @@ function makeController(access: unknown = HQ) {
       rejectionReasons as never,
       adminScope as never,
       adminActivity as never,
-      userAdminModel as never,
+      new MongoAdminAccountsAdapter(userAdminModel as never),
     ),
   };
 }

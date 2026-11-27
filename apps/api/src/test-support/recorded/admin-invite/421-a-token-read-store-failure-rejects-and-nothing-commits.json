@@ -1,0 +1,49 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "resetPassword",
+    "token": "<reset token 66>",
+    "email": "reset.admin@example.invalid",
+    "password": "<password B>"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": [
+      {
+        "failed": "AdminToken.findOneAndUpdate",
+        "nth": 1,
+        "call": [
+          {
+            "tokenHash": "<sha256 of reset token 66>",
+            "purpose": "reset",
+            "email": "reset.admin@example.invalid",
+            "usedAt": null,
+            "expiresAt": {
+              "$gt": "2099-11-15T12:01:00.000Z"
+            }
+          },
+          {
+            "$set": {
+              "usedAt": "2099-11-15T12:01:00.000Z"
+            }
+          },
+          {
+            "returnDocument": "after",
+            "session": "<the transaction session>"
+          }
+        ]
+      }
+    ]
+  }
+}

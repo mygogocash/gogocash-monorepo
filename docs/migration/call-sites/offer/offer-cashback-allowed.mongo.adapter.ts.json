@@ -1,0 +1,15 @@
+{
+  "file": "offer/offer-cashback-allowed.mongo.adapter.ts",
+  "module": "offer",
+  "calls": 4,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 4,
+      "passingSession": 0
+    }
+  ]
+}

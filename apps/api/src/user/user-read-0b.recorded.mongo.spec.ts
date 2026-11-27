@@ -336,6 +336,7 @@ describeLocalMongo(
         {} as never,
         {} as never,
         new MongoUserReadAdapter(users as never),
+        { findCurrentTerms: async () => TERMS } as never,
       );
     }
 

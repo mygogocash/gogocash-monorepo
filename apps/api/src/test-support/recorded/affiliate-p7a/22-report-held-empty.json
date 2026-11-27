@@ -1,0 +1,22 @@
+{
+  "call": {
+    "fn": "reportHeldCapCurrencies",
+    "held": 0
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "activityCalls": 0
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [],
+    "activityCalls": [],
+    "alertCalls": [],
+    "offerChanges": [],
+    "baselineChanges": [],
+    "offerRows": [],
+    "baselineRows": []
+  }
+}

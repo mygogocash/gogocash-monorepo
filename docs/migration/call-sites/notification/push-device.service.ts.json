@@ -1,0 +1,15 @@
+{
+  "file": "notification/push-device.service.ts",
+  "module": "notification",
+  "calls": 2,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "User",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

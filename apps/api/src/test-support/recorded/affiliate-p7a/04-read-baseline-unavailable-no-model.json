@@ -1,0 +1,24 @@
+{
+  "call": {
+    "fn": "readFeedBaseline",
+    "source": "involve",
+    "model": "absent"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "count": null,
+      "unavailable": true
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [],
+    "activityCalls": [],
+    "alertCalls": [],
+    "offerChanges": [],
+    "baselineChanges": [],
+    "offerRows": [],
+    "baselineRows": []
+  }
+}

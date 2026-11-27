@@ -1,0 +1,25 @@
+{
+  "call": {
+    "service": "InvolveMintQuotaService",
+    "method": "assertAllows",
+    "userId": "6398a1000000000000000005",
+    "merchantId": 501
+  },
+  "output": {
+    "result": {
+      "ok": true
+    }
+  },
+  "effects": {
+    "commands": [],
+    "warnings": [],
+    "unmapped_rejection_notes": [],
+    "rejection_reason_note_maps": [],
+    "affiliate_mint_reservations": [],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
+    "opsAlertCalls": []
+  }
+}

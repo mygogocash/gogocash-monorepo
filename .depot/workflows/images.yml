@@ -195,6 +195,20 @@ jobs:
           project: 8jr212srbj
           files: docker-bake.hcl
           targets: ${{ steps.lane.outputs.group }}
+          # Any build in project 8jr212srbj can write its cache. Depot CI
+          # injects a job token into every job, and a pull-request job has
+          # built here with one (#7026 open item O1). So this runs
+          # `depot bake --no-cache`, and the release images reuse no
+          # build-step layer: every RUN, and every later step in its stage,
+          # re-runs. Each stage's base image, the two `# syntax` frontend
+          # images and the WORKDIR before each stage's first RUN can still
+          # come from this cache. Any build in the project can edit or plant
+          # those entries (Depot's security page), and BuildKit saves cache
+          # entries it imports into the builder's own cache. The bake also
+          # still writes its own layers to the cache. Only the Depot-side
+          # control, which is Fronk's, closes this: keeping pull-request jobs
+          # from building in the project (#7011).
+          no-cache: true
           save: true
           push: true
           lint: true
@@ -404,6 +418,9 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
+          # No npm cache (#6768): a pull request job can save the entry this
+          # would restore, and the Railway write token is in a later step.
+          package-manager-cache: false
       - name: Install pinned Railway CLI
         run: npm install --global @railway/cli@5.28.1
       - name: Repin, redeploy, and verify the served digest

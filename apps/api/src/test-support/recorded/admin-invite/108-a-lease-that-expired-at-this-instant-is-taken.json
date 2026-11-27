@@ -1,0 +1,254 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "invite",
+    "email": "new.admin@example.invalid",
+    "role": "editor",
+    "actor": {
+      "id": "synthetic-inviter-17",
+      "label": "inviter@example.invalid",
+      "role": "superadmin"
+    },
+    "scope": "<none>",
+    "access": "<HQ_ACCESS, the default>"
+  },
+  "output": {
+    "answered": {
+      "message": "Invitation accepted for delivery",
+      "deliveryStatus": "accepted"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "email": "new.admin@example.invalid"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "admin_invite_states",
+        "filter": {
+          "$or": [
+            {
+              "leaseOwner": null
+            },
+            {
+              "leaseExpiresAt": null
+            },
+            {
+              "leaseExpiresAt": {
+                "$lte": {
+                  "$date": "2099-11-15T06:48:00.000Z"
+                }
+              }
+            }
+          ],
+          "email": "new.admin@example.invalid"
+        },
+        "update": {
+          "$setOnInsert": {
+            "email": "new.admin@example.invalid",
+            "activeTokenHash": null,
+            "createdAt": {
+              "$date": "2099-11-15T06:48:00.000Z"
+            },
+            "__v": 0
+          },
+          "$set": {
+            "leaseOwner": "<random 16 bytes 1 of the step>",
+            "leaseExpiresAt": {
+              "$date": "2099-11-15T06:50:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-11-15T06:48:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admintokens",
+        "document": {
+          "email": "new.admin@example.invalid",
+          "tokenHash": "<sha256 of random 32 bytes 2 of the step>",
+          "purpose": "invite",
+          "role": "editor",
+          "scope": {
+            "kind": "hq"
+          },
+          "expiresAt": {
+            "$date": "2099-11-22T06:48:00.000Z"
+          },
+          "usedAt": null,
+          "createdAt": {
+            "$date": "2099-11-15T06:48:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-15T06:48:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "admin_invite_states",
+        "filter": {
+          "email": "new.admin@example.invalid",
+          "leaseOwner": "<random 16 bytes 1 of the step>"
+        },
+        "update": {
+          "$set": {
+            "activeTokenHash": "<sha256 of random 32 bytes 2 of the step>",
+            "leaseOwner": null,
+            "leaseExpiresAt": null,
+            "updatedAt": {
+              "$date": "2099-11-15T06:48:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-15T06:48:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "synthetic-inviter-17",
+          "actor_label": "inviter@example.invalid",
+          "action": "admin_user.invited",
+          "entity_type": "admin_user",
+          "entity_id": "new.admin@example.invalid",
+          "summary": "Invited admin user new.admin@example.invalid",
+          "metadata": {
+            "email": "new.admin@example.invalid",
+            "role": "editor",
+            "scope": {
+              "kind": "hq"
+            }
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"email\":\"new.admin@example.invalid\"},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true,\"collation\":{\"locale\":\"en\",\"strength\":2}}",
+      "findAndModify admin_invite_states {\"findAndModify\":\"admin_invite_states\",\"query\":{\"$or\":[{\"leaseOwner\":null},{\"leaseExpiresAt\":null},{\"leaseExpiresAt\":{\"$lte\":{\"$date\":\"2099-11-15T06:48:00.000Z\"}}}],\"email\":\"new.admin@example.invalid\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$setOnInsert\":{\"email\":\"new.admin@example.invalid\",\"activeTokenHash\":null,\"createdAt\":{\"$date\":\"2099-11-15T06:48:00.000Z\"},\"__v\":0},\"$set\":{\"leaseOwner\":\"<random 16 bytes 1 of the step>\",\"leaseExpiresAt\":{\"$date\":\"2099-11-15T06:50:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T06:48:00.000Z\"}}}}",
+      "findAndModify admin_invite_states {\"findAndModify\":\"admin_invite_states\",\"query\":{\"email\":\"new.admin@example.invalid\",\"leaseOwner\":\"<random 16 bytes 1 of the step>\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"activeTokenHash\":\"<sha256 of random 32 bytes 2 of the step>\",\"leaseOwner\":null,\"leaseExpiresAt\":null,\"updatedAt\":{\"$date\":\"2099-11-15T06:48:00.000Z\"}}}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T06:48:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"synthetic-inviter-17\",\"actor_label\":\"inviter@example.invalid\",\"action\":\"admin_user.invited\",\"entity_type\":\"admin_user\",\"entity_id\":\"new.admin@example.invalid\",\"summary\":\"Invited admin user new.admin@example.invalid\",\"metadata\":{\"email\":\"new.admin@example.invalid\",\"role\":\"editor\",\"scope\":{\"kind\":\"hq\"}},\"_id\":{\"$oid\":\"f448c02001030a0103000002\"},\"__v\":0}],\"ordered\":true}",
+      "insert admintokens {\"insert\":\"admintokens\",\"documents\":[{\"email\":\"new.admin@example.invalid\",\"tokenHash\":\"<sha256 of random 32 bytes 2 of the step>\",\"purpose\":\"invite\",\"role\":\"editor\",\"scope\":{\"kind\":\"hq\"},\"expiresAt\":{\"$date\":\"2099-11-22T06:48:00.000Z\"},\"usedAt\":null,\"_id\":{\"$oid\":\"f448c02001030a0103000001\"},\"createdAt\":{\"$date\":\"2099-11-15T06:48:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T06:48:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admintokens": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448c02001030a0103000001"
+            },
+            "createdAt": {
+              "$date": "2099-11-15T06:48:00.000Z"
+            },
+            "email": "new.admin@example.invalid",
+            "expiresAt": {
+              "$date": "2099-11-22T06:48:00.000Z"
+            },
+            "purpose": "invite",
+            "role": "editor",
+            "scope": {
+              "kind": "hq"
+            },
+            "tokenHash": "<sha256 of random 32 bytes 2 of the step>",
+            "updatedAt": {
+              "$date": "2099-11-15T06:48:00.000Z"
+            },
+            "usedAt": null
+          }
+        }
+      ],
+      "admin_invite_states": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "17a003000000000000000003"
+            },
+            "activeTokenHash": "<sha256 of random 32 bytes 2 of the step>",
+            "createdAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "email": "new.admin@example.invalid",
+            "leaseExpiresAt": null,
+            "leaseOwner": null,
+            "updatedAt": {
+              "$date": "2099-11-15T06:48:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448c02001030a0103000002"
+            },
+            "action": "admin_user.invited",
+            "actor_id": "synthetic-inviter-17",
+            "actor_label": "inviter@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "new.admin@example.invalid",
+            "entity_type": "admin_user",
+            "metadata": {
+              "email": "new.admin@example.invalid",
+              "role": "editor",
+              "scope": {
+                "kind": "hq"
+              }
+            },
+            "occurred_at": {
+              "$date": "2099-11-15T06:48:00.000Z"
+            },
+            "summary": "Invited admin user new.admin@example.invalid"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [
+      {
+        "standIn": "EmailService.sendEmail",
+        "to": "new.admin@example.invalid",
+        "subject": "You're invited to GoGoCash Admin",
+        "text": "You've been invited to GoGoCash Admin as editor. Set your password: https://admin.example.invalid/accept-invite?token=<random 32 bytes 2 of the step>&email=new.admin%40example.invalid (expires in 7 days)",
+        "tags": {
+          "event": "admin.invite",
+          "category": "admin_account"
+        },
+        "html": "<the branded admin invite for the role and link in text>"
+      }
+    ],
+    "injected": []
+  }
+}

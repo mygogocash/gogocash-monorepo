@@ -1,0 +1,29 @@
+{
+  "why": "These migrations were merged before the linter (#6408 Part 4). The migration runner records each file's SHA-256 when it applies it and then refuses a changed file, so a migration that may have run must not change. scripts/lint-postgres-migrations.mjs skips a file listed here while its bytes match the SHA-256 below, and checks it in full once they differ. Each finding is a CREATE on a table the same file creates, with no SET LOCAL timeouts, and in 0005 the exact_decimal domain (D11 rule 1). The findings are rule@line, as Squawk 2.72.0 reports them; scripts/lint-postgres-migrations.test.mjs checks them.",
+  "files": [
+    {
+      "name": "0003_points.sql",
+      "sha256": "ab815f968cb55e4f68dc8d8ebac6c81a0bc7a00e420a2991fcc27ea2420b30f1",
+      "findings": ["require-lock-timeout@105", "require-statement-timeout@105"]
+    },
+    {
+      "name": "0005_core_users.sql",
+      "sha256": "ee40509bf3e4f85ba3eab419cd972fdc53e15a7a18c1198aac585c51e26d74a1",
+      "findings": [
+        "require-lock-timeout@47",
+        "require-statement-timeout@47",
+        "ban-create-domain-with-constraint@48"
+      ]
+    },
+    {
+      "name": "0006_core_conversions.sql",
+      "sha256": "0e307ad164f72c1113aae024ee2e72821636c0e508463b9b4bbb7fe2dbe5c2c1",
+      "findings": ["require-lock-timeout@162", "require-statement-timeout@162"]
+    },
+    {
+      "name": "0007_core_withdraws_and_balances.sql",
+      "sha256": "8cc0ef00510cd29bbf7fb84a46dd5be4265d3b8304d06d25d534a1b0232d9751",
+      "findings": ["require-lock-timeout@412", "require-statement-timeout@412"]
+    }
+  ]
+}

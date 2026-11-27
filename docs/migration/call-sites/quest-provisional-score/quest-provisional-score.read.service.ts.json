@@ -1,0 +1,30 @@
+{
+  "file": "quest-provisional-score/quest-provisional-score.read.service.ts",
+  "module": "quest-provisional-score",
+  "calls": 10,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "QuestProvisionalScoreJob",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "QuestProvisionalScoreLease",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "Quest",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "QuestUserScoreProjection",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

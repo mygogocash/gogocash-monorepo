@@ -13,6 +13,8 @@
  *
  * Conclusions come from GitHub check-runs only: `depot ci status` reports
  * `finished` for both pass and fail, so it can never be the verdict source.
+ * Only runs from the apps in .depot/check-run-apps.json count, and a list
+ * that cannot be read or used leaves every lane's checks unread (a problem).
  *
  * Exit code 1 when anything is stale, failed, or unreadable — so it can gate.
  */
@@ -20,6 +22,15 @@
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
+import { scrubGitEnv } from "./lib/scrub-git-env.mjs";
+
+import {
+  CHECK_RUN_APPS_FILE,
+  CheckRunAppsError,
+  isAcceptedApp,
+  loadCheckRunApps,
+  otherApps,
+} from "./ci/check-run-apps.mjs";
 import {
   describeNonRailwayOrigin,
   LANES,
@@ -110,24 +121,43 @@ export function describeLaneGap({ behind, ahead, source }) {
   };
 }
 
-/** Pick the newest run per interesting check name from a check-runs payload. */
-export function checkConclusions(checkRuns) {
+/**
+ * Each interesting check's state from every check run on a commit. Only runs
+ * from `apps` (loadCheckRunApps) count. A name whose runs all came from other
+ * apps reads "untrusted: ...", which no check accepts, so a fallback run that
+ * failed is never taken for an absent optional check. Of the accepted runs,
+ * the newest that is not success or skipped is reported, else the newest.
+ */
+export function checkConclusions(checkRuns, apps) {
+  if (!Array.isArray(apps) || apps.length === 0) {
+    throw new CheckRunAppsError("no accepted check-run app list");
+  }
   const runs = Array.isArray(checkRuns) ? checkRuns : [];
+  const stateOf = (run) => run.conclusion ?? run.status ?? "unknown";
   return INTERESTING_CHECKS.map(({ name, required }) => {
-    const matches = runs
-      .filter((run) => typeof run?.name === "string" && run.name.includes(name))
+    const named = runs.filter(
+      (run) => typeof run?.name === "string" && run.name.includes(name),
+    );
+    const matches = named
+      .filter((run) => isAcceptedApp(run, apps))
       .sort((a, b) =>
         String(b.started_at ?? "").localeCompare(String(a.started_at ?? "")),
       );
-    const newest = matches[0];
-    return {
-      name,
-      required,
-      conclusion: newest
-        ? (newest.conclusion ?? newest.status ?? "unknown")
-        : "absent",
-    };
+    const shown =
+      matches.find((run) => !["success", "skipped"].includes(stateOf(run))) ??
+      matches[0];
+    let conclusion = "absent";
+    if (shown) conclusion = stateOf(shown);
+    else if (named.length > 0) conclusion = `untrusted: ${otherApps(named)}`;
+    return { name, required, conclusion };
   });
+}
+
+/** A required check passes on success only; an optional one also when absent or skipped. */
+export function isAcceptableConclusion({ required, conclusion }) {
+  return (required ? ["success"] : ["success", "absent", "skipped"]).includes(
+    conclusion,
+  );
 }
 
 /**
@@ -153,19 +183,66 @@ export function manifestFreshness(manifest, laneSha, served) {
 }
 
 function git(args) {
-  return execFileSync("git", args, { encoding: "utf8" }).trim();
+  return execFileSync("git", args, {
+    encoding: "utf8",
+    env: { ...scrubGitEnv(), GIT_TERMINAL_PROMPT: "0" },
+  }).trim();
 }
 
+// filter=all and every page: a newer run of a name cannot hide an older one.
 function githubCheckRuns(sha) {
   const output = execFileSync(
     "gh",
     [
       "api",
-      `repos/mygogocash/gogocash-monorepo/commits/${sha}/check-runs?filter=latest&per_page=100`,
+      "--paginate",
+      "--slurp",
+      `repos/mygogocash/gogocash-monorepo/commits/${sha}/check-runs?filter=all&per_page=100`,
     ],
-    { encoding: "utf8", maxBuffer: 4 * 1024 * 1024 },
+    { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
   );
-  return JSON.parse(output).check_runs ?? [];
+  const pages = JSON.parse(output);
+  if (
+    !Array.isArray(pages) ||
+    pages.length === 0 ||
+    !pages.every((page) => Array.isArray(page?.check_runs))
+  ) {
+    throw new Error("check-runs unreadable");
+  }
+  const runs = pages.flatMap((page) => page.check_runs);
+  if (runs.length !== pages[0].total_count) {
+    throw new Error("check-runs incomplete");
+  }
+  return runs;
+}
+
+/**
+ * One lane tip's check lines and problems. `readRuns(sha)` lists every check
+ * run on the commit; the accepted apps come from `appsFile`, this checkout's
+ * list. A list that cannot be read or used reads no check and is a problem.
+ */
+export function laneChecks(
+  lane,
+  sha,
+  { readRuns = githubCheckRuns, appsFile = CHECK_RUN_APPS_FILE } = {},
+) {
+  const lines = [];
+  const problems = [];
+  try {
+    const apps = loadCheckRunApps(appsFile);
+    for (const check of checkConclusions(readRuns(sha), apps)) {
+      lines.push(`     ${check.name.padEnd(30)} ${check.conclusion}`);
+      if (!isAcceptableConclusion(check)) {
+        problems.push(`${lane} check '${check.name}' is ${check.conclusion}`);
+      }
+    }
+  } catch (error) {
+    const why =
+      error instanceof CheckRunAppsError ? error.message : "check-runs unreadable";
+    lines.push(`     (${why})`);
+    problems.push(`${lane} ${why}`);
+  }
+  return { lines, problems };
 }
 
 /** Manifest plus the response headers that show whether Railway served it. */
@@ -260,20 +337,9 @@ export async function main() {
     }
 
     say(`   checks @ ${sha[lane].slice(0, 8)}:`);
-    try {
-      for (const check of checkConclusions(githubCheckRuns(sha[lane]))) {
-        say(`     ${check.name.padEnd(30)} ${check.conclusion}`);
-        const acceptable = check.required
-          ? ["success"]
-          : ["success", "absent", "skipped"];
-        if (!acceptable.includes(check.conclusion)) {
-          problems.push(`${lane} check '${check.name}' is ${check.conclusion}`);
-        }
-      }
-    } catch {
-      say("     (check-runs unreadable)");
-      problems.push(`${lane} check-runs unreadable`);
-    }
+    const checks = laneChecks(lane, sha[lane]);
+    for (const line of checks.lines) say(line);
+    problems.push(...checks.problems);
   }
 
   say("");

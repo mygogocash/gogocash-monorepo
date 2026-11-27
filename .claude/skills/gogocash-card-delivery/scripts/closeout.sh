@@ -285,11 +285,21 @@ else
   fi
   # Nor may it close any other ticket that close-guard.sh holds (#5494), --close-card or not.
   closes_held
-  G=$(ghk api "repos/$R/commits/$H/check-runs?filter=latest&per_page=100" \
-    --jq '.check_runs[] | select(.name=="CI / CI gate") | "\(.status) \(.conclusion)"') \
+  # Only gate runs from the apps in .depot/check-run-apps.json count (this checkout's list),
+  # never 219785, Depot Code Access, which every job token can write as. Every gate run on
+  # the head is read (filter=all, every page), and each from those apps must have passed.
+  apps=$(jq -ce '.acceptedCheckApps | select(type == "array" and length > 0 and all(.[]; type == "number" and . == floor and . > 0 and . != 219785))' \
+    "$(cd -P "$(dirname "$0")" && pwd)/../../../../.depot/check-run-apps.json" 2>/dev/null) \
+    || { echo "no usable accepted check-run app list in .depot/check-run-apps.json; GATE NOT GREEN"; exit 3; }
+  G=$(ghk api --paginate "repos/$R/commits/$H/check-runs?filter=all&per_page=100" \
+    --jq '.check_runs[] | select(.name=="CI / CI gate") | {status, conclusion, app: .app.id} | tojson' \
+    | jq -rs --argjson apps "$apps" '[.[] | select(.app as $id | any($apps[]; . == $id))] as $r
+      | if ($r | length) > 0
+        then (first($r[] | select(.status != "completed" or .conclusion != "success")) // $r[0]) | "\(.status) \(.conclusion)"
+        elif length > 0 then "none (not from an accepted app: \([.[].app | tostring] | unique | join(", ")))"
+        else "none" end') \
     || { echo "cannot read the CI gate on $H; GATE NOT GREEN"; exit 3; }
-  G=$(printf '%s\n' "$G" | head -1)
-  echo "head $H branch $BR gate: ${G:-none}"
+  echo "head $H branch $BR gate: $G"
   [ "$G" = "completed success" ] || { echo "GATE NOT GREEN"; exit 3; }
   if [ "$DRAFT" = "true" ]; then ghk pr ready "$pr" --repo "$R" >/dev/null || { echo "could not mark ready"; exit 4; }; fi
   ghk pr merge "$pr" --repo "$R" --squash --match-head-commit "$H" 2>&1 | tail -1

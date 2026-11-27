@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/flash-sales?market=Thailand"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "157",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9d-ShSldR51JEVg9mE8DxZY4G9nhtc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "market must be a two-letter country code.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/flash-sales?market=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "warnings": [],
+    "tables": {
+      "campaigns": [],
+      "locks": [],
+      "activity": []
+    }
+  }
+}

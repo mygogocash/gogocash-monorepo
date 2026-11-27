@@ -1,0 +1,49 @@
+{
+  "call": {
+    "call": "questCompletionSnapshot",
+    "quest": "000000000000000000000004",
+    "user": "000000000000000000000001"
+  },
+  "output": {
+    "ok": {
+      "complete": true,
+      "tasks_completed": 1,
+      "points_awarded": 55
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_progress",
+        "filter": {
+          "quest_id": {
+            "$oid": "000000000000000000000004"
+          },
+          "beneficiary_user_id": {
+            "$oid": "000000000000000000000001"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      }
+    ],
+    "rows": {}
+  }
+}

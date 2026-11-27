@@ -1,0 +1,148 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "invite",
+    "email": "new.admin@example.invalid",
+    "role": "editor",
+    "actor": {
+      "id": "synthetic-inviter-17",
+      "label": "inviter@example.invalid",
+      "role": "superadmin"
+    },
+    "scope": "<none>",
+    "access": "<HQ_ACCESS, the default>"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "email": "new.admin@example.invalid"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "admin_invite_states",
+        "filter": {
+          "$or": [
+            {
+              "leaseOwner": null
+            },
+            {
+              "leaseExpiresAt": null
+            },
+            {
+              "leaseExpiresAt": {
+                "$lte": {
+                  "$date": "2099-11-15T07:05:00.000Z"
+                }
+              }
+            }
+          ],
+          "email": "new.admin@example.invalid"
+        },
+        "update": {
+          "$setOnInsert": {
+            "email": "new.admin@example.invalid",
+            "activeTokenHash": null,
+            "createdAt": {
+              "$date": "2099-11-15T07:05:00.000Z"
+            },
+            "__v": 0
+          },
+          "$set": {
+            "leaseOwner": "<random 16 bytes 1 of the step>",
+            "leaseExpiresAt": {
+              "$date": "2099-11-15T07:07:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-11-15T07:05:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "admin_invite_states",
+        "filter": {
+          "email": "new.admin@example.invalid",
+          "leaseOwner": "<random 16 bytes 1 of the step>"
+        },
+        "update": {
+          "$set": {
+            "leaseOwner": null,
+            "leaseExpiresAt": null,
+            "updatedAt": {
+              "$date": "2099-11-15T07:05:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"email\":\"new.admin@example.invalid\"},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true,\"collation\":{\"locale\":\"en\",\"strength\":2}}",
+      "findAndModify admin_invite_states {\"findAndModify\":\"admin_invite_states\",\"query\":{\"$or\":[{\"leaseOwner\":null},{\"leaseExpiresAt\":null},{\"leaseExpiresAt\":{\"$lte\":{\"$date\":\"2099-11-15T07:05:00.000Z\"}}}],\"email\":\"new.admin@example.invalid\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$setOnInsert\":{\"email\":\"new.admin@example.invalid\",\"activeTokenHash\":null,\"createdAt\":{\"$date\":\"2099-11-15T07:05:00.000Z\"},\"__v\":0},\"$set\":{\"leaseOwner\":\"<random 16 bytes 1 of the step>\",\"leaseExpiresAt\":{\"$date\":\"2099-11-15T07:07:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T07:05:00.000Z\"}}}}",
+      "update admin_invite_states {\"update\":\"admin_invite_states\",\"updates\":[{\"q\":{\"email\":\"new.admin@example.invalid\",\"leaseOwner\":\"<random 16 bytes 1 of the step>\"},\"u\":{\"$set\":{\"leaseOwner\":null,\"leaseExpiresAt\":null,\"updatedAt\":{\"$date\":\"2099-11-15T07:05:00.000Z\"}}}}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_invite_states": [
+        {
+          "op": "inserted",
+          "row": {
+            "activeTokenHash": null,
+            "createdAt": {
+              "$date": "2099-11-15T07:05:00.000Z"
+            },
+            "email": "new.admin@example.invalid",
+            "leaseExpiresAt": null,
+            "leaseOwner": null,
+            "updatedAt": {
+              "$date": "2099-11-15T07:05:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": [
+      {
+        "failed": "AdminToken.create",
+        "nth": 1,
+        "call": [
+          {
+            "email": "new.admin@example.invalid",
+            "purpose": "invite",
+            "role": "editor",
+            "scope": {
+              "kind": "hq"
+            },
+            "tokenHash": "<sha256 of random 32 bytes 2 of the step>",
+            "expiresAt": "2099-11-22T07:05:00.000Z",
+            "usedAt": null
+          }
+        ]
+      }
+    ]
+  }
+}

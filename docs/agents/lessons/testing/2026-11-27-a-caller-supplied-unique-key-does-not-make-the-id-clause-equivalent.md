@@ -1,0 +1,5 @@
+# A caller-supplied unique key does not make the id clause equivalent
+
+- Lesson: Before marking an `_id` clause result-equivalent because another clause of the same filter hits a unique index, check where that clause's value comes from. When the caller supplies it (an expected email, a handle, a code), the caller can name another row's key, and then `_id` is the only clause that keeps that row unwritten. Add a step where the caller passes another row's key with every other clause met, and drop `_id` as a mutant: it must change the answer and the row effect, not only the recorded command.
+- Why: In #6906 the PR body called the `_id` clause of `replaceVerifiedEmail` (`{ _id: id, email: expectedEmail, email_verified: true }`) result-equivalent because `email_1` is unique. M49 (drop `_id`) changed only the command log on steps 20, 21, 22, 24 and 66 (first pass at 1b0bc6ce23, Medium 1). Step 94 passes the other member's verified address as the expected one: with `_id` the write matches nothing, and without it the write replaces that member's verified email and returns their row. M49 now fails step 94 on the answer and the users row.
+- Source: #6906

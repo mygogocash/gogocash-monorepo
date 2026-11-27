@@ -1,0 +1,59 @@
+{
+  "call": {
+    "service": "UserService",
+    "method": "createFromFirebase",
+    "args": {
+      "id_firebase": "firebase-blocked",
+      "taskV2": true
+    }
+  },
+  "output": {
+    "threw": "ServiceUnavailableException",
+    "status": 503,
+    "response": {
+      "code": "CENTRAL_REGISTRATION_REQUIRED",
+      "message": "New accounts must use the verified transactional registration service."
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "users": [],
+    "visits": [],
+    "funnels": [],
+    "outbox": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralfunneldays",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

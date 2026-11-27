@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { REJECTION_REASON_PORT_PROVIDER } from 'src/involve/rejection-reason.mongo.adapter';
 import { RejectionReasonService } from 'src/involve/rejection-reason.service';
 import {
   RejectionReasonNoteMap,
@@ -35,6 +36,7 @@ import {
   withInstalled,
   type Install,
 } from '../testing/admin-identity-recording';
+import { ADMIN_ACCOUNTS_PORT_PROVIDER } from '../user-admin/admin-accounts.mongo.adapter';
 import {
   UserAdmin,
   UserAdminSchema,
@@ -97,7 +99,13 @@ const hoursBefore = (hours: number) =>
     AdminRoleModule,
   ],
   controllers: [RejectionReasonsAdminController],
-  providers: [RejectionReasonService, AdminActivityService],
+  providers: [
+    RejectionReasonService,
+    REJECTION_REASON_PORT_PROVIDER,
+    AdminActivityService,
+    // #6402 Part 14: the controller's admin accounts port (saver labels).
+    ADMIN_ACCOUNTS_PORT_PROVIDER,
+  ],
 })
 class RejectionReasonsRecordedModule {}
 

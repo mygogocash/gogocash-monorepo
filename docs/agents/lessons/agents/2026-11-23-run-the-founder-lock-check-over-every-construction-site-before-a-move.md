@@ -1,0 +1,5 @@
+# Run the founder-lock check over every construction site before a move
+
+- Lesson: Before building a Part that moves a path behind a port, list every file that builds the service or its adapter by hand (`git grep -l -E "new (<Service>|<Adapter>)\("` over `apps/api`) and run `node scripts/risk-tier.mjs --founder-locked --files` over that list, not only over the files you plan to edit. A locked spec that builds the adapter by hand and runs the moved path needs a test-only edit, so the brief must authorize it before you start, or the Part stops at its last step.
+- Why: #6466 Part 9's brief forbade every edit under `withdraw/`, but `withdraw/partner-pull-takeover.mongo.spec.ts` builds the adapter with five arguments while it runs the cashback lock and the take-back line with no session (an admin refresh, the legacy fenced path). After the move those run on the adapter, which then had no User or Fee Structure model, and 13 of its 27 steps failed; a relocated copy with two more adapter arguments passed all 27.
+- Source: #6978 (#6466 Part 9)

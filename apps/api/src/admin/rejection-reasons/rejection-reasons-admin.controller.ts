@@ -9,11 +9,9 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { IsIn, IsString, MaxLength, MinLength } from 'class-validator';
 import { Request } from 'express';
-import { Model, Types } from 'mongoose';
 
 import {
   CONVERSION_REJECTION_REASON_TYPES,
@@ -32,7 +30,7 @@ import { Roles } from '../roles.decorator';
 import { RolesGuard } from '../roles.guard';
 import { isHqCountrySet } from '../scope/admin-geo-scope';
 import { AdminScopeService } from '../scope/admin-scope.service';
-import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
+import { AdminAccountsPort } from '../user-admin/admin-accounts.port';
 
 const REJECTION_REASONS_HQ_ONLY =
   'Unsorted rejection notes are for head-office admins only.';
@@ -68,8 +66,8 @@ export class RejectionReasonsAdminController {
     private readonly rejectionReasons: RejectionReasonService,
     private readonly adminScope: AdminScopeService,
     private readonly adminActivity: AdminActivityService,
-    @InjectModel(UserAdmin.name)
-    private readonly userAdminModel: Model<UserAdmin>,
+    // #6402 Part 14: the saver labels' admin read, behind the data-access layer.
+    private readonly accounts: AdminAccountsPort,
   ) {}
 
   @Roles('viewer')
@@ -169,26 +167,7 @@ export class RejectionReasonsAdminController {
     const labels = new Map<string, string>();
     if (unique.length === 0) return labels;
 
-    const objectIds = unique
-      .filter((id) => Types.ObjectId.isValid(id))
-      .map((id) => new Types.ObjectId(id));
-    const rows = await this.userAdminModel
-      .find(
-        objectIds.length > 0
-          ? {
-              $or: [
-                { _id: { $in: objectIds } },
-                { email: { $in: unique } },
-                { username: { $in: unique } },
-              ],
-            }
-          : {
-              $or: [{ email: { $in: unique } }, { username: { $in: unique } }],
-            },
-        { email: 1, username: 1 },
-      )
-      .lean()
-      .exec();
+    const rows = await this.accounts.findAdminLabels(unique);
 
     for (const row of rows) {
       const label =

@@ -28,6 +28,11 @@ import { BrandGroupingPort } from './brand-grouping.port';
 import { BrandGrouping } from './brand-grouping.schema';
 import { BrandGroupingService } from './brand-grouping.service';
 import { BrandJoinController } from './brand-join.controller';
+import {
+  BRAND_JOIN_PORT_PROVIDER,
+  MongoBrandJoinAdapter,
+} from './brand-join.mongo.adapter';
+import { BrandJoinPort } from './brand-join.port';
 import { BrandJoin } from './brand-join.schema';
 import { BrandJoinService } from './brand-join.service';
 
@@ -120,6 +125,32 @@ describe('BrandGroupingModule wiring (#2875)', () => {
     ).toEqual([
       { index: 3, param: getModelToken(BrandRoute.name) },
       { index: 2, param: getModelToken(BrandGrouping.name) },
+      { index: 1, param: getModelToken(Brand.name) },
+      { index: 0, param: getModelToken(Offer.name) },
+    ]);
+  });
+
+  it('provides the port the brand join reads and writes through (#6402 Part 38)', () => {
+    expect(providersOf(BrandGroupingModule)).toContain(
+      BRAND_JOIN_PORT_PROVIDER,
+    );
+    expect(BRAND_JOIN_PORT_PROVIDER).toEqual({
+      provide: BrandJoinPort,
+      useClass: MongoBrandJoinAdapter,
+    });
+    // The service takes the port first and holds no model.
+    expect(
+      Reflect.getMetadata(PARAMTYPES_METADATA, BrandJoinService) as unknown[],
+    ).toEqual([BrandJoinPort, CategoryIntegrityService, AdminActivityService]);
+    expect(
+      Reflect.getMetadata('self:paramtypes', BrandJoinService),
+    ).toBeUndefined();
+    // The adapter takes the four models, in the order the module registers them.
+    expect(
+      Reflect.getMetadata('self:paramtypes', MongoBrandJoinAdapter),
+    ).toEqual([
+      { index: 3, param: getModelToken(BrandRoute.name) },
+      { index: 2, param: getModelToken(BrandJoin.name) },
       { index: 1, param: getModelToken(Brand.name) },
       { index: 0, param: getModelToken(Offer.name) },
     ]);

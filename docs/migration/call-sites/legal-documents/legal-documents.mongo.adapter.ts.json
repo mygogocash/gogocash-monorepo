@@ -1,0 +1,20 @@
+{
+  "file": "legal-documents/legal-documents.mongo.adapter.ts",
+  "module": "legal-documents",
+  "calls": 14,
+  "inTransaction": 6,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "LegalDocumentRevision",
+      "calls": 10,
+      "passingSession": 4
+    },
+    {
+      "model": "LegalDocument",
+      "calls": 4,
+      "passingSession": 2
+    }
+  ]
+}

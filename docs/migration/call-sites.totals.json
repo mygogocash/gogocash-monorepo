@@ -9,34 +9,29 @@
     "populate calls": "Calls counted by the scan of #6362 as `populate`."
   },
   "counts": {
-    "model calls": 2596,
-    "model calls that pass a session": 451,
-    "injected models": 779,
-    "files that inject models": 270,
-    "raw driver rows": 241,
+    "model calls": 2517,
+    "model calls that pass a session": 427,
+    "injected models": 786,
+    "files that inject models": 267,
+    "raw driver rows": 240,
     "aggregation rows": 119,
     "populate calls": 33
   },
   "byMethod": [
     {
       "method": "find",
-      "calls": 552,
-      "inTransaction": 28
+      "calls": 546,
+      "inTransaction": 27
     },
     {
       "method": "findOne",
-      "calls": 531,
-      "inTransaction": 115
+      "calls": 506,
+      "inTransaction": 106
     },
     {
       "method": "updateOne",
-      "calls": 323,
-      "inTransaction": 50
-    },
-    {
-      "method": "findById",
-      "calls": 266,
-      "inTransaction": 37
+      "calls": 310,
+      "inTransaction": 47
     },
     {
       "method": "findOneAndUpdate",
@@ -44,14 +39,19 @@
       "inTransaction": 109
     },
     {
+      "method": "findById",
+      "calls": 243,
+      "inTransaction": 29
+    },
+    {
       "method": "create",
-      "calls": 154,
-      "inTransaction": 54
+      "calls": 151,
+      "inTransaction": 53
     },
     {
       "method": "countDocuments",
-      "calls": 131,
-      "inTransaction": 10
+      "calls": 126,
+      "inTransaction": 9
     },
     {
       "method": "aggregate",
@@ -60,28 +60,28 @@
     },
     {
       "method": "updateMany",
-      "calls": 56,
+      "calls": 55,
       "inTransaction": 16
     },
     {
       "method": "deleteMany",
-      "calls": 53,
-      "inTransaction": 3
+      "calls": 51,
+      "inTransaction": 1
     },
     {
       "method": "exists",
-      "calls": 46,
+      "calls": 45,
       "inTransaction": 1
     },
     {
       "method": "findByIdAndUpdate",
-      "calls": 45,
+      "calls": 44,
       "inTransaction": 12
     },
     {
       "method": "deleteOne",
-      "calls": 35,
-      "inTransaction": 7
+      "calls": 36,
+      "inTransaction": 8
     },
     {
       "method": "distinct",

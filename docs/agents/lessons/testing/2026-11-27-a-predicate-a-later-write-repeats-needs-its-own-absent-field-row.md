@@ -1,0 +1,5 @@
+# A predicate a later write repeats needs a row the earlier write leaves alone
+
+- Lesson: Count predicates, not fields, when you store rows without a field. When a method sends two writes that filter on the same field and the first write also sets that field, a row the first write takes never reaches the second write without the field. Store a second row without the field that the first write refuses on another predicate (switched off, not approved), so the later write's predicate alone decides it. Then run each write's skip-missing mutant on its own and check that each changes a row of its own.
+- Why: `hideProgrammesMissingFromFeed` tests `partner_availability: { $ne: 'unavailable' }` in its find, in write 1 and again in write 2, and write 1 sets the field to `unavailable`. The re-check of #6895 at `9957544` asked for one live row per absent field. In step 72 the skip-missing mutant of write 2 (SM02) changed only the switched-off row stored without the field and left the live one as recorded, so with live rows alone it would still have died by command text only.
+- Source: #6895 (fix round 3, step `72-hide-missing-rows-without-liveness-fields`)

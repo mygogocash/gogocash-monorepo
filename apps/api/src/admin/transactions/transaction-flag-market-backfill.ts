@@ -1,10 +1,14 @@
-import { Types } from 'mongoose';
-
 import {
   HQ_ACCESS,
   activityGeoMetadata,
   marketCodesOf,
 } from '../scope/admin-geo-scope';
+import type {
+  TransactionFlagEvent,
+  TransactionKind,
+  TransactionMarketRow,
+  TransactionsPort,
+} from './transactions.port';
 
 /**
  * #5305: `backfill:transaction-flag-market` gives each `transaction.flag`
@@ -40,34 +44,21 @@ export const TRANSACTION_FLAG_MARKET_BACKFILL_FILTER = {
   'metadata.market': { $exists: false },
 } as const;
 
-type FlagEvent = {
-  _id: unknown;
-  entity_type?: unknown;
-  entity_id?: unknown;
-};
+type MarketRow = TransactionMarketRow | null;
 
-type MarketRow = { market?: unknown } | null;
-
-type RowModel = {
-  findById(
-    id: Types.ObjectId,
-    projection: Record<string, 1>,
-  ): { lean(): { exec(): Promise<MarketRow> } };
-};
+/**
+ * #6405 Part 2: the three `TransactionsPort` methods the backfill reads and
+ * writes through: the market of one row, the stream of flag events that name
+ * no market (`TRANSACTION_FLAG_MARKET_BACKFILL_FILTER`), and the guarded
+ * stamp of one event.
+ */
+export type TransactionFlagMarketBackfillPort = Pick<
+  TransactionsPort,
+  'findRowMarket' | 'flagEventsWithoutMarket' | 'stampFlagEventMarket'
+>;
 
 export type TransactionFlagMarketBackfillDeps = {
-  activityModel: {
-    find(
-      filter: Record<string, unknown>,
-      projection: Record<string, 1>,
-    ): { lean(): { cursor(): AsyncIterable<FlagEvent> } };
-    updateOne(
-      filter: Record<string, unknown>,
-      update: { $set: { 'metadata.market': string | string[] } },
-    ): Promise<{ modifiedCount?: number }>;
-  };
-  conversionModel: RowModel;
-  withdrawModel: RowModel;
+  port: TransactionFlagMarketBackfillPort;
 };
 
 export type TransactionFlagMarketBackfillReport = {
@@ -99,35 +90,20 @@ export async function runTransactionFlagMarketBackfill(
   };
   // Each row read once: a row flagged and then unflagged has two events.
   const rows = new Map<string, MarketRow>();
-  const rowOf = async (event: FlagEvent): Promise<MarketRow> => {
+  const rowOf = async (event: TransactionFlagEvent): Promise<MarketRow> => {
     const rowId = String(event.entity_id ?? '');
     // The route writes the row's 24-hex id; anything else names no row.
     if (!/^[0-9a-f]{24}$/i.test(rowId)) return null;
-    const model =
-      event.entity_type === 'withdrawal'
-        ? deps.withdrawModel
-        : deps.conversionModel;
+    const kind: TransactionKind =
+      event.entity_type === 'withdrawal' ? 'withdrawal' : 'conversion';
     const key = `${String(event.entity_type)}:${rowId.toLowerCase()}`;
     if (!rows.has(key)) {
-      rows.set(
-        key,
-        await model
-          .findById(new Types.ObjectId(rowId), { market: 1 })
-          .lean()
-          .exec(),
-      );
+      rows.set(key, await deps.port.findRowMarket(kind, rowId));
     }
     return rows.get(key) ?? null;
   };
 
-  const cursor = deps.activityModel
-    .find(TRANSACTION_FLAG_MARKET_BACKFILL_FILTER, {
-      _id: 1,
-      entity_type: 1,
-      entity_id: 1,
-    })
-    .lean()
-    .cursor();
+  const cursor = deps.port.flagEventsWithoutMarket();
   for await (const event of cursor) {
     report.scanned += 1;
     try {
@@ -148,11 +124,8 @@ export async function runTransactionFlagMarketBackfill(
         report.stamped += 1;
         continue;
       }
-      const result = await deps.activityModel.updateOne(
-        { _id: event._id, 'metadata.market': { $exists: false } },
-        { $set: { 'metadata.market': market } },
-      );
-      if (result.modifiedCount === 1) report.stamped += 1;
+      const stamped = await deps.port.stampFlagEventMarket(event._id, market);
+      if (stamped) report.stamped += 1;
       else report.skipped_changed += 1;
     } catch {
       // Counted, and the CLI exits non-zero when any read or write failed.

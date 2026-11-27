@@ -1,0 +1,5 @@
+# Count a recorded difference only in `injected` as command text, not an answer
+
+- Lesson: A failure hook that keeps the hooked call's arguments (`injected[].call`: the filter and options of a call that is never sent) changes with any mutant of that call's text, and the answers-only mode drops `commands` and `wire` but keeps `injected`. So in a mutant audit, name the sections each failed step differs in, and count a kill as an answer only when its output, rows, logs or stand-in calls changed; a step that differs only in `injected` died on command text. A kill list that names at least one step with no argument-keeping hook is an answer kill by construction.
+- Why: #7091 review N1 at 87ed9ee: the skip-missing mutants S1 to S4 "failed by an answer" only at the hooked steps 112, 113, 215 and 421; and #7093 at 6a947d2 counted A15 and A37 among "44 of 45 by an answer in PR A's recordings", although their only recorded failures, 129 and 421, differ only in `injected` (re-run at the fix round's head), so the count is 42 of 45.
+- Source: #7093

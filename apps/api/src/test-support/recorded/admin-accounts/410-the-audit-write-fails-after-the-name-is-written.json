@@ -1,0 +1,115 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "updateOwnProfile",
+    "id": "14a001000000000000000002",
+    "username": "Renamed Admin",
+    "actor": {
+      "id": "14a001000000000000000002",
+      "label": "admin-2@example.invalid"
+    }
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "14a001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "14a001000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "username": "Renamed Admin",
+            "updatedAt": {
+              "$date": "2099-11-15T11:50:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"14a001000000000000000002\"}},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify useradmins {\"findAndModify\":\"useradmins\",\"query\":{\"_id\":{\"$oid\":\"14a001000000000000000002\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"password\":0},\"update\":{\"$set\":{\"username\":\"Renamed Admin\",\"updatedAt\":{\"$date\":\"2099-11-15T11:50:00.000Z\"}}}}"
+    ],
+    "rows": {
+      "useradmins": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "14a001000000000000000002"
+            },
+            "createdAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "email": "admin-2@example.invalid",
+            "password": "<bcrypt, cost 04, of password A>",
+            "role": "superadmin",
+            "scope": {
+              "kind": "hq"
+            },
+            "session_version": 3,
+            "updatedAt": {
+              "$date": "2099-11-15T11:50:00.000Z"
+            },
+            "username": "Renamed Admin"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": [
+      {
+        "failed": "AdminActivityEvent.create",
+        "nth": 1,
+        "call": [
+          {
+            "occurred_at": {
+              "$date": "2099-11-15T11:50:00.000Z"
+            },
+            "actor_type": "admin",
+            "actor_id": "14a001000000000000000002",
+            "actor_label": "admin-2@example.invalid",
+            "action": "admin_user.profile_updated",
+            "entity_type": "admin_user",
+            "entity_id": "14a001000000000000000002",
+            "summary": "Updated display name for admin user admin-2@example.invalid",
+            "metadata": {
+              "email": "admin-2@example.invalid",
+              "previous_username": "Synthetic Admin 2",
+              "username": "Renamed Admin"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

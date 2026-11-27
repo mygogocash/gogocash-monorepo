@@ -1,0 +1,25 @@
+{
+  "file": "admin/membership/membership.mongo.adapter.ts",
+  "module": "admin/membership",
+  "calls": 13,
+  "inTransaction": 7,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "MembershipTier",
+      "calls": 6,
+      "passingSession": 5
+    },
+    {
+      "model": "Membership",
+      "calls": 5,
+      "passingSession": 2
+    },
+    {
+      "model": "User",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

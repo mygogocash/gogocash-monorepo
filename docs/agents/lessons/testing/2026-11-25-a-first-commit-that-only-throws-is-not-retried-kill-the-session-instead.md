@@ -1,0 +1,5 @@
+# A first commit that only throws is not retried: kill the session, then send the real commit
+
+- Lesson: To make the first commit of a `withTransaction` fail inside a recorded step, wrap the session's `commitTransaction`. On its first call run `admin.command({ killSessions: [{ id: session.id.id }] })`, then send the real commit. The server has aborted the open transaction, so the commit answers NoSuchTransaction with the TransientTransactionError label and the driver runs the whole callback again. A first commit that only throws a labelled error is not retried: the driver's own transaction is still in progress, and `withTransaction` rejects with `Transaction already in progress`.
+- Why: The last write of a transaction has no later failure in the callback to show it rolled back. On #6918 (driver 7.8.0, MongoDB 8.3.7) the thrown-error form ran the callback once and rejected. The kill-session form ran it twice and committed once, so an outbox insert sent outside the session met its own first row as a duplicate key and the answer changed from a new account to an error.
+- Source: #6918

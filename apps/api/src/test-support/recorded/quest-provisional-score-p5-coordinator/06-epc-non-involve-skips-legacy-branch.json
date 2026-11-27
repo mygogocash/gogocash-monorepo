@@ -1,0 +1,35 @@
+{
+  "call": {
+    "service": "QuestProvisionalScoreCoordinator",
+    "method": "enqueuePersistedConversion",
+    "branch": "non_involve_no_legacy_match"
+  },
+  "output": {
+    "ok": true,
+    "value": 0
+  },
+  "effects": {
+    "logs": [],
+    "jobs": [],
+    "leases": [],
+    "states": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$or": [
+            {
+              "source": "impact",
+              "provider_account": "default",
+              "provider_conversion_id": "7005"
+            }
+          ]
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,68 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/flash-sales"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "299",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"12b-3newr29snL/JSJ8ZlsJ0DLC/Xoo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "campaigns": [
+        {
+          "id": "65a000000000000000000001",
+          "market": "TH",
+          "title": "Still Listed",
+          "subtitle": "Still Listed subtitle",
+          "startsAt": "2026-11-15T04:00:00.000Z",
+          "endsAt": "2026-11-15T08:00:00.000Z",
+          "enabled": true,
+          "items": [],
+          "createdAt": "2026-11-15T05:00:00.000Z",
+          "updatedAt": "2026-11-15T05:00:00.000Z"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"op\":\"find\",\"command\":{\"find\":\"flash_sale_campaigns\",\"filter\":{},\"sort\":{\"starts_at\":-1,\"_id\":-1},\"limit\":200}}"
+    ],
+    "warnings": [],
+    "tables": {
+      "campaigns": [
+        {
+          "_id": {
+            "$oid": "65a000000000000000000001"
+          },
+          "market": "TH",
+          "title": "Still Listed",
+          "subtitle": "Still Listed subtitle",
+          "starts_at": {
+            "$date": "2026-11-15T04:00:00.000Z"
+          },
+          "ends_at": {
+            "$date": "2026-11-15T08:00:00.000Z"
+          },
+          "enabled": true,
+          "items": [],
+          "created_by": "seed-admin",
+          "updated_by": "seed-admin",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      ],
+      "locks": [],
+      "activity": []
+    }
+  }
+}

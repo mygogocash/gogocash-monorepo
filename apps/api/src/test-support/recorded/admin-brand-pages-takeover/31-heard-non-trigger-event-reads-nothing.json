@@ -1,0 +1,19 @@
+{
+  "call": {
+    "method": "heard",
+    "event": {
+      "action": "brand.program_order.took_over",
+      "entity_type": "brand",
+      "entity_id": "350200000000000000000001"
+    }
+  },
+  "output": {
+    "returned": null
+  },
+  "effects": {
+    "wire": [],
+    "rows": {},
+    "topBrands": [],
+    "logs": []
+  }
+}

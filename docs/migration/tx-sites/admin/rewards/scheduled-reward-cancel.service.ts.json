@@ -1,0 +1,22 @@
+{
+  "file": "admin/rewards/scheduled-reward-cancel.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "admin/rewards/scheduled-reward-cancel.service.ts",
+      "enclosing": "ScheduledRewardCancelService.cancel",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "scheduledRewardModel",
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+{
+  "call": {
+    "service": "UserService",
+    "method": "replaceVerifiedEmail",
+    "args": {
+      "id": "639907a00000000000000001",
+      "expected": "other@example.test",
+      "next": "next@example.test"
+    }
+  },
+  "output": {
+    "result": null
+  },
+  "effects": {
+    "warnings": [],
+    "users": [],
+    "visits": [],
+    "funnels": [],
+    "outbox": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "639907a00000000000000001"
+          },
+          "email": "other@example.test",
+          "email_verified": true
+        },
+        "update": {
+          "$unset": {
+            "email_undeliverable_at": "",
+            "email_undeliverable_reason": "",
+            "email_undeliverable_fingerprint": ""
+          },
+          "$set": {
+            "email": "next@example.test",
+            "email_verified": true,
+            "email_undeliverable_cleared_at": {
+              "$date": "2026-11-16T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-16T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralfunneldays",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

@@ -1,8 +1,16 @@
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import { Offer } from 'src/offer/schemas/offer.schema';
+import { Point } from 'src/point/schemas/point.schema';
+import { Quest } from 'src/point/schemas/quest.schema';
+import { QUEST_FX_RATE_PROVIDER } from 'src/quest-task-engine/quest-fx-rate.provider';
 import { questScoreChecksum } from 'src/tasks/quest-conversion-score-operator';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
+import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coordinator';
+import { QuestProvisionalScoreEnginePort } from './quest-provisional-score.engine.port';
 import { canonicalQuestScoreProjectionEvidence } from './quest-provisional-score.evidence';
 import {
   QUEST_PROVISIONAL_SCORE_OPERATOR_MODELS,
@@ -33,8 +41,45 @@ import {
   resolveQuestScoreTransitionEventKey,
 } from './quest-provisional-score.service';
 import { TRACKED_PENDING_POLICY } from './quest-provisional-score.policy';
+import { QuestConversionScoreEvent } from './schemas/quest-conversion-score-event.schema';
+import { QuestConversionScoreState } from './schemas/quest-conversion-score-state.schema';
+import { QuestProvisionalScoreLease } from './schemas/quest-provisional-score-lease.schema';
+import { QuestUserScoreProjection } from './schemas/quest-user-score-projection.schema';
 
 const BASE_TIME = new Date('2026-07-01T00:00:00.000Z');
+
+/**
+ * A model stub whose every read answers with its model's name, so an engine
+ * call that reaches another model, or none, shows in the answer.
+ */
+function namedModel(name: string) {
+  const query = (value: unknown) => ({
+    select: () => query(value),
+    sort: () => query(value),
+    limit: () => query(value),
+    lean: () => Promise.resolve(value),
+    then: (
+      resolve: (value: unknown) => unknown,
+      reject?: (error: unknown) => unknown,
+    ) => Promise.resolve(value).then(resolve, reject),
+  });
+  return {
+    find: () => query([name]),
+    findById: () => query({ model: name }),
+    findOne: () => query({ model: name }),
+    findOneAndUpdate: async () => ({ model: name }),
+    updateOne: async () => ({ matchedCount: 1 }),
+    create: async (docs: unknown[]) => docs,
+    collection: { countDocuments: async () => 0 },
+  };
+}
+
+/** A port read's answer, or the reason it refused, as a value. */
+function answerOf(read: () => Promise<unknown>): Promise<unknown> {
+  return Promise.resolve()
+    .then(read)
+    .catch((error: Error) => `refused: ${error.message}`);
+}
 
 function candidate(
   id: string,
@@ -1476,6 +1521,63 @@ describe('Quest provisional-score operator runtime', () => {
       expect(
         moduleRef.get(QuestProvisionalScoreOperatorRuntime),
       ).toBeInstanceOf(QuestProvisionalScoreOperatorRuntime);
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('gives the runtime a score service on the injected engine and transaction port (#6929 review H1)', async () => {
+    let builder = Test.createTestingModule({
+      imports: [operatorModule('mongodb://127.0.0.1:27017/unused')],
+    })
+      .overrideProvider(getConnectionToken())
+      .useValue({ close: async () => {} });
+    for (const model of QUEST_PROVISIONAL_SCORE_OPERATOR_MODELS) {
+      builder = builder
+        .overrideProvider(getModelToken(model.name))
+        .useValue(namedModel(model.name));
+    }
+    const moduleRef = await builder.compile();
+
+    try {
+      const runtime = moduleRef.get(QuestProvisionalScoreOperatorRuntime);
+      const service = (runtime as unknown as { scoreService: unknown })
+        .scoreService;
+      expect(service).toBe(moduleRef.get(QuestProvisionalScoreService));
+      const wired = service as unknown as {
+        engine: QuestProvisionalScoreEnginePort;
+        transactions: unknown;
+        fxProvider: unknown;
+        coordinator: unknown;
+      };
+      const engine = wired.engine;
+      const id = new Types.ObjectId('000000000000000000000601');
+      expect({
+        quest: await answerOf(() => engine.findQuestById(id)),
+        conversion: await answerOf(() => engine.findConversionById(id)),
+        point: await answerOf(() => engine.findPointById(id)),
+        offers: await answerOf(() => engine.findOffers({})),
+        event: await answerOf(() => engine.findEvent({})),
+        state: await answerOf(() => engine.findState({})),
+        projection: await answerOf(() => engine.findProjection({})),
+        lease: await answerOf(() =>
+          engine.acquirePointGapLease('k', BASE_TIME, 'owner', BASE_TIME),
+        ),
+      }).toEqual({
+        quest: { model: Quest.name },
+        conversion: { model: Conversion.name },
+        point: { model: Point.name },
+        offers: [Offer.name],
+        event: { model: QuestConversionScoreEvent.name },
+        state: { model: QuestConversionScoreState.name },
+        projection: { model: QuestUserScoreProjection.name },
+        lease: { model: QuestProvisionalScoreLease.name },
+      });
+      expect(wired.transactions).toBeInstanceOf(MongoTransactionAdapter);
+      expect(wired.fxProvider).toBe(moduleRef.get(QUEST_FX_RATE_PROVIDER));
+      expect(wired.coordinator).toBe(
+        moduleRef.get(QuestProvisionalScoreCoordinator),
+      );
     } finally {
       await moduleRef.close();
     }

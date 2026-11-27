@@ -1,0 +1,17 @@
+{
+  "call": "indexes",
+  "output": [
+    "_id_",
+    "involve_tracking_liveness_kind_inflight_unique",
+    "involve_tracking_liveness_finished_ttl"
+  ],
+  "effects": {
+    "commands": [],
+    "warnings": [],
+    "rows": {},
+    "audit": [],
+    "involve": [],
+    "alerts": [],
+    "logs": []
+  }
+}
