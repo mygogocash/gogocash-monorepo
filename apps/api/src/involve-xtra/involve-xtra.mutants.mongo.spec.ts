@@ -363,7 +363,7 @@ describeLocalMongo('Involve Xtra formal mutants (#6398 Part 8)', () => {
     const original = MongoInvolveXtraAdapter.prototype.upsertShop;
     const proto = MongoInvolveXtraAdapter.prototype;
     proto.upsertShop = async function (filter) {
-      await (shops as Model<unknown>).insertOne({
+      await (shops as unknown as Model<unknown>).insertOne({
         source: filter.source,
         shopId: filter.shopId,
         shopName: 'Dup',
