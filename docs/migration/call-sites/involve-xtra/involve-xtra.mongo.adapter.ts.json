@@ -1,23 +1,28 @@
 {
-  "file": "involve-xtra/explore.service.ts",
+  "file": "involve-xtra/involve-xtra.mongo.adapter.ts",
   "module": "involve-xtra",
-  "calls": 5,
+  "calls": 11,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {
       "model": "InvolveShop",
-      "calls": 2,
+      "calls": 5,
       "passingSession": 0
     },
     {
-      "model": "T",
-      "calls": 2,
+      "model": "InvolveCampaign",
+      "calls": 4,
       "passingSession": 0
     },
     {
       "model": "FeeRate",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Offer",
       "calls": 1,
       "passingSession": 0
     }
