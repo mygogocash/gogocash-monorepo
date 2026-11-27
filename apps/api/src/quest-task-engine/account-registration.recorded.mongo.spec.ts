@@ -19,6 +19,7 @@ import {
 } from 'src/test-support/recorded-service-call';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
+import { MongoAccountRegistrationAdapter } from './account-registration.mongo.adapter';
 import {
   AccountRegistrationService,
   type VerifiedRegistrationInput,
@@ -656,14 +657,17 @@ describeLocalMongo(
             }
           })
         : undefined;
+      const registration = new MongoAccountRegistrationAdapter(
+        (options.userModel ?? users) as never,
+        (options.termsModel ?? terms) as never,
+        (options.decisionModel ?? decisions) as never,
+        (options.transitionModel ?? transitions) as never,
+        (options.outboxModel ?? outbox) as never,
+      );
       return new AccountRegistrationService(
         (options.connection ?? connection) as never,
         (options.userModel ?? users) as never,
-        points as never,
-        (options.transitionModel ?? transitions) as never,
-        (options.outboxModel ?? outbox) as never,
-        (options.termsModel ?? terms) as never,
-        (options.decisionModel ?? decisions) as never,
+        registration,
         topology as never,
         revisionFence as never,
         marketAvailability as never,

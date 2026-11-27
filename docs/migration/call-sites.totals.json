@@ -9,10 +9,10 @@
     "populate calls": "Calls counted by the scan of #6362 as `populate`."
   },
   "counts": {
-    "model calls": 2522,
-    "model calls that pass a session": 426,
-    "injected models": 787,
-    "files that inject models": 267,
+    "model calls": 2527,
+    "model calls that pass a session": 430,
+    "injected models": 789,
+    "files that inject models": 269,
     "raw driver rows": 240,
     "aggregation rows": 119,
     "populate calls": 33
@@ -20,17 +20,17 @@
   "byMethod": [
     {
       "method": "find",
-      "calls": 546,
-      "inTransaction": 27
+      "calls": 547,
+      "inTransaction": 28
     },
     {
       "method": "findOne",
       "calls": 509,
-      "inTransaction": 106
+      "inTransaction": 107
     },
     {
       "method": "updateOne",
-      "calls": 310,
+      "calls": 311,
       "inTransaction": 47
     },
     {
@@ -40,12 +40,12 @@
     },
     {
       "method": "findById",
-      "calls": 246,
-      "inTransaction": 29
+      "calls": 247,
+      "inTransaction": 30
     },
     {
       "method": "create",
-      "calls": 151,
+      "calls": 152,
       "inTransaction": 53
     },
     {
@@ -80,8 +80,8 @@
     },
     {
       "method": "deleteOne",
-      "calls": 35,
-      "inTransaction": 7
+      "calls": 36,
+      "inTransaction": 8
     },
     {
       "method": "distinct",

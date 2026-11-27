@@ -8,38 +8,38 @@
     "locked calls": "Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder."
   },
   "counts": {
-    "model calls": 2522,
-    "model calls that pass a session": 426,
+    "model calls": 2527,
+    "model calls that pass a session": 430,
     "module folders": 99,
     "distinct models": 211,
-    "files with a model call": 307
+    "files with a model call": 308
   },
   "options": {
     "rows": [
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 1275,
-        "passingSession": 258,
+        "calls": 1289,
+        "passingSession": 266,
         "lockedCalls": 707,
-        "lockedPercent": "55.5",
+        "lockedPercent": "54.8",
         "parts": [
-          "217.2",
-          "223.8",
-          "482.9"
+          "220.1",
+          "226.8",
+          "489.3"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 568,
-        "passingSession": 106,
+        "calls": 582,
+        "passingSession": 114,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "95.8",
-          "98.8",
-          "213.1"
+          "98.7",
+          "101.8",
+          "219.6"
         ]
       },
       {
@@ -71,14 +71,14 @@
       {
         "option": "c2. Remaining, in folders with a session call",
         "scope": "Folders with at least one call that passes a session",
-        "calls": 1118,
-        "passingSession": 258,
+        "calls": 1132,
+        "passingSession": 266,
         "lockedCalls": 698,
-        "lockedPercent": "62.4",
+        "lockedPercent": "61.7",
         "parts": [
-          "193.7",
-          "199.6",
-          "430.6"
+          "196.6",
+          "202.6",
+          "437.1"
         ]
       }
     ],
@@ -168,10 +168,10 @@
         "ratio": "5.3"
       },
       {
-        "folder": "quest-task-engine",
-        "calls": 62,
-        "models": 14,
-        "ratio": "4.4"
+        "folder": "quest-provisional-score",
+        "calls": 63,
+        "models": 9,
+        "ratio": "7.0"
       },
       {
         "folder": "catalog",
@@ -186,15 +186,15 @@
         "ratio": "4.6"
       },
       {
+        "folder": "quest-task-engine",
+        "calls": 49,
+        "models": 12,
+        "ratio": "4.1"
+      },
+      {
         "folder": "admin/rewards",
         "calls": 41,
         "models": 8,
-        "ratio": "5.1"
-      },
-      {
-        "folder": "quest-provisional-score",
-        "calls": 36,
-        "models": 7,
         "ratio": "5.1"
       }
     ]
