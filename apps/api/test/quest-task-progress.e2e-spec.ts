@@ -29,6 +29,7 @@ import {
 } from '../src/quest-task-engine/quest-fx-rate.provider';
 import { QuestOutboxConsumerService } from '../src/quest-task-engine/quest-outbox-consumer.service';
 import { QuestRevisionFenceService } from '../src/quest-task-engine/quest-revision-fence.service';
+import { QUEST_TASK_AWARDS_PORT_PROVIDER } from '../src/quest-task-engine/quest-task-awards.mongo.adapter';
 import { QuestTaskProgressService } from '../src/quest-task-engine/quest-task-progress.service';
 import { QuestTaskStateInspectorService } from '../src/quest-task-engine/quest-task-state-inspector.service';
 import { migrateQuestTaskIndexes } from '../src/quest-task-engine/quest-task-index.migration';
@@ -637,6 +638,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
         QuestConversionLifecycleService,
         QuestOutboxConsumerService,
         QuestTaskProgressService,
+        QUEST_TASK_AWARDS_PORT_PROVIDER,
         QuestTaskStateInspectorService,
         MembershipService,
         // #6402 Part 21: the membership service's port and transaction port.

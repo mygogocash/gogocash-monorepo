@@ -218,6 +218,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6403 Part 2b-2: one file. The daily points run (TasksService) reads and
   // writes only through DailyPointsPort; the rest of point/ has not moved.
   'point/tasksService.ts',
+  // #6403 Part 9a: one file. Quest-task awards read and write only through
+  // QuestTaskAwardsPort. The rest of quest-task-engine/ has not moved, and
+  // quest-referral-earnings.service.ts stays founder-locked.
+  'quest-task-engine/quest-task-progress.service.ts',
   // #6402 Part 9: the admin notification inbox. Withdraw, Offer, User,
   // Deeplink, Conversion and MissionOrder are owned by other modules and
   // injected only inside the adapter (#6402 question 2, option A).
