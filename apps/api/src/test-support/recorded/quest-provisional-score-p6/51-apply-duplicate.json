@@ -1,0 +1,249 @@
+{
+  "call": {
+    "entry": "applyPreparedInSession",
+    "gate": "duplicate"
+  },
+  "output": {
+    "status": "resolved",
+    "value": {
+      "outcome": "duplicate",
+      "delta": 0,
+      "projection_score": 17
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "conversions",
+        "document": {
+          "conversion_id": 640301,
+          "source": "involve",
+          "provider_account": "default",
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "conversion_status": "pending",
+          "datetime_conversion": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "currency": "THB",
+          "sale_amount": 100,
+          "payout": 5,
+          "merchant_id": 9,
+          "flagged": false,
+          "flag_reason": "",
+          "quest_synthetic_reward": false
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "conversions",
+        "document": {
+          "conversion_id": 640302,
+          "source": "involve",
+          "provider_account": "default",
+          "user_id": {
+            "$oid": "64b1000000000000000000b2"
+          },
+          "conversion_status": "pending",
+          "datetime_conversion": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "currency": "THB",
+          "sale_amount": 100,
+          "payout": 5,
+          "merchant_id": 9,
+          "flagged": false,
+          "flag_reason": "",
+          "quest_synthetic_reward": false
+        }
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_score_states",
+        "filter": {
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "conversion_id": {
+            "$oid": "64b1000000000000000000c1"
+          },
+          "projection_version": 2
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000b1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "conversion_id": 640301,
+          "action": "purchase",
+          "type": "add"
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": {
+          "point": 1,
+          "user_id": 1
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "quest_conversion_score_states",
+        "document": {
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "conversion_id": {
+            "$oid": "64b1000000000000000000c1"
+          },
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "projection_version": 2,
+          "source_payload_hash": "132f7e24cfa3eb81908b50364c57333189bdf5028ce2b87028ebb841b03123e6",
+          "score_active": true,
+          "frozen_score": 100
+        }
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_score_states",
+        "filter": {
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "conversion_id": {
+            "$oid": "64b1000000000000000000c1"
+          },
+          "projection_version": 2
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_user_score_projections",
+        "filter": {
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "projection_version": 2
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows:quest_provisional_score_leases": [],
+    "rows:quest_user_score_projections": [],
+    "rows:quest_conversion_score_events": [],
+    "rows:quest_conversion_score_states": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "64b1000000000000000000f1"
+          },
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "conversion_id": {
+            "$oid": "64b1000000000000000000c1"
+          },
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "projection_version": 2,
+          "source_payload_hash": "132f7e24cfa3eb81908b50364c57333189bdf5028ce2b87028ebb841b03123e6",
+          "score_active": true,
+          "frozen_score": 100
+        }
+      }
+    ],
+    "rows:quest_provisional_score_jobs": [],
+    "rows:points": []
+  }
+}

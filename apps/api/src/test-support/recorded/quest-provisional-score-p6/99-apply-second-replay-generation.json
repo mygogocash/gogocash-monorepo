@@ -1,0 +1,1036 @@
+{
+  "call": {
+    "entry": "applyPreparedInSession",
+    "gate": "replay-generation-2"
+  },
+  "output": {
+    "status": "resolved",
+    "value": {
+      "outcome": "applied",
+      "delta": 100,
+      "projection_score": 100
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_score_states",
+        "filter": {
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "conversion_id": {
+            "$oid": "64b1000000000000000000c1"
+          },
+          "projection_version": 1
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000b1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "conversion_id": 640301,
+          "action": "purchase",
+          "type": "add"
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": {
+          "point": 1,
+          "user_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_score_states",
+        "filter": {
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "conversion_id": {
+            "$oid": "64b1000000000000000000c1"
+          },
+          "projection_version": 1
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000b1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "conversion_id": 640301,
+          "action": "purchase",
+          "type": "add"
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": {
+          "point": 1,
+          "user_id": 1
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "quest_conversion_score_events",
+        "document": {
+          "event_key": "85e090ae47adec9783a25a12d200873d2cd2464a26364072f958b16845db99b2",
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "conversion_id": {
+            "$oid": "64b1000000000000000000c1"
+          },
+          "canonical_provider_identity": "involve:default:640301",
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "status": "pending",
+          "classification": "eligible",
+          "reason": "eligible_status",
+          "frozen_score": 100,
+          "delta": 100,
+          "epoch": 1,
+          "fx_currency": "THB",
+          "fx_rate_to_thb": 1,
+          "fx_source": "identity:THB",
+          "fx_as_of": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "source_payload_hash": "132f7e24cfa3eb81908b50364c57333189bdf5028ce2b87028ebb841b03123e6",
+          "score_input_hash": "091fc8c59acfcf523a361df7798d5293f88d2c14c52ad1b1fafe9cf15136b6c6",
+          "score_conversion_at": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "observed_at": {
+            "$date": "2026-07-15T04:00:00.000Z"
+          },
+          "projection_version": 1,
+          "createdAt": {
+            "$date": "2026-11-15T02:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T02:00:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "quest_conversion_score_events",
+        "document": {
+          "event_key": "compensation-1",
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "conversion_id": {
+            "$oid": "64b1000000000000000000c1"
+          },
+          "canonical_provider_identity": "involve:default:640301",
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "status": "rolled_back",
+          "classification": "operator_rollback",
+          "reason": "operator_compensation:p6-run-1",
+          "frozen_score": 0,
+          "delta": -100,
+          "epoch": 1,
+          "fx_currency": "THB",
+          "fx_rate_to_thb": 1,
+          "fx_source": "identity:THB",
+          "fx_as_of": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "source_payload_hash": "132f7e24cfa3eb81908b50364c57333189bdf5028ce2b87028ebb841b03123e6",
+          "score_input_hash": "091fc8c59acfcf523a361df7798d5293f88d2c14c52ad1b1fafe9cf15136b6c6",
+          "score_conversion_at": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "observed_at": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "projection_version": 1,
+          "event_kind": "operator_compensation",
+          "operation_run_id": "p6-rollback-1",
+          "source_operation_run_id": "p6-run-1",
+          "compensates_event_key": "85e090ae47adec9783a25a12d200873d2cd2464a26364072f958b16845db99b2",
+          "createdAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "quest_conversion_score_events",
+        "document": {
+          "event_key": "14ee1c0f935e96c659d6979cbf7dedd4ea5f84889ff9be8ac02db8693d93ca3b",
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "conversion_id": {
+            "$oid": "64b1000000000000000000c1"
+          },
+          "canonical_provider_identity": "involve:default:640301",
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "status": "pending",
+          "classification": "eligible",
+          "reason": "eligible_status",
+          "frozen_score": 100,
+          "delta": 100,
+          "epoch": 1,
+          "fx_currency": "THB",
+          "fx_rate_to_thb": 1,
+          "fx_source": "identity:THB",
+          "fx_as_of": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "source_payload_hash": "132f7e24cfa3eb81908b50364c57333189bdf5028ce2b87028ebb841b03123e6",
+          "score_input_hash": "091fc8c59acfcf523a361df7798d5293f88d2c14c52ad1b1fafe9cf15136b6c6",
+          "score_conversion_at": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "observed_at": {
+            "$date": "2026-07-15T04:00:00.000Z"
+          },
+          "projection_version": 1,
+          "event_kind": "score_transition_replay",
+          "replay_generation": 1,
+          "createdAt": {
+            "$date": "2026-11-15T04:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T04:00:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "quest_conversion_score_events",
+        "document": {
+          "event_key": "compensation-2",
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "conversion_id": {
+            "$oid": "64b1000000000000000000c1"
+          },
+          "canonical_provider_identity": "involve:default:640301",
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "status": "rolled_back",
+          "classification": "operator_rollback",
+          "reason": "operator_compensation:p6-run-2",
+          "frozen_score": 0,
+          "delta": -100,
+          "epoch": 1,
+          "fx_currency": "THB",
+          "fx_rate_to_thb": 1,
+          "fx_source": "identity:THB",
+          "fx_as_of": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "source_payload_hash": "132f7e24cfa3eb81908b50364c57333189bdf5028ce2b87028ebb841b03123e6",
+          "score_input_hash": "091fc8c59acfcf523a361df7798d5293f88d2c14c52ad1b1fafe9cf15136b6c6",
+          "score_conversion_at": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "observed_at": {
+            "$date": "2026-11-15T04:20:00.000Z"
+          },
+          "projection_version": 1,
+          "event_kind": "operator_compensation",
+          "replay_generation": 1,
+          "operation_run_id": "p6-rollback-2",
+          "source_operation_run_id": "p6-run-2",
+          "compensates_event_key": "14ee1c0f935e96c659d6979cbf7dedd4ea5f84889ff9be8ac02db8693d93ca3b",
+          "createdAt": {
+            "$date": "2026-11-15T04:20:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T04:20:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_score_states",
+        "filter": {
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "conversion_id": {
+            "$oid": "64b1000000000000000000c1"
+          },
+          "projection_version": 1
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_score_events",
+        "filter": {
+          "event_key": "85e090ae47adec9783a25a12d200873d2cd2464a26364072f958b16845db99b2"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "quest_conversion_score_events",
+        "pipeline": [
+          {
+            "$match": {
+              "quest_id": {
+                "$oid": "64b1000000000000000000a1"
+              },
+              "conversion_id": {
+                "$oid": "64b1000000000000000000c1"
+              },
+              "projection_version": 1,
+              "source_payload_hash": "132f7e24cfa3eb81908b50364c57333189bdf5028ce2b87028ebb841b03123e6",
+              "event_kind": "operator_compensation"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_score_events",
+        "filter": {
+          "event_key": "9223725bdcd33e80451b726bc632e823f4faf09c2a489a8e1b5de12fedcc7284"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "quest_conversion_score_events",
+        "document": {
+          "event_key": "9223725bdcd33e80451b726bc632e823f4faf09c2a489a8e1b5de12fedcc7284",
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "conversion_id": {
+            "$oid": "64b1000000000000000000c1"
+          },
+          "canonical_provider_identity": "involve:default:640301",
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "status": "pending",
+          "classification": "eligible",
+          "reason": "eligible_status",
+          "frozen_score": 100,
+          "delta": 100,
+          "epoch": 1,
+          "fx_currency": "THB",
+          "fx_rate_to_thb": 1,
+          "fx_source": "identity:THB",
+          "fx_as_of": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "source_payload_hash": "132f7e24cfa3eb81908b50364c57333189bdf5028ce2b87028ebb841b03123e6",
+          "score_input_hash": "091fc8c59acfcf523a361df7798d5293f88d2c14c52ad1b1fafe9cf15136b6c6",
+          "score_conversion_at": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "observed_at": {
+            "$date": "2026-07-15T04:00:00.000Z"
+          },
+          "projection_version": 1,
+          "event_kind": "score_transition_replay",
+          "replay_generation": 2,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "quest_conversion_score_states",
+        "document": {
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "conversion_id": {
+            "$oid": "64b1000000000000000000c1"
+          },
+          "canonical_provider_identity": "involve:default:640301",
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "projection_version": 1,
+          "status": "pending",
+          "classification": "eligible",
+          "reason": "eligible_status",
+          "score_active": true,
+          "frozen_score": 100,
+          "fx_currency": "THB",
+          "fx_rate_to_thb": 1,
+          "fx_source": "identity:THB",
+          "fx_as_of": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "epoch": 1,
+          "merchant_id": 9,
+          "source_payload_hash": "132f7e24cfa3eb81908b50364c57333189bdf5028ce2b87028ebb841b03123e6",
+          "score_input_hash": "091fc8c59acfcf523a361df7798d5293f88d2c14c52ad1b1fafe9cf15136b6c6",
+          "score_conversion_at": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "last_observed_at": {
+            "$date": "2026-07-15T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_score_states",
+        "filter": {
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "projection_version": 1,
+          "score_active": true
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "merchant_id": {
+            "$in": [
+              9
+            ]
+          },
+          "extra_point": {
+            "$gt": 1
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "merchant_id": 1,
+          "extra_point": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "$or": [
+            {
+              "action": "referral",
+              "type": "add",
+              "createdAt": {
+                "$gte": {
+                  "$date": "2026-06-01T00:00:00.000Z"
+                },
+                "$lt": {
+                  "$date": "2026-12-01T00:00:00.000Z"
+                }
+              }
+            },
+            {
+              "action": "quest_task_v2",
+              "idempotency_key": {
+                "$regex": "^quest:64b1000000000000000000a1:task:.+?:referrer:"
+              }
+            }
+          ],
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "user_id": 1,
+          "point": 1,
+          "type": 1,
+          "action": 1,
+          "createdAt": 1,
+          "updatedAt": 1,
+          "idempotency_key": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "action": {
+            "$regex": "^reward_quest_social"
+          },
+          "type": "add",
+          "updatedAt": {
+            "$gte": {
+              "$date": "2026-06-01T00:00:00.000Z"
+            },
+            "$lt": {
+              "$date": "2026-12-01T00:00:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "user_id": 1,
+          "point": 1,
+          "type": 1,
+          "action": 1,
+          "createdAt": 1,
+          "updatedAt": 1,
+          "idempotency_key": 1
+        }
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_user_score_projections",
+        "filter": {
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "projection_version": 1
+        },
+        "update": {
+          "$setOnInsert": {
+            "quest_id": {
+              "$oid": "64b1000000000000000000a1"
+            },
+            "user_id": {
+              "$oid": "64b1000000000000000000b1"
+            },
+            "projection_version": 1,
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          },
+          "$set": {
+            "conversion_points": 100,
+            "merchant_bonus_points": 0,
+            "threshold_bonus_points": 0,
+            "referral_points": 0,
+            "social_points": 0,
+            "score": 100,
+            "active_merchant_ids": [
+              9
+            ],
+            "source_high_water": "4b4ecc2506de9a61dd5779762d6d1e1bd2e6ee73633411d9c1b29dff17276001",
+            "point_source_high_water": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+            "projected_at": {
+              "$date": "2026-07-15T04:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true
+      }
+    ],
+    "rows:quest_provisional_score_leases": [],
+    "rows:quest_user_score_projections": [
+      {
+        "op": "inserted",
+        "row": {
+          "active_merchant_ids": [
+            9
+          ],
+          "conversion_points": 100,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "merchant_bonus_points": 0,
+          "point_source_high_water": "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+          "projected_at": {
+            "$date": "2026-07-15T04:00:00.000Z"
+          },
+          "projection_version": 1,
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "referral_points": 0,
+          "score": 100,
+          "social_points": 0,
+          "source_high_water": "4b4ecc2506de9a61dd5779762d6d1e1bd2e6ee73633411d9c1b29dff17276001",
+          "threshold_bonus_points": 0,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          }
+        }
+      }
+    ],
+    "rows:quest_conversion_score_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "64b1000000000000000000e2"
+          },
+          "event_key": "85e090ae47adec9783a25a12d200873d2cd2464a26364072f958b16845db99b2",
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "conversion_id": {
+            "$oid": "64b1000000000000000000c1"
+          },
+          "canonical_provider_identity": "involve:default:640301",
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "status": "pending",
+          "classification": "eligible",
+          "reason": "eligible_status",
+          "frozen_score": 100,
+          "delta": 100,
+          "epoch": 1,
+          "fx_currency": "THB",
+          "fx_rate_to_thb": 1,
+          "fx_source": "identity:THB",
+          "fx_as_of": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "source_payload_hash": "132f7e24cfa3eb81908b50364c57333189bdf5028ce2b87028ebb841b03123e6",
+          "score_input_hash": "091fc8c59acfcf523a361df7798d5293f88d2c14c52ad1b1fafe9cf15136b6c6",
+          "score_conversion_at": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "observed_at": {
+            "$date": "2026-07-15T04:00:00.000Z"
+          },
+          "projection_version": 1,
+          "createdAt": {
+            "$date": "2026-11-15T02:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T02:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "64b1000000000000000000e3"
+          },
+          "event_key": "compensation-1",
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "conversion_id": {
+            "$oid": "64b1000000000000000000c1"
+          },
+          "canonical_provider_identity": "involve:default:640301",
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "status": "rolled_back",
+          "classification": "operator_rollback",
+          "reason": "operator_compensation:p6-run-1",
+          "frozen_score": 0,
+          "delta": -100,
+          "epoch": 1,
+          "fx_currency": "THB",
+          "fx_rate_to_thb": 1,
+          "fx_source": "identity:THB",
+          "fx_as_of": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "source_payload_hash": "132f7e24cfa3eb81908b50364c57333189bdf5028ce2b87028ebb841b03123e6",
+          "score_input_hash": "091fc8c59acfcf523a361df7798d5293f88d2c14c52ad1b1fafe9cf15136b6c6",
+          "score_conversion_at": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "observed_at": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "projection_version": 1,
+          "event_kind": "operator_compensation",
+          "operation_run_id": "p6-rollback-1",
+          "source_operation_run_id": "p6-run-1",
+          "compensates_event_key": "85e090ae47adec9783a25a12d200873d2cd2464a26364072f958b16845db99b2",
+          "createdAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "64b1000000000000000000e4"
+          },
+          "event_key": "14ee1c0f935e96c659d6979cbf7dedd4ea5f84889ff9be8ac02db8693d93ca3b",
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "conversion_id": {
+            "$oid": "64b1000000000000000000c1"
+          },
+          "canonical_provider_identity": "involve:default:640301",
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "status": "pending",
+          "classification": "eligible",
+          "reason": "eligible_status",
+          "frozen_score": 100,
+          "delta": 100,
+          "epoch": 1,
+          "fx_currency": "THB",
+          "fx_rate_to_thb": 1,
+          "fx_source": "identity:THB",
+          "fx_as_of": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "source_payload_hash": "132f7e24cfa3eb81908b50364c57333189bdf5028ce2b87028ebb841b03123e6",
+          "score_input_hash": "091fc8c59acfcf523a361df7798d5293f88d2c14c52ad1b1fafe9cf15136b6c6",
+          "score_conversion_at": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "observed_at": {
+            "$date": "2026-07-15T04:00:00.000Z"
+          },
+          "projection_version": 1,
+          "event_kind": "score_transition_replay",
+          "replay_generation": 1,
+          "createdAt": {
+            "$date": "2026-11-15T04:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T04:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "64b1000000000000000000e5"
+          },
+          "event_key": "compensation-2",
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "conversion_id": {
+            "$oid": "64b1000000000000000000c1"
+          },
+          "canonical_provider_identity": "involve:default:640301",
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "status": "rolled_back",
+          "classification": "operator_rollback",
+          "reason": "operator_compensation:p6-run-2",
+          "frozen_score": 0,
+          "delta": -100,
+          "epoch": 1,
+          "fx_currency": "THB",
+          "fx_rate_to_thb": 1,
+          "fx_source": "identity:THB",
+          "fx_as_of": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "source_payload_hash": "132f7e24cfa3eb81908b50364c57333189bdf5028ce2b87028ebb841b03123e6",
+          "score_input_hash": "091fc8c59acfcf523a361df7798d5293f88d2c14c52ad1b1fafe9cf15136b6c6",
+          "score_conversion_at": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "observed_at": {
+            "$date": "2026-11-15T04:20:00.000Z"
+          },
+          "projection_version": 1,
+          "event_kind": "operator_compensation",
+          "replay_generation": 1,
+          "operation_run_id": "p6-rollback-2",
+          "source_operation_run_id": "p6-run-2",
+          "compensates_event_key": "14ee1c0f935e96c659d6979cbf7dedd4ea5f84889ff9be8ac02db8693d93ca3b",
+          "createdAt": {
+            "$date": "2026-11-15T04:20:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T04:20:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c506403066300000001"
+          },
+          "event_key": "9223725bdcd33e80451b726bc632e823f4faf09c2a489a8e1b5de12fedcc7284",
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "conversion_id": {
+            "$oid": "64b1000000000000000000c1"
+          },
+          "canonical_provider_identity": "involve:default:640301",
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "status": "pending",
+          "classification": "eligible",
+          "reason": "eligible_status",
+          "frozen_score": 100,
+          "delta": 100,
+          "epoch": 1,
+          "fx_currency": "THB",
+          "fx_rate_to_thb": 1,
+          "fx_source": "identity:THB",
+          "fx_as_of": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "source_payload_hash": "132f7e24cfa3eb81908b50364c57333189bdf5028ce2b87028ebb841b03123e6",
+          "score_input_hash": "091fc8c59acfcf523a361df7798d5293f88d2c14c52ad1b1fafe9cf15136b6c6",
+          "score_conversion_at": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "observed_at": {
+            "$date": "2026-07-15T04:00:00.000Z"
+          },
+          "projection_version": 1,
+          "event_kind": "score_transition_replay",
+          "replay_generation": 2,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "rows:quest_conversion_score_states": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c506403066300000002"
+          },
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "conversion_id": {
+            "$oid": "64b1000000000000000000c1"
+          },
+          "canonical_provider_identity": "involve:default:640301",
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "projection_version": 1,
+          "status": "pending",
+          "classification": "eligible",
+          "reason": "eligible_status",
+          "score_active": true,
+          "frozen_score": 100,
+          "fx_currency": "THB",
+          "fx_rate_to_thb": 1,
+          "fx_source": "identity:THB",
+          "fx_as_of": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "epoch": 1,
+          "merchant_id": 9,
+          "source_payload_hash": "132f7e24cfa3eb81908b50364c57333189bdf5028ce2b87028ebb841b03123e6",
+          "score_input_hash": "091fc8c59acfcf523a361df7798d5293f88d2c14c52ad1b1fafe9cf15136b6c6",
+          "score_conversion_at": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "last_observed_at": {
+            "$date": "2026-07-15T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "rows:quest_provisional_score_jobs": [],
+    "rows:points": []
+  }
+}
