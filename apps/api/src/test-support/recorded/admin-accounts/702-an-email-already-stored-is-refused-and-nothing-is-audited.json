@@ -1,0 +1,54 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "create",
+    "fields": {
+      "email": "admin-2@example.invalid",
+      "username": "Created Synthetic Admin",
+      "password": "<a cost 4 bcrypt hash of password A>"
+    },
+    "actor": {
+      "id": "synthetic-manager-14",
+      "label": "manager@example.invalid",
+      "role": "superadmin"
+    }
+  },
+  "output": {
+    "threw": "MongoServerError",
+    "message": "E11000 duplicate key error collection: <database>.useradmins index: email_1 dup key: { email: \"admin-2@example.invalid\" }",
+    "code": 11000
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "useradmins",
+        "document": {
+          "username": "Created Synthetic Admin",
+          "password": "<bcrypt, cost 04, of password A>",
+          "email": "admin-2@example.invalid",
+          "session_version": 0,
+          "role": "viewer",
+          "createdAt": {
+            "$date": "2099-11-15T16:42:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-15T16:42:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "insert useradmins {\"insert\":\"useradmins\",\"documents\":[{\"username\":\"Created Synthetic Admin\",\"password\":\"<bcrypt, cost 04, of password A>\",\"email\":\"admin-2@example.invalid\",\"session_version\":0,\"role\":\"viewer\",\"_id\":{\"$oid\":\"f4494b5801030a0103000001\"},\"createdAt\":{\"$date\":\"2099-11-15T16:42:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T16:42:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}

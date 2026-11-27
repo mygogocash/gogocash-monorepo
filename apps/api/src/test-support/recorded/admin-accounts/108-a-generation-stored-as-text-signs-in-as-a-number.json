@@ -1,0 +1,146 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "login",
+    "email": "admin-2@example.invalid",
+    "password": "<password A>",
+    "rememberMe": "<absent>",
+    "clientKey": "203.0.113.14"
+  },
+  "output": {
+    "answered": {
+      "_id": {
+        "$oid": "14a001000000000000000002"
+      },
+      "username": "Synthetic Admin 2",
+      "email": "admin-2@example.invalid",
+      "role": "superadmin",
+      "session_version": 4,
+      "scope": {
+        "kind": "hq"
+      },
+      "createdAt": {
+        "$date": "2099-11-01T05:00:00.000Z"
+      },
+      "updatedAt": {
+        "$date": "2099-11-01T05:00:00.000Z"
+      },
+      "__v": 0,
+      "countrySet": "all",
+      "token": "<token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"14a001000000000000000002\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"email\":\"admin-2@example.invalid\",\"username\":\"Synthetic Admin 2\",\"role\":\"superadmin\",\"session_version\":4,\"iat\":4098408480,\"exp\":4099013280}>",
+      "permissions": [
+        "dashboard:view",
+        "activity:view",
+        "users:view",
+        "adminUsers:view",
+        "brands:view",
+        "withdraw:view",
+        "fee:view",
+        "conversion:view",
+        "banner:view",
+        "catalog:view",
+        "inventory:view",
+        "orders:view",
+        "payments:view",
+        "coupon:view",
+        "quest:view",
+        "partner:view",
+        "inbox:view",
+        "notification:view",
+        "dashboard:manage",
+        "activity:manage",
+        "users:manage",
+        "adminUsers:manage",
+        "brands:manage",
+        "withdraw:manage",
+        "fee:manage",
+        "conversion:manage",
+        "banner:manage",
+        "catalog:manage",
+        "inventory:manage",
+        "orders:manage",
+        "payments:manage",
+        "coupon:manage",
+        "quest:manage",
+        "partner:manage",
+        "sponsor:manage",
+        "legal:manage",
+        "inbox:manage",
+        "notification:manage",
+        "sponsor:view",
+        "payments:refund",
+        "partner:credentials",
+        "legal:view",
+        "legal:publish",
+        "notification:approve"
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "email": {
+            "$eq": "admin-2@example.invalid"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"email\":{\"$eq\":\"admin-2@example.invalid\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [
+      {
+        "standIn": "AdminLoginLockout.reserveAttempt",
+        "email": "admin-2@example.invalid",
+        "clientKey": "203.0.113.14"
+      },
+      {
+        "standIn": "AdminLoginLockout.recordSuccess",
+        "email": "admin-2@example.invalid",
+        "clientKey": "203.0.113.14"
+      },
+      {
+        "standIn": "AdminScopeService.resolveFromUser",
+        "user": {
+          "_id": {
+            "$oid": "14a001000000000000000002"
+          },
+          "username": "Synthetic Admin 2",
+          "email": "admin-2@example.invalid",
+          "password": "<bcrypt, cost 04, of password A>",
+          "role": "superadmin",
+          "session_version": 4,
+          "scope": {
+            "kind": "hq",
+            "regionIds": [],
+            "countryCodes": []
+          },
+          "createdAt": {
+            "$date": "2099-11-01T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-01T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "standIn": "AdminRoleService.permissionsForRole",
+        "role": "superadmin"
+      }
+    ],
+    "injected": []
+  }
+}

@@ -369,6 +369,13 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // compensating path still reads 11000 (the exceptions below). The rest of
   // quest-task-engine has not moved.
   'quest-task-engine/account-registration.service.ts',
+  // #6403 Part 6: the provisional-score engine. Quest, Conversion, Point and
+  // Offer are owned by other modules and injected only inside the engine
+  // adapter. The read service, the worker and the prize confirmation stay
+  // out until their own parts. The point-gap lease stays on the application
+  // clock inside the adapter.
+  'quest-provisional-score/quest-provisional-score.service.ts',
+  'quest-provisional-score/quest-provisional-score.point-refresh.ts',
 ]);
 
 /**

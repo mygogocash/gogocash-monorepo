@@ -1,0 +1,22 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "remove",
+    "id": "not-an-id"
+  },
+  "output": {
+    "threw": "CastError",
+    "message": "Cast to ObjectId failed for value \"not-an-id\" (type string) at path \"_id\" for model \"UserAdmin\""
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}
