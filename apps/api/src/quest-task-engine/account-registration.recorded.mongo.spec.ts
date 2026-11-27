@@ -1925,7 +1925,8 @@ describeLocalMongo(
     // failure or a transaction that only the command log showed a step whose
     // answer or rows change when that code is wrong.
 
-    // The two stamp gates: answers they turn away, and the lowest window.
+    // The stamp gates: answers they turn away, the lowest window, and the
+    // inviter a window needs.
     const stampCases: Array<[string, Parameters<typeof build>[0], boolean]> = [
       // Not a boolean, so no stamp, whichever way the schema would cast it:
       // 'true' to true, 0 to false.
@@ -1943,6 +1944,19 @@ describeLocalMongo(
         '90-legacy-window-answer-is-a-string',
         { window: { answers: '45' } },
         true,
+      ],
+      // A valid window and no inviter: the bonus switch is saved and the
+      // window is not. Steps 137 and 138 are 28 and 62 without the inviter
+      // (the re-check at 015f8a3).
+      [
+        '137-legacy-window-without-an-inviter',
+        { notify: true, bonus: true, window: 30 },
+        false,
+      ],
+      [
+        '138-v2-window-without-an-inviter',
+        { journal: true, notify: true, bonus: true, window: 30 },
+        false,
       ],
     ];
     for (const [name, options, invited] of stampCases) {

@@ -1,0 +1,5 @@
+# Log from the adapter which hand-built specs reach a moved method
+
+- Lesson: When an adapter gains optional models that hand-built specs leave out, find the specs to change by running them, not by reading them: add a temporary line to each moved adapter method that appends `expect.getState().testPath`, the method and which optional models the instance holds to a scratch file, run every file that builds the adapter once, wire exactly the specs that reach a method with the same stand-ins their service gets, rerun to see every reach now holds them, then restore the adapter from a copy and check it holds no trace.
+- Why: In #6466 Part 9, of the 31 spec files that build the adapter by hand (beside its own contract specs and the recorded kit), 29 reached the cashback lock or the take-back line, most only through the ingest's default path, and 2 reached nothing. A left-out Fee Structure changes a rule's answer without failing a spec (`fee_unreadable` instead of a take-back), so a green run alone could not show which constructions mattered.
+- Source: #6978 (#6466 Part 9)

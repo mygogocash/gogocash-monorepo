@@ -4,8 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Connection, Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import {
   FLASH_SALE_MAX_WINDOW_HOURS,
   FLASH_SALE_MIN_WINDOW_HOURS,
@@ -34,16 +33,22 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { CountriesService } from 'src/countries/countries.service';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import {
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
 import { passesShopDetailGate } from 'src/offer/home-feed-parent-gate';
-import { Coupon } from 'src/offer/schemas/coupon.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import { countryEligibilityClause } from 'src/utils/country';
 
 import { FlashSaleService } from './flash-sale.service';
 import { objectIdHex } from './flash-sale-items';
 import type { FlashSaleCampaignDto } from './dto/flash-sale-campaign.dto';
-import { FlashSaleCampaignRecord } from './schemas/flash-sale-campaign.schema';
-import { FlashSaleMarketLock } from './schemas/flash-sale-market-lock.schema';
+import {
+  FlashSalePort,
+  type FlashSaleCampaignInsert,
+  type FlashSaleRow,
+} from './flash-sale.port';
 
 /** Bounds the admin list; a market sees a handful of campaigns a month. */
 const ADMIN_LIST_LIMIT = 200;
@@ -85,10 +90,10 @@ type PreparedCampaign = {
   starts_at: Date;
   ends_at: Date;
   enabled: boolean;
-  items: { kind: FlashSaleRefKind; ref_id: Types.ObjectId; position: number }[];
+  items: { kind: FlashSaleRefKind; ref_id: string; position: number }[];
 };
 
-function marketOf(doc: { market?: unknown }): string {
+function marketOf(doc: { _id?: unknown; market?: unknown }): string {
   return typeof doc.market === 'string' ? doc.market : '';
 }
 
@@ -138,6 +143,7 @@ function toAdminCampaign(doc: StoredCampaign): FlashSaleAdminCampaign {
 
 /** Audit snapshot: identifiers, window and counts only (no URLs or codes). */
 function windowMetadata(doc: {
+  _id?: unknown;
   market?: unknown;
   starts_at?: unknown;
   ends_at?: unknown;
@@ -183,16 +189,8 @@ function requireCampaignId(id: string): Types.ObjectId {
 @Injectable()
 export class FlashSaleAdminService {
   constructor(
-    @InjectModel(FlashSaleCampaignRecord.name)
-    private readonly campaignModel: Model<FlashSaleCampaignRecord>,
-    @InjectModel(Coupon.name)
-    private readonly couponModel: Model<Coupon>,
-    @InjectModel(Offer.name)
-    private readonly offerModel: Model<Offer>,
-    @InjectModel(FlashSaleMarketLock.name)
-    private readonly lockModel: Model<FlashSaleMarketLock>,
-    @InjectConnection()
-    private readonly connection: Connection,
+    private readonly store: FlashSalePort,
+    private readonly transactions: TransactionPort,
     private readonly activity: AdminActivityService,
     private readonly countries: CountriesService,
     private readonly publicFlashSale: FlashSaleService,
@@ -222,12 +220,7 @@ export class FlashSaleAdminService {
       filter.market = { $in: [...access.countrySet] };
     }
 
-    const rows = (await this.campaignModel
-      .find(filter)
-      .sort({ starts_at: -1, _id: -1 })
-      .limit(ADMIN_LIST_LIMIT)
-      .lean()
-      .exec()) as StoredCampaign[];
+    const rows = await this.store.listCampaigns(filter, ADMIN_LIST_LIMIT);
     return { campaigns: rows.map(toAdminCampaign) };
   }
 
@@ -240,13 +233,16 @@ export class FlashSaleAdminService {
     const campaign = await this.prepare(dto, access, now);
     await this.provisionMarketLock(campaign);
 
-    const saved = await this.inTransaction(async (session) => {
-      await this.assertNoOverlap(campaign, session);
-      const [created] = await this.campaignModel.create(
-        [{ ...campaign, created_by: actor.id, updated_by: actor.id }],
-        { session },
+    const saved = await this.transactions.run(async (tx) => {
+      await this.assertNoOverlap(campaign, tx);
+      const row = await this.store.insertCampaign(
+        {
+          ...campaign,
+          created_by: actor.id,
+          updated_by: actor.id,
+        } satisfies FlashSaleCampaignInsert,
+        tx,
       );
-      const row = created.toObject() as unknown as StoredCampaign;
       await this.activity.appendRequired(
         {
           actor_type: 'admin',
@@ -261,7 +257,7 @@ export class FlashSaleAdminService {
             ...activityGeoMetadata([campaign.market], access),
           },
         },
-        session,
+        mongoSessionOf(tx),
       );
       return row;
     });
@@ -281,18 +277,15 @@ export class FlashSaleAdminService {
     const campaign = await this.prepare(dto, access, now);
     await this.provisionMarketLock(campaign);
 
-    const { saved, existing } = await this.inTransaction(async (session) => {
-      const current = await this.findExisting(campaignId, access, session);
-      await this.assertNoOverlap(campaign, session, campaignId);
-      const row = (await this.campaignModel
-        .findOneAndUpdate(
-          // Bound to the market the scope check just read.
-          { _id: campaignId, market: marketOf(current) },
-          { $set: { ...campaign, updated_by: actor.id } },
-          { session, returnDocument: 'after', runValidators: true },
-        )
-        .lean()
-        .exec()) as StoredCampaign | null;
+    const { saved, existing } = await this.transactions.run(async (tx) => {
+      const current = await this.findExisting(campaignId, access, tx);
+      await this.assertNoOverlap(campaign, tx, campaignId);
+      const row = await this.store.replaceCampaign(
+        campaignId.toHexString(),
+        marketOf(current),
+        { ...campaign, updated_by: actor.id },
+        tx,
+      );
       if (!row) throw new NotFoundException('Flash Sale not found.');
       await this.activity.appendRequired(
         {
@@ -314,7 +307,7 @@ export class FlashSaleAdminService {
             ),
           },
         },
-        session,
+        mongoSessionOf(tx),
       );
       return { saved: row, existing: current };
     });
@@ -331,14 +324,15 @@ export class FlashSaleAdminService {
   ): Promise<{ id: string; deleted: true }> {
     const campaignId = requireCampaignId(id);
 
-    const market = await this.inTransaction(async (session) => {
-      const existing = await this.findExisting(campaignId, access, session);
+    const market = await this.transactions.run(async (tx) => {
+      const existing = await this.findExisting(campaignId, access, tx);
       const storedMarket = marketOf(existing);
       const title = typeof existing.title === 'string' ? existing.title : '';
-      const { deletedCount } = await this.campaignModel
-        // Bound to the market the scope check just read.
-        .deleteOne({ _id: campaignId, market: storedMarket }, { session })
-        .exec();
+      const deletedCount = await this.store.deleteCampaign(
+        campaignId.toHexString(),
+        storedMarket,
+        tx,
+      );
       if (deletedCount === 0) {
         throw new NotFoundException('Flash Sale not found.');
       }
@@ -356,7 +350,7 @@ export class FlashSaleAdminService {
             ...activityGeoMetadata([storedMarket], access),
           },
         },
-        session,
+        mongoSessionOf(tx),
       );
       return storedMarket;
     });
@@ -372,13 +366,12 @@ export class FlashSaleAdminService {
   private async findExisting(
     campaignId: Types.ObjectId,
     access: AdminGeoAccess,
-    session: ClientSession,
-  ): Promise<StoredCampaign> {
-    const existing = (await this.campaignModel
-      .findById(campaignId)
-      .session(session)
-      .lean()
-      .exec()) as StoredCampaign | null;
+    tx: TransactionToken,
+  ): Promise<FlashSaleRow> {
+    const existing = await this.store.findCampaignById(
+      campaignId.toHexString(),
+      tx,
+    );
     if (!existing) throw new NotFoundException('Flash Sale not found.');
     assertCanMutateGlobal(access);
     assertInScope([marketOf(existing)], access.countrySet);
@@ -440,7 +433,7 @@ export class FlashSaleAdminService {
       }
       return {
         kind: item.kind as FlashSaleRefKind,
-        ref_id: new Types.ObjectId(String(item.refId)),
+        ref_id: new Types.ObjectId(String(item.refId)).toHexString(),
         position,
       };
     });
@@ -493,16 +486,12 @@ export class FlashSaleAdminService {
       .map((ref) => ref.ref_id);
     const parentOf = new Map<string, string>();
     if (couponIds.length > 0) {
-      const coupons = (await this.couponModel
-        .find({ _id: { $in: couponIds }, archived_at: { $exists: false } })
-        .select('_id offer_id')
-        .lean()
-        .exec()) as unknown as { _id: unknown; offer_id?: unknown }[];
+      const coupons = await this.store.findAdminCoupons(couponIds);
       const found = new Map(
         coupons.map((coupon) => [objectIdHex(coupon._id), coupon]),
       );
       for (const id of couponIds) {
-        const hex = id.toHexString();
+        const hex = id;
         const coupon = found.get(hex);
         if (!coupon) {
           throw new BadRequestException(
@@ -521,16 +510,9 @@ export class FlashSaleAdminService {
 
     const brandIds = refs
       .filter((ref) => ref.kind === 'offer')
-      .map((ref) => ref.ref_id.toHexString());
+      .map((ref) => ref.ref_id);
     const wanted = [...new Set([...parentOf.values(), ...brandIds])];
-    const offers = (await this.offerModel
-      .find({
-        _id: { $in: wanted.map((hex) => new Types.ObjectId(hex)) },
-        $and: [marketClause],
-      })
-      .select('_id source offer_id merchant_id')
-      .lean()
-      .exec()) as unknown as ({ _id: unknown } & Record<string, unknown>)[];
+    const offers = await this.store.findAdminOffers(wanted, market);
     const inMarket = new Map(
       offers.map((offer) => [objectIdHex(offer._id), offer]),
     );
@@ -577,13 +559,7 @@ export class FlashSaleAdminService {
    */
   private async provisionMarketLock(campaign: PreparedCampaign): Promise<void> {
     if (!campaign.enabled) return;
-    await this.lockModel
-      .updateOne(
-        { _id: campaign.market },
-        { $setOnInsert: { rev: 0 } },
-        { upsert: true },
-      )
-      .exec();
+    await this.store.provisionMarketLock(campaign.market);
   }
 
   /**
@@ -597,50 +573,24 @@ export class FlashSaleAdminService {
    */
   private async assertNoOverlap(
     campaign: PreparedCampaign,
-    session: ClientSession,
+    tx: TransactionToken,
     excludeId?: Types.ObjectId,
   ): Promise<void> {
     if (!campaign.enabled) return;
-    await this.lockModel
-      .updateOne(
-        { _id: campaign.market },
-        { $inc: { rev: 1 } },
-        { session, upsert: true },
-      )
-      .exec();
-    const clash = (await this.campaignModel
-      .findOne({
-        market: campaign.market,
-        enabled: true,
-        starts_at: { $lt: campaign.ends_at },
-        ends_at: { $gt: campaign.starts_at },
-        ...(excludeId ? { _id: { $ne: excludeId } } : {}),
-      })
-      .select('_id title starts_at ends_at')
-      .session(session)
-      .lean()
-      .exec()) as StoredCampaign | null;
+    await this.store.bumpMarketLock(campaign.market, tx);
+    const clash = await this.store.findEnabledOverlap(
+      campaign.market,
+      campaign.starts_at,
+      campaign.ends_at,
+      excludeId?.toHexString(),
+      tx,
+    );
     if (clash) {
       const title =
         typeof clash.title === 'string' ? clash.title : 'another campaign';
       throw new ConflictException(
         `This window overlaps "${title}" (${isoOrEmpty(clash.starts_at)} to ${isoOrEmpty(clash.ends_at)}) in ${campaign.market}. Only one Flash Sale can be enabled at a time in a market: change the dates or disable one.`,
       );
-    }
-  }
-
-  private async inTransaction<T>(
-    work: (session: ClientSession) => Promise<T>,
-  ): Promise<T> {
-    const session = await this.connection.startSession();
-    try {
-      let result: T | undefined;
-      await session.withTransaction(async () => {
-        result = await work(session);
-      });
-      return result as T;
-    } finally {
-      await session.endSession();
     }
   }
 }

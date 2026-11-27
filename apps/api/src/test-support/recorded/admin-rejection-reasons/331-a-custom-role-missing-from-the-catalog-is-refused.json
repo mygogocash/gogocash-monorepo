@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rejection-reasons/map",
+    "body": {
+      "note": "Partner says fraud",
+      "type": "shop_decided"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "191",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bf-ya57ceRpKXM6JjzkV4o/DsnPD/Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2099-11-15T10:31:00.000Z",
+      "path": "/admin/rejection-reasons/map"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_roles",
+        "filter": {
+          "roleId": "ops_unlisted",
+          "system": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_roles {\"find\":\"admin_roles\",\"filter\":{\"roleId\":\"ops_unlisted\",\"system\":false},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rejection-reasons/map -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

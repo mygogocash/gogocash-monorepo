@@ -1,0 +1,23 @@
+{
+  "file": "admin/mycashback-claim/admin-mycashback-claim.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "admin/mycashback-claim/admin-mycashback-claim.service.ts",
+      "enclosing": "AdminMyCashbackClaimService.verifyClaim",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "doc.save",
+        "this.adminActivity.appendRequired",
+        "this.linkAccounts"
+      ],
+      "unresolved": false
+    }
+  ]
+}

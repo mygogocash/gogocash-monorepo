@@ -1,0 +1,15 @@
+{
+  "file": "admin/rewards/reward-key-release.ts",
+  "module": "admin/rewards",
+  "calls": 3,
+  "inTransaction": 2,
+  "moved": false,
+  "locked": true,
+  "models": [
+    {
+      "model": "RewardKeyRefusal",
+      "calls": 3,
+      "passingSession": 2
+    }
+  ]
+}

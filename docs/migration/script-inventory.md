@@ -12,14 +12,14 @@ the founder confirms the retire list first.
 
 | What | Count |
 | --- | --- |
-| Files that name MongoDB | 181 (147 in `apps/api/scripts`, 34 in `scripts`) |
-| Keep and port | 181 (54 read only, 127 that write) |
+| Files that name MongoDB | 184 (149 in `apps/api/scripts`, 35 in `scripts`) |
+| Keep and port | 184 (56 read only, 128 that write) |
 | Retire (proposed) | 0 |
 | Ask | 0 |
 
 ## Size of the port
 
-**39 to 75 Parts** for the kept scripts. The assumption: one
+**39 to 76 Parts** for the kept scripts. The assumption: one
 Part ports 5 to 8 read-only scripts, or 2 to 4 scripts that write. A
 writing script also needs its dry run and its safety checks ported. The
 ask rows are not in this estimate.
@@ -42,7 +42,7 @@ ask rows are not in this estimate.
   A script marked "no" has none of the four as far as the scan reads,
   which is the script, the
   scripts it loads, and one step into the API source. So "no" is the
-  scan's reading, not a proof. For 56 of the 127 kept scripts that write, the
+  scan's reading, not a proof. For 56 of the 128 kept scripts that write, the
   reason is only in imported code or in booting the API.
 - A script is listed when its code, comments left out, uses the driver or
   its tools or boots the API. Code it loads counts, read from the syntax
@@ -121,6 +121,8 @@ ask rows are not in this estimate.
 | `apps/api/scripts/count-mixed-object-id-strings.ts` | keep-and-port | no | Named by: package script. |
 | `apps/api/scripts/count-sign-in-field-non-strings.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/generate-legacy-reward-evidence.ts` | keep-and-port | yes (write method, boots the API) | Named by: API source or test, package script. |
+| `apps/api/scripts/gototrack-recorded-isolation.mjs` | keep-and-port | no | Named by: API source or test. |
+| `apps/api/scripts/gototrack-recorded-probes.mjs` | keep-and-port | yes (write method) | Named by: API source or test. |
 | `apps/api/scripts/ingest-impact-active-offers.ts` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
 | `apps/api/scripts/inventory-stored-media.ts` | keep-and-port | no | Named by: package script. |
 | `apps/api/scripts/map-gototrack-merchants.ts` | keep-and-port | yes (write method, boots the API) | Named by: API source or test, another script, package script. |
@@ -170,7 +172,7 @@ ask rows are not in this estimate.
 | `apps/api/scripts/migrate-tracking-tap-indexes.ts` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
 | `apps/api/scripts/migrate-user-identity-index.ts` | keep-and-port | yes (write method) | Named by: package script. |
 | `apps/api/scripts/migrate-withdraw-method-account-digits.ts` | keep-and-port | yes (write method) | Named by: API source or test. |
-| `apps/api/scripts/migrate-withdraw-method-index.ts` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
+| `apps/api/scripts/migrate-withdraw-method-index.ts` | keep-and-port | yes (write method) | Named by: API source or test, document, package script. |
 | `apps/api/scripts/minimise-usermycashbacks.ts` | keep-and-port | yes (write method) | Named by: API source or test, document, package script. |
 | `apps/api/scripts/operate-quest-conversion-score.ts` | keep-and-port | yes (write method, boots the API) | Named by: API source or test, package script. |
 | `apps/api/scripts/policy-category-integrity-migration.cjs` | keep-and-port | yes (write method) | Named by: API source or test, document, list, skill. |
@@ -207,6 +209,7 @@ ask rows are not in this estimate.
 | `scripts/backup/local-restore-proof.sh` | keep-and-port | yes (write method) | Named by: another script, package script. |
 | `scripts/backup/mongo-r2-backup.sh` | keep-and-port | no | Named by: Dockerfile, another script, document. |
 | `scripts/backup/mongo-r2-backup.test.mjs` | keep-and-port | no | A test: it follows mongo-r2-backup.sh. |
+| `scripts/ci/mongo-specs.mjs` | keep-and-port | no | Named by: another script, workflow. |
 | `scripts/e2e-init-mongo-rs.sh` | keep-and-port | no | Named by: document, knowledge page, package script. |
 | `scripts/e2e-run-tests.sh` | keep-and-port | no | Named by: another script, document, list, package script, workflow. |
 | `scripts/e2e-stack.sh` | keep-and-port | no | Named by: another script, document, knowledge page, package script. |
@@ -233,7 +236,7 @@ ask rows are not in this estimate.
 | `scripts/policy-category-integrity-qa.sh` | keep-and-port | yes (write method, writes through an API) | Named by: API source or test, document, knowledge page. |
 | `scripts/reconcile-affiliate-mint-reservations.cjs` | keep-and-port | yes (write method) | Named by: API source or test, another script, document. |
 | `scripts/selective-sync-beta-db.sh` | keep-and-port | yes (write method) | Named by: another script, document. |
-| `scripts/staging-coupon-qa-mongo.cjs` | keep-and-port | yes (write method) | Named by: API source or test, another script. |
+| `scripts/staging-coupon-qa-mongo.cjs` | keep-and-port | yes (write method) | Named by: API source or test, another script, document. |
 | `scripts/staging-coupon-qa.sh` | keep-and-port | yes (runs a script that writes) | Named by: API source or test, document, knowledge page. |
 | `scripts/staging-money-contract-qa.sh` | keep-and-port | yes (writes through an API) | Named by: API source or test, knowledge page. |
 | `scripts/staging-policy-lifecycle-qa.sh` | keep-and-port | yes (writes through an API) | Named by: API source or test, another script, document, knowledge page. |

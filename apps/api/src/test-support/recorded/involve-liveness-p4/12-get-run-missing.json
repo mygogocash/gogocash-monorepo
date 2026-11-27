@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/tracking-liveness/runs/64b200000000000000009999"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "166",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a6-A36Kf1PZOeU2BZzrfugGm/FU9w0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "That tracking job was not found.",
+      "timestamp": "2026-11-15T05:12:00.000Z",
+      "path": "/admin/tracking-liveness/runs/64b200000000000000009999"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/tracking-liveness/runs/64b200000000000000009999 -> 404: That tracking job was not found.",
+          "HttpException: That tracking job was not found."
+        ]
+      }
+    ],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000009999"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "audit": [],
+    "involve": [],
+    "alerts": []
+  }
+}

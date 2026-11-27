@@ -1,0 +1,106 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/admin/legal-documents"
+  },
+  "output": {
+    "status": 409,
+    "headers": {
+      "content-length": "134",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"86-+IFzcNFn9VMmpNinRczq4MyLazA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "An editable draft already exists",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/legal-documents"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "insert",
+        "insert": "legal_documents",
+        "documents": [
+          {
+            "slug": "programme-notes-ph",
+            "type": "general",
+            "market": "PH",
+            "revision": 0,
+            "archived_at": null,
+            "_id": {
+              "$oid": "6af93c5009030909030000bf"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true,
+        "autocommit": false,
+        "startTransaction": true
+      },
+      {
+        "commandName": "insert",
+        "insert": "legal_document_revisions",
+        "documents": [
+          {
+            "slug": "programme-notes-ph",
+            "type": "general",
+            "title": "Recorded document",
+            "version": "1.0",
+            "effective_at": {
+              "$date": "2026-10-01T05:00:00.000Z"
+            },
+            "markdown": "# Programme notes\n\nSynthetic English paragraph for a recorded legal document.\n\n**Version:** 1.0\n\n**Bersyon:** 1.0",
+            "content_sha256": "742e6e4dc012d0fb1c5e18708d2b3a136dd015d24f61e061e69bc85c2d6d63df",
+            "publication_status": "draft",
+            "revision": 0,
+            "navigation": {
+              "profile": true,
+              "footer": false,
+              "label_en": "Notes",
+              "label_th": "Mga Tala",
+              "order": 1
+            },
+            "created_by": "recorder-admin",
+            "updated_by": "recorder-admin",
+            "_id": {
+              "$oid": "6af93c5009030909030000c0"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true,
+        "autocommit": false
+      }
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents -> 409: An editable draft already exists",
+          "ConflictException: An editable draft already exists"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

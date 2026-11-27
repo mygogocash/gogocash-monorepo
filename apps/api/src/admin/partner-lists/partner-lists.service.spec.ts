@@ -5,8 +5,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+
 import type { AdminGeoAccess } from '../scope/admin-geo-scope';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import { MongoPartnerListsAdapter } from './partner-lists.mongo.adapter';
 import { PartnerListsService } from './partner-lists.service';
 
 /**
@@ -91,10 +94,14 @@ function harness(initial: Record<string, Doc | null> = {}) {
     endSession: jest.fn().mockResolvedValue(undefined),
   };
   const connection = { startSession: jest.fn().mockResolvedValue(session) };
+  // #6402 Part 31: the service reads and writes through the port's MongoDB
+  // adapter over the same model stand-in, and runs an accept in the
+  // transaction port over the connection stand-in, so every expectation on
+  // the model, the session and the connection holds as it did.
   const service = new PartnerListsService(
-    baselines as never,
+    new MongoPartnerListsAdapter(baselines as never),
     activity as never,
-    connection as never,
+    new MongoTransactionAdapter(connection as never),
   );
   return { service, baselines, activity, session, connection, docs };
 }

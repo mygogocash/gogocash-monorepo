@@ -1,0 +1,15 @@
+{
+  "file": "admin/withdrawal-detail/withdrawal-detail.mongo.adapter.ts",
+  "module": "admin/withdrawal-detail",
+  "calls": 2,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Withdraw",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

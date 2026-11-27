@@ -1,0 +1,5 @@
+# Two pull requests that add the same top-level helper name to one test file merge clean and stop it loading
+
+- Lesson: Before adding a top-level `const` or `function` to a shared test file such as `scripts/ci-workflows.test.mjs` (about 11,800 lines, changed by most CI pull requests), name it for its feature and check that `origin/main` does not already declare it (`git grep -n -w <name> origin/main -- <file>`). When main moves after the pull request's CI, run `node --check` on the three-way merged file, because git reports no conflict when the two declarations sit far apart.
+- Why: #7031 (on main) and #7040 each added a top-level `const stepInputs` to `scripts/ci-workflows.test.mjs`, about 1,300 lines apart. GitHub showed #7040 as mergeable and clean, but the merged file failed with "Identifier 'stepInputs' has already been declared", so `npm run test:ci-workflows` would have failed in main's `workflows` job and in every pre-push gate that runs it. #7040 renamed its helper to `setupStepInputs`.
+- Source: #7040 (fix round 1, binding review finding M1), #7031

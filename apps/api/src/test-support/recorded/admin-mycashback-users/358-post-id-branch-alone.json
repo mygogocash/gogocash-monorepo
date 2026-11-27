@@ -1,0 +1,255 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/list-mycashback-users",
+    "body": {
+      "search": "68650200000000000000001a"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "428",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1ac-bidOCPgbw6Ye5QUx0qaEWamISTc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "status": "success",
+      "data": [
+        {
+          "_id": "68650200000000000000001a",
+          "buyerId": "synthetic-buyer-26",
+          "phoneNumber": "0800100026",
+          "email": "buyer26@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer26",
+          "balance": [
+            {
+              "amount": 2600,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T07:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": true
+        }
+      ],
+      "pagination": {
+        "page": 1,
+        "limit": 12,
+        "total": 1,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "wire": [
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$match\":{\"$or\":[{\"email\":{\"$regex\":\"68650200000000000000001a\",\"$options\":\"i\"}},{\"phoneNumber\":{\"$regex\":\"68650200000000000000001a\",\"$options\":\"i\"}},{\"buyerId\":{\"$regex\":\"68650200000000000000001a\",\"$options\":\"i\"}},{\"firstName\":{\"$regex\":\"68650200000000000000001a\",\"$options\":\"i\"}},{\"lastName\":{\"$regex\":\"68650200000000000000001a\",\"$options\":\"i\"}},{\"_id\":{\"$oid\":\"68650200000000000000001a\"}},{\"publisherId\":{\"$oid\":\"68650200000000000000001a\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"$or\":[{\"email\":{\"$regex\":\"68650200000000000000001a\",\"$options\":\"i\"}},{\"phoneNumber\":{\"$regex\":\"68650200000000000000001a\",\"$options\":\"i\"}},{\"buyerId\":{\"$regex\":\"68650200000000000000001a\",\"$options\":\"i\"}},{\"firstName\":{\"$regex\":\"68650200000000000000001a\",\"$options\":\"i\"}},{\"lastName\":{\"$regex\":\"68650200000000000000001a\",\"$options\":\"i\"}},{\"_id\":{\"$oid\":\"68650200000000000000001a\"}},{\"publisherId\":{\"$oid\":\"68650200000000000000001a\"}}]},\"sort\":{\"createdAt\":-1},\"projection\":{\"withdrawalPassword\":0,\"buyerToken\":0},\"skip\":0,\"limit\":12}",
+      "find users {\"find\":\"users\",\"filter\":{\"mycashback_linked_ids\":{\"$in\":[{\"$oid\":\"68650200000000000000001a\"}]}},\"projection\":{\"mycashback_linked_ids\":1}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T10:58:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"usermycashback.list_viewed\",\"entity_type\":\"usermycashback\",\"summary\":\"Viewed MyCashback user list\",\"metadata\":{\"result_count\":1,\"page\":1,\"limit\":12,\"query_kind\":\"objectid\",\"query_len\":24,\"subject_ids\":[\"68650200000000000000001a\"]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2027-11-15T10:58:00.000Z\"},\"_id\":{\"$oid\":\"6af990380305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "usermycashbacks",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "email": {
+                    "$regex": "68650200000000000000001a",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "phoneNumber": {
+                    "$regex": "68650200000000000000001a",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "buyerId": {
+                    "$regex": "68650200000000000000001a",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "firstName": {
+                    "$regex": "68650200000000000000001a",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "lastName": {
+                    "$regex": "68650200000000000000001a",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "_id": {
+                    "$oid": "68650200000000000000001a"
+                  }
+                },
+                {
+                  "publisherId": {
+                    "$oid": "68650200000000000000001a"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "usermycashbacks",
+        "filter": {
+          "$or": [
+            {
+              "email": {
+                "$regex": "68650200000000000000001a",
+                "$options": "i"
+              }
+            },
+            {
+              "phoneNumber": {
+                "$regex": "68650200000000000000001a",
+                "$options": "i"
+              }
+            },
+            {
+              "buyerId": {
+                "$regex": "68650200000000000000001a",
+                "$options": "i"
+              }
+            },
+            {
+              "firstName": {
+                "$regex": "68650200000000000000001a",
+                "$options": "i"
+              }
+            },
+            {
+              "lastName": {
+                "$regex": "68650200000000000000001a",
+                "$options": "i"
+              }
+            },
+            {
+              "_id": {
+                "$oid": "68650200000000000000001a"
+              }
+            },
+            {
+              "publisherId": {
+                "$oid": "68650200000000000000001a"
+              }
+            }
+          ]
+        },
+        "limit": 12,
+        "sort": [
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "projection": {
+          "withdrawalPassword": 0,
+          "buyerToken": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "mycashback_linked_ids": {
+            "$in": [
+              {
+                "$oid": "68650200000000000000001a"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "mycashback_linked_ids": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T10:58:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "usermycashback.list_viewed",
+          "entity_type": "usermycashback",
+          "summary": "Viewed MyCashback user list",
+          "metadata": {
+            "result_count": 1,
+            "page": 1,
+            "limit": 12,
+            "query_kind": "objectid",
+            "query_len": 24,
+            "subject_ids": [
+              "68650200000000000000001a"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T10:58:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T10:58:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "usermycashback.list_viewed",
+        "entity_type": "usermycashback",
+        "summary": "Viewed MyCashback user list",
+        "metadata": {
+          "result_count": 1,
+          "page": 1,
+          "limit": 12,
+          "query_kind": "objectid",
+          "query_len": 24,
+          "subject_ids": [
+            "68650200000000000000001a"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "userService": [],
+    "logs": [],
+    "failures": []
+  }
+}

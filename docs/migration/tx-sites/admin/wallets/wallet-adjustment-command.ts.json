@@ -1,0 +1,49 @@
+{
+  "file": "admin/wallets/wallet-adjustment-command.ts",
+  "wrappers": [
+    {
+      "name": "commitWalletAdjustment",
+      "file": "admin/wallets/wallet-adjustment-command.ts",
+      "reach": "function"
+    },
+    {
+      "name": "commitWalletAdjustmentWithOutcome",
+      "file": "admin/wallets/wallet-adjustment-command.ts",
+      "reach": "function"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper",
+      "file": "admin/wallets/wallet-adjustment-command.ts",
+      "enclosing": "commitWalletAdjustmentWithOutcome",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "userModel",
+        "walletAdjustmentModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "deps.adminActivity.appendRequired",
+        "input.beforeWrite",
+        "mergedKeyOwners",
+        "recordPayoutSource"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "admin/wallets/wallet-adjustment-command.ts",
+      "enclosing": "commitWalletAdjustment",
+      "via": "commitWalletAdjustmentWithOutcome",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "(the wrapper's own work)"
+      ],
+      "unresolved": true
+    }
+  ]
+}

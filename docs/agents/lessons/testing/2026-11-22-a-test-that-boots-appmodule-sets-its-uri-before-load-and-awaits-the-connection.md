@@ -1,0 +1,5 @@
+# A test that boots the real AppModule sets its URI before the module loads and awaits the connection
+
+- Lesson: `AppModule` reads `process.env.MONGO_URI` when `app.module.ts` loads (`MongooseModule.forRoot(process.env.MONGO_URI!, ...)`) and connects lazily (`lazyConnection: true`). An e2e spec that boots it on a database of its own sets `MONGO_URI` first and only then loads the module with `require('../src/app.module')` (a static import runs too early, and a dynamic `import()` of a relative path fails the `node20` typecheck without an extension). After `compile()`, `await connection.asPromise()` before reading `connection.db`, then check the database name before any write.
+- Why: in #6834 step 2 the first run of `test/gogospend-removed.e2e-spec.ts` read `connection.db` as undefined right after `compile()`; the fail-closed database-name check refused to write, and every test failed until the spec awaited the connection.
+- Source: #6834 (step 2, `apps/api/test/gogospend-removed.e2e-spec.ts`)

@@ -1,0 +1,435 @@
+{
+  "call": {
+    "call": "applyOutboxInSession",
+    "gate": "historical-zero-only"
+  },
+  "output": {
+    "ok": {
+      "effects": [],
+      "effect_count": 0
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_event_ingestions",
+        "filter": {
+          "source_type": "affiliate_conversion",
+          "source_event_id": "conversion:involve:default:C-32b:transition:v2"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "quest_event_ingestions",
+        "document": {
+          "source_type": "affiliate_conversion",
+          "source_event_id": "conversion:involve:default:C-32b:transition:v2",
+          "status": "processing",
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000009"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$or": [
+            {
+              "start_date": {
+                "$lte": {
+                  "$date": "2026-07-17T05:00:00.000Z"
+                }
+              },
+              "end_date": {
+                "$gte": {
+                  "$date": "2026-07-17T05:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quests",
+        "filter": {
+          "$or": [
+            {
+              "task_v2_state_frozen_at": {
+                "$exists": false
+              }
+            },
+            {
+              "task_v2_state_frozen_at": null
+            },
+            {
+              "task_v2_state_frozen_revision": 1
+            }
+          ],
+          "_id": {
+            "$oid": "00000000000000000000000a"
+          },
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "config_revision": 1
+        },
+        "update": {
+          "$set": {
+            "task_v2_state_frozen_at": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            },
+            "task_v2_state_frozen_revision": 1,
+            "task_v2_state_frozen_reason": "outbox",
+            "updatedAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "000000000000000000000009"
+          },
+          "tier_id": {
+            "$in": [
+              {
+                "$oid": "000000000000000000000008"
+              }
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_progress",
+        "filter": {
+          "quest_id": {
+            "$oid": "00000000000000000000000a"
+          },
+          "task_key": "task_brand_001",
+          "progress_scope_key": "user:000000000000000000000009"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_conversion_state",
+        "filter": {
+          "quest_id": {
+            "$oid": "00000000000000000000000a"
+          },
+          "task_key": "task_brand_001",
+          "progress_scope_key": "user:000000000000000000000009",
+          "conversion_identity": "involve:default:C-32b"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_contributions",
+        "filter": {
+          "quest_id": {
+            "$oid": "00000000000000000000000a"
+          },
+          "task_key": "task_brand_001",
+          "progress_scope_key": "user:000000000000000000000009",
+          "source_type": "affiliate_conversion",
+          "source_aggregate_id": "involve:default:C-32b",
+          "delta_value": {
+            "$gt": 0
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quest_task_conversion_state",
+        "filter": {
+          "_id": {
+            "$oid": "0000000000000000000000c5"
+          },
+          "high_water_version": 1
+        },
+        "update": {
+          "$set": {
+            "high_water_version": 2,
+            "high_water_event_id": "conversion:involve:default:C-32b:transition:v2",
+            "status": "approved",
+            "active_value": 0,
+            "ever_audience_qualified": false,
+            "updatedAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "quest_task_contributions",
+        "document": {
+          "quest_id": {
+            "$oid": "00000000000000000000000a"
+          },
+          "task_key": "task_brand_001",
+          "progress_scope_key": "user:000000000000000000000009",
+          "source_type": "affiliate_conversion",
+          "source_aggregate_id": "involve:default:C-32b",
+          "source_transition_version": 2,
+          "source_event_id": "conversion:involve:default:C-32b:transition:v2",
+          "delta_value": 0,
+          "snapshot": {
+            "earning_eligible": false,
+            "prior_earning_eligible": false,
+            "audience_qualification_denied": true
+          },
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quest_event_ingestions",
+        "filter": {
+          "source_type": "affiliate_conversion",
+          "source_event_id": "conversion:involve:default:C-32b:transition:v2"
+        },
+        "update": {
+          "$set": {
+            "status": "ignored",
+            "outcome": {
+              "effects": [],
+              "effect_count": 0
+            },
+            "completed_at": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "quests": [
+        {
+          "_id": {
+            "$oid": "00000000000000000000000a"
+          },
+          "audience": {
+            "kind": "membership_tiers",
+            "tier_ids": [
+              "000000000000000000000008"
+            ]
+          },
+          "config_revision": 1,
+          "end_date": {
+            "$date": "2026-07-31T16:59:59.999Z"
+          },
+          "publication_status": "published",
+          "reward_caps": {
+            "max_awards_per_user": null,
+            "max_referrals_per_user": 20
+          },
+          "reward_model": "task_v2",
+          "start_date": {
+            "$date": "2026-07-01T00:00:00.000Z"
+          },
+          "status": "open",
+          "task_v2_state_frozen_at": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "task_v2_state_frozen_reason": "outbox",
+          "task_v2_state_frozen_revision": 1,
+          "tasks": [
+            {
+              "enabled": true,
+              "merchant_id": 20,
+              "notes": "",
+              "offer_id": 10,
+              "points": 60,
+              "sort_order": 0,
+              "task_key": "task_brand_001",
+              "task_type": "brand_purchase",
+              "wording_en": "Shop",
+              "wording_th": "Shop"
+            }
+          ],
+          "timezone": "Asia/Bangkok",
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          }
+        }
+      ],
+      "quest_event_ingestions": [
+        {
+          "__v": 0,
+          "completed_at": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "outcome": {
+            "effect_count": 0,
+            "effects": []
+          },
+          "source_event_id": "conversion:involve:default:C-32b:transition:v2",
+          "source_type": "affiliate_conversion",
+          "status": "ignored",
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          }
+        }
+      ],
+      "quest_task_contributions": [
+        {
+          "_id": {
+            "$oid": "0000000000000000000000c6"
+          },
+          "delta_value": 1,
+          "progress_scope_key": "user:000000000000000000000009",
+          "quest_id": {
+            "$oid": "00000000000000000000000a"
+          },
+          "source_aggregate_id": "involve:default:C-other",
+          "source_event_id": "other",
+          "source_transition_version": 1,
+          "source_type": "affiliate_conversion",
+          "task_key": "task_brand_001"
+        },
+        {
+          "_id": {
+            "$oid": "0000000000000000000000c7"
+          },
+          "delta_value": 0,
+          "progress_scope_key": "user:000000000000000000000009",
+          "quest_id": {
+            "$oid": "00000000000000000000000a"
+          },
+          "source_aggregate_id": "involve:default:C-32b",
+          "source_event_id": "zero",
+          "source_transition_version": 1,
+          "source_type": "affiliate_conversion",
+          "task_key": "task_brand_001"
+        },
+        {
+          "__v": 0,
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "delta_value": 0,
+          "progress_scope_key": "user:000000000000000000000009",
+          "quest_id": {
+            "$oid": "00000000000000000000000a"
+          },
+          "snapshot": {
+            "audience_qualification_denied": true,
+            "earning_eligible": false,
+            "prior_earning_eligible": false
+          },
+          "source_aggregate_id": "involve:default:C-32b",
+          "source_event_id": "conversion:involve:default:C-32b:transition:v2",
+          "source_transition_version": 2,
+          "source_type": "affiliate_conversion",
+          "task_key": "task_brand_001",
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          }
+        }
+      ],
+      "quest_task_conversion_state": [
+        {
+          "_id": {
+            "$oid": "0000000000000000000000c5"
+          },
+          "active_value": 0,
+          "conversion_identity": "involve:default:C-32b",
+          "ever_audience_qualified": false,
+          "high_water_event_id": "conversion:involve:default:C-32b:transition:v2",
+          "high_water_version": 2,
+          "progress_scope_key": "user:000000000000000000000009",
+          "quest_id": {
+            "$oid": "00000000000000000000000a"
+          },
+          "status": "approved",
+          "task_key": "task_brand_001",
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          }
+        }
+      ]
+    }
+  }
+}

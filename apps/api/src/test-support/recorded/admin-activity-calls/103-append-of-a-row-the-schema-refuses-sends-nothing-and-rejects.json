@@ -1,0 +1,38 @@
+{
+  "call": {
+    "service": "AdminActivityService",
+    "method": "append",
+    "input": {
+      "actor_type": "robot",
+      "actor_id": "6402020a0000000000000001",
+      "actor_label": "Synthetic Admin 1",
+      "action": "brand.updated",
+      "entity_type": "brand",
+      "entity_id": "6402020b0000000000000002",
+      "summary": "Updated Synthetic Brand 2",
+      "metadata": {
+        "market": "TH",
+        "changes": [
+          {
+            "field": "name",
+            "from": "A",
+            "to": "B"
+          }
+        ]
+      }
+    }
+  },
+  "output": {
+    "threw": "ValidationError",
+    "code": null,
+    "message": "AdminActivityEvent validation failed: actor_type: `robot` is not a valid enum value for path `actor_type`."
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "heard": [],
+    "logs": [],
+    "failures": []
+  }
+}

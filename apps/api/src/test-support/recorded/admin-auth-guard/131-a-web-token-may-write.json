@@ -1,0 +1,68 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/guard-probe/write",
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a001000000000000000002\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"email\":\"admin-2@example.invalid\",\"username\":\"Synthetic Admin 2\",\"role\":\"superadmin\",\"session_version\":3,\"iat\":4098409860,\"exp\":4098410760}>"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "276",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"114-ygK462IaBi3q120h8ZpY3AMFWSs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "user": {
+        "sub": "13a001000000000000000002",
+        "typ": "admin_access",
+        "session_channel": "web",
+        "email": "admin-2@example.invalid",
+        "username": "Synthetic Admin 2",
+        "role": "superadmin",
+        "session_version": 3,
+        "iat": 4098409860,
+        "exp": 4098410760,
+        "scope": {
+          "kind": "country",
+          "countryCodes": [
+            "TH"
+          ]
+        }
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a001000000000000000002\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

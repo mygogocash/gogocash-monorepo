@@ -1,5 +1,10 @@
 import 'reflect-metadata';
-import { MODULE_METADATA } from '@nestjs/common/constants';
+import { Logger } from '@nestjs/common';
+import {
+  MODULE_METADATA,
+  OPTIONAL_DEPS_METADATA,
+  SELF_DECLARED_DEPS_METADATA,
+} from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
@@ -13,7 +18,9 @@ import { GototrackActivationEvent } from 'src/gototrack/schemas/gototrack-activa
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
 import { User } from 'src/user/schemas/user.schema';
+import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
 import {
   CONVERSION_INGEST_PORT_PROVIDER,
@@ -1291,5 +1298,791 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 to 7)', () => {
         }
       },
     );
+  });
+
+  // #6466 Part 9: the adapter takes the three models the helper-wrapped writes
+  // hand to the withdraw/ rules, after the five the reads need, each optional;
+  // the service keeps its parameters in their places.
+  describe('the helper-wrapped writes: the adapter and service tokens (Part 9)', () => {
+    const declaredOf = (target: object) =>
+      (
+        (Reflect.getMetadata(SELF_DECLARED_DEPS_METADATA, target) ??
+          []) as Array<{ index: number; param: unknown }>
+      )
+        .slice()
+        .sort((a, b) => a.index - b.index);
+
+    it('registers the three models the helper-wrapped writes need in InvolveModule', () => {
+      const tokens = metadata(MODULE_METADATA.IMPORTS).flatMap(
+        (imported) =>
+          (imported as { providers?: { provide?: unknown }[] })?.providers?.map(
+            (provider) => provider.provide,
+          ) ?? [],
+      );
+      expect(tokens).toContain(getModelToken(User.name));
+      expect(tokens).toContain(getModelToken(FeeRate.name));
+      expect(tokens).toContain(getModelToken(BrandTermsVersion.name));
+    });
+
+    it('declares the adapter tokens 0 to 7: the five the reads need, then User, FeeRate and BrandTermsVersion, those three optional', () => {
+      expect(
+        declaredOf(MongoConversionIngestAdapter).map((d) => [d.index, d.param]),
+      ).toEqual([
+        [0, getModelToken(Offer.name)],
+        [1, getModelToken(Deeplink.name)],
+        [2, getModelToken(Conversion.name)],
+        [3, getModelToken(GototrackActivationEvent.name)],
+        [4, getModelToken(WalletAdjustment.name)],
+        [5, getModelToken(User.name)],
+        [6, getModelToken(FeeRate.name)],
+        [7, getModelToken(BrandTermsVersion.name)],
+      ]);
+      expect(
+        [
+          ...((Reflect.getMetadata(
+            OPTIONAL_DEPS_METADATA,
+            MongoConversionIngestAdapter,
+          ) ?? []) as number[]),
+        ].sort(),
+      ).toEqual([5, 6, 7]);
+    });
+
+    it('keeps the 17 service parameters in their places: the port at 2, the models at 0, 1, 3, 7, 13, 14 and 15', () => {
+      const params = Reflect.getMetadata(
+        'design:paramtypes',
+        ConversionIngestService,
+      ) as unknown[];
+      expect(params).toHaveLength(17);
+      expect(params.indexOf(ConversionIngestPort)).toBe(2);
+      expect(
+        declaredOf(ConversionIngestService).map((d) => [d.index, d.param]),
+      ).toEqual([
+        [0, getModelToken(Conversion.name)],
+        [1, getModelToken(Offer.name)],
+        [3, getModelToken(User.name)],
+        [7, getModelToken(GototrackActivationEvent.name)],
+        [13, getModelToken(FeeRate.name)],
+        [14, getModelToken(WalletAdjustment.name)],
+        [15, getModelToken(BrandTermsVersion.name)],
+      ]);
+    });
+
+    it('resolves the adapter without the three optional models, and it then refuses a reversal naming the User model', async () => {
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          CONVERSION_INGEST_PORT_PROVIDER,
+          { provide: getModelToken(Offer.name), useValue: { who: 'offer' } },
+          {
+            provide: getModelToken(Deeplink.name),
+            useValue: { who: 'deeplink' },
+          },
+          {
+            provide: getModelToken(Conversion.name),
+            useValue: { who: 'conversion' },
+          },
+          {
+            provide: getModelToken(GototrackActivationEvent.name),
+            useValue: { who: 'activation' },
+          },
+          {
+            provide: getModelToken(WalletAdjustment.name),
+            useValue: { who: 'lines' },
+          },
+        ],
+      }).compile();
+      try {
+        await expect(
+          moduleRef
+            .get(ConversionIngestPort)
+            .applyPartnerReversal(
+              { conversion_id: 7001, conversion_status: 'rejected' },
+              { adapter: 'postback', authoritative: false },
+            ),
+        ).rejects.toThrow(/needs the User model/);
+      } finally {
+        await moduleRef.close();
+      }
+    });
+
+    describe('the rules run on the stub of each model, by its own token', () => {
+      const MEMBER = '6466a0000000000000000901';
+      const ORDER = new Types.ObjectId('6466a0000000000000000701');
+      const SWITCHES = [
+        'PARTNER_REVERSAL_LINE_ENABLED',
+        'BRAND_TERMS_HISTORY_FROM',
+        'PAID_ONLY_WITHDRAW_FROM',
+        'UPSIZE_MAX_CAP_ENFORCE_FROM',
+        'MAX_CAP_ENFORCE_FROM',
+      ] as const;
+      const saved: Partial<Record<string, string>> = {};
+      beforeEach(() => {
+        for (const key of SWITCHES) {
+          saved[key] = process.env[key];
+          delete process.env[key];
+        }
+      });
+      afterEach(() => {
+        for (const key of SWITCHES) {
+          if (saved[key] === undefined) delete process.env[key];
+          else process.env[key] = saved[key];
+        }
+      });
+
+      /** A query that answers `row` to `lean()`, and to an await. */
+      const answering = (row: unknown) => ({
+        lean: async () => row,
+        then: (onFulfilled: (value: unknown) => unknown) =>
+          Promise.resolve(row).then(onFulfilled),
+      });
+      const STORED = {
+        _id: ORDER,
+        conversion_id: 7001,
+        source: 'involve',
+        conversion_status: 'approved',
+        user_id: new Types.ObjectId(MEMBER),
+        aff_sub1: `user_id:${MEMBER}`,
+        offer_id: 10,
+        merchant_id: 77,
+        offer_name: 'Synthetic Shop',
+        currency: 'THB',
+        payout: 100,
+        terms_fee_percent: 20,
+        terms_max_cap: 50,
+        datetime_conversion: new Date('2026-11-02T05:00:00Z'),
+        createdAt: new Date('2026-11-02T05:00:00Z'),
+      };
+      /** One distinct stub per model, so a model handed in the wrong place answers wrongly or is never asked. */
+      const stubs = () => ({
+        conversions: {
+          findOne: jest.fn(() => answering({ ...STORED })),
+          updateOne: jest.fn(async () => ({ modifiedCount: 1 })),
+        },
+        offers: { find: jest.fn(() => answering([])) },
+        fees: {
+          findOne: jest.fn(() => answering({ system: 20, max_cap: 100 })),
+        },
+        users: { findById: jest.fn(async () => null) },
+        lines: {
+          findOne: jest.fn(() => answering(null)),
+          create: jest.fn(async (doc: unknown) => doc),
+        },
+        versions: { findOne: jest.fn(() => answering(null)) },
+      });
+      async function adapterOver(models: ReturnType<typeof stubs>) {
+        const moduleRef = await Test.createTestingModule({
+          providers: [
+            CONVERSION_INGEST_PORT_PROVIDER,
+            { provide: getModelToken(Offer.name), useValue: models.offers },
+            { provide: getModelToken(Deeplink.name), useValue: {} },
+            {
+              provide: getModelToken(Conversion.name),
+              useValue: models.conversions,
+            },
+            {
+              provide: getModelToken(GototrackActivationEvent.name),
+              useValue: {},
+            },
+            {
+              provide: getModelToken(WalletAdjustment.name),
+              useValue: models.lines,
+            },
+            { provide: getModelToken(User.name), useValue: models.users },
+            { provide: getModelToken(FeeRate.name), useValue: models.fees },
+            {
+              provide: getModelToken(BrandTermsVersion.name),
+              useValue: models.versions,
+            },
+          ],
+        }).compile();
+        return { moduleRef, port: moduleRef.get(ConversionIngestPort) };
+      }
+
+      it('takes a reversal back on the User, FeeRate and WalletAdjustment stubs, and reads no brand-terms history', async () => {
+        process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+        const models = stubs();
+        const { moduleRef, port } = await adapterOver(models);
+        try {
+          await expect(
+            port.applyPartnerReversal(
+              {
+                conversion_id: 7001,
+                source: 'involve',
+                aff_sub1: `user_id:${MEMBER}`,
+                conversion_status: 'rejected',
+                rejection_reason_type: 'cancelled_or_returned',
+              },
+              { adapter: 'postback', authoritative: false },
+            ),
+          ).resolves.toMatchObject({
+            outcome: 'take_back_recorded',
+            amount: 50,
+          });
+          expect(models.users.findById).toHaveBeenCalledTimes(1);
+          expect(models.fees.findOne).toHaveBeenCalledTimes(1);
+          expect(models.lines.create).toHaveBeenCalledTimes(1);
+          expect(
+            (models.lines.create.mock.calls[0] as unknown[])[0],
+          ).toMatchObject({ user_id: new Types.ObjectId(MEMBER), amount: 50 });
+          expect(models.versions.findOne).not.toHaveBeenCalled();
+        } finally {
+          await moduleRef.close();
+        }
+      });
+
+      it('reads the brand-terms history on the BrandTermsVersion stub and the Fee Structure on the FeeRate stub', async () => {
+        process.env.BRAND_TERMS_HISTORY_FROM = '2026-11-01T00:00:00.000Z';
+        const models = stubs();
+        models.conversions.findOne.mockImplementation(() =>
+          answering({
+            ...STORED,
+            terms_fee_percent: undefined,
+            terms_max_cap: undefined,
+          }),
+        );
+        const { moduleRef, port } = await adapterOver(models);
+        try {
+          await expect(
+            port.stampPurchaseTerms(
+              { conversion_id: 7001, source: 'involve' },
+              new Date('2026-11-01T05:00:00Z'),
+              () => undefined,
+            ),
+          ).resolves.toBe('offer_missing');
+          expect(models.fees.findOne).toHaveBeenCalledTimes(1);
+          expect(models.versions.findOne).toHaveBeenCalledTimes(2);
+          expect(models.users.findById).not.toHaveBeenCalled();
+          expect(models.lines.findOne).not.toHaveBeenCalled();
+        } finally {
+          await moduleRef.close();
+        }
+      });
+    });
+  });
+
+  // #6466 Part 9: each helper-wrapped write without a session, and the legacy
+  // upsert, asks the port; the forms with a session stay in the service and
+  // never ask it. The models the service still injects are stubs that fail if
+  // a write without a session reaches them, so a wrapper left calling its
+  // withdraw/ rule from the service fails by name. Each wrapper keeps its
+  // guard, its catch and its exact warning.
+  describe('ConversionIngestService on a stub port: each helper-wrapped write asks the port (Part 9)', () => {
+    const SWITCHES = [
+      'UPSIZE_MAX_CAP_ENFORCE_FROM',
+      'CASHBACK_LOCK_ENABLED',
+      'PARTNER_REVERSAL_LINE_ENABLED',
+    ] as const;
+    const saved: Partial<Record<string, string>> = {};
+    let warn: jest.SpyInstance;
+    let error: jest.SpyInstance;
+    beforeEach(() => {
+      for (const key of SWITCHES) {
+        saved[key] = process.env[key];
+        delete process.env[key];
+      }
+      warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+    });
+    afterEach(() => {
+      for (const key of SWITCHES) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+      jest.restoreAllMocks();
+    });
+
+    /** A port method that records what it is asked and answers `answer`. */
+    const asked = (answer: unknown) =>
+      jest.fn(async (..._args: unknown[]) => answer);
+    const portStub = () => ({
+      postbackPredecessor: asked(null),
+      pinnedFxRow: asked(null),
+      upsertLegacyConversion: asked(undefined),
+      stampUpsizeSnapshot: asked('stamped'),
+      stampPurchaseTerms: asked('stamped'),
+      stampProviderShop: asked('skipped'),
+      lockConfirmedCashback: asked(undefined),
+      applyPartnerReversal: asked({ refuseNotice: false, outcome: 'off' }),
+    });
+    type PortStub = ReturnType<typeof portStub>;
+    const failing = (
+      what: string,
+      methods: string[],
+    ): Record<string, jest.Mock> =>
+      Object.fromEntries(
+        methods.map((method) => [
+          method,
+          jest.fn((..._args: unknown[]) => {
+            throw new Error(`the service called ${what}.${method} itself`);
+          }),
+        ]),
+      );
+
+    async function resolve(port: PortStub) {
+      const models = {
+        conversions: failing('conversions', [
+          'findOne',
+          'findOneAndUpdate',
+          'updateOne',
+        ]),
+        offers: failing('offers', ['find', 'findOne']),
+        fees: failing('feerates', ['findOne']),
+        versions: failing('brandtermsversions', ['findOne']),
+        lines: failing('walletadjustments', ['findOne', 'create']),
+        users: failing('users', ['findById']),
+      };
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          ConversionIngestService,
+          { provide: ConversionIngestPort, useValue: port },
+          { provide: getModelToken(Offer.name), useValue: models.offers },
+          {
+            provide: getModelToken(Conversion.name),
+            useValue: models.conversions,
+          },
+          { provide: getModelToken(User.name), useValue: models.users },
+          { provide: getModelToken(FeeRate.name), useValue: models.fees },
+          {
+            provide: getModelToken(WalletAdjustment.name),
+            useValue: models.lines,
+          },
+          {
+            provide: getModelToken(BrandTermsVersion.name),
+            useValue: models.versions,
+          },
+        ],
+      }).compile();
+      return {
+        moduleRef,
+        models,
+        service: moduleRef.get(ConversionIngestService) as unknown as Record<
+          string,
+          (...args: unknown[]) => Promise<unknown>
+        >,
+      };
+    }
+
+    const PAYLOAD = {
+      conversion_id: 9102,
+      conversion_status: 'pending',
+      offer_id: 100,
+      payout: 42,
+      sale_amount: 420,
+      currency: 'THB',
+      source: 'involve',
+    };
+    const writesAsked = (port: PortStub): unknown[] =>
+      (
+        [
+          'upsertLegacyConversion',
+          'stampUpsizeSnapshot',
+          'stampPurchaseTerms',
+          'stampProviderShop',
+          'lockConfirmedCashback',
+          'applyPartnerReversal',
+        ] as const
+      )
+        .flatMap((method) =>
+          port[method].mock.invocationCallOrder.map((order) => [order, method]),
+        )
+        .sort((a, b) => (a[0] as number) - (b[0] as number))
+        .map(([, method]) => method);
+
+    it("the legacy path with no lifecycle writes the row through the port, then each stamp and the last lock, in today's order", async () => {
+      const port = portStub();
+      const { moduleRef, service } = await resolve(port);
+      try {
+        await service.upsertConversion({ ...PAYLOAD });
+
+        expect(writesAsked(port)).toEqual([
+          'lockConfirmedCashback',
+          'applyPartnerReversal',
+          'upsertLegacyConversion',
+          'stampPurchaseTerms',
+          'stampProviderShop',
+          'lockConfirmedCashback',
+        ]);
+        const [conversionId, row] = port.upsertLegacyConversion.mock
+          .calls[0] as unknown as [unknown, Record<string, unknown>];
+        expect(conversionId).toBe(9102);
+        expect(row).toMatchObject({ ...PAYLOAD });
+        expect(port.stampPurchaseTerms.mock.calls[0][0]).toBe(row);
+        expect(port.stampProviderShop.mock.calls[0][0]).toBe(row);
+        expect(port.lockConfirmedCashback.mock.calls).toEqual([
+          [row, 'before_write', expect.any(Logger), false],
+          [row, 'after_write', expect.any(Logger), false],
+        ]);
+        expect(port.applyPartnerReversal.mock.calls).toEqual([
+          [row, { adapter: 'authoritative_pull', authoritative: true }],
+        ]);
+      } finally {
+        await moduleRef.close();
+      }
+    });
+
+    it('with the upsize cap enforced, stamps the decision right after the write, with the time the switch names', async () => {
+      process.env.UPSIZE_MAX_CAP_ENFORCE_FROM = '2026-11-01T00:00:00.000Z';
+      const port = portStub();
+      const { moduleRef, service } = await resolve(port);
+      try {
+        await service.upsertConversion({ ...PAYLOAD });
+
+        expect(writesAsked(port)).toEqual([
+          'lockConfirmedCashback',
+          'applyPartnerReversal',
+          'upsertLegacyConversion',
+          'stampUpsizeSnapshot',
+          'stampPurchaseTerms',
+          'stampProviderShop',
+          'lockConfirmedCashback',
+        ]);
+        expect(port.stampUpsizeSnapshot.mock.calls[0][1]).toEqual(
+          new Date('2026-11-01T00:00:00.000Z'),
+        );
+      } finally {
+        await moduleRef.close();
+      }
+    });
+
+    it('asks the port for no upsize stamp while UPSIZE_MAX_CAP_ENFORCE_FROM is unset or not an instant', async () => {
+      for (const value of [undefined, '', '2026-11-01']) {
+        if (value === undefined) delete process.env.UPSIZE_MAX_CAP_ENFORCE_FROM;
+        else process.env.UPSIZE_MAX_CAP_ENFORCE_FROM = value;
+        const port = portStub();
+        const { moduleRef, service } = await resolve(port);
+        try {
+          await service.stampUpsizeSnapshot({ conversion_id: 7001 });
+          expect(port.stampUpsizeSnapshot).not.toHaveBeenCalled();
+        } finally {
+          await moduleRef.close();
+        }
+      }
+    });
+
+    it('a write the port rejects ends the ingest with that error, and no stamp or lock after it runs', async () => {
+      const port = portStub();
+      const storeError = Object.assign(new Error('mongo down'), { code: 6 });
+      port.upsertLegacyConversion.mockRejectedValue(storeError);
+      const { moduleRef, service } = await resolve(port);
+      try {
+        await expect(service.upsertConversion({ ...PAYLOAD })).rejects.toBe(
+          storeError,
+        );
+        expect(writesAsked(port)).toEqual([
+          'lockConfirmedCashback',
+          'applyPartnerReversal',
+          'upsertLegacyConversion',
+        ]);
+      } finally {
+        await moduleRef.close();
+      }
+    });
+
+    it.each<
+      [
+        string,
+        keyof PortStub,
+        (
+          s: Record<string, (...a: unknown[]) => Promise<unknown>>,
+        ) => Promise<unknown>,
+        unknown,
+        string,
+      ]
+    >([
+      [
+        'stampUpsizeSnapshot',
+        'stampUpsizeSnapshot',
+        (s) => s.stampUpsizeSnapshot({ conversion_id: 7001 }),
+        new Error('mongo down'),
+        'upsize_snapshot_failed conversion_id=7001 reason=Error',
+      ],
+      [
+        'stampPurchaseTerms',
+        'stampPurchaseTerms',
+        (s) => s.stampPurchaseTerms({ conversion_id: 7001 }, new Date()),
+        new Error('mongo down'),
+        'purchase_terms_snapshot_failed conversion_id=7001 reason=Error',
+      ],
+      [
+        'stampProviderShopFields',
+        'stampProviderShop',
+        (s) => s.stampProviderShopFields({ conversion_id: 7001 }),
+        new Error('mongo down'),
+        'provider_shop_stamp_failed conversion_id=7001 reason=Error',
+      ],
+      [
+        'stampUpsizeSnapshot, a thrown value that is no Error',
+        'stampUpsizeSnapshot',
+        (s) => s.stampUpsizeSnapshot({ conversion_id: 7001 }),
+        'mongo down',
+        'upsize_snapshot_failed conversion_id=7001 reason=UnknownError',
+      ],
+      [
+        'stampPurchaseTerms, a thrown value that is no Error',
+        'stampPurchaseTerms',
+        (s) => s.stampPurchaseTerms({ conversion_id: 7001 }, new Date()),
+        'mongo down',
+        'purchase_terms_snapshot_failed conversion_id=7001 reason=UnknownError',
+      ],
+      [
+        'stampProviderShopFields, a thrown value that is no Error',
+        'stampProviderShop',
+        (s) => s.stampProviderShopFields({ conversion_id: 7001 }),
+        'mongo down',
+        'provider_shop_stamp_failed conversion_id=7001 reason=UnknownError',
+      ],
+    ])(
+      '%s swallows a store error the port throws and warns it once, as before',
+      async (_name, method, run, thrown, line) => {
+        process.env.UPSIZE_MAX_CAP_ENFORCE_FROM = '2026-11-01T00:00:00.000Z';
+        const port = portStub();
+        port[method].mockRejectedValue(thrown);
+        const { moduleRef, service } = await resolve(port);
+        try {
+          await expect(run(service)).resolves.toBeUndefined();
+          expect(port[method]).toHaveBeenCalledTimes(1);
+          expect(warn.mock.calls).toEqual([[line]]);
+        } finally {
+          await moduleRef.close();
+        }
+      },
+    );
+
+    it.each(['fee_missing', 'offer_missing', 'cap_unresolved'])(
+      'stampPurchaseTerms warns the terms were not saved when the port answers %s',
+      async (outcome) => {
+        const port = portStub();
+        port.stampPurchaseTerms.mockResolvedValue(outcome);
+        const { moduleRef, service } = await resolve(port);
+        try {
+          await service.stampPurchaseTerms({ conversion_id: 7001 }, new Date());
+          expect(warn.mock.calls).toEqual([
+            [`purchase_terms_not_saved conversion_id=7001 reason=${outcome}`],
+          ]);
+        } finally {
+          await moduleRef.close();
+        }
+      },
+    );
+
+    it.each(['stamped', 'missing', 'already_decided', 'not_new', 'fee_exempt'])(
+      'stampPurchaseTerms warns nothing when the port answers %s',
+      async (outcome) => {
+        const port = portStub();
+        port.stampPurchaseTerms.mockResolvedValue(outcome);
+        const { moduleRef, service } = await resolve(port);
+        try {
+          await service.stampPurchaseTerms({ conversion_id: 7001 }, new Date());
+          expect(warn).not.toHaveBeenCalled();
+        } finally {
+          await moduleRef.close();
+        }
+      },
+    );
+
+    it("stampPurchaseTerms hands the port the time the ingest started and a warning that writes to the service's own logger", async () => {
+      const port = portStub();
+      const { moduleRef, service } = await resolve(port);
+      const from = new Date('2026-11-23T05:00:00.000Z');
+      try {
+        await service.stampPurchaseTerms({ conversion_id: 7001 }, from);
+
+        const [conversion, firstStoredFrom, report] = port.stampPurchaseTerms
+          .mock.calls[0] as unknown as [unknown, Date, (m: string) => void];
+        expect(conversion).toEqual({ conversion_id: 7001 });
+        expect(firstStoredFrom).toBe(from);
+        report('purchase_terms_history_read_failed row=x reason=Error');
+        expect(warn.mock.calls).toEqual([
+          ['purchase_terms_history_read_failed row=x reason=Error'],
+        ]);
+        expect(warn.mock.contexts[0]).toMatchObject({
+          context: ConversionIngestService.name,
+        });
+      } finally {
+        await moduleRef.close();
+      }
+    });
+
+    it('lockCashback with no session asks the port with its stage, its logger and failClosed, and lets the port answer for the store error', async () => {
+      const port = portStub();
+      const storeError = new Error('mongo down');
+      port.lockConfirmedCashback.mockRejectedValueOnce(storeError);
+      const { moduleRef, service } = await resolve(port);
+      const lines = { log: jest.fn(), warn: jest.fn() };
+      try {
+        await expect(
+          service.lockCashback(
+            { conversion_id: 7001 },
+            'before_write',
+            undefined,
+            lines,
+            true,
+          ),
+        ).rejects.toBe(storeError);
+        await service.lockCashback({ conversion_id: 7001 }, 'after_release');
+
+        expect(port.lockConfirmedCashback.mock.calls).toEqual([
+          [{ conversion_id: 7001 }, 'before_write', lines, true],
+          [{ conversion_id: 7001 }, 'after_release', expect.any(Logger), false],
+        ]);
+      } finally {
+        await moduleRef.close();
+      }
+    });
+
+    it('lockCashback with a session runs the rule on the service models in that session, and never asks the port', async () => {
+      process.env.CASHBACK_LOCK_ENABLED = '1';
+      const port = portStub();
+      const { moduleRef, models, service } = await resolve(port);
+      const session = { id: 'session' };
+      models.conversions.findOne = jest.fn(() => ({
+        lean: async () => null,
+      }));
+      try {
+        await service.lockCashback(
+          { conversion_id: 7001, source: 'involve' },
+          'before_write',
+          session,
+          { log: jest.fn(), warn: jest.fn() },
+          true,
+        );
+
+        expect(port.lockConfirmedCashback).not.toHaveBeenCalled();
+        expect(models.conversions.findOne).toHaveBeenCalledTimes(1);
+        const call = (models.conversions.findOne as jest.Mock).mock
+          .calls[0] as unknown[];
+        expect(call[0]).toEqual({ conversion_id: 7001 });
+        expect(call[2]).toEqual({ session });
+      } finally {
+        await moduleRef.close();
+      }
+    });
+
+    it('judgePartnerReversal with no session asks the port with the notice it judges', async () => {
+      const port = portStub();
+      const verdict = {
+        refuseNotice: true,
+        outcome: 'take_back_recorded',
+        episode: 1,
+        amount: 5,
+        currency: 'THB',
+      };
+      port.applyPartnerReversal.mockResolvedValue(verdict);
+      const { moduleRef, service } = await resolve(port);
+      try {
+        await expect(
+          service.judgePartnerReversal(
+            { conversion_id: 7001 },
+            { adapter: 'postback', authoritative: 'yes' },
+            { network: 'involve', word: 'cancelled' },
+          ),
+        ).resolves.toBe(verdict);
+        await service.judgePartnerReversal(
+          { conversion_id: 7002 },
+          { adapter: 'authoritative_pull', authoritative: true },
+          null,
+        );
+
+        expect(port.applyPartnerReversal.mock.calls).toEqual([
+          [
+            { conversion_id: 7001 },
+            {
+              adapter: 'postback',
+              authoritative: false,
+              partnerWord: 'cancelled',
+            },
+          ],
+          [
+            { conversion_id: 7002 },
+            {
+              adapter: 'authoritative_pull',
+              authoritative: true,
+              partnerWord: undefined,
+            },
+          ],
+        ]);
+      } finally {
+        await moduleRef.close();
+      }
+    });
+
+    it('judgePartnerReversal with a session runs the rule on the service models in that session, and never asks the port', async () => {
+      process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+      const port = portStub();
+      const { moduleRef, models, service } = await resolve(port);
+      const session = { id: 'session' };
+      models.conversions.findOne = jest.fn(() => ({
+        lean: async () => null,
+      }));
+      try {
+        await expect(
+          service.judgePartnerReversal(
+            {
+              conversion_id: 7001,
+              source: 'involve',
+              conversion_status: 'rejected',
+            },
+            { adapter: 'authoritative_pull', authoritative: true },
+            null,
+            session,
+          ),
+        ).resolves.toEqual({
+          refuseNotice: false,
+          outcome: 'not_judged',
+          reason: 'not_stored',
+        });
+
+        expect(port.applyPartnerReversal).not.toHaveBeenCalled();
+        const call = (models.conversions.findOne as jest.Mock).mock
+          .calls[0] as unknown[];
+        expect(call).toEqual([{ conversion_id: 7001 }, null, { session }]);
+      } finally {
+        await moduleRef.close();
+      }
+    });
+
+    it('applyPartnerReversalLine logs a reversal the port fails and rethrows it, and answers an operator refusal as a 409', async () => {
+      const port = portStub();
+      const storeError = Object.assign(new Error('mongo down'), { code: 6 });
+      port.applyPartnerReversal.mockRejectedValueOnce(storeError);
+      port.applyPartnerReversal.mockResolvedValueOnce({
+        refuseNotice: true,
+        outcome: 'operator_refused',
+        reason: 'open_take_back',
+        episode: 1,
+      });
+      const { moduleRef, service } = await resolve(port);
+      try {
+        await expect(
+          service.applyPartnerReversalLine(
+            { conversion_id: 7001, source: 'involve' },
+            { adapter: 'postback', authoritative: false },
+            null,
+          ),
+        ).rejects.toBe(storeError);
+        expect(error.mock.calls).toEqual([
+          [
+            'partner_reversal_failed source=involve conversion_id=7001 error=Error',
+          ],
+        ]);
+
+        await expect(
+          service.applyPartnerReversalLine(
+            {
+              conversion_id: 7001,
+              source: 'involve',
+              conversion_status: 'rejected',
+            },
+            { adapter: 'admin', authoritative: false },
+            null,
+          ),
+        ).rejects.toMatchObject({ status: 409 });
+      } finally {
+        await moduleRef.close();
+      }
+    });
   });
 });

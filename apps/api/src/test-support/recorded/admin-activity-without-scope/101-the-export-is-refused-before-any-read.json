@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/activity/export"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "152",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"98-+qb1a5aKwV14SGOManeq9IBEwIo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Platform activity export is unavailable right now.",
+      "timestamp": "2026-11-15T06:41:00.000Z",
+      "path": "/admin/activity/export"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/activity/export -> 403: Platform activity export is unavailable right now.",
+          "ForbiddenException: Platform activity export is unavailable right now."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

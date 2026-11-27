@@ -1,0 +1,5 @@
+# An upsert on its own unique key never meets a duplicate: give the contract a test-only unique key
+
+- Lesson: To prove a port's `duplicateIn` path on a write whose filter is exactly the collection's only unique key (an upsert on `{ category_id }`), let the contract harness add a partial unique index on another field (`terms.template_id`, partial on `$exists`) and store a row that holds the value, then write that value for another key; drop the index in `reset`. Give the in-memory fake the same switchable key, so both stores refuse the same write, and pin the real unique keys in a MongoDB-only test.
+- Why: The server matches the stored row (or retries an equality upsert itself, or answers a write conflict inside a run), so `{ category_id: 1 }` never refuses `PolicyPort.writePolicy`. Without the extra key the contract could not show that a duplicate in a run ends it after one attempt, that a swallowed one still poisons the token, or that one outside a run leaves as the store threw it.
+- Source: #6462 Part 11 (`apps/api/src/policy/policy.port.contract.ts`), 23 Nov 2026

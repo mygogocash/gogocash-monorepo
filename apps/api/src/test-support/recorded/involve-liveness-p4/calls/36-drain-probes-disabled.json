@@ -1,0 +1,136 @@
+{
+  "call": "drainNextRun",
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "update",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "status": "running",
+          "started_at": {
+            "$lt": {
+              "$date": "2026-11-15T05:16:00.000Z"
+            }
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "failed",
+            "error_code": "JOB_STALE",
+            "finished_at": {
+              "$date": "2026-11-15T05:36:00.000Z"
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T05:36:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:36:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "status": "queued"
+        },
+        "update": {
+          "$set": {
+            "status": "running",
+            "started_at": {
+              "$date": "2026-11-15T05:36:00.000Z"
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T05:36:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:36:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000008"
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "failed",
+            "error_code": "TRACKING_LIVENESS_PROBES_DISABLED",
+            "counts": {},
+            "total": 0,
+            "completed": 0,
+            "finished_at": {
+              "$date": "2026-11-15T05:36:00.000Z"
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T05:36:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:36:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "warnings": [],
+    "rows": {
+      "involve_tracking_liveness_runs": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b200000000000000000008"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "completed": 0,
+            "country_set": "all",
+            "counts": {},
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "error_code": "TRACKING_LIVENESS_PROBES_DISABLED",
+            "finished_at": {
+              "$date": "2026-11-15T05:36:00.000Z"
+            },
+            "kind": "catalog_probe",
+            "progressed_at": {
+              "$date": "2026-11-15T05:36:00.000Z"
+            },
+            "started_at": {
+              "$date": "2026-11-15T05:36:00.000Z"
+            },
+            "status": "failed",
+            "total": 0,
+            "updatedAt": {
+              "$date": "2026-11-15T05:36:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "audit": [],
+    "involve": [],
+    "alerts": [],
+    "logs": []
+  }
+}

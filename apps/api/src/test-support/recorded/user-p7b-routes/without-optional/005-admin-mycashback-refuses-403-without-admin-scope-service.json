@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/user/balance/me/mycashback/admin/63990100000000000000001d"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "239",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ef-zFCIh9Rj5WfUwduu2o0+EBaE+B8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Your country access could not be checked, so nothing was read or changed. Try again in a few minutes.",
+      "timestamp": "2026-11-15T05:05:00.000Z",
+      "path": "/user/balance/me/mycashback/admin/63990100000000000000001d"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /user/balance/me/mycashback/admin/63990100000000000000001d -> 403: Your country access could not be checked, so nothing was read or changed. Try again in a few minutes.",
+          "ForbiddenException: Your country access could not be checked, so nothing was read or changed. Try again in a few minutes."
+        ]
+      }
+    ]
+  }
+}

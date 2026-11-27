@@ -1,0 +1,39 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/admin/legal-documents"
+  },
+  "output": {
+    "status": 400,
+    "headers": {
+      "content-length": "749",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2ed-EFW6WUhlCUBp/czTavQ+fQH6HN0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "slug must match /^[a-z0-9]+(?:-[a-z0-9]+)*$/ regular expression, slug must be shorter than or equal to 80 characters, slug must be a string, type must be one of the following values: terms_of_service, privacy_notice, general, title must be shorter than or equal to 200 characters, title should not be empty, title must be a string, version must match /^\\d+\\.\\d+(?:\\.\\d+)?$/ regular expression, version must be shorter than or equal to 32 characters, version must be a string, effectiveAt must be a valid ISO 8601 date string, markdown must be shorter than or equal to 153600 characters, markdown should not be empty, markdown must be a string",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/legal-documents"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

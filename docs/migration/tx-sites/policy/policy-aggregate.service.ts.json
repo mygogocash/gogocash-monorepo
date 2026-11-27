@@ -1,0 +1,123 @@
+{
+  "file": "policy/policy-aggregate.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-aggregate.service.ts",
+      "enclosing": "PolicyAggregateService.recoverExpiredCommands",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.moveExpiredToCompensating"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-aggregate.service.ts",
+      "enclosing": "PolicyAggregateService.recoverExpiredCommands",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 2,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.store.failExpiredAttempt"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-aggregate.service.ts",
+      "enclosing": "PolicyAggregateService.recoverExpiredCommands",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 3,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.renewExpiredCompensation"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-aggregate.service.ts",
+      "enclosing": "PolicyAggregateService.claimCommand",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.claimCommandStep"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "policy/policy-aggregate.service.ts",
+      "enclosing": "PolicyAggregateService.journalAndPut",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "commandModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.categoryIntegrity.fenceReady",
+        "this.mediaRegistry.registerCommandOwnedInSession"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-aggregate.service.ts",
+      "enclosing": "PolicyAggregateService.journalAndPut",
+      "via": "withIntegrityMutation",
+      "ordinal": 1,
+      "models": [
+        "commandModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "policy/policy-aggregate.service.ts",
+      "enclosing": "PolicyAggregateService.commitAggregate",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "categoryModel",
+        "commandModel",
+        "policyModel",
+        "sourceModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.assertSourceIdentityAvailable",
+        "this.categoryIntegrity.fenceReady",
+        "this.commitToken",
+        "this.findDuplicateCategory",
+        "this.mediaCleanup.journalCommandOwnedAssets",
+        "this.mediaRegistry.touchAttachInSession"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-aggregate.service.ts",
+      "enclosing": "PolicyAggregateService.beginCompensation",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.store.beginCompensation"
+      ],
+      "unresolved": true
+    }
+  ]
+}

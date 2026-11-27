@@ -1,0 +1,39 @@
+{
+  "call": {
+    "service": "AdminLoginLockout",
+    "method": "onModuleInit"
+  },
+  "output": {
+    "answered": null
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.warn",
+        "args": [
+          "admin login lockout indexes skipped: unknown"
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [
+      {
+        "collection": "admin_login_failures",
+        "method": "createIndex",
+        "nth": 1,
+        "call": [
+          {
+            "expiresAt": 1
+          },
+          {
+            "expireAfterSeconds": 0
+          }
+        ]
+      }
+    ],
+    "outbound": []
+  }
+}

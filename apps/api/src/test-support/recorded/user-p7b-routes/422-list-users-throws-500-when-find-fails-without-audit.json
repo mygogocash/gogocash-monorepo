@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/user"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "106",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"6a-2YTepi4Ymai52k+3lluELsew+V8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T12:02:00.000Z",
+      "path": "/user"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {}
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /user -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

@@ -81,6 +81,10 @@ import {
 } from './support-inbox-list.port';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 import {
+  SupportInboxSendPort,
+  type SupportClaimRow,
+} from './support-inbox-send.port';
+import {
   SupportInboxThreadPort,
   type SupportInboxMemberThread,
 } from './support-inbox-thread.port';
@@ -425,7 +429,7 @@ type MessageRow = {
 
 type OutboundClaim = {
   deliver: boolean;
-  row: SupportMessageDocument;
+  row: SupportClaimRow;
 };
 
 function threadLinkForbidden(): ConflictException {
@@ -506,6 +510,10 @@ export class SupportInboxService {
     // team flags, block and mute, and the member's own chat go through it.
     // Not optional, for the same reason.
     private readonly threadPort: SupportInboxThreadPort,
+    // #6468 Part 9a: the staff reply's claim, hold, mark and the two chat
+    // writes after a sent reply go through it. Not optional, so the type
+    // checker refuses a hand-built service without it.
+    private readonly sendPort: SupportInboxSendPort,
     // S10: text-free wake push after a staff reply on an in_app thread.
     // Optional so specs and callers that never reply in-app need not wire it.
     @Optional()
@@ -1131,16 +1139,16 @@ export class SupportInboxService {
           target: thread,
           text,
           env: this.env(),
-          claimKey: claim.row.provider_message_id,
-          ...(claim.row.provider_retry_key
-            ? { retryKey: claim.row.provider_retry_key }
+          claimKey: claim.row.providerMessageId,
+          ...(claim.row.providerRetryKey
+            ? { retryKey: claim.row.providerRetryKey }
             : {}),
           post: options?.post,
         },
         options?.providers,
       );
     } catch (error) {
-      await this.markOutbound(claim.row._id, 'failed');
+      await this.markOutbound(claim.row.id, 'failed');
       throw error;
     }
     // The provider accepted it: from here on nothing may turn this into an
@@ -1153,33 +1161,19 @@ export class SupportInboxService {
     // next mark-read would even count it read). So it takes the moment it
     // becomes visible. LINE / Messenger rows keep their claim time.
     await this.markOutbound(
-      claim.row._id,
+      claim.row.id,
       'sent',
       thread.channel === 'in_app' ? { stampVisibleNow: true } : undefined,
     );
 
     try {
-      await this.threads.updateOne(
-        { _id: thread._id },
-        {
-          $max: {
-            last_message_at: now,
-            retain_until: supportRetainUntil(now),
-          },
-        },
-      );
-      // The thread moves to `waiting_customer` only while nothing changed it
-      // since this reply read it. A member message that landed during the
-      // provider call (new `last_inbound_at`) or a concurrent close keeps its
-      // state: the member spoke last, so the thread stays in the queue.
-      await this.threads.updateOne(
-        {
-          _id: thread._id,
-          status: thread.status,
-          last_inbound_at: thread.last_inbound_at,
-        },
-        { $set: { status: 'waiting_customer' } },
-      );
+      await this.sendPort.noteReplyOnThread({
+        threadId: String(thread._id),
+        now,
+        retainUntil: supportRetainUntil(now),
+        status: thread.status,
+        lastInboundAt: thread.last_inbound_at,
+      });
     } catch (error) {
       this.logger.error(
         `support.thread_state_write_failed code=${
@@ -1194,14 +1188,14 @@ export class SupportInboxService {
       // Never throws; coalesced to one push per member per 5 minutes.
       await this.wakePush.notifyStaffReply({
         thread,
-        messageId: String(claim.row._id),
+        messageId: claim.row.id,
         now,
       });
     }
     return {
       ok: true,
       providerMessageId,
-      messageId: String(claim.row._id),
+      messageId: claim.row.id,
       deliveryState: 'sent',
       duplicate: false,
     };
@@ -1494,10 +1488,7 @@ export class SupportInboxService {
     const threadId = String(thread._id);
     const bucket = Math.floor(now.getTime() / SUPPORT_REPLY_DEDUPE_WINDOW_MS);
     const previous = derivedReplyKey(threadId, actorId, text, bucket - 1);
-    const earlier = await this.messages.findOne({
-      channel: thread.channel,
-      provider_message_id: previous,
-    });
+    const earlier = await this.sendPort.findClaim(thread.channel, previous);
     return earlier
       ? previous
       : derivedReplyKey(threadId, actorId, text, bucket);
@@ -1858,14 +1849,14 @@ export class SupportInboxService {
   }
 
   private sendResult(
-    row: SupportMessageDocument,
+    row: SupportClaimRow,
     duplicate: boolean,
   ): SupportSendReplyResult {
     return {
       ok: true,
-      providerMessageId: row.provider_message_id,
-      messageId: String(row._id),
-      deliveryState: row.delivery_state ?? 'sent',
+      providerMessageId: row.providerMessageId,
+      messageId: row.id,
+      deliveryState: row.deliveryState ?? 'sent',
       duplicate,
     };
   }
@@ -1881,11 +1872,7 @@ export class SupportInboxService {
     threadId: Types.ObjectId,
     at: Date,
   ): Promise<boolean> {
-    const held = await this.threads.updateOne(
-      { _id: threadId },
-      { $max: { retain_until: supportRetainUntil(at) } },
-    );
-    return held.matchedCount > 0;
+    return this.sendPort.holdThread(String(threadId), supportRetainUntil(at));
   }
 
   /**
@@ -1902,34 +1889,33 @@ export class SupportInboxService {
     deliveryKind: SupportDeliveryKind;
     now: Date;
   }): Promise<OutboundClaim> {
-    const key = {
-      channel: input.thread.channel,
-      provider_message_id: input.providerMessageId,
-    };
     // Sequential retries are caught here even where the unique index has not
     // been built yet; the index is the fence for concurrent ones.
-    let current = await this.messages.findOne(key);
+    let current = await this.sendPort.findClaim(
+      input.thread.channel,
+      input.providerMessageId,
+    );
     if (!current) {
       if (!(await this.holdThreadForWrite(input.thread._id, input.now))) {
         throw threadNotFound();
       }
-      try {
-        const row = await this.messages.create({
-          thread_id: input.thread._id,
-          ...key,
-          direction: 'outbound',
-          body: input.text,
-          sent_by_admin_id: input.actorId,
-          kind: 'text',
-          delivery_kind: input.deliveryKind,
-          delivery_state: 'pending',
-          provider_retry_key: randomUUID(),
-        });
-        return { deliver: true, row };
-      } catch (error) {
-        if (!isDuplicateKey(error)) throw error;
+      const retryKey = randomUUID();
+      const inserted = await this.sendPort.insertPendingClaim({
+        threadId: String(input.thread._id),
+        channel: input.thread.channel,
+        providerMessageId: input.providerMessageId,
+        body: input.text,
+        actorId: input.actorId,
+        deliveryKind: input.deliveryKind,
+        retryKey,
+      });
+      if (inserted.outcome === 'inserted') {
+        return { deliver: true, row: inserted.row };
       }
-      current = await this.messages.findOne(key);
+      current = await this.sendPort.findClaim(
+        input.thread.channel,
+        input.providerMessageId,
+      );
       if (!current) {
         throw new ServiceUnavailableException(
           'Reply claim could not be read back. Try again.',
@@ -1938,27 +1924,17 @@ export class SupportInboxService {
     }
     if (
       current.direction !== 'outbound' ||
-      String(current.thread_id) !== String(input.thread._id) ||
+      current.threadId !== String(input.thread._id) ||
       current.body !== input.text
     ) {
       throw idempotencyKeyReused();
     }
-    if (current.delivery_state === 'failed') {
-      // The retry keeps the claim's LINE retry key, so if the failed attempt
-      // was in fact accepted, LINE answers 409 instead of sending again.
-      const reclaimed = await this.messages.findOneAndUpdate(
-        { _id: current._id, delivery_state: 'failed' },
-        {
-          $set: {
-            delivery_state: 'pending',
-            sent_by_admin_id: input.actorId,
-            ...(current.provider_retry_key
-              ? {}
-              : { provider_retry_key: randomUUID() }),
-          },
-        },
-        { returnDocument: 'after' },
-      );
+    if (current.deliveryState === 'failed') {
+      const reclaimed = await this.sendPort.reclaimFailedClaim({
+        messageId: current.id,
+        actorId: input.actorId,
+        retryKey: current.providerRetryKey ? null : randomUUID(),
+      });
       if (reclaimed) return { deliver: true, row: reclaimed };
     }
     return { deliver: false, row: current };
@@ -1991,7 +1967,7 @@ export class SupportInboxService {
       claim.delivery_state === 'pending' ||
       claim.delivery_state === 'failed'
     ) {
-      await this.markOutbound(claim._id, 'sent');
+      await this.markOutbound(String(claim._id), 'sent');
     }
     return true;
   }
@@ -2002,26 +1978,19 @@ export class SupportInboxService {
    * which still fences retries of the same claim.
    */
   private async markOutbound(
-    messageId: Types.ObjectId,
+    messageId: string,
     state: 'sent' | 'failed',
     options?: { stampVisibleNow?: boolean },
   ): Promise<void> {
     try {
       // Taken as late as possible: right before the write that makes it
       // visible.
-      const visibleAt = options?.stampVisibleNow ? new Date() : undefined;
-      await this.messages.updateOne(
-        { _id: messageId },
-        {
-          $set: {
-            delivery_state: state,
-            ...(visibleAt ? { createdAt: visibleAt } : {}),
-          },
-        },
-        // `createdAt` is immutable under `timestamps`; a plain $set of it is
-        // silently dropped.
-        visibleAt ? { overwriteImmutable: true } : undefined,
-      );
+      const visibleAt = options?.stampVisibleNow ? new Date() : null;
+      await this.sendPort.markClaimState({
+        messageId,
+        state,
+        visibleAt,
+      });
     } catch (error) {
       this.logger.error(
         `support.outbound_state_write_failed state=${state} code=${

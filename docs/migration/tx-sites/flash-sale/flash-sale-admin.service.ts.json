@@ -1,0 +1,66 @@
+{
+  "file": "flash-sale/flash-sale-admin.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "flash-sale/flash-sale-admin.service.ts",
+      "enclosing": "FlashSaleAdminService.create",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "campaigns",
+        "locks"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "FlashSalePort.bumpMarketLock",
+        "FlashSalePort.findEnabledOverlap",
+        "FlashSalePort.insertCampaign",
+        "this.activity.appendRequired",
+        "this.assertNoOverlap"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "flash-sale/flash-sale-admin.service.ts",
+      "enclosing": "FlashSaleAdminService.update",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "campaigns",
+        "locks"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "FlashSalePort.bumpMarketLock",
+        "FlashSalePort.findCampaignById",
+        "FlashSalePort.findEnabledOverlap",
+        "FlashSalePort.replaceCampaign",
+        "this.activity.appendRequired",
+        "this.assertNoOverlap",
+        "this.findExisting"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "flash-sale/flash-sale-admin.service.ts",
+      "enclosing": "FlashSaleAdminService.remove",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "campaigns"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "FlashSalePort.deleteCampaign",
+        "FlashSalePort.findCampaignById",
+        "this.activity.appendRequired",
+        "this.findExisting"
+      ],
+      "unresolved": false
+    }
+  ]
+}

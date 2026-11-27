@@ -3,19 +3,26 @@ import { resolve } from 'node:path';
 
 import { Types } from 'mongoose';
 
-import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
-
+import { fakeTransactionsStore } from './testing/fake-transactions-store';
 import {
   TRANSACTION_FLAG_MARKET_BACKFILL_FILTER,
   parseTransactionFlagMarketBackfillOptions,
   runTransactionFlagMarketBackfill,
+  type TransactionFlagMarketBackfillDeps,
 } from './transaction-flag-market-backfill';
+import { MongoTransactionsAdapter } from './transactions.mongo.adapter';
 
 /**
  * #5305: `transaction.flag` events written before the flag route stamped
  * `metadata.market` are invisible to a country admin in Platform activity.
  * The backfill gives each one its row's market, dry run first. The founder
  * runs it; nothing here touches a real database.
+ *
+ * #6405 Part 2: the backfill reads and writes through `TransactionsPort`,
+ * here the real `MongoTransactionsAdapter` over the in-memory models of
+ * `testing/fake-transactions-store.ts`, which answer as MongoDB does and keep
+ * every call. The port's own behaviour, on both stores, is in
+ * `transactions.port.contract.ts`.
  */
 
 type Doc = Record<string, unknown>;
@@ -73,52 +80,35 @@ function eventsFixture(): Doc[] {
   ];
 }
 
-function harness(events: Doc[] = eventsFixture()) {
-  const writes: { filter: Doc; update: Doc }[] = [];
-  const reads: string[] = [];
-  const activityModel = {
-    find: jest.fn((filter: Doc, projection: Doc) => ({
-      lean: () => ({
-        cursor: () =>
-          (async function* () {
-            for (const each of events) {
-              if (!mongoFilterMatches(each, filter)) continue;
-              const kept: Doc = { _id: each._id };
-              for (const key of Object.keys(projection)) kept[key] = each[key];
-              yield kept;
-            }
-          })(),
-      }),
-    })),
-    updateOne: jest.fn(async (filter: Doc, update: Doc) => {
-      writes.push({ filter, update });
-      const row = events.find((each) => mongoFilterMatches(each, filter));
-      if (!row) return { modifiedCount: 0 };
-      const set = (update.$set ?? {}) as Doc;
-      row.metadata = {
-        ...(row.metadata as Doc),
-        market: set['metadata.market'],
-      };
-      return { modifiedCount: 1 };
-    }),
-  };
-  const rowModel = (rows: Doc[], kind: string) => ({
-    findById: jest.fn((rowId: unknown, _projection: Doc) => ({
-      lean: () => ({
-        exec: async () => {
-          reads.push(`${kind}:${String(rowId)}`);
-          const row = rows.find((each) => String(each._id) === String(rowId));
-          return row ? { ...row } : null;
-        },
-      }),
-    })),
+function harness() {
+  const store = fakeTransactionsStore();
+  store.insert({
+    conversions: ROWS.conversions,
+    withdrawals: ROWS.withdrawals,
+    events: eventsFixture(),
   });
-  const deps = {
-    activityModel,
-    conversionModel: rowModel(ROWS.conversions, 'conversion'),
-    withdrawModel: rowModel(ROWS.withdrawals, 'withdrawal'),
-  };
-  return { deps, events, writes, reads };
+  const port = new MongoTransactionsAdapter(
+    store.conversionModel as never,
+    store.withdrawModel as never,
+    store.myCashbackModel as never,
+    store.activityModel as never,
+  );
+  const deps: TransactionFlagMarketBackfillDeps = { port };
+  /** The guarded stamps sent, each as its filter and update. */
+  const writes = () =>
+    store.calls
+      .filter((call) => call.method === 'updateOne')
+      .map((call) => ({ filter: call.args[0], update: call.args[1] }));
+  /** The row reads sent, each as its kind and id. */
+  const reads = () =>
+    store.calls
+      .filter((call) => call.method === 'findById')
+      .map(
+        (call) =>
+          `${call.model === 'Withdraw' ? 'withdrawal' : 'conversion'}:${String(call.args[0])}`,
+      );
+  const events = () => store.stored('events');
+  return { store, port, deps, writes, reads, events };
 }
 
 describe('transaction.flag market backfill (#5305)', () => {
@@ -143,8 +133,9 @@ describe('transaction.flag market backfill (#5305)', () => {
   });
 
   it('dry run: counts what it would stamp and writes nothing', async () => {
-    const { deps, writes } = harness();
-    const report = await runTransactionFlagMarketBackfill(deps as never, {
+    const { deps, writes, events } = harness();
+    const before = events();
+    const report = await runTransactionFlagMarketBackfill(deps, {
       apply: false,
     });
     expect(report).toEqual({
@@ -156,13 +147,13 @@ describe('transaction.flag market backfill (#5305)', () => {
       skipped_changed: 0,
       errors: 0,
     });
-    expect(writes).toEqual([]);
-    expect(deps.activityModel.updateOne).not.toHaveBeenCalled();
+    expect(writes()).toEqual([]);
+    expect(events()).toEqual(before);
   });
 
   it("apply: stamps each event with its row's market, guarded on it still being absent", async () => {
     const { deps, events, writes } = harness();
-    const report = await runTransactionFlagMarketBackfill(deps as never, {
+    const report = await runTransactionFlagMarketBackfill(deps, {
       apply: true,
     });
     expect(report).toEqual({
@@ -174,7 +165,7 @@ describe('transaction.flag market backfill (#5305)', () => {
       skipped_changed: 0,
       errors: 0,
     });
-    expect(writes).toEqual([
+    expect(writes()).toEqual([
       {
         filter: { _id: oid('e01'), 'metadata.market': { $exists: false } },
         update: { $set: { 'metadata.market': 'TH' } },
@@ -193,7 +184,7 @@ describe('transaction.flag market backfill (#5305)', () => {
       },
     ]);
     const byId = (tail: string) =>
-      events.find((each) => String(each._id) === String(oid(tail)));
+      events().find((each) => String(each._id) === String(oid(tail)));
     // The rest of the event is untouched.
     expect(byId('e01')?.metadata).toEqual({
       flagged: true,
@@ -208,37 +199,57 @@ describe('transaction.flag market backfill (#5305)', () => {
 
   it('reads each row once, however many events name it', async () => {
     const { deps, reads } = harness();
-    await runTransactionFlagMarketBackfill(deps as never, { apply: false });
+    await runTransactionFlagMarketBackfill(deps, { apply: false });
     expect(
-      reads.filter((read) => read === `conversion:${String(oid('c01'))}`),
+      reads().filter((read) => read === `conversion:${String(oid('c01'))}`),
     ).toHaveLength(1);
+    // The withdrawal is read from the withdrawals, never the conversions.
+    expect(reads()).toContain(`withdrawal:${String(oid('d01'))}`);
   });
 
   it('a second run finds nothing to do', async () => {
-    const { deps, events } = harness();
-    await runTransactionFlagMarketBackfill(deps as never, { apply: true });
-    const again = harness(events);
-    const report = await runTransactionFlagMarketBackfill(again.deps as never, {
+    const { deps, store, writes } = harness();
+    await runTransactionFlagMarketBackfill(deps, { apply: true });
+    store.calls.splice(0);
+    const report = await runTransactionFlagMarketBackfill(deps, {
       apply: true,
     });
     expect(report.stamped).toBe(0);
-    expect(again.writes).toEqual([]);
+    expect(writes()).toEqual([]);
   });
 
   it('counts an event stamped between the read and the write, and does not overwrite it', async () => {
-    const { deps } = harness();
-    deps.activityModel.updateOne.mockResolvedValueOnce({ modifiedCount: 0 });
-    const report = await runTransactionFlagMarketBackfill(deps as never, {
-      apply: true,
-    });
+    const { port, store, events } = harness();
+    let raced = false;
+    const report = await runTransactionFlagMarketBackfill(
+      {
+        port: {
+          findRowMarket: (kind, id) => port.findRowMarket(kind, id),
+          flagEventsWithoutMarket: () => port.flagEventsWithoutMarket(),
+          stampFlagEventMarket: (eventId, market) => {
+            if (!raced) {
+              raced = true;
+              // Another writer stamps the first event after it was read.
+              store.set('events', eventId, { 'metadata.market': 'LA' });
+            }
+            return port.stampFlagEventMarket(eventId, market);
+          },
+        },
+      },
+      { apply: true },
+    );
     expect(report.skipped_changed).toBe(1);
     expect(report.stamped).toBe(3);
+    const first = events().find(
+      (each) => String(each._id) === String(oid('e01')),
+    );
+    expect(first?.metadata).toMatchObject({ market: 'LA' });
   });
 
   it('counts a write that fails, and goes on', async () => {
-    const { deps } = harness();
-    deps.activityModel.updateOne.mockRejectedValueOnce(new Error('mongo down'));
-    const report = await runTransactionFlagMarketBackfill(deps as never, {
+    const { deps, store } = harness();
+    store.failNext('AdminActivityEvent', 'updateOne');
+    const report = await runTransactionFlagMarketBackfill(deps, {
       apply: true,
     });
     expect(report.errors).toBe(1);
@@ -263,17 +274,23 @@ describe('transaction.flag market backfill (#5305)', () => {
   });
 
   it('counts a row read that fails as an error, and goes on', async () => {
-    const { deps } = harness();
-    deps.conversionModel.findById.mockImplementationOnce(() => ({
-      lean: () => ({
-        exec: async () => {
-          throw new Error('mongo down');
-        },
-      }),
-    }));
-    const report = await runTransactionFlagMarketBackfill(deps as never, {
+    const { deps, store } = harness();
+    store.failNext('Conversion', 'findById');
+    const report = await runTransactionFlagMarketBackfill(deps, {
       apply: false,
     });
     expect(report.errors).toBe(1);
+    // The failed read is not kept: the next event on that row (e03) reads
+    // it again and is counted, beside e02 and e04.
+    expect(report.stamped).toBe(3);
+  });
+
+  it('rejects when the event stream fails, and writes nothing', async () => {
+    const { deps, store, writes } = harness();
+    store.failNext('AdminActivityEvent', 'find');
+    await expect(
+      runTransactionFlagMarketBackfill(deps, { apply: true }),
+    ).rejects.toThrow('the transactions store is down');
+    expect(writes()).toEqual([]);
   });
 });

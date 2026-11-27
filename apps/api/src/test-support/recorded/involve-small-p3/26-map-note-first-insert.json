@@ -1,0 +1,126 @@
+{
+  "call": {
+    "service": "RejectionReasonService",
+    "method": "mapNote",
+    "note": "First mapping ever",
+    "type": "other"
+  },
+  "output": {
+    "result": {
+      "note_key": "first mapping ever",
+      "type": "other",
+      "previous_type": null
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "rejection_reason_note_maps",
+        "filter": {
+          "note_key": "first mapping ever"
+        },
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2026-11-22T05:26:00.000Z"
+            },
+            "__v": 0
+          },
+          "$set": {
+            "type": "other",
+            "mapped_by": "6398d1000000000000000001",
+            "mapped_at": {
+              "$date": "2026-11-22T05:26:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-22T05:26:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": false
+      },
+      {
+        "op": "update",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "note_key": "first mapping ever"
+        },
+        "update": {
+          "$set": {
+            "open": false,
+            "mapped_type": "other",
+            "mapped_by": "6398d1000000000000000001",
+            "mapped_at": {
+              "$date": "2026-11-22T05:26:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-22T05:26:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true
+      }
+    ],
+    "warnings": [],
+    "unmapped_rejection_notes": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6b027ce80305060402000001"
+          },
+          "note_key": "first mapping ever",
+          "sample_note": "First mapping ever",
+          "source": "involve",
+          "open": false,
+          "sightings": 1,
+          "first_seen_at": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "last_seen_at": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "example_conversion_ids": [
+            77
+          ],
+          "mapped_at": {
+            "$date": "2026-11-22T05:26:00.000Z"
+          },
+          "mapped_by": "6398d1000000000000000001",
+          "mapped_type": "other",
+          "updatedAt": {
+            "$date": "2026-11-22T05:26:00.000Z"
+          }
+        }
+      }
+    ],
+    "rejection_reason_note_maps": [
+      {
+        "op": "inserted",
+        "row": {
+          "note_key": "first mapping ever",
+          "createdAt": {
+            "$date": "2026-11-22T05:26:00.000Z"
+          },
+          "mapped_at": {
+            "$date": "2026-11-22T05:26:00.000Z"
+          },
+          "mapped_by": "6398d1000000000000000001",
+          "type": "other",
+          "updatedAt": {
+            "$date": "2026-11-22T05:26:00.000Z"
+          }
+        }
+      }
+    ],
+    "affiliate_mint_reservations": [],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
+    "opsAlertCalls": []
+  }
+}

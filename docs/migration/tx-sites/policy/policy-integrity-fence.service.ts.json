@@ -1,0 +1,45 @@
+{
+  "file": "policy/policy-integrity-fence.service.ts",
+  "wrappers": [
+    {
+      "name": "withIntegrityMutation",
+      "file": "policy/policy-integrity-fence.service.ts",
+      "reach": "public"
+    },
+    {
+      "name": "withIntegrityMutationWithTx",
+      "file": "policy/policy-integrity-fence.service.ts",
+      "reach": "public"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper",
+      "file": "policy/policy-integrity-fence.service.ts",
+      "enclosing": "PolicyIntegrityFenceService.withIntegrityMutationWithTx",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "PolicyIntegrityFencePort.incrementWriteEpoch",
+        "fn",
+        "this.fenceReady"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "policy/policy-integrity-fence.service.ts",
+      "enclosing": "PolicyIntegrityFenceService.withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "writer"
+      ],
+      "unresolved": true
+    }
+  ]
+}

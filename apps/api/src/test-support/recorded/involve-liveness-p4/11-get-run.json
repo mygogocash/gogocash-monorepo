@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/tracking-liveness/runs/64b200000000000000000001"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "330",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"14a-5/yAqWM/bYCNh6HfMeMqFWvhW2c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "64b200000000000000000001",
+      "kind": "catalog_probe",
+      "status": "succeeded",
+      "total": 1,
+      "completed": 1,
+      "counts": {
+        "merchant": 1
+      },
+      "error_code": null,
+      "started_at": "2026-11-15T05:00:00.000Z",
+      "finished_at": "2099-01-01T00:00:00.000Z",
+      "progressed_at": "2026-11-15T05:00:00.000Z",
+      "actor_type": "admin",
+      "actor_label": "recorder@example.invalid"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "logs": [],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "audit": [],
+    "involve": [],
+    "alerts": []
+  }
+}
