@@ -13,7 +13,7 @@
  * | M8 | Swallow offer read failure as null | port contract `store failures throw > offer read` (`fake` + `mongo`) |
  * | M9 | Swallow run write failure | port contract `store failures throw > run write` (`fake` + `mongo`) |
  * | M10 | Skip `createIndexes` on boot | `commands.spec` index pin & `mutants.spec` |
- * | M11 | Drop `lean` on findOfferById | port contract `findOfferById` `expectPlainRow` (`fake` + `mongo`) |
+ * | M11 | Drop `lean` on findOfferById | port contract `findOfferById` `expectPlainRow` (`mongo`) & `{ lean }` wrapper mismatch (`fake`: `toBeNull` / `toMatchObject` / `offer read`) |
  * | M12 | Drop `returnDocument: after` on claim | port contract `claimNextQueuedRun` `status: running` (`fake` + `mongo`) |
  */
 

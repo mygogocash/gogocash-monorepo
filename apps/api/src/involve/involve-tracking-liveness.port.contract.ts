@@ -42,6 +42,9 @@ const OFFER_4 = 'aaaaaaaaaaaaaaaaaaaaaaa4';
 const OFFER_5 = 'aaaaaaaaaaaaaaaaaaaaaaa5';
 const OFFER_6 = 'aaaaaaaaaaaaaaaaaaaaaaa6';
 const OFFER_7 = 'aaaaaaaaaaaaaaaaaaaaaaa7';
+const OFFER_8 = 'aaaaaaaaaaaaaaaaaaaaaaa8';
+const OFFER_9 = 'aaaaaaaaaaaaaaaaaaaaaaa9';
+const OFFER_10 = 'aaaaaaaaaaaaaaaaaaaaaaa0';
 const RUN = 'bbbbbbbbbbbbbbbbbbbbbbb1';
 const OTHER_RUN = 'bbbbbbbbbbbbbbbbbbbbbbb2';
 const RUN_3 = 'bbbbbbbbbbbbbbbbbbbbbbb3';
@@ -301,6 +304,7 @@ export function describeInvolveTrackingLivenessPortContract(
       );
 
       const grouped = await h.port().groupHopClassCounts({ source: 'involve' });
+      expectPlainRow(grouped);
       const byClass = new Map(grouped.map((g) => [g._id ?? null, g.count]));
       expect(byClass.get('merchant')).toBe(2);
       expect(byClass.get('paused_interstitial')).toBe(1);
@@ -410,6 +414,14 @@ export function describeInvolveTrackingLivenessPortContract(
         }),
       );
       await h.seedOffer(
+        liveOfferSeed(OFFER_8, {
+          source: 'involve',
+          tracking_link: 'https://decoy-pending.test',
+          status: 'pending_review',
+          is_global: true,
+        }),
+      );
+      await h.seedOffer(
         liveOfferSeed(OFFER_6, {
           source: 'involve',
           tracking_link: 'https://decoy-geo.test',
@@ -436,6 +448,26 @@ export function describeInvolveTrackingLivenessPortContract(
           countries_iso: ['TH'],
         }),
       );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_9, {
+          source: 'involve',
+          offer_id: 13,
+          offer_name: 'TargetInternational',
+          tracking_link: 'https://target-international.test',
+          is_global: false,
+          countries_iso: ['INTERNATIONAL'],
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_10, {
+          source: 'involve',
+          offer_id: 14,
+          offer_name: 'TargetGlobal',
+          tracking_link: 'https://target-global.test',
+          is_global: false,
+          countries_iso: ['GLOBAL'],
+        }),
+      );
 
       const rows = await h.port().findOffersForProbe(
         {
@@ -451,9 +483,9 @@ export function describeInvolveTrackingLivenessPortContract(
         '_id source offer_id tracking_link',
       );
       expectPlainRow(rows);
-      expect(rows).toHaveLength(2);
+      expect(rows).toHaveLength(4);
       const ids = rows.map((r) => String(r._id)).sort();
-      expect(ids).toEqual([OFFER, OFFER_7].sort());
+      expect(ids).toEqual([OFFER, OFFER_7, OFFER_9, OFFER_10].sort());
       for (const row of rows) {
         expect(row.offer_name).toBeUndefined();
         expect(typeof row.tracking_link).toBe('string');
@@ -520,11 +552,13 @@ export function describeInvolveTrackingLivenessPortContract(
       );
       await expect(h.port().claimNextQueuedRun(NOW)).resolves.toBeNull();
 
+      const staleProgressedAt = new Date('2026-11-16T00:00:00.000Z');
       await h.seedRun(
         runSeed(RUN_4, {
           kind: 'relink_scan',
           status: 'queued',
           actor_label: 'newer',
+          progressed_at: staleProgressedAt,
           createdAt: new Date('2026-11-16T02:00:00.000Z'),
         }),
       );
@@ -533,6 +567,7 @@ export function describeInvolveTrackingLivenessPortContract(
           kind: 'catalog_probe',
           status: 'queued',
           actor_label: 'oldest',
+          progressed_at: staleProgressedAt,
           createdAt: new Date('2026-11-16T01:00:00.000Z'),
         }),
       );
@@ -550,6 +585,11 @@ export function describeInvolveTrackingLivenessPortContract(
       );
 
       const runs = await h.runs();
+      const storedClaimed = runs.find((r) => String(r._id) === RUN);
+      expect(storedClaimed?.status).toBe('running');
+      expect(new Date(String(storedClaimed?.progressed_at)).getTime()).toBe(
+        NOW.getTime(),
+      );
       expect(runs.find((r) => String(r._id) === RUN_4)?.status).toBe('queued');
       expect(runs.find((r) => String(r._id) === OTHER_RUN)?.status).toBe(
         'running',
@@ -698,7 +738,7 @@ export function describeInvolveTrackingLivenessPortContract(
         runSeed(RUN_3, {
           kind: 'relink_scan',
           status: 'running',
-          started_at: staleAt,
+          started_at: freshAt,
         }),
       );
       await h.seedRun(
@@ -727,13 +767,21 @@ export function describeInvolveTrackingLivenessPortContract(
         'queued',
       );
       expect(phase2.find((r) => String(r._id) === RUN_3)).toMatchObject({
+        status: 'running',
+        error_code: null,
+        finished_at: null,
+      });
+      const reaped = phase2.find((r) => String(r._id) === RUN_5);
+      expect(reaped).toMatchObject({
         status: 'failed',
         error_code: 'JOB_STALE',
       });
-      expect(phase2.find((r) => String(r._id) === RUN_5)).toMatchObject({
-        status: 'failed',
-        error_code: 'JOB_STALE',
-      });
+      expect(new Date(String(reaped?.finished_at)).getTime()).toBe(
+        NOW.getTime(),
+      );
+      expect(new Date(String(reaped?.progressed_at)).getTime()).toBe(
+        NOW.getTime(),
+      );
     });
 
     it('findLastSucceededCatalogProbe filters kind + status, returns latest finished_at as plain projected row', async () => {
@@ -819,25 +867,61 @@ export function describeInvolveTrackingLivenessPortContract(
       });
     });
 
+    const pausedHopHideSet = (at: Date): Record<string, unknown> => ({
+      partner_availability: 'unavailable',
+      partner_last_synced_at: at,
+      partner_last_sync_state: 'succeeded',
+      partner_last_sync_error: null,
+      tracking_hop_class: 'paused_interstitial',
+      tracking_liveness_applied_by_type: 'admin',
+      tracking_liveness_applied_by_id: 'admin-1',
+      tracking_liveness_applied_by_label: 'ops',
+      tracking_liveness_applied_at: at,
+    });
+
+    const expectAllWritten = (
+      row: Record<string, unknown> | undefined,
+      expected: Record<string, unknown>,
+    ): void => {
+      expect(row).toBeDefined();
+      for (const [key, value] of Object.entries(expected)) {
+        if (value instanceof Date) {
+          expect(new Date(String(row?.[key])).getTime()).toBe(value.getTime());
+        } else {
+          expect(row?.[key]).toEqual(value);
+        }
+      }
+    };
+
     it('tryHideLiveOnPausedHop hides only a customer-live named row and respects all guards', async () => {
+      const hideSet = pausedHopHideSet(NOW);
+      const partnerHidden = {
+        partner_hidden_reason: 'link_paused',
+        partner_hidden_at: NOW,
+        partner_hidden_by_type: 'admin',
+        partner_hidden_by_id: 'admin-1',
+        partner_hidden_by_label: 'ops',
+        partner_hidden_was_live: true,
+      };
+
       await h.seedOffer(liveOfferSeed(OTHER));
       await h.seedOffer(liveOfferSeed(OFFER));
-      const result: OfferUpdateResult = await h.port().tryHideLiveOnPausedHop(
-        new Types.ObjectId(OFFER),
-        { tracking_hop_class: 'paused_interstitial' },
-        {
-          partner_availability: 'unavailable',
-          partner_hidden_reason: 'link_paused',
-        },
-      );
+      const result: OfferUpdateResult = await h
+        .port()
+        .tryHideLiveOnPausedHop(
+          new Types.ObjectId(OFFER),
+          hideSet,
+          partnerHidden,
+        );
       expect((result.matchedCount ?? result.n ?? 0) > 0).toBe(true);
       const rows = await h.offers();
-      expect(
-        rows.find((r) => String(r._id) === OFFER)?.partner_availability,
-      ).toBe('unavailable');
-      expect(
-        rows.find((r) => String(r._id) === OTHER)?.partner_availability,
-      ).toBe('available');
+      const hidden = rows.find((r) => String(r._id) === OFFER);
+      expectAllWritten(hidden, hideSet);
+      expectAllWritten(hidden, partnerHidden);
+      const decoy = rows.find((r) => String(r._id) === OTHER);
+      expect(decoy?.partner_availability).toBe('available');
+      expect(decoy?.partner_hidden_reason).toBeUndefined();
+      expect(decoy?.tracking_hop_class).toBeUndefined();
 
       const blockedCases: Array<[string, Record<string, unknown>]> = [
         ['skip_auto_hide', { tracking_liveness_skip_auto_hide: true }],
@@ -851,18 +935,20 @@ export function describeInvolveTrackingLivenessPortContract(
         await h.reset();
         await h.seedOffer(liveOfferSeed(OTHER));
         await h.seedOffer(liveOfferSeed(OFFER, override));
-        const res = await h.port().tryHideLiveOnPausedHop(
-          new Types.ObjectId(OFFER),
-          { tracking_hop_class: 'paused_interstitial' },
-          {
-            partner_availability: 'unavailable',
-            partner_hidden_reason: 'link_paused',
-          },
-        );
+        const res = await h
+          .port()
+          .tryHideLiveOnPausedHop(
+            new Types.ObjectId(OFFER),
+            hideSet,
+            partnerHidden,
+          );
         expect(res.matchedCount ?? res.n ?? 0).toBe(0);
         const current = await h.offers();
         expect(
           current.find((r) => String(r._id) === OFFER)?.tracking_hop_class,
+        ).toBeUndefined();
+        expect(
+          current.find((r) => String(r._id) === OFFER)?.partner_hidden_reason,
         ).toBeUndefined();
         expect(
           current.find((r) => String(r._id) === OTHER)?.partner_availability,
@@ -871,6 +957,16 @@ export function describeInvolveTrackingLivenessPortContract(
     });
 
     it('tryHideNotYetUnavailableOnPausedHop hides only when not unavailable and skip_auto_hide is not true', async () => {
+      const hideSet = pausedHopHideSet(NOW);
+      const partnerHidden = {
+        partner_hidden_reason: 'link_paused',
+        partner_hidden_at: NOW,
+        partner_hidden_by_type: 'admin',
+        partner_hidden_by_id: 'admin-1',
+        partner_hidden_by_label: 'ops',
+        partner_hidden_was_live: false,
+      };
+
       await h.seedOffer(
         liveOfferSeed(OTHER, { partner_availability: 'available' }),
       );
@@ -880,22 +976,22 @@ export function describeInvolveTrackingLivenessPortContract(
           partner_availability: 'unknown',
         }),
       );
-      const res = await h.port().tryHideNotYetUnavailableOnPausedHop(
-        new Types.ObjectId(OFFER),
-        { tracking_hop_class: 'paused_interstitial' },
-        {
-          partner_availability: 'unavailable',
-          partner_hidden_reason: 'link_paused',
-        },
-      );
+      const res = await h
+        .port()
+        .tryHideNotYetUnavailableOnPausedHop(
+          new Types.ObjectId(OFFER),
+          hideSet,
+          partnerHidden,
+        );
       expect(res.matchedCount ?? res.n ?? 0).toBe(1);
       const rows = await h.offers();
-      expect(
-        rows.find((r) => String(r._id) === OFFER)?.partner_availability,
-      ).toBe('unavailable');
-      expect(
-        rows.find((r) => String(r._id) === OTHER)?.partner_availability,
-      ).toBe('available');
+      const hidden = rows.find((r) => String(r._id) === OFFER);
+      expectAllWritten(hidden, hideSet);
+      expectAllWritten(hidden, partnerHidden);
+      const decoy = rows.find((r) => String(r._id) === OTHER);
+      expect(decoy?.partner_availability).toBe('available');
+      expect(decoy?.partner_hidden_reason).toBeUndefined();
+      expect(decoy?.tracking_hop_class).toBeUndefined();
 
       for (const override of [
         { partner_availability: 'unavailable' },
@@ -907,15 +1003,21 @@ export function describeInvolveTrackingLivenessPortContract(
         await h.reset();
         await h.seedOffer(liveOfferSeed(OTHER));
         await h.seedOffer(liveOfferSeed(OFFER, override));
-        const blocked = await h.port().tryHideNotYetUnavailableOnPausedHop(
-          new Types.ObjectId(OFFER),
-          { tracking_hop_class: 'paused_interstitial' },
-          {
-            partner_availability: 'unavailable',
-            partner_hidden_reason: 'link_paused',
-          },
-        );
+        const blocked = await h
+          .port()
+          .tryHideNotYetUnavailableOnPausedHop(
+            new Types.ObjectId(OFFER),
+            hideSet,
+            partnerHidden,
+          );
         expect(blocked.matchedCount ?? blocked.n ?? 0).toBe(0);
+        const current = await h.offers();
+        expect(
+          current.find((r) => String(r._id) === OFFER)?.tracking_hop_class,
+        ).toBeUndefined();
+        expect(
+          current.find((r) => String(r._id) === OFFER)?.partner_hidden_reason,
+        ).toBeUndefined();
       }
     });
 
