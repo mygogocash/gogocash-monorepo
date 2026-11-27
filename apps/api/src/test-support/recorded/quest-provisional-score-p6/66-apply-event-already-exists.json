@@ -160,7 +160,39 @@
           },
           "conversion_id": {
             "$oid": "64b1000000000000000000c1"
-          }
+          },
+          "canonical_provider_identity": "involve:default:640301",
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "status": "pending",
+          "classification": "eligible",
+          "reason": "eligible_status",
+          "frozen_score": 100,
+          "delta": 100,
+          "epoch": 1,
+          "fx_currency": "THB",
+          "fx_rate_to_thb": 1,
+          "fx_source": "identity:THB",
+          "fx_as_of": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "source_payload_hash": "132f7e24cfa3eb81908b50364c57333189bdf5028ce2b87028ebb841b03123e6",
+          "score_input_hash": "091fc8c59acfcf523a361df7798d5293f88d2c14c52ad1b1fafe9cf15136b6c6",
+          "score_conversion_at": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "observed_at": {
+            "$date": "2026-07-15T04:00:00.000Z"
+          },
+          "projection_version": 1,
+          "createdAt": {
+            "$date": "2026-11-15T02:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T02:00:00.000Z"
+          },
+          "__v": 0
         }
       },
       {
@@ -268,6 +300,37 @@
           },
           "conversion_id": {
             "$oid": "64b1000000000000000000c1"
+          },
+          "canonical_provider_identity": "involve:default:640301",
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "status": "pending",
+          "classification": "eligible",
+          "reason": "eligible_status",
+          "frozen_score": 100,
+          "delta": 100,
+          "epoch": 1,
+          "fx_currency": "THB",
+          "fx_rate_to_thb": 1,
+          "fx_source": "identity:THB",
+          "fx_as_of": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "source_payload_hash": "132f7e24cfa3eb81908b50364c57333189bdf5028ce2b87028ebb841b03123e6",
+          "score_input_hash": "091fc8c59acfcf523a361df7798d5293f88d2c14c52ad1b1fafe9cf15136b6c6",
+          "score_conversion_at": {
+            "$date": "2026-07-10T04:00:00.000Z"
+          },
+          "observed_at": {
+            "$date": "2026-07-15T04:00:00.000Z"
+          },
+          "projection_version": 1,
+          "createdAt": {
+            "$date": "2026-11-15T02:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T02:00:00.000Z"
           }
         }
       }

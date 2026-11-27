@@ -78,6 +78,11 @@ import {
  * the row the read wants, and rows that lack an optional field the read
  * filters on. A dropped or widened predicate then changes an answer, not only
  * the command log (#6905 round 2).
+ *
+ * Every stored score event has the full shape its writer gives it: apply's
+ * natural and replay events, and the operator rollback's compensation. An
+ * optional field that takes more than one real value (`event_kind`) has a
+ * stored row of each value as well as a row without it (#6905 round 3).
  */
 
 let ownerToken = '00000000-0000-4000-8000-000000000001';
@@ -119,6 +124,19 @@ const OTHER_QUEST = new Types.ObjectId('64b1000000000000000000aa');
 const CLOSED_END = new Date('2026-11-12T00:00:00.000Z');
 const CLOSED_GRACE = new Date('2026-11-14T00:00:00.000Z');
 const LATE_ARRIVAL = new Date('2026-11-13T00:00:00.000Z');
+/**
+ * Round 3 (#6905 N6): when the stored score events were written, oldest
+ * first: the apply, the operator rollback that compensated it, the replay.
+ */
+const APPLIED_AT = new Date('2026-11-15T02:00:00.000Z');
+const ROLLED_BACK_AT = new Date('2026-11-15T03:00:00.000Z');
+const REPLAYED_AT = new Date('2026-11-15T04:00:00.000Z');
+
+/** What `prepare` returns for a job it will apply. */
+type AppliedJob = Extract<
+  Awaited<ReturnType<QuestProvisionalScoreService['prepare']>>,
+  { outcome: 'apply' }
+>;
 
 const WATCHED = [
   'quests',
@@ -728,6 +746,108 @@ suite(
         attempts: 0,
         ...extra,
       });
+    }
+
+    /**
+     * A score event in the full shape apply writes (`service.ts:590-622`):
+     * every field the schema requires, the timestamps and `__v`, and for a
+     * replay `event_kind` and `replay_generation` (`:613-618`). A stored event
+     * that lacks a field drops out of every predicate on that field, so it
+     * pins nothing (#6905 N6).
+     */
+    function appliedEvent(
+      id: string,
+      prepared: AppliedJob,
+      transition: ReturnType<typeof deriveQuestScoreTransition>,
+      at: Date,
+      replayGeneration = 0,
+    ): Record<string, unknown> {
+      return {
+        _id: new Types.ObjectId(id),
+        event_key: questScoreTransitionEventKey(
+          {
+            quest_id: String(prepared.quest_id),
+            conversion_id: String(prepared.conversion_id),
+            source_payload_hash: prepared.source_payload_hash,
+            epoch: transition.epoch,
+            delta: transition.delta,
+          },
+          replayGeneration,
+        ),
+        quest_id: prepared.quest_id,
+        conversion_id: prepared.conversion_id,
+        canonical_provider_identity: prepared.canonical_provider_identity,
+        user_id: prepared.user_id,
+        status: prepared.status,
+        classification: prepared.classification,
+        reason: prepared.reason,
+        frozen_score: transition.next_frozen_score,
+        delta: transition.delta,
+        epoch: transition.epoch,
+        fx_currency: prepared.fx.currency,
+        fx_rate_to_thb: prepared.fx.rate,
+        fx_source: prepared.fx.source,
+        fx_as_of: prepared.fx.as_of,
+        source_payload_hash: prepared.source_payload_hash,
+        score_input_hash: prepared.score_input_hash,
+        score_conversion_at: prepared.score_conversion_at,
+        observed_at: prepared.observed_at,
+        projection_version: prepared.projection_version,
+        ...(replayGeneration > 0
+          ? {
+              event_kind: 'score_transition_replay',
+              replay_generation: replayGeneration,
+            }
+          : {}),
+        createdAt: at,
+        updatedAt: at,
+        __v: 0,
+      };
+    }
+
+    /**
+     * The compensation an operator rollback writes for `source`
+     * (`quest-provisional-score.operator-runtime.ts:2374-2411`): the source
+     * event without `_id`, the timestamps and `__v`, then the restored
+     * state's values (the defaults when no state came before), the delta
+     * reversed, `event_kind: 'operator_compensation'` and the run ids. The
+     * runtime inserts it through the driver, so it has no `__v`.
+     */
+    function compensationEvent(
+      id: string,
+      eventKey: string,
+      source: Record<string, unknown>,
+      restored: Record<string, unknown> | null,
+    ): Record<string, unknown> {
+      return {
+        _id: new Types.ObjectId(id),
+        ...Object.fromEntries(
+          Object.entries(source).filter(
+            ([key]) => !['_id', 'createdAt', 'updatedAt', '__v'].includes(key),
+          ),
+        ),
+        event_key: eventKey,
+        status: String(restored?.status ?? 'rolled_back'),
+        classification: String(restored?.classification ?? 'operator_rollback'),
+        reason: 'operator_compensation:p6-run-1',
+        frozen_score: Number(restored?.frozen_score ?? 0),
+        delta: -Number(source.delta ?? 0),
+        epoch: Number(restored?.epoch ?? source.epoch ?? 0),
+        fx_currency: String(restored?.fx_currency ?? source.fx_currency),
+        fx_rate_to_thb: Number(
+          restored?.fx_rate_to_thb ?? source.fx_rate_to_thb ?? 0,
+        ),
+        fx_source: String(restored?.fx_source ?? source.fx_source),
+        fx_as_of: restored?.fx_as_of ?? source.fx_as_of,
+        source_payload_hash: String(source.source_payload_hash),
+        observed_at: ROLLED_BACK_AT,
+        event_kind: 'operator_compensation',
+        operation_run_id: 'p6-rollback-1',
+        source_operation_run_id: 'p6-run-1',
+        compensates_event_key: source.event_key,
+        createdAt: ROLLED_BACK_AT,
+        updatedAt: ROLLED_BACK_AT,
+      };
     }
 
     it('01 scan does nothing when the mode is off', async () => {
@@ -1543,15 +1663,33 @@ suite(
           epoch: 1,
         },
       ]);
-      // Another conversion's event: the natural-event read names its key.
+      // Another conversion's event, in the full shape apply writes: the
+      // natural-event read names its key.
       await events.collection.insertOne({
         _id: new Types.ObjectId('64b1000000000000000000e4'),
         event_key: '1'.repeat(64),
         quest_id: QUEST,
         conversion_id: DECOY_CONVERSION,
+        canonical_provider_identity: 'involve:default:decoy',
         user_id: DECOY,
-        projection_version: 1,
+        status: 'pending',
+        classification: 'eligible',
+        reason: 'eligible',
+        frozen_score: 999,
+        delta: 999,
+        epoch: 1,
+        fx_currency: 'THB',
+        fx_rate_to_thb: 1,
+        fx_source: 'identity:THB',
+        fx_as_of: CONVERTED,
         source_payload_hash: 'e'.repeat(64),
+        score_input_hash: 'f'.repeat(64),
+        score_conversion_at: CONVERTED,
+        observed_at: OBSERVED,
+        projection_version: 1,
+        createdAt: APPLIED_AT,
+        updatedAt: APPLIED_AT,
+        __v: 0,
       });
       await states.collection.insertOne({
         _id: DECOY_STATE,
@@ -2699,18 +2837,16 @@ suite(
               prepared.score_active,
               prepared.score,
             );
-            await events.collection.insertOne({
-              _id: new Types.ObjectId('64b1000000000000000000e2'),
-              event_key: questScoreTransitionEventKey({
-                quest_id: String(prepared.quest_id),
-                conversion_id: String(prepared.conversion_id),
-                source_payload_hash: prepared.source_payload_hash,
-                epoch: transition.epoch,
-                delta: transition.delta,
-              }),
-              quest_id: QUEST,
-              conversion_id: CONVERSION,
-            });
+            // The natural event apply wrote for this transition, with no
+            // compensation after it.
+            await events.collection.insertOne(
+              appliedEvent(
+                '64b1000000000000000000e2',
+                prepared,
+                transition,
+                APPLIED_AT,
+              ),
+            );
           }),
         66,
       );
@@ -2767,35 +2903,33 @@ suite(
               prepared.score_active,
               prepared.score,
             );
-            const preimage = {
-              quest_id: String(prepared.quest_id),
-              conversion_id: String(prepared.conversion_id),
-              source_payload_hash: prepared.source_payload_hash,
-              epoch: transition.epoch,
-              delta: transition.delta,
-            };
+            const natural = appliedEvent(
+              '64b1000000000000000000e2',
+              prepared,
+              transition,
+              APPLIED_AT,
+            );
             await events.collection.insertMany([
-              {
-                _id: new Types.ObjectId('64b1000000000000000000e2'),
-                event_key: questScoreTransitionEventKey(preimage),
-                quest_id: QUEST,
-                conversion_id: CONVERSION,
-              },
-              {
-                _id: new Types.ObjectId('64b1000000000000000000e3'),
-                event_key: 'compensation-1',
-                quest_id: QUEST,
-                conversion_id: CONVERSION,
-                projection_version: prepared.projection_version,
-                source_payload_hash: prepared.source_payload_hash,
-                event_kind: 'operator_compensation',
-              },
-              {
-                _id: new Types.ObjectId('64b1000000000000000000e4'),
-                event_key: questScoreTransitionEventKey(preimage, 1),
-                quest_id: QUEST,
-                conversion_id: CONVERSION,
-              },
+              natural,
+              compensationEvent(
+                '64b1000000000000000000e3',
+                'compensation-1',
+                natural,
+                null,
+              ),
+              // Round 3 (#6905 N6): the generation-1 replay in the shape
+              // apply writes, with the compensation's quest, conversion,
+              // version and hash and `event_kind: 'score_transition_replay'`.
+              // The count must see the compensation alone. A count that also
+              // takes the replay makes the generation 2, whose event does not
+              // exist, so apply commits instead of refusing.
+              appliedEvent(
+                '64b1000000000000000000e4',
+                prepared,
+                transition,
+                REPLAYED_AT,
+                1,
+              ),
             ]);
           }),
         68,
@@ -3188,7 +3322,9 @@ suite(
       await seedUsers();
       await seedQuest();
       const hash = await seedConversion();
-      await states.collection.insertOne({
+      // The state the operator rollback restored, so its compensation carries
+      // this state's values.
+      const previous = {
         _id: DECOY_STATE,
         quest_id: QUEST,
         conversion_id: CONVERSION,
@@ -3209,7 +3345,8 @@ suite(
         fx_as_of: CONVERTED,
         score_input_hash: 'b'.repeat(64),
         score_conversion_at: new Date('2026-08-01T00:00:00.000Z'),
-      });
+      };
+      await states.collection.insertOne(previous);
       const prepared = await service.prepare(
         job(hash, { source_transition_version: 2 }),
       );
@@ -3226,31 +3363,23 @@ suite(
         prepared.score_active,
         prepared.score,
       );
-      const preimage = {
-        quest_id: String(prepared.quest_id),
-        conversion_id: String(prepared.conversion_id),
-        source_payload_hash: prepared.source_payload_hash,
-        epoch: transition.epoch,
-        delta: transition.delta,
-      };
+      // The natural event has no `event_kind`, like every natural event
+      // apply writes: K4 (a count that keeps rows without the kind) counts it.
+      const natural = appliedEvent(
+        '64b1000000000000000000e2',
+        prepared,
+        transition,
+        APPLIED_AT,
+      );
+      const compensation = compensationEvent(
+        '64b1000000000000000000e3',
+        'compensation-1',
+        natural,
+        previous,
+      );
       await events.collection.insertMany([
-        {
-          _id: new Types.ObjectId('64b1000000000000000000e2'),
-          event_key: questScoreTransitionEventKey(preimage),
-          quest_id: QUEST,
-          conversion_id: CONVERSION,
-          projection_version: 1,
-          source_payload_hash: prepared.source_payload_hash,
-        },
-        {
-          _id: new Types.ObjectId('64b1000000000000000000e3'),
-          event_key: 'compensation-1',
-          quest_id: QUEST,
-          conversion_id: CONVERSION,
-          projection_version: prepared.projection_version,
-          source_payload_hash: prepared.source_payload_hash,
-          event_kind: 'operator_compensation',
-        },
+        natural,
+        compensation,
         // Four compensations the count must not see, each differing from the
         // one above in one field alone: another quest, another conversion,
         // version 2, another payload. Counting one makes the replay
@@ -3261,13 +3390,9 @@ suite(
           { projection_version: 2 },
           { source_payload_hash: 'd'.repeat(64) },
         ].map((change, index) => ({
+          ...compensation,
           _id: new Types.ObjectId(`64b1000000000000000000e${index + 5}`),
           event_key: String(index + 1).repeat(64),
-          quest_id: QUEST,
-          conversion_id: CONVERSION,
-          projection_version: prepared.projection_version,
-          source_payload_hash: prepared.source_payload_hash,
-          event_kind: 'operator_compensation',
           ...change,
         })),
       ]);
