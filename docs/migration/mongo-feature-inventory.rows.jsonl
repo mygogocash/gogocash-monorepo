@@ -302,7 +302,7 @@
 
 {"file":"apps/api/src/involve/involve-tracking-liveness.mongo.adapter.ts","aggregations":[{"enclosing":"MongoInvolveTrackingLivenessAdapter.listHealthPage","ordinal":1,"stages":["$match","$addFields","$sort","$skip","$limit"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoInvolveTrackingLivenessAdapter.groupHopClassCounts","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}],"countedUses":[{"kind":"find-and-update","enclosing":"MongoInvolveTrackingLivenessAdapter.claimNextQueuedRun","count":1}]}
 
-{"file":"apps/api/src/involve/involve-tracking-liveness.port.contract.ts","countedUses":[{"kind":"pattern-match","enclosing":"describeInvolveTrackingLivenessPortContract","count":10}]}
+{"file":"apps/api/src/involve/involve-tracking-liveness.port.contract.ts","countedUses":[{"kind":"pattern-match","enclosing":"describeInvolveTrackingLivenessPortContract","count":6}]}
 
 {"file":"apps/api/src/involve/involve-tracking-liveness.service.ts","countedUses":[{"kind":"pattern-match","enclosing":"InvolveTrackingLivenessService.catalogFilter","count":2}]}
 

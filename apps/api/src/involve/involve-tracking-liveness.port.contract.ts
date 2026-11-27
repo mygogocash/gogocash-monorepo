@@ -369,6 +369,7 @@ export function describeInvolveTrackingLivenessPortContract(
           partner_availability: 'available',
           offer_id: 777,
           offer_name: 'Promo 777 GlobalVN',
+          offer_name_display: 'Display 777 GlobalVN',
           provider_offer_id: 777,
           tracking_hop_probed_at: t5,
         }),
@@ -471,8 +472,31 @@ export function describeInvolveTrackingLivenessPortContract(
           partner_availability: 'available',
           tracking_hop_probed_at: t00,
         }),
+        liveOfferSeed(OFFER_18, {
+          source: 'involve',
+          offer_id: 906,
+          offer_name: 'Local TH Brand',
+          offer_name_display: 'Promo Display Local TH',
+          is_global: false,
+          countries_iso: ['TH'],
+          tracking_hop_class: 'merchant',
+          partner_availability: 'available',
+          tracking_hop_probed_at: new Date('2026-11-16T00:05:00.000Z'),
+        }),
       ];
     };
+
+    const promoSearchOr: Record<string, unknown>[] = [
+      { offer_name: { $regex: 'promo', $options: 'i' } },
+      { offer_name_display: { $regex: 'promo', $options: 'i' } },
+    ];
+
+    const numericSearchOr: Record<string, unknown>[] = [
+      { offer_name: { $regex: '777', $options: 'i' } },
+      { offer_name_display: { $regex: '777', $options: 'i' } },
+      { offer_id: 777 },
+      { provider_offer_id: 777 },
+    ];
 
     const catalogGeoOnlyFilter: Record<string, unknown> = {
       source: {
@@ -495,39 +519,23 @@ export function describeInvolveTrackingLivenessPortContract(
       countries_iso: { $in: ['TH', 'INTERNATIONAL', 'GLOBAL'] },
       tracking_hop_class: 'merchant',
       partner_availability: 'available',
-      $or: [
-        { offer_name: { $regex: '777', $options: 'i' } },
-        { offer_name_display: { $regex: '777', $options: 'i' } },
-        { offer_id: 777 },
-        { provider_offer_id: 777 },
-      ],
+      $or: numericSearchOr,
     };
 
     const catalogSearchNoMarketFilter: Record<string, unknown> = {
       ...catalogGeoOnlyFilter,
-      $or: [
-        { offer_name: { $regex: 'promo', $options: 'i' } },
-        { offer_name_display: { $regex: 'promo', $options: 'i' } },
-      ],
+      $or: promoSearchOr,
     };
 
     const catalogNumericSearchNoMarketFilter: Record<string, unknown> = {
       ...catalogGeoOnlyFilter,
-      $or: [
-        { offer_name: { $regex: '777', $options: 'i' } },
-        { offer_name_display: { $regex: '777', $options: 'i' } },
-        { offer_id: 777 },
-        { provider_offer_id: 777 },
-      ],
+      $or: numericSearchOr,
     };
 
     const catalogSearchOutsideMarketFilter: Record<string, unknown> = {
       ...catalogGeoOnlyFilter,
       countries_iso: { $in: ['VN', 'INTERNATIONAL', 'GLOBAL'] },
-      $or: [
-        { offer_name: { $regex: 'promo', $options: 'i' } },
-        { offer_name_display: { $regex: 'promo', $options: 'i' } },
-      ],
+      $or: promoSearchOr,
     };
 
     const catalogFenceFilter: Record<string, unknown> = {
@@ -539,6 +547,22 @@ export function describeInvolveTrackingLivenessPortContract(
       $and: [{ _id: { $in: [] } }],
     };
 
+    const catalogFencePromoSearchFilter: Record<string, unknown> = {
+      ...catalogFenceFilter,
+      $or: promoSearchOr,
+    };
+
+    const catalogFenceNumericSearchFilter: Record<string, unknown> = {
+      ...catalogFenceFilter,
+      $or: numericSearchOr,
+    };
+
+    const catalogFenceNumericMarketSearchFilter: Record<string, unknown> = {
+      ...catalogFenceFilter,
+      countries_iso: { $in: ['TH', 'INTERNATIONAL', 'GLOBAL'] },
+      $or: numericSearchOr,
+    };
+
     it('countCatalogOffers evaluates caller geo, market, hop_class, availability, search, and null source filters', async () => {
       for (const row of catalogFilterContractRows()) {
         await h.seedOffer(row);
@@ -546,13 +570,13 @@ export function describeInvolveTrackingLivenessPortContract(
 
       await expect(
         h.port().countCatalogOffers(catalogGeoOnlyFilter),
-      ).resolves.toBe(11);
+      ).resolves.toBe(12);
       await expect(
         h.port().countCatalogOffers(catalogFullFilter),
       ).resolves.toBe(6);
       await expect(
         h.port().countCatalogOffers(catalogSearchNoMarketFilter),
-      ).resolves.toBe(3);
+      ).resolves.toBe(4);
       await expect(
         h.port().countCatalogOffers(catalogNumericSearchNoMarketFilter),
       ).resolves.toBe(10);
@@ -561,6 +585,15 @@ export function describeInvolveTrackingLivenessPortContract(
       ).resolves.toBe(2);
       await expect(
         h.port().countCatalogOffers(catalogFenceFilter),
+      ).resolves.toBe(0);
+      await expect(
+        h.port().countCatalogOffers(catalogFencePromoSearchFilter),
+      ).resolves.toBe(0);
+      await expect(
+        h.port().countCatalogOffers(catalogFenceNumericSearchFilter),
+      ).resolves.toBe(0);
+      await expect(
+        h.port().countCatalogOffers(catalogFenceNumericMarketSearchFilter),
       ).resolves.toBe(0);
     });
 
@@ -659,6 +692,7 @@ export function describeInvolveTrackingLivenessPortContract(
           OFFER_13,
           OFFER_14,
           OFFER_17,
+          OFFER_18,
         ].sort(),
       );
 
@@ -681,6 +715,7 @@ export function describeInvolveTrackingLivenessPortContract(
         OFFER_15,
         OFFER,
         OFFER_11,
+        OFFER_18,
       ]);
 
       const numericSearchNoMarketRows = await h
@@ -713,6 +748,21 @@ export function describeInvolveTrackingLivenessPortContract(
         .port()
         .listHealthPage(catalogFenceFilter, 1, 20);
       expect(fencedRows).toEqual([]);
+
+      const fencedPromoRows = await h
+        .port()
+        .listHealthPage(catalogFencePromoSearchFilter, 1, 20);
+      expect(fencedPromoRows).toEqual([]);
+
+      const fencedNumericRows = await h
+        .port()
+        .listHealthPage(catalogFenceNumericSearchFilter, 1, 20);
+      expect(fencedNumericRows).toEqual([]);
+
+      const fencedNumericMarketRows = await h
+        .port()
+        .listHealthPage(catalogFenceNumericMarketSearchFilter, 1, 20);
+      expect(fencedNumericMarketRows).toEqual([]);
     });
 
     it('countCatalogOffers and listHealthPage pin single-branch search precedence and regex-literal escaping', async () => {
