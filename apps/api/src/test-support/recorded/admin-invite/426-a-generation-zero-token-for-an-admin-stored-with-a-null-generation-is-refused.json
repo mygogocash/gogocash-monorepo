@@ -1,0 +1,97 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "resetPassword",
+    "token": "<reset token 78>",
+    "email": "reset.admin@example.invalid",
+    "password": "<password B>"
+  },
+  "output": {
+    "threw": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "Invalid or expired reset link",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "admintokens",
+        "filter": {
+          "tokenHash": "<sha256 of reset token 78>",
+          "purpose": "reset",
+          "email": "reset.admin@example.invalid",
+          "usedAt": null,
+          "expiresAt": {
+            "$gt": {
+              "$date": "2099-11-15T12:06:00.000Z"
+            }
+          }
+        },
+        "update": {
+          "$set": {
+            "usedAt": {
+              "$date": "2099-11-15T12:06:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-11-15T12:06:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "update",
+        "collection": "useradmins",
+        "filter": {
+          "$or": [
+            {
+              "session_version": 0
+            },
+            {
+              "session_version": {
+                "$exists": false
+              }
+            }
+          ],
+          "_id": {
+            "$oid": "17a001000000000000000004"
+          }
+        },
+        "update": {
+          "$inc": {
+            "session_version": 1
+          },
+          "$set": {
+            "password": "<bcrypt, cost 10, of password B>",
+            "updatedAt": {
+              "$date": "2099-11-15T12:06:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "wire": [
+      "findAndModify admintokens {\"findAndModify\":\"admintokens\",\"query\":{\"tokenHash\":\"<sha256 of reset token 78>\",\"purpose\":\"reset\",\"email\":\"reset.admin@example.invalid\",\"usedAt\":null,\"expiresAt\":{\"$gt\":{\"$date\":\"2099-11-15T12:06:00.000Z\"}}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"usedAt\":{\"$date\":\"2099-11-15T12:06:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T12:06:00.000Z\"}}},\"autocommit\":false,\"startTransaction\":true}",
+      "update useradmins {\"update\":\"useradmins\",\"updates\":[{\"q\":{\"$or\":[{\"session_version\":0},{\"session_version\":{\"$exists\":false}}],\"_id\":{\"$oid\":\"17a001000000000000000004\"}},\"u\":{\"$inc\":{\"session_version\":1},\"$set\":{\"password\":\"<bcrypt, cost 10, of password B>\",\"updatedAt\":{\"$date\":\"2099-11-15T12:06:00.000Z\"}}}}],\"ordered\":true,\"autocommit\":false}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}
