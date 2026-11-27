@@ -96,15 +96,18 @@ import { UserAdminService } from './user-admin-service';
  * clause changes the audit row.
  *
  * THE ADMIN WITHOUT AN EMAIL. The two email reads (sign-in and the MCP
- * lookup) also meet admin 6 first: an admin stored without an email, with its
- * own id and the target's name, role, generation and scope. A read whose
- * email clause also matched a missing email (`$exists: false`, or `$in` with
- * null) and reached admin 6 first would answer it: in 116 and 206 the email
- * is the target's and admin 6 holds a hash of password C, so such a sign-in
- * is refused and such a lookup answers admin 6. In 117 and 207 the email
- * matches no admin, so admin 6 is the only row such a read finds, in any
- * order: such a lookup answers it, and in 117 admin 6 holds a hash of the
- * password given, so such a sign-in succeeds as admin 6.
+ * lookup) also meet admin 6: an admin stored without an email, with its own
+ * id and the target's name, role, generation and scope, first both in stored
+ * order and in the email index (a missing email sorts before any text). On
+ * the test server a read whose email clause also matched a missing email
+ * (`$exists: false`, or `$in` with null) reached admin 6 first: in 116 and
+ * 206 the email is the target's and admin 6 holds a hash of password C, so
+ * such a sign-in is refused and such a lookup answers admin 6. A store that
+ * read such a filter's clauses one at a time, the target's first, would pass
+ * over admin 6 there, so in 117 and 207 the email matches no admin and admin
+ * 6 is the only row such a read finds, in any order: such a lookup answers
+ * it, and in 117 admin 6 holds a hash of the password given, so such a
+ * sign-in succeeds as admin 6.
  *
  * GUARDS AND ORDER. Admin 3 stored between a read that found nothing and the
  * write after it (414, 1011) shows the read's own refusal, which the write's
@@ -384,9 +387,10 @@ function adminRow(n: number, row: Row = {}): Row {
 }
 
 /**
- * The twin (admin 1, stored first) and the target (admin 2, with a hash of
- * password A): the same name, role, generation and scope. `twin` and
- * `target` change either for one step; a key set to undefined is left out.
+ * The twin (admin 1, stored before the target) and the target (admin 2, with
+ * a hash of password A): the same name, role, generation and scope. `twin`
+ * and `target` change either for one step; a key set to undefined is left
+ * out.
  */
 function pair(target: Row = {}, twin: Row = {}): Row[] {
   const strip = (row: Row) =>
@@ -409,16 +413,16 @@ function pair(target: Row = {}, twin: Row = {}): Row[] {
 }
 
 /**
- * Admin 6, a legacy admin stored without an email: its own id, a hash of
- * `password`, and the target's name, role, generation and scope. The key is
- * left out, not set to undefined (the driver would store that as null). The
- * kit stores a step's rows with the driver's own insert, so no Mongoose
- * default or required-field check touches it; the email index is unique and
- * not sparse, so one such row fits.
+ * Admin 6, a legacy admin stored without an email: its own id, the bcrypt
+ * `hash` as its password, and the target's name, role, generation and scope.
+ * The key is left out, not set to undefined (the driver stores an undefined
+ * key as null: lesson 2026-11-21, #6404). The kit stores a step's rows with
+ * the driver's own insert, so no Mongoose default or required-field check
+ * touches it; the email index is unique and not sparse, so one such row fits.
  */
-function emaillessAdmin(password: string): Row {
+function emaillessAdmin(hash: string): Row {
   return without(
-    adminRow(6, { username: 'Synthetic Admin 2', password }),
+    adminRow(6, { username: 'Synthetic Admin 2', password: hash }),
     'email',
   );
 }
@@ -723,8 +727,8 @@ describeLocalMongo(
         pair(target, twin);
 
     /** Admin 6, without an email, stored before the twin and the target. */
-    const emaillessFirstWorld = (password: string) => (): Row[] => [
-      emaillessAdmin(password),
+    const emaillessFirstWorld = (hash: string) => (): Row[] => [
+      emaillessAdmin(hash),
       ...pair(),
     ];
 
