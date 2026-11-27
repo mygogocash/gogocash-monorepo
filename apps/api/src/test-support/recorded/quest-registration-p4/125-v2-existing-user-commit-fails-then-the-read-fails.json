@@ -1,0 +1,85 @@
+{
+  "call": {
+    "path": "v2",
+    "found": true,
+    "fail": "first-commit, then the read"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "code": 2,
+    "codeName": "BadValue",
+    "keyPattern": null,
+    "keyValue": null,
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "id_firebase": "firebase-new"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "update",
+        "collection": "terms_acceptances",
+        "filter": {
+          "user_id": {
+            "$oid": "6403000000000000000000a2"
+          },
+          "version": "2.2",
+          "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "update": {
+          "$setOnInsert": {
+            "accepted_at": {
+              "$date": "2026-08-02T00:00:00.000Z"
+            },
+            "source": "registration",
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "users_down",
+        "filter": {
+          "id_firebase": "firebase-new"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {
+      "users": [],
+      "terms_acceptances": [],
+      "terms_decisions": [],
+      "quest_account_transitions": [],
+      "quest_outbox": [],
+      "points": []
+    },
+    "hooks": {
+      "notify": [],
+      "analytics": [],
+      "fence": []
+    }
+  }
+}

@@ -1,0 +1,68 @@
+{
+  "call": {
+    "path": "compensating",
+    "found": true,
+    "fail": "terms"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "code": 166,
+    "codeName": null,
+    "keyPattern": null,
+    "keyValue": null,
+    "message": "Namespace <database>.terms_acceptances_down is a view, not a collection"
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "id_firebase": "firebase-new"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "terms_acceptances_down",
+        "filter": {
+          "user_id": {
+            "$oid": "6403000000000000000000a2"
+          },
+          "version": "2.2",
+          "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "update": {
+          "$setOnInsert": {
+            "accepted_at": {
+              "$date": "2026-08-02T00:00:00.000Z"
+            },
+            "source": "registration",
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "users": [],
+      "terms_acceptances": [],
+      "terms_decisions": [],
+      "quest_account_transitions": [],
+      "quest_outbox": [],
+      "points": []
+    },
+    "hooks": {
+      "notify": [],
+      "analytics": [],
+      "fence": []
+    }
+  }
+}
