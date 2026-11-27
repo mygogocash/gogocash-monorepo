@@ -103,19 +103,38 @@ export class MongoQuestProvisionalScoreEngineAdapter extends QuestProvisionalSco
     super();
   }
 
-  /** Positional constructors pass the models they have. The rest stay unset. */
+  /**
+   * Positional constructors pass the models they have: the service passes
+   * seven, the point-gap scanner two. A model left out refuses every call,
+   * naming the model, so a mis-wired engine fails loud instead of reading
+   * nothing (#6929 review H1: `{}` answered `null` to every read).
+   */
   static fromModels(
     models: EngineModelBag,
   ): MongoQuestProvisionalScoreEngineAdapter {
+    const missing = (name: keyof EngineModelBag): AnyModel => {
+      const refuse = (): never => {
+        throw new Error(`Quest score engine has no ${name} model.`);
+      };
+      return {
+        find: refuse,
+        findById: refuse,
+        findOne: refuse,
+        findOneAndUpdate: refuse,
+        updateOne: refuse,
+        create: refuse,
+        collection: { countDocuments: refuse },
+      };
+    };
     return new MongoQuestProvisionalScoreEngineAdapter(
-      models.quest ?? {},
-      models.conversion ?? {},
-      models.point ?? {},
-      models.offer ?? {},
-      models.event ?? {},
-      models.state ?? {},
-      models.projection ?? {},
-      models.lease ?? {},
+      models.quest ?? missing('quest'),
+      models.conversion ?? missing('conversion'),
+      models.point ?? missing('point'),
+      models.offer ?? missing('offer'),
+      models.event ?? missing('event'),
+      models.state ?? missing('state'),
+      models.projection ?? missing('projection'),
+      models.lease ?? missing('lease'),
     );
   }
 

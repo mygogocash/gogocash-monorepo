@@ -171,12 +171,15 @@ export class QuestProvisionalScoreService {
    * UserReadPort. `new Service(models...)` (the leaderboard spec, the
    * service spec, the recorded calls) still passes the models in today's
    * order; those are wrapped in the Mongo adapter and never injected.
+   *
+   * The engine and the transaction port are not optional to Nest: a context
+   * that does not provide them fails at boot. Were they optional, Nest would
+   * pass `undefined` first and the positional branch below would build the
+   * engine from the shifted arguments that follow (#6929 review H1).
    */
   constructor(
-    @Optional()
     @Inject(QuestProvisionalScoreEnginePort)
     engine?: unknown,
-    @Optional()
     @Inject(TransactionPort)
     transactions?: unknown,
     @Optional()
