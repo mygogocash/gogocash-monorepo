@@ -46,6 +46,8 @@ const OFFER_8 = 'aaaaaaaaaaaaaaaaaaaaaaa8';
 const OFFER_9 = 'aaaaaaaaaaaaaaaaaaaaaaa9';
 const OFFER_10 = 'aaaaaaaaaaaaaaaaaaaaaaa0';
 const OFFER_11 = 'aaaaaaaaaaaaaaaaaaaaaa11';
+const OFFER_12 = 'aaaaaaaaaaaaaaaaaaaaaa12';
+const OFFER_13 = 'aaaaaaaaaaaaaaaaaaaaaa13';
 const RUN = 'bbbbbbbbbbbbbbbbbbbbbbb1';
 const OTHER_RUN = 'bbbbbbbbbbbbbbbbbbbbbbb2';
 const RUN_3 = 'bbbbbbbbbbbbbbbbbbbbbbb3';
@@ -194,6 +196,14 @@ export function describeInvolveTrackingLivenessPortContract(
         }),
       );
       await h.seedOffer(
+        omitFields(
+          liveOfferSeed(OFFER_4, {
+            source: 'involve',
+          }),
+          ['partner_availability'],
+        ),
+      );
+      await h.seedOffer(
         liveOfferSeed(OFFER, {
           source: 'involve',
           partner_availability: 'unavailable',
@@ -208,7 +218,50 @@ export function describeInvolveTrackingLivenessPortContract(
       ).resolves.toBe(1);
       await expect(
         h.port().countCatalogOffers({ source: 'involve' }),
-      ).resolves.toBe(2);
+      ).resolves.toBe(3);
+
+      await h.reset();
+      await h.seedOffer(
+        liveOfferSeed(OTHER, {
+          source: 'involve',
+          tracking_hop_class: 'merchant',
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_3, {
+          source: 'involve',
+          tracking_hop_class: null,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_4, {
+          source: 'involve',
+          disabled: true,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_5, {
+          source: 'involve',
+          status: 'pending_review',
+        }),
+      );
+      await h.seedOffer(
+        omitFields(liveOfferSeed(OFFER), ['source', 'disabled', 'status']),
+      );
+      const neverProbedFilter = {
+        source: { $in: ['involve', null] },
+        disabled: { $ne: true },
+        status: { $nin: ['pending_review', 'rejected'] },
+        tracking_hop_class: { $exists: false },
+      };
+      await expect(
+        h.port().countCatalogOffers(neverProbedFilter),
+      ).resolves.toBe(1);
+      const neverProbedPage = await h
+        .port()
+        .listHealthPage(neverProbedFilter, 1, 10);
+      expectPlainRow(neverProbedPage);
+      expect(neverProbedPage.map((r) => String(r._id))).toEqual([OFFER]);
     });
 
     it('listHealthPage filters decoys, orders $switch ranks + probed_at desc, paginates, and returns plain rows', async () => {
@@ -442,6 +495,20 @@ export function describeInvolveTrackingLivenessPortContract(
         }),
       );
       await h.seedOffer(
+        liveOfferSeed(OFFER_12, {
+          source: 'involve',
+          offer_id: 16,
+          tracking_link: 'https://decoy-no-geo.test',
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_13, {
+          source: 'involve',
+          offer_id: 17,
+          is_global: true,
+        }),
+      );
+      await h.seedOffer(
         liveOfferSeed(OFFER, {
           source: 'involve',
           offer_id: 11,
@@ -483,13 +550,18 @@ export function describeInvolveTrackingLivenessPortContract(
       await h.seedOffer(
         omitFields(
           liveOfferSeed(OFFER_11, {
-            source: 'involve',
             offer_id: 15,
-            offer_name: 'TargetLegacyNoStatusDisabled',
+            offer_name: 'TargetLegacyMissingFields',
             tracking_link: 'https://target-legacy.test',
             is_global: true,
           }),
-          ['status', 'disabled'],
+          [
+            'source',
+            'status',
+            'disabled',
+            'partner_availability',
+            'cashback_allowed',
+          ],
         ),
       );
 
@@ -514,6 +586,100 @@ export function describeInvolveTrackingLivenessPortContract(
         expect(row.offer_name).toBeUndefined();
         expect(typeof row.tracking_link).toBe('string');
       }
+
+      await h.reset();
+      await h.seedOffer(
+        liveOfferSeed(OTHER, {
+          source: 'manual',
+          tracking_link: 'https://decoy-manual.test',
+        }),
+      );
+      await h.seedOffer(liveOfferSeed(OFFER_3, { source: 'involve' }));
+      await h.seedOffer(
+        liveOfferSeed(OFFER_4, {
+          source: 'involve',
+          tracking_link: 'https://decoy-disabled.test',
+          disabled: true,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_5, {
+          source: 'involve',
+          tracking_link: 'https://decoy-pending.test',
+          status: 'pending_review',
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_8, {
+          source: 'involve',
+          tracking_link: 'https://decoy-rejected.test',
+          status: 'rejected',
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_6, {
+          source: 'involve',
+          tracking_link: 'https://decoy-unavailable.test',
+          partner_availability: 'unavailable',
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_9, {
+          source: 'involve',
+          tracking_link: 'https://decoy-no-cashback.test',
+          cashback_allowed: false,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER, {
+          source: 'accesstrade',
+          offer_id: 21,
+          tracking_link: 'https://target-at.test',
+          cashback_allowed: true,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_7, {
+          source: null,
+          offer_id: 22,
+          tracking_link: 'https://target-null-source.test',
+          cashback_allowed: null,
+        }),
+      );
+      await h.seedOffer(
+        omitFields(
+          liveOfferSeed(OFFER_11, {
+            offer_id: 23,
+            tracking_link: 'https://target-legacy-active.test',
+          }),
+          [
+            'source',
+            'status',
+            'disabled',
+            'partner_availability',
+            'cashback_allowed',
+          ],
+        ),
+      );
+
+      const activeRows = await h.port().findOffersForProbe(
+        {
+          source: {
+            $in: ['involve', 'accesstrade', 'optimise', 'impact', null],
+          },
+          tracking_link: { $type: 'string' },
+          disabled: { $ne: true },
+          status: { $nin: ['pending_review', 'rejected'] },
+          partner_availability: { $ne: 'unavailable' },
+          cashback_allowed: { $ne: false },
+        },
+        '_id source offer_id tracking_link',
+      );
+      expectPlainRow(activeRows);
+      expect(activeRows).toHaveLength(3);
+      expect(activeRows.map((r) => String(r._id)).sort()).toEqual(
+        [OFFER, OFFER_7, OFFER_11].sort(),
+      );
     });
 
     it('createQueuedRun stores a queued job and rejects an in-flight duplicate with TrackingLivenessInflightJobError', async () => {
@@ -812,6 +978,74 @@ export function describeInvolveTrackingLivenessPortContract(
       expect(new Date(String(reaped?.progressed_at)).getTime()).toBe(
         NOW.getTime(),
       );
+
+      await h.reset();
+      await h.seedRun(
+        runSeed(OTHER_RUN, {
+          kind: 'catalog_probe',
+          status: 'succeeded',
+          started_at: staleAt,
+        }),
+      );
+      await h.seedRun(
+        runSeed(RUN_3, {
+          kind: 'relink_scan',
+          status: 'running',
+          started_at: freshAt,
+        }),
+      );
+      await h.seedRun(
+        runSeed(RUN, {
+          kind: 'catalog_probe',
+          status: 'running',
+          started_at: staleAt,
+          progressed_at: staleAt,
+        }),
+      );
+      await h.seedRun(
+        runSeed(RUN_5, {
+          kind: 'catalog_sync',
+          status: 'running',
+          started_at: staleAt,
+          progressed_at: staleAt,
+        }),
+      );
+
+      await h.port().reapStaleRuns(
+        {
+          status: 'running',
+          started_at: { $lt: cutoff },
+        },
+        {
+          status: 'failed',
+          error_code: 'JOB_STALE',
+          finished_at: NOW,
+          progressed_at: NOW,
+        },
+      );
+
+      const phase3 = await h.runs();
+      expect(phase3.find((r) => String(r._id) === OTHER_RUN)?.status).toBe(
+        'succeeded',
+      );
+      expect(phase3.find((r) => String(r._id) === RUN_3)).toMatchObject({
+        status: 'running',
+        error_code: null,
+        finished_at: null,
+      });
+      for (const staleId of [RUN, RUN_5]) {
+        const reapedRow = phase3.find((r) => String(r._id) === staleId);
+        expect(reapedRow).toMatchObject({
+          status: 'failed',
+          error_code: 'JOB_STALE',
+        });
+        expect(new Date(String(reapedRow?.finished_at)).getTime()).toBe(
+          NOW.getTime(),
+        );
+        expect(new Date(String(reapedRow?.progressed_at)).getTime()).toBe(
+          NOW.getTime(),
+        );
+      }
     });
 
     it('findLastSucceededCatalogProbe filters kind + status, returns latest finished_at as plain projected row', async () => {
@@ -960,6 +1194,8 @@ export function describeInvolveTrackingLivenessPortContract(
           'status',
           'disabled',
           'partner_availability',
+          'cashback_allowed',
+          'tracking_liveness_skip_auto_hide',
         ]),
       );
       const legacyResult: OfferUpdateResult = await h
@@ -1056,6 +1292,7 @@ export function describeInvolveTrackingLivenessPortContract(
       await h.seedOffer(
         omitFields(liveOfferSeed(OFFER, { disabled: true }), [
           'partner_availability',
+          'tracking_liveness_skip_auto_hide',
         ]),
       );
       const missingAvailabilityRes = await h
@@ -1123,6 +1360,30 @@ export function describeInvolveTrackingLivenessPortContract(
       ).toBe('paused_interstitial');
       expect(
         rows.find((r) => String(r._id) === OTHER)?.tracking_hop_class,
+      ).toBeUndefined();
+
+      await h.reset();
+      await h.seedOffer(liveOfferSeed(OTHER));
+      await h.seedOffer(
+        omitFields(
+          liveOfferSeed(OFFER, { partner_availability: 'unavailable' }),
+          ['tracking_liveness_skip_auto_hide'],
+        ),
+      );
+      const missingSkipRes = await h
+        .port()
+        .tryHideWhenAutoHideAllowed(new Types.ObjectId(OFFER), {
+          tracking_hop_class: 'paused_interstitial',
+        });
+      expect(missingSkipRes.matchedCount ?? missingSkipRes.n ?? 0).toBe(1);
+      const missingSkipRows = await h.offers();
+      expect(
+        missingSkipRows.find((r) => String(r._id) === OFFER)
+          ?.tracking_hop_class,
+      ).toBe('paused_interstitial');
+      expect(
+        missingSkipRows.find((r) => String(r._id) === OTHER)
+          ?.tracking_hop_class,
       ).toBeUndefined();
 
       await h.reset();
