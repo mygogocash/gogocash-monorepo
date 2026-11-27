@@ -187,3 +187,10 @@ regexTarget = "line"
 regexes = [
   '''"publish_request_key"\s*:\s*"publish-[a-z0-9-]+"''',
 ]
+
+[[allowlists]]
+description = "#6403 Part 6: generic-api-key only, on the provisional-score recordings. Their event_key field is a sha256 of the score transition (questScoreTransitionEventKey), not a credential; generic-api-key matches it because the field name contains key. targetRules keeps every other rule on these files, and [^/]*\\.json$ keeps it to the folder's own files, not a sub-folder."
+targetRules = ["generic-api-key"]
+paths = [
+  '''(^|/)apps/api/src/test-support/recorded/quest-provisional-score-p6/[^/]*\.json$''',
+]

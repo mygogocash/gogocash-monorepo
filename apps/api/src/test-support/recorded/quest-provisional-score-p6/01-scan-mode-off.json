@@ -1,0 +1,19 @@
+{
+  "call": {
+    "entry": "scheduledPointGapScan",
+    "mode": "off"
+  },
+  "output": {
+    "status": "resolved"
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [],
+    "rows:quest_provisional_score_leases": [],
+    "rows:quest_user_score_projections": [],
+    "rows:quest_conversion_score_events": [],
+    "rows:quest_conversion_score_states": [],
+    "rows:quest_provisional_score_jobs": [],
+    "rows:points": []
+  }
+}
