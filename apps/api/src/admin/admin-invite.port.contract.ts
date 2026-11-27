@@ -11,12 +11,25 @@ import type { AdminInvitePort } from './admin-invite.port';
  * against the port only. A store-neutral row names ids as 24 hex digits; the
  * harness stores and reads rows in that shape.
  *
- * Decoys: each test stores the rows a dropped predicate would reach BEFORE
- * the row the call should reach (insertion order is the order a store with
- * no index reads in), so a store that loses a predicate answers or writes
- * the decoy and the test fails on an answer or a row. Where a unique key
- * (`tokenHash`, a state's `email`) forbids a twin, the probe is the row the
- * call names, stored with that one predicate broken.
+ * Decoys: the tests of each filtered read and write store the rows a
+ * dropped predicate would reach BEFORE the row the call should reach
+ * (insertion order is the order a store with no index reads in), so a store
+ * that loses a predicate answers or writes a decoy and the test fails on an
+ * answer or a row. Where a unique key (`tokenHash`, a state's `email`)
+ * forbids a twin, the probe is the row the call names, stored with that one
+ * predicate broken.
+ *
+ * Ranges (#7093 review H1): a decoy for an equality comes in two, one whose
+ * value (an id, an email, a hash, a lease owner, a generation) sorts below
+ * the named one (id `1`, `OTHER`) and one that sorts above it (id `3`,
+ * `ABOVE`), so a store that reads the equality as a range from either side
+ * reaches a decoy. A store with an index on the key reads such a range from
+ * the named key and finds the named row first whenever it exists, so each
+ * method that reads or writes one row also has a probe whose named row is
+ * absent, or excluded by another predicate, between stored rows that match
+ * every other predicate; it must answer and write nothing. A method that
+ * deletes every row it matches (retire, clear) deletes the decoy beside the
+ * named row instead.
  */
 
 type Row = Record<string, unknown>;
@@ -92,7 +105,10 @@ const LATER = new Date('2099-11-22T05:00:00.000Z');
 const plus = (date: Date, ms: number) => new Date(date.getTime() + ms);
 
 const EMAIL = 'target.admin@example.invalid';
+/** Sorts below `EMAIL`, byte for byte and ignoring case. */
 const OTHER = 'other.admin@example.invalid';
+/** Sorts above `EMAIL`, byte for byte and ignoring case. */
+const ABOVE = 'upper.admin@example.invalid';
 
 function admin(n: number, email: string, row: Partial<ContractAdmin> = {}) {
   return {
@@ -161,6 +177,37 @@ function state(
   };
 }
 
+/**
+ * The states of the emails above and below `EMAIL`, in the order a test
+ * stores them before the named row, each with `row` on top.
+ */
+function stateDecoys(row: Partial<ContractState> = {}): ContractState[] {
+  return [
+    state(3, ABOVE, { activeTokenHash: 'hash-of-the-upper-decoy', ...row }),
+    state(1, OTHER, { activeTokenHash: 'hash-of-the-decoy', ...row }),
+  ];
+}
+
+/**
+ * Live invites of the emails above and below `EMAIL`, in the order a test
+ * stores them before the named row. Their ids (`3`, `1`) sort above and below
+ * the named `2`, and their hashes above and below the hashes the by-hash
+ * reads name (`hash-of-the-invite`, `hash-of-the-later-invite`).
+ */
+function tokenDecoys(row: Partial<ContractToken> = {}): ContractToken[] {
+  return [
+    token(3, ABOVE, 'hash-of-the-upper-decoy', row),
+    token(1, OTHER, 'hash-of-the-decoy', row),
+  ];
+}
+
+/** `stateDecoys` whose lease `lease-owner-1` holds, as the named row's owner. */
+const heldDecoys = () =>
+  stateDecoys({
+    leaseOwner: 'lease-owner-1',
+    leaseExpiresAt: plus(NOW, 120_000),
+  });
+
 /** A state row as the port answers it: these four keys, nothing else. */
 const STATE_KEYS = ['email', 'activeTokenHash', 'leaseOwner', 'leaseExpiresAt'];
 
@@ -170,6 +217,23 @@ function without(row: Row, ...keys: string[]): Row {
   for (const key of keys) delete copy[key];
   return copy;
 }
+
+/** States as the harness reads them back: no `_id`. */
+const asStored = (rows: ContractState[]) =>
+  rows.map((row) => without(row, '_id'));
+
+/** A transaction token no store issued: a write in it must refuse. */
+const stranger = (): TransactionToken => ({ kind: 'transaction-token' });
+
+/**
+ * Lease owners that sort above and below `lease-owner-1`, the owner the
+ * release and promotion tests name, so a store that read the owner as a
+ * range from either side reaches the rival's lease (#7093 fix round 1).
+ */
+const RIVALS: Array<[string, string]> = [
+  ['above', 'rival-sender'],
+  ['below', 'aged-sender'],
+];
 
 const byId = (rows: Row[], id: string) => rows.find((row) => row._id === id);
 const ids = (rows: Row[]) => rows.map((row) => row._id);
@@ -186,33 +250,42 @@ export function describeAdminInvitePortContract(
     });
 
     describe('findAdminByEmail', () => {
-      it('finds the admin whose email equals the address ignoring case, past a decoy stored first, and answers its id and generation only', async () => {
+      /** The admins of the emails above and below the address, stored first. */
+      const decoys = () => [
+        admin(3, ABOVE, { session_version: 5 }),
+        admin(1, OTHER, { session_version: 7 }),
+      ];
+
+      it('finds the admin whose email equals the address ignoring case, past decoys above and below it stored first, and answers its id and generation only', async () => {
         await h.store({
-          admins: [
-            admin(1, OTHER, { session_version: 7 }),
-            admin(2, 'Target.Admin@Example.Invalid'),
-          ],
+          admins: [...decoys(), admin(2, 'Target.Admin@Example.Invalid')],
         });
         const found = await h.port().findAdminByEmail(EMAIL);
         expectExactPortRow(found, ['_id', 'session_version']);
         expect(found).toEqual({ _id: contractId(2), session_version: 3 });
       });
 
-      it('reads an admin stored with no generation as generation 0', async () => {
-        await h.store({
-          admins: [
-            admin(1, OTHER, { session_version: 7 }),
-            without(admin(2, EMAIL), 'session_version') as ContractAdmin,
-          ],
-        });
-        expect(await h.port().findAdminByEmail(EMAIL)).toEqual({
-          _id: contractId(2),
-          session_version: 0,
-        });
-      });
+      // #7093 review N2: only a raw write stores a null generation, which the
+      // schema's default never fills; it reads as 0, as the service read it
+      // before the move (`session_version ?? 0`).
+      it.each([
+        [
+          'no generation',
+          without(admin(2, EMAIL), 'session_version') as ContractAdmin,
+        ],
+        ['a null generation', admin(2, EMAIL, { session_version: null })],
+      ])(
+        'reads an admin stored with %s as generation 0',
+        async (_label, stored) => {
+          await h.store({ admins: [...decoys(), stored] });
+          const found = await h.port().findAdminByEmail(EMAIL);
+          expectExactPortRow(found, ['_id', 'session_version']);
+          expect(found).toEqual({ _id: contractId(2), session_version: 0 });
+        },
+      );
 
-      it('answers null for an address no admin has', async () => {
-        await h.store({ admins: [admin(1, OTHER)] });
+      it('answers null for an address no admin has, between addresses stored above and below it', async () => {
+        await h.store({ admins: decoys() });
         expect(await h.port().findAdminByEmail(EMAIL)).toBeNull();
       });
 
@@ -254,6 +327,22 @@ export function describeAdminInvitePortContract(
           scope: { kind: 'hq' },
         });
         expect(byId(await h.admins(), created._id)?.role).toBe('viewer');
+      });
+
+      // #7093 review N3 (#7091's G2): an invite stored with a null role, which
+      // only a raw write stores, hands null on; it is stored as given.
+      it('stores an admin given a null role with a null role, not as a viewer', async () => {
+        const created = await h.port().createAdmin({
+          username: 'New Admin',
+          email: EMAIL,
+          password: 'new-password-digest-text',
+          role: null,
+          scope: { kind: 'hq' },
+        });
+        expect(byId(await h.admins(), created._id)).toHaveProperty(
+          'role',
+          null,
+        );
       });
 
       it('refuses an email stored exactly as given, and stores nothing', async () => {
@@ -302,10 +391,19 @@ export function describeAdminInvitePortContract(
         passwordHash: 'reset-password-digest-text',
       });
 
-      it('sets the password and moves on the generation of that admin at that generation, not a twin stored first', async () => {
-        await h.store({
-          admins: [admin(1, OTHER), admin(2, EMAIL)],
-        });
+      /**
+       * The twins of admin `2`: ids `3` and `1` sort above and below its id,
+       * stored first, each with `row` on top.
+       */
+      const twins = (row: Partial<ContractAdmin> = {}) => [
+        admin(3, ABOVE, row),
+        admin(1, OTHER, row),
+      ];
+      const withNoGeneration = (rows: ContractAdmin[]) =>
+        rows.map((row) => without(row, 'session_version') as ContractAdmin);
+
+      it('sets the password and moves on the generation of that admin at that generation, not a twin above or below it stored first', async () => {
+        await h.store({ admins: [...twins(), admin(2, EMAIL)] });
         const result = await h.run((tx) =>
           h.port().resetAdminPassword(write(3), tx),
         );
@@ -316,16 +414,18 @@ export function describeAdminInvitePortContract(
           password: 'reset-password-digest-text',
           session_version: 4,
         });
-        expect(byId(rows, contractId(1))).toMatchObject({
-          password: 'stored-password-digest-text',
-          session_version: 3,
-        });
+        for (const twin of [contractId(3), contractId(1)]) {
+          expect(byId(rows, twin)).toMatchObject({
+            password: 'stored-password-digest-text',
+            session_version: 3,
+          });
+        }
       });
 
       it('matches generation 0 to an admin stored at 0', async () => {
         await h.store({
           admins: [
-            admin(1, OTHER, { session_version: 0 }),
+            ...twins({ session_version: 0 }),
             admin(2, EMAIL, { session_version: 0 }),
           ],
         });
@@ -334,15 +434,13 @@ export function describeAdminInvitePortContract(
         ).toEqual({ matchedCount: 1 });
         const rows = await h.admins();
         expect(byId(rows, contractId(2))?.session_version).toBe(1);
+        expect(byId(rows, contractId(3))?.session_version).toBe(0);
         expect(byId(rows, contractId(1))?.session_version).toBe(0);
       });
 
       it('matches generation 0 to an admin stored with no generation', async () => {
         await h.store({
-          admins: [
-            without(admin(1, OTHER), 'session_version') as ContractAdmin,
-            without(admin(2, EMAIL), 'session_version') as ContractAdmin,
-          ],
+          admins: withNoGeneration([...twins(), admin(2, EMAIL)]),
         });
         expect(
           await h.run((tx) => h.port().resetAdminPassword(write(0), tx)),
@@ -352,6 +450,7 @@ export function describeAdminInvitePortContract(
           password: 'reset-password-digest-text',
           session_version: 1,
         });
+        expect(byId(rows, contractId(3))).not.toHaveProperty('session_version');
         expect(byId(rows, contractId(1))).not.toHaveProperty('session_version');
       });
 
@@ -371,30 +470,69 @@ export function describeAdminInvitePortContract(
         expect(await h.admins()).toEqual(before);
       });
 
-      it('matches nothing, and writes nothing, for a generation the admin moved past', async () => {
-        await h.store({
-          admins: [admin(1, OTHER), admin(2, EMAIL, { session_version: 4 })],
-        });
-        expect(
-          await h.run((tx) => h.port().resetAdminPassword(write(3), tx)),
-        ).toEqual({ matchedCount: 0 });
-        expect(byId(await h.admins(), contractId(2))).toMatchObject({
-          password: 'stored-password-digest-text',
-          session_version: 4,
-        });
-      });
+      // #7093 review H1 (K3): a reset token names an admin that has since
+      // moved past its generation, while the twins above and below sit at
+      // that generation. A store that read the id as a range would reset a
+      // twin's password. An admin below the token's generation (no token
+      // names one, but the compare-and-set is an equality) catches a store
+      // that read the generation as a range downward.
+      it.each([
+        ['moved past', 4],
+        ['has not reached', 2],
+      ])(
+        'matches nothing, and writes nothing, for a generation the admin %s, while twins above and below it sit at that generation',
+        async (_label, generation) => {
+          await h.store({
+            admins: [
+              ...twins(),
+              admin(2, EMAIL, { session_version: generation }),
+            ],
+          });
+          const before = await h.admins();
+          expect(
+            await h.run((tx) => h.port().resetAdminPassword(write(3), tx)),
+          ).toEqual({ matchedCount: 0 });
+          expect(await h.admins()).toEqual(before);
+        },
+      );
 
-      it('does not match generation 0 to an admin at 1', async () => {
-        await h.store({
-          admins: [
-            admin(1, OTHER, { session_version: 0 }),
-            admin(2, EMAIL, { session_version: 1 }),
-          ],
-        });
-        expect(
-          await h.run((tx) => h.port().resetAdminPassword(write(0), tx)),
-        ).toEqual({ matchedCount: 0 });
-      });
+      it.each([
+        ['at generation 0', twins({ session_version: 0 })],
+        ['with no generation', withNoGeneration(twins())],
+      ])(
+        'does not match generation 0 to an admin at 1, and writes nothing, while twins above and below it sit %s',
+        async (_label, stored) => {
+          await h.store({
+            admins: [...stored, admin(2, EMAIL, { session_version: 1 })],
+          });
+          const before = await h.admins();
+          expect(
+            await h.run((tx) => h.port().resetAdminPassword(write(0), tx)),
+          ).toEqual({ matchedCount: 0 });
+          expect(await h.admins()).toEqual(before);
+        },
+      );
+
+      // #7093 review N1: any generation but 0 matches only that exact value,
+      // never an admin stored with no generation or with a null one (only a
+      // raw write stores either at a generation past 0).
+      it.each([
+        [
+          'no generation',
+          without(admin(2, EMAIL), 'session_version') as ContractAdmin,
+        ],
+        ['a null generation', admin(2, EMAIL, { session_version: null })],
+      ])(
+        'does not match generation 3 to an admin stored with %s, and writes nothing',
+        async (_label, stored) => {
+          await h.store({ admins: [stored] });
+          const before = await h.admins();
+          expect(
+            await h.run((tx) => h.port().resetAdminPassword(write(3), tx)),
+          ).toEqual({ matchedCount: 0 });
+          expect(await h.admins()).toEqual(before);
+        },
+      );
 
       it('rolls back with its transaction', async () => {
         await h.store({ admins: [admin(1, OTHER), admin(2, EMAIL)] });
@@ -408,6 +546,15 @@ export function describeAdminInvitePortContract(
           password: 'stored-password-digest-text',
           session_version: 3,
         });
+      });
+
+      it('refuses a transaction token no store issued, and writes nothing', async () => {
+        await h.store({ admins: [...twins(), admin(2, EMAIL)] });
+        const before = await h.admins();
+        await expect(
+          h.port().resetAdminPassword(write(3), stranger()),
+        ).rejects.toThrow();
+        expect(await h.admins()).toEqual(before);
       });
 
       it('rejects when the store fails', async () => {
@@ -424,12 +571,11 @@ export function describeAdminInvitePortContract(
         now: NOW,
         leaseExpiresAt: plus(NOW, 120_000),
       });
-      /** Another email's free row, stored first: a lease that lost `email` takes it. */
-      const freeDecoy = () =>
-        state(1, OTHER, { activeTokenHash: 'hash-of-the-decoy' });
-
-      it('with no state row, stores one that holds the lease and no active token, and answers it', async () => {
-        await h.store({ states: [freeDecoy()] });
+      // Each test stores the free rows of the emails above and below first
+      // (`stateDecoys()`): a lease that lost `email`, or read it as a range,
+      // takes one of them.
+      it('with no state row, stores one that holds the lease and no active token, and answers it, leaving free rows of emails above and below it', async () => {
+        await h.store({ states: stateDecoys() });
         const taken = await h.port().acquireInviteLease(request());
         expectExactPortRow(taken, STATE_KEYS);
         const expected = {
@@ -440,12 +586,7 @@ export function describeAdminInvitePortContract(
         };
         expect(taken).toEqual(expected);
         expect(await h.states()).toEqual([
-          {
-            email: OTHER,
-            activeTokenHash: 'hash-of-the-decoy',
-            leaseOwner: null,
-            leaseExpiresAt: null,
-          },
+          ...asStored(stateDecoys()),
           expected,
         ]);
       });
@@ -453,7 +594,7 @@ export function describeAdminInvitePortContract(
       it('takes a free row, keeps its active token, and answers the row after the write', async () => {
         await h.store({
           states: [
-            freeDecoy(),
+            ...stateDecoys(),
             state(2, EMAIL, { activeTokenHash: 'hash-of-the-active-token' }),
           ],
         });
@@ -464,7 +605,10 @@ export function describeAdminInvitePortContract(
           leaseExpiresAt: plus(NOW, 120_000),
         };
         expect(await h.port().acquireInviteLease(request())).toEqual(expected);
-        expect((await h.states())[1]).toEqual(expected);
+        expect(await h.states()).toEqual([
+          ...asStored(stateDecoys()),
+          expected,
+        ]);
       });
 
       it.each([
@@ -483,10 +627,12 @@ export function describeAdminInvitePortContract(
       ])(
         'takes a lease that is free through %s alone',
         async (_label, lease) => {
-          await h.store({ states: [freeDecoy(), state(2, EMAIL, lease)] });
+          await h.store({
+            states: [...stateDecoys(), state(2, EMAIL, lease)],
+          });
           const taken = await h.port().acquireInviteLease(request());
           expect(taken).toMatchObject({ leaseOwner: 'lease-owner-1' });
-          expect((await h.states())[1]).toMatchObject({
+          expect((await h.states())[2]).toMatchObject({
             leaseOwner: 'lease-owner-1',
             leaseExpiresAt: plus(NOW, 120_000),
           });
@@ -514,7 +660,9 @@ export function describeAdminInvitePortContract(
       ])(
         'takes a lease stored with %s, through that branch alone',
         async (_label, stored) => {
-          await h.store({ states: [freeDecoy(), stored as ContractState] });
+          await h.store({
+            states: [...stateDecoys(), stored as ContractState],
+          });
           const expected = {
             email: EMAIL,
             activeTokenHash: null,
@@ -524,7 +672,7 @@ export function describeAdminInvitePortContract(
           expect(await h.port().acquireInviteLease(request())).toEqual(
             expected,
           );
-          expect((await h.states())[1]).toEqual(expected);
+          expect((await h.states())[2]).toEqual(expected);
         },
       );
 
@@ -534,7 +682,7 @@ export function describeAdminInvitePortContract(
       it('takes a free state stored with no activeTokenHash field and stores no such field', async () => {
         await h.store({
           states: [
-            freeDecoy(),
+            ...stateDecoys(),
             without(state(2, EMAIL), 'activeTokenHash') as ContractState,
           ],
         });
@@ -544,7 +692,7 @@ export function describeAdminInvitePortContract(
           leaseOwner: 'lease-owner-1',
           leaseExpiresAt: plus(NOW, 120_000),
         });
-        const stored = (await h.states())[1];
+        const stored = (await h.states())[2];
         expect(stored).not.toHaveProperty('activeTokenHash');
         expect(stored).toEqual({
           email: EMAIL,
@@ -553,19 +701,14 @@ export function describeAdminInvitePortContract(
         });
       });
 
-      it('answers held, and writes nothing, while a lease ends a millisecond after this instant', async () => {
+      it('answers held, and writes nothing, while a lease ends a millisecond after this instant, past free rows of emails above and below it', async () => {
         const held = state(2, EMAIL, {
           leaseOwner: 'live-sender',
           leaseExpiresAt: plus(NOW, 1),
         });
-        await h.store({ states: [freeDecoy(), held] });
+        await h.store({ states: [...stateDecoys(), held] });
         expect(await h.port().acquireInviteLease(request())).toBe('held');
-        expect((await h.states())[1]).toEqual({
-          email: EMAIL,
-          activeTokenHash: null,
-          leaseOwner: 'live-sender',
-          leaseExpiresAt: plus(NOW, 1),
-        });
+        expect(await h.states()).toEqual(asStored([...stateDecoys(), held]));
       });
 
       it('lets one of two acquisitions of a new email at once take the lease; the other answers held', async () => {
@@ -590,13 +733,10 @@ export function describeAdminInvitePortContract(
     });
 
     describe('releaseInviteLease', () => {
-      it('frees the lease of that email and owner only, not a row of another email the owner holds, stored first', async () => {
+      it('frees the lease of that email and owner only, not the rows of emails above and below it the owner holds, stored first', async () => {
         await h.store({
           states: [
-            state(1, OTHER, {
-              leaseOwner: 'lease-owner-1',
-              leaseExpiresAt: plus(NOW, 120_000),
-            }),
+            ...heldDecoys(),
             state(2, EMAIL, {
               activeTokenHash: 'hash-of-the-active-token',
               leaseOwner: 'lease-owner-1',
@@ -606,12 +746,7 @@ export function describeAdminInvitePortContract(
         });
         await h.port().releaseInviteLease(EMAIL, 'lease-owner-1');
         expect(await h.states()).toEqual([
-          {
-            email: OTHER,
-            activeTokenHash: null,
-            leaseOwner: 'lease-owner-1',
-            leaseExpiresAt: plus(NOW, 120_000),
-          },
+          ...asStored(heldDecoys()),
           {
             email: EMAIL,
             activeTokenHash: 'hash-of-the-active-token',
@@ -621,15 +756,18 @@ export function describeAdminInvitePortContract(
         ]);
       });
 
-      it('leaves a lease another owner holds', async () => {
-        const rival = state(2, EMAIL, {
-          leaseOwner: 'rival-sender',
-          leaseExpiresAt: plus(NOW, 120_000),
-        });
-        await h.store({ states: [rival] });
-        await h.port().releaseInviteLease(EMAIL, 'lease-owner-1');
-        expect(await h.states()).toEqual([without(rival, '_id')]);
-      });
+      it.each(RIVALS)(
+        'leaves a lease held by another owner that sorts %s the drawn one, and the rows of emails above and below it the drawn owner holds',
+        async (_label, rivalOwner) => {
+          const rival = state(2, EMAIL, {
+            leaseOwner: rivalOwner,
+            leaseExpiresAt: plus(NOW, 120_000),
+          });
+          await h.store({ states: [...heldDecoys(), rival] });
+          await h.port().releaseInviteLease(EMAIL, 'lease-owner-1');
+          expect(await h.states()).toEqual(asStored([...heldDecoys(), rival]));
+        },
+      );
 
       it('rejects when the store fails', async () => {
         await expect(
@@ -645,14 +783,10 @@ export function describeAdminInvitePortContract(
         tokenHash: 'hash-of-the-new-token',
       };
 
-      it('makes the hash active and frees the lease of that email and owner, not a row of another email the owner holds, stored first, and answers the row after the write', async () => {
+      it('makes the hash active and frees the lease of that email and owner, not the rows of emails above and below it the owner holds, stored first, and answers the row after the write', async () => {
         await h.store({
           states: [
-            state(1, OTHER, {
-              activeTokenHash: 'hash-of-the-decoy',
-              leaseOwner: 'lease-owner-1',
-              leaseExpiresAt: plus(NOW, 120_000),
-            }),
+            ...heldDecoys(),
             state(2, EMAIL, {
               activeTokenHash: 'hash-of-the-old-token',
               leaseOwner: 'lease-owner-1',
@@ -669,26 +803,27 @@ export function describeAdminInvitePortContract(
           leaseExpiresAt: null,
         };
         expect(promoted).toEqual(expected);
-        expect(await h.states()).toEqual([
-          {
-            email: OTHER,
-            activeTokenHash: 'hash-of-the-decoy',
-            leaseOwner: 'lease-owner-1',
-            leaseExpiresAt: plus(NOW, 120_000),
-          },
-          expected,
-        ]);
+        expect(await h.states()).toEqual([...asStored(heldDecoys()), expected]);
       });
 
-      it('answers null, and writes nothing, while another owner holds the lease', async () => {
-        const rival = state(2, EMAIL, {
-          activeTokenHash: 'hash-of-the-old-token',
-          leaseOwner: 'rival-sender',
-          leaseExpiresAt: plus(NOW, 120_000),
-        });
-        await h.store({ states: [rival] });
+      it.each(RIVALS)(
+        'answers null, and writes nothing, while an owner that sorts %s the drawn one holds the lease and the drawn owner holds the rows of emails above and below it',
+        async (_label, rivalOwner) => {
+          const rival = state(2, EMAIL, {
+            activeTokenHash: 'hash-of-the-old-token',
+            leaseOwner: rivalOwner,
+            leaseExpiresAt: plus(NOW, 120_000),
+          });
+          await h.store({ states: [...heldDecoys(), rival] });
+          expect(await h.port().promoteInviteToken(promotion)).toBeNull();
+          expect(await h.states()).toEqual(asStored([...heldDecoys(), rival]));
+        },
+      );
+
+      it('answers null, and writes nothing, for an email with no state, while the drawn owner holds the rows of emails above and below it', async () => {
+        await h.store({ states: heldDecoys() });
         expect(await h.port().promoteInviteToken(promotion)).toBeNull();
-        expect(await h.states()).toEqual([without(rival, '_id')]);
+        expect(await h.states()).toEqual(asStored(heldDecoys()));
       });
 
       it('rejects when the store fails', async () => {
@@ -699,10 +834,10 @@ export function describeAdminInvitePortContract(
     });
 
     describe('findInviteState', () => {
-      it('answers the state of that email, past another email stored first', async () => {
+      it('answers the state of that email, past the emails above and below it stored first', async () => {
         await h.store({
           states: [
-            state(1, OTHER, { activeTokenHash: 'hash-of-the-decoy' }),
+            ...stateDecoys(),
             state(2, EMAIL, { activeTokenHash: 'hash-of-the-active-token' }),
           ],
         });
@@ -726,14 +861,9 @@ export function describeAdminInvitePortContract(
           without(state(2, EMAIL), 'activeTokenHash') as ContractState,
         ],
       ])(
-        'answers a state stored with %s as a state with no active token, past another email stored first',
+        'answers a state stored with %s as a state with no active token, past the emails above and below it stored first',
         async (_label, stored) => {
-          await h.store({
-            states: [
-              state(1, OTHER, { activeTokenHash: 'hash-of-the-decoy' }),
-              stored,
-            ],
-          });
+          await h.store({ states: [...stateDecoys(), stored] });
           const found = await h.port().findInviteState(EMAIL);
           expectExactPortRow(found, STATE_KEYS);
           expect(found).toEqual({
@@ -745,8 +875,8 @@ export function describeAdminInvitePortContract(
         },
       );
 
-      it('answers null for an email with no state', async () => {
-        await h.store({ states: [state(1, OTHER)] });
+      it('answers null for an email with no state, between the emails above and below it', async () => {
+        await h.store({ states: stateDecoys() });
         expect(await h.port().findInviteState(EMAIL)).toBeNull();
       });
 
@@ -796,21 +926,20 @@ export function describeAdminInvitePortContract(
     });
 
     describe('deleteTokenById', () => {
-      it('deletes that row only, not a row stored first', async () => {
+      it('deletes that row only, not the rows whose ids sort above and below it, stored first', async () => {
         await h.store({
-          tokens: [
-            token(1, OTHER, 'hash-of-the-decoy'),
-            token(2, EMAIL, 'hash-of-the-candidate'),
-          ],
+          tokens: [...tokenDecoys(), token(2, EMAIL, 'hash-of-the-candidate')],
         });
         await h.port().deleteTokenById(contractId(2));
-        expect(ids(await h.tokens())).toEqual([contractId(1)]);
+        expect(ids(await h.tokens())).toEqual([contractId(3), contractId(1)]);
       });
 
-      it('deletes nothing for an id no row has', async () => {
-        await h.store({ tokens: [token(1, OTHER, 'hash-of-the-decoy')] });
-        await h.port().deleteTokenById(contractId(9));
-        expect(ids(await h.tokens())).toEqual([contractId(1)]);
+      // #7093 review H1 (K1): with the named id absent, a store that read the
+      // id as a range would delete the row above it or the row below it.
+      it('deletes nothing for an id no row has, between ids stored above and below it', async () => {
+        await h.store({ tokens: tokenDecoys() });
+        await h.port().deleteTokenById(contractId(2));
+        expect(ids(await h.tokens())).toEqual([contractId(3), contractId(1)]);
       });
 
       it('rejects when the store fails', async () => {
@@ -823,15 +952,18 @@ export function describeAdminInvitePortContract(
     describe('retireInviteTokens', () => {
       const retire = { email: EMAIL, tokenHash: 'hash-of-the-old-token' };
 
-      it("deletes the email's invites stored under the hash, the email's case ignored, and keeps its invite under another hash", async () => {
+      // #7093 review H1 (E8): the email's invites under the hashes above and
+      // below stay, so a store that read the hash as a range deletes one.
+      it("deletes the email's invites stored under the hash, the email's case ignored, and keeps its invites under the hashes above and below it", async () => {
         await h.store({
           tokens: [
+            token(3, EMAIL, 'hash-of-the-upper-invite'),
             token(1, EMAIL, 'hash-of-another-invite'),
             token(2, 'Target.Admin@Example.Invalid', 'hash-of-the-old-token'),
           ],
         });
         await h.port().retireInviteTokens(retire);
-        expect(ids(await h.tokens())).toEqual([contractId(1)]);
+        expect(ids(await h.tokens())).toEqual([contractId(3), contractId(1)]);
       });
 
       it('keeps a reset token stored under the hash', async () => {
@@ -842,11 +974,17 @@ export function describeAdminInvitePortContract(
         expect(ids(await h.tokens())).toEqual([contractId(1)]);
       });
 
-      it("keeps another email's invite stored under the hash", async () => {
-        await h.store({ tokens: [token(1, OTHER, 'hash-of-the-old-token')] });
-        await h.port().retireInviteTokens(retire);
-        expect(ids(await h.tokens())).toEqual([contractId(1)]);
-      });
+      it.each([
+        ['below', OTHER],
+        ['above', ABOVE],
+      ])(
+        "keeps the invite stored under the hash of an email that sorts %s the email's",
+        async (_label, email) => {
+          await h.store({ tokens: [token(1, email, 'hash-of-the-old-token')] });
+          await h.port().retireInviteTokens(retire);
+          expect(ids(await h.tokens())).toEqual([contractId(1)]);
+        },
+      );
 
       it('rejects when the store fails', async () => {
         await expect(
@@ -859,10 +997,10 @@ export function describeAdminInvitePortContract(
       const lookup = { tokenHash: 'hash-of-the-invite', now: NOW };
       const keys = ['_id', 'email', 'role', 'scope'];
 
-      it('finds the unused invite under the hash that expires after now, past a live invite stored first, and answers its id, email, role and scope', async () => {
+      it('finds the unused invite under the hash that expires after now, past live invites under the hashes above and below it stored first, and answers its id, email, role and scope', async () => {
         await h.store({
           tokens: [
-            token(1, OTHER, 'hash-of-the-decoy', { role: 'viewer' }),
+            ...tokenDecoys({ role: 'viewer' }),
             token(2, EMAIL, 'hash-of-the-invite', {
               scope: { kind: 'country', countryCodes: ['TH'] },
             }),
@@ -899,14 +1037,23 @@ export function describeAdminInvitePortContract(
         });
       });
 
+      // The null probes below hold live invites under the hashes above and
+      // below (`tokenDecoys()`), which a store that read the hash as a range
+      // would answer.
       it('answers null for a reset token under the hash', async () => {
-        await h.store({ tokens: [resetToken(2, EMAIL, 'hash-of-the-invite')] });
+        await h.store({
+          tokens: [
+            ...tokenDecoys(),
+            resetToken(2, EMAIL, 'hash-of-the-invite'),
+          ],
+        });
         expect(await h.port().findLiveInviteToken(lookup)).toBeNull();
       });
 
       it('answers null for a used invite', async () => {
         await h.store({
           tokens: [
+            ...tokenDecoys(),
             token(2, EMAIL, 'hash-of-the-invite', { usedAt: plus(NOW, -1) }),
           ],
         });
@@ -935,6 +1082,7 @@ export function describeAdminInvitePortContract(
       it('answers null for an invite stored with no expiresAt field', async () => {
         await h.store({
           tokens: [
+            ...tokenDecoys(),
             without(
               token(2, EMAIL, 'hash-of-the-invite'),
               'expiresAt',
@@ -942,6 +1090,43 @@ export function describeAdminInvitePortContract(
           ],
         });
         expect(await h.port().findLiveInviteToken(lookup)).toBeNull();
+      });
+
+      // #7093 review N3 (#7091's G1 and G2): only a raw write stores an
+      // invite with no email or with a null role; the port answers each as
+      // stored, and the service judges it.
+      it('answers the email absent when the row has none', async () => {
+        await h.store({
+          tokens: [
+            without(
+              token(2, EMAIL, 'hash-of-the-invite'),
+              'email',
+            ) as ContractToken,
+          ],
+        });
+        const found = await h.port().findLiveInviteToken(lookup);
+        expectPlainRow(found);
+        expect(Object.keys(found!).sort()).toEqual([...keys].sort());
+        expect(found).toEqual({
+          _id: contractId(2),
+          email: undefined,
+          role: 'editor',
+          scope: { kind: 'hq' },
+        });
+      });
+
+      it('answers a null role as null', async () => {
+        await h.store({
+          tokens: [token(2, EMAIL, 'hash-of-the-invite', { role: null })],
+        });
+        const found = await h.port().findLiveInviteToken(lookup);
+        expectExactPortRow(found, keys);
+        expect(found).toEqual({
+          _id: contractId(2),
+          email: EMAIL,
+          role: null,
+          scope: { kind: 'hq' },
+        });
       });
 
       it('answers null for an invite that expires at now, and finds one that expires a millisecond later', async () => {
@@ -970,17 +1155,24 @@ export function describeAdminInvitePortContract(
     });
 
     describe('markTokenUsed', () => {
-      it('marks that row used at the time given, not a row stored first', async () => {
+      it('marks that row used at the time given, not the rows whose ids sort above and below it, stored first', async () => {
         await h.store({
-          tokens: [
-            token(1, OTHER, 'hash-of-the-decoy'),
-            token(2, EMAIL, 'hash-of-the-invite'),
-          ],
+          tokens: [...tokenDecoys(), token(2, EMAIL, 'hash-of-the-invite')],
         });
         await h.port().markTokenUsed({ id: contractId(2), usedAt: NOW });
         const rows = await h.tokens();
         expect(byId(rows, contractId(2))?.usedAt).toEqual(NOW);
+        expect(byId(rows, contractId(3))?.usedAt).toBeNull();
         expect(byId(rows, contractId(1))?.usedAt).toBeNull();
+      });
+
+      // #7093 review H1 (K2): with the named id absent, a store that read the
+      // id as a range would mark the row above it or the row below it used.
+      it('marks nothing for an id no row has, between ids stored above and below it', async () => {
+        await h.store({ tokens: tokenDecoys() });
+        const before = await h.tokens();
+        await h.port().markTokenUsed({ id: contractId(2), usedAt: NOW });
+        expect(await h.tokens()).toEqual(before);
       });
 
       it('rejects when the store fails', async () => {
@@ -1003,6 +1195,10 @@ export function describeAdminInvitePortContract(
             resetToken(5, 'Target.Admin@Example.Invalid', 'hash-5', {
               adminId: contractId(8),
             }),
+            // An email above the address, of an admin whose id sorts below
+            // the named one: a store that read the email as a range upward,
+            // or the admin id as a range downward, deletes it (#7093 H1).
+            resetToken(6, ABOVE, 'hash-6', { adminId: contractId(0) }),
           ],
         });
         await h
@@ -1012,6 +1208,7 @@ export function describeAdminInvitePortContract(
           contractId(1),
           contractId(4),
           contractId(5),
+          contractId(6),
         ]);
       });
 
@@ -1051,6 +1248,12 @@ export function describeAdminInvitePortContract(
         ]);
       });
 
+      it('refuses a hash already stored, and stores nothing', async () => {
+        await h.store({ tokens: [token(1, OTHER, 'hash-of-the-reset')] });
+        await expect(h.port().createResetToken(reset)).rejects.toThrow();
+        expect(ids(await h.tokens())).toEqual([contractId(1)]);
+      });
+
       it('rejects when the store fails', async () => {
         await expect(h.brokenPort().createResetToken(reset)).rejects.toThrow();
       });
@@ -1065,12 +1268,18 @@ export function describeAdminInvitePortContract(
         usedAt: used,
       });
       const keys = ['_id', 'email', 'adminId', 'sessionVersion', 'usedAt'];
-      /** The same admin's live reset token under another hash, stored first. */
-      const decoy = () => resetToken(1, EMAIL, 'hash-of-another-reset');
+      /**
+       * The same admin's live reset tokens under the hashes above and below
+       * the named one, stored first.
+       */
+      const decoys = () => [
+        resetToken(3, EMAIL, 'hash-of-the-upper-reset'),
+        resetToken(1, EMAIL, 'hash-of-another-reset'),
+      ];
 
-      it('marks the live reset token of the email used, past a live token stored first, and answers it after the write', async () => {
+      it('marks the live reset token of the email used, past live tokens under the hashes above and below it stored first, and answers it after the write', async () => {
         await h.store({
-          tokens: [decoy(), resetToken(2, EMAIL, 'hash-of-the-reset')],
+          tokens: [...decoys(), resetToken(2, EMAIL, 'hash-of-the-reset')],
         });
         const consumed = await h.run((tx) =>
           h.port().consumeResetToken(consume(), tx),
@@ -1085,16 +1294,26 @@ export function describeAdminInvitePortContract(
         });
         const rows = await h.tokens();
         expect(byId(rows, contractId(2))?.usedAt).toEqual(used);
+        expect(byId(rows, contractId(3))?.usedAt).toBeNull();
         expect(byId(rows, contractId(1))?.usedAt).toBeNull();
       });
 
+      // Each probe below stores the live decoys first, so a store that read
+      // the hash as a range consumes one of them (#7093 review H1, E7).
       it.each([
         ['an invite', token(2, EMAIL, 'hash-of-the-reset')],
         [
           'the email in another case',
           resetToken(2, 'Target.Admin@Example.Invalid', 'hash-of-the-reset'),
         ],
-        ['another email', resetToken(2, OTHER, 'hash-of-the-reset')],
+        [
+          'an email that sorts below the address',
+          resetToken(2, OTHER, 'hash-of-the-reset'),
+        ],
+        [
+          'an email that sorts above the address',
+          resetToken(2, ABOVE, 'hash-of-the-reset'),
+        ],
         [
           'a used token',
           resetToken(2, EMAIL, 'hash-of-the-reset', { usedAt: plus(NOW, -1) }),
@@ -1113,7 +1332,7 @@ export function describeAdminInvitePortContract(
       ])(
         'answers null, and writes nothing, for %s under the hash',
         async (_label, row) => {
-          await h.store({ tokens: [decoy(), row] });
+          await h.store({ tokens: [...decoys(), row] });
           const before = await h.tokens();
           expect(
             await h.run((tx) => h.port().consumeResetToken(consume(), tx)),
@@ -1125,7 +1344,7 @@ export function describeAdminInvitePortContract(
       it('consumes a token that expires a millisecond after the instant', async () => {
         await h.store({
           tokens: [
-            decoy(),
+            ...decoys(),
             resetToken(2, EMAIL, 'hash-of-the-reset', {
               expiresAt: plus(NOW, 1),
             }),
@@ -1138,10 +1357,10 @@ export function describeAdminInvitePortContract(
 
       // #7091 review H1: the `usedAt: null` match also takes a row that has
       // no `usedAt` field.
-      it('consumes a live token stored with no usedAt field, past a live token stored first', async () => {
+      it('consumes a live token stored with no usedAt field, past live tokens under the hashes above and below it stored first', async () => {
         await h.store({
           tokens: [
-            decoy(),
+            ...decoys(),
             without(
               resetToken(2, EMAIL, 'hash-of-the-reset'),
               'usedAt',
@@ -1159,6 +1378,7 @@ export function describeAdminInvitePortContract(
         });
         const rows = await h.tokens();
         expect(byId(rows, contractId(2))?.usedAt).toEqual(used);
+        expect(byId(rows, contractId(3))?.usedAt).toBeNull();
         expect(byId(rows, contractId(1))?.usedAt).toBeNull();
       });
 
@@ -1202,7 +1422,7 @@ export function describeAdminInvitePortContract(
       it('rolls back with its transaction, together with the account write', async () => {
         await h.store({
           admins: [admin(1, EMAIL)],
-          tokens: [decoy(), resetToken(2, EMAIL, 'hash-of-the-reset')],
+          tokens: [...decoys(), resetToken(2, EMAIL, 'hash-of-the-reset')],
         });
         await expect(
           h.run(async (tx) => {
@@ -1225,9 +1445,20 @@ export function describeAdminInvitePortContract(
         });
       });
 
+      it('refuses a transaction token no store issued, and writes nothing', async () => {
+        await h.store({
+          tokens: [...decoys(), resetToken(2, EMAIL, 'hash-of-the-reset')],
+        });
+        const before = await h.tokens();
+        await expect(
+          h.port().consumeResetToken(consume(), stranger()),
+        ).rejects.toThrow();
+        expect(await h.tokens()).toEqual(before);
+      });
+
       it('gives one token to exactly one of two transactions that consume it at once', async () => {
         await h.store({
-          tokens: [decoy(), resetToken(2, EMAIL, 'hash-of-the-reset')],
+          tokens: [...decoys(), resetToken(2, EMAIL, 'hash-of-the-reset')],
         });
         const answers = await Promise.all([
           h.run((tx) => h.port().consumeResetToken(consume(), tx)),
@@ -1237,7 +1468,9 @@ export function describeAdminInvitePortContract(
         expect(answers.filter((answer) => answer !== null)).toEqual([
           expect.objectContaining({ _id: contractId(2), usedAt: used }),
         ]);
-        expect(byId(await h.tokens(), contractId(1))?.usedAt).toBeNull();
+        const rows = await h.tokens();
+        expect(byId(rows, contractId(3))?.usedAt).toBeNull();
+        expect(byId(rows, contractId(1))?.usedAt).toBeNull();
       });
 
       it('rejects when the store fails', async () => {

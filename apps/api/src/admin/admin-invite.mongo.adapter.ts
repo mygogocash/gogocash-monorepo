@@ -70,7 +70,13 @@ export class MongoAdminInviteAdapter extends AdminInvitePort {
       .collation({ locale: 'en', strength: 2 })
       .exec();
     if (!admin) return null;
-    return { _id: String(admin._id), session_version: admin.session_version };
+    // Only a raw write stores a null generation, which the schema's default
+    // never fills; it reads as 0, as the service read it before the move
+    // (`session_version ?? 0`, #7093 review N2).
+    return {
+      _id: String(admin._id),
+      session_version: admin.session_version ?? 0,
+    };
   }
 
   async createAdmin(admin: NewInvitedAdmin): Promise<AdminInviteCreated> {

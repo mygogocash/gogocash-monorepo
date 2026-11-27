@@ -24,7 +24,8 @@ export type AdminInviteAdminRow = Readonly<{
   _id: string;
   /**
    * The account generation. A row stored without one reads as 0, the
-   * schema's default.
+   * schema's default, and so does a row stored with null (only a raw write
+   * stores null, and the schema's default never fills it).
    */
   session_version: number;
 }>;
@@ -132,7 +133,8 @@ export abstract class AdminInvitePort {
    * only while the account of `adminId` is still at `sessionVersion`.
    * Version 0 also matches an account stored with no generation; any other
    * version matches only that exact value. Answers how many accounts
-   * matched; the caller judges it.
+   * matched; the caller judges it. A token no `TransactionPort.run` issued
+   * is refused: it rejects, and nothing is written.
    */
   abstract resetAdminPassword(
     write: Readonly<{
@@ -161,7 +163,8 @@ export abstract class AdminInvitePort {
   /**
    * Makes `tokenHash` the email's active invite and frees the lease, only
    * while `leaseOwner` still holds it. Answers the state as stored after the
-   * write, or null when another owner holds it (nothing is written).
+   * write, or null, writing nothing, when `leaseOwner` does not hold it:
+   * another owner holds it, or the email has no state.
    */
   abstract promoteInviteToken(
     promotion: Readonly<{
@@ -215,13 +218,18 @@ export abstract class AdminInvitePort {
     clear: Readonly<{ adminId: string; email: string }>,
   ): Promise<void>;
 
-  /** Stores an unused reset token (no role). */
+  /**
+   * Stores an unused reset token (no role). A hash already stored is
+   * refused: it rejects, and nothing is stored.
+   */
   abstract createResetToken(token: NewResetToken): Promise<AdminInviteCreated>;
 
   /**
    * In `tx`, marks used at `usedAt` the unused reset token of `email` exactly
    * as given, stored under `tokenHash`, that expires after `notExpiredAt`.
-   * Answers it as stored after the write, or null (nothing is written).
+   * Answers it as stored after the write, or null (nothing is written). A
+   * token no `TransactionPort.run` issued is refused: it rejects, and
+   * nothing is written.
    */
   abstract consumeResetToken(
     consume: Readonly<{
