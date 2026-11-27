@@ -173,11 +173,11 @@ function plain(value: unknown): unknown {
  * through `toObject`, for the shared summary. That summary maps arrays with
  * `map`, and a cast Mongoose array (the referral trail's `$push`) replaces
  * `map` with one that calls back into its document until the stack
- * overflows. Thrown in this listener, that fails the write, and the
- * best-effort referral step swallows it, so steps 27 and 87 recorded no trail
- * and no funnel row. ObjectIds, dates, regexps and maps stay as they are, so
- * the shared summary prints them as before. The shared recorder stays as it
- * is on main.
+ * overflows. Thrown from the listener, as before the catch in `commandLog`,
+ * that overflow failed the trail write, and the best-effort referral step
+ * swallowed it, so steps 27 and 87 sent no trail and no funnel row. ObjectIds,
+ * dates, regexps and maps stay as they are, so the shared summary prints them
+ * as before, and the shared recorder stays as it is on main.
  */
 function plainCommand(value: unknown): unknown {
   if (Array.isArray(value)) {
