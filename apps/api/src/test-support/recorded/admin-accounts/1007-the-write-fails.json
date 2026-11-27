@@ -1,0 +1,62 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "update",
+    "id": "14a001000000000000000002",
+    "patch": {
+      "role": "approver"
+    },
+    "actor": {
+      "id": "synthetic-manager-14",
+      "label": "manager@example.invalid",
+      "role": "superadmin"
+    }
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "14a001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"14a001000000000000000002\"}},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": [
+      {
+        "failed": "UserAdmin.findByIdAndUpdate",
+        "nth": 1,
+        "call": [
+          "14a001000000000000000002",
+          {
+            "role": "approver"
+          },
+          {
+            "returnDocument": "after"
+          }
+        ]
+      }
+    ]
+  }
+}
