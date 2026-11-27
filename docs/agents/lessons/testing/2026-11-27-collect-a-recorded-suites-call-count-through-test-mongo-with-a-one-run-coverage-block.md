@@ -1,0 +1,5 @@
+# Collect a recorded suite's call count through test:mongo with a one-run coverage block
+
+- Lesson: `npm run test:mongo` takes spec paths only and refuses Jest options, so `--coverage` never reaches Jest. For the evidence block's "calls run X of Y", add `collectCoverage`, `collectCoverageFrom` (relative to `src`, see [the coverage-path lesson](2026-11-20-collect-coverage-paths-are-relative-to-the-api-jest-root.md)), `coverageReporters: ["json"]` and a `coverageDirectory` outside the repo to the `jest` block of `apps/api/package.json` for one run, then `git checkout -- apps/api/package.json` and compare its sha256 with the value taken before. Read each call-site line's statement count from `coverage-final.json`, and list the branch arms with a count of 0. No clone is made and no file is left in the tree.
+- Why: the repo's own call-count check is not on main, and the standing rule forbids scratch copies of the tree. In #7091 the run gave 17 of 17 calls of `admin-invite.service.ts` and three untaken arms: one got a step, two are unreachable and are named in the PR body.
+- Source: #7091

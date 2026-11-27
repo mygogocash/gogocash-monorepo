@@ -134,6 +134,8 @@ for (let n = 1; n <= 99; n += 1) {
   MARKERS.set(sha256Hex(RAW.invite(n)), `<sha256 of invite token ${n}>`);
   MARKERS.set(sha256Hex(RAW.reset(n)), `<sha256 of reset token ${n}>`);
 }
+// The hash a blank token would be looked up by (the input guards' decoys).
+MARKERS.set(sha256Hex(''), '<sha256 of the empty text>');
 
 const BCRYPT_HASH = /\$2[aby]\$\d\d\$[./A-Za-z0-9]{53}/g;
 const bcryptMarkers = new Map<string, string>();
@@ -727,6 +729,12 @@ describeLocalMongo(
       clearFails?: unknown;
       /** The configured admin app URL for this step; null unsets it. */
       appUrl?: string | null;
+      /**
+       * Rows stored with a raw `insert` command after the seed: the driver
+       * gives a row whose `_id` is null an id of its own, the command does
+       * not. Only decoys go here; the code under record never reads them.
+       */
+      rawRows?: (at: Date) => Array<{ collection: string; row: Row }>;
     };
 
     /**
@@ -753,6 +761,12 @@ describeLocalMongo(
           };
         },
         around: async (go) => {
+          for (const { collection, row } of plan.rawRows?.(stepClock(name)) ??
+            []) {
+            await app
+              .side()
+              .db!.command({ insert: collection, documents: [row] });
+          }
           const restoreRandom = pinRandomBytes(number);
           sendPlans = plan.sends ?? [];
           clearFailure = plan.clearFails;
@@ -847,7 +861,17 @@ describeLocalMongo(
     const inviteeState = (row: Row) => stateRow(3, INVITEE, row);
 
     describe('invite', () => {
-      invite('101-an-hq-inviter-invites-a-new-email-with-no-scope', {});
+      // Token 12 is an invite of the invitee stored with no hash: a retire
+      // run with no previous hash (`tokenHash: null`) would remove it.
+      invite(
+        '101-an-hq-inviter-invites-a-new-email-with-no-scope',
+        {},
+        {
+          more: (at) => ({
+            tokens: [inviteTokenRow(12, INVITEE, at, { tokenHash: null })],
+          }),
+        },
+      );
 
       // Token 2 is an older invite of the same email (another hash), stored
       // before the active token 3: a retire that lost `tokenHash` removes it,
@@ -1100,10 +1124,23 @@ describeLocalMongo(
         },
       );
 
+      // A token stored under `_id: null`: a candidate delete run with no
+      // candidate (`_id: null`) would remove it.
       invite(
         '125-a-candidate-write-failure-releases-the-lease-and-deletes-nothing',
         {},
-        { installs: [failCreate(AdminToken.name, 1)] },
+        {
+          installs: [failCreate(AdminToken.name, 1)],
+          rawRows: (at) => [
+            {
+              collection: 'admintokens',
+              row: {
+                ...inviteTokenRow(13, 'null.id@example.invalid', at),
+                _id: null,
+              },
+            },
+          ],
+        },
       );
 
       invite(
@@ -1416,14 +1453,27 @@ describeLocalMongo(
         },
       );
 
-      accept('212-a-blank-token-is-refused-before-any-read', {
-        token: '   ',
-      });
+      // A live invite of the acceptor stored under the hash of the empty
+      // text: a call that read the blank token would accept it.
+      accept(
+        '212-a-blank-token-is-refused-before-any-read',
+        { token: '   ' },
+        {
+          more: (at) => ({
+            tokens: [
+              inviteTokenRow(70, ACCEPTOR, at, { tokenHash: sha256Hex('') }),
+            ],
+          }),
+        },
+      );
 
-      accept('213-a-blank-email-is-refused-before-any-read', {
-        token: 33,
-        email: '   ',
-      });
+      // Invite 33 is stored with an empty email: a call that read on with the
+      // blank email would match it.
+      accept(
+        '213-a-blank-email-is-refused-before-any-read',
+        { token: 33, email: '   ' },
+        { more: (at) => ({ tokens: [inviteTokenRow(33, '', at)] }) },
+      );
 
       // Another request creates the admin right after this call's check:
       // the create meets the unique email and the token stays unused.
@@ -1734,6 +1784,8 @@ describeLocalMongo(
         { version: 1, more: resetToken(51, { sessionVersion: 0 }) },
       );
 
+      // An admin stored under `_id: null` at the token's generation: an
+      // account write sent with no admin id would match it.
       reset(
         '406-a-token-with-no-admin-is-refused-and-nothing-commits',
         { token: 52 },
@@ -1743,6 +1795,15 @@ describeLocalMongo(
               without(resetTokenRow(52, RESETTER, adminId(4), at), 'adminId'),
             ],
           }),
+          rawRows: () => [
+            {
+              collection: 'useradmins',
+              row: {
+                ...adminRow(8, 'null.id.admin@example.invalid'),
+                _id: null,
+              },
+            },
+          ],
         },
       );
 
@@ -1761,16 +1822,19 @@ describeLocalMongo(
         },
       );
 
+      // The admins are stored at the token's own generation, so only the
+      // integer check refuses it: the account write would match.
       reset(
         '408-a-token-with-a-fractional-generation-is-refused',
         { token: 54 },
-        { more: resetToken(54, { sessionVersion: 1.5 }) },
+        { version: 1.5, more: resetToken(54, { sessionVersion: 1.5 }) },
       );
 
+      // The same, for the sign check.
       reset(
         '409-a-token-with-a-negative-generation-is-refused',
         { token: 55 },
-        { more: resetToken(55, { sessionVersion: -1 }) },
+        { version: -1, more: resetToken(55, { sessionVersion: -1 }) },
       );
 
       // The row of the presented hash is an invite that carries the admin and
@@ -1830,14 +1894,33 @@ describeLocalMongo(
         { more: resetToken(61, { email: 'twin.admin@example.invalid' }) },
       );
 
-      reset('416-a-blank-token-is-refused-before-any-session', {
-        token: '   ',
-      });
+      // A live reset token of admin 4 stored under the hash of the empty
+      // text: a call that went on with the blank token would reset with it.
+      reset(
+        '416-a-blank-token-is-refused-before-any-session',
+        { token: '   ' },
+        {
+          more: (at) => ({
+            tokens: [
+              resetTokenRow(71, RESETTER, adminId(4), at, {
+                tokenHash: sha256Hex(''),
+              }),
+            ],
+          }),
+        },
+      );
 
-      reset('417-a-blank-email-is-refused-before-any-session', {
-        token: 62,
-        email: '   ',
-      });
+      // Reset token 62 is stored with an empty email: a call that went on
+      // with the blank email would match it.
+      reset(
+        '417-a-blank-email-is-refused-before-any-session',
+        { token: 62, email: '   ' },
+        {
+          more: (at) => ({
+            tokens: [resetTokenRow(62, '', adminId(4), at)],
+          }),
+        },
+      );
 
       reset(
         '418-an-account-write-store-failure-rolls-the-consumed-token-back',
