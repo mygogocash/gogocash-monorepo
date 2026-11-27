@@ -1,3 +1,5 @@
+import { Types } from 'mongoose';
+
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
 import type {
@@ -20,6 +22,8 @@ export interface ProgrammeRulesContractHarness {
   stored(): Promise<Array<Record<string, unknown>>>;
   /** Writes one row exactly as given, outside the port. */
   storeRaw(row: Record<string, unknown>): Promise<void>;
+  /** Writes one offer exactly as given, so a missing field stays missing. */
+  storeOffer(row: Record<string, unknown>): Promise<void>;
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): ProgrammeRulesPort;
   /**
@@ -295,7 +299,247 @@ export function describeProgrammeRulesPortContract(
         ).rejects.toThrow();
         await expect(port.history('involve', '4242', 50)).rejects.toThrow();
         await expect(port.append(record())).rejects.toThrow();
+        await expect(port.findLiveForReport('all')).rejects.toThrow();
+        await expect(
+          port.findOfferById('aaaaaaaaaaaaaaaaaaaaaaaa'),
+        ).rejects.toThrow();
         expect(await h.stored()).toEqual([]);
+      });
+    });
+
+    describe('findLiveForReport', () => {
+      const OFFER_KEYS = [
+        '_id',
+        'source',
+        'offer_id',
+        'offer_name',
+        'countries_iso',
+        'cashback_allowed',
+        'disabled',
+        'status',
+        'partner_availability',
+        'is_global',
+      ];
+
+      function offerId(n: number): Types.ObjectId {
+        return new Types.ObjectId(n.toString(16).padStart(24, '0'));
+      }
+
+      function liveOffer(
+        n: number,
+        name: string,
+        fields: Record<string, unknown> = {},
+        omit: readonly string[] = [],
+      ): Record<string, unknown> {
+        const document: Record<string, unknown> = {
+          _id: offerId(n),
+          offer_id: n,
+          merchant_id: 7,
+          offer_name: name,
+          source: 'involve',
+          countries_iso: ['TH'],
+          cashback_allowed: true,
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'available',
+          is_global: false,
+          ...fields,
+        };
+        for (const key of omit) delete document[key];
+        return document;
+      }
+
+      async function names(countrySet: 'all' | readonly string[]) {
+        const rows = await h.port().findLiveForReport(countrySet);
+        for (const row of rows) {
+          expectPlainRow(row);
+          expect('status' in row).toBe(false);
+          expect('merchant_id' in row).toBe(false);
+          expect('disabled' in row).toBe(false);
+          expect(
+            Object.keys(row).every(
+              (key) =>
+                OFFER_KEYS.includes(key) ||
+                key === 'offer_name_display' ||
+                key === 'partner_display_name' ||
+                key === 'partner_description' ||
+                key === 'description' ||
+                key === 'countries',
+            ),
+          ).toBe(true);
+        }
+        return rows.map((row) => row.offer_name);
+      }
+
+      it('drops each liveness decoy and keeps a missing field and a null', async () => {
+        await h.storeOffer(liveOffer(1, 'Z disabled', { disabled: true }));
+        await h.storeOffer(
+          liveOffer(2, 'Z pending', { status: 'pending_review' }),
+        );
+        await h.storeOffer(liveOffer(3, 'Z rejected', { status: 'rejected' }));
+        await h.storeOffer(
+          liveOffer(4, 'Z unavailable', {
+            partner_availability: 'unavailable',
+          }),
+        );
+        await h.storeOffer(
+          liveOffer(5, 'Z cashback refused', { cashback_allowed: false }),
+        );
+        await h.storeOffer(liveOffer(11, 'A missing disabled', {}, ['disabled']));
+        await h.storeOffer(
+          liveOffer(12, 'A null disabled', { disabled: null }),
+        );
+        await h.storeOffer(liveOffer(13, 'A missing status', {}, ['status']));
+        await h.storeOffer(liveOffer(14, 'A null status', { status: null }));
+        await h.storeOffer(
+          liveOffer(15, 'A missing availability', {}, ['partner_availability']),
+        );
+        await h.storeOffer(
+          liveOffer(16, 'A null availability', { partner_availability: null }),
+        );
+        await h.storeOffer(
+          liveOffer(17, 'A missing cashback flag', {}, ['cashback_allowed']),
+        );
+        await h.storeOffer(
+          liveOffer(18, 'A null cashback flag', { cashback_allowed: null }),
+        );
+        await h.storeOffer(liveOffer(19, 'A target'));
+        await expect(names('all')).resolves.toEqual([
+          'A missing disabled',
+          'A null disabled',
+          'A missing status',
+          'A null status',
+          'A missing availability',
+          'A null availability',
+          'A missing cashback flag',
+          'A null cashback flag',
+          'A target',
+        ]);
+      });
+
+      it('keeps each Thailand branch and drops a row that matches none', async () => {
+        await h.storeOffer(
+          liveOffer(21, 'Z japan only', {
+            countries_iso: ['JP'],
+            is_global: false,
+          }),
+        );
+        await h.storeOffer(
+          liveOffer(22, 'Z null global japan', {
+            countries_iso: ['JP'],
+            is_global: null,
+          }),
+        );
+        await h.storeOffer(
+          liveOffer(23, 'Z missing both', {}, ['countries_iso', 'is_global']),
+        );
+        await h.storeOffer(
+          liveOffer(24, 'Z null countries', {
+            countries_iso: null,
+            is_global: false,
+          }),
+        );
+        await h.storeOffer(
+          liveOffer(31, 'A global japan', {
+            countries_iso: ['JP'],
+            is_global: true,
+          }),
+        );
+        await h.storeOffer(
+          liveOffer(32, 'A thailand', {
+            countries_iso: ['TH'],
+            is_global: false,
+          }),
+        );
+        await h.storeOffer(
+          liveOffer(33, 'A global token', {
+            countries_iso: ['GLOBAL'],
+            is_global: false,
+          }),
+        );
+        await h.storeOffer(
+          liveOffer(34, 'A international token', {
+            countries_iso: ['INTERNATIONAL'],
+            is_global: false,
+          }),
+        );
+        await h.storeOffer(
+          liveOffer(35, 'A missing countries global', { is_global: true }, [
+            'countries_iso',
+          ]),
+        );
+        await h.storeOffer(
+          liveOffer(36, 'A missing global flag', { countries_iso: ['TH'] }, [
+            'is_global',
+          ]),
+        );
+        await expect(names(['TH'])).resolves.toEqual([
+          'A global japan',
+          'A thailand',
+          'A global token',
+          'A international token',
+          'A missing countries global',
+          'A missing global flag',
+        ]);
+      });
+
+      it('returns the lower id first when the higher id was stored first', async () => {
+        await h.storeOffer(liveOffer(50, 'Later'));
+        await h.storeOffer(liveOffer(40, 'Earlier'));
+        await expect(names('all')).resolves.toEqual(['Earlier', 'Later']);
+      });
+
+      it('stops one past the report cap', async () => {
+        for (let n = 1; n <= 2002; n += 1) {
+          await h.storeOffer(liveOffer(n, `Row ${String(n).padStart(4, '0')}`));
+        }
+        const rows = await h.port().findLiveForReport('all');
+        expect(rows).toHaveLength(2001);
+        expect(rows[0]?.offer_name).toBe('Row 0001');
+        expect(rows[2000]?.offer_name).toBe('Row 2001');
+      });
+    });
+
+    describe('findOfferById', () => {
+      it('returns the asked offer when another was stored first', async () => {
+        const decoy = new Types.ObjectId('b00000000000000000000021');
+        const target = new Types.ObjectId('a00000000000000000000021');
+        await h.storeOffer({
+          _id: decoy,
+          offer_id: 41,
+          offer_name: 'Decoy Shop',
+          source: 'involve',
+          status: 'approved',
+          merchant_id: 9,
+        });
+        await h.storeOffer({
+          _id: target,
+          offer_id: 42,
+          offer_name: 'Target Shop',
+          source: 'involve',
+          status: 'approved',
+          merchant_id: 9,
+        });
+        const row = await h.port().findOfferById(String(target));
+        expectPlainRow(row);
+        expect(row).toMatchObject({
+          offer_name: 'Target Shop',
+          offer_id: 42,
+        });
+        expect(row && 'status' in row).toBe(false);
+        expect(row && 'merchant_id' in row).toBe(false);
+      });
+
+      it('returns null for an id no offer has, even when another offer is stored', async () => {
+        await h.storeOffer({
+          _id: new Types.ObjectId('b00000000000000000000021'),
+          offer_id: 41,
+          offer_name: 'Decoy Shop',
+          source: 'involve',
+        });
+        await expect(
+          h.port().findOfferById('000000000000000000000001'),
+        ).resolves.toBeNull();
       });
     });
   });

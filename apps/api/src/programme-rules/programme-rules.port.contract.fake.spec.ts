@@ -59,26 +59,113 @@ function compareRows(
   return 0;
 }
 
-function matches(row: Row, filter: Row): boolean {
-  for (const [key, expected] of Object.entries(filter)) {
-    if (
-      expected !== null &&
-      typeof expected === 'object' &&
-      '$in' in expected
-    ) {
-      const list = (expected as { $in: readonly unknown[] }).$in;
-      if (list.length === 0 || !list.includes(row[key])) return false;
-      continue;
-    }
-    if (row[key] !== expected) return false;
+const FILTER_OPERATORS = ['$ne', '$nin', '$in', '$exists', '$eq'] as const;
+
+function isOperator(expected: unknown): expected is Record<string, unknown> {
+  if (
+    expected === null ||
+    typeof expected !== 'object' ||
+    Array.isArray(expected) ||
+    expected instanceof Date
+  ) {
+    return false;
   }
-  return true;
+  return FILTER_OPERATORS.some((operator) => operator in expected);
+}
+
+function missingField(row: Row, key: string): boolean {
+  return !Object.prototype.hasOwnProperty.call(row, key);
+}
+
+/** MongoDB equality, including ObjectId hex text and `null` matching a missing field. */
+function sameValue(stored: unknown, expected: unknown): boolean {
+  if (stored instanceof Date && expected instanceof Date) {
+    return stored.getTime() === expected.getTime();
+  }
+  if (
+    stored !== null &&
+    expected !== null &&
+    typeof stored === 'object' &&
+    typeof (stored as { toHexString?: unknown }).toHexString === 'function'
+  ) {
+    return (
+      (stored as { toHexString: () => string }).toHexString() ===
+      String(expected)
+    );
+  }
+  return stored === expected;
+}
+
+/** An array field matches when any element does, as MongoDB does. */
+function valueMatches(stored: unknown, expected: unknown): boolean {
+  if (Array.isArray(stored)) {
+    return stored.some((item) => sameValue(item, expected));
+  }
+  return sameValue(stored, expected);
+}
+
+/**
+ * One field predicate, the way MongoDB matches it. A missing field matches
+ * `null` (equality, `$in`, `$ne` of anything but `null`) and does not match
+ * a list that lacks `null`.
+ */
+function matchesValue(row: Row, key: string, expected: unknown): boolean {
+  const missing = missingField(row, key);
+  const stored = row[key];
+  if (isOperator(expected)) {
+    if ('$ne' in expected) {
+      if (missing || stored === null) return expected.$ne !== null;
+      return !valueMatches(stored, expected.$ne);
+    }
+    if ('$nin' in expected) {
+      const list = expected.$nin as readonly unknown[];
+      if (missing || stored === null) {
+        return !list.some((item) => item === null);
+      }
+      return !list.some((item) => valueMatches(stored, item));
+    }
+    if ('$in' in expected) {
+      const list = expected.$in as readonly unknown[];
+      if (list.length === 0) return false;
+      if (missing || stored === null) {
+        return list.some((item) => item === null);
+      }
+      return list.some((item) => valueMatches(stored, item));
+    }
+    if ('$exists' in expected) {
+      return expected.$exists ? !missing : missing;
+    }
+    if ('$eq' in expected) return matchesValue(row, key, expected.$eq);
+  }
+  if (expected === null) return missing || stored === null;
+  if (missing) return false;
+  return valueMatches(stored, expected);
+}
+
+function matches(row: Row, filter: Row): boolean {
+  const branches = filter.$or;
+  const rest: Row = {};
+  for (const [key, expected] of Object.entries(filter)) {
+    if (key === '$or') continue;
+    rest[key] = expected;
+  }
+  for (const [key, expected] of Object.entries(rest)) {
+    if (!matchesValue(row, key, expected)) return false;
+  }
+  if (!Array.isArray(branches)) return true;
+  return branches.some(
+    (branch) =>
+      branch !== null &&
+      typeof branch === 'object' &&
+      matches(row, branch as Row),
+  );
 }
 
 /** `find` / `findOne` chain: `sort`, `limit`, `lean`, `exec`. */
 class FindQuery {
   private spec: Record<string, number> | null = null;
   private max: number | null = null;
+  private projection: string[] | null = null;
 
   constructor(
     private readonly rows: Row[],
@@ -95,6 +182,11 @@ class FindQuery {
     return this;
   }
 
+  select(fields: string): this {
+    this.projection = fields.split(/\s+/).filter((field) => field.length > 0);
+    return this;
+  }
+
   lean(): this {
     return this;
   }
@@ -106,6 +198,18 @@ class FindQuery {
       rows = [...rows].sort((left, right) => compareRows(left, right, spec));
     }
     if (this.max !== null) rows = rows.slice(0, this.max);
+    if (this.projection) {
+      const fields = this.projection;
+      rows = rows.map((row) => {
+        const picked: Row = {};
+        for (const key of fields) {
+          if (Object.prototype.hasOwnProperty.call(row, key)) {
+            picked[key] = row[key];
+          }
+        }
+        return picked;
+      });
+    }
     if (this.one) return Promise.resolve(rows[0] ?? null);
     return Promise.resolve(rows);
   }
@@ -129,6 +233,13 @@ class FakeProgrammeModel {
   findOne(filter: Row = {}): FindQuery {
     return new FindQuery(
       this.rows.filter((row) => matches(row, filter)),
+      true,
+    );
+  }
+
+  findById(id: unknown): FindQuery {
+    return new FindQuery(
+      this.rows.filter((row) => String(row._id) === String(id)),
       true,
     );
   }
@@ -172,6 +283,7 @@ function brokenModel(): unknown {
   const query: Record<string, unknown> = {
     sort: () => query,
     limit: () => query,
+    select: () => query,
     lean: () => query,
     exec: failure,
     then: (
@@ -184,11 +296,14 @@ function brokenModel(): unknown {
 
 describe('MongoProgrammeRulesAdapter on the fake store (CI)', () => {
   let model: FakeProgrammeModel;
+  let offers: FakeProgrammeModel;
 
   describeProgrammeRulesPortContract('fake store', () => ({
-    port: () => new MongoProgrammeRulesAdapter(model as never),
+    port: () =>
+      new MongoProgrammeRulesAdapter(model as never, offers as never),
     reset: async () => {
       model = new FakeProgrammeModel();
+      offers = new FakeProgrammeModel();
     },
     stored: async () =>
       model.rows.map((row) =>
@@ -199,7 +314,14 @@ describe('MongoProgrammeRulesAdapter on the fake store (CI)', () => {
     storeRaw: async (row) => {
       model.insertRaw(row);
     },
-    brokenPort: () => new MongoProgrammeRulesAdapter(brokenModel() as never),
+    storeOffer: async (row) => {
+      offers.insertRaw(row);
+    },
+    brokenPort: () =>
+      new MongoProgrammeRulesAdapter(
+        brokenModel() as never,
+        brokenModel() as never,
+      ),
     prepareInsertionOrder: async () => {},
     restoreStoreOrder: async () => {},
   }));

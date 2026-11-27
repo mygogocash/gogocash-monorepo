@@ -169,8 +169,7 @@ function setup(offers: Row[] = []) {
   };
   const adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
   const service = new ProgrammeRulesService(
-    new MongoProgrammeRulesAdapter(records as never),
-    offerModel as never,
+    new MongoProgrammeRulesAdapter(records as never, offerModel as never),
     opsAlerts as never,
     adminActivity as never,
   );
