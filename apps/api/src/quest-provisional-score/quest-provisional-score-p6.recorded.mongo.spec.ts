@@ -73,6 +73,11 @@ import {
  * A replay matches the recorded call, answer, rows and commands. Upserted
  * row keys are sorted before they are stored, because the server's field
  * order for an upserted document is not stable.
+ *
+ * Each predicate of a money read has a row that fails it alone, stored before
+ * the row the read wants, and rows that lack an optional field the read
+ * filters on. A dropped or widened predicate then changes an answer, not only
+ * the command log (#6905 round 2).
  */
 
 let ownerToken = '00000000-0000-4000-8000-000000000001';
@@ -108,6 +113,12 @@ const POINT = new Types.ObjectId('64b1000000000000000000d1');
 const DECOY_POINT = new Types.ObjectId('64b1000000000000000000d2');
 const JOB = new Types.ObjectId('64b1000000000000000000e1');
 const DECOY_STATE = new Types.ObjectId('64b1000000000000000000f1');
+/** A quest that is not the one under test, for rows that differ in their quest alone. */
+const OTHER_QUEST = new Types.ObjectId('64b1000000000000000000aa');
+/** Round 2 (#6905 N2): a window that ended, a grace between it and now, and a point time inside that grace. */
+const CLOSED_END = new Date('2026-11-12T00:00:00.000Z');
+const CLOSED_GRACE = new Date('2026-11-14T00:00:00.000Z');
+const LATE_ARRIVAL = new Date('2026-11-13T00:00:00.000Z');
 
 const WATCHED = [
   'quests',
@@ -567,6 +578,48 @@ suite(
           ...(key ? { idempotency_key: key } : {}),
         })),
       );
+      // Round 2: a referrer-shaped key on an action that is not quest_task_v2,
+      // a social action that holds the prefix but does not start with it, a
+      // quest-task row with no idempotency_key, and a referral with no
+      // updatedAt. The last two are the missing-field rows of the scan.
+      await points.collection.insertMany([
+        {
+          _id: new Types.ObjectId('64b1000000000000000000dc'),
+          user_id: outsider,
+          point: 1,
+          type: 'add',
+          action: 'reward_other',
+          createdAt: POINT_CREATED,
+          updatedAt: POINT_UPDATED,
+          idempotency_key: 'x:referrer:y',
+        },
+        {
+          _id: new Types.ObjectId('64b1000000000000000000dd'),
+          user_id: outsider,
+          point: 1,
+          type: 'add',
+          action: 'legacy_reward_quest_social:follow',
+          createdAt: POINT_CREATED,
+          updatedAt: POINT_UPDATED,
+        },
+        {
+          _id: new Types.ObjectId('64b1000000000000000000de'),
+          user_id: outsider,
+          point: 1,
+          type: 'add',
+          action: 'quest_task_v2',
+          createdAt: POINT_CREATED,
+          updatedAt: POINT_UPDATED,
+        },
+        {
+          _id: new Types.ObjectId('64b1000000000000000000df'),
+          user_id: outsider,
+          point: 1,
+          type: 'add',
+          action: 'referral',
+          createdAt: POINT_CREATED,
+        },
+      ]);
     }
 
     async function seedUsers(): Promise<void> {
@@ -608,13 +661,51 @@ suite(
       };
     }
 
-    async function seedConversion(): Promise<string> {
+    /** `decoyFirst` stores the other member's conversion first, so a read that drops `_id` returns it. */
+    async function seedConversion(decoyFirst = false): Promise<string> {
       const doc = conversionDoc(CONVERSION, MEMBER);
-      await conversions.collection.insertOne(doc);
-      await conversions.collection.insertOne(
-        conversionDoc(DECOY_CONVERSION, DECOY),
-      );
+      const decoy = conversionDoc(DECOY_CONVERSION, DECOY);
+      for (const row of decoyFirst ? [decoy, doc] : [doc, decoy]) {
+        await conversions.collection.insertOne(row);
+      }
       return coordinator.sourcePayloadHash(doc);
+    }
+
+    function projectionRow(
+      id: string,
+      questId: Types.ObjectId,
+      userId: Types.ObjectId,
+      projectionVersion: number,
+      score: number,
+    ): Record<string, unknown> {
+      return {
+        _id: new Types.ObjectId(id),
+        quest_id: questId,
+        user_id: userId,
+        projection_version: projectionVersion,
+        conversion_points: score,
+        merchant_bonus_points: 0,
+        threshold_bonus_points: 0,
+        referral_points: 0,
+        social_points: 0,
+        score,
+        active_merchant_ids: [],
+        source_high_water: 'seed',
+        point_source_high_water: 'seed',
+        projected_at: new Date('2026-01-01T00:00:00.000Z'),
+      };
+    }
+
+    function referralPoint(): Record<string, unknown> {
+      return {
+        _id: POINT,
+        user_id: MEMBER,
+        point: 20,
+        type: 'add',
+        action: 'referral',
+        createdAt: POINT_CREATED,
+        updatedAt: POINT_UPDATED,
+      };
     }
 
     async function seedPoint(row: Record<string, unknown>): Promise<void> {
@@ -1266,6 +1357,30 @@ suite(
       await seedQuest();
       const hash = await seedConversion();
       const stored = await conversions.collection.findOne({ _id: CONVERSION });
+      // Stored before the scored point, each failing one predicate of the
+      // legacy read alone: the same purchase as a `remove`, and a purchase
+      // with no conversion_id (Point.conversion_id is optional). A read that
+      // drops `type: 'add'`, or keeps a missing conversion_id, finds two rows
+      // and quarantines the job instead of scoring 40.
+      await seedPoint({
+        _id: new Types.ObjectId('64b1000000000000000000d8'),
+        user_id: MEMBER,
+        point: 41,
+        type: 'remove',
+        action: 'purchase',
+        conversion_id: stored?.conversion_id,
+        createdAt: POINT_CREATED,
+        updatedAt: POINT_UPDATED,
+      });
+      await seedPoint({
+        _id: new Types.ObjectId('64b1000000000000000000d9'),
+        user_id: MEMBER,
+        point: 42,
+        type: 'add',
+        action: 'purchase',
+        createdAt: POINT_CREATED,
+        updatedAt: POINT_UPDATED,
+      });
       await seedPoint({
         _id: POINT,
         user_id: MEMBER,
@@ -1392,9 +1507,52 @@ suite(
 
     it('30 the worker applies one score and leaves the other member alone', async () => {
       await seedUsers();
+      // Stored first, so a read that drops `_id` finds it: a quest with no
+      // provisional scoring, and (decoyFirst) the other member's conversion.
+      await quests.collection.insertOne({ _id: OTHER_QUEST });
       await seedQuest();
-      const hash = await seedConversion();
+      const hash = await seedConversion(true);
       await seedJob(hash);
+      // The same conversion's state on another quest and on version 2, with
+      // the same payload hash. Prepare and apply read the state by quest,
+      // conversion and version, and the rebuild sums the member's active
+      // states by quest and version, so each predicate keeps one of these out.
+      await states.collection.insertMany([
+        {
+          _id: new Types.ObjectId('64b1000000000000000000f3'),
+          quest_id: OTHER_QUEST,
+          conversion_id: CONVERSION,
+          user_id: MEMBER,
+          projection_version: 1,
+          source_payload_hash: hash,
+          score_active: true,
+          frozen_score: 7,
+          merchant_id: 9,
+          epoch: 1,
+        },
+        {
+          _id: new Types.ObjectId('64b1000000000000000000f4'),
+          quest_id: QUEST,
+          conversion_id: CONVERSION,
+          user_id: MEMBER,
+          projection_version: 2,
+          source_payload_hash: hash,
+          score_active: true,
+          frozen_score: 11,
+          merchant_id: 9,
+          epoch: 1,
+        },
+      ]);
+      // Another conversion's event: the natural-event read names its key.
+      await events.collection.insertOne({
+        _id: new Types.ObjectId('64b1000000000000000000e4'),
+        event_key: '1'.repeat(64),
+        quest_id: QUEST,
+        conversion_id: DECOY_CONVERSION,
+        user_id: DECOY,
+        projection_version: 1,
+        source_payload_hash: 'e'.repeat(64),
+      });
       await states.collection.insertOne({
         _id: DECOY_STATE,
         quest_id: QUEST,
@@ -1879,7 +2037,34 @@ suite(
 
     it('51 apply returns duplicate when the snapshot lands before commit', async () => {
       await seedUsers();
-      await seedQuest();
+      // Version 2, so a version-1 row can sort ahead of the member's row.
+      await quests.collection.insertOne({
+        _id: QUEST,
+        provisional_scoring: { ...scoring(), projection_version: 2 },
+      });
+      // The duplicate answer reports the member's version-2 projection score
+      // (17). Three rows differ from it in one key alone: an earlier quest,
+      // an earlier member with a higher score, and version 1. The read can be
+      // served in insertion order or by the quest/version/member and
+      // quest/version/score indexes, and each row comes first in all three.
+      await projections.collection.insertMany([
+        projectionRow(
+          '64b1000000000000000000fb',
+          new Types.ObjectId('64b1000000000000000000a0'),
+          MEMBER,
+          2,
+          3,
+        ),
+        projectionRow(
+          '64b1000000000000000000fc',
+          QUEST,
+          new Types.ObjectId('64b1000000000000000000b0'),
+          2,
+          50,
+        ),
+        projectionRow('64b1000000000000000000fd', QUEST, MEMBER, 1, 9),
+        projectionRow('64b1000000000000000000fe', QUEST, MEMBER, 2, 17),
+      ]);
       await step(
         '51-apply-duplicate',
         { entry: 'applyPreparedInSession', gate: 'duplicate' },
@@ -1891,7 +2076,7 @@ suite(
             quest_id: QUEST,
             conversion_id: CONVERSION,
             user_id: MEMBER,
-            projection_version: 1,
+            projection_version: 2,
             source_payload_hash: hash,
             score_active: true,
             frozen_score: 100,
@@ -1919,6 +2104,22 @@ suite(
       await seedUsers();
       await seedQuest();
       const hash = await seedConversion();
+      // Stored first: the same conversion's state on another quest, with the
+      // same stored hash. The compare-and-swap names its row by `_id` and the
+      // hash, so a filter on the hash alone would update this row instead.
+      await states.collection.insertOne({
+        _id: new Types.ObjectId('64b1000000000000000000f5'),
+        quest_id: OTHER_QUEST,
+        conversion_id: CONVERSION,
+        user_id: MEMBER,
+        projection_version: 1,
+        source_payload_hash: 'a'.repeat(64),
+        source_transition_version: 1,
+        score_active: true,
+        frozen_score: 40,
+        epoch: 1,
+        merchant_id: 9,
+      });
       await states.collection.insertOne({
         _id: DECOY_STATE,
         quest_id: QUEST,
@@ -2769,6 +2970,29 @@ suite(
           merchant_id: 9,
           source_payload_hash: 'b'.repeat(64),
         },
+        // Merchants 7 and 6, priced by the two offers that lack a field below.
+        {
+          _id: new Types.ObjectId('64b1000000000000000000f6'),
+          quest_id: QUEST,
+          conversion_id: new Types.ObjectId('64b1000000000000000000c3'),
+          user_id: MEMBER,
+          projection_version: 1,
+          score_active: true,
+          frozen_score: 10,
+          merchant_id: 7,
+          source_payload_hash: 'c'.repeat(64),
+        },
+        {
+          _id: new Types.ObjectId('64b1000000000000000000f7'),
+          quest_id: QUEST,
+          conversion_id: new Types.ObjectId('64b1000000000000000000c4'),
+          user_id: MEMBER,
+          projection_version: 1,
+          score_active: true,
+          frozen_score: 20,
+          merchant_id: 6,
+          source_payload_hash: 'd'.repeat(64),
+        },
       ]);
       const hidden = new Types.ObjectId('64b100000000000000000086');
       await quests.collection.updateOne(
@@ -2817,6 +3041,23 @@ suite(
           extra_point: 80,
           disabled: false,
           status: 'approved',
+        },
+        // Missing-field rows (#6905 N3): Offer.disabled has no default and
+        // Offer.status defaults to 'approved', so a stored offer may lack
+        // either. `$ne: true` and `$nin` keep such a row. Each is the only
+        // price for its merchant, so a read that skips a missing field
+        // changes merchant_bonus_points.
+        {
+          _id: new Types.ObjectId('64b10000000000000000008a'),
+          merchant_id: 7,
+          extra_point: 16,
+          status: 'approved',
+        },
+        {
+          _id: new Types.ObjectId('64b10000000000000000008b'),
+          merchant_id: 6,
+          extra_point: 32,
+          disabled: false,
         },
       ]);
       await seedPoint({
@@ -3010,6 +3251,25 @@ suite(
           source_payload_hash: prepared.source_payload_hash,
           event_kind: 'operator_compensation',
         },
+        // Four compensations the count must not see, each differing from the
+        // one above in one field alone: another quest, another conversion,
+        // version 2, another payload. Counting one makes the replay
+        // generation 2, so the replay event gets another key.
+        ...[
+          { quest_id: OTHER_QUEST },
+          { conversion_id: DECOY_CONVERSION },
+          { projection_version: 2 },
+          { source_payload_hash: 'd'.repeat(64) },
+        ].map((change, index) => ({
+          _id: new Types.ObjectId(`64b1000000000000000000e${index + 5}`),
+          event_key: String(index + 1).repeat(64),
+          quest_id: QUEST,
+          conversion_id: CONVERSION,
+          projection_version: prepared.projection_version,
+          source_payload_hash: prepared.source_payload_hash,
+          event_kind: 'operator_compensation',
+          ...change,
+        })),
       ]);
       await seedJob(hash, { source_transition_version: 2 });
       await step(
@@ -3117,7 +3377,7 @@ suite(
      * does not.
      */
     function questInsideRefresh(
-      edit: (scoring: Record<string, unknown>) => void,
+      edit: (scoring: Record<string, unknown>, questId: string) => void,
     ): void {
       const real = quests.findById.bind(quests);
       jest.spyOn(quests, 'findById').mockImplementation(((
@@ -3131,6 +3391,7 @@ suite(
             edit(
               (row as { provisional_scoring: Record<string, unknown> })
                 .provisional_scoring,
+              String((row as { _id: unknown })._id),
             );
           }
           return row;
@@ -3394,6 +3655,452 @@ suite(
           return outcomes;
         },
         89,
+      );
+    });
+
+    it('90 a rebuild counts each point source inside its window and no decoy', async () => {
+      await seedUsers();
+      await seedQuest();
+      const inWindow = new Date('2026-07-20T00:00:00.000Z');
+      const beforeStart = new Date(WINDOW_START.getTime() - 1);
+      const award = (quest: Types.ObjectId, role = 'referrer') =>
+        `quest:${quest.toHexString()}:task:t1:${role}:${DECOY.toHexString()}`;
+      const row = (
+        suffix: string,
+        action: string,
+        type: string,
+        point: number,
+        fields: Record<string, unknown>,
+      ) => ({
+        _id: new Types.ObjectId(`64b10000000000000000${suffix}`),
+        user_id: MEMBER,
+        point,
+        type,
+        action,
+        ...fields,
+      });
+      // #6905 N1 and N3 (round 2). The member's rows, decoys first. Each
+      // decoy fails one predicate of the rebuild's two point reads alone
+      // (service.ts:988-1003, point-source.ts:63-87). A decoy that would be
+      // added carries its own power of two, so the total names it; any other
+      // makes sumRows refuse the read, and the refresh is rejected.
+      await points.collection.insertMany([
+        // Social read: updated before the window, at its end, a `remove`, the
+        // prefix not at the start, and no updatedAt at all.
+        row('9001', 'reward_quest_social:follow', 'add', 1, {
+          createdAt: beforeStart,
+          updatedAt: beforeStart,
+        }),
+        row('9002', 'reward_quest_social:follow', 'add', 2, {
+          createdAt: inWindow,
+          updatedAt: WINDOW_END,
+        }),
+        row('9003', 'reward_quest_social:follow', 'remove', 1, {
+          createdAt: inWindow,
+          updatedAt: inWindow,
+        }),
+        row('9004', 'legacy_reward_quest_social:follow', 'add', 1, {
+          createdAt: inWindow,
+          updatedAt: inWindow,
+        }),
+        row('9005', 'reward_quest_social:follow', 'add', 16, {
+          createdAt: inWindow,
+        }),
+        // Flat referral read: created before the window, at its end, and with
+        // no createdAt at all.
+        row('9006', 'referral', 'add', 4, {
+          createdAt: beforeStart,
+          updatedAt: beforeStart,
+        }),
+        row('9007', 'referral', 'add', 8, {
+          createdAt: WINDOW_END,
+          updatedAt: WINDOW_END,
+        }),
+        row('9008', 'referral', 'add', 32, { updatedAt: inWindow }),
+        // Quest-task read: another quest's award, this quest's buyer key, a
+        // key outside the `quest:` namespace, another action, and no key.
+        row('9009', 'quest_task_v2', 'add', 64, {
+          idempotency_key: award(OTHER_QUEST),
+          createdAt: inWindow,
+          updatedAt: inWindow,
+        }),
+        row('900a', 'quest_task_v2', 'add', 1, {
+          idempotency_key: award(QUEST, 'buyer'),
+          createdAt: inWindow,
+          updatedAt: inWindow,
+        }),
+        row('900b', 'quest_task_v2', 'add', 1, {
+          idempotency_key: `partnersoft:${award(QUEST)}`,
+          createdAt: inWindow,
+          updatedAt: inWindow,
+        }),
+        row('900c', 'quest_task_v1', 'add', 1, {
+          idempotency_key: award(QUEST),
+          createdAt: inWindow,
+          updatedAt: inWindow,
+        }),
+        row('900d', 'quest_task_v2', 'add', 1, {
+          createdAt: inWindow,
+          updatedAt: inWindow,
+        }),
+        // Counted: each window's first instant, and this quest's own award.
+        row('9010', 'reward_quest_social:follow', 'add', 128, {
+          createdAt: WINDOW_START,
+          updatedAt: WINDOW_START,
+        }),
+        row('9011', 'referral', 'add', 256, {
+          createdAt: WINDOW_START,
+          updatedAt: WINDOW_START,
+        }),
+        row('9012', 'quest_task_v2', 'add', 512, {
+          idempotency_key: award(QUEST),
+          createdAt: inWindow,
+          updatedAt: inWindow,
+        }),
+      ]);
+      await seedPoint(referralPoint());
+      // Another quest's projection of the member, stored first: the upsert
+      // names its row by quest, member and version.
+      await projections.collection.insertOne(
+        projectionRow('64b1000000000000000000f8', OTHER_QUEST, MEMBER, 1, 3),
+      );
+      await step(
+        '90-rebuild-point-source-decoys',
+        { entry: 'refreshPointDerivedProjection', gate: 'point-source-decoys' },
+        () => service.refreshPointDerivedProjection(POINT, NOW),
+        90,
+      );
+    });
+
+    it('91 a point from inside the grace, refreshed after it, is not refreshed', async () => {
+      await seedUsers();
+      await quests.collection.insertOne({
+        _id: QUEST,
+        provisional_scoring: {
+          ...scoring('shadow', CLOSED_GRACE),
+          window_end_exclusive_at: CLOSED_END,
+        },
+      });
+      await seedPoint(referralPoint());
+      // #6905 N2 (a). The point's time (2026-11-13) is before the grace end
+      // (2026-11-14), and now (2026-11-15) is after it. Grace is judged at the
+      // later of the two (questRefreshGraceInstant, the #4940 fix), so the
+      // query leaves the quest out and nothing is refreshed.
+      await step(
+        '91-refresh-after-grace-point-inside-it',
+        {
+          entry: 'refreshPointDerivedProjection',
+          gate: 'grace-instant',
+          observed_at: LATE_ARRIVAL.toISOString(),
+        },
+        () => service.refreshPointDerivedProjection(POINT, LATE_ARRIVAL),
+        91,
+      );
+    });
+
+    it('92 a grace that closes between the point and now inside the refresh writes nothing', async () => {
+      await seedUsers();
+      await seedQuest();
+      await seedPoint(referralPoint());
+      // #6905 N2 (b): step 83 with the older point time. The stored grace is
+      // open, so the query keeps the quest. Inside the transaction it ends on
+      // 2026-11-14, after the point's time (2026-11-13) and before now, so
+      // only the later of the two closes it there.
+      questInsideRefresh((scoring) => {
+        scoring.window_end_exclusive_at = CLOSED_END;
+        scoring.arrival_grace_end_at = CLOSED_GRACE;
+      });
+      await step(
+        '92-refresh-grace-closed-inside-after-the-point',
+        {
+          entry: 'refreshPointDerivedProjection',
+          gate: 'grace-instant-inside',
+          observed_at: LATE_ARRIVAL.toISOString(),
+        },
+        () => service.refreshPointDerivedProjection(POINT, LATE_ARRIVAL),
+        92,
+      );
+    });
+
+    it('93 a grace closed between the point and now at the query stays closed when the transaction reads it open', async () => {
+      await seedUsers();
+      await quests.collection.insertOne({
+        _id: QUEST,
+        provisional_scoring: {
+          ...scoring('shadow', CLOSED_GRACE),
+          window_end_exclusive_at: CLOSED_END,
+        },
+      });
+      await seedPoint(referralPoint());
+      // Step 84 with the older point time: the query's grace instant alone.
+      // A query judged at the point's time would keep the quest, and the
+      // transaction reads its grace as open.
+      questInsideRefresh((scoring) => {
+        scoring.arrival_grace_end_at = GRACE;
+      });
+      await step(
+        '93-refresh-grace-closed-at-query-after-the-point',
+        {
+          entry: 'refreshPointDerivedProjection',
+          gate: 'grace-instant-at-query',
+          observed_at: LATE_ARRIVAL.toISOString(),
+        },
+        () => service.refreshPointDerivedProjection(POINT, LATE_ARRIVAL),
+        93,
+      );
+    });
+
+    it('94 a live quest is refreshed, and a quest off the policy or the allow-list is not', async () => {
+      await seedUsers();
+      const offPolicy = new Types.ObjectId('64b1000000000000000000a7');
+      const unlisted = new Types.ObjectId('64b1000000000000000000a8');
+      // #6905 N1: every other refresh reads a shadow quest. The two quests
+      // stored before it each fail one predicate of the refresh query alone:
+      // the policy (it is on the allow-list), and the allow-list.
+      await quests.collection.insertMany([
+        {
+          _id: offPolicy,
+          provisional_scoring: { ...scoring('shadow'), policy: 'manual_v1' },
+        },
+        { _id: unlisted, provisional_scoring: scoring('shadow') },
+        { _id: QUEST, provisional_scoring: scoring('live') },
+      ]);
+      await seedPoint(referralPoint());
+      await step(
+        '94-refresh-live-quest',
+        {
+          entry: 'refreshPointDerivedProjection',
+          gate: 'live-policy-allow-list',
+        },
+        () => service.refreshPointDerivedProjection(POINT, NOW),
+        94,
+        {
+          QUEST_PROVISIONAL_SCORE_QUEST_IDS: [QUEST, offPolicy]
+            .map((id) => id.toHexString())
+            .join(','),
+        },
+      );
+    });
+
+    it('95 a grace equal to the refresh instant is closed, at the query and inside the transaction', async () => {
+      await seedUsers();
+      const atQuery = new Types.ObjectId('64b1000000000000000000ab');
+      const inside = new Types.ObjectId('64b1000000000000000000ac');
+      // The instant is now (the point is older). The first quest stores a
+      // grace equal to now, so the query's `$gt` leaves it out, though the
+      // transaction would read it open. The second stores an open grace and
+      // reads one equal to now inside the transaction, where `>=` turns it
+      // away.
+      await quests.collection.insertMany([
+        {
+          _id: atQuery,
+          provisional_scoring: {
+            ...scoring('shadow', NOW),
+            window_end_exclusive_at: CLOSED_END,
+          },
+        },
+        { _id: inside, provisional_scoring: scoring('shadow') },
+      ]);
+      await seedPoint(referralPoint());
+      questInsideRefresh((scoring, questId) => {
+        if (questId === atQuery.toHexString()) {
+          scoring.arrival_grace_end_at = GRACE;
+        }
+        if (questId === inside.toHexString()) {
+          scoring.window_end_exclusive_at = CLOSED_END;
+          scoring.arrival_grace_end_at = NOW;
+        }
+      });
+      await step(
+        '95-refresh-grace-at-the-instant',
+        { entry: 'refreshPointDerivedProjection', gate: 'grace-boundary' },
+        () => service.refreshPointDerivedProjection(POINT, NOW),
+        95,
+        {
+          QUEST_PROVISIONAL_SCORE_QUEST_IDS: [atQuery, inside]
+            .map((id) => id.toHexString())
+            .join(','),
+        },
+      );
+    });
+
+    it('96 the refresh window is judged at the query and again inside the transaction', async () => {
+      await seedUsers();
+      // The referral's own time.
+      const at = POINT_CREATED;
+      const justAfter = new Date(at.getTime() + 1);
+      const id = (suffix: string) =>
+        new Types.ObjectId(`64b10000000000000000${suffix}`);
+      const quest = {
+        startsAfter: id('9601'),
+        endsBefore: id('9602'),
+        endsAt: id('9603'),
+        insideStartsAfter: id('9604'),
+        insideEndsAt: id('9605'),
+        frozen: id('9606'),
+        startsAt: id('9607'),
+      };
+      // Each quest but the last fails one window or state predicate alone.
+      // The first three store a window that misses the point's time (it
+      // starts after it, ends before it, ends at it), and `frozen` a state the
+      // query leaves out; inside the transaction each reads as open, so only
+      // the query keeps them out. The next two store a window that holds the
+      // point and read one that misses it inside the transaction (it starts
+      // after it, ends at it), so only the transaction keeps them out. The
+      // last starts at the point's own instant: the one quest refreshed.
+      await quests.collection.insertMany([
+        {
+          _id: quest.startsAfter,
+          provisional_scoring: {
+            ...scoring('shadow'),
+            window_start_at: justAfter,
+          },
+        },
+        {
+          _id: quest.endsBefore,
+          provisional_scoring: {
+            ...scoring('shadow'),
+            window_end_exclusive_at: new Date('2026-11-01T00:00:00.000Z'),
+          },
+        },
+        {
+          _id: quest.endsAt,
+          provisional_scoring: {
+            ...scoring('shadow'),
+            window_end_exclusive_at: at,
+          },
+        },
+        {
+          _id: quest.insideStartsAfter,
+          provisional_scoring: scoring('shadow'),
+        },
+        { _id: quest.insideEndsAt, provisional_scoring: scoring('shadow') },
+        { _id: quest.frozen, provisional_scoring: scoring('frozen') },
+        {
+          _id: quest.startsAt,
+          provisional_scoring: { ...scoring('shadow'), window_start_at: at },
+        },
+      ]);
+      await seedPoint(referralPoint());
+      const opensInside = [quest.startsAfter, quest.endsBefore, quest.endsAt];
+      questInsideRefresh((scoring, questId) => {
+        if (
+          opensInside.some((candidate) => candidate.toHexString() === questId)
+        ) {
+          scoring.window_start_at = WINDOW_START;
+          scoring.window_end_exclusive_at = WINDOW_END;
+        }
+        if (questId === quest.insideStartsAfter.toHexString()) {
+          scoring.window_start_at = justAfter;
+        }
+        if (questId === quest.insideEndsAt.toHexString()) {
+          scoring.window_end_exclusive_at = at;
+        }
+        if (questId === quest.frozen.toHexString()) {
+          scoring.state = 'shadow';
+          delete scoring.frozen_at;
+        }
+      });
+      await step(
+        '96-refresh-window-at-query-and-inside',
+        { entry: 'refreshPointDerivedProjection', gate: 'window-and-state' },
+        () => service.refreshPointDerivedProjection(POINT, NOW),
+        96,
+        {
+          QUEST_PROVISIONAL_SCORE_QUEST_IDS: Object.values(quest)
+            .map((candidate) => candidate.toHexString())
+            .join(','),
+        },
+      );
+    });
+
+    it('97 a referral award paid after its quest window still moves that quest, and only it', async () => {
+      await seedUsers();
+      const broken = new Types.ObjectId('64b1000000000000000000ad');
+      // The award names its quest, whose window ended on 2026-11-12; it was
+      // paid on 2026-11-15, inside the grace. The refresh pins the quest by
+      // the award's key, not by date: at the query, inside the transaction,
+      // and in the rebuild's referral read. Another allow-listed quest with
+      // an invalid config is stored first: a refresh that reads it is refused.
+      await quests.collection.insertMany([
+        {
+          _id: broken,
+          provisional_scoring: { ...scoring('shadow'), economics_epoch: 0 },
+        },
+        {
+          _id: QUEST,
+          provisional_scoring: {
+            ...scoring('shadow'),
+            window_end_exclusive_at: CLOSED_END,
+          },
+        },
+      ]);
+      await seedPoint({
+        _id: POINT,
+        user_id: MEMBER,
+        point: 15,
+        type: 'add',
+        action: 'quest_task_v2',
+        idempotency_key: `quest:${QUEST.toHexString()}:task:t1:referrer:${DECOY.toHexString()}`,
+        createdAt: LATE_ARRIVAL,
+        updatedAt: POINT_UPDATED,
+      });
+      await step(
+        '97-refresh-late-referral-award',
+        { entry: 'refreshPointDerivedProjection', gate: 'late-award' },
+        () => service.refreshPointDerivedProjection(POINT, NOW),
+        97,
+        {
+          QUEST_PROVISIONAL_SCORE_QUEST_IDS: [QUEST, broken]
+            .map((questId) => questId.toHexString())
+            .join(','),
+        },
+      );
+    });
+
+    it('98 apply refuses when the stored state moves before its compare-and-swap', async () => {
+      await seedUsers();
+      await seedQuest();
+      const hash = await seedConversion();
+      // Step 60 fakes a lost compare-and-swap. Here it is real: a write in
+      // the same transaction moves the stored state's hash after the apply
+      // read it, so the update that names the read hash matches no row.
+      const real = states.updateOne.bind(states);
+      jest.spyOn(states, 'updateOne').mockImplementation((async (
+        filter: unknown,
+        update: unknown,
+        options?: { session?: unknown },
+      ) => {
+        await states.collection.updateOne(
+          { _id: DECOY_STATE },
+          { $set: { source_payload_hash: 'f'.repeat(64) } },
+          { session: options?.session as never },
+        );
+        return real(filter as never, update as never, options as never);
+      }) as never);
+      await step(
+        '98-apply-state-moved-before-cas',
+        { entry: 'applyPreparedInSession', gate: 'state-moved-before-cas' },
+        () =>
+          applyAfter(
+            hash,
+            async () => {
+              await states.collection.insertOne({
+                _id: DECOY_STATE,
+                quest_id: QUEST,
+                conversion_id: CONVERSION,
+                user_id: MEMBER,
+                projection_version: 1,
+                source_payload_hash: 'c'.repeat(64),
+                source_transition_version: 1,
+                score_active: true,
+                frozen_score: 10,
+                epoch: 1,
+              });
+            },
+            { source_transition_version: 2 },
+          ),
+        98,
       );
     });
   },

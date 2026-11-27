@@ -8,7 +8,7 @@
     "value": {
       "outcome": "duplicate",
       "delta": 0,
-      "projection_score": 0
+      "projection_score": 17
     }
   },
   "effects": {
@@ -94,7 +94,7 @@
           "conversion_id": {
             "$oid": "64b1000000000000000000c1"
           },
-          "projection_version": 1
+          "projection_version": 2
         },
         "limit": 1,
         "sort": null,
@@ -142,7 +142,7 @@
           "user_id": {
             "$oid": "64b1000000000000000000b1"
           },
-          "projection_version": 1,
+          "projection_version": 2,
           "source_payload_hash": "132f7e24cfa3eb81908b50364c57333189bdf5028ce2b87028ebb841b03123e6",
           "score_active": true,
           "frozen_score": 100
@@ -194,7 +194,7 @@
           "conversion_id": {
             "$oid": "64b1000000000000000000c1"
           },
-          "projection_version": 1
+          "projection_version": 2
         },
         "limit": 1,
         "sort": null,
@@ -210,7 +210,7 @@
           "user_id": {
             "$oid": "64b1000000000000000000b1"
           },
-          "projection_version": 1
+          "projection_version": 2
         },
         "limit": 1,
         "sort": null,
@@ -236,7 +236,7 @@
           "user_id": {
             "$oid": "64b1000000000000000000b1"
           },
-          "projection_version": 1,
+          "projection_version": 2,
           "source_payload_hash": "132f7e24cfa3eb81908b50364c57333189bdf5028ce2b87028ebb841b03123e6",
           "score_active": true,
           "frozen_score": 100
