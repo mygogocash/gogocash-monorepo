@@ -61,10 +61,15 @@ import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
  * seeds are ObjectIds. `referred_by` is a string, so that seed is the
  * hex text. None of these calls sort, and none return a list: `countBy`
  * is capped, so a capped step seeds limit + 1 matching rows plus one row
- * that fails the filter. Every other predicate has its own decoy row. The
- * `$type: 'string'` beside each uid equality is the partial index's shape:
- * no row matches the equality and fails it. A field that a filter or an
- * update can find missing has a row lacking it (steps 97 to 106).
+ * that fails the filter. Every other predicate has its own decoy row; the
+ * retired uid's is another member who retired a different uid (99, 100).
+ * The `$type: 'string'` beside each uid equality is the partial index's
+ * shape: no row matches the equality and fails it. A field that a filter
+ * or an update can find missing has a row lacking it: the replace filter's
+ * `email` and `email_verified` (98, 97), the `$setOnInsert` defaults on a
+ * matched row (101), `$inc` (49, 102), `$unset` (18, 20, 103, 104),
+ * `$addToSet` (24, 27), and the caller's field in `findOne` and `countBy`
+ * (105, 106).
  */
 const RECORDED_AT = new Date('2026-11-16T05:00:00.000Z');
 const REVOKED_AT = new Date('2026-11-16T06:00:00.000Z');
@@ -1817,8 +1822,10 @@ describeLocalMongo(
       },
     );
 
-    // Steps 97 to 106 store a row lacking a field that a filter or an update
-    // of these calls reads. The other member goes in first, as everywhere.
+    // Steps 97, 98 and 101 to 106 store a row lacking a field that a filter
+    // or an update of these calls reads, and 99 and 100 give the retired uid
+    // a decoy with another value. The other member goes in first, as
+    // everywhere.
     //
     // The replace filter matches `email` and `email_verified`, and a member
     // row can lack either: `email` has no default (phone and LINE accounts,
