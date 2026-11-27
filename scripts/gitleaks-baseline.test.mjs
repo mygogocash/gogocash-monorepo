@@ -484,6 +484,97 @@ test("#6920: a non-publish secret in legal-documents-p7 recordings is still flag
   }
 });
 
+test("#6905: provisional-score recordings mute generic-api-key in their own folder only", () => {
+  // The #6403 Part 6 block is targetRules = ["generic-api-key"] on
+  // quest-provisional-score-p6/[^/]*\.json$. In a file of that folder an
+  // event_key sha256 stays quiet and a JWT is still reported, because every
+  // other rule stays on. The same event_key one folder down is still
+  // reported, because the path ends at the folder's own files (#6905 review
+  // M4 and L5). Values are built at runtime so this file never holds a
+  // scannable token.
+  const folder = "apps/api/src/test-support/recorded/quest-provisional-score-p6";
+  const config = readFileSync(configPath, "utf8");
+  assert.ok(
+    config.includes(`'''(^|/)${folder}/[^/]*\\.json$'''`),
+    "the #6403 Part 6 path must end at the folder's own json files",
+  );
+
+  const segment = (value) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+  const jwt = [
+    segment({ alg: "HS256", typ: "JWT" }),
+    segment({ userId: "canary-not-a-real-member", exp: 1 }),
+    Buffer.from("canary-signature-not-real-6905").toString("base64url"),
+  ].join(".");
+  const eventKey = createHash("sha256")
+    .update("canary-not-a-real-score-transition")
+    .digest("hex");
+  const eventLine = 2;
+  const jwtLine = 3;
+  const own = `${folder}/canary.json`;
+  const nested = `${folder}/nested/canary.json`;
+  const recording = (third) =>
+    ["{", `  "event_key": "${eventKey}",`, third, "}", ""].join("\n");
+
+  const root = mkdtempSync(join(tmpdir(), "gitleaks-p6-canary-"));
+  temporaryRoots.push(root);
+  const fixtureConfig = join(root, ".gitleaks.toml");
+  cpSync(configPath, fixtureConfig);
+  for (const [rel, third] of [
+    [own, `  "session": "${jwt}"`],
+    [nested, '  "note": "canary"'],
+  ]) {
+    mkdirSync(join(root, dirname(rel)), { recursive: true });
+    writeFileSync(join(root, rel), recording(third), { mode: 0o600 });
+  }
+  git(root, "init", "-q", "--initial-branch=main");
+  git(root, "add", own, nested);
+  git(root, "commit", "-q", "-m", "canary");
+
+  for (const mode of ["dir", "git"]) {
+    const reportPath = join(root, `report-${mode}.json`);
+    const args = [
+      mode,
+      "--no-banner",
+      "--redact=100",
+      "--config",
+      fixtureConfig,
+      "--report-format",
+      "json",
+      "--report-path",
+      reportPath,
+    ];
+    if (mode === "git") args.push("--log-opts=HEAD");
+    else args.push(".");
+    const result = spawnSync("gitleaks", args, { cwd: root, encoding: "utf8" });
+    assert.equal(
+      result.status,
+      1,
+      `${mode}: expected leak exit 1, got ${result.status}\n${result.stdout}${result.stderr}`,
+    );
+    const report = JSON.parse(readFileSync(reportPath, "utf8"));
+    const rulesOn = (file, line) =>
+      report
+        .filter(
+          (finding) => finding.File.endsWith(file) && finding.StartLine === line,
+        )
+        .map((finding) => finding.RuleID);
+    assert.deepEqual(
+      rulesOn(own, eventLine),
+      [],
+      `${mode}: the folder's event_key line must stay allowlisted`,
+    );
+    assert.ok(
+      rulesOn(own, jwtLine).includes("jwt"),
+      `${mode}: a JWT in the folder must still be flagged`,
+    );
+    assert.ok(
+      rulesOn(nested, eventLine).includes("generic-api-key"),
+      `${mode}: an event_key line one folder down must still be flagged`,
+    );
+  }
+});
+
 test("regression canary > a scanner launch failure cannot pass as detection", () => {
   const result = spawnSync("gitleaks-binary-that-does-not-exist", [], {
     cwd: repoRoot,

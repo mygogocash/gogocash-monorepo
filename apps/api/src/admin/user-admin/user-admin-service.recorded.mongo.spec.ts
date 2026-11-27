@@ -97,6 +97,20 @@ import { UserAdminService } from './user-admin-service';
  * (another name in 401, another role in 1001), so that read losing its `_id`
  * clause changes the audit row.
  *
+ * THE ADMIN WITHOUT AN EMAIL. The two email reads (sign-in and the MCP
+ * lookup) also meet admin 6: an admin stored without an email, with its own
+ * id and the target's name, role, generation and scope, first both in stored
+ * order and in the email index (a missing email sorts before any text). On
+ * the test server a read whose email clause also matched a missing email
+ * (`$exists: false`, or `$in` with null) reached admin 6 first: in 116 and
+ * 206 the email is the target's and admin 6 holds a hash of password C, so
+ * such a sign-in is refused and such a lookup answers admin 6. A store that
+ * read such a filter's clauses one at a time, the target's first, would pass
+ * over admin 6 there, so in 117 and 207 the email matches no admin and admin
+ * 6 is the only row such a read finds, in any order: such a lookup answers
+ * it, and in 117 admin 6 holds a hash of the password given, so such a
+ * sign-in succeeds as admin 6.
+ *
  * GUARDS AND ORDER. Admin 3 stored between a read that found nothing and the
  * write after it (414, 1011) shows the read's own refusal, which the write's
  * `!updated` check would otherwise hide. Where two refusals hold at once, the
@@ -108,17 +122,23 @@ import { UserAdminService } from './user-admin-service';
  * (`role` viewer, `session_version` 0) and casts: steps store admins without
  * `role`, `session_version`, `scope`, `email`, `username` or `password`, or
  * with them null or of another type, and record what each call answers and
- * writes. The generation's compare-and-set matches `session_version: 0` or a
- * missing field: step 503 matches through the missing field alone (and the
- * `$inc` creates it), 502 through the stored 0 alone, and 507 stores null,
- * which neither branch matches.
+ * writes. The generation's compare-and-set has two filter shapes, and each
+ * has its own missing-field rows. The zero shape (the read found 0 or no
+ * valid generation) matches `session_version: 0` or a missing field: step
+ * 503 matches through the missing field alone (and the `$inc` creates it),
+ * 502 through the stored 0 alone, and 507 stores null, which neither branch
+ * matches. The exact shape (the read found N of 1 or more) matches
+ * `session_version: N` alone, so the row can lack the field only if a rival
+ * takes it away between the read and the write: the read finds 3, then a
+ * rival removes the target's generation (529) or sets it to null (530), and
+ * the write matches neither row.
  *
  * THE TRANSACTION. `changeOwnPassword` writes the password and the
- * generation, then the audit row, in one transaction. Steps 504 to 509 and
- * 512 refuse at the account write and nothing commits; 522 and 523 fail the
- * audit write after the account write, and the password and generation
- * stay as they were; 524 kills the session after the audit write, so the
- * commit fails once and the whole change runs again and commits once.
+ * generation, then the audit row, in one transaction. Steps 504 to 509, 512,
+ * 529 and 530 refuse at the account write and nothing commits; 522 and 523
+ * fail the audit write after the account write, and the password and
+ * generation stay as they were; 524 kills the session after the audit write,
+ * so the commit fails once and the whole change runs again and commits once.
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
@@ -378,9 +398,10 @@ function adminRow(n: number, row: Row = {}): Row {
 }
 
 /**
- * The twin (admin 1, stored first) and the target (admin 2, with a hash of
- * password A): the same name, role, generation and scope. `twin` and
- * `target` change either for one step; a key set to undefined is left out.
+ * The twin (admin 1, stored before the target) and the target (admin 2, with
+ * a hash of password A): the same name, role, generation and scope. `twin`
+ * and `target` change either for one step; a key set to undefined is left
+ * out.
  */
 function pair(target: Row = {}, twin: Row = {}): Row[] {
   const strip = (row: Row) =>
@@ -400,6 +421,21 @@ function pair(target: Row = {}, twin: Row = {}): Row[] {
     ),
     strip(adminRow(2, { password: HASH.A, ...target })),
   ];
+}
+
+/**
+ * Admin 6, a legacy admin stored without an email: its own id, the bcrypt
+ * `hash` as its password, and the target's name, role, generation and scope.
+ * The key is left out, not set to undefined (the driver stores an undefined
+ * key as null: lesson 2026-11-21, #6404). The kit stores a step's rows with
+ * the driver's own insert, so no Mongoose default or required-field check
+ * touches it; the email index is unique and not sparse, so one such row fits.
+ */
+function emaillessAdmin(hash: string): Row {
+  return without(
+    adminRow(6, { username: 'Synthetic Admin 2', password: hash }),
+    'email',
+  );
 }
 
 // --- what a call answered ---
@@ -701,6 +737,12 @@ describeLocalMongo(
       (): Row[] =>
         pair(target, twin);
 
+    /** Admin 6, without an email, stored before the twin and the target. */
+    const emaillessFirstWorld = (hash: string) => (): Row[] => [
+      emaillessAdmin(hash),
+      ...pair(),
+    ];
+
     // --- sign-in ---
 
     const login = (
@@ -838,6 +880,24 @@ describeLocalMongo(
       login('115-with-no-client-key-the-lockout-is-keyed-to-the-default', {
         clientKey: null,
       });
+
+      // Admin 6, stored first, has no email and a hash of password C: a read
+      // whose email clause also matched a missing email, and reached admin 6
+      // first, would answer it, and password A fails on it.
+      login(
+        '116-an-admin-stored-first-without-an-email-is-passed-over-and-admin-2-signs-in',
+        {},
+        { admins: emaillessFirstWorld(HASH.C) },
+      );
+
+      // The email matches no admin, and admin 6 (no email) holds a hash of the
+      // password given: a read that also matched a missing email would find
+      // admin 6 alone and sign in as it, in whatever order it read.
+      login(
+        '117-an-unknown-email-is-refused-though-an-admin-without-an-email-has-that-password',
+        { email: 'nobody@example.invalid' },
+        { admins: emaillessFirstWorld(HASH.A) },
+      );
     });
 
     // --- the admin by email (MCP exchange) ---
@@ -870,6 +930,19 @@ describeLocalMongo(
       byEmail('205-the-read-fails', 'admin-2@example.invalid', {
         installs: [failQuery(UserAdmin.name, 'findOne', 1)],
       });
+      // Admin 6, stored first, has no email: a read whose email clause also
+      // matched a missing email, and reached admin 6 first, would answer it.
+      byEmail(
+        '206-an-admin-stored-first-without-an-email-is-passed-over-for-the-exact-email',
+        'admin-2@example.invalid',
+        { admins: emaillessFirstWorld(HASH.C) },
+      );
+      // The email matches no admin: such a read would answer admin 6 alone.
+      byEmail(
+        '207-an-unknown-email-answers-null-though-an-admin-without-an-email-is-stored',
+        'nobody@example.invalid',
+        { admins: emaillessFirstWorld(HASH.C) },
+      );
     });
 
     // --- the admin by id (GET /admin/profile) ---
@@ -1223,6 +1296,39 @@ describeLocalMongo(
       changePassword(
         '528-the-same-over-long-password-twice-is-refused-as-the-same-password',
         { current: OVER_LIMIT, next: OVER_LIMIT },
+      );
+      // The exact shape's missing-field rows: the read finds generation 3, so
+      // the write's filter is `session_version: 3`, and before the write a
+      // rival leaves the target without a generation (529) or with null (530).
+      changePassword(
+        '529-a-generation-removed-after-the-read-is-refused-and-nothing-commits',
+        {},
+        {
+          installs: [
+            afterQuery(
+              UserAdmin.name,
+              'findById',
+              1,
+              "admin 2's generation is removed",
+              rivalAdminWrite(2, { $unset: { session_version: '' } }),
+            ),
+          ],
+        },
+      );
+      changePassword(
+        '530-a-generation-set-to-null-after-the-read-is-refused-and-nothing-commits',
+        {},
+        {
+          installs: [
+            afterQuery(
+              UserAdmin.name,
+              'findById',
+              1,
+              "admin 2's generation is set to null",
+              rivalAdminWrite(2, { $set: { session_version: null } }),
+            ),
+          ],
+        },
       );
     });
 

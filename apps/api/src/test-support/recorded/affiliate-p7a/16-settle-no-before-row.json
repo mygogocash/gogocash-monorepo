@@ -1,0 +1,23 @@
+{
+  "call": {
+    "fn": "settleCapCurrency",
+    "before": null
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "patch": {},
+      "held": []
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [],
+    "activityCalls": [],
+    "alertCalls": [],
+    "offerChanges": [],
+    "baselineChanges": [],
+    "offerRows": [],
+    "baselineRows": []
+  }
+}

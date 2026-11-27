@@ -370,6 +370,18 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // is behind AdminAccountsPort; the note maps belong to the involve module's
   // RejectionReasonService. No named exception.
   'admin/rejection-reasons',
+  // #6403 Part 4: one file. Registration reads and writes go through
+  // AccountRegistrationPort. User stays for the referral helpers, and the
+  // compensating path still reads 11000 (the exceptions below). The rest of
+  // quest-task-engine has not moved.
+  'quest-task-engine/account-registration.service.ts',
+  // #6403 Part 6: the provisional-score engine. Quest, Conversion, Point and
+  // Offer are owned by other modules and injected only inside the engine
+  // adapter. The read service, the worker and the prize confirmation stay
+  // out until their own parts. The point-gap lease stays on the application
+  // clock inside the adapter.
+  'quest-provisional-score/quest-provisional-score.service.ts',
+  'quest-provisional-score/quest-provisional-score.point-refresh.ts',
 ]);
 
 /**
@@ -736,6 +748,24 @@ export const EXCEPTIONS = Object.freeze([
     call: '11000',
     ticket: '#6398',
     why: 'The chain verifier reads a duplicate PartnerChainClaim insert as already claimed until chain claims move behind the layer.',
+  },
+  {
+    file: 'quest-task-engine/account-registration.service.ts',
+    call: '@InjectConnection()',
+    ticket: '#6403',
+    why: 'Registration still opens its own session. TransactionPort.run would wrap a duplicate key as DuplicateKeyError and change the compensating path, which still reads error.code 11000, and the recordings.',
+  },
+  {
+    file: 'quest-task-engine/account-registration.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6403',
+    why: 'The referral helpers in this service still take the User model and a ClientSession. User moves behind the layer in #6399. The registration reads and writes go through AccountRegistrationPort.',
+  },
+  {
+    file: 'quest-task-engine/account-registration.service.ts',
+    call: '11000',
+    ticket: '#6403',
+    why: 'The compensating path keeps a committed account on 11000 and rethrows every other store error. Wrapping 11000 as DuplicateKeyError would change that branch and the recordings.',
   },
 ]);
 

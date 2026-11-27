@@ -8,9 +8,9 @@
     "locked calls": "Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder."
   },
   "counts": {
-    "model calls": 2522,
-    "model calls that pass a session": 429,
-    "module folders": 98,
+    "model calls": 2523,
+    "model calls that pass a session": 427,
+    "module folders": 99,
     "distinct models": 211,
     "files with a model call": 307
   },
@@ -19,27 +19,27 @@
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 1287,
-        "passingSession": 273,
+        "calls": 1262,
+        "passingSession": 250,
         "lockedCalls": 707,
-        "lockedPercent": "54.9",
+        "lockedPercent": "56.0",
         "parts": [
-          "220.5",
-          "227.3",
-          "490.3"
+          "214.4",
+          "221.0",
+          "476.7"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 580,
-        "passingSession": 121,
+        "calls": 555,
+        "passingSession": 98,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "99.2",
-          "102.2",
-          "220.5"
+          "93.1",
+          "95.9",
+          "206.9"
         ]
       },
       {
@@ -58,41 +58,41 @@
       {
         "option": "c1. Remaining, in folders with no session call",
         "scope": "Folders whose calls (moved ones too) pass no session",
-        "calls": 156,
+        "calls": 157,
         "passingSession": 0,
         "lockedCalls": 9,
-        "lockedPercent": "5.8",
+        "lockedPercent": "5.7",
         "parts": [
-          "23.3",
-          "24.1",
-          "51.9"
+          "23.5",
+          "24.2",
+          "52.2"
         ]
       },
       {
         "option": "c2. Remaining, in folders with a session call",
         "scope": "Folders with at least one call that passes a session",
-        "calls": 1131,
-        "passingSession": 273,
+        "calls": 1105,
+        "passingSession": 250,
         "lockedCalls": 698,
-        "lockedPercent": "61.7",
+        "lockedPercent": "63.2",
         "parts": [
-          "197.1",
-          "203.2",
-          "438.4"
+          "190.9",
+          "196.8",
+          "424.5"
         ]
       }
     ],
     "units": [
       {
         "unit": "d1. One port per (folder, model) pair still to move, four plain modules",
-        "units": 244,
+        "units": 242,
         "partsWithout": [
-          "87.2",
-          "148.2"
+          "86.5",
+          "147.0"
         ],
         "partsWith": [
-          "204.3",
-          "335.5"
+          "202.7",
+          "332.8"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
@@ -111,14 +111,14 @@
       },
       {
         "unit": "d3. One port per (folder, model) pair, money module in the band",
-        "units": 244,
+        "units": 242,
         "partsWithout": [
-          "87.2",
-          "274.5"
+          "86.5",
+          "272.3"
         ],
         "partsWith": [
-          "204.3",
-          "544.1"
+          "202.7",
+          "539.7"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
@@ -168,18 +168,6 @@
         "ratio": "5.3"
       },
       {
-        "folder": "quest-provisional-score",
-        "calls": 63,
-        "models": 9,
-        "ratio": "7.0"
-      },
-      {
-        "folder": "quest-task-engine",
-        "calls": 62,
-        "models": 14,
-        "ratio": "4.4"
-      },
-      {
         "folder": "catalog",
         "calls": 60,
         "models": 9,
@@ -192,9 +180,21 @@
         "ratio": "4.6"
       },
       {
+        "folder": "quest-task-engine",
+        "calls": 49,
+        "models": 12,
+        "ratio": "4.1"
+      },
+      {
         "folder": "admin/rewards",
         "calls": 41,
         "models": 8,
+        "ratio": "5.1"
+      },
+      {
+        "folder": "quest-provisional-score",
+        "calls": 36,
+        "models": 7,
         "ratio": "5.1"
       }
     ]
