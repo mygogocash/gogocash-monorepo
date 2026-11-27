@@ -1,0 +1,91 @@
+{
+  "call": {
+    "service": "UserService",
+    "method": "claimVerifiedEmail",
+    "args": {
+      "id": "639907a00000000000000001",
+      "email": "other@example.test"
+    }
+  },
+  "output": {
+    "threw": "ConflictException",
+    "status": 409,
+    "response": {
+      "message": "This email is already linked to another account. Sign in with that account or use a different email.",
+      "error": "Conflict",
+      "statusCode": 409
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "users": [],
+    "visits": [],
+    "funnels": [],
+    "outbox": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "639907a00000000000000001"
+          }
+        },
+        "update": {
+          "$unset": {
+            "email_undeliverable_at": "",
+            "email_undeliverable_reason": "",
+            "email_undeliverable_fingerprint": ""
+          },
+          "$set": {
+            "email": "other@example.test",
+            "email_verified": true,
+            "email_linked_at": {
+              "$date": "2026-11-16T05:00:00.000Z"
+            },
+            "email_undeliverable_cleared_at": {
+              "$date": "2026-11-16T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-16T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralfunneldays",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}
