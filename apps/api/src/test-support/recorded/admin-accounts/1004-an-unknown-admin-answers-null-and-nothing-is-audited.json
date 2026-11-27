@@ -1,0 +1,68 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "update",
+    "id": "000000000000000000000e14",
+    "patch": {
+      "role": "approver"
+    },
+    "actor": {
+      "id": "synthetic-manager-14",
+      "label": "manager@example.invalid",
+      "role": "superadmin"
+    }
+  },
+  "output": {
+    "answered": null
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000e14"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000e14"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-11-15T21:44:00.000Z"
+            },
+            "role": "approver"
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"000000000000000000000e14\"}},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify useradmins {\"findAndModify\":\"useradmins\",\"query\":{\"_id\":{\"$oid\":\"000000000000000000000e14\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"password\":0},\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T21:44:00.000Z\"},\"role\":\"approver\"}}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}

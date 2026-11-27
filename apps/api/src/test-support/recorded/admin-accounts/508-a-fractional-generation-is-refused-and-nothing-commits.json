@@ -1,0 +1,86 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "changeOwnPassword",
+    "id": "14a001000000000000000002",
+    "currentPassword": "<password A>",
+    "newPassword": "<password B>",
+    "actor": {
+      "id": "14a001000000000000000002",
+      "label": "admin-2@example.invalid"
+    }
+  },
+  "output": {
+    "threw": "NotFoundException",
+    "status": 404,
+    "response": {
+      "message": "Admin profile not found",
+      "error": "Not Found",
+      "statusCode": 404
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "14a001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "useradmins",
+        "filter": {
+          "$or": [
+            {
+              "session_version": 0
+            },
+            {
+              "session_version": {
+                "$exists": false
+              }
+            }
+          ],
+          "_id": {
+            "$oid": "14a001000000000000000002"
+          }
+        },
+        "update": {
+          "$inc": {
+            "session_version": 1
+          },
+          "$set": {
+            "password": "<bcrypt, cost 10, of password B>",
+            "updatedAt": {
+              "$date": "2099-11-15T13:28:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"14a001000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "update useradmins {\"update\":\"useradmins\",\"updates\":[{\"q\":{\"$or\":[{\"session_version\":0},{\"session_version\":{\"$exists\":false}}],\"_id\":{\"$oid\":\"14a001000000000000000002\"}},\"u\":{\"$inc\":{\"session_version\":1},\"$set\":{\"password\":\"<bcrypt, cost 10, of password B>\",\"updatedAt\":{\"$date\":\"2099-11-15T13:28:00.000Z\"}}}}],\"ordered\":true,\"autocommit\":false,\"startTransaction\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}

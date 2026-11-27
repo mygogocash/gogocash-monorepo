@@ -1,0 +1,99 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "changeOwnPassword",
+    "id": "14a001000000000000000002",
+    "currentPassword": "<password A>",
+    "newPassword": "<password B>",
+    "actor": {
+      "id": "14a001000000000000000002",
+      "label": "admin-2@example.invalid"
+    }
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "14a001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "14a001000000000000000002"
+          },
+          "session_version": 3
+        },
+        "update": {
+          "$inc": {
+            "session_version": 1
+          },
+          "$set": {
+            "password": "<bcrypt, cost 10, of password B>",
+            "updatedAt": {
+              "$date": "2099-11-15T13:42:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"14a001000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "update useradmins {\"update\":\"useradmins\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"14a001000000000000000002\"},\"session_version\":3},\"u\":{\"$inc\":{\"session_version\":1},\"$set\":{\"password\":\"<bcrypt, cost 10, of password B>\",\"updatedAt\":{\"$date\":\"2099-11-15T13:42:00.000Z\"}}}}],\"ordered\":true,\"autocommit\":false,\"startTransaction\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": [
+      {
+        "failed": "AdminActivityEvent.create",
+        "nth": 1,
+        "call": [
+          [
+            {
+              "occurred_at": {
+                "$date": "2099-11-15T13:42:00.000Z"
+              },
+              "actor_type": "admin",
+              "actor_id": "14a001000000000000000002",
+              "actor_label": "admin-2@example.invalid",
+              "action": "admin_user.password_changed",
+              "entity_type": "admin_user",
+              "entity_id": "14a001000000000000000002",
+              "summary": "Changed password for admin user admin-2@example.invalid",
+              "metadata": {
+                "email": "admin-2@example.invalid"
+              }
+            }
+          ],
+          {
+            "session": "<the transaction session>"
+          }
+        ]
+      }
+    ]
+  }
+}

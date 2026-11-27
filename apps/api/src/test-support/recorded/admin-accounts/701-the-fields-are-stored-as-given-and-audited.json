@@ -1,0 +1,139 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "create",
+    "fields": {
+      "email": "created.admin@example.invalid",
+      "username": "Created Synthetic Admin",
+      "password": "<a cost 4 bcrypt hash of password A>",
+      "role": "support"
+    },
+    "actor": {
+      "id": "synthetic-manager-14",
+      "label": "manager@example.invalid",
+      "role": "superadmin"
+    }
+  },
+  "output": {
+    "answered": {
+      "username": "Created Synthetic Admin",
+      "email": "created.admin@example.invalid",
+      "session_version": 0,
+      "role": "support",
+      "_id": {
+        "$oid": "f4494b1c01030a0103000001"
+      },
+      "createdAt": {
+        "$date": "2099-11-15T16:41:00.000Z"
+      },
+      "updatedAt": {
+        "$date": "2099-11-15T16:41:00.000Z"
+      },
+      "__v": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "useradmins",
+        "document": {
+          "username": "Created Synthetic Admin",
+          "password": "<bcrypt, cost 04, of password A>",
+          "email": "created.admin@example.invalid",
+          "session_version": 0,
+          "role": "support",
+          "createdAt": {
+            "$date": "2099-11-15T16:41:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-15T16:41:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-15T16:41:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "synthetic-manager-14",
+          "actor_label": "manager@example.invalid",
+          "action": "admin_user.updated",
+          "entity_type": "admin_user",
+          "entity_id": "f4494b1c01030a0103000001",
+          "summary": "Created admin user created.admin@example.invalid",
+          "metadata": {
+            "email": "created.admin@example.invalid",
+            "role": "support",
+            "change": "created"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T16:41:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"synthetic-manager-14\",\"actor_label\":\"manager@example.invalid\",\"action\":\"admin_user.updated\",\"entity_type\":\"admin_user\",\"entity_id\":\"f4494b1c01030a0103000001\",\"summary\":\"Created admin user created.admin@example.invalid\",\"metadata\":{\"email\":\"created.admin@example.invalid\",\"role\":\"support\",\"change\":\"created\"},\"_id\":{\"$oid\":\"f4494b1c01030a0103000002\"},\"__v\":0}],\"ordered\":true}",
+      "insert useradmins {\"insert\":\"useradmins\",\"documents\":[{\"username\":\"Created Synthetic Admin\",\"password\":\"<bcrypt, cost 04, of password A>\",\"email\":\"created.admin@example.invalid\",\"session_version\":0,\"role\":\"support\",\"_id\":{\"$oid\":\"f4494b1c01030a0103000001\"},\"createdAt\":{\"$date\":\"2099-11-15T16:41:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T16:41:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "useradmins": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f4494b1c01030a0103000001"
+            },
+            "createdAt": {
+              "$date": "2099-11-15T16:41:00.000Z"
+            },
+            "email": "created.admin@example.invalid",
+            "password": "<bcrypt, cost 04, of password A>",
+            "role": "support",
+            "session_version": 0,
+            "updatedAt": {
+              "$date": "2099-11-15T16:41:00.000Z"
+            },
+            "username": "Created Synthetic Admin"
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f4494b1c01030a0103000002"
+            },
+            "action": "admin_user.updated",
+            "actor_id": "synthetic-manager-14",
+            "actor_label": "manager@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "f4494b1c01030a0103000001",
+            "entity_type": "admin_user",
+            "metadata": {
+              "change": "created",
+              "email": "created.admin@example.invalid",
+              "role": "support"
+            },
+            "occurred_at": {
+              "$date": "2099-11-15T16:41:00.000Z"
+            },
+            "summary": "Created admin user created.admin@example.invalid"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}
