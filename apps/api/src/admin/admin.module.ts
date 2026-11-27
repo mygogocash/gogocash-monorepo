@@ -44,6 +44,7 @@ import { UserAdminService } from './user-admin/user-admin-service';
 import { ADMIN_ACCOUNTS_PORT_PROVIDER } from './user-admin/admin-accounts.mongo.adapter';
 import { AdminLoginLockout } from './user-admin/admin-login-lockout';
 import { ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER } from './user-admin/admin-login-lockout.mongo.adapter';
+import { ADMIN_INVITE_PORT_PROVIDER } from './admin-invite.mongo.adapter';
 import { AdminInviteService } from './admin-invite.service';
 import { CLOSED_BETA_INVITE_PORT_PROVIDER } from './closed-beta-invite.mongo.adapter';
 import { ClosedBetaInviteService } from './closed-beta-invite.service';
@@ -718,6 +719,9 @@ import {
     // #6402 Part 16: the session store (UserAdmin and AdminRefreshChain models).
     ADMIN_SESSION_PORT_PROVIDER,
     AdminInviteService,
+    // #6402 Part 17: the invite and reset store (UserAdmin, AdminToken and
+    // AdminInviteState models); a reset runs on TRANSACTION_PORT_PROVIDER.
+    ADMIN_INVITE_PORT_PROVIDER,
     ClosedBetaInviteService,
     // #6402 Part 8: the closed-beta invite's member read (User model).
     CLOSED_BETA_INVITE_PORT_PROVIDER,

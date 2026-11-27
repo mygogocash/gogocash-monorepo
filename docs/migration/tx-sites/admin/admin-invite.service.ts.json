@@ -6,15 +6,17 @@
       "kind": "opening",
       "file": "admin/admin-invite.service.ts",
       "enclosing": "AdminInviteService.resetPassword",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "tokenModel",
-        "userAdminModel"
+        "token",
+        "userAdmin"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.adminActivity.appendRequired"
+        "AdminInvitePort.consumeResetToken",
+        "AdminInvitePort.resetAdminPassword",
+        "this.appendResetActivity"
       ],
       "unresolved": false
     }
