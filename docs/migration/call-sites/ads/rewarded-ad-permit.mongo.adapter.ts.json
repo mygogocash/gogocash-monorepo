@@ -1,0 +1,15 @@
+{
+  "file": "ads/rewarded-ad-permit.mongo.adapter.ts",
+  "module": "ads",
+  "calls": 11,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "RewardedAdPermit",
+      "calls": 11,
+      "passingSession": 0
+    }
+  ]
+}

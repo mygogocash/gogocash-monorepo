@@ -1,0 +1,30 @@
+{
+  "call": {
+    "method": "list"
+  },
+  "output": {
+    "ok": true,
+    "value": []
+  },
+  "effects": {
+    "flushAsync": null,
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_apps",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "partner_key": 1
+        },
+        "projection": null
+      }
+    ],
+    "partnerApps": [],
+    "partnerCredentials": [],
+    "partnerReceipts": [],
+    "breakerEvents": [],
+    "questOutbox": []
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/session/bff/logout",
+    "headers": {}
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "165",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a5-mdZb+N4BDsBTnCyeXLAb8VM60+k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This endpoint may only be called from the admin application.",
+      "timestamp": "2099-11-15T10:00:00.000Z",
+      "path": "/admin/session/bff/logout"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/session/bff/logout -> 403: This endpoint may only be called from the admin application.",
+          "ForbiddenException: This endpoint may only be called from the admin application."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "accessCheck": []
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "call": {
+    "fn": "recordFeedVerdict",
+    "model": "absent"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "ok": true
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [],
+    "activityCalls": [],
+    "alertCalls": [],
+    "offerChanges": [],
+    "baselineChanges": [],
+    "offerRows": [],
+    "baselineRows": []
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "call": {
+    "service": "QuestProvisionalScoreCoordinator",
+    "method": "enqueuePersistedConversion",
+    "storeDown": true
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "effects": {
+    "logs": [],
+    "jobs": [],
+    "leases": [],
+    "states": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "conversions_p5_down",
+        "filter": {
+          "$or": [
+            {
+              "source": "involve",
+              "provider_account": "default",
+              "provider_conversion_id": "7005"
+            },
+            {
+              "conversion_id": 7005,
+              "$or": [
+                {
+                  "source": "involve"
+                },
+                {
+                  "source": {
+                    "$exists": false
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

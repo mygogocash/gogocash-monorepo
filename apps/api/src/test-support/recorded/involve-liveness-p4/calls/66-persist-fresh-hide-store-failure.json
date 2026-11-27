@@ -1,0 +1,82 @@
+{
+  "call": "persistHopObservationAndMaybeHide",
+  "output": {
+    "error": "mongo down"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000003"
+          },
+          "tracking_liveness_skip_auto_hide": {
+            "$ne": true
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_availability": "unavailable",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "tracking_hop_class": "paused_interstitial",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "tracking_hop_status": 200,
+            "tracking_hop_host": "invl.me",
+            "tracking_hop_error": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_liveness_applied_by_type": "system",
+            "tracking_liveness_applied_by_id": "cron:tracking-liveness",
+            "tracking_liveness_applied_by_label": "catalog-probe",
+            "tracking_liveness_applied_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "partner_hidden_reason": "link_paused",
+            "partner_hidden_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "partner_hidden_by_type": "system",
+            "partner_hidden_by_id": "cron:tracking-liveness",
+            "partner_hidden_by_label": "catalog-probe",
+            "partner_hidden_was_live": true,
+            "updatedAt": {
+              "$date": "2026-11-15T06:06:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "warnings": [],
+    "rows": {},
+    "audit": [],
+    "involve": [],
+    "alerts": [],
+    "logs": []
+  }
+}

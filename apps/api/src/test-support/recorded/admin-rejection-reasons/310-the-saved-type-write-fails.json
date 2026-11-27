@@ -1,0 +1,81 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rejection-reasons/map",
+    "body": {
+      "note": "Order Was Returned.",
+      "type": "cancelled_or_returned"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "129",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"81-ti0RXsAy+pOJkNbcarbyZtuKX4E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T10:10:00.000Z",
+      "path": "/admin/rejection-reasons/map"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rejection-reasons/map -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "RejectionReasonNoteMap",
+        "method": "findOneAndUpdate",
+        "nth": 1,
+        "call": [
+          {
+            "note_key": "order was returned"
+          },
+          {
+            "$set": {
+              "type": "cancelled_or_returned",
+              "mapped_by": "13a001000000000000000002",
+              "mapped_at": "2099-11-15T10:10:00.000Z"
+            }
+          },
+          {
+            "upsert": true,
+            "returnDocument": "before"
+          }
+        ]
+      }
+    ],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

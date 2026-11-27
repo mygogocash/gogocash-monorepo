@@ -15,13 +15,13 @@ export const FEATURE_ERROR_CODES = [
   'GOTOTRACK_DISABLED',
   // Withdraw replay refused as settled (apps/app/src/withdraw/staleWithdrawCommand.ts).
   'IDEMPOTENCY_KEY_ALREADY_SETTLED',
-  // Spend import and bank link (apps/app/src/screens/CustomerSpendImportScreen.tsx).
-  // IN_FLIGHT also answers a durable media write (brand, offer, policy, quest)
+  // IN_FLIGHT answers a durable media write (brand, offer, policy, quest)
   // whose same request is still running, and an admin invite to an email that
   // another send is still writing (admin-invite.service.ts): the admin error
   // kit reads "still running", keeps its request key and checks first
-  // (apps/admin/src/redesign/ui/errorCases.ts, #5710).
-  'BANK_LINK_UNAVAILABLE',
+  // (apps/admin/src/redesign/ui/errorCases.ts, #5710). The GoGoSpend import
+  // and bank link that also used it, and BANK_LINK_UNAVAILABLE with them,
+  // were removed (#6834 step 2).
   'IN_FLIGHT',
   // A request key sent again with another payload: a durable media write
   // (policy-media-write.service.ts, quest-media-write.service.ts) or a member

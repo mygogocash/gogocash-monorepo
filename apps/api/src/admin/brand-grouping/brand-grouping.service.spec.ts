@@ -3,10 +3,22 @@ import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
-import { Types } from 'mongoose';
+import { Types, type ClientSession } from 'mongoose';
+
+import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import { MongoBrandGroupingAdapter } from './brand-grouping.mongo.adapter';
 import { BrandGroupingService } from './brand-grouping.service';
+
+/** The session of the unit's transaction: a stand-in the transaction bridge accepts. */
+const SESSION = { transaction: { isActive: true } } as unknown as ClientSession;
+/**
+ * A fresh token of that transaction for each test: a duplicate key poisons the
+ * token it ends, as a run's token, so one test's duplicate must not reach the
+ * next. The adapter reads `SESSION` from it.
+ */
+const freshToken = () => mongoTokenFor(SESSION);
 
 const MEDIA = 'https://media.gogocash.co';
 const CPS = new Types.ObjectId();
@@ -73,7 +85,7 @@ describe('BrandGroupingService (#2875)', () => {
   let routeModel: Record<string, jest.Mock>;
   let categoryIntegrity: {
     withNormalWrite: jest.Mock;
-    withIntegrityMutation: jest.Mock;
+    withIntegrityMutationWithTx: jest.Mock;
   };
   let mediaRegistry: { touchAttachInSession: jest.Mock };
   let activity: { appendRequired: jest.Mock };
@@ -124,17 +136,19 @@ describe('BrandGroupingService (#2875)', () => {
     };
     categoryIntegrity = {
       withNormalWrite: jest.fn(({ enforced }) => enforced()),
-      withIntegrityMutation: jest.fn((writer) => writer('session-1')),
+      withIntegrityMutationWithTx: jest.fn((work) => work(freshToken())),
     };
     mediaRegistry = {
       touchAttachInSession: jest.fn().mockResolvedValue({ tracked: false }),
     };
     activity = { appendRequired: jest.fn().mockResolvedValue(undefined) };
     service = new BrandGroupingService(
-      offerModel as never,
-      brandModel as never,
-      groupingModel as never,
-      routeModel as never,
+      new MongoBrandGroupingAdapter(
+        offerModel as never,
+        brandModel as never,
+        groupingModel as never,
+        routeModel as never,
+      ),
       categoryIntegrity as never,
       mediaRegistry as never,
       activity as never,
@@ -184,9 +198,11 @@ describe('BrandGroupingService (#2875)', () => {
     it('given a new brand > then the brand, the links and the grouping record are written in one transaction and audited', async () => {
       const result = await service.apply(APPLY, HQ_ACCESS, ACTOR);
 
-      expect(categoryIntegrity.withIntegrityMutation).toHaveBeenCalledTimes(1);
+      expect(
+        categoryIntegrity.withIntegrityMutationWithTx,
+      ).toHaveBeenCalledTimes(1);
       const [brandDocs, brandOpts] = brandModel.create.mock.calls[0];
-      expect(brandOpts).toEqual({ session: 'session-1' });
+      expect(brandOpts).toEqual({ session: SESSION });
       expect(brandDocs[0]).toMatchObject({
         brand_name: 'Shopee',
         brand_slug: 'shopee',
@@ -202,16 +218,16 @@ describe('BrandGroupingService (#2875)', () => {
       expect(offerModel.updateOne).toHaveBeenCalledWith(
         { _id: CPS, brand_id: null },
         { $set: { brand_id: brandId } },
-        { session: 'session-1' },
+        { session: SESSION },
       );
       expect(offerModel.updateOne).toHaveBeenCalledWith(
         { _id: KOL, brand_id: null },
         { $set: { brand_id: brandId } },
-        { session: 'session-1' },
+        { session: SESSION },
       );
 
       const [records, recordOpts] = groupingModel.create.mock.calls[0];
-      expect(recordOpts).toEqual({ session: 'session-1' });
+      expect(recordOpts).toEqual({ session: SESSION });
       expect(records[0]).toMatchObject({
         request_id: 'req-12345678',
         country: 'TH',
@@ -247,7 +263,7 @@ describe('BrandGroupingService (#2875)', () => {
             brand_before: null,
           }),
         }),
-        'session-1',
+        SESSION,
       );
       expect(result.grouping).toMatchObject({
         _id: String(GROUPING),
@@ -408,13 +424,13 @@ describe('BrandGroupingService (#2875)', () => {
             banner_asset: null,
           },
         },
-        { session: 'session-1' },
+        { session: SESSION },
       );
       expect(offerModel.updateOne).toHaveBeenCalledTimes(1);
       expect(offerModel.updateOne).toHaveBeenCalledWith(
         { _id: KOL, brand_id: null },
         { $set: { brand_id: SHOPEE } },
-        { session: 'session-1' },
+        { session: SESSION },
       );
       const record = groupingModel.create.mock.calls[0][0][0];
       expect(record.brand_created).toBe(false);
@@ -466,7 +482,7 @@ describe('BrandGroupingService (#2875)', () => {
         expect(brandModel.updateOne).toHaveBeenCalledWith(
           { _id: SHOPEE, disabled: { $ne: true } },
           { $set: { updatedAt: expect.any(Date) } },
-          { session: 'session-1' },
+          { session: SESSION },
         );
         expect(groupingModel.create).not.toHaveBeenCalled();
         expect(activity.appendRequired).not.toHaveBeenCalled();
@@ -545,16 +561,16 @@ describe('BrandGroupingService (#2875)', () => {
       expect(offerModel.updateOne).toHaveBeenCalledWith(
         { _id: CPS, brand_id: SHOPEE },
         { $unset: { brand_id: 1 } },
-        { session: 'session-1' },
+        { session: SESSION },
       );
       expect(offerModel.updateOne).toHaveBeenCalledWith(
         { _id: KOL, brand_id: SHOPEE },
         { $unset: { brand_id: 1 } },
-        { session: 'session-1' },
+        { session: SESSION },
       );
       expect(brandModel.deleteOne).toHaveBeenCalledWith(
         { _id: SHOPEE },
-        { session: 'session-1' },
+        { session: SESSION },
       );
       const [filter, update] = groupingModel.findOneAndUpdate.mock.calls[0];
       expect(filter).toEqual({ _id: GROUPING, status: 'applied' });
@@ -579,7 +595,7 @@ describe('BrandGroupingService (#2875)', () => {
             reverted: [String(CPS), String(KOL)],
           }),
         }),
-        'session-1',
+        SESSION,
       );
       expect(result.grouping.status).toBe('undone');
     });
@@ -699,7 +715,7 @@ describe('BrandGroupingService (#2875)', () => {
       expect(brandModel.updateOne).toHaveBeenCalledWith(
         { _id: SHOPEE, banner: `${MEDIA}/banners/shopee-cps.jpg` },
         { $unset: { banner: 1, banner_asset: 1 } },
-        { session: 'session-1' },
+        { session: SESSION },
       );
       expect(brandModel.deleteOne).not.toHaveBeenCalled();
     });
@@ -833,7 +849,7 @@ describe('BrandGroupingService (#2875)', () => {
       expect(offerModel.updateOne).toHaveBeenCalledWith(
         { _id: MALL_LINK, brand_id: MALL },
         { $set: { brand_id: brandId } },
-        { session: 'session-1' },
+        { session: SESSION },
       );
       for (const call of [
         ...brandModel.updateOne.mock.calls,
@@ -858,7 +874,7 @@ describe('BrandGroupingService (#2875)', () => {
             ],
           }),
         }),
-        'session-1',
+        SESSION,
       );
     });
 
@@ -886,7 +902,7 @@ describe('BrandGroupingService (#2875)', () => {
         brand_id: MALL,
         integration_id: MALL_LINK,
       });
-      expect(routes.session).toHaveBeenCalledWith('session-1');
+      expect(routes.session).toHaveBeenCalledWith(SESSION);
       expect(offerModel.updateOne).not.toHaveBeenCalledWith(
         { _id: MALL_LINK, brand_id: MALL },
         expect.anything(),
@@ -941,14 +957,14 @@ describe('BrandGroupingService (#2875)', () => {
         expect(offerModel.updateOne).toHaveBeenCalledWith(
           { _id: MALL_LINK, brand_id: SHOPEE },
           { $set: { brand_id: MALL } },
-          { session: 'session-1' },
+          { session: SESSION },
         );
         // Only the existence check touches the source brand. A deleted brand
         // is only switched off, so "still there" means not switched off.
         expect(brandModel.updateOne).toHaveBeenCalledWith(
           { _id: MALL, disabled: { $ne: true } },
           { $set: { updatedAt: expect.any(Date) } },
-          { session: 'session-1' },
+          { session: SESSION },
         );
         expect(brandModel.deleteOne).not.toHaveBeenCalled();
         const update = groupingModel.findOneAndUpdate.mock.calls[0][1];
@@ -968,7 +984,7 @@ describe('BrandGroupingService (#2875)', () => {
         expect(offerModel.updateOne).toHaveBeenLastCalledWith(
           { _id: MALL_LINK, brand_id: MALL },
           { $set: { brand_id: SHOPEE } },
-          { session: 'session-1' },
+          { session: SESSION },
         );
         const update = groupingModel.findOneAndUpdate.mock.calls[0][1];
         expect(update.$set.undo_result).toMatchObject({
@@ -1040,7 +1056,7 @@ describe('BrandGroupingService (#2875)', () => {
         expect(offerModel.updateOne).toHaveBeenCalledWith(
           { _id: MALL_LINK, brand_id: SHOPEE },
           { $set: { brand_id: MALL } },
-          { session: 'session-1' },
+          { session: SESSION },
         );
       });
 

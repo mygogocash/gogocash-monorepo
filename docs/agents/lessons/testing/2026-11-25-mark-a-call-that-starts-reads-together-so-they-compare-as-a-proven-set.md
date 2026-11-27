@@ -1,0 +1,5 @@
+# Mark a call that starts reads together, so its commands compare as a proven set
+
+- Lesson: In a recorded spec, wrap each call that starts its reads at once (one `Promise.all`) in `mongoCommandLog(...).concurrently(...)`. Its commands are recorded as one `{ concurrent: [...] }` entry sorted by JSON text, and the log refuses the call unless every command asked the pool for a connection before the first answer. A call that runs one `Promise.all` after another lists its rounds, as in `{ groups: [4, 2] }`. Every other command stays in wire order. Run a suspect step alone (a cold pool) to see the order the pool picks.
+- Why: When there are fewer idle connections than reads, the driver opens one connection for each waiting read and sends each read when its handshake ends. So `product-access` step 05 swapped its two grants finds on main (run `5mk5wkk4v7`), and every step with a four-read call failed when run alone. Earlier steps hid it only by opening connections first.
+- Source: #7003 (the same flake in round 1); fixed in the PR that adds this file.

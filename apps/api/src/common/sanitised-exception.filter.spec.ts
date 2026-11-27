@@ -156,7 +156,6 @@ const PINNED_FEATURE_ERROR_CODES = [
   'INVOLVE_MINT_QUOTA_RATIONED',
   'GOTOTRACK_DISABLED',
   'IDEMPOTENCY_KEY_ALREADY_SETTLED',
-  'BANK_LINK_UNAVAILABLE',
   'IN_FLIGHT',
   'REQUEST_KEY_REUSED',
   'REQUEST_ALREADY_SAVED',
@@ -336,19 +335,20 @@ describe('SanitisedExceptionFilter', () => {
     });
   });
 
+  // #6834 step 2: the GoGoSpend slip read and bank link are gone, and no route
+  // throws these codes any more, so they left the allowlist with them.
   it.each([
     'SLIP_NO_QR',
     'SLIP_OCR_EMPTY',
     'NOT_A_SLIP',
     'TOO_LARGE',
     'BAD_AMOUNT',
-  ])('given the slip-read code %s > then it reaches the client', (code) => {
-    // The add panel picks its own copy per code. Without the passthrough every
-    // failure collapses into one generic "import failed" line.
+    'BANK_LINK_UNAVAILABLE',
+  ])('given the removed GoGoSpend code %s > then it stays stripped', (code) => {
     const { body } = invoke(
       new UnprocessableEntityException({ statusCode: 422, code }),
     );
-    expect(body.code).toBe(code);
+    expect(body).not.toHaveProperty('code');
   });
 
   it('given the app update refusal > then keeps 401, the stable code and the message', () => {

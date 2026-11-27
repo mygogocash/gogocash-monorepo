@@ -1,0 +1,25 @@
+{
+  "file": "policy/policy-media-cleanup.mongo.adapter.ts",
+  "module": "policy",
+  "calls": 17,
+  "inTransaction": 13,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "PolicyMediaCleanup",
+      "calls": 11,
+      "passingSession": 9
+    },
+    {
+      "model": "PolicyLifecycleCommand",
+      "calls": 3,
+      "passingSession": 2
+    },
+    {
+      "model": "PolicyMediaWriteCommand",
+      "calls": 3,
+      "passingSession": 2
+    }
+  ]
+}

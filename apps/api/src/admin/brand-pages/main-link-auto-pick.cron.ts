@@ -16,20 +16,16 @@
  * Read on every tick, so changing it needs no code deploy. Never throws.
  */
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
-import { Model } from 'mongoose';
 
 import {
-  MULTI_LINK_PARTNER_SOURCES,
   multiLinkBrands,
   type MultiLinkCandidate,
 } from 'src/affiliate/multi-link-brands';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
-import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
-import { Offer } from 'src/offer/schemas/offer.schema';
 
 import type { AutoPickSkip } from './link-suggestion.util';
+import { BrandPagesPort } from './brand-pages.port';
 import { BrandPagesService } from './brand-pages.service';
 
 const MAIN_LINK_AUTO_PICK_ENV = 'MAIN_LINK_AUTO_PICK_ENABLED';
@@ -47,10 +43,6 @@ export function mainLinkAutoPickMode(
   if (raw === '1') return 'apply';
   return 'off';
 }
-
-/** The fields `multiLinkBrands` reads to find the brand-countries. */
-const CANDIDATE_FIELDS =
-  '_id brand_id source offer_name offer_name_display countries countries_iso is_global disabled status partner_availability cashback_allowed';
 
 export type MainLinkAutoPickReport = {
   mode: Exclude<MainLinkAutoPickMode, 'off'>;
@@ -76,7 +68,7 @@ export class MainLinkAutoPickCron {
   private readonly logger = new Logger(MainLinkAutoPickCron.name);
 
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    private readonly port: BrandPagesPort,
     private readonly brandPages: BrandPagesService,
   ) {}
 
@@ -100,16 +92,8 @@ export class MainLinkAutoPickCron {
     mode: Exclude<MainLinkAutoPickMode, 'off'>,
     now = new Date(),
   ): Promise<MainLinkAutoPickReport> {
-    const candidates = (await this.offerModel
-      .find(
-        {
-          ...ACTIVE_OFFER_FILTER,
-          source: { $in: [...MULTI_LINK_PARTNER_SOURCES] },
-          brand_id: { $ne: null },
-        },
-        CANDIDATE_FIELDS,
-      )
-      .lean()) as unknown as MultiLinkCandidate[];
+    const candidates =
+      (await this.port.multiLinkAutoPickCandidates()) as unknown as MultiLinkCandidate[];
     const countriesByBrand = new Map<string, string[]>();
     for (const pair of multiLinkBrands(candidates)) {
       countriesByBrand.set(pair.brand_id, [

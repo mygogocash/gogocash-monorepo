@@ -1,0 +1,15 @@
+{
+  "file": "admin/admin-category.mongo.adapter.ts",
+  "module": "admin",
+  "calls": 6,
+  "inTransaction": 2,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Category",
+      "calls": 6,
+      "passingSession": 2
+    }
+  ]
+}

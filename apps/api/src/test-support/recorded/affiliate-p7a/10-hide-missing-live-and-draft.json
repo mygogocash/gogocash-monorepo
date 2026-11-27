@@ -61,6 +61,14 @@
           "brand_id": null,
           "name": "Rejected Live",
           "live": false
+        },
+        {
+          "_id": "65e10000000000000000001f",
+          "offer_id": 2009,
+          "source": "optimise",
+          "brand_id": null,
+          "name": "Disabled Approved",
+          "live": false
         }
       ],
       "live": {
@@ -325,6 +333,9 @@
               },
               {
                 "$oid": "65e100000000000000000019"
+              },
+              {
+                "$oid": "65e10000000000000000001f"
               }
             ]
           },
@@ -394,6 +405,9 @@
               },
               {
                 "$oid": "65e100000000000000000019"
+              },
+              {
+                "$oid": "65e10000000000000000001f"
               }
             ]
           },
@@ -1015,6 +1029,62 @@
             "$date": "2026-11-17T05:10:00.000Z"
           }
         }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e10000000000000000001f"
+          },
+          "offer_id": 2009,
+          "merchant_id": 20090,
+          "offer_name": "Disabled Approved",
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "countries_iso": [],
+          "commissions": [],
+          "special_commissions": [],
+          "disabled": true,
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "source": "optimise",
+          "partner_availability": "unavailable",
+          "partner_last_sync_state": "succeeded",
+          "cashback_allowed": true,
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "status": "approved",
+          "is_global": false,
+          "is_platform": false,
+          "competitor_rates": [],
+          "createdAt": {
+            "$date": "2026-11-17T05:10:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T05:10:00.000Z"
+          },
+          "partner_hidden_at": {
+            "$date": "2026-11-17T05:10:00.000Z"
+          },
+          "partner_hidden_by_id": "catalogue-sync:optimise:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+          "partner_hidden_by_label": "Optimise catalogue sync LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+          "partner_hidden_by_type": "system",
+          "partner_hidden_reason": "partner_dropped",
+          "partner_hidden_was_live": false,
+          "partner_last_sync_error": null,
+          "partner_last_synced_at": {
+            "$date": "2026-11-17T05:10:00.000Z"
+          }
+        }
       }
     ],
     "baselineChanges": [],
@@ -1349,6 +1419,50 @@
         "affiliate_network_id": null,
         "deeplink_store_id": null,
         "status": "rejected",
+        "is_global": false,
+        "is_platform": false,
+        "competitor_rates": [],
+        "__v": 0,
+        "createdAt": "2026-11-17T05:10:00.000Z",
+        "updatedAt": "2026-11-17T05:10:00.000Z",
+        "partner_hidden_at": "2026-11-17T05:10:00.000Z",
+        "partner_hidden_by_id": "catalogue-sync:optimise:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "partner_hidden_by_label": "Optimise catalogue sync LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+        "partner_hidden_by_type": "system",
+        "partner_hidden_reason": "partner_dropped",
+        "partner_hidden_was_live": false,
+        "partner_last_sync_error": null,
+        "partner_last_synced_at": "2026-11-17T05:10:00.000Z"
+      },
+      {
+        "_id": "fixed:65e10000000000000000001f",
+        "offer_id": 2009,
+        "merchant_id": 20090,
+        "offer_name": "Disabled Approved",
+        "merchant_domains": [],
+        "is_require_approval": 0,
+        "tracking_period_mode": "auto",
+        "flow_type": "three_step",
+        "marketplace_store_offer": false,
+        "countries_iso": [],
+        "commissions": [],
+        "special_commissions": [],
+        "disabled": true,
+        "extra_point": 1,
+        "product_type": [],
+        "upsize_start_date": null,
+        "upsize_end_date": null,
+        "upsize_start_time": null,
+        "upsize_end_time": null,
+        "upsize_special_commission": null,
+        "upsize_max_cap": null,
+        "source": "optimise",
+        "partner_availability": "unavailable",
+        "partner_last_sync_state": "succeeded",
+        "cashback_allowed": true,
+        "affiliate_network_id": null,
+        "deeplink_store_id": null,
+        "status": "approved",
         "is_global": false,
         "is_platform": false,
         "competitor_rates": [],

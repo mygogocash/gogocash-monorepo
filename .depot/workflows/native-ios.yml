@@ -14,7 +14,7 @@ name: Native iOS (EAS cloud from Depot)
 # The practical consequences, so nobody reads the asymmetry as an oversight:
 #   - the Depot runner is small on purpose (it waits on a network call, it does not compile)
 #   - EAS cloud cache applies here, unlike the Android local path which forfeits it
-#   - the `enable_sccache` knob from Android is meaningless here and is absent
+#   - there is no sccache knob; Android's went with its shared cache (#7011 item 4)
 #
 # Credentials and versioning stay with EAS in both cases (appVersionSource: remote).
 #

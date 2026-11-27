@@ -1,0 +1,68 @@
+{
+  "call": {
+    "method": "PATCH"
+  },
+  "output": {
+    "status": 409,
+    "headers": {
+      "content-length": "191",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bf-9746pDM5Gv9rSW8DmwGrz1AZ0TU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Draft changed or is no longer editable",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/legal-documents/programme-notes-ph/drafts/64b200000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "findAndModify",
+        "findAndModify": "legal_document_revisions",
+        "query": {
+          "_id": {
+            "$oid": "64b200000000000000000001"
+          },
+          "slug": "programme-notes-ph",
+          "publication_status": "draft",
+          "revision": 5
+        },
+        "remove": false,
+        "new": true,
+        "upsert": false,
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "updated_by": "recorder-admin",
+            "title": "Updated title",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "autocommit": false,
+        "startTransaction": true
+      }
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "PATCH /admin/legal-documents/programme-notes-ph/drafts/64b200000000000000000001 -> 409: Draft changed or is no longer editable",
+          "ConflictException: Draft changed or is no longer editable"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "call": {
+    "fn": "auditPartnerSyncCommercialChange"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "activityCalls": 1
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "error",
+        "message": "Partner sync commercial audit not saved for 65e100000000000000000002: commercial audit down"
+      }
+    ],
+    "commands": [],
+    "activityCalls": [
+      {
+        "actor_type": "system",
+        "actor_id": "catalogue-sync:optimise:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "actor_label": "Optimise catalogue sync LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+        "action": "offer.partner_sync.updated",
+        "entity_type": "offer",
+        "entity_id": "65e100000000000000000002",
+        "summary": "Optimise catalogue sync LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL changed max cap on Live Shop: 500.00 → 900.00 THB · Partner sync",
+        "occurred_at": "2026-11-17T05:49:00.000Z",
+        "metadata": {
+          "changes": [
+            {
+              "field": "max_cap",
+              "from": 500,
+              "to": 900
+            }
+          ],
+          "brand_id": "65e200000000000000000099",
+          "subject_ids": [
+            "65e200000000000000000099"
+          ],
+          "source": "optimise",
+          "offer_id": 2002
+        }
+      }
+    ],
+    "alertCalls": [],
+    "offerChanges": [],
+    "baselineChanges": [],
+    "offerRows": [],
+    "baselineRows": []
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "file": "admin/brand-grouping/brand-grouping.mongo.adapter.ts",
+  "module": "admin/brand-grouping",
+  "calls": 31,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Brand",
+      "calls": 11,
+      "passingSession": 0
+    },
+    {
+      "model": "Offer",
+      "calls": 9,
+      "passingSession": 0
+    },
+    {
+      "model": "BrandGrouping",
+      "calls": 8,
+      "passingSession": 0
+    },
+    {
+      "model": "BrandRoute",
+      "calls": 3,
+      "passingSession": 0
+    }
+  ]
+}

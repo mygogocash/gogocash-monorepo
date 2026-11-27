@@ -1,0 +1,1134 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/gototrack/timeline"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "27332",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"6ac4-JEyefUV+2fgD8gMDOtR6XEjANgg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "detections": [
+        {
+          "_id": "64b000000000000000001150",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:50:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001149",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:49:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001148",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:48:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001147",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:47:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001146",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:46:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001145",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:45:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001144",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:44:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001143",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:43:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001142",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:42:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001141",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:41:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001140",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:40:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001139",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:39:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001138",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:38:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001137",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:37:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001136",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:36:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001135",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:35:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001134",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:34:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001133",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:33:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001132",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:32:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001131",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:31:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001130",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:30:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001129",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:29:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001128",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:28:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001127",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:27:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001126",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:26:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001125",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:25:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001124",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:24:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001123",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:23:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001122",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:22:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001121",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:21:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001120",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:20:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001119",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:19:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001118",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:18:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001117",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:17:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001116",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:16:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001115",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:15:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001114",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:14:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001113",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:13:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001112",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:12:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001111",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:11:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001110",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:10:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001109",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:09:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001108",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:08:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001107",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:07:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001106",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:06:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001105",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:05:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001104",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:04:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001103",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:03:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001102",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:02:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        },
+        {
+          "_id": "64b000000000000000001101",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-01T00:01:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        }
+      ],
+      "activations": [
+        {
+          "_id": "64b000000000000000001250",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:50:00.000Z",
+          "updatedAt": "2099-11-01T00:50:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001249",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:49:00.000Z",
+          "updatedAt": "2099-11-01T00:49:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001248",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:48:00.000Z",
+          "updatedAt": "2099-11-01T00:48:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001247",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:47:00.000Z",
+          "updatedAt": "2099-11-01T00:47:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001246",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:46:00.000Z",
+          "updatedAt": "2099-11-01T00:46:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001245",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:45:00.000Z",
+          "updatedAt": "2099-11-01T00:45:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001244",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:44:00.000Z",
+          "updatedAt": "2099-11-01T00:44:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001243",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:43:00.000Z",
+          "updatedAt": "2099-11-01T00:43:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001242",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:42:00.000Z",
+          "updatedAt": "2099-11-01T00:42:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001241",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:41:00.000Z",
+          "updatedAt": "2099-11-01T00:41:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001240",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:40:00.000Z",
+          "updatedAt": "2099-11-01T00:40:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001239",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:39:00.000Z",
+          "updatedAt": "2099-11-01T00:39:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001238",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:38:00.000Z",
+          "updatedAt": "2099-11-01T00:38:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001237",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:37:00.000Z",
+          "updatedAt": "2099-11-01T00:37:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001236",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:36:00.000Z",
+          "updatedAt": "2099-11-01T00:36:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001235",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:35:00.000Z",
+          "updatedAt": "2099-11-01T00:35:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001234",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:34:00.000Z",
+          "updatedAt": "2099-11-01T00:34:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001233",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:33:00.000Z",
+          "updatedAt": "2099-11-01T00:33:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001232",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:32:00.000Z",
+          "updatedAt": "2099-11-01T00:32:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001231",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:31:00.000Z",
+          "updatedAt": "2099-11-01T00:31:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001230",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:30:00.000Z",
+          "updatedAt": "2099-11-01T00:30:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001229",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:29:00.000Z",
+          "updatedAt": "2099-11-01T00:29:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001228",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:28:00.000Z",
+          "updatedAt": "2099-11-01T00:28:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001227",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:27:00.000Z",
+          "updatedAt": "2099-11-01T00:27:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001226",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:26:00.000Z",
+          "updatedAt": "2099-11-01T00:26:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001225",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:25:00.000Z",
+          "updatedAt": "2099-11-01T00:25:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001224",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:24:00.000Z",
+          "updatedAt": "2099-11-01T00:24:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001223",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:23:00.000Z",
+          "updatedAt": "2099-11-01T00:23:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001222",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:22:00.000Z",
+          "updatedAt": "2099-11-01T00:22:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001221",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:21:00.000Z",
+          "updatedAt": "2099-11-01T00:21:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001220",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:20:00.000Z",
+          "updatedAt": "2099-11-01T00:20:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001219",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:19:00.000Z",
+          "updatedAt": "2099-11-01T00:19:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001218",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:18:00.000Z",
+          "updatedAt": "2099-11-01T00:18:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001217",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:17:00.000Z",
+          "updatedAt": "2099-11-01T00:17:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001216",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:16:00.000Z",
+          "updatedAt": "2099-11-01T00:16:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001215",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:15:00.000Z",
+          "updatedAt": "2099-11-01T00:15:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001214",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:14:00.000Z",
+          "updatedAt": "2099-11-01T00:14:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001213",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:13:00.000Z",
+          "updatedAt": "2099-11-01T00:13:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001212",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:12:00.000Z",
+          "updatedAt": "2099-11-01T00:12:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001211",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:11:00.000Z",
+          "updatedAt": "2099-11-01T00:11:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001210",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:10:00.000Z",
+          "updatedAt": "2099-11-01T00:10:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001209",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:09:00.000Z",
+          "updatedAt": "2099-11-01T00:09:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001208",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:08:00.000Z",
+          "updatedAt": "2099-11-01T00:08:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001207",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:07:00.000Z",
+          "updatedAt": "2099-11-01T00:07:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001206",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:06:00.000Z",
+          "updatedAt": "2099-11-01T00:06:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001205",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:05:00.000Z",
+          "updatedAt": "2099-11-01T00:05:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001204",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:04:00.000Z",
+          "updatedAt": "2099-11-01T00:04:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001203",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:03:00.000Z",
+          "updatedAt": "2099-11-01T00:03:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001202",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:02:00.000Z",
+          "updatedAt": "2099-11-01T00:02:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000001201",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "createdAt": "2099-11-01T00:01:00.000Z",
+          "updatedAt": "2099-11-01T00:01:00.000Z"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "gogosense_user_settings",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_detection_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_activation_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_screenshot_jobs",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_detection_events",
+        "filter": {
+          "user_id": "64b000000000000000000001"
+        },
+        "limit": 50,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_activation_events",
+        "filter": {
+          "user_id": "64b000000000000000000001"
+        },
+        "limit": 50,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "AnalyticsService.capture": [],
+    "TrackingTapService": [],
+    "rows:gogosense_user_settings": [],
+    "rows:gogosense_detection_events": [],
+    "rows:gogosense_activation_events": [],
+    "rows:gogosense_screenshot_jobs": []
+  }
+}

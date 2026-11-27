@@ -91,7 +91,8 @@
           "status": 1,
           "disabled": 1,
           "cashback_allowed": 1
-        }
+        },
+        "inSession": true
       },
       {
         "op": "update",
@@ -142,7 +143,8 @@
           }
         },
         "upsert": false,
-        "multi": true
+        "multi": true,
+        "inSession": true
       },
       {
         "op": "update",
@@ -181,7 +183,8 @@
           }
         },
         "upsert": false,
-        "multi": true
+        "multi": true,
+        "inSession": true
       },
       {
         "op": "update",
@@ -208,7 +211,8 @@
           }
         },
         "upsert": false,
-        "multi": true
+        "multi": true,
+        "inSession": true
       },
       {
         "op": "find",

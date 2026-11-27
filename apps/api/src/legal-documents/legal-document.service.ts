@@ -18,8 +18,15 @@ import {
 } from '@gogocash/contracts';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import {
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
 import { User } from 'src/user/schemas/user.schema';
 import { UserReadPort } from 'src/user/user-read.port';
+import { LegalDocumentsPort } from './legal-documents.port';
 import {
   LEGAL_DOCUMENT_MAX_MARKDOWN_BYTES,
   LEGAL_DOCUMENT_MAX_SLUG_LENGTH,
@@ -46,7 +53,6 @@ import { DEFAULT_MARKET, type Market } from 'src/utils/market';
 import {
   legalLocaleForSlug,
   legalMarketForSlug,
-  LEGAL_MARKET_VARIANT_SLUG_PATTERN,
   type LegalLocale,
 } from './legal-locales';
 import { LegalDocument } from './schemas/legal-document.schema';
@@ -309,13 +315,37 @@ export class LegalDocumentService {
     private readonly activity: AdminActivityService,
     @Inject(UserReadPort)
     private readonly users: UserReadPort = userReadWhenOmitted,
+    @Inject(LegalDocumentsPort)
+    private readonly documentsPort?: LegalDocumentsPort,
+    @Inject(TransactionPort)
+    private readonly transactions?: TransactionPort,
   ) {}
 
+  private legalPort(): LegalDocumentsPort {
+    if (!this.documentsPort) {
+      throw new Error('LegalDocumentsPort was not provided');
+    }
+    return this.documentsPort;
+  }
+
+  private inTransaction<T>(
+    fn: (tx: TransactionToken) => Promise<T>,
+  ): Promise<T> {
+    if (!this.transactions) {
+      throw new Error('TransactionPort was not provided');
+    }
+    return this.transactions.run(fn);
+  }
+
+  private isDraftUniquenessError(error: unknown): boolean {
+    const cause = error instanceof DuplicateKeyError ? error.cause : error;
+    return String(
+      (cause as { message?: unknown } | null)?.message ?? '',
+    ).includes('uniq_editable_legal_draft_per_slug');
+  }
+
   async listPublic(now = new Date()) {
-    const definitions = await this.documentModel
-      .find({ archived_at: null })
-      .select('slug')
-      .lean();
+    const definitions = await this.legalPort().listActiveSlugs();
     const rows = await Promise.all(
       definitions.map((definition) =>
         this.findCurrentRow(definition.slug, now),
@@ -382,22 +412,15 @@ export class LegalDocumentService {
     this.assertSlug(slug);
     this.assertVersion(version);
     await this.assertActiveDefinition(slug);
-    const row = await this.revisionModel
-      .findOne({
-        slug,
-        version,
-        publication_status: { $in: PUBLIC_STATUSES },
-        effective_at: { $lte: now },
-      })
-      .lean();
+    const row = await this.legalPort().findPublicVersion(slug, version, now);
     if (!row) throw new NotFoundException('Legal document version not found');
     return asPublic(row);
   }
 
   async getAdminDocuments(): Promise<AdminV2LegalDocumentsResponse> {
     const [documents, revisions] = await Promise.all([
-      this.documentModel.find().sort({ slug: 1 }).lean(),
-      this.revisionModel.find().sort({ slug: 1, createdAt: -1 }).lean(),
+      this.legalPort().listAdminDocuments(),
+      this.legalPort().listAdminRevisions(),
     ]);
     return {
       documents: documents.map((row) => this.asAdminDefinition(row)),
@@ -413,31 +436,26 @@ export class LegalDocumentService {
       type: dto.type,
       version: dto.version,
     });
-    const session = await this.connection.startSession();
     try {
-      let created: unknown;
-      await session.withTransaction(async () => {
-        const definition = await this.documentModel.create(
-          [
-            {
-              slug: dto.slug,
-              type: dto.type,
-              ...(dto.type === 'general' ? {} : { singleton_key: dto.type }),
-              // The singleton slot is (singleton_key, market) since #1907, so
-              // a market variant occupies its own slot instead of colliding
-              // with the base document. Base documents stay unmarked.
-              ...(market ? { market } : {}),
-              revision: 0,
-              archived_at: null,
-            },
-          ],
-          { session },
+      const created = await this.inTransaction(async (tx) => {
+        const definition = await this.legalPort().insertDefinition(
+          {
+            slug: dto.slug,
+            type: dto.type,
+            ...(dto.type === 'general' ? {} : { singleton_key: dto.type }),
+            // The singleton slot is (singleton_key, market) since #1907, so
+            // a market variant occupies its own slot instead of colliding
+            // with the base document. Base documents stay unmarked.
+            ...(market ? { market } : {}),
+            revision: 0,
+            archived_at: null,
+          },
+          tx,
         );
-        const revision = await this.revisionModel.create(
-          [this.draftPayload(dto, actor.id, markdown)],
-          { session },
+        const revision = await this.legalPort().insertRevision(
+          this.draftPayload(dto, actor.id, markdown) as never,
+          tx,
         );
-        created = revision[0].toObject();
         await this.activity.appendRequired(
           {
             actor_type: 'admin',
@@ -445,7 +463,7 @@ export class LegalDocumentService {
             actor_label: actor.label,
             action: 'legal_document.created',
             entity_type: 'legal_document',
-            entity_id: String(definition[0]._id),
+            entity_id: String(definition._id),
             summary: `Created legal document ${dto.slug}`,
             metadata: {
               slug: dto.slug,
@@ -454,21 +472,21 @@ export class LegalDocumentService {
               content_sha256: legalContentSha256(markdown),
             },
           },
-          session,
+          mongoSessionOf(tx),
         );
+        return revision;
       });
       return this.asAdminRevision(created);
-    } catch (error: any) {
+    } catch (error) {
       if (this.isDraftUniquenessError(error)) {
         throw new ConflictException('An editable draft already exists');
       }
-      if (error?.code === 11000)
+      if (error instanceof DuplicateKeyError) {
         throw new ConflictException(
           'Legal document slug or version already exists',
         );
+      }
       throw error;
-    } finally {
-      await session.endSession();
     }
   }
 
@@ -479,26 +497,18 @@ export class LegalDocumentService {
   ) {
     this.assertSlug(slug);
     const definition = await this.assertActiveDefinition(slug);
-    const source = await this.revisionModel
-      .findOne({ slug, publication_status: { $in: PUBLIC_STATUSES } })
-      .sort({ effective_at: -1, _id: -1 })
-      .lean();
+    const source = await this.legalPort().findLatestPublicRevision(slug);
     if (!source)
       throw new NotFoundException('Published source version not found');
-    const session = await this.connection.startSession();
     try {
-      let created: any;
-      await session.withTransaction(async () => {
-        const [revision] = await this.revisionModel.create(
-          [
-            {
-              ...this.cloneDraftPayload(source, dto, actor.id),
-              type: definition.type,
-            },
-          ],
-          { session },
+      const created = await this.inTransaction(async (tx) => {
+        const revision = await this.legalPort().insertRevision(
+          {
+            ...this.cloneDraftPayload(source, dto, actor.id),
+            type: definition.type,
+          } as never,
+          tx,
         );
-        created = revision.toObject();
         await this.activity.appendRequired(
           {
             actor_type: 'admin',
@@ -516,19 +526,19 @@ export class LegalDocumentService {
               revision: 0,
             },
           },
-          session,
+          mongoSessionOf(tx),
         );
+        return revision;
       });
       return this.asAdminRevision(created);
-    } catch (error: any) {
+    } catch (error) {
       if (this.isDraftUniquenessError(error)) {
         throw new ConflictException('An editable draft already exists');
       }
-      if (error?.code === 11000)
+      if (error instanceof DuplicateKeyError) {
         throw new ConflictException('Legal document version already exists');
+      }
       throw error;
-    } finally {
-      await session.endSession();
     }
   }
 
@@ -553,54 +563,44 @@ export class LegalDocumentService {
       patch.markdown = markdown;
       patch.content_sha256 = legalContentSha256(markdown);
     }
-    const session = await this.connection.startSession();
-    try {
-      let updated: any;
-      await session.withTransaction(async () => {
-        updated = await this.revisionModel
-          .findOneAndUpdate(
-            {
-              _id: id,
-              slug,
-              publication_status: 'draft',
-              revision: dto.expectedRevision,
-            },
-            { $set: patch, $inc: { revision: 1 } },
-            { returnDocument: 'after', runValidators: true, session },
-          )
-          .lean();
-        if (!updated) {
-          throw new ConflictException('Draft changed or is no longer editable');
-        }
-        assertLegalMarkdown(updated.markdown, {
-          slug,
-          type: updated.type,
-          version: updated.version,
-        });
-        await this.activity.appendRequired(
-          {
-            actor_type: 'admin',
-            actor_id: actor.id,
-            actor_label: actor.label,
-            action: 'legal_document.draft_updated',
-            entity_type: 'legal_document_revision',
-            entity_id: id,
-            summary: `Updated draft ${slug} ${updated.version}`,
-            metadata: {
-              slug,
-              version: updated.version,
-              content_sha256: updated.content_sha256,
-              effective_at: iso(updated.effective_at),
-              revision: updated.revision,
-            },
-          },
-          session,
-        );
+    const updated = await this.inTransaction(async (tx) => {
+      const row = await this.legalPort().updateDraft(
+        id,
+        slug,
+        dto.expectedRevision,
+        patch as never,
+        tx,
+      );
+      if (!row) {
+        throw new ConflictException('Draft changed or is no longer editable');
+      }
+      assertLegalMarkdown(String(row.markdown), {
+        slug,
+        type: row.type as never,
+        version: String(row.version),
       });
-      return this.asAdminRevision(updated);
-    } finally {
-      await session.endSession();
-    }
+      await this.activity.appendRequired(
+        {
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'legal_document.draft_updated',
+          entity_type: 'legal_document_revision',
+          entity_id: id,
+          summary: `Updated draft ${slug} ${row.version}`,
+          metadata: {
+            slug,
+            version: row.version,
+            content_sha256: row.content_sha256,
+            effective_at: iso(row.effective_at as never),
+            revision: row.revision,
+          },
+        },
+        mongoSessionOf(tx),
+      );
+      return row;
+    });
+    return this.asAdminRevision(updated);
   }
 
   async publishDraft(
@@ -612,7 +612,7 @@ export class LegalDocumentService {
     this.assertSlug(slug);
     if (!Types.ObjectId.isValid(id))
       throw new BadRequestException('Invalid draft id');
-    const draft = await this.revisionModel.findOne({ _id: id, slug }).lean();
+    const draft = await this.legalPort().findRevision(id, slug);
     if (!draft) throw new NotFoundException('Legal document draft not found');
     this.assertPublishableSnapshot(draft);
     const payloadHash = createHash('sha256')
@@ -631,32 +631,22 @@ export class LegalDocumentService {
     const now = new Date();
     const status =
       new Date(draft.effective_at) > now ? 'scheduled' : 'published';
-    const session = await this.connection.startSession();
     try {
-      let published: unknown;
-      await session.withTransaction(async () => {
-        published = await this.revisionModel
-          .findOneAndUpdate(
-            {
-              _id: id,
-              slug,
-              publication_status: 'draft',
-              revision: dto.expectedRevision,
-            },
-            {
-              $set: {
-                publication_status: status,
-                published_at: now,
-                published_by: actor.id,
-                publish_request_key: dto.requestKey.trim(),
-                publish_payload_hash: payloadHash,
-              },
-              $inc: { revision: 1 },
-            },
-            { returnDocument: 'after', session, runValidators: true },
-          )
-          .lean();
-        if (!published)
+      const published = await this.inTransaction(async (tx) => {
+        const row = await this.legalPort().publishDraft(
+          id,
+          slug,
+          dto.expectedRevision,
+          {
+            publication_status: status,
+            published_at: now,
+            published_by: actor.id,
+            publish_request_key: dto.requestKey.trim(),
+            publish_payload_hash: payloadHash,
+          },
+          tx,
+        );
+        if (!row)
           throw new ConflictException('Draft changed before publication');
         await this.activity.appendRequired(
           {
@@ -675,16 +665,16 @@ export class LegalDocumentService {
               status,
             },
           },
-          session,
+          mongoSessionOf(tx),
         );
+        return row;
       });
       return this.asAdminRevision(published);
-    } catch (error: any) {
-      if (error?.code === 11000)
+    } catch (error) {
+      if (error instanceof DuplicateKeyError) {
         throw new ConflictException('requestKey was already used');
+      }
       throw error;
-    } finally {
-      await session.endSession();
     }
   }
 
@@ -695,53 +685,40 @@ export class LegalDocumentService {
     actor: AdminActor,
   ) {
     const now = new Date();
-    const session = await this.connection.startSession();
-    try {
-      let cancelled: unknown;
-      await session.withTransaction(async () => {
-        cancelled = await this.revisionModel
-          .findOneAndUpdate(
-            {
-              slug,
-              version,
-              publication_status: 'scheduled',
-              effective_at: { $gt: now },
-              revision: dto.expectedRevision,
-            },
-            {
-              $set: {
-                publication_status: 'cancelled',
-                cancelled_at: now,
-                cancelled_by: actor.id,
-                cancellation_reason: dto.reason.trim(),
-              },
-              $inc: { revision: 1 },
-            },
-            { returnDocument: 'after', session, runValidators: true },
-          )
-          .lean();
-        if (!cancelled)
-          throw new ConflictException(
-            'Scheduled version changed, started, or was already cancelled',
-          );
-        await this.activity.appendRequired(
-          {
-            actor_type: 'admin',
-            actor_id: actor.id,
-            actor_label: actor.label,
-            action: 'legal_document.cancelled',
-            entity_type: 'legal_document_revision',
-            entity_id: String((cancelled as any)._id),
-            summary: `Cancelled ${slug} ${version}`,
-            metadata: { slug, version, reason: dto.reason.trim() },
-          },
-          session,
+    const cancelled = await this.inTransaction(async (tx) => {
+      const row = await this.legalPort().cancelScheduled(
+        slug,
+        version,
+        dto.expectedRevision,
+        now,
+        {
+          publication_status: 'cancelled',
+          cancelled_at: now,
+          cancelled_by: actor.id,
+          cancellation_reason: dto.reason.trim(),
+        },
+        tx,
+      );
+      if (!row)
+        throw new ConflictException(
+          'Scheduled version changed, started, or was already cancelled',
         );
-      });
-      return this.asAdminRevision(cancelled);
-    } finally {
-      await session.endSession();
-    }
+      await this.activity.appendRequired(
+        {
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'legal_document.cancelled',
+          entity_type: 'legal_document_revision',
+          entity_id: String(row._id),
+          summary: `Cancelled ${slug} ${version}`,
+          metadata: { slug, version, reason: dto.reason.trim() },
+        },
+        mongoSessionOf(tx),
+      );
+      return row;
+    });
+    return this.asAdminRevision(cancelled);
   }
 
   async archiveDocument(
@@ -749,47 +726,33 @@ export class LegalDocumentService {
     dto: ArchiveLegalDocumentDto,
     actor: AdminActor,
   ) {
-    const session = await this.connection.startSession();
-    try {
-      let archived: unknown;
-      await session.withTransaction(async () => {
-        archived = await this.documentModel
-          .findOneAndUpdate(
-            {
-              slug,
-              type: 'general',
-              archived_at: null,
-              revision: dto.expectedRevision,
-            },
-            {
-              $set: { archived_at: new Date(), archived_by: actor.id },
-              $inc: { revision: 1 },
-            },
-            { returnDocument: 'after', session, runValidators: true },
-          )
-          .lean();
-        if (!archived)
-          throw new ForbiddenException(
-            'Only an active general legal document can be archived',
-          );
-        await this.activity.appendRequired(
-          {
-            actor_type: 'admin',
-            actor_id: actor.id,
-            actor_label: actor.label,
-            action: 'legal_document.archived',
-            entity_type: 'legal_document',
-            entity_id: String((archived as any)._id),
-            summary: `Archived legal document ${slug}`,
-            metadata: { slug, reason: dto.reason.trim() },
-          },
-          session,
+    const archived = await this.inTransaction(async (tx) => {
+      const row = await this.legalPort().archiveDocument(
+        slug,
+        dto.expectedRevision,
+        { archived_at: new Date(), archived_by: actor.id },
+        tx,
+      );
+      if (!row)
+        throw new ForbiddenException(
+          'Only an active general legal document can be archived',
         );
-      });
-      return this.asAdminDefinition(archived);
-    } finally {
-      await session.endSession();
-    }
+      await this.activity.appendRequired(
+        {
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'legal_document.archived',
+          entity_type: 'legal_document',
+          entity_id: String(row._id),
+          summary: `Archived legal document ${slug}`,
+          metadata: { slug, reason: dto.reason.trim() },
+        },
+        mongoSessionOf(tx),
+      );
+      return row;
+    });
+    return this.asAdminDefinition(archived);
   }
 
   /**
@@ -801,23 +764,7 @@ export class LegalDocumentService {
    * optional and `legalAvailabilityReadiness` skips them.
    */
   async availabilityReadiness(now = new Date()) {
-    const revisions = await this.revisionModel
-      .find(
-        { type: { $in: ['terms_of_service', 'privacy_notice'] } },
-        // Readiness only needs these six fields. Without the projection every
-        // revision's full `markdown` body is pulled over the wire on an
-        // unauthenticated route.
-        {
-          _id: 0,
-          slug: 1,
-          type: 1,
-          version: 1,
-          publication_status: 1,
-          effective_at: 1,
-          content_sha256: 1,
-        },
-      )
-      .lean();
+    const revisions = await this.legalPort().listAvailabilityRevisions();
     return legalAvailabilityReadiness(
       revisions as unknown as LegalAvailabilityRecord[],
       now,
@@ -832,18 +779,7 @@ export class LegalDocumentService {
    * and hash every market's users are held to.
    */
   async currentTermsTarget(now = new Date()) {
-    const current = await this.revisionModel
-      .findOne({
-        type: 'terms_of_service',
-        slug: { $not: LEGAL_MARKET_VARIANT_SLUG_PATTERN },
-        publication_status: { $in: PUBLIC_STATUSES },
-        effective_at: { $lte: now },
-      })
-      // TermsAcceptanceGuard calls this on most authenticated requests; the
-      // markdown body can be 100+ KB and only these three fields are read.
-      .select('version content_sha256 effective_at')
-      .sort({ effective_at: -1, _id: -1 })
-      .lean();
+    const current = await this.legalPort().findCurrentTerms(now);
     if (!current)
       throw new ServiceUnavailableException('Current Terms are not effective');
     return {
@@ -1049,15 +985,6 @@ export class LegalDocumentService {
     if (!isSafeLegalVersion(version)) {
       throw new BadRequestException('Invalid legal document version');
     }
-  }
-
-  private isDraftUniquenessError(error: any): boolean {
-    return (
-      error?.code === 11000 &&
-      String(error?.message ?? '').includes(
-        'uniq_editable_legal_draft_per_slug',
-      )
-    );
   }
 
   private assertPublishableSnapshot(draft: any): void {

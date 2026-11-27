@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/flash-sales?market=VN"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "16",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10-CB7NgkJJLVB1gSkENF6t41oXlww\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "campaigns": []
+    }
+  },
+  "effects": {
+    "commands": [],
+    "warnings": [],
+    "tables": {
+      "campaigns": [
+        {
+          "_id": {
+            "$oid": "65a000000000000000000001"
+          },
+          "market": "VN",
+          "title": "Vietnam",
+          "subtitle": "Vietnam subtitle",
+          "starts_at": {
+            "$date": "2026-11-15T04:00:00.000Z"
+          },
+          "ends_at": {
+            "$date": "2026-11-15T08:00:00.000Z"
+          },
+          "enabled": true,
+          "items": [],
+          "created_by": "seed-admin",
+          "updated_by": "seed-admin",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      ],
+      "locks": [],
+      "activity": []
+    }
+  }
+}

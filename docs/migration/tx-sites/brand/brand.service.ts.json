@@ -1,0 +1,182 @@
+{
+  "file": "brand/brand.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "brand/brand.service.ts",
+      "enclosing": "BrandService.create > enforced",
+      "via": "withIntegrityMutation",
+      "ordinal": 1,
+      "models": [
+        "brandModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.assertSlugAvailability",
+        "this.mediaRegistry.touchAttachInSession"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "brand/brand.service.ts",
+      "enclosing": "BrandService.createWithMedia",
+      "via": "execute",
+      "ordinal": 1,
+      "models": [
+        "brandModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.assertSlugAvailability"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "brand/brand.service.ts",
+      "enclosing": "BrandService.updateMedia",
+      "via": "execute",
+      "ordinal": 1,
+      "models": [
+        "brandModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "brand/brand.service.ts",
+      "enclosing": "BrandService.attachIntegration > enforced",
+      "via": "withIntegrityMutation",
+      "ordinal": 1,
+      "models": [
+        "brandModel",
+        "offerModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.attachIntegrationInSession"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "brand/brand.service.ts",
+      "enclosing": "BrandService.persistIntegrationSyncOutcome > enforced",
+      "via": "withIntegrityMutation",
+      "ordinal": 1,
+      "models": [
+        "offerModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "persist",
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "brand/brand.service.ts",
+      "enclosing": "BrandService.upsertRoute > enforced",
+      "via": "withIntegrityMutation",
+      "ordinal": 1,
+      "models": [
+        "brandModel",
+        "brandRouteModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.upsertRouteInSession"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "brand/brand.service.ts",
+      "enclosing": "BrandService.reviewProductImport > enforced",
+      "via": "withIntegrityMutation",
+      "ordinal": 1,
+      "models": [
+        "catalogProductModel",
+        "productImportModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.reviewProductImportInSession"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "brand/brand.service.ts",
+      "enclosing": "BrandService.update > enforced",
+      "via": "withIntegrityMutation",
+      "ordinal": 1,
+      "models": [
+        "brandModel",
+        "offerModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.assertSlugAvailability",
+        "this.mediaRegistry.touchAttachInSession"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "brand/brand.service.ts",
+      "enclosing": "BrandService.softDelete > enforced",
+      "via": "withIntegrityMutation",
+      "ordinal": 1,
+      "models": [
+        "brandModel",
+        "offerModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "guard"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "brand/brand.service.ts",
+      "enclosing": "BrandService.switchBrand > enforced",
+      "via": "withIntegrityMutation",
+      "ordinal": 1,
+      "models": [
+        "brandModel",
+        "offerModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "switchOff"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "brand/brand.service.ts",
+      "enclosing": "BrandService.switchBrand > enforced",
+      "via": "withIntegrityMutation",
+      "ordinal": 2,
+      "models": [
+        "brandModel",
+        "offerModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "switchOn"
+      ],
+      "unresolved": false
+    }
+  ]
+}

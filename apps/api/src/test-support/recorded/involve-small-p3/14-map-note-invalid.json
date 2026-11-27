@@ -1,0 +1,25 @@
+{
+  "call": {
+    "service": "RejectionReasonService",
+    "method": "mapNote",
+    "note": "   ",
+    "type": "other"
+  },
+  "output": {
+    "result": {
+      "error": "note_required"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "warnings": [],
+    "unmapped_rejection_notes": [],
+    "rejection_reason_note_maps": [],
+    "affiliate_mint_reservations": [],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
+    "opsAlertCalls": []
+  }
+}

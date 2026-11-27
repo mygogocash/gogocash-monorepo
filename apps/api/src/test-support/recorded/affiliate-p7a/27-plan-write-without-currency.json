@@ -50,7 +50,7 @@
         "offer_name": "Plain Shop",
         "merchant_domains": [],
         "is_require_approval": 0,
-        "currency": "THB",
+        "currency": "USD",
         "tracking_period_mode": "auto",
         "flow_type": "three_step",
         "marketplace_store_offer": false,

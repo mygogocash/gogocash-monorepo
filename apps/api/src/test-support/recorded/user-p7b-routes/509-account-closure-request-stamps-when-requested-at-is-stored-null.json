@@ -1,0 +1,101 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/user/account-deletion"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "51",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"33-eANrjsjPqrijE7Otxbhu9ap1f9E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "deletionScheduledFor": "2026-12-15T13:29:00.000Z"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "639901000000000000000029"
+          },
+          "deletion_requested_at": null
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T13:29:00.000Z"
+            },
+            "deletion_scheduled_for": {
+              "$date": "2026-12-15T13:29:00.000Z"
+            },
+            "deletion_requested_at": {
+              "$date": "2026-11-15T13:29:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "sort": null,
+        "fields": null
+      }
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "639901000000000000000029"
+            },
+            "address": "0x0000000000000000000000000000000000000029",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "deletion_requested_at": {
+              "$date": "2026-11-15T13:29:00.000Z"
+            },
+            "deletion_scheduled_for": {
+              "$date": "2026-12-15T13:29:00.000Z"
+            },
+            "email": "member.41@example.invalid",
+            "id_firebase": "synthetic-firebase-41",
+            "market": "TH",
+            "mobile": "0800000041",
+            "mycashback_linked_ids": [],
+            "updatedAt": {
+              "$date": "2026-11-15T13:29:00.000Z"
+            },
+            "username": "synthetic_member_41"
+          }
+        }
+      ]
+    },
+    "activity": [],
+    "standInCalls": [
+      [
+        "analytics.capture",
+        "data_deletion_requested",
+        {
+          "userId": "639901000000000000000029",
+          "distinctId": "639901000000000000000029",
+          "platform": "api"
+        },
+        {
+          "request_id": "639901000000000000000029",
+          "scope": "account"
+        }
+      ],
+      [
+        "accountClosurePayout",
+        "639901000000000000000029"
+      ]
+    ],
+    "logs": []
+  }
+}

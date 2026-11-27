@@ -1,0 +1,135 @@
+{
+  "call": {
+    "call": "createNextDraft activity down"
+  },
+  "output": {
+    "status": "error",
+    "error": {
+      "kind": "store",
+      "name": "MongoServerError",
+      "code": 166,
+      "codeName": null,
+      "message": "Namespace recorded_db.admin_activity_events_down is a view, not a collection"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_documents",
+        "filter": {
+          "slug": "programme-notes-ph",
+          "archived_at": null
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "slug": "programme-notes-ph",
+          "publication_status": {
+            "$in": [
+              "published",
+              "scheduled"
+            ]
+          }
+        },
+        "sort": {
+          "$map": [
+            [
+              "effective_at",
+              -1
+            ],
+            [
+              "_id",
+              -1
+            ]
+          ]
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "insert",
+        "insert": "legal_document_revisions",
+        "documents": [
+          {
+            "slug": "programme-notes-ph",
+            "type": "general",
+            "title": "Recorded document",
+            "version": "2.0",
+            "effective_at": {
+              "$date": "2026-12-01T05:00:00.000Z"
+            },
+            "markdown": "# Programme notes\n\nSynthetic English paragraph for a recorded legal document.\n\n**Version:** 1.0\n\n**Bersyon:** 1.0",
+            "content_sha256": "742e6e4dc012d0fb1c5e18708d2b3a136dd015d24f61e061e69bc85c2d6d63df",
+            "publication_status": "draft",
+            "revision": 0,
+            "navigation": {
+              "profile": true,
+              "footer": false,
+              "label_en": "Notes",
+              "label_th": "Mga Tala",
+              "order": 1
+            },
+            "created_by": "recorder-admin",
+            "updated_by": "recorder-admin",
+            "_id": {
+              "$oid": "6af93c5009030909030000dd"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true,
+        "autocommit": false,
+        "startTransaction": true
+      },
+      {
+        "commandName": "insert",
+        "insert": "admin_activity_events_down",
+        "documents": [
+          {
+            "occurred_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "actor_type": "admin",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@gogocash.co",
+            "action": "legal_document.draft_created",
+            "entity_type": "legal_document_revision",
+            "entity_id": "6af93c5009030909030000dd",
+            "summary": "Created draft programme-notes-ph 2.0",
+            "metadata": {
+              "slug": "programme-notes-ph",
+              "version": "2.0",
+              "content_sha256": "742e6e4dc012d0fb1c5e18708d2b3a136dd015d24f61e061e69bc85c2d6d63df",
+              "effective_at": "2026-12-01T05:00:00.000Z",
+              "revision": 0
+            },
+            "_id": {
+              "$oid": "6af93c5009030909030000de"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true,
+        "autocommit": false
+      }
+    ],
+    "logs": [],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

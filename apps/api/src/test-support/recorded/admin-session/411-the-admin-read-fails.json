@@ -1,0 +1,60 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/session/mcp/exchange",
+    "headers": {},
+    "body": {
+      "accessToken": "synthetic-access-token-admin-2"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "128",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"80-SvNBd3z/c93HfsNlr3CKuLrwTDc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T11:51:00.000Z",
+      "path": "/admin/session/mcp/exchange"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/session/mcp/exchange -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "UserAdmin",
+        "method": "findOne",
+        "nth": 1,
+        "call": [
+          {
+            "email": {
+              "$eq": "admin-2@example.invalid"
+            }
+          }
+        ]
+      }
+    ],
+    "rawFailures": [],
+    "outbound": [],
+    "accessCheck": [
+      [
+        "synthetic-access-token-admin-2"
+      ]
+    ]
+  }
+}

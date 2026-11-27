@@ -1,35 +1,69 @@
-# Native Depot CI — label-gated auto-merge.
+# Native Depot CI — label-gated auto-merge, run only from main's copy.
 #
 # GitHub's built-in auto-merge needs branch protection with required checks,
 # which the Free plan does not offer on private repos (.githooks/pre-push
 # documents this). This workflow is the substitute: labeling a PR `automerge`
 # is the standing instruction "squash-merge this when CI passes".
 #
+# A pull request cannot start this workflow (secret scoping, step 1, 26 Nov
+# 2026). A pull request run runs the pull request's own copy of each workflow
+# it triggers, and probes 4 and 5 (Drafts #7070 and #7072) found that such a
+# run receives GH_AUTOMATION_PAT. So the merge runs only from main's copy: a
+# schedule (Depot runs a schedule from the default branch) and a manual
+# dispatch on main. Each run sweeps every open PR labelled `automerge` and
+# applies the rules below to each, the rules a labeled or synchronize run
+# applied before. scripts/ci-workflows.test.mjs fails on any workflow a pull
+# request can start that names a secret.
+#
+# Why every 30 minutes: a labelled PR then merges at most about half an hour
+# after its CI gate passes; every 15 minutes would double the runs for a
+# quarter of an hour less wait.
+# Cost: each sweep is one light job (depot-ubuntu-24.04, 2 vCPU: $0.006 a
+# minute at Depot's $0.00005 per vCPU-second, docs/eas-build-cost-reduction.md).
+# With no labelled PR it checks out main, lists and ends: at about a minute a
+# run (an estimate, not measured), 48 runs and 48 plan minutes ($0.29) a day,
+# about 1,440 plan minutes a month. A labelled PR whose checks are still
+# running holds the sweep until they finish, as each labeled or synchronize
+# run did before. A labelled PR that never gets a CI gate holds each sweep for
+# its 80 polls (about 38 minutes) and fails it, so the job then runs nearly
+# all the time until someone removes the label.
+#
 # Fail-closed rules:
 #   - Merges authenticate with GH_AUTOMATION_PAT (a user PAT), never the
 #     Depot app token: an app-token merge can be suppressed from triggering
 #     the downstream main-push workflows (CI on the squash commit,
 #     auto-promote), which would silently break release-readiness evidence.
-#   - The `CI gate` check must EXIST and pass on the head SHA. "Every check
-#     green" alone would merge a PR whose checks never started.
-#   - Drafts, non-main bases, and conflicting PRs are skipped, not forced.
+#   - The `CI gate` check must EXIST and pass on the head SHA, from an app in
+#     `.depot/check-run-apps.json` (main's copy), never 219785, Depot Code
+#     Access, which every job token can write as. "Every check green" alone
+#     would merge a PR whose checks never started.
+#   - Drafts and non-main bases are skipped, not forced. A PR GitHub reports
+#     as conflicting is refused visibly, not polled; a merge GitHub refuses
+#     (a conflict it had not computed yet, or a newer head) fails that PR,
+#     and the sweep goes on to the next.
 #   - Founder-locked paths never automerge. The job checks out `main` and runs
 #     that copy of `scripts/risk-tier.mjs --founder-locked` before `gh pr merge`.
-#     A founderLocked glob, `.depot/**`, `scripts/risk-tier.*`, an unreadable
-#     changed-file list, or more than 100 changed files logs and comments
-#     "founder-locked path; founder merges" and leaves the PR open.
+#     A founderLocked glob, `.depot/**`, `scripts/risk-tier.*`,
+#     `scripts/ci/main-push-reuse.mjs` (it decides whether main's CI re-runs),
+#     every repo file that script imports (the reuse decision runs them;
+#     `scripts/risk-tier.test.mjs` checks that list when it is run, and no CI
+#     job runs it yet),
+#     an unreadable changed-file list, or more than 100 changed files logs and
+#     comments "founder-locked path; founder merges" and leaves the PR open.
+#     The comment is posted once per PR: each sweep would repeat it.
 name: Automerge
 
 on:
-  pull_request:
-    # labeled: the human intent event. synchronize: new commits on an
-    # already-labeled PR re-arm the merge attempt, so one label survives
-    # follow-up pushes.
-    types: [labeled, synchronize]
+  # Every 30 minutes, at :07 and :37: off the top of the hour, and clear of
+  # promote (:17) and the branch scan (:23). Depot runs it from main.
+  schedule:
+    - cron: "7,37 * * * *"
   workflow_dispatch: {}
 
+# One sweep at a time: a sweep still polling when the next one is due leaves
+# that one waiting, never two merging at once.
 concurrency:
-  group: automerge-${{ github.event.pull_request.number || 'sweep' }}
+  group: automerge-sweep
   cancel-in-progress: false
 
 # Reads (PR metadata, check runs) use the workflow's app token — the
@@ -47,8 +81,9 @@ permissions:
 jobs:
   merge:
     name: Merge labeled PRs when checks pass
-    # Label events for other labels exit in the first step, cheaply.
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'automerge' || contains(github.event.pull_request.labels.*.name, 'automerge') }}
+    # main's copy only: a schedule, or a dispatch on main. A dispatch on any
+    # other branch, and any other event, merges nothing.
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -70,20 +105,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           AUTOMATION_PAT: ${{ secrets.GH_AUTOMATION_PAT }}
           REPO: ${{ github.repository }}
-          EVENT_PR: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
           if [ -z "${AUTOMATION_PAT:-}" ]; then
             echo "::error::GH_AUTOMATION_PAT is not configured. Create a fine-grained PAT (this repo; Contents + Pull requests read/write) and set it with: depot ci secrets set GH_AUTOMATION_PAT"
             exit 1
           fi
-
-          if [ -n "${EVENT_PR:-}" ]; then
-            prs="$EVENT_PR"
-          else
-            prs="$(gh pr list --repo "$REPO" --state open --base main \
-              --label automerge --json number --jq '.[].number')"
+          # The accepted check-run apps, from this job's checkout of main, so a
+          # pull request cannot widen the list it is judged by.
+          if ! apps="$(jq -ce '.acceptedCheckApps | select(type == "array" and length > 0 and all(.[]; type == "number" and . == floor and . > 0 and . != 219785))' .depot/check-run-apps.json 2>/dev/null)"; then
+            echo "::error::main's .depot/check-run-apps.json holds no usable accepted check-run app list; merging nothing."
+            exit 1
           fi
+
+          # Every open PR into main labelled automerge. No event names one: a
+          # sweep and a dispatch judge each PR the same way.
+          prs="$(gh pr list --repo "$REPO" --state open --base main \
+            --label automerge --json number --jq '.[].number')"
           if [ -z "$prs" ]; then
             echo "No open automerge PRs."
             exit 0
@@ -92,9 +130,13 @@ jobs:
           any_unmerged=0
           for pr in $prs; do
             echo "== PR #$pr =="
+            # One read for the rules below. The head is read here, before the
+            # founder-lock check, and the merge is bound to it
+            # (--match-head-commit): a commit pushed after this read is
+            # refused, never merged without the lock check having seen it.
             meta="$(gh pr view "$pr" --repo "$REPO" \
-              --json isDraft,baseRefName,labels,state \
-              --jq '{draft: .isDraft, base: .baseRefName, state: .state, labeled: ([.labels[].name] | index("automerge") != null)}')"
+              --json isDraft,baseRefName,labels,state,mergeable,headRefOid \
+              --jq '{draft: .isDraft, base: .baseRefName, state: .state, mergeable: .mergeable, head: .headRefOid, labeled: ([.labels[].name] | index("automerge") != null)}')"
             if [ "$(printf '%s' "$meta" | jq -r '.state')" != "OPEN" ] ||
                [ "$(printf '%s' "$meta" | jq -r '.draft')" != "false" ] ||
                [ "$(printf '%s' "$meta" | jq -r '.base')" != "main" ] ||
@@ -102,6 +144,16 @@ jobs:
               echo "skip: not an open, non-draft, automerge-labeled PR into main"
               continue
             fi
+            # A conflicting PR cannot merge, and its CI may never report: refuse
+            # it now, visibly, instead of polling it for the whole window.
+            # UNKNOWN (GitHub has not computed it yet) goes on; the merge
+            # itself refuses a conflict.
+            if [ "$(printf '%s' "$meta" | jq -r '.mergeable')" = "CONFLICTING" ]; then
+              echo "::error::PR #$pr conflicts with main; not merged. The next sweep checks it again."
+              any_unmerged=1
+              continue
+            fi
+            head_sha="$(printf '%s' "$meta" | jq -r '.head')"
 
             # Refuse founder-locked paths before any merge. The script is the
             # copy checked out from main, so this PR cannot neuter the check
@@ -112,7 +164,16 @@ jobs:
             if [ "$lock_status" -ne 0 ]; then
               echo "founder-locked path; founder merges"
               printf '%s\n' "$lock_out"
-              gh pr comment "$pr" --repo "$REPO" --body "founder-locked path; founder merges" || echo "::warning::PR #$pr refusal comment was not posted"
+              # One refusal comment per PR: a sweep every 30 minutes would
+              # otherwise post it 48 times a day. A comment list that cannot be
+              # read posts it, as every refusal did before.
+              if posted="$(gh pr view "$pr" --repo "$REPO" --json comments \
+                   --jq '[.comments[].body | select(. == "founder-locked path; founder merges")] | length' 2>/dev/null)" &&
+                 [ "$posted" -gt 0 ] 2>/dev/null; then
+                echo "PR #$pr already carries the refusal comment; not posting it again."
+              else
+                gh pr comment "$pr" --repo "$REPO" --body "founder-locked path; founder merges" || echo "::warning::PR #$pr refusal comment was not posted"
+              fi
               echo "::error::PR #$pr founder-locked path; founder merges"
               any_unmerged=1
               continue
@@ -124,37 +185,48 @@ jobs:
             # grantable permission; REST check-runs work with the granted
             # set), and errors must surface — a swallowed error reads as
             # "zero checks" and merges nothing, silently.
-            # Automerge's OWN check runs are excluded from both counts: the
-            # labeled-event run reports itself against the PR (it would wait
-            # on itself forever), and a previous failed run — e.g. before the
-            # PAT existed — would otherwise poison the PR permanently.
+            # Automerge's OWN check runs are excluded from both counts. A
+            # sweep reports against main's head, not the PR's, but until
+            # 26 Nov 2026 a pull request started this workflow and its run
+            # reported against the PR head: it would wait on itself, and a
+            # failed one (e.g. before the PAT existed) would poison the PR
+            # permanently.
             # The advisory mutation report (ci.yml `mutation`, #6454) is
             # excluded by its exact name too: it gates nothing, and it can run
             # past this poll window. Other advisory checks still count.
-            head_sha="$(gh pr view "$pr" --repo "$REPO" --json headRefOid --jq .headRefOid)"
             merged=0
             for attempt in $(seq 1 80); do
-              checks="$(gh api "repos/$REPO/commits/$head_sha/check-runs?filter=latest&per_page=100" \
-                --jq '[.check_runs[] | select((.name | contains("Automerge") | not) and .name != "CI / mutation · advisory report") | {name, status, conclusion}]')"
+              # filter=all and every page: a newer run of a name cannot hide
+              # an older one that failed or is still running.
+              checks="$(gh api --paginate "repos/$REPO/commits/$head_sha/check-runs?filter=all&per_page=100" \
+                --jq '.check_runs[] | select((.name | contains("Automerge") | not) and .name != "CI / mutation · advisory report") | {name, status, conclusion, app: .app.id} | tojson' | jq -s '.')"
               pending="$(printf '%s' "$checks" | jq '[.[] | select(.status != "completed")] | length')"
               # Allowlist, not denylist: any completed conclusion outside
               # success/skipped/neutral (action_required, startup_failure,
               # stale, failure, cancelled, timed_out, ...) blocks the merge.
               failing="$(printf '%s' "$checks" | jq '[.[] | select(.status == "completed") | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")] | length')"
-              gate_pass="$(printf '%s' "$checks" | jq '[.[] | select((.name | contains("CI gate")) and .conclusion == "success")] | length')"
+              # Only a CI gate from an accepted app passes the gate; a failing
+              # or pending run of any app still blocks above.
+              gate_pass="$(printf '%s' "$checks" | jq --argjson apps "$apps" '[.[] | select((.name | contains("CI gate")) and .status == "completed" and .conclusion == "success" and (.app as $id | any($apps[]; . == $id)))] | length')"
               if [ "$failing" -gt 0 ]; then
                 echo "PR #$pr has $failing failing check(s) — leaving it for a human."
                 break
               fi
               if [ "$pending" -eq 0 ] && [ "$gate_pass" -ge 1 ]; then
-                # --match-head-commit binds the merge to the SHA the checks
-                # ran on: a commit pushed mid-poll makes this refuse instead
-                # of merging an unchecked head (its own synchronize run will
-                # re-evaluate the new commit).
-                GH_TOKEN="$AUTOMATION_PAT" gh pr merge "$pr" --repo "$REPO" --squash --delete-branch --match-head-commit "$head_sha"
-                echo "PR #$pr merged at $head_sha."
-                merged=1
-                break
+                # --match-head-commit binds the merge to the head read above,
+                # which the checks ran on and the founder-lock check saw: a
+                # commit pushed since makes GitHub refuse instead of merging an
+                # unchecked head. A refusal (that, or a conflict) fails this
+                # PR visibly and the sweep goes on; the next sweep judges the
+                # new head.
+                if GH_TOKEN="$AUTOMATION_PAT" gh pr merge "$pr" --repo "$REPO" --squash --delete-branch --match-head-commit "$head_sha"; then
+                  echo "PR #$pr merged at $head_sha."
+                  merged=1
+                  break
+                fi
+                echo "::error::PR #$pr was not merged: GitHub refused the merge at $head_sha (a newer head, or a conflict). The next sweep checks it again."
+                any_unmerged=1
+                continue 2
               fi
               # No pending checks AND no passing gate is either "too early —
               # the other workflows have not reported yet" (the PR-creation
@@ -167,7 +239,7 @@ jobs:
               # A refusal must be VISIBLE. Run #1 refused and reported green,
               # which reads as "handled" while the PR silently stays open.
               # Deferred so a sweep still processes its remaining PRs.
-              echo "::error::PR $pr was not merged — checks failing, or no passing 'CI gate' appeared within the polling window."
+              echo "::error::PR $pr was not merged — checks failing, or no passing 'CI gate' from an app in .depot/check-run-apps.json appeared within the polling window."
               any_unmerged=1
             fi
           done

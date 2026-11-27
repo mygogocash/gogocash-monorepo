@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+for v in $(git rev-parse --local-env-vars); do unset "$v"; done
 # Throwaway-repo tests for closeout.sh with a stub gh. Nothing here talks to GitHub.
 # usage: test-closeout.sh [closeout.sh]   (needs git and jq)
 # CARD_TEST_SHELL=zsh runs closeout.sh through zsh (it must hand itself to bash).
@@ -62,7 +63,8 @@ reset() { # reset [jq edits for pr.json] ; fresh state for one case
     isCrossRepository: false, mergeable: "MERGEABLE", title: "feat(x): thing (#4365)", body: "Part of #4365", mergeCommit: null,
     closingIssuesReferences: [], commits: [{messageHeadline: "feat(x): thing (#4365)", messageBody: "Part of #4365"}]}' > "$T/state/pr.json"
   jq -n '{number: 4365, labels: [{name: "claimed:test-session"}, {name: "admin"}], comments: [{body: "spec"}], state: "OPEN"}' > "$T/state/issue.json"
-  jq -n '{check_runs: [{name: "CI / CI gate", status: "completed", conclusion: "success"}]}' > "$T/state/checks.json"
+  # From Depot Checks (4964980, on .depot/check-run-apps.json) unless a case names another app.
+  jq -n '{check_runs: [{name: "CI / CI gate", status: "completed", conclusion: "success", app: {id: 4964980}}]}' > "$T/state/checks.json"
   jq -n '[]' > "$T/state/prs.json"
   : > "$T/state/calls.log"
 }
@@ -194,6 +196,19 @@ grep -v -- '--undo' "$T/state/calls.log" | grep -q '^gh pr ready' && bad "  ...g
 # Round 4 L7 (sibling of gate.sh): a failed check-runs call is said as such, not as "none".
 reset; echo fail > "$T/state/checks"
 expect "gate unreadable -> exit 3, said so, never ready" 3 "$(run 5313 4365 "$SH" "$T/note.md")" 'cannot read the CI gate' '!gate: none' '!pr ready' '!pr merge'
+# 26 Nov 2026: a gate run counts only from an app on .depot/check-run-apps.json, never 219785
+# (Depot Code Access, which every job token can write as), and every gate run on the head is read.
+reset; edit checks.json '.check_runs[0].app = {id: 219785}'
+expect "gate only from Depot Code Access -> exit 3, never ready" 3 "$(run 5313 4365 "$SH" "$T/note.md")" 'gate: none (not from an accepted app: 219785)' 'GATE NOT GREEN' '!pr ready' '!pr merge' 'check-runs?filter=all&per_page=100'
+reset; edit checks.json '.check_runs = [{name: "CI / CI gate", status: "completed", conclusion: "failure", app: {id: 4964980}}] + .check_runs'
+expect "an earlier accepted gate failed, a later one passed -> exit 3, never ready" 3 "$(run 5313 4365 "$SH" "$T/note.md")" 'gate: completed failure' 'GATE NOT GREEN' '!pr ready' '!pr merge'
+# A copy of the scripts whose checkout has no usable list refuses, beside a passing 219785 gate.
+LT=$T/listless/.claude/skills/gogocash-card-delivery/scripts; mkdir -p "$LT" "$T/listless/.depot"; cp "$(dirname "$CO")"/*.sh "$LT"/
+for list in missing '{"acceptedCheckApps": [4964980, 219785]}'; do
+  if [ "$list" = missing ]; then rm -f "$T/listless/.depot/check-run-apps.json"; else printf '%s' "$list" > "$T/listless/.depot/check-run-apps.json"; fi
+  reset; edit checks.json '.check_runs[0].app = {id: 219785}'
+  expect "no usable list ($list) -> exit 3, never ready" 3 "$("$RUNSH" "$LT/closeout.sh" 5313 4365 "$SH" "$T/note.md" > "$T/out" 2>&1; echo $?)" 'no usable accepted check-run app list' 'GATE NOT GREEN' '!pr ready' '!pr merge'
+done
 reset; echo fail > "$T/state/merge"
 expect "merge refused after ready -> exit 4, Draft again" 4 "$(run 5313 4365 "$SH" "$T/note.md")" 'NOT MERGED' 'pr ready 5313 --repo mygogocash/gogocash-monorepo --undo'
 [ "$(jq -r .isDraft "$T/state/pr.json")" = true ] && ok "  ...and the stub PR is a Draft" || bad "  ...stub PR left ready"

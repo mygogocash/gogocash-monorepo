@@ -1,0 +1,25 @@
+{
+  "file": "offer/missing-order-claim.mongo.adapter.ts",
+  "module": "offer",
+  "calls": 6,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "MissionOrder",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "Offer",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

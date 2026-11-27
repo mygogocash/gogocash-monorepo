@@ -1,0 +1,88 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/user/balance/me/mycashback"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "773",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"305-MefYG13Iri9bc9QDus7uOKLptTM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "userMyCashback": null,
+      "user": {
+        "withdraw_lock_seq": 0,
+        "quest_task_award_lock_seq": 0,
+        "session_version": 0,
+        "id_crossmint": "",
+        "country": "TH",
+        "locale": "en",
+        "disabled": false,
+        "wallet_frozen": false,
+        "credit_score": 0,
+        "credit_tier": "none",
+        "email_verified": false,
+        "legal_address": "",
+        "state": "",
+        "city": "",
+        "zip": "",
+        "email_mcb": "",
+        "avatar_url": "",
+        "deletion_requested_at": null,
+        "deletion_scheduled_for": null,
+        "anonymized_at": null,
+        "_id": "639901000000000000000020",
+        "id_firebase": "synthetic-firebase-32",
+        "username": "synthetic_member_32",
+        "email": "member.32@example.invalid",
+        "address": "0x0000000000000000000000000000000000000020",
+        "mobile": "0800000032",
+        "market": "TH",
+        "mycashback_linked_ids": [
+          "639902000000000000000063"
+        ],
+        "createdAt": "2026-11-01T05:00:00.000Z",
+        "updatedAt": "2026-11-01T05:00:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "usermycashbacks",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "639902000000000000000063"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "639901000000000000000020"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [],
+    "logs": []
+  }
+}

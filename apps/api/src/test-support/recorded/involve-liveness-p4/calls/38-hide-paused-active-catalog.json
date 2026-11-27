@@ -1,0 +1,535 @@
+{
+  "call": "hidePausedActiveCatalog",
+  "output": 3,
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              "accesstrade",
+              "optimise",
+              "impact",
+              null
+            ]
+          },
+          "tracking_link": {
+            "$type": "string"
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "tracking_link": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000001"
+          },
+          "tracking_liveness_skip_auto_hide": {
+            "$ne": true
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_availability": "unavailable",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "tracking_hop_class": "paused_interstitial",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "tracking_hop_status": 200,
+            "tracking_hop_host": "invl.me",
+            "tracking_hop_error": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_liveness_applied_by_type": "system",
+            "tracking_liveness_applied_by_id": "cron:offer-sync",
+            "tracking_liveness_applied_by_label": "monthly-findAll",
+            "tracking_liveness_applied_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "partner_hidden_reason": "link_paused",
+            "partner_hidden_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "partner_hidden_by_type": "system",
+            "partner_hidden_by_id": "cron:offer-sync",
+            "partner_hidden_by_label": "monthly-findAll",
+            "partner_hidden_was_live": true,
+            "updatedAt": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000003"
+          },
+          "tracking_liveness_skip_auto_hide": {
+            "$ne": true
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_availability": "unavailable",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "tracking_hop_class": "paused_interstitial",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "tracking_hop_status": 200,
+            "tracking_hop_host": "invl.me",
+            "tracking_hop_error": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_liveness_applied_by_type": "system",
+            "tracking_liveness_applied_by_id": "cron:offer-sync",
+            "tracking_liveness_applied_by_label": "monthly-findAll",
+            "tracking_liveness_applied_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "partner_hidden_reason": "link_paused",
+            "partner_hidden_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "partner_hidden_by_type": "system",
+            "partner_hidden_by_id": "cron:offer-sync",
+            "partner_hidden_by_label": "monthly-findAll",
+            "partner_hidden_was_live": true,
+            "updatedAt": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000004"
+          },
+          "tracking_liveness_skip_auto_hide": {
+            "$ne": true
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_availability": "unavailable",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "tracking_hop_class": "paused_interstitial",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "tracking_hop_status": 404,
+            "tracking_hop_host": null,
+            "tracking_hop_error": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_liveness_applied_by_type": "system",
+            "tracking_liveness_applied_by_id": "cron:offer-sync",
+            "tracking_liveness_applied_by_label": "monthly-findAll",
+            "tracking_liveness_applied_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "partner_hidden_reason": "link_paused",
+            "partner_hidden_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "partner_hidden_by_type": "system",
+            "partner_hidden_by_id": "cron:offer-sync",
+            "partner_hidden_by_label": "monthly-findAll",
+            "partner_hidden_was_live": true,
+            "updatedAt": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "warnings": [
+      [
+        "Tracking hop paused; hid 3 catalog brand(s)"
+      ]
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b100000000000000000001"
+            },
+            "cashback_allowed": true,
+            "commission_store": 5,
+            "countries_iso": [
+              "TH"
+            ],
+            "disabled": false,
+            "merchant_id": 7001,
+            "offer_id": 6001,
+            "offer_name": "Synthetic Brand 1",
+            "offer_name_display": "Synthetic Brand 1",
+            "partner_availability": "unavailable",
+            "partner_hidden_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "partner_hidden_by_id": "cron:offer-sync",
+            "partner_hidden_by_label": "monthly-findAll",
+            "partner_hidden_by_type": "system",
+            "partner_hidden_reason": "link_paused",
+            "partner_hidden_was_live": true,
+            "partner_last_sync_error": null,
+            "partner_last_sync_state": "succeeded",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "preview_url": "https://www.synthetic-shop.example.test/",
+            "product_type": [],
+            "source": "involve",
+            "status": "approved",
+            "tracking_hop_class": "paused_interstitial",
+            "tracking_hop_error": null,
+            "tracking_hop_host": "invl.me",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_status": 200,
+            "tracking_link": "https://invl.me/synthetic/track",
+            "tracking_liveness_applied_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "tracking_liveness_applied_by_id": "cron:offer-sync",
+            "tracking_liveness_applied_by_label": "monthly-findAll",
+            "tracking_liveness_applied_by_type": "system",
+            "updatedAt": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b100000000000000000003"
+            },
+            "cashback_allowed": true,
+            "commission_store": 5,
+            "countries_iso": [
+              "TH"
+            ],
+            "disabled": false,
+            "merchant_id": 7003,
+            "offer_id": 6003,
+            "offer_name": "Synthetic Brand 3",
+            "offer_name_display": "Synthetic Brand 3",
+            "partner_availability": "unavailable",
+            "partner_hidden_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "partner_hidden_by_id": "cron:offer-sync",
+            "partner_hidden_by_label": "monthly-findAll",
+            "partner_hidden_by_type": "system",
+            "partner_hidden_reason": "link_paused",
+            "partner_hidden_was_live": true,
+            "partner_last_sync_error": null,
+            "partner_last_sync_state": "succeeded",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "preview_url": "https://www.synthetic-shop.example.test/",
+            "product_type": [],
+            "source": "involve",
+            "status": "approved",
+            "tracking_hop_class": "paused_interstitial",
+            "tracking_hop_error": null,
+            "tracking_hop_host": "invl.me",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_status": 200,
+            "tracking_link": "https://invl.me/synthetic/track",
+            "tracking_liveness_applied_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "tracking_liveness_applied_by_id": "cron:offer-sync",
+            "tracking_liveness_applied_by_label": "monthly-findAll",
+            "tracking_liveness_applied_by_type": "system",
+            "updatedAt": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b100000000000000000004"
+            },
+            "cashback_allowed": true,
+            "commission_store": 5,
+            "countries_iso": [
+              "TH"
+            ],
+            "disabled": false,
+            "merchant_id": 7004,
+            "offer_id": 6004,
+            "offer_name": "Synthetic Brand 4",
+            "offer_name_display": "Synthetic Brand 4",
+            "partner_availability": "unavailable",
+            "partner_hidden_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "partner_hidden_by_id": "cron:offer-sync",
+            "partner_hidden_by_label": "monthly-findAll",
+            "partner_hidden_by_type": "system",
+            "partner_hidden_reason": "link_paused",
+            "partner_hidden_was_live": true,
+            "partner_last_sync_error": null,
+            "partner_last_sync_state": "succeeded",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "preview_url": "https://www.synthetic-shop.example.test/",
+            "product_type": [],
+            "source": "accesstrade",
+            "status": "approved",
+            "tracking_hop_class": "paused_interstitial",
+            "tracking_hop_error": null,
+            "tracking_hop_host": null,
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_status": 404,
+            "tracking_link": "https://atth.me/synthetic/go",
+            "tracking_liveness_applied_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "tracking_liveness_applied_by_id": "cron:offer-sync",
+            "tracking_liveness_applied_by_label": "monthly-findAll",
+            "tracking_liveness_applied_by_type": "system",
+            "updatedAt": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "audit": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:38:00.000Z"
+          },
+          "actor_type": "system",
+          "actor_id": "cron:offer-sync",
+          "actor_label": "monthly-findAll",
+          "action": "catalogue.brand_hidden",
+          "entity_type": "offer",
+          "entity_id": "64b100000000000000000001",
+          "summary": "monthly-findAll hid Synthetic Brand 1 · Partner sync",
+          "metadata": {
+            "reason": "link_paused",
+            "reason_label": "its link reaches a pause page, not the shop",
+            "source": "involve",
+            "offer_id": null,
+            "was_live": true
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:38:00.000Z"
+          },
+          "actor_type": "system",
+          "actor_id": "cron:offer-sync",
+          "actor_label": "monthly-findAll",
+          "action": "catalogue.brand_hidden",
+          "entity_type": "offer",
+          "entity_id": "64b100000000000000000003",
+          "summary": "monthly-findAll hid Synthetic Brand 3 · Partner sync",
+          "metadata": {
+            "reason": "link_paused",
+            "reason_label": "its link reaches a pause page, not the shop",
+            "source": "involve",
+            "offer_id": null,
+            "was_live": true
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:38:00.000Z"
+          },
+          "actor_type": "system",
+          "actor_id": "cron:offer-sync",
+          "actor_label": "monthly-findAll",
+          "action": "catalogue.brand_hidden",
+          "entity_type": "offer",
+          "entity_id": "64b100000000000000000004",
+          "summary": "monthly-findAll hid Synthetic Brand 4 · Partner sync",
+          "metadata": {
+            "reason": "link_paused",
+            "reason_label": "its link reaches a pause page, not the shop",
+            "source": "involve",
+            "offer_id": null,
+            "was_live": true
+          }
+        }
+      }
+    ],
+    "involve": [],
+    "alerts": [
+      [
+        [
+          {
+            "event": "ops.affiliate.tracking_hop_hidden_batch",
+            "occurrenceId": "69acdf2be6239f83515765ae9f228455",
+            "vars": {
+              "count": "3",
+              "items": "Synthetic Brand 1, Synthetic Brand 3, Synthetic Brand 4",
+              "reference": "monthly-findAll:2026-11-15"
+            },
+            "batchSize": 3
+          }
+        ]
+      ]
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "event=tracking_liveness_probe offer_id=6001 class=paused_interstitial status=200 hidden=true actor=system"
+        ]
+      },
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "event=tracking_liveness_probe offer_id=6003 class=paused_interstitial status=200 hidden=true actor=system"
+        ]
+      },
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "event=tracking_liveness_probe offer_id=6004 class=paused_interstitial status=404 hidden=true actor=system"
+        ]
+      },
+      {
+        "via": "Logger.prototype.warn",
+        "args": [
+          "Tracking hop paused; hid 3 catalog brand(s)"
+        ]
+      }
+    ]
+  }
+}
