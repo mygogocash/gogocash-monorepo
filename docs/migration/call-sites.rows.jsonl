@@ -190,7 +190,7 @@
 
 {"module":"tracking-tap","calls":11,"inTransaction":0}
 
-{"module":"user","calls":138,"inTransaction":6}
+{"module":"user","calls":134,"inTransaction":6}
 
 {"module":"withdraw","calls":199,"inTransaction":66}
 

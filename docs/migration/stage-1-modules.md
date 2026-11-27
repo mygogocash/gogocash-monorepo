@@ -29,17 +29,17 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2521 | 427 | - | - | - |
-| Moved, in adapter files | 1276 | 179 | - | - | - |
-| Remaining | 1245 | 248 | 211.7 | 218.2 | 470.6 |
+| All model calls | 2517 | 427 | - | - | - |
+| Moved, in adapter files | 1282 | 179 | - | - | - |
+| Remaining | 1235 | 248 | 210.2 | 216.6 | 467.3 |
 | Remaining, in locked files | 707 | 152 | 121.3 | 125.1 | 269.8 |
-| Remaining, not in locked files | 538 | 96 | 90.3 | 93.1 | 200.8 |
+| Remaining, not in locked files | 528 | 96 | 88.8 | 91.6 | 197.5 |
 | Remaining, in folders on the lint list | 78 | 4 | 12.1 | 12.5 | 26.9 |
-| Remaining, in folders not on the lint list | 1167 | 244 | 199.6 | 205.7 | 443.7 |
+| Remaining, in folders not on the lint list | 1157 | 244 | 198.1 | 204.2 | 440.4 |
 
-Totals: 2521 model calls in 99 folders, 1276 moved (in adapter files), 1245 remaining, 248 of them passing a session, 707 remaining in locked files, 78 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 211.7, 218.2, 470.6.
+Totals: 2517 model calls in 99 folders, 1282 moved (in adapter files), 1235 remaining, 248 of them passing a session, 707 remaining in locked files, 78 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 210.2, 216.6, 467.3.
 
-Also: 211 distinct model names in 307 files.
+Also: 211 distinct model names in 308 files.
 
 ## Options
 
@@ -50,11 +50,11 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 1245 | 248 | 707 | 56.8 | 211.7 | 218.2 | 470.6 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 538 | 96 | 0 | 0.0 | 90.3 | 93.1 | 200.8 |
+| a. All remaining calls | Every call not yet in an adapter file | 1235 | 248 | 707 | 57.2 | 210.2 | 216.6 | 467.3 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 528 | 96 | 0 | 0.0 | 88.8 | 91.6 | 197.5 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 707 | 152 | 707 | 100.0 | 121.3 | 125.1 | 269.8 |
 | c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 157 | 0 | 9 | 5.7 | 23.5 | 24.2 | 52.2 |
-| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1088 | 248 | 698 | 64.2 | 188.2 | 193.9 | 418.4 |
+| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1078 | 248 | 698 | 64.7 | 186.7 | 192.4 | 415.0 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
 
@@ -78,7 +78,7 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | --- | --- | --- | --- |
 | withdraw | 199 | 20 | 9.9 |
 | point | 179 | 16 | 11.2 |
-| user | 119 | 26 | 4.6 |
+| user | 109 | 26 | 4.2 |
 | brand | 100 | 11 | 9.1 |
 | catalog | 60 | 9 | 6.7 |
 | admin | 52 | 11 | 4.7 |
@@ -93,7 +93,7 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | withdraw | 199 | 0 | 199 | 66 | 20 | 13 | yes | no | 36.5 | 37.6 | 81.2 |  |
 | point | 188 | 9 | 179 | 12 | 16 | 18 | yes | no | 28.0 | 28.9 | 62.3 |  |
-| user | 138 | 19 | 119 | 6 | 30 | 22 | partly (33) | no | 18.4 | 19.0 | 41.0 |  |
+| user | 134 | 25 | 109 | 6 | 30 | 23 | partly (33) | no | 16.9 | 17.4 | 37.6 |  |
 | admin | 131 | 79 | 52 | 22 | 23 | 12 | no | no | 10.0 | 10.3 | 22.3 |  |
 | policy | 112 | 102 | 10 | 10 | 10 | 8 | no | no | 2.5 | 2.6 | 5.6 |  |
 | involve | 108 | 87 | 21 | 3 | 14 | 14 | no | no | 3.4 | 3.6 | 7.7 |  |
@@ -233,7 +233,7 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | point | Deeplink | 1 | 0 |
 | point | MembershipTier | 1 | 1 |
 | point | referralPayoutModel | 1 | 0 |
-| user | User | 71 | 6 |
+| user | User | 67 | 6 |
 | user | visitModel | 11 | 0 |
 | user | userModel | 6 | 0 |
 | user | ReferralClaim | 5 | 0 |

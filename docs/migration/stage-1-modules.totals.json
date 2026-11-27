@@ -8,38 +8,38 @@
     "locked calls": "Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder."
   },
   "counts": {
-    "model calls": 2521,
+    "model calls": 2517,
     "model calls that pass a session": 427,
     "module folders": 99,
     "distinct models": 211,
-    "files with a model call": 307
+    "files with a model call": 308
   },
   "options": {
     "rows": [
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 1245,
+        "calls": 1235,
         "passingSession": 248,
         "lockedCalls": 707,
-        "lockedPercent": "56.8",
+        "lockedPercent": "57.2",
         "parts": [
-          "211.7",
-          "218.2",
-          "470.6"
+          "210.2",
+          "216.6",
+          "467.3"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 538,
+        "calls": 528,
         "passingSession": 96,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "90.3",
-          "93.1",
-          "200.8"
+          "88.8",
+          "91.6",
+          "197.5"
         ]
       },
       {
@@ -71,14 +71,14 @@
       {
         "option": "c2. Remaining, in folders with a session call",
         "scope": "Folders with at least one call that passes a session",
-        "calls": 1088,
+        "calls": 1078,
         "passingSession": 248,
         "lockedCalls": 698,
-        "lockedPercent": "64.2",
+        "lockedPercent": "64.7",
         "parts": [
-          "188.2",
-          "193.9",
-          "418.4"
+          "186.7",
+          "192.4",
+          "415.0"
         ]
       }
     ],
@@ -151,9 +151,9 @@
       },
       {
         "folder": "user",
-        "calls": 119,
+        "calls": 109,
         "models": 26,
-        "ratio": "4.6"
+        "ratio": "4.2"
       },
       {
         "folder": "brand",
