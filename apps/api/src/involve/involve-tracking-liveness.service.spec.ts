@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoInvolveTrackingLivenessAdapter } from './involve-tracking-liveness.mongo.adapter';
 import { InvolveTrackingLivenessService } from './involve-tracking-liveness.service';
 import * as accesstradeHop from '../accesstrade/accesstrade-tracking-hop';
 import * as hop from './involve-tracking-hop';
@@ -63,22 +64,30 @@ function makeService(
     findById: jest.fn().mockReturnValue({
       lean: jest.fn().mockResolvedValue(null),
     }),
-    find: jest.fn(),
+    find: jest.fn().mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue([]),
+      }),
+    }),
     updateOne: jest.fn().mockResolvedValue({ matchedCount: 1, n: 1 }),
     countDocuments: jest.fn().mockResolvedValue(0),
     aggregate: jest.fn().mockResolvedValue([]),
     ...over.offerModel,
   };
-  const leanChain = {
-    sort: jest.fn().mockReturnThis(),
-    select: jest.fn().mockReturnThis(),
-    lean: jest.fn().mockResolvedValue(null),
-  };
   const runModel = {
     createIndexes: jest.fn().mockResolvedValue(undefined),
     create: jest.fn(),
-    findById: jest.fn(),
-    findOne: jest.fn().mockReturnValue(leanChain),
+    findById: jest.fn().mockReturnValue({
+      lean: jest.fn().mockResolvedValue(null),
+    }),
+    findOne: jest.fn().mockReturnValue({
+      sort: jest.fn().mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue(null),
+        }),
+      }),
+      lean: jest.fn().mockResolvedValue(null),
+    }),
     findOneAndUpdate: jest.fn(),
     updateOne: jest.fn().mockResolvedValue({}),
     updateMany: jest.fn().mockResolvedValue({}),
@@ -100,9 +109,12 @@ function makeService(
     assertGoLiveAllowed: jest.fn().mockResolvedValue(undefined),
     ...over.programmeRules,
   };
-  const service = new InvolveTrackingLivenessService(
+  const port = new MongoInvolveTrackingLivenessAdapter(
     offerModel as never,
     runModel as never,
+  );
+  const service = new InvolveTrackingLivenessService(
+    port,
     involve as never,
     adminActivity as never,
     opsAlerts as never,
@@ -110,6 +122,7 @@ function makeService(
   );
   return {
     service,
+    port,
     offerModel,
     runModel,
     involve,
