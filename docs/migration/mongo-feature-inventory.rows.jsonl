@@ -254,7 +254,7 @@
 
 {"file":"apps/api/src/email/resend-webhook/schemas/resend-webhook-event.schema.ts","expiryIndexes":[{"enclosing":"(module)","ordinal":1,"on":"ResendWebhookEventSchema","fields":["createdAt"],"time":"RESEND_WEBHOOK_EVENT_TTL_SECONDS","resolvedTime":"35 * 24 * 60 * 60","partialFilter":""}]}
 
-{"file":"apps/api/src/flash-sale/flash-sale-admin.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"FlashSaleAdminService.update","count":1},{"kind":"increment","enclosing":"FlashSaleAdminService.assertNoOverlap","count":1},{"kind":"upsert","enclosing":"FlashSaleAdminService.assertNoOverlap","count":1},{"kind":"upsert","enclosing":"FlashSaleAdminService.provisionMarketLock","count":2}]}
+{"file":"apps/api/src/flash-sale/flash-sale.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoFlashSaleAdapter.replaceCampaign","count":1},{"kind":"increment","enclosing":"MongoFlashSaleAdapter.bumpMarketLock","count":1},{"kind":"upsert","enclosing":"MongoFlashSaleAdapter.bumpMarketLock","count":1},{"kind":"upsert","enclosing":"MongoFlashSaleAdapter.provisionMarketLock","count":2}]}
 
 {"file":"apps/api/src/flash-sale/schemas/flash-sale-campaign.schema.ts","countedUses":[{"kind":"free-form-field","enclosing":"FlashSaleCampaignRecord","count":1}]}
 
@@ -576,9 +576,11 @@
 
 {"file":"apps/api/src/support-inbox/support-inbox-notes.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoSupportInboxNotesAdapter","ordinal":1,"via":"collection kept","target":""}],"countedUses":[{"kind":"find-and-update","enclosing":"MongoSupportInboxNotesAdapter.updateSavedReply","count":1}]}
 
+{"file":"apps/api/src/support-inbox/support-inbox-send.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoSupportInboxSendAdapter.reclaimFailedClaim","count":1}]}
+
 {"file":"apps/api/src/support-inbox/support-inbox-thread.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoSupportInboxThreadAdapter.closeThread","count":1},{"kind":"find-and-update","enclosing":"MongoSupportInboxThreadAdapter.openMemberThread","count":1},{"kind":"upsert","enclosing":"MongoSupportInboxThreadAdapter.openMemberThread","count":2}]}
 
-{"file":"apps/api/src/support-inbox/support-inbox.service.ts","rawDriverCalls":[{"enclosing":"SupportInboxService","ordinal":1,"via":"collection kept","target":""},{"enclosing":"SupportInboxService","ordinal":2,"via":"collection kept","target":""}],"countedUses":[{"kind":"find-and-update","enclosing":"SupportInboxService.claimOutbound","count":1},{"kind":"find-and-update","enclosing":"SupportInboxService.storeInbound","count":2},{"kind":"pattern-match","enclosing":"SupportInboxService.deleteForUser","count":1},{"kind":"upsert","enclosing":"SupportInboxService.storeInbound","count":4}]}
+{"file":"apps/api/src/support-inbox/support-inbox.service.ts","rawDriverCalls":[{"enclosing":"SupportInboxService","ordinal":1,"via":"collection kept","target":""},{"enclosing":"SupportInboxService","ordinal":2,"via":"collection kept","target":""}],"countedUses":[{"kind":"find-and-update","enclosing":"SupportInboxService.storeInbound","count":2},{"kind":"pattern-match","enclosing":"SupportInboxService.deleteForUser","count":1},{"kind":"upsert","enclosing":"SupportInboxService.storeInbound","count":4}]}
 
 {"file":"apps/api/src/tasks/legacy-reward-manifest-resolution.mongo.ts","rawDriverCalls":[{"enclosing":"MongoLegacyManifestResolutionStore.readSnapshot","ordinal":1,"via":"collection()","target":"'quests'"},{"enclosing":"MongoLegacyManifestResolutionStore.readSnapshot","ordinal":2,"via":"collection()","target":"'legacyrewardmanifests'"},{"enclosing":"MongoLegacyManifestResolutionStore.ensureIndexes","ordinal":1,"via":"collection()","target":"'legacyrewardmanifests'"},{"enclosing":"MongoLegacyManifestResolutionStore.ensureIndexes","ordinal":2,"via":"collection()","target":"'legacyrewardresolutioncommands'"},{"enclosing":"MongoLegacyManifestResolutionStore.apply","ordinal":1,"via":"collection()","target":"'quests'"},{"enclosing":"MongoLegacyManifestResolutionStore.apply","ordinal":2,"via":"collection()","target":"'legacyrewardmanifests'"},{"enclosing":"MongoLegacyManifestResolutionStore.apply","ordinal":3,"via":"collection()","target":"'legacyrewardresolutioncommands'"}],"countedUses":[{"kind":"upsert","enclosing":"MongoLegacyManifestResolutionStore.apply","count":4}]}
 

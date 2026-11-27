@@ -1,19 +1,19 @@
 {
   "file": "support-inbox/support-inbox.service.ts",
   "module": "support-inbox",
-  "calls": 31,
+  "calls": 22,
   "inTransaction": 0,
   "moved": false,
   "locked": false,
   "models": [
     {
       "model": "SupportMessage",
-      "calls": 15,
+      "calls": 9,
       "passingSession": 0
     },
     {
       "model": "SupportThread",
-      "calls": 12,
+      "calls": 9,
       "passingSession": 0
     },
     {

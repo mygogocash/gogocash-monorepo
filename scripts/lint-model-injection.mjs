@@ -156,6 +156,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'member-sign-in',
   // #6396 Part 3
   'market-availability',
+  // #6396 Part 6
+  'flash-sale',
   'programme-rules',
   // #6396 Part 7: draft and publish. acceptTerms and the two reads it shares
   // (findCurrentRow, assertActiveDefinition) stay on the service until Part 8.
@@ -641,6 +643,26 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(BrandTermsVersion.name)',
     ticket: '#6466',
     why: 'The service no longer reads or hands on the brand-terms history: the purchase-terms stamp reads it behind ConversionIngestPort (Part 9). The parameter keeps its place because two constructions by position pass the next one (flaggedProgrammes) after it: the recorded kit (involve/testing/conversion-ingest-recording.ts) and involve/conversion-ingest.cap-currency-hold.mongo.spec.ts.',
+  },
+  // #6396 Part 6. One exception excuses one call, and create, update and
+  // delete each pass the session to appendRequired.
+  {
+    file: 'flash-sale/flash-sale-admin.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6396',
+    why: 'Creating a campaign writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the campaign write. The admin activity module moves behind the layer in #6402 Part 3.',
+  },
+  {
+    file: 'flash-sale/flash-sale-admin.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6396',
+    why: 'Updating a campaign writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the campaign write. The admin activity module moves behind the layer in #6402 Part 3.',
+  },
+  {
+    file: 'flash-sale/flash-sale-admin.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6396',
+    why: 'Deleting a campaign writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the campaign write. The admin activity module moves behind the layer in #6402 Part 3.',
   },
   // #6402 Part 22b
   {
