@@ -97,6 +97,10 @@ const OFFER_PLATFORM = new Types.ObjectId('65c000000000000000000002');
 const OFFER_VN = new Types.ObjectId('65c000000000000000000003');
 const OFFER_DISPLAY = new Types.ObjectId('65c000000000000000000004');
 const OFFER_NULL_NAME = new Types.ObjectId('65c000000000000000000005');
+// An offer named like the feed's parent offer that has no `countries` field.
+// Its `_id` sorts before OFFER_PARENT's and the steps store it first, so a
+// lookup that takes it reads it ahead of the Thai offer in either order.
+const OFFER_NO_COUNTRIES = new Types.ObjectId('65c000000000000000000000');
 const NOW = RECORDED_NOW;
 
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
@@ -132,6 +136,17 @@ const SHOP_COVERAGE = {
   shopName: 'Coverage Shop',
   cashbackRate: 0.03,
   trackingLink: 'https://invl.me/coverage',
+};
+
+// A second Thai shop id for the coverage read. Step 10 answers its
+// `periodEnd: null` row; step 19 answers a row of this id that has no
+// `periodEnd` field at all.
+const SHOP_COVERAGE_TWO = {
+  ...SHOP_LIVE,
+  shopId: 2422276,
+  shopName: 'Coverage Two Dated',
+  cashbackRate: 0.03,
+  trackingLink: 'https://invl.me/coverage-two',
 };
 
 const CAMPAIGN_TH = {
@@ -824,6 +839,22 @@ describeLocalMongo(
         cashbackRate: 0.005,
         trackingLink: 'https://invl.me/other-1001',
       } as never);
+      // A row with the feed's shopId and NO `source` (written before the
+      // schema default existed), stored before 900 and sorting before it by
+      // `_id`. An equality on `source` never matches a missing field, so
+      // MongoDB updates 900 and leaves this row as it is. An upsert key that
+      // also takes a source-less row updates this one and changes shopRows.
+      await shops.collection.insertOne({
+        _id: shopOid(899),
+        shopId: 1001,
+        active: false,
+        shopName: 'No Source Same ShopId',
+        marketplace: INVOLVE_SHOP_MARKETPLACE,
+        shopLink: 'https://shopee.co.th/no-source-1001',
+        country: 'Thailand',
+        cashbackRate: 0.005,
+        trackingLink: 'https://invl.me/no-source-1001',
+      } as never);
       await shops.collection.insertMany([
         {
           _id: shopOid(900),
@@ -897,6 +928,20 @@ describeLocalMongo(
           cashbackRate: 0.01,
           trackingLink: 'https://invl.me/no-active',
         },
+        // Active, absent from the feed, and with NO `source`. The sweep's
+        // `source` equality leaves it active on MongoDB. A sweep that also
+        // takes a source-less row deactivates it: soft_deleted goes 2 to 3.
+        {
+          _id: shopOid(907),
+          shopId: 9005,
+          active: true,
+          shopName: 'No Source Active Shop',
+          marketplace: INVOLVE_SHOP_MARKETPLACE,
+          shopLink: 'https://shopee.co.th/no-source',
+          country: 'Thailand',
+          cashbackRate: 0.01,
+          trackingLink: 'https://invl.me/no-source',
+        },
       ]) {
         await shops.collection.insertOne(extraShop as never);
       }
@@ -910,6 +955,17 @@ describeLocalMongo(
         country: 'Thailand',
         trackingLink: 'https://invl.me/other-55',
         voucherCode: 'OTHER55',
+      } as never);
+      // The campaign twin of shop 899: banner 55 with NO `source`, stored
+      // before 800 and sorting before it by `_id`. MongoDB updates 800; an
+      // upsert key that also takes a source-less row updates this one.
+      await campaigns.collection.insertOne({
+        _id: shopOid(799),
+        campaignBannerId: 55,
+        active: false,
+        country: 'Thailand',
+        trackingLink: 'https://invl.me/no-source-55',
+        voucherCode: 'NOSOURCE55',
       } as never);
       await campaigns.collection.insertMany([
         {
@@ -966,9 +1022,31 @@ describeLocalMongo(
           trackingLink: 'https://invl.me/no-active-deal',
           voucherCode: 'NOACTIVE',
         },
+        // The campaign twin of shop 907: active, absent from the feed, and
+        // with NO `source`. MongoDB's sweep leaves it active.
+        {
+          _id: shopOid(807),
+          campaignBannerId: 8005,
+          active: true,
+          country: 'Thailand',
+          trackingLink: 'https://invl.me/no-source-deal',
+          voucherCode: 'NOSOURCE',
+        },
       ]) {
         await campaigns.collection.insertOne(extraCampaign as never);
       }
+    }
+
+    // The shop offer lookup filters `countries` by the feed row's country. A
+    // regex never matches a missing field, so MongoDB passes this offer by
+    // and links the shops to OFFER_PARENT. A lookup that reads "no countries"
+    // as "any country" links them to this offer and changes every synced
+    // row's offerId. Each shop sync step stores it before OFFER_PARENT.
+    async function seedOfferWithoutCountries() {
+      await offers.collection.insertOne({
+        _id: OFFER_NO_COUNTRIES,
+        offer_name: 'Shopee Thailand',
+      } as never);
     }
 
     async function routeAnswer(path: string) {
@@ -1434,6 +1512,41 @@ describeLocalMongo(
       );
       await runStep(
         filter,
+        '19-find-shop-coverage-open-missing',
+        { method: 'findShopCoverage', shopId: 2422276 },
+        () => explore.findShopCoverage(2422276, NOW),
+        async () => {
+          await seedExploreWorld();
+          // The coverage read takes one row. In step 10 the `periodEnd: null`
+          // row is that row, so the row with no `periodEnd` under it is never
+          // the answer. Here the row with no `periodEnd` is the highest of
+          // its shop id: a read that drops it answers the null row, and a
+          // read that drops both answers the dated row.
+          for (const openCoverage of [
+            { ...SHOP_COVERAGE_TWO, _id: shopOid(381) },
+            {
+              ...SHOP_COVERAGE_TWO,
+              _id: shopOid(382),
+              shopName: 'Coverage Two Open Null',
+              cashbackRate: 0.05,
+              periodEnd: null,
+            },
+            withoutField(
+              {
+                ...SHOP_COVERAGE_TWO,
+                _id: shopOid(383),
+                shopName: 'Coverage Two Open Missing',
+                cashbackRate: 0.06,
+              },
+              'periodEnd',
+            ),
+          ]) {
+            await shops.collection.insertOne(openCoverage as never);
+          }
+        },
+      );
+      await runStep(
+        filter,
         '11-find-shop-coverage-miss',
         { method: 'findShopCoverage', shopId: 1 },
         () => explore.findShopCoverage(1, NOW),
@@ -1475,18 +1588,17 @@ describeLocalMongo(
         () => sync.syncShopeeXtra(),
         async () => {
           await seedSyncBaseline();
-          await offers.collection.insertMany([
-            {
-              _id: OFFER_VN,
-              offer_name: 'Shopee Thailand',
-              countries: 'Vietnam',
-            },
-            {
-              _id: OFFER_PARENT,
-              offer_name: 'Shopee Thailand',
-              countries: 'Thailand',
-            },
-          ] as never);
+          await offers.collection.insertOne({
+            _id: OFFER_VN,
+            offer_name: 'Shopee Thailand',
+            countries: 'Vietnam',
+          } as never);
+          await seedOfferWithoutCountries();
+          await offers.collection.insertOne({
+            _id: OFFER_PARENT,
+            offer_name: 'Shopee Thailand',
+            countries: 'Thailand',
+          } as never);
         },
       );
       await runStep(
@@ -1528,6 +1640,7 @@ describeLocalMongo(
           await seedSyncBaseline();
           partnerMode = 'paged-retry';
           analyticsFailOnce = true;
+          await seedOfferWithoutCountries();
           await offers.collection.insertOne({
             _id: OFFER_PARENT,
             offer_name: 'Shopee Thailand',
@@ -1593,6 +1706,7 @@ describeLocalMongo(
         () => scheduler.nightlyShopeeXtra(),
         async () => {
           await seedSyncBaseline();
+          await seedOfferWithoutCountries();
           await offers.collection.insertOne({
             _id: OFFER_PARENT,
             offer_name: 'Shopee Thailand',
@@ -1656,6 +1770,7 @@ describeLocalMongo(
         () => adminPostAnswer('/admin/involve-xtra/sync-shops', 'superadmin'),
         async () => {
           await seedSyncBaseline();
+          await seedOfferWithoutCountries();
           await offers.collection.insertOne({
             _id: OFFER_PARENT,
             offer_name: 'Shopee Thailand',
@@ -1699,6 +1814,7 @@ describeLocalMongo(
       '08-list-shops-by-ids',
       '09-list-shops-by-ids-empty',
       '10-find-shop-coverage-hit',
+      '19-find-shop-coverage-open-missing',
       '11-find-shop-coverage-miss',
       '12-member-rate-without-fee-model',
       '17-member-rate-empty-feerates',
