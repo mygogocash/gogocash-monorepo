@@ -88,6 +88,14 @@ import {
  * predicate broken (a reset token presented as an invite, a used one, one
  * that expires at this instant). Each step's comment names its decoys.
  *
+ * THE MISSING FIELDS. MongoDB's `{ field: null }` matches a row whose field
+ * is null and also a row that has no such field, and `$gt` or `$lte` never
+ * matches a row that has no such field. So each null match the calls send
+ * (`usedAt` in both token reads, `leaseOwner` and `leaseExpiresAt` in the
+ * lease) has a step whose row is stored raw without that field and matches
+ * only through it (134, 135, 221, 424), and each expiry read has a step
+ * whose row is stored with no `expiresAt` and is refused (222, 425).
+ *
  * THE TRANSACTION. `resetPassword` consumes the token, moves the account's
  * generation and writes the audit row in one transaction. Steps 404 to 422
  * fail it after its first write (a stale generation, a store failure of the
@@ -1244,6 +1252,44 @@ describeLocalMongo(
           ],
         },
       );
+
+      // The invitee's state row is stored raw with no `leaseOwner` field and
+      // a lease that ends a minute later: only the `leaseOwner: null` branch
+      // takes it, through the null match on a missing field.
+      invite(
+        '134-a-lease-stored-without-an-owner-field-is-taken',
+        {},
+        {
+          more: (at) => ({
+            states: [
+              without(
+                inviteeState({
+                  leaseExpiresAt: new Date(at.getTime() + MINUTE),
+                }),
+                'leaseOwner',
+              ),
+            ],
+          }),
+        },
+      );
+
+      // The invitee's state row is stored raw with an owner and no
+      // `leaseExpiresAt` field: only the `leaseExpiresAt: null` branch takes
+      // it (`$lte` never matches a missing field).
+      invite(
+        '135-a-lease-stored-without-an-expiry-field-is-taken',
+        {},
+        {
+          more: () => ({
+            states: [
+              without(
+                inviteeState({ leaseOwner: 'synthetic-crashed-sender' }),
+                'leaseExpiresAt',
+              ),
+            ],
+          }),
+        },
+      );
     });
 
     // --- accept an invite ---
@@ -1337,6 +1383,19 @@ describeLocalMongo(
           }),
         ],
       });
+
+    /** `liveInvite(n)` with `field` left out of invite `n` (stored raw). */
+    const liveInviteWithout =
+      (n: number, field: string) =>
+      (at: Date): World => {
+        const world = liveInvite(n)(at);
+        return {
+          ...world,
+          tokens: world.tokens?.map((row) =>
+            String(row._id) === String(tokenId(n)) ? without(row, field) : row,
+          ),
+        };
+      };
 
     describe('accept an invite', () => {
       accept(
@@ -1558,6 +1617,24 @@ describeLocalMongo(
           installs: [failCreate(AdminActivityEvent.name, 1)],
         },
       );
+
+      // Invite 72 is stored raw with no `usedAt` field (the state row names
+      // it active): the token read finds it only through the null match on
+      // a missing field.
+      accept(
+        '221-a-live-invite-stored-without-a-used-at-field-is-accepted',
+        { token: 72 },
+        { more: liveInviteWithout(72, 'usedAt') },
+      );
+
+      // Invite 73 is stored raw with no `expiresAt` field (the state row
+      // names it active): `$gt` never matches a missing field, so it is
+      // refused, where a store that read no expiry as live would accept it.
+      accept(
+        '222-an-invite-stored-without-an-expiry-field-is-refused',
+        { token: 73 },
+        { more: liveInviteWithout(73, 'expiresAt') },
+      );
     });
 
     // --- forgot password ---
@@ -1747,6 +1824,13 @@ describeLocalMongo(
       (n: number, row: Row = {}) =>
       (at: Date): World => ({
         tokens: [resetTokenRow(n, RESETTER, adminId(4), at, row)],
+      });
+
+    /** Admin 4's reset token `n` at generation 3 without `field` (stored raw). */
+    const resetTokenWithout =
+      (n: number, field: string) =>
+      (at: Date): World => ({
+        tokens: [without(resetTokenRow(n, RESETTER, adminId(4), at), field)],
       });
 
     describe('reset password', () => {
@@ -1973,6 +2057,24 @@ describeLocalMongo(
         '423-a-lockout-clear-that-rejects-with-no-error-is-logged-as-unknown',
         { token: 69 },
         { more: resetToken(69), clearFails: 'lockout unreachable' },
+      );
+
+      // Reset token 74 is stored raw with no `usedAt` field: the consume in
+      // the transaction finds it only through the null match on a missing
+      // field (token 46, stored first, has another hash).
+      reset(
+        '424-a-live-reset-link-stored-without-a-used-at-field-resets',
+        { token: 74 },
+        { more: resetTokenWithout(74, 'usedAt') },
+      );
+
+      // Reset token 75 is stored raw with no `expiresAt` field: `$gt` never
+      // matches a missing field, so it is refused and nothing commits, where
+      // a store that read no expiry as live would reset with it.
+      reset(
+        '425-a-reset-link-stored-without-an-expiry-field-is-refused-and-nothing-commits',
+        { token: 75 },
+        { more: resetTokenWithout(75, 'expiresAt') },
       );
 
       it('two resets that present one token at once: one resets, the other is refused, the account moves on once', async () => {
