@@ -25,12 +25,15 @@ import { UserAdmin, UserAdminSchema } from '../schemas/user-admin.schema';
  * - a read leaves out `password` unless it selects `+password`, as the
  *   schema's `select: false` does; the lean read answers its projection;
  * - `$inc` creates a field the row lacks and refuses one that is not a number;
+ * - `findByIdAndUpdate` answers the row from before the write unless asked
+ *   for the one after (`returnDocument: 'after'`), as Mongoose does;
  * - rows keep their stored order;
  * - a write made with the session of a running transaction is undone when
  *   the transaction fails; a write without it is not.
- * A filter or update operator the adapter never sends is refused with an
- * error, so a mutant that sends one fails here for that reason; the
- * real-MongoDB spec is the judge of such a mutant.
+ * A filter or update operator, or a write option, that the adapter never
+ * sends (`upsert` among them) is refused with an error, so a mutant that
+ * sends one fails here for that reason; the real-MongoDB spec is the judge of
+ * such a mutant.
  */
 type Row = Record<string, unknown>;
 
@@ -149,8 +152,6 @@ class FakeQuery {
   }
 }
 
-export type FakeAdminAccountsStore = ReturnType<typeof fakeAdminAccountsStore>;
-
 export function fakeAdminAccountsStore() {
   let rows: Row[] = [];
   const calls: Array<{ method: string; args: unknown[] }> = [];
@@ -200,6 +201,15 @@ export function fakeAdminAccountsStore() {
     // The schema's timestamps stamp every update.
     next.updatedAt = new Date();
     return next;
+  };
+
+  /** Refuses a write option this stand-in does not model. */
+  const refuseOptions = (options: unknown, known: readonly string[]) => {
+    for (const key of Object.keys((options ?? {}) as Row)) {
+      if (!known.includes(key)) {
+        throw new Error(`the in-memory admin accounts store has no ${key}`);
+      }
+    }
   };
 
   const replaceAt = (index: number, next: Row, options: unknown) => {
@@ -262,14 +272,14 @@ export function fakeAdminAccountsStore() {
     findByIdAndUpdate(id: unknown, update: Row, options: Row) {
       calls.push({ method: 'findByIdAndUpdate', args: [id, update, options] });
       return new FakeQuery(async () => {
+        refuseOptions(options, ['returnDocument']);
         const wanted = castId(id);
         const index = rows.findIndex((row) => same(row._id, wanted));
         if (index < 0) return null;
-        const next = applyUpdate(rows[index], update);
+        const before = rows[index];
+        const next = applyUpdate(before, update);
         replaceAt(index, next, options);
-        return hydrate(
-          options?.returnDocument === 'after' ? next : rows[index],
-        );
+        return hydrate(options?.returnDocument === 'after' ? next : before);
       });
     },
     deleteOne(filter: Row) {
@@ -284,6 +294,7 @@ export function fakeAdminAccountsStore() {
     updateOne(filter: Row, update: Row, options?: Row) {
       calls.push({ method: 'updateOne', args: [filter, update, options] });
       return new FakeQuery(async () => {
+        refuseOptions(options, ['session']);
         const cast = castFilter(filter);
         const index = rows.findIndex((row) => matches(row, cast));
         if (index < 0) {

@@ -58,14 +58,13 @@ async function failureOf(call: () => unknown): Promise<unknown> {
 }
 
 /** Account `n`'s id: 24 hex digits, `14ac` then the counter. */
-export const accountHex = (n: number) =>
-  `14ac${n.toString(16).padStart(20, '0')}`;
+const accountHex = (n: number) => `14ac${n.toString(16).padStart(20, '0')}`;
 /** Below every stored id: a read that widened by `_id` would find a row. */
 const UNKNOWN_HEX = '000000000000000000000e14';
 
 const SEEDED = new Date('2099-11-01T05:00:00.000Z');
 /** The clock the contract runs at: what a write stamps. */
-export const CONTRACT_NOW = new Date('2099-11-15T05:00:00.000Z');
+const CONTRACT_NOW = new Date('2099-11-15T05:00:00.000Z');
 
 /** A stored row with `keys` left out (a legacy row that never had them). */
 function without(
