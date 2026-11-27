@@ -29,17 +29,17 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2517 | 427 | - | - | - |
-| Moved, in adapter files | 1287 | 180 | - | - | - |
-| Remaining | 1230 | 247 | 209.3 | 215.7 | 465.4 |
+| All model calls | 2518 | 427 | - | - | - |
+| Moved, in adapter files | 1298 | 180 | - | - | - |
+| Remaining | 1220 | 247 | 207.8 | 214.2 | 462.1 |
 | Remaining, in locked files | 707 | 152 | 121.3 | 125.1 | 269.8 |
-| Remaining, not in locked files | 523 | 95 | 88.0 | 90.7 | 195.6 |
+| Remaining, not in locked files | 513 | 95 | 86.5 | 89.1 | 192.3 |
 | Remaining, in folders on the lint list | 78 | 4 | 12.1 | 12.5 | 26.9 |
-| Remaining, in folders not on the lint list | 1152 | 243 | 197.2 | 203.3 | 438.5 |
+| Remaining, in folders not on the lint list | 1142 | 243 | 195.7 | 201.7 | 435.2 |
 
-Totals: 2517 model calls in 98 folders, 1287 moved (in adapter files), 1230 remaining, 247 of them passing a session, 707 remaining in locked files, 78 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 209.3, 215.7, 465.4.
+Totals: 2518 model calls in 98 folders, 1298 moved (in adapter files), 1220 remaining, 247 of them passing a session, 707 remaining in locked files, 78 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 207.8, 214.2, 462.1.
 
-Also: 211 distinct model names in 306 files.
+Also: 210 distinct model names in 305 files.
 
 ## Options
 
@@ -50,10 +50,10 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 1230 | 247 | 707 | 57.5 | 209.3 | 215.7 | 465.4 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 523 | 95 | 0 | 0.0 | 88.0 | 90.7 | 195.6 |
+| a. All remaining calls | Every call not yet in an adapter file | 1220 | 247 | 707 | 58.0 | 207.8 | 214.2 | 462.1 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 513 | 95 | 0 | 0.0 | 86.5 | 89.1 | 192.3 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 707 | 152 | 707 | 100.0 | 121.3 | 125.1 | 269.8 |
-| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 156 | 0 | 9 | 5.8 | 23.3 | 24.1 | 51.9 |
+| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 146 | 0 | 9 | 6.2 | 21.8 | 22.5 | 48.6 |
 | c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1074 | 247 | 698 | 65.0 | 186.0 | 191.7 | 413.5 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
@@ -67,10 +67,10 @@ Per-unit alternatives for row a. A unit is a model, with its port, adapter and c
 
 | Unit | Units still to move | Parts without contract suites (low to high) | Parts with contract suites (low to high) |
 | --- | --- | --- | --- |
-| d1. One port per (folder, model) pair still to move, four plain modules | 238 | 85.1 to 144.6 | 199.3 to 327.3 |
-| d2. One port per model name across the API, four plain modules | 118 | 42.2 to 71.7 | 98.8 to 162.3 |
-| d3. One port per (folder, model) pair, money module in the band | 238 | 85.1 to 267.8 | 199.3 to 530.7 |
-| d4. One port per model name across the API, money module in the band | 118 | 42.2 to 132.8 | 98.8 to 263.1 |
+| d1. One port per (folder, model) pair still to move, four plain modules | 233 | 83.3 to 141.5 | 195.1 to 320.4 |
+| d2. One port per model name across the API, four plain modules | 115 | 41.1 to 69.9 | 96.3 to 158.1 |
+| d3. One port per (folder, model) pair, money module in the band | 233 | 83.3 to 262.1 | 195.1 to 519.6 |
+| d4. One port per model name across the API, money module in the band | 115 | 41.1 to 129.4 | 96.3 to 256.4 |
 
 Calls per model, the ten folders with the most remaining calls (remaining calls over distinct models still called outside an adapter file):
 
@@ -137,9 +137,9 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | admin/subscriptions | 13 | 13 | 0 | 0 | 2 | 2 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | admin/roles | 12 | 0 | 12 | 3 | 2 | 1 | no | no | 2.1 | 2.2 | 4.7 |  |
 | admin/user-admin | 11 | 11 | 0 | 0 | 1 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
+| involve-xtra | 11 | 11 | 0 | 0 | 4 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | tracking-tap | 11 | 10 | 1 | 0 | 2 | 2 | no | partly (1 direct calls left) | 0.1 | 0.2 | 0.3 |  |
 | admin/activity | 10 | 0 | 10 | 1 | 1 | 1 | no | no | 1.6 | 1.6 | 3.6 |  |
-| involve-xtra | 10 | 0 | 10 | 0 | 5 | 2 | no | no | 1.5 | 1.5 | 3.3 |  |
 | admin/mycashback-claim | 9 | 0 | 9 | 2 | 3 | 1 | no | no | 1.6 | 1.6 | 3.4 |  |
 | saved | 9 | 9 | 0 | 0 | 2 | 2 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | admin/notifications | 8 | 8 | 0 | 0 | 6 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
@@ -586,14 +586,13 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | admin/roles | AdminRoleRecord | 11 | 3 |
 | admin/roles | UserAdmin | 1 | 0 |
 | admin/user-admin | UserAdmin | 11 | 1 |
+| involve-xtra | InvolveShop | 5 | 0 |
+| involve-xtra | InvolveCampaign | 4 | 0 |
+| involve-xtra | FeeRate | 1 | 0 |
+| involve-xtra | Offer | 1 | 0 |
 | tracking-tap | TrackingTap | 10 | 0 |
 | tracking-tap | Offer | 1 | 0 |
 | admin/activity | AdminActivityEvent | 10 | 1 |
-| involve-xtra | InvolveShop | 4 | 0 |
-| involve-xtra | InvolveCampaign | 2 | 0 |
-| involve-xtra | T | 2 | 0 |
-| involve-xtra | FeeRate | 1 | 0 |
-| involve-xtra | Offer | 1 | 0 |
 | admin/mycashback-claim | MyCashbackClaimOtp | 5 | 0 |
 | admin/mycashback-claim | User | 2 | 2 |
 | admin/mycashback-claim | UserMyCashback | 2 | 0 |
