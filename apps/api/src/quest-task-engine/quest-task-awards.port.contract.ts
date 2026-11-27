@@ -895,6 +895,55 @@ export function describeQuestTaskAwardsPortContract(
       });
     });
 
+    it('locks a member stored without the counter, creating it as 1', async () => {
+      // Fix round 3 (M-new-1): quest_task_award_lock_seq is optional with a
+      // default of 0, so a member stored before it, or by a raw insert, lacks
+      // it. MongoDB's $inc creates it from 0, and the cap's serialization
+      // rests on that write (service :1644-1651). A store that does not match
+      // such a member refuses every award to it, one that skips the write
+      // leaves two awards nothing to conflict on, and one that computes
+      // NULL + 1 stores null.
+      await h.seed('users', {
+        _id: other,
+        id_firebase: other.toHexString(),
+        merged_into_user_id: member,
+      });
+      await h.seed('users', {
+        _id: member,
+        id_firebase: member.toHexString(),
+      });
+      for (const row of await h.stored('users')) {
+        expect(row).not.toHaveProperty('quest_task_award_lock_seq');
+      }
+      const lock = (id: Types.ObjectId) =>
+        run((tx) =>
+          h
+            .port()
+            .userUpdateOne(
+              { _id: id, merged_into_user_id: null },
+              { $inc: { quest_task_award_lock_seq: 1 } },
+              tx,
+            ),
+        );
+      const locked = await lock(member);
+      expectPlainRow(locked);
+      expect(locked).toMatchObject({
+        matchedCount: 1,
+        modifiedCount: 1,
+        upsertedCount: 0,
+      });
+      const missed = await lock(other);
+      expectPlainRow(missed);
+      expect(missed).toMatchObject({ matchedCount: 0, upsertedCount: 0 });
+      const users = await h.stored('users');
+      expect(users.find((row) => sameId(row._id, member))).toMatchObject({
+        quest_task_award_lock_seq: 1,
+      });
+      expect(users.find((row) => sameId(row._id, other))).not.toHaveProperty(
+        'quest_task_award_lock_seq',
+      );
+    });
+
     it('upserts a point row by its key only, keeps its first value, and reads it back plain', async () => {
       // A decoy row with another key is stored first: an upsert whose filter
       // lost its key would match it and insert nothing (C2). The second write
@@ -1067,6 +1116,137 @@ export function describeQuestTaskAwardsPortContract(
       expectPlainRow(inserted);
       expect(inserted).toMatchObject({ matchedCount: 0, upsertedCount: 1 });
       expect(await h.stored('progress')).toHaveLength(1);
+    });
+
+    it('creates each $set target a matched progress row lacks, and keeps its immutable paths as stored', async () => {
+      // Fix round 3: on a match, Mongoose drops each immutable path of the
+      // schema from $set (an upsert moves it to $setOnInsert), so the row
+      // keeps its config_revision and stays without a referee_user_id,
+      // whatever the award sends. The referral cap counts distinct
+      // referee_user_id values (service :1670-1675). Every other target the
+      // row lacks is created: a row stored before the awarded-points fields
+      // lacks them (the service reads them through ?? fallbacks,
+      // :2129-2135), completed_at, cap_reason and compensated_at are
+      // optional, and the customer read returns cap_reason.
+      const referee = new Types.ObjectId();
+      const identity = {
+        quest_id: new Types.ObjectId(),
+        task_key: 'invite',
+        progress_scope_key: `referral:${member.toHexString()}:${referee.toHexString()}:join`,
+      };
+      const legacy = new Types.ObjectId();
+      const legacyRow = {
+        ...identity,
+        beneficiary_user_id: member,
+        task_type: 'friend_referral',
+        current_value: 0,
+        target_value: 1,
+        completed: false,
+        active_award: false,
+        award_epoch: 0,
+        config_revision: 1,
+      };
+      await h.seed('progress', {
+        ...legacyRow,
+        progress_scope_key: `referral:${member.toHexString()}:${other.toHexString()}:join`,
+      });
+      await h.seed('progress', { _id: legacy, ...legacyRow });
+      const before = await h.stored('progress');
+      const lacking = [
+        'referee_user_id',
+        'active_awarded_points',
+        'active_gogopass_bonus_points',
+        'cap_reached',
+        'cap_reason',
+        'completed_at',
+        'compensated_at',
+      ];
+      for (const field of lacking) {
+        expect(
+          before.find((row) => sameId(row._id, legacy)),
+        ).not.toHaveProperty(field);
+      }
+      // The $set the service sends for a matched row (service :2154-2180).
+      const write = (fields: Record<string, unknown>) =>
+        run((tx) =>
+          h.port().progressUpdateOne(
+            { _id: legacy },
+            {
+              $set: {
+                ...identity,
+                beneficiary_user_id: member,
+                referee_user_id: referee,
+                task_type: 'friend_referral',
+                target_value: 1,
+                config_revision: 2,
+                ...fields,
+              },
+            },
+            tx,
+            false,
+          ),
+        );
+      const legacyStored = async () =>
+        (await h.stored('progress')).find((row) => sameId(row._id, legacy));
+      const completedAt = new Date('2026-07-17T05:00:00.000Z');
+      const awarded = await write({
+        current_value: 1,
+        completed: true,
+        active_award: true,
+        award_epoch: 0,
+        active_awarded_points: 25,
+        active_gogopass_bonus_points: 0,
+        cap_reached: false,
+        cap_reason: null,
+        completed_at: completedAt,
+      });
+      expectPlainRow(awarded);
+      expect(awarded).toMatchObject({ matchedCount: 1, upsertedCount: 0 });
+      const afterAward = await legacyStored();
+      expect(afterAward).toMatchObject({
+        ...identity,
+        beneficiary_user_id: member,
+        task_type: 'friend_referral',
+        current_value: 1,
+        completed: true,
+        active_award: true,
+        active_awarded_points: 25,
+        active_gogopass_bonus_points: 0,
+        cap_reached: false,
+        completed_at: completedAt,
+        config_revision: 1,
+      });
+      expect(afterAward).toHaveProperty('cap_reason', null);
+      expect(afterAward).not.toHaveProperty('referee_user_id');
+      expect(afterAward).not.toHaveProperty('compensated_at');
+      const compensatedAt = new Date('2026-07-18T05:00:00.000Z');
+      const reversed = await write({
+        current_value: 0,
+        completed: false,
+        active_award: false,
+        award_epoch: 1,
+        active_awarded_points: 0,
+        active_gogopass_bonus_points: 0,
+        cap_reached: false,
+        cap_reason: null,
+        compensated_at: compensatedAt,
+      });
+      expectPlainRow(reversed);
+      expect(reversed).toMatchObject({ matchedCount: 1, upsertedCount: 0 });
+      const afterReversal = await legacyStored();
+      expect(afterReversal).toMatchObject({
+        completed: false,
+        active_award: false,
+        award_epoch: 1,
+        active_awarded_points: 0,
+        completed_at: completedAt,
+        compensated_at: compensatedAt,
+        config_revision: 1,
+      });
+      expect(afterReversal).not.toHaveProperty('referee_user_id');
+      expect(
+        (await h.stored('progress')).filter((row) => !sameId(row._id, legacy)),
+      ).toEqual(before.filter((row) => !sameId(row._id, legacy)));
     });
 
     it('re-claims an ingestion by _id and completes it by its key, leaving the decoys', async () => {
@@ -1531,6 +1711,73 @@ export function describeQuestTaskAwardsPortContract(
       ).toMatchObject({ high_water_version: 1, active_value: 0 });
     });
 
+    it('creates each $set target a matched conversion state lacks', async () => {
+      // Fix round 3: a state stored before a field existed lacks it. The
+      // service reads states without ever_audience_qualified (:1817-1818)
+      // and a spend total as active_thb_minor ?? 0 (:1800). Its
+      // compare-and-set's $set (:1886-1896) must create each target the
+      // matched row lacks; a store that rewrote only the fields a row holds
+      // would leave the next spend transition reading 0.
+      const stateIdentity = {
+        quest_id: new Types.ObjectId(),
+        task_key: 'spend',
+        progress_scope_key: `user:${member.toHexString()}`,
+        conversion_identity: 'conv-legacy',
+      };
+      const legacy = new Types.ObjectId();
+      await h.seed('conversions', {
+        ...stateIdentity,
+        conversion_identity: 'conv-decoy',
+        high_water_version: 1,
+      });
+      await h.seed('conversions', {
+        _id: legacy,
+        ...stateIdentity,
+        high_water_version: 1,
+      });
+      const before = await h.stored('conversions');
+      const written = {
+        high_water_version: 2,
+        high_water_event_id: 'conversion:involve:default:C-9:transition:v2',
+        status: 'approved',
+        active_value: 2500,
+        ever_audience_qualified: true,
+        active_thb_minor: 2500,
+      };
+      const lacking = [
+        'high_water_event_id',
+        'status',
+        'active_value',
+        'ever_audience_qualified',
+        'active_thb_minor',
+      ];
+      for (const field of lacking) {
+        expect(
+          before.find((row) => sameId(row._id, legacy)),
+        ).not.toHaveProperty(field);
+      }
+      const answer = await run((tx) =>
+        h
+          .port()
+          .conversionUpdateOne(
+            { _id: legacy, high_water_version: 1 },
+            { $set: { ...stateIdentity, ...written } },
+            tx,
+            false,
+          ),
+      );
+      expectPlainRow(answer);
+      expect(answer).toMatchObject({ matchedCount: 1, upsertedCount: 0 });
+      const stored = await h.stored('conversions');
+      expect(stored.find((row) => sameId(row._id, legacy))).toMatchObject({
+        ...stateIdentity,
+        ...written,
+      });
+      expect(stored.filter((row) => !sameId(row._id, legacy))).toEqual(
+        before.filter((row) => !sameId(row._id, legacy)),
+      );
+    });
+
     it('creates a contribution once and reads a positive one by _id only', async () => {
       // Decoys first, each failing one clause of the positive read and
       // sorting before the target in the unique index.
@@ -1862,14 +2109,12 @@ export function describeQuestTaskAwardsPortContract(
                 );
               }
               await site.write(h.port(), tx);
-              await h.port().contributionCreate(
-                {
-                  quest_id: member,
-                  task_key: 'after',
-                  source_transition_version: 1,
-                },
-                tx,
-              );
+              // Fix round 3: the trailing write meets the schema, so on
+              // MongoDB, as on the stand-in, the run fails only because the
+              // site's write was refused.
+              await h
+                .port()
+                .contributionCreate(contribution({ task_key: 'after' }), tx);
             }),
           ),
         ).rejects.toBeTruthy();

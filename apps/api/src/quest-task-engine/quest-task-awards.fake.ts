@@ -23,7 +23,8 @@ import { QuestTaskAwardsPort, type AwardTx } from './quest-task-awards.port';
  * it wrote. It answers as MongoDB does where the service reads the answer:
  * a stored row gets an `_id`, an update answers its matched, modified and
  * upserted counts, and the unique indexes of the schemas refuse a duplicate
- * (#6921 fix round 1, M3).
+ * (#6921 fix round 1, M3). A matched row keeps its immutable paths, as
+ * Mongoose writes them only on an insert (fix round 3).
  */
 type Row = Record<string, unknown>;
 type TableName =
@@ -90,6 +91,31 @@ const UNIQUE_INDEXES: Partial<
     { keys: ['claimant_id'], applies: (row) => row.status === 'pending' },
   ],
   offers: [{ keys: ['source', 'offer_id'] }],
+};
+
+/**
+ * The immutable paths of the schemas behind the tables an update reaches.
+ * Mongoose never writes one onto a matched row: `updateOne` drops it from
+ * `$set`, and an upsert moves it to `$setOnInsert`, so only an insert writes
+ * it (#6921 fix round 3).
+ */
+const IMMUTABLE_PATHS: Partial<Record<TableName, readonly string[]>> = {
+  ingestions: ['source_type', 'source_event_id'],
+  progress: [
+    'quest_id',
+    'task_key',
+    'progress_scope_key',
+    'beneficiary_user_id',
+    'referee_user_id',
+    'task_type',
+    'config_revision',
+  ],
+  conversions: [
+    'quest_id',
+    'task_key',
+    'progress_scope_key',
+    'conversion_identity',
+  ],
 };
 
 function same(value: unknown, expected: unknown): boolean {
@@ -221,10 +247,18 @@ function project(row: Row, projection: unknown): Row {
   return picked;
 }
 
-function applyUpdate(row: Row, update: Row, inserting: boolean): Row {
+function applyUpdate(
+  row: Row,
+  update: Row,
+  inserting: boolean,
+  immutable: readonly string[] = [],
+): Row {
   const next = { ...row };
   const set = (update.$set ?? {}) as Row;
-  for (const [key, value] of Object.entries(set)) next[key] = value;
+  for (const [key, value] of Object.entries(set)) {
+    if (!inserting && immutable.includes(key)) continue;
+    next[key] = value;
+  }
   if (inserting) {
     const onInsert = (update.$setOnInsert ?? {}) as Row;
     for (const [key, value] of Object.entries(onInsert)) next[key] = value;
@@ -340,7 +374,12 @@ export class FakeAwardStore {
     const index = this.tables[table].findIndex((row) => matches(row, filter));
     if (index >= 0) {
       const before = this.tables[table][index];
-      const after = applyUpdate(before, update as Row, false);
+      const after = applyUpdate(
+        before,
+        update as Row,
+        false,
+        IMMUTABLE_PATHS[table],
+      );
       this.assertUnique(table, after, before);
       this.tables[table][index] = after;
       return {
