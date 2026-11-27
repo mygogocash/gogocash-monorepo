@@ -1,15 +1,15 @@
 {
-  "file": "quest-provisional-score/quest-provisional-score.service.ts",
+  "file": "quest-provisional-score/quest-provisional-score.engine.mongo.adapter.ts",
   "module": "quest-provisional-score",
-  "calls": 22,
-  "inTransaction": 16,
-  "moved": false,
+  "calls": 23,
+  "inTransaction": 13,
+  "moved": true,
   "locked": false,
   "models": [
     {
       "model": "Point",
       "calls": 5,
-      "passingSession": 3
+      "passingSession": 2
     },
     {
       "model": "QuestConversionScoreState",
@@ -18,18 +18,23 @@
     },
     {
       "model": "Quest",
-      "calls": 4,
-      "passingSession": 2
+      "calls": 3,
+      "passingSession": 1
     },
     {
-      "model": "QuestConversionScoreEvent",
+      "model": "QuestProvisionalScoreLease",
       "calls": 3,
-      "passingSession": 3
+      "passingSession": 0
     },
     {
       "model": "Conversion",
       "calls": 2,
       "passingSession": 1
+    },
+    {
+      "model": "QuestConversionScoreEvent",
+      "calls": 2,
+      "passingSession": 2
     },
     {
       "model": "QuestUserScoreProjection",
