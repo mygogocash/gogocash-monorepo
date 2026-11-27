@@ -1,0 +1,102 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "updateOwnProfile",
+    "id": "14a001000000000000000002",
+    "username": "Renamed Admin",
+    "actor": {
+      "id": "14a001000000000000000002",
+      "label": "admin-2@example.invalid"
+    }
+  },
+  "output": {
+    "threw": "NotFoundException",
+    "status": 404,
+    "response": {
+      "message": "Admin profile not found",
+      "error": "Not Found",
+      "statusCode": 404
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "14a001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "14a001000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "username": "Renamed Admin",
+            "updatedAt": {
+              "$date": "2099-11-15T11:47:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"14a001000000000000000002\"}},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify useradmins {\"findAndModify\":\"useradmins\",\"query\":{\"_id\":{\"$oid\":\"14a001000000000000000002\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"password\":0},\"update\":{\"$set\":{\"username\":\"Renamed Admin\",\"updatedAt\":{\"$date\":\"2099-11-15T11:47:00.000Z\"}}}}"
+    ],
+    "rows": {
+      "useradmins": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "14a001000000000000000002"
+            },
+            "createdAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "email": "admin-2@example.invalid",
+            "password": "<bcrypt, cost 04, of password A>",
+            "role": "superadmin",
+            "scope": {
+              "kind": "hq"
+            },
+            "session_version": 3,
+            "updatedAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "username": "Synthetic Admin 2"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": [
+      {
+        "rival": "admin 2 is deleted",
+        "after": "UserAdmin.findById",
+        "nth": 1
+      }
+    ]
+  }
+}

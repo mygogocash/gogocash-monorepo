@@ -1,0 +1,43 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "login",
+    "email": "admin-2@example.invalid",
+    "password": "<password A>",
+    "rememberMe": "<absent>",
+    "clientKey": "203.0.113.14"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [
+      {
+        "standIn": "AdminLoginLockout.reserveAttempt",
+        "email": "admin-2@example.invalid",
+        "clientKey": "203.0.113.14"
+      }
+    ],
+    "injected": [
+      {
+        "failed": "UserAdmin.findOne",
+        "nth": 1,
+        "call": [
+          {
+            "email": {
+              "$eq": "admin-2@example.invalid"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

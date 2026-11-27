@@ -1,0 +1,220 @@
+{
+  "call": {
+    "fn": "withCapCurrencyPlan",
+    "upsert": "insert"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "after": {
+        "_id": "65e10000000000000000000e",
+        "offer_id": 5107,
+        "source": "optimise",
+        "__v": 0,
+        "affiliate_network_id": null,
+        "commissions": [
+          {
+            "Commission": "7%"
+          }
+        ],
+        "competitor_rates": [],
+        "countries_iso": [],
+        "createdAt": "2026-11-17T05:25:00.000Z",
+        "currency": "SGD",
+        "deeplink_store_id": null,
+        "extra_point": 1,
+        "flow_type": "three_step",
+        "is_global": false,
+        "is_platform": false,
+        "is_require_approval": 0,
+        "marketplace_store_offer": false,
+        "merchant_domains": [],
+        "merchant_id": 779,
+        "offer_name": "Upsert New",
+        "partner_availability": "unknown",
+        "partner_last_sync_state": "never",
+        "product_type": [],
+        "special_commissions": [],
+        "status": "approved",
+        "tracking_period_mode": "auto",
+        "updatedAt": "2026-11-17T05:25:00.000Z",
+        "upsize_end_date": null,
+        "upsize_end_time": null,
+        "upsize_max_cap": null,
+        "upsize_special_commission": null,
+        "upsize_start_date": null,
+        "upsize_start_time": null
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "source": "optimise",
+          "offer_id": 5107
+        },
+        "update": {
+          "$setOnInsert": {
+            "merchant_id": 779,
+            "offer_name": "Upsert New",
+            "source": "optimise",
+            "_id": {
+              "$oid": "65e10000000000000000000e"
+            },
+            "offer_id": 5107,
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-17T05:25:00.000Z"
+            },
+            "merchant_domains": [],
+            "is_require_approval": 0,
+            "tracking_period_mode": "auto",
+            "flow_type": "three_step",
+            "marketplace_store_offer": false,
+            "countries_iso": [],
+            "special_commissions": [],
+            "competitor_rates": [],
+            "extra_point": 1,
+            "product_type": [],
+            "upsize_start_date": null,
+            "upsize_end_date": null,
+            "upsize_start_time": null,
+            "upsize_end_time": null,
+            "upsize_special_commission": null,
+            "upsize_max_cap": null,
+            "partner_availability": "unknown",
+            "partner_last_sync_state": "never",
+            "affiliate_network_id": null,
+            "deeplink_store_id": null,
+            "status": "approved",
+            "is_global": false,
+            "is_platform": false
+          },
+          "$set": {
+            "currency": "SGD",
+            "commissions": [
+              {
+                "Commission": "7%"
+              }
+            ],
+            "updatedAt": {
+              "$date": "2026-11-17T05:25:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e10000000000000000000e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "activityCalls": [],
+    "alertCalls": [],
+    "offerChanges": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "65e10000000000000000000e"
+          },
+          "offer_id": 5107,
+          "source": "optimise",
+          "affiliate_network_id": null,
+          "commissions": [
+            {
+              "Commission": "7%"
+            }
+          ],
+          "competitor_rates": [],
+          "countries_iso": [],
+          "createdAt": {
+            "$date": "2026-11-17T05:25:00.000Z"
+          },
+          "currency": "SGD",
+          "deeplink_store_id": null,
+          "extra_point": 1,
+          "flow_type": "three_step",
+          "is_global": false,
+          "is_platform": false,
+          "is_require_approval": 0,
+          "marketplace_store_offer": false,
+          "merchant_domains": [],
+          "merchant_id": 779,
+          "offer_name": "Upsert New",
+          "partner_availability": "unknown",
+          "partner_last_sync_state": "never",
+          "product_type": [],
+          "special_commissions": [],
+          "status": "approved",
+          "tracking_period_mode": "auto",
+          "updatedAt": {
+            "$date": "2026-11-17T05:25:00.000Z"
+          },
+          "upsize_end_date": null,
+          "upsize_end_time": null,
+          "upsize_max_cap": null,
+          "upsize_special_commission": null,
+          "upsize_start_date": null,
+          "upsize_start_time": null
+        }
+      }
+    ],
+    "baselineChanges": [],
+    "offerRows": [
+      {
+        "_id": "fixed:65e10000000000000000000e",
+        "offer_id": 5107,
+        "source": "optimise",
+        "__v": 0,
+        "affiliate_network_id": null,
+        "commissions": [
+          {
+            "Commission": "7%"
+          }
+        ],
+        "competitor_rates": [],
+        "countries_iso": [],
+        "createdAt": "2026-11-17T05:25:00.000Z",
+        "currency": "SGD",
+        "deeplink_store_id": null,
+        "extra_point": 1,
+        "flow_type": "three_step",
+        "is_global": false,
+        "is_platform": false,
+        "is_require_approval": 0,
+        "marketplace_store_offer": false,
+        "merchant_domains": [],
+        "merchant_id": 779,
+        "offer_name": "Upsert New",
+        "partner_availability": "unknown",
+        "partner_last_sync_state": "never",
+        "product_type": [],
+        "special_commissions": [],
+        "status": "approved",
+        "tracking_period_mode": "auto",
+        "updatedAt": "2026-11-17T05:25:00.000Z",
+        "upsize_end_date": null,
+        "upsize_end_time": null,
+        "upsize_max_cap": null,
+        "upsize_special_commission": null,
+        "upsize_start_date": null,
+        "upsize_start_time": null
+      }
+    ],
+    "baselineRows": []
+  }
+}

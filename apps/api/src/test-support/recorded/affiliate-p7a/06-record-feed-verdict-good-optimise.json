@@ -1,0 +1,98 @@
+{
+  "call": {
+    "fn": "recordFeedVerdict",
+    "verdict": "good"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "_id": "optimise",
+      "last_good_count": 2,
+      "last_good_at": "2026-11-17T05:06:00.000Z",
+      "__v": 0,
+      "createdAt": "2026-11-17T05:06:00.000Z",
+      "updatedAt": "2026-11-17T05:06:00.000Z"
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "optimise"
+        },
+        "update": {
+          "$setOnInsert": {
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-17T05:06:00.000Z"
+            }
+          },
+          "$set": {
+            "last_good_count": 2,
+            "last_good_at": {
+              "$date": "2026-11-17T05:06:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-17T05:06:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "optimise"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "activityCalls": [],
+    "alertCalls": [],
+    "offerChanges": [],
+    "baselineChanges": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": "optimise",
+          "last_good_count": 2,
+          "last_good_at": {
+            "$date": "2026-11-17T05:06:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-17T05:06:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T05:06:00.000Z"
+          }
+        }
+      }
+    ],
+    "offerRows": [],
+    "baselineRows": [
+      {
+        "_id": "involve",
+        "last_good_count": 9,
+        "last_good_at": "2026-10-01T00:00:00.000Z",
+        "__v": 0,
+        "createdAt": "2026-11-17T05:06:00.000Z",
+        "updatedAt": "2026-11-17T05:06:00.000Z"
+      },
+      {
+        "_id": "optimise",
+        "last_good_count": 2,
+        "last_good_at": "2026-11-17T05:06:00.000Z",
+        "__v": 0,
+        "createdAt": "2026-11-17T05:06:00.000Z",
+        "updatedAt": "2026-11-17T05:06:00.000Z"
+      }
+    ]
+  }
+}

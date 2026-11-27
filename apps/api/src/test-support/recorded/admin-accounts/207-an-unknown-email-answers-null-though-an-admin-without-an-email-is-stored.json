@@ -1,0 +1,39 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "findByEmail",
+    "email": "nobody@example.invalid"
+  },
+  "output": {
+    "answered": null
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "email": {
+            "$eq": "nobody@example.invalid"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"email\":{\"$eq\":\"nobody@example.invalid\"}},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}

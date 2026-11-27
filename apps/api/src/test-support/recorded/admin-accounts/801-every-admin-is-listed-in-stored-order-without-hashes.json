@@ -1,0 +1,95 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "findAll"
+  },
+  "output": {
+    "answered": [
+      {
+        "_id": {
+          "$oid": "14a001000000000000000005"
+        },
+        "username": "Synthetic Admin 5",
+        "email": "admin-5@example.invalid",
+        "role": "viewer",
+        "session_version": 3,
+        "scope": {
+          "kind": "hq",
+          "regionIds": [],
+          "countryCodes": []
+        },
+        "createdAt": {
+          "$date": "2099-11-01T05:00:00.000Z"
+        },
+        "updatedAt": {
+          "$date": "2099-11-01T05:00:00.000Z"
+        },
+        "__v": 0
+      },
+      {
+        "session_version": 0,
+        "role": "viewer",
+        "_id": {
+          "$oid": "14a001000000000000000003"
+        },
+        "username": "Synthetic Admin 3",
+        "email": "admin-3@example.invalid",
+        "createdAt": {
+          "$date": "2099-11-01T05:00:00.000Z"
+        },
+        "updatedAt": {
+          "$date": "2099-11-01T05:00:00.000Z"
+        },
+        "__v": 0
+      },
+      {
+        "_id": {
+          "$oid": "14a001000000000000000004"
+        },
+        "username": "Synthetic Admin 4",
+        "email": "admin-4@example.invalid",
+        "role": "superadmin",
+        "session_version": 3,
+        "scope": {
+          "kind": "country",
+          "countryCodes": [
+            "TH"
+          ],
+          "regionIds": []
+        },
+        "createdAt": {
+          "$date": "2099-11-01T05:00:00.000Z"
+        },
+        "updatedAt": {
+          "$date": "2099-11-01T05:00:00.000Z"
+        },
+        "__v": 0
+      }
+    ]
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{},\"projection\":{\"password\":0}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}

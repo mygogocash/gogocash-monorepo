@@ -1,0 +1,52 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "login",
+    "email": "Admin-2@Example.Invalid",
+    "password": "<password A>",
+    "rememberMe": "<absent>",
+    "clientKey": "203.0.113.14"
+  },
+  "output": {
+    "threw": "UnauthorizedException",
+    "status": 401,
+    "response": {
+      "message": "Invalid email or password",
+      "error": "Unauthorized",
+      "statusCode": 401
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "email": {
+            "$eq": "Admin-2@Example.Invalid"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"email\":{\"$eq\":\"Admin-2@Example.Invalid\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [
+      {
+        "standIn": "AdminLoginLockout.reserveAttempt",
+        "email": "Admin-2@Example.Invalid",
+        "clientKey": "203.0.113.14"
+      }
+    ],
+    "injected": []
+  }
+}
