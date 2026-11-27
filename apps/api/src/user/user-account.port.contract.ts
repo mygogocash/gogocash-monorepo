@@ -276,13 +276,16 @@ export function describeUserAccountPortContract(
         expect(await harness.port().count({ country: 'LA' }, 10)).toBe(0);
       });
 
-      it('null counts the rows that lack the field and a stored null', async () => {
+      it('null counts the rows that lack the field and a stored null; a value counts neither', async () => {
         await seedAll(
           { _id: OTHER, id_firebase: 'fb-a', mobile: '+66810000002' },
           { _id: THIRD, id_firebase: 'fb-b', mobile: null },
           { _id: MEMBER, id_firebase: 'fb-c' },
         );
         expect(await harness.port().count({ mobile: null }, 10)).toBe(2);
+        expect(await harness.port().count({ mobile: '+66810000002' }, 10)).toBe(
+          1,
+        );
       });
     });
 
@@ -341,12 +344,10 @@ export function describeUserAccountPortContract(
             .exists({ _id: { $ne: MEMBER }, $or: clauses('uid-1') }),
         ).resolves.toBe(false);
         await expect(
-          harness
-            .port()
-            .exists({
-              _id: { $ne: MEMBER.toHexString() },
-              $or: clauses('uid-1'),
-            }),
+          harness.port().exists({
+            _id: { $ne: MEMBER.toHexString() },
+            $or: clauses('uid-1'),
+          }),
         ).resolves.toBe(false);
         await expect(
           harness.port().exists({ $or: clauses('uid-9') }),
@@ -750,7 +751,7 @@ export function describeUserAccountPortContract(
           id_firebase: 'fb-member',
           email: 'old@example.test',
           email_verified: true,
-          retired_password_uids: ['pw-older'],
+          retired_password_uids: ['pw-older', 'pw-old-a'],
           ...MARKS,
         });
         const done = await write((port) =>
