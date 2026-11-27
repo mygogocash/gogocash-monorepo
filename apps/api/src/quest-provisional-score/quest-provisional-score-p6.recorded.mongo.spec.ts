@@ -4046,7 +4046,7 @@ suite(
         updatedAt: POINT_UPDATED,
       });
       await step(
-        '97-refresh-late-referral-award',
+        '97-refresh-late-quest-award',
         { entry: 'refreshPointDerivedProjection', gate: 'late-award' },
         () => service.refreshPointDerivedProjection(POINT, NOW),
         97,
