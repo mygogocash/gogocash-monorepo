@@ -1,0 +1,5 @@
+# Mongoose never writes an immutable path onto a matched row
+
+- Lesson: On a match, Mongoose's `updateOne` drops every `immutable: true` path from `$set` (with `upsert: true` it moves the path to `$setOnInsert`), so only an insert writes it. A row without an optional immutable field keeps lacking it, and a stored immutable value stays, whatever the caller sends. A stand-in or a Postgres adapter that writes every `$set` key diverges from the MongoDB adapter. Give the stand-in each schema's immutable paths per table, as it holds the unique indexes, and keep two contract rows: one that lacks an optional immutable target, and one whose stored immutable value differs from the one sent.
+- Why: #6921 fix round 3: the progress write sends `referee_user_id` and `config_revision`, both immutable, on every match. MongoDB left a legacy referral row without `referee_user_id` (the field the referral cap counts distinct) and kept `config_revision` 1 when the award sent 2, while the stand-in wrote both (F21w). Mongoose 9.11.4: `handleImmutable` and `moveImmutableProperties` in `castUpdate`.
+- Source: #6921
