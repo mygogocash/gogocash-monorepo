@@ -3226,10 +3226,11 @@ describeLocalMongo(
         };
       },
       async () => {
-        // Each row lacks one field and is live on every field it has, so the
-        // predicate on its absent field alone decides which write takes it.
-        // The find and write 1 (`ACTIVE_OFFER_FILTER`) must each match the
-        // absent field, and write 1 then marks the row was-live.
+        // Each row lacks one field. Four of them are live on every field they
+        // have, so the predicate on the absent field alone decides which
+        // write takes them: the find and write 1 (`ACTIVE_OFFER_FILTER`) must
+        // each match the absent field, and write 1 then marks the row
+        // was-live. The fifth (the second below) is for write 2.
         await seedRawOffer({
           _id: oid(OPT_NO_AVAILABILITY),
           source: 'optimise',
