@@ -2,7 +2,20 @@ import { Types } from 'mongoose';
 
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import type { TransactionToken } from 'src/data-access/transaction.port';
-import { expectPlainRow } from 'src/test-support/mongo-port-contract';
+import {
+  expectExactPortRow,
+  expectPlainRow,
+} from 'src/test-support/mongo-port-contract';
+
+import {
+  LEGAL_TERMS_NOT_PUBLISHED,
+  legalAvailabilityReadiness,
+  type LegalAvailabilityRecord,
+} from './legal-availability-readiness';
+import {
+  PRIVACY_3_1_CONTENT_SHA256,
+  TERMS_2_2_CONTENT_SHA256,
+} from './legal-baseline-hashes';
 
 import type {
   LegalCancelPatch,
@@ -178,9 +191,21 @@ export function describeLegalDocumentsPortContract(
           effective_at: new Date('2026-12-01T05:00:00.000Z'),
         }),
       );
+      await h.seedRevision(
+        revision({
+          _id: id(7),
+          version: '1.5',
+          publication_status: 'scheduled',
+          effective_at: now,
+        }),
+      );
       const found = await h.port().findPublicVersion(SLUG, '1.0', now);
       expectPlainRow(found);
       expect(found?.version).toBe('1.0');
+      const scheduled = await h.port().findPublicVersion(SLUG, '1.5', now);
+      expectPlainRow(scheduled);
+      expect(scheduled?.version).toBe('1.5');
+      expect(scheduled?.publication_status).toBe('scheduled');
       await expect(
         h.port().findPublicVersion(SLUG, '9.9', now),
       ).resolves.toBeNull();
@@ -197,7 +222,9 @@ export function describeLegalDocumentsPortContract(
 
     it('sorts admin documents by slug and revisions by slug then createdAt', async () => {
       await h.seedDocument(definition({ _id: id(1), slug: 'c-ph' }));
-      await h.seedDocument(definition({ _id: id(3), slug: 'a-ph' }));
+      await h.seedDocument(
+        definition({ _id: id(3), slug: 'a-ph', market: 'PH' }),
+      );
       await h.seedDocument(definition({ _id: id(4), slug: 'b-ph' }));
       await h.seedRevision(
         revision({
@@ -207,20 +234,21 @@ export function describeLegalDocumentsPortContract(
           createdAt: new Date('2026-10-02T05:00:00.000Z'),
         }),
       );
+      // Seed the newer revision with the LOWER _id so createdAt:-1 cannot pass as _id:-1.
       await h.seedRevision(
         revision({
           _id: id(6),
           slug: 'a-ph',
-          version: '1.0',
-          createdAt: new Date('2026-10-01T05:00:00.000Z'),
+          version: '1.1',
+          createdAt: new Date('2026-10-03T05:00:00.000Z'),
         }),
       );
       await h.seedRevision(
         revision({
           _id: id(7),
           slug: 'a-ph',
-          version: '1.1',
-          createdAt: new Date('2026-10-03T05:00:00.000Z'),
+          version: '1.0',
+          createdAt: new Date('2026-10-01T05:00:00.000Z'),
         }),
       );
       const documents = await h.port().listAdminDocuments();
@@ -228,6 +256,7 @@ export function describeLegalDocumentsPortContract(
       expectPlainRow(documents);
       expectPlainRow(revisions);
       expect(slugs(documents)).toEqual(['a-ph', 'b-ph', 'c-ph']);
+      expect(documents.find((row) => row.slug === 'a-ph')?.market).toBe('PH');
       expect(revisions.map((row) => `${row.slug}:${row.version}`)).toEqual([
         'a-ph:1.1',
         'a-ph:1.0',
@@ -236,18 +265,19 @@ export function describeLegalDocumentsPortContract(
     });
 
     it('picks the latest public source and skips a draft and another slug', async () => {
+      // Lower _id on the later effective_at row separates effective_at:-1 from _id:-1.
       await h.seedRevision(
         revision({
           _id: id(2),
-          effective_at: new Date('2026-08-01T05:00:00.000Z'),
-          version: '1.0',
+          effective_at: new Date('2026-10-01T05:00:00.000Z'),
+          version: '2.0',
         }),
       );
       await h.seedRevision(
         revision({
-          _id: id(3),
-          effective_at: new Date('2026-10-01T05:00:00.000Z'),
-          version: '2.0',
+          _id: id(8),
+          effective_at: new Date('2026-08-01T05:00:00.000Z'),
+          version: '1.0',
         }),
       );
       await h.seedRevision(
@@ -267,6 +297,7 @@ export function describeLegalDocumentsPortContract(
         }),
       );
       const source = await h.port().findLatestPublicRevision(SLUG);
+      expectPlainRow(source);
       expect(source?.version).toBe('2.0');
     });
 
@@ -286,14 +317,19 @@ export function describeLegalDocumentsPortContract(
         }),
       );
       const source = await h.port().findLatestPublicRevision(SLUG);
+      expectPlainRow(source);
       expect(source?.version).toBe('1.1');
     });
 
     it('inserts a definition and a revision, and rolls both back when the transaction aborts', async () => {
       await expect(
         h.run(async (tx) => {
-          await h.port().insertDefinition(insertDefinition(), tx);
-          await h.port().insertRevision(insertRevision(), tx);
+          const inserted = await h
+            .port()
+            .insertDefinition(insertDefinition(), tx);
+          const created = await h.port().insertRevision(insertRevision(), tx);
+          expectPlainRow(inserted);
+          expectPlainRow(created);
           throw new Error('abort the legal create');
         }),
       ).rejects.toThrow('abort the legal create');
@@ -302,9 +338,11 @@ export function describeLegalDocumentsPortContract(
     });
 
     it('refuses a duplicate slug and keeps the first definition', async () => {
-      await h.run(async (tx) => {
-        await h.port().insertDefinition(insertDefinition(), tx);
-      });
+      const inserted = await h.run((tx) =>
+        h.port().insertDefinition(insertDefinition(), tx),
+      );
+      expectPlainRow(inserted);
+      expect(inserted._id).toBeDefined();
       await expect(
         h.run(async (tx) => {
           await h.port().insertDefinition(insertDefinition(), tx);
@@ -314,9 +352,11 @@ export function describeLegalDocumentsPortContract(
     });
 
     it('refuses a second editable draft and a duplicate version', async () => {
-      await h.run(async (tx) => {
-        await h.port().insertRevision(insertRevision(), tx);
-      });
+      const created = await h.run((tx) =>
+        h.port().insertRevision(insertRevision(), tx),
+      );
+      expectPlainRow(created);
+      expect(created?.slug).toBe('fresh-notes-ph');
       await expect(
         h.run(async (tx) => {
           await h.port().insertRevision(insertRevision({ version: '1.1' }), tx);
@@ -324,13 +364,14 @@ export function describeLegalDocumentsPortContract(
       ).rejects.toBeInstanceOf(DuplicateKeyError);
       const version = h
         .run(async (tx) => {
-          await h.port().insertRevision(
+          const first = await h.port().insertRevision(
             insertRevision({
               slug: 'other-notes-ph',
               version: '1.0',
             }),
             tx,
           );
+          expectPlainRow(first);
         })
         .then(() =>
           h.run(async (tx) => {
@@ -360,12 +401,10 @@ export function describeLegalDocumentsPortContract(
     });
 
     it('updates one draft and leaves a decoy for every other predicate', async () => {
-      await h.seedRevision(
-        revision({ _id: id(2), publication_status: 'draft', revision: 3 }),
-      );
+      // Seed decoys before the target so any dropped predicate hits a decoy in natural order.
       await h.seedRevision(
         revision({
-          _id: id(3),
+          _id: id(2),
           slug: OTHER,
           version: '8.0',
           publication_status: 'draft',
@@ -374,30 +413,93 @@ export function describeLegalDocumentsPortContract(
       );
       await h.seedRevision(
         revision({
-          _id: id(4),
+          _id: id(3),
           version: '8.1',
           publication_status: 'published',
           revision: 3,
         }),
       );
-      const updated = await h.run((tx) =>
-        h.port().updateDraft(String(id(2)), SLUG, 3, draftPatch, tx),
+      await h.seedRevision(
+        revision({
+          _id: id(4),
+          version: '8.2',
+          publication_status: 'scheduled',
+          revision: 2,
+        }),
       );
+      await h.seedRevision(
+        revision({
+          _id: id(10),
+          version: '2.0',
+          publication_status: 'draft',
+          revision: 3,
+        }),
+      );
+      // Unknown-_id probe while a same-slug draft at revision 3 exists.
+      expect(
+        await h.run((tx) =>
+          h.port().updateDraft(String(id(99)), SLUG, 3, draftPatch, tx),
+        ),
+      ).toBeNull();
+      // Target-id / single-predicate probes: non-draft, wrong slug, stale revision.
+      expect(
+        await h.run((tx) =>
+          h.port().updateDraft(String(id(3)), SLUG, 3, draftPatch, tx),
+        ),
+      ).toBeNull();
+      expect(
+        await h.run((tx) =>
+          h.port().updateDraft(String(id(10)), OTHER, 3, draftPatch, tx),
+        ),
+      ).toBeNull();
+      expect(
+        await h.run((tx) =>
+          h.port().updateDraft(String(id(10)), SLUG, 99, draftPatch, tx),
+        ),
+      ).toBeNull();
+
+      const updated = await h.run((tx) =>
+        h.port().updateDraft(String(id(10)), SLUG, 3, draftPatch, tx),
+      );
+      expectPlainRow(updated);
       expect(updated?.title).toBe('Edited');
       expect(updated?.revision).toBe(4);
       expect(
         await h.run((tx) =>
-          h.port().updateDraft(String(id(2)), SLUG, 3, draftPatch, tx),
+          h.port().updateDraft(String(id(10)), SLUG, 3, draftPatch, tx),
         ),
       ).toBeNull();
       expect(
         await h.run((tx) =>
-          h.port().updateDraft(String(id(2)), OTHER, 4, draftPatch, tx),
+          h.port().updateDraft(String(id(10)), OTHER, 4, draftPatch, tx),
         ),
       ).toBeNull();
       const stored = await h.storedRevisions();
-      const decoy = stored.find((row) => String(row._id) === String(id(3)));
-      expect(decoy?.title).toBe('Notes');
+      expect(
+        stored.find((row) => String(row._id) === String(id(2)))?.title,
+      ).toBe('Notes');
+      expect(
+        stored.find((row) => String(row._id) === String(id(3)))?.title,
+      ).toBe('Notes');
+    });
+
+    it('finds a revision by id and slug and rejects another slug', async () => {
+      await h.seedRevision(
+        revision({ _id: id(2), slug: SLUG, version: '1.0' }),
+      );
+      await h.seedRevision(
+        revision({ _id: id(3), slug: OTHER, version: '1.0' }),
+      );
+      const found = await h.port().findRevision(String(id(2)), SLUG);
+      expectPlainRow(found);
+      expect(found?.slug).toBe(SLUG);
+      expect(found?.version).toBe('1.0');
+      await expect(
+        h.port().findRevision(String(id(2)), OTHER),
+      ).resolves.toBeNull();
+      await expect(
+        h.port().findRevision(String(id(99)), SLUG),
+      ).resolves.toBeNull();
     });
 
     it('lets one of two concurrent draft writes win and leaves a single revision bump', async () => {
@@ -422,10 +524,108 @@ export function describeLegalDocumentsPortContract(
       ]);
       const winners = [first, second].filter((row) => row !== null);
       expect(winners).toHaveLength(1);
+      expectPlainRow(winners);
       const stored = (await h.storedRevisions()).find(
         (row) => String(row._id) === String(id(2)),
       );
       expect(stored?.revision).toBe(2);
+    });
+
+    it('publishes one draft, answers the updated row, and leaves every predicate decoy untouched', async () => {
+      await h.seedRevision(
+        revision({
+          _id: id(2),
+          slug: OTHER,
+          version: '8.0',
+          publication_status: 'draft',
+          revision: 3,
+        }),
+      );
+      await h.seedRevision(
+        revision({
+          _id: id(3),
+          version: '8.1',
+          publication_status: 'published',
+          revision: 3,
+        }),
+      );
+      await h.seedRevision(
+        revision({
+          _id: id(10),
+          version: '2.0',
+          publication_status: 'draft',
+          revision: 3,
+        }),
+      );
+      expect(
+        await h.run((tx) =>
+          h
+            .port()
+            .publishDraft(
+              String(id(99)),
+              SLUG,
+              3,
+              { ...publishPatch, publish_request_key: 'probe-id' },
+              tx,
+            ),
+        ),
+      ).toBeNull();
+      expect(
+        await h.run((tx) =>
+          h
+            .port()
+            .publishDraft(
+              String(id(10)),
+              OTHER,
+              3,
+              { ...publishPatch, publish_request_key: 'probe-slug' },
+              tx,
+            ),
+        ),
+      ).toBeNull();
+      expect(
+        await h.run((tx) =>
+          h
+            .port()
+            .publishDraft(
+              String(id(10)),
+              SLUG,
+              99,
+              { ...publishPatch, publish_request_key: 'probe-rev' },
+              tx,
+            ),
+        ),
+      ).toBeNull();
+      expect(
+        await h.run((tx) =>
+          h
+            .port()
+            .publishDraft(
+              String(id(3)),
+              SLUG,
+              3,
+              { ...publishPatch, publish_request_key: 'probe-status' },
+              tx,
+            ),
+        ),
+      ).toBeNull();
+
+      const published = await h.run((tx) =>
+        h.port().publishDraft(String(id(10)), SLUG, 3, publishPatch, tx),
+      );
+      expectPlainRow(published);
+      expect(published?.publication_status).toBe('published');
+      expect(published?.revision).toBe(4);
+      expect(published?.published_at).toEqual(publishPatch.published_at);
+
+      const stored = await h.storedRevisions();
+      expect(
+        stored.find((row) => String(row._id) === String(id(2)))
+          ?.publication_status,
+      ).toBe('draft');
+      expect(
+        stored.find((row) => String(row._id) === String(id(3)))?.revision,
+      ).toBe(3);
     });
 
     it('publishes a draft and a second concurrent publish changes nothing further', async () => {
@@ -440,7 +640,12 @@ export function describeLegalDocumentsPortContract(
           h.port().publishDraft(String(id(2)), SLUG, 0, publishPatch, tx),
         ),
       ]);
-      expect([first, second].filter(Boolean)).toHaveLength(1);
+      const winners = [first, second].filter(Boolean);
+      expect(winners).toHaveLength(1);
+      expectPlainRow(winners);
+      expect(winners[0]?.publication_status).toBe('published');
+      expect(winners[0]?.revision).toBe(1);
+      expect(winners[0]?.published_at).toEqual(publishPatch.published_at);
       const stored = (await h.storedRevisions()).find(
         (row) => String(row._id) === String(id(2)),
       );
@@ -467,11 +672,16 @@ export function describeLegalDocumentsPortContract(
 
     it('cancels only a future scheduled row', async () => {
       const now = new Date('2026-11-15T05:00:00.000Z');
+      const future = new Date('2026-12-01T05:00:00.000Z');
+      const past = new Date('2026-08-01T05:00:00.000Z');
+      // Seed decoys before the target so dropped slug or version hits a decoy in natural order.
       await h.seedRevision(
         revision({
           _id: id(2),
+          slug: OTHER,
+          version: '1.0',
           publication_status: 'scheduled',
-          effective_at: new Date('2026-12-01T05:00:00.000Z'),
+          effective_at: future,
           revision: 2,
         }),
       );
@@ -480,23 +690,103 @@ export function describeLegalDocumentsPortContract(
           _id: id(3),
           version: '2.0',
           publication_status: 'scheduled',
-          effective_at: new Date('2026-08-01T05:00:00.000Z'),
+          effective_at: future,
           revision: 2,
         }),
       );
+      await h.seedRevision(
+        revision({
+          _id: id(4),
+          version: '1.1',
+          publication_status: 'published',
+          effective_at: future,
+          revision: 2,
+        }),
+      );
+      await h.seedRevision(
+        revision({
+          _id: id(5),
+          version: '1.2',
+          publication_status: 'scheduled',
+          effective_at: future,
+          revision: 9,
+        }),
+      );
+      await h.seedRevision(
+        revision({
+          _id: id(6),
+          version: '1.3',
+          publication_status: 'scheduled',
+          effective_at: past,
+          revision: 2,
+        }),
+      );
+      await h.seedRevision(
+        revision({
+          _id: id(10),
+          version: '1.0',
+          publication_status: 'scheduled',
+          effective_at: future,
+          revision: 2,
+        }),
+      );
+      expect(
+        await h.run((tx) =>
+          h
+            .port()
+            .cancelScheduled('missing-slug', '1.0', 2, now, cancelPatch, tx),
+        ),
+      ).toBeNull();
+      expect(
+        await h.run((tx) =>
+          h.port().cancelScheduled(SLUG, '9.9', 2, now, cancelPatch, tx),
+        ),
+      ).toBeNull();
+      expect(
+        await h.run((tx) =>
+          h.port().cancelScheduled(SLUG, '1.1', 2, now, cancelPatch, tx),
+        ),
+      ).toBeNull();
+      expect(
+        await h.run((tx) =>
+          h.port().cancelScheduled(SLUG, '1.0', 99, now, cancelPatch, tx),
+        ),
+      ).toBeNull();
+      expect(
+        await h.run((tx) =>
+          h.port().cancelScheduled(SLUG, '1.3', 2, now, cancelPatch, tx),
+        ),
+      ).toBeNull();
+
       const cancelled = await h.run((tx) =>
         h.port().cancelScheduled(SLUG, '1.0', 2, now, cancelPatch, tx),
       );
+      expectPlainRow(cancelled);
+      expect(cancelled?.slug).toBe(SLUG);
+      expect(cancelled?.version).toBe('1.0');
       expect(cancelled?.publication_status).toBe('cancelled');
+      expect(cancelled?.revision).toBe(3);
+
+      const stored = await h.storedRevisions();
       expect(
-        await h.run((tx) =>
-          h.port().cancelScheduled(SLUG, '2.0', 2, now, cancelPatch, tx),
-        ),
-      ).toBeNull();
+        stored.find((row) => String(row._id) === String(id(2)))
+          ?.publication_status,
+      ).toBe('scheduled');
+      expect(
+        stored.find((row) => String(row._id) === String(id(3)))
+          ?.publication_status,
+      ).toBe('scheduled');
     });
 
     it('archives only an active general document', async () => {
-      await h.seedDocument(definition({ revision: 4 }));
+      const archivePatch = {
+        archived_at: new Date('2026-11-15T05:00:00.000Z'),
+        archived_by: 'admin-1',
+      };
+      // Seed decoys before the target so dropped slug hits alpha-notes-ph in natural order.
+      await h.seedDocument(
+        definition({ _id: id(2), slug: 'alpha-notes-ph', revision: 4 }),
+      );
       await h.seedDocument(
         definition({
           _id: id(3),
@@ -506,30 +796,47 @@ export function describeLegalDocumentsPortContract(
           revision: 4,
         }),
       );
-      const archived = await h.run((tx) =>
-        h.port().archiveDocument(
-          SLUG,
-          4,
-          {
-            archived_at: new Date('2026-11-15T05:00:00.000Z'),
-            archived_by: 'admin-1',
-          },
-          tx,
-        ),
+      await h.seedDocument(
+        definition({
+          _id: id(4),
+          slug: 'already-archived-ph',
+          archived_at: new Date('2026-08-01T05:00:00.000Z'),
+          revision: 4,
+        }),
       );
-      expect(archived?.archived_at).toBeInstanceOf(Date);
+      await h.seedDocument(definition({ _id: id(10), revision: 4 }));
       expect(
         await h.run((tx) =>
-          h.port().archiveDocument(
-            'terms-of-service-ph',
-            4,
-            {
-              archived_at: new Date('2026-11-15T05:00:00.000Z'),
-              archived_by: 'admin-1',
-            },
-            tx,
-          ),
+          h.port().archiveDocument('unknown-notes-ph', 4, archivePatch, tx),
         ),
+      ).toBeNull();
+      expect(
+        await h.run((tx) =>
+          h.port().archiveDocument('terms-of-service-ph', 4, archivePatch, tx),
+        ),
+      ).toBeNull();
+      expect(
+        await h.run((tx) =>
+          h.port().archiveDocument('already-archived-ph', 4, archivePatch, tx),
+        ),
+      ).toBeNull();
+      expect(
+        await h.run((tx) =>
+          h.port().archiveDocument(SLUG, 99, archivePatch, tx),
+        ),
+      ).toBeNull();
+
+      const archived = await h.run((tx) =>
+        h.port().archiveDocument(SLUG, 4, archivePatch, tx),
+      );
+      expectPlainRow(archived);
+      expect(archived?.slug).toBe(SLUG);
+      expect(archived?.archived_at).toBeInstanceOf(Date);
+      expect(archived?.revision).toBe(5);
+
+      const stored = await h.storedDocuments();
+      expect(
+        stored.find((row) => String(row._id) === String(id(2)))?.archived_at,
       ).toBeNull();
     });
 
@@ -596,25 +903,45 @@ export function describeLegalDocumentsPortContract(
       expect(stored?.revision).toBe(4);
     });
 
-    it('lists availability without markdown and ignores a general row', async () => {
+    it('lists availability with exact keys, keeps readiness closed on a published variant, and ignores a general row', async () => {
       await h.seedRevision(
         revision({
           _id: id(2),
+          slug: 'terms-of-service',
           type: 'terms_of_service',
+          version: '2.2',
+          publication_status: 'draft',
+          effective_at: new Date('2026-08-01T17:00:00.000Z'),
+          content_sha256: TERMS_2_2_CONTENT_SHA256,
           markdown: 'secret terms',
         }),
       );
       await h.seedRevision(
         revision({
           _id: id(3),
-          slug: OTHER,
-          version: '3.1',
-          type: 'privacy_notice',
+          slug: 'terms-of-service-vn',
+          type: 'terms_of_service',
+          version: '1.0',
+          publication_status: 'published',
+          effective_at: new Date('2026-08-01T17:00:00.000Z'),
+          content_sha256: 'f'.repeat(64),
+          markdown: 'secret vn terms',
         }),
       );
       await h.seedRevision(
         revision({
           _id: id(4),
+          slug: 'privacy-notice',
+          type: 'privacy_notice',
+          version: '3.1',
+          publication_status: 'published',
+          effective_at: new Date('2026-08-01T17:00:00.000Z'),
+          content_sha256: PRIVACY_3_1_CONTENT_SHA256,
+        }),
+      );
+      await h.seedRevision(
+        revision({
+          _id: id(5),
           slug: 'general-ph',
           version: '1.2',
           type: 'general',
@@ -622,33 +949,55 @@ export function describeLegalDocumentsPortContract(
       );
       const rows = await h.port().listAvailabilityRevisions();
       expectPlainRow(rows);
-      expect(rows.every((row) => row.markdown === undefined)).toBe(true);
-      expect(rows.map((row) => row.type).sort()).toEqual([
-        'privacy_notice',
-        'terms_of_service',
+      for (const row of rows) {
+        expectExactPortRow(row, [
+          'slug',
+          'type',
+          'version',
+          'publication_status',
+          'effective_at',
+          'content_sha256',
+        ]);
+      }
+      expect(rows.map((row) => row.slug).sort()).toEqual([
+        'privacy-notice',
+        'terms-of-service',
+        'terms-of-service-vn',
       ]);
+      expect(
+        legalAvailabilityReadiness(
+          rows as LegalAvailabilityRecord[],
+          new Date('2026-08-02T00:00:00.000Z'),
+        ),
+      ).toEqual({
+        ready: false,
+        terms_effective: false,
+        privacy_present: true,
+        blockers: [LEGAL_TERMS_NOT_PUBLISHED],
+      });
     });
 
-    it('picks the latest base terms and skips a market variant', async () => {
+    it('picks the latest base terms with exact keys and skips variants, non-terms, drafts and future rows', async () => {
       const now = new Date('2026-11-15T05:00:00.000Z');
+      // Lower _id on the expected row separates effective_at:-1 from _id:-1.
       await h.seedRevision(
         revision({
           _id: id(2),
           slug: 'terms-of-service',
           type: 'terms_of_service',
-          version: '1.0',
-          effective_at: new Date('2026-08-01T05:00:00.000Z'),
-          content_sha256: 'd'.repeat(64),
+          version: '2.0',
+          effective_at: new Date('2026-10-01T05:00:00.000Z'),
+          content_sha256: 'e'.repeat(64),
         }),
       );
       await h.seedRevision(
         revision({
-          _id: id(3),
+          _id: id(8),
           slug: 'terms-of-service',
           type: 'terms_of_service',
-          version: '2.0',
-          effective_at: new Date('2026-10-01T05:00:00.000Z'),
-          content_sha256: 'e'.repeat(64),
+          version: '1.0',
+          effective_at: new Date('2026-08-01T05:00:00.000Z'),
+          content_sha256: 'd'.repeat(64),
         }),
       );
       await h.seedRevision(
@@ -660,11 +1009,90 @@ export function describeLegalDocumentsPortContract(
           effective_at: new Date('2026-10-02T05:00:00.000Z'),
         }),
       );
+      await h.seedRevision(
+        revision({
+          _id: id(5),
+          slug: 'privacy-notice',
+          type: 'privacy_notice',
+          version: '3.1',
+          publication_status: 'published',
+          effective_at: new Date('2026-10-03T05:00:00.000Z'),
+          content_sha256: PRIVACY_3_1_CONTENT_SHA256,
+        }),
+      );
+      await h.seedRevision(
+        revision({
+          _id: id(6),
+          slug: 'terms-of-service',
+          type: 'terms_of_service',
+          version: '3.0',
+          publication_status: 'draft',
+          effective_at: new Date('2026-10-04T05:00:00.000Z'),
+          content_sha256: '1'.repeat(64),
+        }),
+      );
+      await h.seedRevision(
+        revision({
+          _id: id(7),
+          slug: 'terms-of-service',
+          type: 'terms_of_service',
+          version: '4.0',
+          publication_status: 'scheduled',
+          effective_at: new Date('2026-12-01T05:00:00.000Z'),
+          content_sha256: '2'.repeat(64),
+        }),
+      );
       const current = await h.port().findCurrentTerms(now);
       expectPlainRow(current);
-      expect(current?.version).toBe('2.0');
-      expect(current?.markdown).toBeUndefined();
-      expect(current?.content_sha256).toBe('e'.repeat(64));
+      expect(current?._id).toEqual(id(2));
+      expectExactPortRow({ ...current, _id: String(current?._id) }, [
+        '_id',
+        'version',
+        'content_sha256',
+        'effective_at',
+      ]);
+      expect(current).toEqual({
+        _id: id(2),
+        version: '2.0',
+        content_sha256: 'e'.repeat(64),
+        effective_at: new Date('2026-10-01T05:00:00.000Z'),
+      });
+    });
+
+    it('accepts a scheduled base terms row effective at now and breaks ties by _id descending', async () => {
+      const now = new Date('2026-11-15T05:00:00.000Z');
+      await h.seedRevision(
+        revision({
+          _id: id(10),
+          slug: 'terms-of-service',
+          type: 'terms_of_service',
+          version: '5.0',
+          publication_status: 'scheduled',
+          effective_at: now,
+          content_sha256: '3'.repeat(64),
+        }),
+      );
+      await h.seedRevision(
+        revision({
+          _id: id(11),
+          slug: 'terms-of-service',
+          type: 'terms_of_service',
+          version: '5.1',
+          publication_status: 'scheduled',
+          effective_at: now,
+          content_sha256: '4'.repeat(64),
+        }),
+      );
+      const current = await h.port().findCurrentTerms(now);
+      expectPlainRow(current);
+      expect(current?._id).toEqual(id(11));
+      expectExactPortRow({ ...current, _id: String(current?._id) }, [
+        '_id',
+        'version',
+        'content_sha256',
+        'effective_at',
+      ]);
+      expect(current?.version).toBe('5.1');
     });
 
     it('returns nulls for the missing reads', async () => {

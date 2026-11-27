@@ -290,6 +290,7 @@ export class LegalDocumentsFakeStore extends LegalDocumentsPort {
     const row = rows[0];
     if (!row) return null;
     return {
+      _id: row._id,
       version: row.version,
       content_sha256: row.content_sha256,
       effective_at: row.effective_at,

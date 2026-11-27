@@ -10,6 +10,7 @@ import {
   registrationAcceptanceDecision,
   LegalDocumentService,
 } from './legal-document.service';
+import { MongoLegalDocumentsAdapter } from './legal-documents.mongo.adapter';
 import { LEGAL_TERMS_NOT_PUBLISHED } from './legal-availability-readiness';
 import {
   PRIVACY_3_1_CONTENT_SHA256,
@@ -307,8 +308,8 @@ describe('market-variant legal authoring (#1907)', () => {
     expect(findCurrentTerms).toHaveBeenCalledWith(
       new Date('2026-09-02T00:00:00.000Z'),
     );
-    // The slug exclusion and the three-field projection live on the port.
-    // The contract seeds a later market variant and asserts it is not chosen.
+    // The slug exclusion and the projection live on the port; the contract
+    // pins the exact key set, the slug exclusion, and a later market variant.
   });
 });
 
@@ -482,6 +483,7 @@ describe('legal document content boundary', () => {
         content_sha256: PRIVACY_3_1_CONTENT_SHA256,
       },
     ]);
+    const revisionModel = { find: jest.fn().mockReturnValue({ lean }) };
     const service = new LegalDocumentService(
       {} as never,
       {} as never,
@@ -491,7 +493,7 @@ describe('legal document content boundary', () => {
       {} as never,
       {} as never,
       undefined as never,
-      { listAvailabilityRevisions: lean } as never,
+      new MongoLegalDocumentsAdapter({} as never, revisionModel as never),
     );
 
     await expect(
@@ -502,9 +504,24 @@ describe('legal document content boundary', () => {
       privacy_present: true,
       blockers: [LEGAL_TERMS_NOT_PUBLISHED],
     });
-    // The type filter and the slug-bearing projection live on the port.
-    // Dropping slug from that projection fails readiness open; the contract
-    // and the recorded availability step pin the projection.
+    expect(revisionModel.find).toHaveBeenCalledWith(
+      { type: { $in: ['terms_of_service', 'privacy_notice'] } },
+      {
+        _id: 0,
+        // `slug` is what separates a base document from a market variant
+        // (#1907). Drop it from the projection and every row reads as a base
+        // document again — readiness fails OPEN, which is the one direction
+        // this gate must never fail.
+        slug: 1,
+        type: 1,
+        version: 1,
+        publication_status: 1,
+        effective_at: 1,
+        content_sha256: 1,
+      },
+    );
+    // Both this adapter projection pin and the contract's exact-key plus
+    // published-variant readiness check keep `slug` from being dropped.
   });
 
   it('keeps readiness on the base documents when a market variant is published', async () => {
@@ -724,8 +741,8 @@ describe('admin legal documents name their country (#4370)', () => {
       null,
       null,
     ]);
-    // Both lists are whole reads. A projection that drops `market`, a cap
-    // or a different sort is pinned by the port contract and the recording.
+    // Both lists are whole reads. The port contract pins `market` and both
+    // sorts, and the recorded suite pins the whole-read commands.
   });
 
   it('given a Philippines variant is archived > then the archive answer names its market too', async () => {
