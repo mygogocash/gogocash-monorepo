@@ -29,8 +29,8 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2539 | 428 | - | - | - |
-| Moved, in adapter files | 1191 | 147 | - | - | - |
+| All model calls | 2539 | 430 | - | - | - |
+| Moved, in adapter files | 1191 | 149 | - | - | - |
 | Remaining | 1348 | 281 | 230.4 | 237.5 | 512.4 |
 | Remaining, in locked files | 707 | 152 | 121.3 | 125.1 | 269.8 |
 | Remaining, not in locked files | 641 | 129 | 109.1 | 112.5 | 242.6 |
@@ -353,7 +353,7 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | offer | specificPageBannerModel | 1 | 0 |
 | quest-task-engine | Conversion | 14 | 5 |
 | quest-task-engine | QuestOutbox | 13 | 4 |
-| quest-task-engine | User | 13 | 6 |
+| quest-task-engine | User | 13 | 7 |
 | quest-task-engine | Quest | 9 | 6 |
 | quest-task-engine | QuestTaskProgress | 8 | 5 |
 | quest-task-engine | QuestEventIngestion | 7 | 3 |
@@ -366,7 +366,7 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | quest-task-engine | QuestContribution | 2 | 2 |
 | quest-task-engine | QuestSourceConfigFence | 2 | 2 |
 | quest-task-engine | TermsAcceptance | 2 | 1 |
-| quest-task-engine | Membership | 1 | 0 |
+| quest-task-engine | Membership | 1 | 1 |
 | quest-task-engine | ReferralClaim | 1 | 1 |
 | quest-task-engine | TermsDecision | 1 | 1 |
 | quest-provisional-score | QuestProvisionalScoreJob | 11 | 2 |

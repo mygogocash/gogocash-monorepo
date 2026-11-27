@@ -10,7 +10,7 @@
   },
   "counts": {
     "model calls": 2539,
-    "model calls that pass a session": 428,
+    "model calls that pass a session": 430,
     "injected models": 787,
     "files that inject models": 267,
     "raw driver rows": 240,
@@ -26,7 +26,7 @@
     {
       "method": "findOne",
       "calls": 510,
-      "inTransaction": 106
+      "inTransaction": 107
     },
     {
       "method": "updateOne",
@@ -41,7 +41,7 @@
     {
       "method": "findById",
       "calls": 247,
-      "inTransaction": 29
+      "inTransaction": 30
     },
     {
       "method": "create",

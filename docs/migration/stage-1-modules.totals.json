@@ -9,7 +9,7 @@
   },
   "counts": {
     "model calls": 2539,
-    "model calls that pass a session": 428,
+    "model calls that pass a session": 430,
     "module folders": 99,
     "distinct models": 211,
     "files with a model call": 308

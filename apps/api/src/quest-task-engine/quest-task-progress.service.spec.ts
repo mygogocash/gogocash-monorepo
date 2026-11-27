@@ -2929,7 +2929,16 @@ describe('reversing a plain task award pays back its ad double (#4012)', () => {
   const TASK_KEY = 'task_spend_4012';
   const TARGET_MINOR = 40000; // 400 THB; the default purchase is 500 THB.
   const DOUBLE_POINTS = 30;
-  const SESSION = { id: 'session-4012' } as never;
+  /*
+   * #6921 fix round 1 (H2): the stand-in session has an open transaction
+   * attempt, so the service's `mongoTokenFor` accepts it and the real adapter
+   * hands this same object to the model stand-ins. `transaction` is not
+   * enumerable, so the session still equals the `{ id }` it was.
+   */
+  const SESSION = Object.defineProperty({ id: 'session-4012' }, 'transaction', {
+    value: { isActive: true },
+    enumerable: false,
+  }) as never;
   const spendQuest = () => ({
     ...referralQuest2819(),
     tasks: [
@@ -3010,22 +3019,20 @@ describe('reversing a plain task award pays back its ad double (#4012)', () => {
     expect(engine.points.findOne).toHaveBeenCalledWith(
       pointLedgerKeyFilter(`ad_double:v1:${identity}`),
       null,
-      undefined,
+      { session: SESSION },
     );
     // The award's compensation keeps the service's existing bare filter; the
-    // double's reversal is written through the indexed key filter. This
-    // stand-in session has no open transaction, so the helper sees no session
-    // and omits the option. A real session is the recording's inTransaction
-    // flag and the rollback spec.
+    // double's reversal is written through the indexed key filter. Both are
+    // written in the caller's session.
     expect(engine.points.updateOne).toHaveBeenCalledWith(
       { idempotency_key: `${identity}:epoch:0:compensation` },
       expect.anything(),
-      expect.objectContaining({ session: undefined }),
+      expect.objectContaining({ session: SESSION }),
     );
     expect(engine.points.updateOne).toHaveBeenCalledWith(
       pointLedgerKeyFilter(`ad_double:v1:${identity}:compensation`),
       expect.anything(),
-      { upsert: true },
+      expect.objectContaining({ session: SESSION }),
     );
     const net = engine.points.rows
       .filter((row) => String(row.idempotency_key).includes(identity))
@@ -3034,6 +3041,57 @@ describe('reversing a plain task award pays back its ad double (#4012)', () => {
         0,
       );
     expect(net).toBe(0);
+  });
+
+  it('given a doubled spend task > when the reversal aborts after the double is taken back > neither reversal stays written', async () => {
+    // #6921 fix round 1 (H2): the transaction is modelled on the points
+    // stand-in. A row written in SESSION goes with the abort; a row written
+    // outside it has committed and stays. A reversal sent without the session
+    // would leave its remove row behind while the award it reverses rolls back.
+    const { engine, identity, approve, reverse, seedDouble } = setup();
+    await approve();
+    seedDouble();
+    const committed = engine.points.rows.map((row) => ({ ...row }));
+    const outside: MemoryRow[] = [];
+    const upsert = engine.points.updateOne.getMockImplementation();
+    if (!upsert) throw new Error('the points stand-in has no updateOne');
+    engine.points.updateOne.mockImplementation(
+      async (filter, update, options = {}) => {
+        const written = engine.points.rows.length;
+        const answer = await upsert(filter, update, options);
+        if ((options as { session?: unknown }).session !== SESSION) {
+          outside.push(...engine.points.rows.slice(written));
+        }
+        return answer;
+      },
+    );
+    // The progress write after the award fails: the transaction aborts.
+    engine.progress.updateOne.mockRejectedValueOnce(
+      Object.assign(new Error('WriteConflict'), { code: 112 }),
+    );
+
+    await expect(reverse()).rejects.toThrow('WriteConflict');
+    // The double was taken back before the abort.
+    expect(engine.points.updateOne).toHaveBeenCalledWith(
+      pointLedgerKeyFilter(`ad_double:v1:${identity}:compensation`),
+      expect.anything(),
+      expect.anything(),
+    );
+    engine.points.rows.splice(
+      0,
+      engine.points.rows.length,
+      ...committed,
+      ...outside,
+    );
+
+    expect(
+      engine.points.rows
+        .filter((row) => String(row.idempotency_key).includes(identity))
+        .map((row) => `${String(row.type)}:${String(row.idempotency_key)}`)
+        .sort(),
+    ).toEqual(
+      [`add:${identity}:epoch:0`, `add:ad_double:v1:${identity}`].sort(),
+    );
   });
 
   it('given an undoubled spend task > when its purchase is reversed > no double row or double write is made', async () => {

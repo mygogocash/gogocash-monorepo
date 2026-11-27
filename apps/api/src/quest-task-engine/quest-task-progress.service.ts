@@ -771,18 +771,15 @@ export class QuestTaskProgressService {
   ) {}
 
   /**
-   * A token for a transaction the caller already opened. A missing session,
-   * or a stand-in that has no open transaction, stays `null`: the adapter
-   * then passes `{ session: undefined }`, which is what those calls sent
-   * before the move.
+   * A token for the transaction the caller already opened. No session stays
+   * `null`: the adapter then passes `{ session: undefined }`, which is what
+   * those calls sent before the move. A session with no open transaction is
+   * refused by `mongoTokenFor` (it throws), never sent as no session, so a
+   * write cannot fall out of the caller's transaction unseen. This does not
+   * call `inTransaction()` (docs/agents/lessons/api, 16 Nov).
    */
   private awardTx(session?: ClientSession): AwardTx {
-    if (!session) return null;
-    const probe = session as { inTransaction?: () => boolean };
-    if (typeof probe.inTransaction === 'function' && probe.inTransaction()) {
-      return mongoTokenFor(session);
-    }
-    return null;
+    return session ? mongoTokenFor(session) : null;
   }
 
   /** Cached once drawn: the line is written once and never moves. */

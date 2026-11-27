@@ -134,11 +134,12 @@ export class MongoQuestTaskAwardsAdapter extends QuestTaskAwardsPort {
     tx: AwardTx,
     lean: boolean,
   ) {
-    const options = lean
-      ? { lean: true as const, ...withSession(tx) }
-      : withSession(tx);
     return asPlain(
-      await this.userModel.findById(id as never, projection as never, options),
+      await this.userModel.findById(
+        id as never,
+        projection as never,
+        lean ? { lean: true as const, ...withSession(tx) } : withSession(tx),
+      ),
     );
   }
 
@@ -207,13 +208,12 @@ export class MongoQuestTaskAwardsAdapter extends QuestTaskAwardsPort {
     tx: AwardTx,
     absent: 'empty' | 'undefined',
   ) {
-    const options = tx
-      ? withSession(tx)
-      : absent === 'undefined'
-        ? withSession(null)
-        : {};
     return asPlain(
-      await this.membershipModel.findOne(filter as never, null, options),
+      await this.membershipModel.findOne(
+        filter as never,
+        null,
+        tx ? withSession(tx) : absent === 'undefined' ? withSession(null) : {},
+      ),
     );
   }
 

@@ -1,14 +1,29 @@
+import { Types } from 'mongoose';
+
+import { reverseQuestTaskAdDouble } from 'src/ads/ad-double-reversal';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { TransactionPort } from 'src/data-access/transaction.port';
-import type { LinkedBrandNames } from 'src/offer/customer-offer-names';
+import type { BrandNameLookupPort } from 'src/offer/brand-name-lookup.port';
+import {
+  loadLinkedBrandNamesFrom,
+  type LinkedBrandNames,
+} from 'src/offer/customer-offer-names';
+import { MERGE_LINK_PROJECTION } from 'src/user/merged-account';
+import {
+  hasMergePointer,
+  mergedAccountRefusal,
+} from 'src/user/merged-account-lock';
 
 import { QuestTaskAwardsPort, type AwardTx } from './quest-task-awards.port';
 
 /**
  * An in-memory `QuestTaskAwardsPort` for the store-neutral contract. It does
  * not cast ObjectId, string, or Date. A `run` that throws restores the rows
- * it wrote.
+ * it wrote. It answers as MongoDB does where the service reads the answer:
+ * a stored row gets an `_id`, an update answers its matched, modified and
+ * upserted counts, and the unique indexes of the schemas refuse a duplicate
+ * (#6921 fix round 1, M3).
  */
 type Row = Record<string, unknown>;
 type TableName =
@@ -20,9 +35,62 @@ type TableName =
   | 'conversions'
   | 'quests'
   | 'memberships'
-  | 'claims';
+  | 'claims'
+  | 'brands'
+  | 'offers';
 
 const STORE_DOWN = Object.assign(new Error('store down'), { code: 2 });
+
+/** The fields `customerQuests` keeps of each populated offer. */
+const CUSTOMER_OFFER_FIELDS =
+  'offer_id merchant_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop disabled status brand_id';
+
+/**
+ * The unique indexes of the schemas behind each table, besides `_id`. A row
+ * outside a partial index (`applies` false) never clashes on it. A missing
+ * key equals null, as in a MongoDB index.
+ */
+const UNIQUE_INDEXES: Partial<
+  Record<TableName, Array<{ keys: string[]; applies?: (row: Row) => boolean }>>
+> = {
+  users: [{ keys: ['id_firebase'] }],
+  ingestions: [{ keys: ['source_type', 'source_event_id'] }],
+  progress: [{ keys: ['quest_id', 'task_key', 'progress_scope_key'] }],
+  points: [
+    {
+      keys: ['idempotency_key'],
+      applies: (row) =>
+        typeof row.idempotency_key === 'string' && row.idempotency_key > '',
+    },
+  ],
+  contributions: [
+    {
+      keys: [
+        'quest_id',
+        'task_key',
+        'progress_scope_key',
+        'source_type',
+        'source_aggregate_id',
+        'source_transition_version',
+      ],
+    },
+  ],
+  conversions: [
+    {
+      keys: [
+        'quest_id',
+        'task_key',
+        'progress_scope_key',
+        'conversion_identity',
+      ],
+    },
+  ],
+  memberships: [{ keys: ['user_id'] }],
+  claims: [
+    { keys: ['claimant_id'], applies: (row) => row.status === 'pending' },
+  ],
+  offers: [{ keys: ['source', 'offer_id'] }],
+};
 
 function same(value: unknown, expected: unknown): boolean {
   if (expected === null) return value == null;
@@ -39,6 +107,40 @@ function same(value: unknown, expected: unknown): boolean {
     return (value as { equals: (other: unknown) => boolean }).equals(expected);
   }
   return Object.is(value, expected);
+}
+
+function sameKey(left: unknown, right: unknown): boolean {
+  if (left == null || right == null) return left == null && right == null;
+  return same(left, right);
+}
+
+function sameValue(left: unknown, right: unknown): boolean {
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((item, index) => sameValue(item, right[index]))
+    );
+  }
+  if (
+    left &&
+    right &&
+    typeof left === 'object' &&
+    typeof right === 'object' &&
+    !(left instanceof Date) &&
+    typeof (left as { equals?: unknown }).equals !== 'function'
+  ) {
+    const leftKeys = Object.keys(left as Row);
+    const rightKeys = Object.keys(right as Row);
+    return (
+      leftKeys.length === rightKeys.length &&
+      leftKeys.every((key) =>
+        sameValue((left as Row)[key], (right as Row)[key]),
+      )
+    );
+  }
+  return sameKey(left, right);
 }
 
 function matches(row: Row, filter: unknown): boolean {
@@ -101,7 +203,9 @@ function project(row: Row, projection: unknown): Row {
     const keys = projection.split(/\s+/).filter(Boolean);
     const picked: Row = {};
     if (row._id !== undefined) picked._id = row._id;
-    for (const key of keys) picked[key] = row[key];
+    for (const key of keys) {
+      if (key in row) picked[key] = row[key];
+    }
     return picked;
   }
   const spec = projection as Row;
@@ -134,6 +238,7 @@ function applyUpdate(row: Row, update: Row, inserting: boolean): Row {
   return next;
 }
 
+/** The equality fields of a filter, which an upsert stores, `_id` included. */
 function filterEqualities(filter: Row): Row {
   const seed: Row = {};
   for (const [key, value] of Object.entries(filter)) {
@@ -151,6 +256,18 @@ function filterEqualities(filter: Row): Row {
   return seed;
 }
 
+function withId(row: Row): Row {
+  return row._id === undefined ? { _id: new Types.ObjectId(), ...row } : row;
+}
+
+type FakeUpdateAnswer = {
+  acknowledged: true;
+  matchedCount: number;
+  modifiedCount: number;
+  upsertedCount: number;
+  upsertedId: unknown;
+};
+
 export class FakeAwardStore {
   readonly tables: Record<TableName, Row[]> = {
     users: [],
@@ -162,6 +279,8 @@ export class FakeAwardStore {
     quests: [],
     memberships: [],
     claims: [],
+    brands: [],
+    offers: [],
   };
 
   refused: TableName | null = null;
@@ -187,8 +306,11 @@ export class FakeAwardStore {
     this.refused = null;
   }
 
+  /** A seed is an insert: it gets an `_id` and meets the unique indexes. */
   seed(table: TableName, row: Row) {
-    this.tables[table].push({ ...row });
+    const stored = withId({ ...row });
+    this.assertUnique(table, stored, null);
+    this.tables[table].push(stored);
   }
 
   rows(table: TableName, filter: unknown = {}): Row[] {
@@ -213,55 +335,63 @@ export class FakeAwardStore {
     filter: unknown,
     update: unknown,
     upsert: boolean,
-  ): { matchedCount: number } {
+  ): FakeUpdateAnswer {
     this.guard(table);
     const index = this.tables[table].findIndex((row) => matches(row, filter));
     if (index >= 0) {
-      this.tables[table][index] = applyUpdate(
-        this.tables[table][index],
-        update as Row,
-        false,
-      );
-      return { matchedCount: 1 };
+      const before = this.tables[table][index];
+      const after = applyUpdate(before, update as Row, false);
+      this.assertUnique(table, after, before);
+      this.tables[table][index] = after;
+      return {
+        acknowledged: true,
+        matchedCount: 1,
+        modifiedCount: sameValue(before, after) ? 0 : 1,
+        upsertedCount: 0,
+        upsertedId: null,
+      };
     }
-    if (!upsert) return { matchedCount: 0 };
-    const inserted = applyUpdate(
-      filterEqualities(filter as Row),
-      update as Row,
-      true,
+    if (!upsert) {
+      return {
+        acknowledged: true,
+        matchedCount: 0,
+        modifiedCount: 0,
+        upsertedCount: 0,
+        upsertedId: null,
+      };
+    }
+    const inserted = withId(
+      applyUpdate(filterEqualities(filter as Row), update as Row, true),
     );
-    this.assertUnique(table, inserted);
+    this.assertUnique(table, inserted, null);
     this.tables[table].push(inserted);
-    return { matchedCount: 0 };
+    return {
+      acknowledged: true,
+      matchedCount: 0,
+      modifiedCount: 0,
+      upsertedCount: 1,
+      upsertedId: inserted._id,
+    };
   }
 
   insert(table: TableName, doc: unknown) {
     this.guard(table);
-    const row = { ...(doc as Row) };
-    this.assertUnique(table, row);
+    const row = withId({ ...(doc as Row) });
+    this.assertUnique(table, row, null);
     this.tables[table].push(row);
   }
 
-  private assertUnique(table: TableName, row: Row) {
+  /** Refuses `row` when another stored row holds its `_id` or a unique key. */
+  private assertUnique(table: TableName, row: Row, replacing: Row | null) {
+    const indexes = UNIQUE_INDEXES[table] ?? [];
     const clash = (existing: Row) => {
-      if (table === 'ingestions') {
-        return (
-          existing.source_type === row.source_type &&
-          existing.source_event_id === row.source_event_id
-        );
-      }
-      if (table === 'points' && row.idempotency_key != null) {
-        return existing.idempotency_key === row.idempotency_key;
-      }
-      if (table === 'contributions') {
-        return (
-          same(existing.quest_id, row.quest_id) &&
-          existing.task_key === row.task_key &&
-          existing.progress_scope_key === row.progress_scope_key &&
-          existing.source_transition_version === row.source_transition_version
-        );
-      }
-      return false;
+      if (existing === replacing) return false;
+      if (sameKey(existing._id, row._id)) return true;
+      return indexes.some(
+        ({ keys, applies }) =>
+          (!applies || (applies(existing) && applies(row))) &&
+          keys.every((key) => sameKey(existing[key], row[key])),
+      );
     };
     if (this.tables[table].some(clash)) {
       throw Object.assign(new Error(`E11000 duplicate key on ${table}`), {
@@ -352,15 +482,30 @@ export class FakeQuestTaskAwards extends QuestTaskAwardsPort {
     return this.store.findOne('quests', { _id: id }, null);
   }
 
+  /** Sorted by `start_date`; each task's `offer` id becomes its offer row. */
   async customerQuests(filter: unknown) {
     if (this.broken) this.fail();
-    return this.store.rows('quests', filter).sort((left, right) => {
-      const time = (value: unknown) =>
-        value instanceof Date
-          ? value.getTime()
-          : new Date(String(value)).getTime();
-      return time(left.start_date) - time(right.start_date);
-    });
+    const time = (value: unknown) =>
+      value instanceof Date
+        ? value.getTime()
+        : new Date(String(value)).getTime();
+    return this.store
+      .rows('quests', filter)
+      .sort((left, right) => time(left.start_date) - time(right.start_date))
+      .map((quest) => ({
+        ...quest,
+        tasks: (Array.isArray(quest.tasks) ? quest.tasks : []).map(
+          (task: Row) => {
+            if (task.offer == null) return { ...task };
+            const offer = this.store.findOne(
+              'offers',
+              { _id: task.offer },
+              CUSTOMER_OFFER_FIELDS,
+            );
+            return { ...task, offer };
+          },
+        ),
+      }));
   }
 
   async userFindById(
@@ -388,19 +533,14 @@ export class FakeQuestTaskAwards extends QuestTaskAwardsPort {
   async refuseMerged(id: unknown, _tx: AwardTx) {
     if (this.broken) this.fail();
     const row = this.store.findOne('users', { _id: id }, null);
-    if (row?.merged_into_user_id != null) {
-      throw Object.assign(
-        new Error(
-          'This account was merged into another account, so nothing was changed. Use the account it was merged into.',
-        ),
-        { name: 'ConflictException' },
-      );
-    }
+    if (hasMergePointer(row)) throw mergedAccountRefusal();
   }
 
   mergeLinkLoader(_tx: AwardTx) {
-    return async (id: unknown) =>
-      this.store.findOne('users', { _id: id }, null);
+    return async (id: unknown) => {
+      if (this.broken) this.fail();
+      return this.store.findOne('users', { _id: id }, MERGE_LINK_PROJECTION);
+    };
   }
 
   async progressFindOne(filter: unknown, projection: unknown, _tx: AwardTx) {
@@ -435,9 +575,13 @@ export class FakeQuestTaskAwards extends QuestTaskAwardsPort {
 
   async progressDistinct(field: string, filter: unknown, _tx: AwardTx) {
     if (this.broken) this.fail();
-    return [
-      ...new Set(this.store.rows('progress', filter).map((row) => row[field])),
-    ];
+    const values: unknown[] = [];
+    for (const row of this.store.rows('progress', filter)) {
+      const value = row[field];
+      if (value === undefined) continue;
+      if (!values.some((seen) => sameKey(seen, value))) values.push(value);
+    }
+    return values;
   }
 
   async membershipFindOne(
@@ -498,20 +642,46 @@ export class FakeQuestTaskAwards extends QuestTaskAwardsPort {
     return this.store.findOne('points', filter, projection);
   }
 
-  async reverseAdDouble(_awardIdentity: string, _tx: AwardTx) {
+  /** The adapter's helper over this store's points, so the write is real. */
+  async reverseAdDouble(awardIdentity: string, _tx: AwardTx) {
     if (this.broken) this.fail();
+    const points = {
+      findOne: async (filter: unknown) =>
+        this.store.findOne('points', filter, null),
+      updateOne: async (
+        filter: unknown,
+        update: unknown,
+        options?: { upsert?: boolean },
+      ) =>
+        this.store.updateOne(
+          'points',
+          filter,
+          update,
+          Boolean(options?.upsert),
+        ),
+    };
+    await reverseQuestTaskAdDouble({
+      pointModel: points as never,
+      awardIdentity,
+    });
   }
 
   async approvedClaims(friendId: unknown, _tx: AwardTx) {
     if (this.broken) this.fail();
-    return this.store.rows('claims', {
-      claimant_id: friendId,
-      status: 'approved',
-    });
+    return this.store
+      .rows('claims', { claimant_id: friendId, status: 'approved' })
+      .map((row) => project(row, 'decided_by evidence inviter_id status'));
   }
 
-  async brandNames(_offers: unknown[]): Promise<LinkedBrandNames> {
+  /** The real helper over a lookup of this store's enabled brands. */
+  async brandNames(offers: unknown[]): Promise<LinkedBrandNames> {
     if (this.broken) this.fail();
-    return new Map();
+    const lookup = {
+      findEnabledBrandNames: async (ids: readonly string[]) =>
+        this.store
+          .rows('brands', { _id: { $in: [...ids] }, disabled: { $ne: true } })
+          .map((row) => ({ id: String(row._id), brand_name: row.brand_name })),
+    } as unknown as BrandNameLookupPort;
+    return loadLinkedBrandNamesFrom(lookup, offers);
   }
 }

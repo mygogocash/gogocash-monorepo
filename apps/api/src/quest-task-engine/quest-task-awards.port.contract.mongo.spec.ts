@@ -64,7 +64,7 @@ describeLocalMongo(
           autoCreate: false,
         })
         .asPromise();
-      connection.model(Offer.name, OfferSchema);
+      const offers = connection.model(Offer.name, OfferSchema);
       const quests = connection.model(Quest.name, QuestSchema);
       const users = connection.model(User.name, UserSchema);
       const memberships = connection.model(Membership.name, MembershipSchema);
@@ -98,6 +98,7 @@ describeLocalMongo(
         conversions,
         claims,
         brands,
+        offers,
       ];
       for (const model of models) {
         await model.createCollection();
@@ -113,6 +114,8 @@ describeLocalMongo(
         contributions: contributions.collection.collectionName,
         conversions: conversions.collection.collectionName,
         claims: claims.collection.collectionName,
+        brands: brands.collection.collectionName,
+        offers: offers.collection.collectionName,
       };
       await createFailingView(
         connection,

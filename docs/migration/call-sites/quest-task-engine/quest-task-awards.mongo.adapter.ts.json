@@ -2,7 +2,7 @@
   "file": "quest-task-engine/quest-task-awards.mongo.adapter.ts",
   "module": "quest-task-engine",
   "calls": 26,
-  "inTransaction": 20,
+  "inTransaction": 22,
   "moved": true,
   "locked": false,
   "models": [
@@ -29,7 +29,7 @@
     {
       "model": "User",
       "calls": 3,
-      "passingSession": 2
+      "passingSession": 3
     },
     {
       "model": "Point",
@@ -44,7 +44,7 @@
     {
       "model": "Membership",
       "calls": 1,
-      "passingSession": 0
+      "passingSession": 1
     },
     {
       "model": "ReferralClaim",
