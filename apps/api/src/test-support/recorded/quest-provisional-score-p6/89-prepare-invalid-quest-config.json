@@ -1,0 +1,739 @@
+{
+  "call": {
+    "entry": "prepare",
+    "gate": "invalid-quest-config",
+    "cases": [
+      "no provisional_scoring",
+      "projection_version 1.5",
+      "projection_version 0",
+      "state paused",
+      "window_start_at is text",
+      "window_end_exclusive_at is text",
+      "arrival_grace_end_at is text",
+      "window starts at its end",
+      "grace at the window end",
+      "frozen with no frozen_at",
+      "frozen_at while shadow",
+      "economics_epoch 0"
+    ]
+  },
+  "output": {
+    "status": "resolved",
+    "value": {
+      "no provisional_scoring": {
+        "status": "rejected",
+        "name": "QuestProvisionalScoreQuarantineError",
+        "code": null,
+        "message": "quest_not_policy_allowlisted"
+      },
+      "projection_version 1.5": {
+        "status": "rejected",
+        "name": "QuestProvisionalScoreQuarantineError",
+        "code": null,
+        "message": "invalid_quest_score_window"
+      },
+      "projection_version 0": {
+        "status": "rejected",
+        "name": "QuestProvisionalScoreQuarantineError",
+        "code": null,
+        "message": "invalid_quest_score_window"
+      },
+      "state paused": {
+        "status": "rejected",
+        "name": "QuestProvisionalScoreQuarantineError",
+        "code": null,
+        "message": "invalid_quest_score_window"
+      },
+      "window_start_at is text": {
+        "status": "rejected",
+        "name": "QuestProvisionalScoreQuarantineError",
+        "code": null,
+        "message": "invalid_quest_score_window"
+      },
+      "window_end_exclusive_at is text": {
+        "status": "rejected",
+        "name": "QuestProvisionalScoreQuarantineError",
+        "code": null,
+        "message": "invalid_quest_score_window"
+      },
+      "arrival_grace_end_at is text": {
+        "status": "rejected",
+        "name": "QuestProvisionalScoreQuarantineError",
+        "code": null,
+        "message": "invalid_quest_score_window"
+      },
+      "window starts at its end": {
+        "status": "rejected",
+        "name": "QuestProvisionalScoreQuarantineError",
+        "code": null,
+        "message": "invalid_quest_score_window"
+      },
+      "grace at the window end": {
+        "status": "rejected",
+        "name": "QuestProvisionalScoreQuarantineError",
+        "code": null,
+        "message": "invalid_quest_score_window"
+      },
+      "frozen with no frozen_at": {
+        "status": "rejected",
+        "name": "QuestProvisionalScoreQuarantineError",
+        "code": null,
+        "message": "invalid_quest_score_window"
+      },
+      "frozen_at while shadow": {
+        "status": "rejected",
+        "name": "QuestProvisionalScoreQuarantineError",
+        "code": null,
+        "message": "invalid_quest_score_window"
+      },
+      "economics_epoch 0": {
+        "status": "rejected",
+        "name": "QuestProvisionalScoreQuarantineError",
+        "code": null,
+        "message": "invalid_quest_score_window"
+      }
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "update": {
+          "$set": {
+            "provisional_scoring": null
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "update": {
+          "$set": {
+            "provisional_scoring": {
+              "policy": "tracked_pending_v1",
+              "state": "shadow",
+              "projection_version": 1.5,
+              "window_start_at": {
+                "$date": "2026-06-01T00:00:00.000Z"
+              },
+              "window_end_exclusive_at": {
+                "$date": "2026-12-01T00:00:00.000Z"
+              },
+              "arrival_grace_end_at": {
+                "$date": "2026-12-15T00:00:00.000Z"
+              },
+              "economics_epoch": 1
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "update": {
+          "$set": {
+            "provisional_scoring": {
+              "policy": "tracked_pending_v1",
+              "state": "shadow",
+              "projection_version": 0,
+              "window_start_at": {
+                "$date": "2026-06-01T00:00:00.000Z"
+              },
+              "window_end_exclusive_at": {
+                "$date": "2026-12-01T00:00:00.000Z"
+              },
+              "arrival_grace_end_at": {
+                "$date": "2026-12-15T00:00:00.000Z"
+              },
+              "economics_epoch": 1
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "update": {
+          "$set": {
+            "provisional_scoring": {
+              "policy": "tracked_pending_v1",
+              "state": "paused",
+              "projection_version": 1,
+              "window_start_at": {
+                "$date": "2026-06-01T00:00:00.000Z"
+              },
+              "window_end_exclusive_at": {
+                "$date": "2026-12-01T00:00:00.000Z"
+              },
+              "arrival_grace_end_at": {
+                "$date": "2026-12-15T00:00:00.000Z"
+              },
+              "economics_epoch": 1
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "update": {
+          "$set": {
+            "provisional_scoring": {
+              "policy": "tracked_pending_v1",
+              "state": "shadow",
+              "projection_version": 1,
+              "window_start_at": "2026-06-01T00:00:00.000Z",
+              "window_end_exclusive_at": {
+                "$date": "2026-12-01T00:00:00.000Z"
+              },
+              "arrival_grace_end_at": {
+                "$date": "2026-12-15T00:00:00.000Z"
+              },
+              "economics_epoch": 1
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "update": {
+          "$set": {
+            "provisional_scoring": {
+              "policy": "tracked_pending_v1",
+              "state": "shadow",
+              "projection_version": 1,
+              "window_start_at": {
+                "$date": "2026-06-01T00:00:00.000Z"
+              },
+              "window_end_exclusive_at": "2026-12-01T00:00:00.000Z",
+              "arrival_grace_end_at": {
+                "$date": "2026-12-15T00:00:00.000Z"
+              },
+              "economics_epoch": 1
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "update": {
+          "$set": {
+            "provisional_scoring": {
+              "policy": "tracked_pending_v1",
+              "state": "shadow",
+              "projection_version": 1,
+              "window_start_at": {
+                "$date": "2026-06-01T00:00:00.000Z"
+              },
+              "window_end_exclusive_at": {
+                "$date": "2026-12-01T00:00:00.000Z"
+              },
+              "arrival_grace_end_at": "2026-12-15T00:00:00.000Z",
+              "economics_epoch": 1
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "update": {
+          "$set": {
+            "provisional_scoring": {
+              "policy": "tracked_pending_v1",
+              "state": "shadow",
+              "projection_version": 1,
+              "window_start_at": {
+                "$date": "2026-12-01T00:00:00.000Z"
+              },
+              "window_end_exclusive_at": {
+                "$date": "2026-12-01T00:00:00.000Z"
+              },
+              "arrival_grace_end_at": {
+                "$date": "2026-12-15T00:00:00.000Z"
+              },
+              "economics_epoch": 1
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "update": {
+          "$set": {
+            "provisional_scoring": {
+              "policy": "tracked_pending_v1",
+              "state": "shadow",
+              "projection_version": 1,
+              "window_start_at": {
+                "$date": "2026-06-01T00:00:00.000Z"
+              },
+              "window_end_exclusive_at": {
+                "$date": "2026-12-01T00:00:00.000Z"
+              },
+              "arrival_grace_end_at": {
+                "$date": "2026-12-01T00:00:00.000Z"
+              },
+              "economics_epoch": 1
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "update": {
+          "$set": {
+            "provisional_scoring": {
+              "policy": "tracked_pending_v1",
+              "state": "frozen",
+              "projection_version": 1,
+              "window_start_at": {
+                "$date": "2026-06-01T00:00:00.000Z"
+              },
+              "window_end_exclusive_at": {
+                "$date": "2026-12-01T00:00:00.000Z"
+              },
+              "arrival_grace_end_at": {
+                "$date": "2026-12-15T00:00:00.000Z"
+              },
+              "economics_epoch": 1
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "update": {
+          "$set": {
+            "provisional_scoring": {
+              "policy": "tracked_pending_v1",
+              "state": "shadow",
+              "projection_version": 1,
+              "window_start_at": {
+                "$date": "2026-06-01T00:00:00.000Z"
+              },
+              "window_end_exclusive_at": {
+                "$date": "2026-12-01T00:00:00.000Z"
+              },
+              "arrival_grace_end_at": {
+                "$date": "2026-12-15T00:00:00.000Z"
+              },
+              "economics_epoch": 1,
+              "frozen_at": {
+                "$date": "2026-12-15T00:00:00.000Z"
+              }
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "update": {
+          "$set": {
+            "provisional_scoring": {
+              "policy": "tracked_pending_v1",
+              "state": "shadow",
+              "projection_version": 1,
+              "window_start_at": {
+                "$date": "2026-06-01T00:00:00.000Z"
+              },
+              "window_end_exclusive_at": {
+                "$date": "2026-12-01T00:00:00.000Z"
+              },
+              "arrival_grace_end_at": {
+                "$date": "2026-12-15T00:00:00.000Z"
+              },
+              "economics_epoch": 0
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows:quest_provisional_score_leases": [],
+    "rows:quest_user_score_projections": [],
+    "rows:quest_conversion_score_events": [],
+    "rows:quest_conversion_score_states": [],
+    "rows:quest_provisional_score_jobs": [],
+    "rows:points": []
+  }
+}

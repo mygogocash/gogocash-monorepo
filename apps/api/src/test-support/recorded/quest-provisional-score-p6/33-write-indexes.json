@@ -1,0 +1,151 @@
+{
+  "call": {
+    "entry": "createIndexes"
+  },
+  "output": {
+    "status": "resolved",
+    "value": {
+      "indexed": true
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "createIndexes",
+        "collection": "quest_provisional_score_leases",
+        "indexes": [
+          {
+            "name": "uniq_quest_provisional_score_lease",
+            "unique": true,
+            "key": {
+              "lease_key": 1
+            }
+          }
+        ]
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_user_score_projections",
+        "indexes": [
+          {
+            "name": "uniq_quest_user_score_projection",
+            "unique": true,
+            "key": {
+              "quest_id": 1,
+              "projection_version": 1,
+              "user_id": 1
+            }
+          }
+        ]
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_user_score_projections",
+        "indexes": [
+          {
+            "name": "quest_user_score_rank",
+            "key": {
+              "quest_id": 1,
+              "projection_version": 1,
+              "score": -1,
+              "user_id": 1
+            }
+          }
+        ]
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_conversion_score_events",
+        "indexes": [
+          {
+            "name": "uniq_quest_conversion_score_event",
+            "unique": true,
+            "key": {
+              "event_key": 1
+            }
+          }
+        ]
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_conversion_score_events",
+        "indexes": [
+          {
+            "name": "quest_score_event_user_timeline",
+            "key": {
+              "quest_id": 1,
+              "projection_version": 1,
+              "user_id": 1,
+              "observed_at": 1
+            }
+          }
+        ]
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_conversion_score_states",
+        "indexes": [
+          {
+            "name": "uniq_quest_conversion_score_state",
+            "unique": true,
+            "key": {
+              "quest_id": 1,
+              "projection_version": 1,
+              "conversion_id": 1
+            }
+          }
+        ]
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_conversion_score_states",
+        "indexes": [
+          {
+            "name": "quest_score_state_active_user",
+            "key": {
+              "quest_id": 1,
+              "projection_version": 1,
+              "user_id": 1,
+              "score_active": 1
+            }
+          }
+        ]
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_provisional_score_jobs",
+        "indexes": [
+          {
+            "name": "uniq_quest_provisional_score_job",
+            "unique": true,
+            "key": {
+              "job_key": 1
+            }
+          }
+        ]
+      },
+      {
+        "op": "createIndexes",
+        "collection": "quest_provisional_score_jobs",
+        "indexes": [
+          {
+            "name": "quest_provisional_score_job_dispatch",
+            "key": {
+              "status": 1,
+              "available_at": 1,
+              "lease_expires_at": 1,
+              "createdAt": 1
+            }
+          }
+        ]
+      }
+    ],
+    "rows:quest_provisional_score_leases": [],
+    "rows:quest_user_score_projections": [],
+    "rows:quest_conversion_score_events": [],
+    "rows:quest_conversion_score_states": [],
+    "rows:quest_provisional_score_jobs": [],
+    "rows:points": []
+  }
+}

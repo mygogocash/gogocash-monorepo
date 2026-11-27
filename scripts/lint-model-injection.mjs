@@ -364,6 +364,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // until #6402 Part 14, which lists the folder instead and drops this entry
   // (a folder listed with an entry inside it is a finding).
   'admin/user-admin/admin-login-lockout.ts',
+  // #6403 Part 4: one file. Registration reads and writes go through
+  // AccountRegistrationPort. User stays for the referral helpers, and the
+  // compensating path still reads 11000 (the exceptions below). The rest of
+  // quest-task-engine has not moved.
+  'quest-task-engine/account-registration.service.ts',
   // #6402 Part 17: one file and one folder. The admin invite and password
   // reset service reads and writes the admin accounts, the invite and reset
   // tokens and the invite states only through AdminInvitePort, and a reset
@@ -732,6 +737,24 @@ export const EXCEPTIONS = Object.freeze([
     call: '11000',
     ticket: '#6398',
     why: 'The chain verifier reads a duplicate PartnerChainClaim insert as already claimed until chain claims move behind the layer.',
+  },
+  {
+    file: 'quest-task-engine/account-registration.service.ts',
+    call: '@InjectConnection()',
+    ticket: '#6403',
+    why: 'Registration still opens its own session. TransactionPort.run would wrap a duplicate key as DuplicateKeyError and change the compensating path, which still reads error.code 11000, and the recordings.',
+  },
+  {
+    file: 'quest-task-engine/account-registration.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6403',
+    why: 'The referral helpers in this service still take the User model and a ClientSession. User moves behind the layer in #6399. The registration reads and writes go through AccountRegistrationPort.',
+  },
+  {
+    file: 'quest-task-engine/account-registration.service.ts',
+    call: '11000',
+    ticket: '#6403',
+    why: 'The compensating path keeps a committed account on 11000 and rethrows every other store error. Wrapping 11000 as DuplicateKeyError would change that branch and the recordings.',
   },
   // #6402 Part 17
   {
