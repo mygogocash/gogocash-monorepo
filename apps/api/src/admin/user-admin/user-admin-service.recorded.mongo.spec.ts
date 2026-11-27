@@ -120,17 +120,23 @@ import { UserAdminService } from './user-admin-service';
  * (`role` viewer, `session_version` 0) and casts: steps store admins without
  * `role`, `session_version`, `scope`, `email`, `username` or `password`, or
  * with them null or of another type, and record what each call answers and
- * writes. The generation's compare-and-set matches `session_version: 0` or a
- * missing field: step 503 matches through the missing field alone (and the
- * `$inc` creates it), 502 through the stored 0 alone, and 507 stores null,
- * which neither branch matches.
+ * writes. The generation's compare-and-set has two filter shapes, and each
+ * has its own missing-field rows. The zero shape (the read found 0 or no
+ * valid generation) matches `session_version: 0` or a missing field: step
+ * 503 matches through the missing field alone (and the `$inc` creates it),
+ * 502 through the stored 0 alone, and 507 stores null, which neither branch
+ * matches. The exact shape (the read found N of 1 or more) matches
+ * `session_version: N` alone, so the row can lack the field only if a rival
+ * takes it away between the read and the write: the read finds 3, then a
+ * rival removes the target's generation (529) or sets it to null (530), and
+ * the write matches neither row.
  *
  * THE TRANSACTION. `changeOwnPassword` writes the password and the
- * generation, then the audit row, in one transaction. Steps 504 to 509 and
- * 512 refuse at the account write and nothing commits; 522 and 523 fail the
- * audit write after the account write, and the password and generation
- * stay as they were; 524 kills the session after the audit write, so the
- * commit fails once and the whole change runs again and commits once.
+ * generation, then the audit row, in one transaction. Steps 504 to 509, 512,
+ * 529 and 530 refuse at the account write and nothing commits; 522 and 523
+ * fail the audit write after the account write, and the password and
+ * generation stay as they were; 524 kills the session after the audit write,
+ * so the commit fails once and the whole change runs again and commits once.
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
@@ -1285,6 +1291,39 @@ describeLocalMongo(
       changePassword(
         '528-the-same-over-long-password-twice-is-refused-as-the-same-password',
         { current: OVER_LIMIT, next: OVER_LIMIT },
+      );
+      // The exact shape's missing-field rows: the read finds generation 3, so
+      // the write's filter is `session_version: 3`, and before the write a
+      // rival leaves the target without a generation (529) or with null (530).
+      changePassword(
+        '529-a-generation-removed-after-the-read-is-refused-and-nothing-commits',
+        {},
+        {
+          installs: [
+            afterQuery(
+              UserAdmin.name,
+              'findById',
+              1,
+              "admin 2's generation is removed",
+              rivalAdminWrite(2, { $unset: { session_version: '' } }),
+            ),
+          ],
+        },
+      );
+      changePassword(
+        '530-a-generation-set-to-null-after-the-read-is-refused-and-nothing-commits',
+        {},
+        {
+          installs: [
+            afterQuery(
+              UserAdmin.name,
+              'findById',
+              1,
+              "admin 2's generation is set to null",
+              rivalAdminWrite(2, { $set: { session_version: null } }),
+            ),
+          ],
+        },
       );
     });
 
