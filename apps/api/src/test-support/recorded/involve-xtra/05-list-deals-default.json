@@ -5,7 +5,7 @@
   "output": {
     "page": 1,
     "limit": 20,
-    "total": 3,
+    "total": 7,
     "totalPages": 1,
     "data": [
       {
@@ -31,6 +31,27 @@
         "offerId": "65c000000000000000000001"
       },
       {
+        "_id": "65e000000000000000000024",
+        "campaignBannerId": 915,
+        "offerName": "Shopee Thailand",
+        "campaignName": "TH Missing Offer",
+        "voucherCode": "DECOY-NO-OFFER",
+        "country": "Thailand",
+        "categoryKey": "fashion",
+        "dateEnd": "2026-12-31T23:59:59.000Z"
+      },
+      {
+        "_id": "65e000000000000000000025",
+        "campaignBannerId": 916,
+        "offerName": "Shopee Thailand",
+        "campaignName": "TH Null Offer",
+        "voucherCode": "DECOY-NULL-OFFER",
+        "country": "Thailand",
+        "categoryKey": "fashion",
+        "dateEnd": "2026-12-31T23:59:59.000Z",
+        "offerId": null
+      },
+      {
         "_id": "65e000000000000000000015",
         "campaignBannerId": 906,
         "offerName": "Shopee Thailand",
@@ -39,6 +60,27 @@
         "country": "Thailand",
         "categoryKey": "fashion",
         "dateEnd": "2026-11-20T00:00:00.000Z",
+        "offerId": "65c000000000000000000002"
+      },
+      {
+        "_id": "65e000000000000000000020",
+        "campaignBannerId": 911,
+        "offerName": "Shopee Thailand",
+        "campaignName": "TH Open Null",
+        "voucherCode": "TH-OPEN-NULL",
+        "country": "Thailand",
+        "categoryKey": "fashion",
+        "dateEnd": null,
+        "offerId": "65c000000000000000000002"
+      },
+      {
+        "_id": "65e000000000000000000021",
+        "campaignBannerId": 912,
+        "offerName": "Shopee Thailand",
+        "campaignName": "TH Open Missing",
+        "voucherCode": "TH-OPEN-MISSING",
+        "country": "Thailand",
+        "categoryKey": "fashion",
         "offerId": "65c000000000000000000002"
       }
     ]

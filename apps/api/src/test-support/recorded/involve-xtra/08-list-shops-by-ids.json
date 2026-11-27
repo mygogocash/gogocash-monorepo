@@ -26,6 +26,29 @@
       "country": "Thailand",
       "cashbackRate": 0.015,
       "periodEnd": "2026-12-31T23:59:59.000Z"
+    },
+    {
+      "_id": "65e000000000000000000311",
+      "shopId": 9911,
+      "shopName": "Open Ended Null",
+      "shopType": "mall",
+      "shopLink": "https://shopee.co.th/recorded-alpha",
+      "parentOfferName": "Shopee Thailand",
+      "offerId": "65c000000000000000000002",
+      "country": "Thailand",
+      "cashbackRate": 0.015300000000000001,
+      "periodEnd": null
+    },
+    {
+      "_id": "65e000000000000000000312",
+      "shopId": 9912,
+      "shopName": "Open Ended Missing",
+      "shopType": "mall",
+      "shopLink": "https://shopee.co.th/recorded-alpha",
+      "parentOfferName": "Shopee Thailand",
+      "offerId": "65c000000000000000000002",
+      "country": "Thailand",
+      "cashbackRate": 0.015300000000000001
     }
   ],
   "effects": {
@@ -73,6 +96,11 @@
             "$in": [
               2205,
               2001,
+              9911,
+              9912,
+              9914,
+              9915,
+              9916,
               9999
             ]
           }

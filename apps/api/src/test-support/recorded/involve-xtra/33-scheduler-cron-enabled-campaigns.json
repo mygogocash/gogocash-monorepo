@@ -10,7 +10,7 @@
     "logs": [
       {
         "level": "log",
-        "message": "involve-xtra sync involve_campaigns: fetched=1 upserted=1 skipped=0 softDeleted=1 pages=1"
+        "message": "involve-xtra sync involve_campaigns: fetched=1 upserted=1 skipped=0 softDeleted=2 pages=1"
       }
     ],
     "commands": [
@@ -143,6 +143,25 @@
           },
           "voucherCode": "OLD"
         }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e000000000000000000804"
+          },
+          "active": false,
+          "country": "Thailand",
+          "source": "involve_campaigns",
+          "syncedAt": {
+            "$date": "2026-11-15T05:33:00.000Z"
+          },
+          "trackingLink": "https://invl.me/no-banner-id",
+          "updatedAt": {
+            "$date": "2026-11-15T05:33:00.000Z"
+          },
+          "voucherCode": "NOBANNERID"
+        }
       }
     ],
     "partnerCalls": [
@@ -171,7 +190,7 @@
           "fetched": 1,
           "upserted": 1,
           "skipped": 0,
-          "soft_deleted": 1
+          "soft_deleted": 2
         }
       ]
     ]

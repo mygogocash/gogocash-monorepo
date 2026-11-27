@@ -161,6 +161,15 @@ function shopOid(n: number) {
   return new Types.ObjectId(`65e${String(n).padStart(21, '0')}`);
 }
 
+function withoutField<T extends Record<string, unknown>>(
+  doc: T,
+  field: keyof T,
+): Record<string, unknown> {
+  const copy: Record<string, unknown> = { ...doc };
+  delete copy[field as string];
+  return copy;
+}
+
 function pinObjectId() {
   const objectId = Types.ObjectId as unknown as {
     PROCESS_UNIQUE: Uint8Array;
@@ -611,6 +620,40 @@ describeLocalMongo(
         ...pagingShops,
         ...decoys,
       ] as never);
+      for (const missingRow of [
+        withoutField(
+          {
+            ...SHOP_LIVE,
+            _id: shopOid(314),
+            shopId: 9914,
+            shopName: 'Decoy Missing Active',
+            cashbackRate: 0.05,
+          },
+          'active',
+        ),
+        withoutField(
+          {
+            ...SHOP_LIVE,
+            _id: shopOid(315),
+            shopId: 9915,
+            shopName: 'Decoy Missing Source',
+            cashbackRate: 0.05,
+          },
+          'source',
+        ),
+        withoutField(
+          {
+            ...SHOP_LIVE,
+            _id: shopOid(316),
+            shopId: 9916,
+            shopName: 'Decoy Missing Marketplace',
+            cashbackRate: 0.05,
+          },
+          'marketplace',
+        ),
+      ]) {
+        await shops.collection.insertOne(missingRow as never);
+      }
       await campaigns.collection.insertMany([
         { ...CAMPAIGN_TH, _id: shopOid(10) },
         { ...CAMPAIGN_VN, _id: shopOid(11) },
@@ -659,6 +702,102 @@ describeLocalMongo(
           voucherCode: 'DECOY-OFFER',
         },
       ] as never);
+      for (const extraCampaign of [
+        withoutField(
+          {
+            ...CAMPAIGN_TH,
+            _id: shopOid(19),
+            campaignBannerId: 910,
+            campaignName: 'TH Missing Country',
+            voucherCode: 'DECOY-NO-COUNTRY',
+          },
+          'country',
+        ),
+        {
+          ...CAMPAIGN_TH,
+          _id: shopOid(28),
+          campaignBannerId: 919,
+          country: null,
+          campaignName: 'TH Null Country',
+          voucherCode: 'DECOY-NULL-COUNTRY',
+        },
+        {
+          ...CAMPAIGN_TH,
+          _id: shopOid(20),
+          campaignBannerId: 911,
+          dateEnd: null,
+          campaignName: 'TH Open Null',
+          voucherCode: 'TH-OPEN-NULL',
+        },
+        withoutField(
+          {
+            ...CAMPAIGN_TH,
+            _id: shopOid(21),
+            campaignBannerId: 912,
+            campaignName: 'TH Open Missing',
+            voucherCode: 'TH-OPEN-MISSING',
+          },
+          'dateEnd',
+        ),
+        {
+          ...CAMPAIGN_VN,
+          _id: shopOid(22),
+          campaignBannerId: 913,
+          categoryKey: null,
+          campaignName: 'VN Cat Null',
+          voucherCode: 'VN-CAT-NULL',
+        },
+        withoutField(
+          {
+            ...CAMPAIGN_VN,
+            _id: shopOid(23),
+            campaignBannerId: 914,
+            campaignName: 'VN Cat Missing',
+            voucherCode: 'VN-CAT-MISSING',
+          },
+          'categoryKey',
+        ),
+        withoutField(
+          {
+            ...CAMPAIGN_TH,
+            _id: shopOid(24),
+            campaignBannerId: 915,
+            campaignName: 'TH Missing Offer',
+            voucherCode: 'DECOY-NO-OFFER',
+          },
+          'offerId',
+        ),
+        {
+          ...CAMPAIGN_TH,
+          _id: shopOid(25),
+          campaignBannerId: 916,
+          offerId: null,
+          campaignName: 'TH Null Offer',
+          voucherCode: 'DECOY-NULL-OFFER',
+        },
+        withoutField(
+          {
+            ...CAMPAIGN_TH,
+            _id: shopOid(26),
+            campaignBannerId: 917,
+            campaignName: 'TH Missing Active',
+            voucherCode: 'DECOY-NO-ACTIVE',
+          },
+          'active',
+        ),
+        withoutField(
+          {
+            ...CAMPAIGN_TH,
+            _id: shopOid(27),
+            campaignBannerId: 918,
+            campaignName: 'TH Missing Source',
+            voucherCode: 'DECOY-NO-SOURCE',
+          },
+          'source',
+        ),
+      ]) {
+        await campaigns.collection.insertOne(extraCampaign as never);
+      }
     }
 
     async function seedSyncBaseline() {
@@ -671,6 +810,20 @@ describeLocalMongo(
       await shops.collection.deleteMany({});
       await campaigns.collection.deleteMany({});
       await offers.collection.deleteMany({});
+      // Store the other_source decoy before the same-source feed match so a
+      // source-less upsert updates the wrong row first and changes shopRows.
+      await shops.collection.insertOne({
+        _id: shopOid(906),
+        source: 'other_source',
+        shopId: 1001,
+        active: false,
+        shopName: 'Other Source Same ShopId',
+        marketplace: INVOLVE_SHOP_MARKETPLACE,
+        shopLink: 'https://shopee.co.th/other-1001',
+        country: 'Thailand',
+        cashbackRate: 0.005,
+        trackingLink: 'https://invl.me/other-1001',
+      } as never);
       await shops.collection.insertMany([
         {
           _id: shopOid(900),
@@ -721,6 +874,43 @@ describeLocalMongo(
           trackingLink: 'https://invl.me/other',
         },
       ] as never);
+      for (const extraShop of [
+        {
+          _id: shopOid(904),
+          source: INVOLVE_SHOP_SOURCE,
+          active: true,
+          shopName: 'No ShopId Active',
+          marketplace: INVOLVE_SHOP_MARKETPLACE,
+          shopLink: 'https://shopee.co.th/no-id',
+          country: 'Thailand',
+          cashbackRate: 0.01,
+          trackingLink: 'https://invl.me/no-id',
+        },
+        {
+          _id: shopOid(905),
+          source: INVOLVE_SHOP_SOURCE,
+          shopId: 9004,
+          shopName: 'Missing Active Shop',
+          marketplace: INVOLVE_SHOP_MARKETPLACE,
+          shopLink: 'https://shopee.co.th/no-active',
+          country: 'Thailand',
+          cashbackRate: 0.01,
+          trackingLink: 'https://invl.me/no-active',
+        },
+      ]) {
+        await shops.collection.insertOne(extraShop as never);
+      }
+      // Same M5 decoy for campaigns: stored before banner 55 so a source-less
+      // upsert updates this row instead of 800.
+      await campaigns.collection.insertOne({
+        _id: shopOid(806),
+        source: 'other_source',
+        campaignBannerId: 55,
+        active: false,
+        country: 'Thailand',
+        trackingLink: 'https://invl.me/other-55',
+        voucherCode: 'OTHER55',
+      } as never);
       await campaigns.collection.insertMany([
         {
           _id: shopOid(800),
@@ -759,6 +949,26 @@ describeLocalMongo(
           voucherCode: 'OTHER',
         },
       ] as never);
+      for (const extraCampaign of [
+        {
+          _id: shopOid(804),
+          source: INVOLVE_CAMPAIGN_SOURCE,
+          active: true,
+          country: 'Thailand',
+          trackingLink: 'https://invl.me/no-banner-id',
+          voucherCode: 'NOBANNERID',
+        },
+        {
+          _id: shopOid(805),
+          source: INVOLVE_CAMPAIGN_SOURCE,
+          campaignBannerId: 8004,
+          country: 'Thailand',
+          trackingLink: 'https://invl.me/no-active-deal',
+          voucherCode: 'NOACTIVE',
+        },
+      ]) {
+        await campaigns.collection.insertOne(extraCampaign as never);
+      }
     }
 
     async function routeAnswer(path: string) {
@@ -970,6 +1180,28 @@ describeLocalMongo(
               cashbackRate: 0.005,
             },
           ] as never);
+          for (const typeDecoy of [
+            withoutField(
+              {
+                ...SHOP_LIVE,
+                _id: shopOid(404),
+                shopId: 9104,
+                shopName: 'Alpha Missing Type',
+                cashbackRate: 0.015,
+              },
+              'shopType',
+            ),
+            {
+              ...SHOP_LIVE,
+              _id: shopOid(406),
+              shopId: 9106,
+              shopName: 'Alpha Null Type',
+              shopType: null,
+              cashbackRate: 0.0145,
+            },
+          ]) {
+            await shops.collection.insertOne(typeDecoy as never);
+          }
         },
       );
       await runStep(
@@ -1022,7 +1254,29 @@ describeLocalMongo(
             { platformOfferId: OFFER_PLATFORM.toHexString() },
             NOW,
           ),
-        seedExploreWorld,
+        async () => {
+          await seedExploreWorld();
+          for (const offerDecoy of [
+            withoutField(
+              {
+                ...SHOP_LIVE,
+                _id: shopOid(405),
+                shopId: 9105,
+                shopName: 'Platform Missing Offer',
+              },
+              'offerId',
+            ),
+            {
+              ...SHOP_LIVE,
+              _id: shopOid(407),
+              shopId: 9107,
+              shopName: 'Platform Null Offer',
+              offerId: null,
+            },
+          ]) {
+            await shops.collection.insertOne(offerDecoy as never);
+          }
+        },
       );
       await runStep(
         filter,
@@ -1087,7 +1341,12 @@ describeLocalMongo(
         filter,
         '08-list-shops-by-ids',
         { method: 'listShopsByIds' },
-        () => explore.listShopsByIds([2205, 2001, 9999], 'Thailand', NOW),
+        () =>
+          explore.listShopsByIds(
+            [2205, 2001, 9911, 9912, 9914, 9915, 9916, 9999],
+            'Thailand',
+            NOW,
+          ),
         async () => {
           await seedExploreWorld();
           // Duplicate shopId 2205 after shopOid(205): first-wins keeps Listed Shop 6,
@@ -1116,13 +1375,61 @@ describeLocalMongo(
         async () => {
           await seedExploreWorld();
           // Same shop id, lower rate. limit 1 plus cashbackRate descending
-          // keeps Coverage Shop; flipping the sort returns this row instead.
+          // keeps the open-ended row ahead of Coverage Shop, while flipping
+          // the sort returns Coverage Shop Low.
           await shops.collection.insertOne({
             ...SHOP_COVERAGE,
             _id: shopOid(399),
             shopName: 'Coverage Shop Low',
             cashbackRate: 0.01,
           } as never);
+          for (const extraCoverage of [
+            {
+              ...SHOP_COVERAGE,
+              _id: shopOid(398),
+              shopName: 'Coverage Shop Open Null',
+              cashbackRate: 0.05,
+              periodEnd: null,
+            },
+            withoutField(
+              {
+                ...SHOP_COVERAGE,
+                _id: shopOid(397),
+                shopName: 'Coverage Shop Open Missing',
+                cashbackRate: 0.04,
+              },
+              'periodEnd',
+            ),
+            withoutField(
+              {
+                ...SHOP_COVERAGE,
+                _id: shopOid(394),
+                shopName: 'Coverage Shop Missing Active',
+                cashbackRate: 0.09,
+              },
+              'active',
+            ),
+            withoutField(
+              {
+                ...SHOP_COVERAGE,
+                _id: shopOid(395),
+                shopName: 'Coverage Shop Missing Source',
+                cashbackRate: 0.09,
+              },
+              'source',
+            ),
+            withoutField(
+              {
+                ...SHOP_COVERAGE,
+                _id: shopOid(396),
+                shopName: 'Coverage Shop Missing Marketplace',
+                cashbackRate: 0.09,
+              },
+              'marketplace',
+            ),
+          ]) {
+            await shops.collection.insertOne(extraCoverage as never);
+          }
         },
       );
       await runStep(
@@ -1138,6 +1445,28 @@ describeLocalMongo(
         { method: 'memberRateFeePercent', feeModel: 'absent' },
         () => exploreNoFee.memberRateFeePercent(),
         seedExploreWorld,
+      );
+      await runStep(
+        filter,
+        '17-member-rate-empty-feerates',
+        { method: 'memberRateFeePercent', feeRow: 'empty' },
+        () => explore.memberRateFeePercent(),
+        async () => {
+          await feeRates.collection.deleteMany({});
+        },
+      );
+      await runStep(
+        filter,
+        '18-member-rate-missing-system',
+        { method: 'memberRateFeePercent', feeRow: 'missing-system' },
+        () => explore.memberRateFeePercent(),
+        async () => {
+          await feeRates.collection.deleteMany({});
+          await feeRates.collection.insertOne({
+            _id: shopOid(701),
+            label: 'legacy',
+          } as never);
+        },
       );
       await runStep(
         filter,
@@ -1220,7 +1549,7 @@ describeLocalMongo(
               _id: OFFER_DISPLAY,
               offer_name: 'Shopee TH Canonical',
               offer_name_display: 'Shopee Thailand',
-              countries: 'Thailand',
+              countries: 'Vietnam',
             },
             {
               _id: OFFER_NULL_NAME,
@@ -1372,6 +1701,8 @@ describeLocalMongo(
       '10-find-shop-coverage-hit',
       '11-find-shop-coverage-miss',
       '12-member-rate-without-fee-model',
+      '17-member-rate-empty-feerates',
+      '18-member-rate-missing-system',
       '20-sync-shopee-xtra',
       '21-sync-shopee-empty-guard',
       '24-sync-shopee-partner-error',

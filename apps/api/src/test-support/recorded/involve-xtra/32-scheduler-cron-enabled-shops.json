@@ -10,7 +10,7 @@
     "logs": [
       {
         "level": "log",
-        "message": "involve-xtra sync involve_shopeextra: fetched=3 upserted=2 skipped=1 softDeleted=1 pages=1"
+        "message": "involve-xtra sync involve_shopeextra: fetched=3 upserted=2 skipped=1 softDeleted=2 pages=1"
       }
     ],
     "commands": [
@@ -295,6 +295,28 @@
             "$date": "2026-11-15T05:32:00.000Z"
           }
         }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e000000000000000000904"
+          },
+          "active": false,
+          "cashbackRate": 0.01,
+          "country": "Thailand",
+          "marketplace": "shopee",
+          "shopLink": "https://shopee.co.th/no-id",
+          "shopName": "No ShopId Active",
+          "source": "involve_shopeextra",
+          "syncedAt": {
+            "$date": "2026-11-15T05:32:00.000Z"
+          },
+          "trackingLink": "https://invl.me/no-id",
+          "updatedAt": {
+            "$date": "2026-11-15T05:32:00.000Z"
+          }
+        }
       }
     ],
     "campaignRows": [],
@@ -324,7 +346,7 @@
           "fetched": 3,
           "upserted": 2,
           "skipped": 1,
-          "soft_deleted": 1
+          "soft_deleted": 2
         }
       ]
     ]

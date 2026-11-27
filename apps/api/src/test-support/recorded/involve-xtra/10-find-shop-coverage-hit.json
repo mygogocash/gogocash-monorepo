@@ -4,12 +4,12 @@
     "shopId": 2422275
   },
   "output": {
-    "_id": "65e000000000000000000003",
+    "_id": "65e000000000000000000398",
     "shopId": 2422275,
-    "shopName": "Coverage Shop",
+    "shopName": "Coverage Shop Open Null",
     "parentOfferName": "Shopee Thailand",
     "offerId": "65c000000000000000000002",
-    "cashbackRate": 0.03,
+    "cashbackRate": 0.05,
     "trackingLink": "https://invl.me/coverage"
   },
   "effects": {

@@ -8,7 +8,7 @@
     "body": {
       "page": 1,
       "limit": 5,
-      "total": 2,
+      "total": 4,
       "totalPages": 1,
       "data": [
         {
@@ -30,6 +30,27 @@
           "voucherCode": "VN-ELEC",
           "country": "Vietnam",
           "categoryKey": "electronics",
+          "dateEnd": "2026-12-31T23:59:59.000Z",
+          "offerId": "65c000000000000000000002"
+        },
+        {
+          "_id": "65e000000000000000000022",
+          "campaignBannerId": 913,
+          "offerName": "Shopee Thailand",
+          "campaignName": "VN Cat Null",
+          "voucherCode": "VN-CAT-NULL",
+          "country": "Vietnam",
+          "categoryKey": null,
+          "dateEnd": "2026-12-31T23:59:59.000Z",
+          "offerId": "65c000000000000000000002"
+        },
+        {
+          "_id": "65e000000000000000000023",
+          "campaignBannerId": 914,
+          "offerName": "Shopee Thailand",
+          "campaignName": "VN Cat Missing",
+          "voucherCode": "VN-CAT-MISSING",
+          "country": "Vietnam",
           "dateEnd": "2026-12-31T23:59:59.000Z",
           "offerId": "65c000000000000000000002"
         }
