@@ -3259,5 +3259,81 @@ suite(
         85,
       );
     });
+
+    it('86 prepare keeps the stored member when the conversion loses its user id', async () => {
+      await seedUsers();
+      await seedQuest();
+      await seedConversion();
+      await conversions.collection.updateOne(
+        { _id: CONVERSION },
+        { $unset: { user_id: '' } },
+      );
+      await states.collection.insertOne({
+        _id: DECOY_STATE,
+        quest_id: QUEST,
+        conversion_id: CONVERSION,
+        user_id: MEMBER,
+        projection_version: 1,
+        canonical_provider_identity: 'involve:default:640301',
+        source_payload_hash: 'a'.repeat(64),
+        source_transition_version: 1,
+        score_active: true,
+        frozen_score: 40,
+        fx_currency: 'THB',
+        fx_rate_to_thb: 1,
+        fx_source: 'identity:THB',
+        fx_as_of: CONVERTED,
+        score_conversion_at: CONVERTED,
+      });
+      const stored = await conversions.collection.findOne({ _id: CONVERSION });
+      // `conversion.user_id ?? previous?.user_id` (service.ts:277): the stored
+      // member stays on the state and the score goes inactive, instead of a
+      // quarantine that would leave the stored score counted.
+      await step(
+        '86-prepare-keeps-stored-member',
+        { entry: 'prepare', gate: 'stored-member' },
+        () =>
+          service.prepare(
+            job(coordinator.sourcePayloadHash(stored as never), {
+              source_transition_version: 2,
+            }),
+          ),
+        86,
+      );
+    });
+
+    it('87 a missing quote with no stored score quarantines the job', async () => {
+      await seedUsers();
+      await seedQuest();
+      const hash = await seedConversion();
+      // Step 67 is the same quote with a stored active score, which keeps it.
+      jest
+        .spyOn(DefaultQuestFxRateProvider.prototype, 'quoteToThb')
+        .mockResolvedValue(null);
+      await step(
+        '87-prepare-quote-missing-quarantines',
+        { entry: 'prepare', gate: 'quote-missing-no-score' },
+        () => service.prepare(job(hash)),
+        87,
+      );
+    });
+
+    it('88 a conversion with no user id and no stored state is missing attribution', async () => {
+      await seedQuest();
+      await seedConversion();
+      await conversions.collection.updateOne(
+        { _id: CONVERSION },
+        { $unset: { user_id: '' } },
+      );
+      const stored = await conversions.collection.findOne({ _id: CONVERSION });
+      // Step 54 is the other code: a user id that is not an ObjectId.
+      await step(
+        '88-prepare-missing-user-attribution',
+        { entry: 'prepare', gate: 'missing-user' },
+        () =>
+          service.prepare(job(coordinator.sourcePayloadHash(stored as never))),
+        88,
+      );
+    });
   },
 );
