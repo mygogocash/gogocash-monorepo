@@ -1,0 +1,15 @@
+{
+  "file": "user/user-identity.mongo.adapter.ts",
+  "module": "user",
+  "calls": 4,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "UserIdentity",
+      "calls": 4,
+      "passingSession": 0
+    }
+  ]
+}

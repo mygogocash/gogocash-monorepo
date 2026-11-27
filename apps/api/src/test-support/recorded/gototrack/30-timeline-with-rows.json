@@ -1,0 +1,115 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/gototrack/timeline"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "834",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"342-HTFgO8sor2/jb2abJXRCuEtKFeQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "detections": [
+        {
+          "_id": "64b000000000000000000701",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "network_merchant_id": 103877,
+          "matched": true,
+          "detection_method": "android_package",
+          "observed_at": "2099-11-10T05:00:00.000Z",
+          "expires_at": "2100-06-01T00:00:00.000Z",
+          "recommended_action": "activate"
+        }
+      ],
+      "activations": [
+        {
+          "_id": "64b000000000000000000702",
+          "user_id": "64b000000000000000000001",
+          "merchant_id": "merchant-shopee",
+          "source": "gototrack",
+          "offer_id": 5031,
+          "network_merchant_id": 103877,
+          "detection_event_id": "64b000000000000000000701",
+          "createdAt": "2099-11-01T05:00:00.000Z",
+          "updatedAt": "2099-11-01T05:00:00.000Z"
+        },
+        {
+          "_id": "64b000000000000000000900",
+          "user_id": "64b000000000000000000001",
+          "source": "shop_detail_manual",
+          "merchant_id": "manual-offer",
+          "offer_id": 1,
+          "network_merchant_id": 1,
+          "expires_at": "2100-06-01T00:00:00.000Z"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "gogosense_user_settings",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_detection_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_activation_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_screenshot_jobs",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_detection_events",
+        "filter": {
+          "user_id": "64b000000000000000000001"
+        },
+        "limit": 50,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_activation_events",
+        "filter": {
+          "user_id": "64b000000000000000000001"
+        },
+        "limit": 50,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "AnalyticsService.capture": [],
+    "TrackingTapService": [],
+    "rows:gogosense_user_settings": [],
+    "rows:gogosense_detection_events": [],
+    "rows:gogosense_activation_events": [],
+    "rows:gogosense_screenshot_jobs": []
+  }
+}

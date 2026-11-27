@@ -36,6 +36,19 @@ import { describeConversionIngestPortContract } from './conversion-ingest.port.c
  * Mongoose does for a model with timestamps, the write also sets `updatedAt` on
  * the row it changes, so a guard dropped from a stamp shows on a row that
  * already held the value. A row the filter does not match is not touched.
+ *
+ * For the helper-wrapped writes (Part 9) it also takes what the withdraw/
+ * rules send, and no more: `updateOne` with a `$set`, an `$unset` or both, and
+ * with no options or exactly `{ timestamps: false }` (then `updatedAt` stays),
+ * answering the rows it matched and changed as the driver does; a
+ * `findOneAndUpdate` with a plain object and exactly `{ upsert: true,
+ * returnDocument: 'after' }`, which sets the object's fields on the first
+ * matching row or stores a new row holding them, with its own times, as
+ * Mongoose's upsert does; `findOne` with a sort in its options (the
+ * brand-terms history); `findById` with exactly `{ lean: true }` (the merge
+ * pointer); and `create` of one row, which refuses a second line under one
+ * member's key with the store's duplicate-key code, as the collection's unique
+ * index does.
  */
 
 const STORE_DOWN = 'database unavailable';
@@ -47,6 +60,12 @@ const LINK_ID_FIELDS = ['_id', 'user_id'] as const;
 const CONVERSION_ID_FIELDS = ['_id', 'user_id', 'activation_event_id'] as const;
 const ACTIVATION_ID_FIELDS = ['_id'] as const;
 const COMPENSATION_ID_FIELDS = ['_id', 'user_id'] as const;
+const MEMBER_ID_FIELDS = ['_id', 'merged_into_user_id'] as const;
+const FEE_ID_FIELDS = ['_id'] as const;
+const TERMS_ID_FIELDS = ['_id'] as const;
+
+/** The store's duplicate-key code, as the line collection's unique index answers a second line under one member's key. */
+const DUPLICATE_KEY = 11000;
 
 function copyValue(value: unknown): unknown {
   if (value instanceof Date) return new Date(value.getTime());
@@ -269,14 +288,70 @@ function modelQuery(
   return query;
 }
 
-/** One model over one list of rows: `findOne`, `find`, `countDocuments`, `exists` and `updateOne`, and nothing else. */
-function fakeModel(rows: Row[]) {
-  const findOne = (filter: Row, projection?: unknown): FakeQuery =>
-    modelQuery((state) => matching(rows, filter, state)[0] ?? null, projection);
+/** A value as plain text a comparison can read: a date as its time, an id as its hex. */
+function canonical(value: unknown): unknown {
+  if (value instanceof Date) return { $date: value.getTime() };
+  if (value instanceof Types.ObjectId) return { $oid: value.toHexString() };
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, item]) => [key, canonical(item)]),
+    );
+  }
+  return value;
+}
+
+const sameRow = (a: Row, b: Row): boolean =>
+  JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+
+/** The options a sorted `findOne` takes: `{ sort }` and nothing else. */
+function sortOption(options: unknown): Record<string, 1 | -1> | undefined {
+  if (options === undefined) return undefined;
+  const keys = Object.keys(options as Row);
+  if (keys.join() !== 'sort') {
+    throw new Error('the fake reads only a sort in the options of a read');
+  }
+  return (options as { sort: Record<string, 1 | -1> }).sort;
+}
+
+/** `$unset` on one stored row: top-level fields only. */
+function applyUnset(row: Row, unset: Row): void {
+  for (const path of Object.keys(unset)) {
+    if (path.includes('.')) {
+      throw new Error('the fake unsets top-level fields only');
+    }
+    delete row[path];
+  }
+}
+
+/**
+ * One model over one list of rows: `findOne`, `find`, `countDocuments`,
+ * `exists`, `updateOne`, `findOneAndUpdate`, `findById` and `create`, and
+ * nothing else. `uniqueKey` names the fields a unique index covers, for the
+ * line collection: a row whose key fields all hold a value refuses a second
+ * row with the same values.
+ */
+function fakeModel(rows: Row[], uniqueKey: readonly string[] = []) {
+  const findOne = (
+    filter: Row | undefined,
+    projection?: unknown,
+    options?: unknown,
+  ): FakeQuery => {
+    const sort = sortOption(options);
+    return modelQuery((state) => {
+      const found = matching(rows, filter ?? {}, {
+        ...state,
+        ...(sort ? { sort } : {}),
+      });
+      return found[0] ?? null;
+    }, projection ?? undefined);
+  };
   return {
     findOne,
-    find: (filter: Row): FakeQuery =>
-      modelQuery((state) => matching(rows, filter, state)),
+    find: (filter: Row, projection?: unknown): FakeQuery =>
+      modelQuery((state) => matching(rows, filter, state), projection),
     countDocuments: (filter: Row): FakeQuery =>
       modelQuery(
         () => rows.filter((row) => mongoFilterMatches(row, filter)).length,
@@ -288,40 +363,146 @@ function fakeModel(rows: Row[]) {
     // The match and the write run together when the query is awaited, with no
     // await between them, so two stamps at once land one after the other.
     updateOne: (filter: Row, update: Row, options?: unknown): FakeQuery => {
-      if (options !== undefined) {
-        throw new Error('the fake reads no update options');
+      const keepTime =
+        options !== undefined && sameRow(options as Row, { timestamps: false });
+      if (options !== undefined && !keepTime) {
+        throw new Error('the fake reads no update options but timestamps off');
       }
-      if (Object.keys(update).join() !== '$set') {
-        throw new Error('the fake writes only a $set');
+      const operators = Object.keys(update);
+      if (
+        operators.length === 0 ||
+        operators.some((key) => key !== '$set' && key !== '$unset')
+      ) {
+        throw new Error('the fake writes only a $set and an $unset');
       }
       return modelQuery(() => {
         const row = rows.find((stored) => mongoFilterMatches(stored, filter));
-        if (!row) return { acknowledged: true, matchedCount: 0 };
-        applySet(row, { ...(update.$set as Row), updatedAt: new Date() });
-        return { acknowledged: true, matchedCount: 1 };
+        if (!row) {
+          return { acknowledged: true, matchedCount: 0, modifiedCount: 0 };
+        }
+        const before = copyRow(row);
+        if (update.$set) applySet(row, update.$set as Row);
+        if (update.$unset) applyUnset(row, update.$unset as Row);
+        if (!keepTime) applySet(row, { updatedAt: new Date() });
+        return {
+          acknowledged: true,
+          matchedCount: 1,
+          modifiedCount: sameRow(before, row) ? 0 : 1,
+        };
       });
+    },
+    // Mongoose wraps a plain object in a `$set`; an upsert stores the
+    // filter's equality fields and the object, with its own times.
+    findOneAndUpdate: (
+      filter: Row,
+      update: Row,
+      options: unknown,
+    ): FakeQuery => {
+      if (!sameRow(options as Row, { upsert: true, returnDocument: 'after' })) {
+        throw new Error('the fake upserts only with returnDocument after');
+      }
+      if (Object.keys(update).some((key) => key.startsWith('$'))) {
+        throw new Error('the fake upserts only a plain object');
+      }
+      return modelQuery((state) => {
+        let row = rows.find((stored) => mongoFilterMatches(stored, filter));
+        const now = new Date();
+        if (row) {
+          applySet(row, { ...update, updatedAt: now });
+        } else {
+          row = {
+            _id: new Types.ObjectId(),
+            ...copyRow(filter),
+            ...copyRow(update),
+            createdAt: now,
+            updatedAt: now,
+          };
+          rows.push(row);
+        }
+        const answer = copyRow(row);
+        return state.lean === true
+          ? answer
+          : (new FakeDocument(answer) as unknown as Row);
+      });
+    },
+    // `findById(id, projection, { lean: true })`, awaited as it comes.
+    findById: (id: unknown, projection: unknown, options: unknown) => {
+      if (!sameRow(options as Row, { lean: true })) {
+        throw new Error('the fake reads a member by id only lean');
+      }
+      return modelQuery(
+        (state) =>
+          matching(rows, { _id: id }, { ...state, lean: true })[0] ?? null,
+        projection,
+      );
+    },
+    create: async (doc: unknown): Promise<Row> => {
+      if (Array.isArray(doc)) {
+        throw new Error('the fake creates one row, with no session');
+      }
+      const row: Row = {
+        _id: new Types.ObjectId(),
+        ...copyRow(doc as Row),
+      };
+      if (
+        uniqueKey.length > 0 &&
+        uniqueKey.every(
+          (key) =>
+            typeof row[key] === 'string' || row[key] instanceof Types.ObjectId,
+        ) &&
+        rows.some((stored) =>
+          uniqueKey.every((key) =>
+            sameRow({ v: stored[key] }, { v: row[key] }),
+          ),
+        )
+      ) {
+        throw Object.assign(
+          new Error('E11000 duplicate key error (the fake line key)'),
+          { code: DUPLICATE_KEY },
+        );
+      }
+      const now = new Date();
+      row.createdAt = now;
+      row.updatedAt = now;
+      rows.push(row);
+      return copyRow(row);
     },
   };
 }
 
+/** The stores one adapter runs on. */
+type FakeStores = {
+  offers: Row[];
+  links: Row[];
+  conversions: Row[];
+  activations: Row[];
+  compensations: Row[];
+  members: Row[];
+  fees: Row[];
+  termsVersions: Row[];
+};
+
+/** The line collection's unique key: one line per member and key. */
+const LINE_KEY = ['user_id', 'idempotency_key'] as const;
+
 function fakeAdapter(
-  offers: Row[],
-  links: Row[],
-  conversions: Row[],
-  activations: Row[],
-  compensations: Row[],
+  stores: FakeStores,
+  termsVersions?: unknown,
 ): MongoConversionIngestAdapter {
   return new MongoConversionIngestAdapter(
-    fakeModel(offers) as never,
-    fakeModel(links) as never,
-    fakeModel(conversions) as never,
-    fakeModel(activations) as never,
-    fakeModel(compensations) as never,
+    fakeModel(stores.offers) as never,
+    fakeModel(stores.links) as never,
+    fakeModel(stores.conversions) as never,
+    fakeModel(stores.activations) as never,
+    fakeModel(stores.compensations, LINE_KEY) as never,
+    fakeModel(stores.members) as never,
+    fakeModel(stores.fees) as never,
+    (termsVersions ?? fakeModel(stores.termsVersions)) as never,
   );
 }
 
-/** Models whose every call fails with `error`, as a database that is down. */
-function brokenAdapter(error: Error): MongoConversionIngestAdapter {
+/** A model whose every call fails with `error`, as a database that is down. */
+function brokenModel(error: Error) {
   const down = () => Promise.reject(error);
   const chain: Record<string, unknown> = new Proxy(
     {},
@@ -345,14 +526,25 @@ function brokenAdapter(error: Error): MongoConversionIngestAdapter {
       },
     },
   );
-  const model = {
+  return {
     findOne: () => chain,
     find: () => chain,
     countDocuments: () => chain,
     exists: () => chain,
     updateOne: () => chain,
+    findOneAndUpdate: () => chain,
+    findById: () => chain,
+    create: () => down(),
   };
+}
+
+/** An adapter whose every model fails with `error`. */
+function brokenAdapter(error: Error): MongoConversionIngestAdapter {
+  const model = brokenModel(error);
   return new MongoConversionIngestAdapter(
+    model as never,
+    model as never,
+    model as never,
     model as never,
     model as never,
     model as never,
@@ -362,41 +554,59 @@ function brokenAdapter(error: Error): MongoConversionIngestAdapter {
 }
 
 describe('MongoConversionIngestAdapter on the fake store (CI)', () => {
-  const offers: Row[] = [];
-  const links: Row[] = [];
-  const conversions: Row[] = [];
-  const activations: Row[] = [];
-  const compensations: Row[] = [];
+  const stores: FakeStores = {
+    offers: [],
+    links: [],
+    conversions: [],
+    activations: [],
+    compensations: [],
+    members: [],
+    fees: [],
+    termsVersions: [],
+  };
 
   describeConversionIngestPortContract('fake store', () => ({
-    port: () =>
-      fakeAdapter(offers, links, conversions, activations, compensations),
+    port: () => fakeAdapter(stores),
     reset: async () => {
-      offers.length = 0;
-      links.length = 0;
-      conversions.length = 0;
-      activations.length = 0;
-      compensations.length = 0;
+      for (const rows of Object.values(stores)) rows.length = 0;
     },
     storeOffers: async (rows) => {
-      offers.push(...rows.map((row) => stored(row, OFFER_ID_FIELDS)));
+      stores.offers.push(...rows.map((row) => stored(row, OFFER_ID_FIELDS)));
     },
     storeLinks: async (rows) => {
-      links.push(...rows.map((row) => stored(row, LINK_ID_FIELDS)));
+      stores.links.push(...rows.map((row) => stored(row, LINK_ID_FIELDS)));
     },
     storeConversions: async (rows) => {
-      conversions.push(...rows.map((row) => stored(row, CONVERSION_ID_FIELDS)));
+      stores.conversions.push(
+        ...rows.map((row) => stored(row, CONVERSION_ID_FIELDS)),
+      );
     },
-    storedConversions: async () => conversions.map(copyRow),
+    storedConversions: async () => stores.conversions.map(copyRow),
     storeActivations: async (rows) => {
-      activations.push(...rows.map((row) => stored(row, ACTIVATION_ID_FIELDS)));
+      stores.activations.push(
+        ...rows.map((row) => stored(row, ACTIVATION_ID_FIELDS)),
+      );
     },
     storeCompensations: async (rows) => {
-      compensations.push(
+      stores.compensations.push(
         ...rows.map((row) => stored(row, COMPENSATION_ID_FIELDS)),
       );
     },
+    storedAdjustments: async () => stores.compensations.map(copyRow),
+    storeMembers: async (rows) => {
+      stores.members.push(...rows.map((row) => stored(row, MEMBER_ID_FIELDS)));
+    },
+    storeFeeStructures: async (rows) => {
+      stores.fees.push(...rows.map((row) => stored(row, FEE_ID_FIELDS)));
+    },
+    storeTermsVersions: async (rows) => {
+      stores.termsVersions.push(
+        ...rows.map((row) => stored(row, TERMS_ID_FIELDS)),
+      );
+    },
     brokenPort: () => brokenAdapter(new Error(STORE_DOWN)),
+    portWithFailingTermsHistory: () =>
+      fakeAdapter(stores, brokenModel(new Error(STORE_DOWN))),
   }));
 
   describe('a store error', () => {
@@ -481,6 +691,426 @@ describe('MongoConversionIngestAdapter on the fake store (CI)', () => {
     ])('from %s reaches the caller as it came', async (_name, call) => {
       const storeError = Object.assign(new Error('mongo down'), { code: 6 });
       await expect(call(brokenAdapter(storeError))).rejects.toBe(storeError);
+    });
+
+    // #6466 Part 9: each helper-wrapped write and the upsert let the store's
+    // error through as it came (the cashback lock only when told to fail
+    // closed), with the switches it needs on.
+    describe('the helper-wrapped writes and the legacy upsert (Part 9)', () => {
+      const SWITCHES = [
+        'CASHBACK_LOCK_ENABLED',
+        'PARTNER_REVERSAL_LINE_ENABLED',
+      ] as const;
+      const saved: Partial<Record<string, string>> = {};
+      beforeEach(() => {
+        for (const key of SWITCHES) {
+          saved[key] = process.env[key];
+          process.env[key] = '1';
+        }
+      });
+      afterEach(() => {
+        for (const key of SWITCHES) {
+          if (saved[key] === undefined) delete process.env[key];
+          else process.env[key] = saved[key];
+        }
+      });
+      const silent = { log: () => undefined, warn: () => undefined };
+      const shop = {
+        conversion_id: 7001,
+        source: 'involve',
+        offer_id: 5031,
+        merchant_id: 103877,
+        adv_sub5: '123456789|PREFERRED|ORDERED_IN_SAME_SHOP',
+      };
+
+      it.each<
+        [string, (adapter: MongoConversionIngestAdapter) => Promise<unknown>]
+      >([
+        [
+          'upsertLegacyConversion',
+          (a) =>
+            a.upsertLegacyConversion(7001, {
+              conversion_id: 7001,
+              source: 'involve',
+            }),
+        ],
+        [
+          'stampUpsizeSnapshot',
+          (a) =>
+            a.stampUpsizeSnapshot(
+              { conversion_id: 7001, source: 'involve' },
+              new Date('2026-11-01T05:00:00Z'),
+            ),
+        ],
+        [
+          'stampPurchaseTerms',
+          (a) =>
+            a.stampPurchaseTerms(
+              { conversion_id: 7001, source: 'involve' },
+              new Date('2026-11-01T05:00:00Z'),
+              () => undefined,
+            ),
+        ],
+        ['stampProviderShop', (a) => a.stampProviderShop(shop)],
+        [
+          'lockConfirmedCashback, told to fail closed',
+          (a) =>
+            a.lockConfirmedCashback(
+              { conversion_id: 7001, source: 'involve' },
+              'before_write',
+              silent,
+              true,
+            ),
+        ],
+        [
+          'applyPartnerReversal',
+          (a) =>
+            a.applyPartnerReversal(
+              {
+                conversion_id: 7001,
+                source: 'involve',
+                conversion_status: 'rejected',
+              },
+              { adapter: 'postback', authoritative: false },
+            ),
+        ],
+      ])('from %s reaches the caller as it came', async (_name, call) => {
+        const storeError = Object.assign(new Error('mongo down'), { code: 6 });
+        await expect(call(brokenAdapter(storeError))).rejects.toBe(storeError);
+      });
+    });
+  });
+
+  // #6466 Part 9: what only the adapter's own wiring decides. The service
+  // handed each rule `feeRateModel ?? null`, `brandTermsVersionModel ?? null`
+  // and `walletAdjustmentModel ?? null`, and always the User model; the
+  // adapter hands its own the same way.
+  describe('the helper-wrapped writes on an adapter built without a model (Part 9)', () => {
+    const MEMBER = '6466a0000000000000000901';
+    const ORDER = new Types.ObjectId('6466a0000000000000000701');
+    const SWITCHES = [
+      'CASHBACK_LOCK_ENABLED',
+      'PARTNER_REVERSAL_LINE_ENABLED',
+      'BRAND_TERMS_HISTORY_FROM',
+      'PAID_ONLY_WITHDRAW_FROM',
+      'MAX_CAP_ENFORCE_FROM',
+      'UPSIZE_MAX_CAP_ENFORCE_FROM',
+    ] as const;
+    const saved: Partial<Record<string, string>> = {};
+    beforeEach(() => {
+      for (const key of SWITCHES) {
+        saved[key] = process.env[key];
+        delete process.env[key];
+      }
+    });
+    afterEach(() => {
+      for (const key of SWITCHES) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    });
+
+    /** MEMBER's Involve order 7001: Confirmed, a 20% fee and a Max cap that is Off, a payout of 100, first stored on 2 Nov. */
+    const order = (over: Row = {}): Row => ({
+      _id: ORDER,
+      conversion_id: 7001,
+      source: 'involve',
+      conversion_status: 'approved',
+      user_id: new Types.ObjectId(MEMBER),
+      aff_sub1: `user_id:${MEMBER}`,
+      offer_id: 10,
+      merchant_id: 77,
+      offer_name: 'Synthetic Shop',
+      currency: 'THB',
+      payout: 100,
+      terms_fee_percent: 20,
+      terms_max_cap: 0,
+      datetime_conversion: new Date('2026-11-02T05:00:00Z'),
+      createdAt: new Date('2026-11-02T05:00:00Z'),
+      updatedAt: new Date('2026-11-02T05:00:00Z'),
+      ...over,
+    });
+    const offers = (): Row[] => [
+      {
+        _id: new Types.ObjectId('6466a0000000000000001352'),
+        offer_id: 10,
+        source: 'involve',
+        max_cap: 50,
+        commission_store: '8%',
+      },
+    ];
+    const fees = (): Row[] => [
+      {
+        _id: new Types.ObjectId('6466a0000000000000001301'),
+        system: 20,
+        max_cap: 30,
+      },
+    ];
+    const notice = { conversion_id: 7001, source: 'involve' };
+
+    /** An adapter over these rows, with `wired` choosing which of the last four models it is built with. */
+    function adapterOver(
+      rows: {
+        conversions: Row[];
+        lines: Row[];
+        members: Row[];
+        versions: Row[];
+      },
+      wired: {
+        lines?: boolean;
+        users?: boolean;
+        fees?: boolean;
+        versions?: boolean;
+      },
+    ): MongoConversionIngestAdapter {
+      return new MongoConversionIngestAdapter(
+        fakeModel(offers()) as never,
+        fakeModel([]) as never,
+        fakeModel(rows.conversions) as never,
+        fakeModel([]) as never,
+        (wired.lines === false
+          ? undefined
+          : fakeModel(rows.lines, LINE_KEY)) as never,
+        (wired.users === false ? undefined : fakeModel(rows.members)) as never,
+        (wired.fees === false ? undefined : fakeModel(fees())) as never,
+        (wired.versions === false
+          ? undefined
+          : fakeModel(rows.versions)) as never,
+      );
+    }
+    const rows = (over: Row = {}) => ({
+      conversions: [order(over)],
+      lines: [] as Row[],
+      members: [{ _id: new Types.ObjectId(MEMBER) }],
+      versions: [
+        {
+          _id: new Types.ObjectId('6466a0000000000000001403'),
+          scope: 'fee_structure',
+          effective_from: new Date('2026-11-03T05:00:00Z'),
+          before: { fee_percent: 15, global_max_cap: 80 },
+        },
+      ],
+    });
+
+    it('refuses to judge a reversal without the User model, naming it, before any read', async () => {
+      process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+      const stored = rows();
+      const adapter = new MongoConversionIngestAdapter(
+        brokenModel(new Error(STORE_DOWN)) as never,
+        brokenModel(new Error(STORE_DOWN)) as never,
+        brokenModel(new Error(STORE_DOWN)) as never,
+        brokenModel(new Error(STORE_DOWN)) as never,
+        brokenModel(new Error(STORE_DOWN)) as never,
+      );
+
+      await expect(
+        adapter.applyPartnerReversal(
+          { ...notice, conversion_status: 'rejected' },
+          { adapter: 'postback', authoritative: false },
+        ),
+      ).rejects.toThrow(/User model/);
+      await expect(
+        adapterOver(stored, { users: false }).applyPartnerReversal(
+          { ...notice, conversion_status: 'approved' },
+          { adapter: 'authoritative_pull', authoritative: true },
+        ),
+      ).rejects.toThrow(/User model/);
+      expect(stored.conversions).toEqual([order()]);
+    });
+
+    it('takes a reversal back on the User, FeeRate and WalletAdjustment models it was built with', async () => {
+      process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+      const stored = rows({ terms_max_cap: 50 });
+
+      await expect(
+        adapterOver(stored, {}).applyPartnerReversal(
+          {
+            ...notice,
+            aff_sub1: `user_id:${MEMBER}`,
+            conversion_status: 'rejected',
+            rejection_reason_type: 'cancelled_or_returned',
+          },
+          { adapter: 'postback', authoritative: false },
+        ),
+      ).resolves.toEqual({
+        refuseNotice: true,
+        outcome: 'take_back_recorded',
+        episode: 1,
+        amount: 50,
+        currency: 'THB',
+      });
+      expect(stored.lines).toHaveLength(1);
+    });
+
+    it('hands the take-back no Fee Structure without the FeeRate model: it cannot price the line', async () => {
+      process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+      const stored = rows({ terms_max_cap: 50 });
+
+      await expect(
+        adapterOver(stored, { fees: false }).applyPartnerReversal(
+          {
+            ...notice,
+            aff_sub1: `user_id:${MEMBER}`,
+            conversion_status: 'rejected',
+          },
+          { adapter: 'postback', authoritative: false },
+        ),
+      ).resolves.toEqual({
+        refuseNotice: false,
+        outcome: 'take_back_skipped',
+        reason: 'fee_unreadable',
+      });
+      expect(stored.lines).toEqual([]);
+    });
+
+    it('hands the take-back no line store without the WalletAdjustment model', async () => {
+      process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+      const stored = rows({ terms_max_cap: 50 });
+
+      await expect(
+        adapterOver(stored, { lines: false }).applyPartnerReversal(
+          {
+            ...notice,
+            aff_sub1: `user_id:${MEMBER}`,
+            conversion_status: 'rejected',
+          },
+          { adapter: 'postback', authoritative: false },
+        ),
+      ).resolves.toEqual({
+        refuseNotice: false,
+        outcome: 'take_back_skipped',
+        reason: 'line_store_missing',
+      });
+      expect(stored.conversions).toEqual([order({ terms_max_cap: 50 })]);
+    });
+
+    it('counts a line the store refuses as a duplicate of its key as written, and opens the order', async () => {
+      process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+      const stored = rows({ terms_max_cap: 50 });
+      // A racing writer stored the line after this one looked for it: the
+      // look finds nothing and the store refuses the create by its key.
+      const racedLines = {
+        findOne: () => ({ lean: async () => null }),
+        create: async () => {
+          throw Object.assign(new Error('E11000 duplicate key error'), {
+            code: DUPLICATE_KEY,
+          });
+        },
+      };
+      const adapter = new MongoConversionIngestAdapter(
+        fakeModel(offers()) as never,
+        fakeModel([]) as never,
+        fakeModel(stored.conversions) as never,
+        fakeModel([]) as never,
+        racedLines as never,
+        fakeModel(stored.members) as never,
+        fakeModel(fees()) as never,
+        fakeModel(stored.versions) as never,
+      );
+
+      await expect(
+        adapter.applyPartnerReversal(
+          {
+            ...notice,
+            aff_sub1: `user_id:${MEMBER}`,
+            conversion_status: 'rejected',
+          },
+          { adapter: 'postback', authoritative: false },
+        ),
+      ).resolves.toMatchObject({
+        refuseNotice: true,
+        outcome: 'take_back_recorded',
+      });
+      expect(stored.conversions[0].partner_reversal_count).toBe(1);
+      expect(stored.conversions[0].partner_reversal_open_at).toBeInstanceOf(
+        Date,
+      );
+    });
+
+    it('locks an order whose cap is Off at the Fee Structure limit it was built with, and reads no limit without the FeeRate model', async () => {
+      process.env.CASHBACK_LOCK_ENABLED = '1';
+      const wired = rows();
+      const lines: string[] = [];
+      const logger = {
+        log: (m: string) => lines.push(`log ${m}`),
+        warn: (m: string) => lines.push(`warn ${m}`),
+      };
+      await adapterOver(wired, {}).lockConfirmedCashback(
+        notice,
+        'after_write',
+        logger,
+        false,
+      );
+      expect(wired.conversions[0].locked_cashback).toBe(30);
+
+      const bare = rows();
+      await adapterOver(bare, { fees: false }).lockConfirmedCashback(
+        notice,
+        'after_write',
+        logger,
+        false,
+      );
+      expect(bare.conversions[0].locked_cashback).toBeUndefined();
+      expect(lines).toEqual([
+        'log cashback_locked conversion_id=7001 stage=after_write',
+        'warn cashback_not_locked conversion_id=7001 stage=after_write reason=fee_limit_unreadable',
+      ]);
+    });
+
+    it('saves the terms the history replaced with the BrandTermsVersion model, the live ones without it, and none without the FeeRate model', async () => {
+      process.env.BRAND_TERMS_HISTORY_FROM = '2026-11-01T00:00:00.000Z';
+      const from = new Date('2026-11-01T05:00:00Z');
+      const unexpected = (m: string) => {
+        throw new Error(m);
+      };
+      const terms = (row: Row) => ({
+        fee: row.terms_fee_percent,
+        cap: row.terms_max_cap,
+        rate: row.terms_member_rate,
+      });
+      const pending = { conversion_status: 'pending' };
+
+      const withHistory = rows(pending);
+      delete withHistory.conversions[0].terms_fee_percent;
+      delete withHistory.conversions[0].terms_max_cap;
+      await expect(
+        adapterOver(withHistory, {}).stampPurchaseTerms(
+          notice,
+          from,
+          unexpected,
+        ),
+      ).resolves.toBe('stamped');
+      expect(terms(withHistory.conversions[0])).toEqual({
+        fee: 15,
+        cap: 50,
+        rate: 8,
+      });
+
+      const live = rows(pending);
+      delete live.conversions[0].terms_fee_percent;
+      delete live.conversions[0].terms_max_cap;
+      await expect(
+        adapterOver(live, { versions: false }).stampPurchaseTerms(
+          notice,
+          from,
+          unexpected,
+        ),
+      ).resolves.toBe('stamped');
+      expect(terms(live.conversions[0])).toEqual({ fee: 20, cap: 50, rate: 8 });
+
+      // With the history off, nothing stands in for the live Fee Structure.
+      delete process.env.BRAND_TERMS_HISTORY_FROM;
+      const noFee = rows(pending);
+      delete noFee.conversions[0].terms_fee_percent;
+      delete noFee.conversions[0].terms_max_cap;
+      await expect(
+        adapterOver(noFee, { fees: false }).stampPurchaseTerms(
+          notice,
+          from,
+          unexpected,
+        ),
+      ).resolves.toBe('fee_missing');
+      expect(noFee.conversions[0].terms_fee_percent).toBeUndefined();
     });
   });
 });

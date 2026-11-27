@@ -251,6 +251,7 @@ function build(
   };
   // No mint unless a test sets one: a member with no mint is unattributed.
   const deeplinks = { exists: jest.fn().mockResolvedValue(null) };
+  const memberModel = { findById: findMember };
   const service = new ConversionIngestService(
     store.model as never,
     offerModel as never,
@@ -260,8 +261,9 @@ function build(
       store.model as never,
       undefined as never,
       undefined as never,
+      memberModel as never,
     ),
-    { findById: findMember } as never,
+    memberModel as never,
     lifecycle,
   );
   const row = () => store.docs[0];

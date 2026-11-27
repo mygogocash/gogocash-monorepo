@@ -1,0 +1,58 @@
+{
+  "file": "admin/rewards/reward-list.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/rewards/reward-list.service.ts",
+      "enclosing": "RewardListService.payRow",
+      "via": "commitWalletAdjustmentWithOutcome",
+      "ordinal": 1,
+      "models": [
+        "conversionModel",
+        "rewardKeyRefusalModel",
+        "rewardKeyReleaseModel",
+        "scheduledRewardModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "assertRewardKeyOpen",
+        "grantedActivity (no session)",
+        "this.conversionHoldsKey"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/rewards/reward-list.service.ts",
+      "enclosing": "RewardListService.scheduleRow",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "rewardKeyRefusalModel",
+        "rewardKeyReleaseModel",
+        "scheduledRewardModel",
+        "userModel",
+        "walletAdjustmentModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.keepPayout"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/rewards/reward-list.service.ts",
+      "enclosing": "RewardListService.recordList",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": true
+    }
+  ]
+}

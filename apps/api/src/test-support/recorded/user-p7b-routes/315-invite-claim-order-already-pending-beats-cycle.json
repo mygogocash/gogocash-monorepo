@@ -1,0 +1,61 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/user/referral-claim",
+    "body": {
+      "method": "user_id",
+      "value": "639901000000000000000027"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "42",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2a-xTnkHaydNNLFU5YeCo4cXaj+quY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "filed": false,
+      "reason": "already_pending"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "referralclaims",
+        "filter": {
+          "claimant_id": {
+            "$oid": "639901000000000000000027"
+          },
+          "status": "pending"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "639901000000000000000027"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "referred_by": 1
+        }
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [],
+    "logs": []
+  }
+}

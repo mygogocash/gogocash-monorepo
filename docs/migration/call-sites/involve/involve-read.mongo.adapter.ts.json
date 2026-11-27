@@ -1,0 +1,35 @@
+{
+  "file": "involve/involve-read.mongo.adapter.ts",
+  "module": "involve",
+  "calls": 13,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 7,
+      "passingSession": 0
+    },
+    {
+      "model": "Deeplink",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "FeeRate",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "Conversion",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "InvolveShop",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/tracking-liveness/64b100000000000000000001/clear-override"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "165",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a5-ropj1KM6hegH07TzEHWud7upt64\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T06:15:00.000Z",
+      "path": "/admin/tracking-liveness/64b100000000000000000001/clear-override"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/tracking-liveness/64b100000000000000000001/clear-override -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "audit": [],
+    "involve": [],
+    "alerts": []
+  }
+}

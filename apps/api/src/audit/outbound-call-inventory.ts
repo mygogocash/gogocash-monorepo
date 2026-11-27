@@ -87,7 +87,7 @@ export const TRANSACTION_OPENER_NAMES = [
   'withAdminRosterLock',
   'writeWithActivity',
   'clearRows',
-  'runInOneUnit',
+  'runInOneUnitWithTx',
   'inOneUnit',
   'executeLifecycle',
 ] as const;
@@ -352,10 +352,10 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     inTransaction: false,
   },
   'auth/firebase-admin.provider.ts': {
-    hits: { sdkImport: 2, firebaseAdmin: 9 },
+    hits: { sdkImport: 2, firebaseAdmin: 10 },
     kind: 'sign-in provider',
     calls:
-      'Firebase: builds the admin clients and verifies an id token. Callers reach Firebase through `getAdminAuth()` and `getSecondaryAdminAuth()`',
+      'Firebase: builds the admin clients and verifies an id token. Callers reach Firebase through `getAdminAuth()`, `getSecondaryAdminAuth()`, and `resolvePrivilegedSecondaryAdminAuth()`',
     repeatGuard: 'read only: a repeat changes nothing',
     inTransaction: false,
   },
@@ -541,23 +541,6 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     repeatGuard: 'read only: a repeat changes nothing',
     inTransaction: false,
   },
-  'spend/mappers/parse-spend-file.ts': {
-    hits: { sdkImport: 1 },
-    kind: 'tooling',
-    calls:
-      'The text reader for payment slips: may download its language data on first use (not verified)',
-    repeatGuard: 'read only: a repeat changes nothing',
-    inTransaction: false,
-  },
-  'spend/salt-edge.client.ts': {
-    hits: { fetch: 1 },
-    kind: 'partner write',
-    calls:
-      'Salt Edge: creates and deletes a customer, opens a connect session, reads data',
-    repeatGuard:
-      'no key: a repeat asks for a second customer or connect session; the customer call sends a stable identifier, and whether Salt Edge refuses a duplicate is not verified',
-    inTransaction: false,
-  },
   'support-inbox/support-provider-client.ts': {
     hits: { fetch: 1 },
     kind: 'notification',
@@ -597,11 +580,20 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     repeatGuard: 'no key: a repeat sends a second reply',
     inTransaction: false,
   },
+  'user/salt-edge-customer.client.ts': {
+    hits: { fetch: 1 },
+    kind: 'partner write',
+    calls:
+      'Salt Edge: deletes the customer of a member whose account is erased (#6834 step 2: the only Salt Edge call left)',
+    repeatGuard:
+      'the other system dedups: deleting a customer that is already gone answers 404, which the code counts as done',
+    inTransaction: false,
+  },
   'user/user.service.ts': {
-    hits: { firebaseAdmin: 6 },
+    hits: { firebaseAdmin: 3 },
     kind: 'sign-in provider',
     calls:
-      'Firebase: deletes a login when an account is deleted, in both projects; reads a user by id and by phone number',
+      'Firebase: deletes a login when an account is deleted (primary + cutover via resolvePrivilegedSecondaryAdminAuth); reads a user by id and by phone number',
     repeatGuard:
       'the other system dedups: deleting a login that is already gone answers "user not found", which the code counts as done',
     inTransaction: false,

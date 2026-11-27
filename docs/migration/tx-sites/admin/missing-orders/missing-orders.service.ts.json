@@ -1,0 +1,52 @@
+{
+  "file": "admin/missing-orders/missing-orders.service.ts",
+  "wrappers": [
+    {
+      "name": "writeWithActivity",
+      "file": "admin/missing-orders/missing-orders.service.ts",
+      "reach": "private"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper",
+      "file": "admin/missing-orders/missing-orders.service.ts",
+      "enclosing": "MissingOrdersService.writeWithActivity",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.appendActivity",
+        "write"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/missing-orders/missing-orders.service.ts",
+      "enclosing": "MissingOrdersService.submit",
+      "via": "writeWithActivity",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.missingOrders.markSubmitted"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/missing-orders/missing-orders.service.ts",
+      "enclosing": "MissingOrdersService.addNote",
+      "via": "writeWithActivity",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.missingOrders.appendNote"
+      ],
+      "unresolved": true
+    }
+  ]
+}

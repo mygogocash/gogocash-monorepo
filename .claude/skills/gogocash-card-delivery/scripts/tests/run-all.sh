@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+for v in $(git rev-parse --local-env-vars); do unset "$v"; done
 # run-all.sh: every offline test for the card-delivery scripts. Throwaway repos and a stub gh
 # only; nothing talks to GitHub. Needs git, jq, python3 and node; zsh when it is installed.
 # It runs under bash or zsh (`zsh run-all.sh`), and runs the closeout, close guard, gate, ship

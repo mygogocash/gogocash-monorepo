@@ -1,5 +1,4 @@
 import type { Provider } from '@nestjs/common';
-import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Types } from 'mongoose';
 
@@ -13,8 +12,9 @@ import { PartnerCircuitBreakerService } from './partner-circuit-breaker.service'
 import type { AuthenticatedPartnerRequest } from './partner-credential.guard';
 import { PartnerIdentityReattributionService } from './partner-identity-reattribution.service';
 import { PartnerIngestService } from './partner-ingest.service';
+import { PartnerPort } from './partner.port';
 import { PartnerRegistryService } from './partner-registry.service';
-import { PartnerEventReceipt } from './schemas/partner-event-receipt.schema';
+import { partnerPortFromModels } from './testing/partner-port-test-adapter';
 
 /**
  * In-memory stand-in for the PartnerEventReceipt collection. We need:
@@ -30,6 +30,24 @@ import { PartnerEventReceipt } from './schemas/partner-event-receipt.schema';
  */
 class InMemoryReceiptModel {
   public readonly rows: Array<Record<string, unknown>> = [];
+
+  countDocuments = jest.fn(async (filter: Record<string, unknown>) => {
+    return this.rows.filter((r) =>
+      Object.entries(filter).every(([k, v]) => {
+        if (
+          k === 'createdAt' &&
+          v &&
+          typeof v === 'object' &&
+          '$gte' in (v as object)
+        ) {
+          const since = (v as { $gte: Date }).$gte;
+          const created = (r as { createdAt?: Date }).createdAt;
+          return created instanceof Date && created >= since;
+        }
+        return (r as Record<string, unknown>)[k] === v;
+      }),
+    ).length;
+  });
 
   create = jest.fn(async (arg: Record<string, unknown>) => {
     const clash = this.rows.find(
@@ -263,7 +281,10 @@ async function makeService(
   const breaker = overrides?.breaker ?? passingBreaker();
   const providers: Provider[] = [
     PartnerIngestService,
-    { provide: getModelToken(PartnerEventReceipt.name), useValue: model },
+    {
+      provide: PartnerPort,
+      useValue: partnerPortFromModels({ receipts: model }),
+    },
     {
       provide: QuestOutboxPort,
       useValue: new MongoQuestOutboxAdapter(outboxModel as never),
@@ -1111,6 +1132,64 @@ describe('PartnerIngestService', () => {
       expect(outboxModel.rows[0]!.source_event_id).toBe(
         'partner:minipay:evt-pre-link-retry',
       );
+    });
+
+    it('given a quarantined receipt with chain fields > then retry copies amount_minor, tx_hash, log_index and chain_id onto the outbox', async () => {
+      // Step 33 stores null in all four, and the outbox maps a missing
+      // value to null, so a dropped copy looks identical. This row does not.
+      const model = new InMemoryReceiptModel();
+      await model.create({
+        partner_key: 'minipay',
+        credential_env: 'live',
+        event_id: 'evt-pre-link-retry-fields',
+        action_key: 'signup',
+        outcome: 'quarantined',
+        quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+        user_id: null,
+        identity_provider: 'minipay',
+        external_user_id: KNOWN_WALLET,
+        occurred_at: new Date('2026-11-15T05:00:00.000Z'),
+        amount_minor: 1500,
+        tx_hash: '0xabc123',
+        log_index: 7,
+        chain_id: 42220,
+        config_revision: 3,
+      });
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service, outboxModel } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+        { withIdentityReattributor: true },
+      );
+
+      const result = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt-pre-link-retry-fields',
+            action_key: 'signup',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+          },
+        ],
+      });
+
+      expect(result.outcomes[0]).toMatchObject({
+        event_id: 'evt-pre-link-retry-fields',
+        outcome: 'accepted',
+      });
+      expect(outboxModel.rows).toHaveLength(1);
+      const payload = outboxModel.rows[0]!.payload as Record<string, unknown>;
+      expect(payload.amount_minor).toBe(1500);
+      expect(payload.tx_hash).toBe('0xabc123');
+      expect(payload.log_index).toBe(7);
+      expect(payload.chain_id).toBe(42220);
     });
 
     it('given outbox written then receipt missing then config_revision bumps > then retry does not emit a second outbox', async () => {

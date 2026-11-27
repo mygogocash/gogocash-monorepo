@@ -1,0 +1,136 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/user/referral-inviter",
+    "body": {
+      "code": "C7C9E2"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "41",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"29-iuRSr9moVy6X7H8c7RswEF2GW3w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "named": false,
+      "reason": "referral_cycle"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "63990100000000000000000c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referred_by": 1,
+          "createdAt": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "referral_code": "C7C9E2"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "merged_into_user_id": 1
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "referralcodeentries",
+        "document": {
+          "user_id": {
+            "$oid": "63990100000000000000000c"
+          },
+          "typed": "C7C9E2",
+          "resolved_inviter_id": {
+            "$oid": "63990100000000000000000d"
+          },
+          "source": "named_after",
+          "createdAt": {
+            "$date": "2026-11-15T08:33:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T08:33:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "63990100000000000000000c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "referred_by": 1,
+          "merged_into_user_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "63990100000000000000000d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "referred_by": 1,
+          "merged_into_user_id": 1
+        }
+      }
+    ],
+    "rows": {
+      "referralcodeentries": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af96e3c0603090901000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T08:33:00.000Z"
+            },
+            "resolved_inviter_id": {
+              "$oid": "63990100000000000000000d"
+            },
+            "source": "named_after",
+            "typed": "C7C9E2",
+            "updatedAt": {
+              "$date": "2026-11-15T08:33:00.000Z"
+            },
+            "user_id": {
+              "$oid": "63990100000000000000000c"
+            }
+          }
+        }
+      ]
+    },
+    "activity": [],
+    "standInCalls": [],
+    "logs": []
+  }
+}

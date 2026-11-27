@@ -1,0 +1,20 @@
+{
+  "file": "sponsor/sponsor-attribution.mongo.adapter.ts",
+  "module": "sponsor",
+  "calls": 5,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "AttributionEvent",
+      "calls": 4,
+      "passingSession": 0
+    },
+    {
+      "model": "SponsorCampaign",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

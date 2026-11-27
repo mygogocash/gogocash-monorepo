@@ -1,0 +1,5 @@
+# Token-form stand-ins run through the session-form stand-ins
+
+- Lesson: When a service moves from a collaborator's session forms (`withIntegrityMutation`, `execute`, `touchAttachInSession`) to its token forms, give a large spec's stand-in each token form as a call to its session form that hands on `mongoTokenFor(session)`. Give the stand-in session a non-enumerable `transaction: { isActive: true }`, so `mongoTokenFor` accepts it and the session still equals the `{ id: ... }` the expectations name. Every `mockImplementation`, `mockRejectedValueOnce` and `toHaveBeenCalled` a test sets on the session form keeps working, and the real adapter's `mongoSessionOf(tx)` hands the same session to the model stand-ins.
+- Why: #6402 Part 43 moved the offer save's four transaction sites to the token forms; 91 of `admin.service.spec.ts`'s 701 tests failed on the missing methods. With the delegating stand-ins all 701 pass, and only the two assertions on the journal's second argument changed (now a run token whose session is the stand-in session).
+- Source: #6402 Part 43 (`apps/api/src/admin/admin.service.spec.ts`, `standInToken`)

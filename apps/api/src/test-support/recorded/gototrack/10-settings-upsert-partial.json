@@ -1,0 +1,119 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/gototrack/settings",
+    "body": {
+      "backgroundPromptsEnabled": true
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "258",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"102-8/0i3uUGFxDOEVNY+XzcMFYgEQE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "64b000000000000000000255",
+      "user_id": "64b000000000000000000001",
+      "enabled": true,
+      "usage_stats_enabled": true,
+      "notification_listener_enabled": true,
+      "screenshot_recovery_enabled": true,
+      "background_prompts_enabled": true,
+      "updatedAt": "2099-11-15T05:00:00.000Z"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "gogosense_user_settings",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_detection_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_activation_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_screenshot_jobs",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "gogosense_user_settings",
+        "filter": {
+          "user_id": "64b000000000000000000001"
+        },
+        "update": {
+          "$setOnInsert": {
+            "_id": {
+              "$oid": "64b000000000000000000254"
+            },
+            "createdAt": {
+              "$date": "2099-11-15T05:00:00.000Z"
+            },
+            "__v": 0,
+            "notification_listener_enabled": false,
+            "screenshot_recovery_enabled": true
+          },
+          "$set": {
+            "background_prompts_enabled": true,
+            "enabled": true,
+            "usage_stats_enabled": true,
+            "updatedAt": {
+              "$date": "2099-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true
+      }
+    ],
+    "AnalyticsService.capture": [],
+    "TrackingTapService": [],
+    "rows:gogosense_user_settings": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64b000000000000000000255"
+          },
+          "user_id": "64b000000000000000000001",
+          "enabled": true,
+          "usage_stats_enabled": true,
+          "notification_listener_enabled": true,
+          "screenshot_recovery_enabled": true,
+          "background_prompts_enabled": true,
+          "updatedAt": {
+            "$date": "2099-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "rows:gogosense_detection_events": [],
+    "rows:gogosense_activation_events": [],
+    "rows:gogosense_screenshot_jobs": []
+  }
+}

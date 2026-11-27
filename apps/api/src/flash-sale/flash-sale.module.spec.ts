@@ -6,11 +6,15 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { CountriesModule } from 'src/countries/countries.module';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 
 import { FlashSaleAdminController } from './flash-sale-admin.controller';
 import { FlashSaleAdminService } from './flash-sale-admin.service';
 import { FlashSaleController } from './flash-sale.controller';
 import { FlashSaleModule } from './flash-sale.module';
+import { FLASH_SALE_PORT_PROVIDER } from './flash-sale.mongo.adapter';
+import { FlashSalePort } from './flash-sale.port';
 import { FlashSaleService } from './flash-sale.service';
 import {
   FLASH_SALE_CAMPAIGN_COLLECTION,
@@ -39,10 +43,15 @@ describe('FlashSaleModule', () => {
       expect.arrayContaining([
         FlashSaleService,
         FlashSaleAdminService,
+        FLASH_SALE_PORT_PROVIDER,
+        TRANSACTION_PORT_PROVIDER,
         AuthAdminGuard,
         RolesGuard,
       ]),
     );
+    expect(
+      'provide' in FLASH_SALE_PORT_PROVIDER && FLASH_SALE_PORT_PROVIDER.provide,
+    ).toBe(FlashSalePort);
   });
 
   it('imports what the admin path needs: audit, market registry, geo scope, custom roles', () => {
@@ -50,6 +59,7 @@ describe('FlashSaleModule', () => {
       expect.arrayContaining([
         AdminActivityModule,
         CountriesModule,
+        DataAccessModule,
         AdminScopeModule,
         AdminRoleModule,
       ]),

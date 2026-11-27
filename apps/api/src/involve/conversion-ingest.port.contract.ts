@@ -7,9 +7,11 @@ import {
 import { CLAIM_ATTACH_RAW_FIELDS } from './claim-attach-unattributed';
 import {
   RELEASE_RECORD_FIELDS,
+  type CashbackLockLogger,
   type ConversionIngestPort,
   type MintIdentity,
   type MintNetwork,
+  type PartnerReversalNotice,
 } from './conversion-ingest.port';
 import { HOLD_KEEP_FIELD } from './hold-keep-record';
 import { HOLD_RELEASE_FIELD } from './hold-release-receipt';
@@ -106,8 +108,28 @@ export interface ConversionIngestContractHarness {
    * store's own id kind.
    */
   storeCompensations(rows: Row[]): Promise<void>;
+  /**
+   * Every stored wallet adjustment, the take-back and restore lines among
+   * them, read outside the port, as the store keeps it, in no promised order
+   * (#6466 Part 9).
+   */
+  storedAdjustments(): Promise<Row[]>;
+  /**
+   * Members, written outside the port (#6466 Part 9). `_id` and
+   * `merged_into_user_id` are hex text, stored as the store's own id kind.
+   */
+  storeMembers(rows: Row[]): Promise<void>;
+  /** The Fee Structure singleton, written outside the port (#6466 Part 9). `_id` is hex text. */
+  storeFeeStructures(rows: Row[]): Promise<void>;
+  /** Brand-terms versions, written outside the port (#6466 Part 9). `_id` is hex text. */
+  storeTermsVersions(rows: Row[]): Promise<void>;
   /** A port over a store whose every read and write fails. */
   brokenPort(): ConversionIngestPort;
+  /**
+   * A port over the same stores as `port()`, except that every read of the
+   * brand-terms history fails (#6466 Part 9).
+   */
+  portWithFailingTermsHistory(): ConversionIngestPort;
 }
 
 /** A 24-digit hex id, the text of a row id or a member id. */
@@ -714,6 +736,253 @@ const gototrackActivation = (
     over,
     omit,
   );
+
+// ---- the helper-wrapped writes and the legacy upsert (Part 9) ----------------
+
+/** The account MEMBER was merged into. */
+const KEPT_MEMBER = hex(903);
+
+/**
+ * The switches the withdraw/ rules read on every call, cleared before each
+ * Part 9 case and put back, key by key, after it.
+ */
+const PART9_SWITCHES = [
+  'CASHBACK_LOCK_ENABLED',
+  'PARTNER_REVERSAL_LINE_ENABLED',
+  'PAID_ONLY_WITHDRAW_FROM',
+  'BRAND_TERMS_HISTORY_FROM',
+  'MAX_CAP_ENFORCE_FROM',
+  'UPSIZE_MAX_CAP_ENFORCE_FROM',
+] as const;
+
+/** When the calling ingest started: a row first stored at or after it is a new purchase. */
+const FIRST_STORED_FROM = day(1);
+/** When the upsize cap is enforced from, before every purchase below. */
+const ENFORCE_FROM = day(1);
+
+/** The Fee Structure singleton: a 20% fee and a global Max cap of 100. */
+const FEE_STRUCTURE: Row = { _id: hex(1301), system: 20, max_cap: 100 };
+
+/**
+ * Catalogue row `n` of offer 10 for `source`: a Max cap of 50, a member rate
+ * of 8%, and an upsize cap of 80 from 1 to 3 Nov, Bangkok time.
+ */
+const catalogueOffer = (n: number, source: string, over: Row = {}): Row => ({
+  _id: hex(1350 + n),
+  offer_id: 10,
+  merchant_id: 77,
+  source,
+  offer_name: `Synthetic Shop (${source})`,
+  max_cap: 50,
+  commission_store: '8%',
+  upsize_max_cap: 80,
+  upsize_start_date: '2026-11-01',
+  upsize_end_date: '2026-11-03',
+  ...over,
+});
+
+/**
+ * The catalogue every Part 9 case reads: offer 10 for Optimise, stored
+ * first, with numbers of its own, then the same offer for Involve. A join
+ * that lost its source would answer the Optimise row's numbers.
+ */
+const CATALOGUE: Row[] = [
+  catalogueOffer(1, 'optimise', {
+    max_cap: 40,
+    commission_store: '3%',
+    upsize_max_cap: 70,
+  }),
+  catalogueOffer(2, 'involve'),
+];
+
+/**
+ * A stored partner purchase: `conv(n)` with no manual click policy, so it
+ * joins its catalogue row by its own source (Involve, offer 10).
+ */
+const purchase = (n: number, over: Row = {}, omit: string[] = []): Row =>
+  conv(n, over, ['catalog_offer_source', ...omit]);
+
+/** A stored Optimise purchase at the address `networkNotice(n)` names. */
+const networkPurchase = (n: number, over: Row = {}, omit: string[] = []): Row =>
+  purchase(
+    n,
+    {
+      source: 'optimise',
+      provider_account: 'acct-a',
+      provider_conversion_id: `OPT-${n}`,
+      ...over,
+    },
+    omit,
+  );
+
+/** The payload an Involve purchase stored as `conv(n)` is written from: the lifecycle writer finds it by its conversion id. */
+const involveNotice = (n: number, over: Row = {}): Row => ({
+  conversion_id: 7000 + n,
+  source: 'involve',
+  ...over,
+});
+
+/** The payload an Optimise purchase is written from: the lifecycle writer finds it by its source, partner account and partner order id. */
+const networkNotice = (n: number, over: Row = {}): Row => ({
+  conversion_id: 7000 + n,
+  source: 'optimise',
+  provider_account: 'acct-a',
+  provider_conversion_id: `OPT-${n}`,
+  ...over,
+});
+
+/** For a network payload: a stored row that differs from the wanted row in one part of its address alone. */
+const NETWORK_ADDRESS_DECOYS: Decoy[] = [
+  ['a row of another network', { source: 'accesstrade' }, []],
+  ['a row under another partner account', { provider_account: 'acct-b' }, []],
+  [
+    'a row under another partner order id',
+    { provider_conversion_id: 'OPT-2' },
+    [],
+  ],
+];
+
+/**
+ * The whole partner payload the legacy path writes for conversion id 7001:
+ * only fields the conversions schema declares, none of them a store id, each
+ * with a value `conv(1)` does not hold.
+ */
+const legacyPayload = (over: Row = {}): Row => ({
+  conversion_id: 7001,
+  source: 'involve',
+  provider_conversion_id: 'ORDER-1',
+  conversion_status: 'pending',
+  offer_id: 12,
+  merchant_id: 78,
+  offer_name: 'Legacy Shop',
+  aff_sub1: `user_id:${MEMBER}`,
+  adv_sub1: 'LEGACY-ADV1',
+  payout: 12.5,
+  sale_amount: 250,
+  currency: 'USD',
+  datetime_conversion: day(7),
+  ...over,
+});
+
+/** A second payload for conversion id 7001, which differs from `legacyPayload()` in every field but the id and the source. */
+const OTHER_LEGACY_PAYLOAD: Row = legacyPayload({
+  provider_conversion_id: 'ORDER-9',
+  conversion_status: 'approved',
+  offer_id: 13,
+  merchant_id: 79,
+  offer_name: 'Second Shop',
+  aff_sub1: `user_id:${OTHER_MEMBER}`,
+  adv_sub1: 'SECOND-ADV1',
+  payout: 44,
+  sale_amount: 880,
+  currency: 'THB',
+  datetime_conversion: day(8),
+});
+
+/** The Shopee TH programme pair the shop stamp reads. */
+const SHOPEE_TH = { offer_id: 5031, merchant_id: 103877 };
+
+/** The payload of an Involve Shopee TH order whose `adv_sub5` names shop 123456789, a preferred shop, bought in the same shop. */
+const shopNotice = (over: Row = {}): Row => ({
+  conversion_id: 7001,
+  source: 'involve',
+  ...SHOPEE_TH,
+  adv_sub5: '123456789|preferred|ordered_in_same_shop',
+  ...over,
+});
+
+/** What the shop stamp writes for `shopNotice()`. */
+const SHOP_FIELDS: Row = {
+  provider_shop_id: '123456789',
+  provider_shop_type: 'PREFERRED',
+  provider_same_shop: true,
+};
+
+/** A stored Confirmed order with saved terms (a 20% fee, a Max cap of 50) and a payout of 100: its member cashback is 50. */
+const confirmedOrder = (n: number, over: Row = {}, omit: string[] = []): Row =>
+  purchase(
+    n,
+    {
+      conversion_status: 'approved',
+      terms_fee_percent: 20,
+      terms_max_cap: 50,
+      payout: 100,
+      ...over,
+    },
+    omit,
+  );
+
+/** A logger that keeps the lines the cashback lock writes, by level. */
+function lockLogger(): CashbackLockLogger & { lines: [string, string][] } {
+  const lines: [string, string][] = [];
+  return {
+    lines,
+    log: (message: unknown) => {
+      lines.push(['log', String(message)]);
+    },
+    warn: (message: unknown) => {
+      lines.push(['warn', String(message)]);
+    },
+  };
+}
+
+/** The notice a partner sends for MEMBER's Involve order 7001, in `status`, with the type of its reason stamped (#3131). */
+const reversalNotice = (status: string, over: Row = {}): Row => ({
+  conversion_id: 7001,
+  source: 'involve',
+  aff_sub1: `user_id:${MEMBER}`,
+  conversion_status: status,
+  rejection_reason_type: 'cancelled_or_returned',
+  ...over,
+});
+
+/** A partner postback, the partner pull (the one authoritative read) and an admin write. */
+const POSTBACK: PartnerReversalNotice = {
+  adapter: 'postback',
+  authoritative: false,
+};
+const PULL: PartnerReversalNotice = {
+  adapter: 'authoritative_pull',
+  authoritative: true,
+};
+const OPERATOR: PartnerReversalNotice = {
+  adapter: 'admin',
+  authoritative: false,
+};
+
+/** The take-back line key of episode `episode` of the order whose row id is the hex text `orderId`. */
+const takeBackKey = (orderId: string, episode = 1): string =>
+  `partner-reversal:${orderId}:${episode}:take_back`;
+
+/** A take-back line of 50 THB on `member` for episode 1 of the order `orderId`, as the rule writes it. */
+const takeBackLine = (
+  n: number,
+  orderId: string,
+  member: string,
+  over: Row = {},
+): Row => ({
+  _id: hex(1500 + n),
+  user_id: member,
+  type: 'debit',
+  amount: 50,
+  currency: 'THB',
+  reason: 'Synthetic Shop notice: Order was cancelled or returned',
+  admin_id: 'system:partner-reversal',
+  admin_name: 'Partner notice (automatic)',
+  idempotency_key: takeBackKey(orderId),
+  partner_reversal: {
+    kind: 'take_back',
+    conversion_id: '7001',
+    source: 'involve',
+    episode: 1,
+    partner_status: 'rejected',
+    reason_type: 'cancelled_or_returned',
+    brand: 'Synthetic Shop',
+  },
+  createdAt: day(9),
+  updatedAt: day(9),
+  ...over,
+});
 
 export function describeConversionIngestPortContract(
   name: string,
@@ -3152,6 +3421,2147 @@ export function describeConversionIngestPortContract(
         await h.storeActivations([receipt(1)]);
 
         await expectRejection(() => call(h.port()));
+      });
+    });
+
+    describe('the helper-wrapped writes and the legacy upsert (Part 9)', () => {
+      const saved: Partial<Record<string, string>> = {};
+      beforeEach(() => {
+        for (const key of PART9_SWITCHES) {
+          saved[key] = process.env[key];
+          delete process.env[key];
+        }
+      });
+      afterEach(() => {
+        for (const key of PART9_SWITCHES) {
+          if (saved[key] === undefined) delete process.env[key];
+          else process.env[key] = saved[key];
+        }
+      });
+
+      /**
+       * The stand-ins every rule may read, so that a rule handed the wrong
+       * store answers differently: the catalogue, the Fee Structure (unless
+       * `fee` is false), a brand-terms save older than every purchase (no
+       * purchase below is covered by it), the two members, and another
+       * member's take-back line.
+       */
+      const seedStandIns = async (
+        options: { fee?: boolean } = {},
+      ): Promise<void> => {
+        await h.storeOffers(CATALOGUE);
+        if (options.fee !== false) await h.storeFeeStructures([FEE_STRUCTURE]);
+        await h.storeTermsVersions([
+          {
+            _id: hex(1401),
+            scope: 'fee_structure',
+            effective_from: new Date('2026-01-01T00:00:00.000Z'),
+            before: { fee_percent: 1, global_max_cap: 1 },
+          },
+        ]);
+        await h.storeMembers([{ _id: MEMBER }, { _id: OTHER_MEMBER }]);
+        await h.storeCompensations([
+          takeBackLine(9, hex(799), OTHER_MEMBER, {
+            idempotency_key: takeBackKey(hex(799)),
+          }),
+        ]);
+      };
+
+      /**
+       * The time field `field` of the stored row `id`: a date the write took
+       * between `from` and now. The row is then compared with that value.
+       */
+      const writtenTime = async (
+        id: string,
+        field: string,
+        from: number,
+      ): Promise<Date> => {
+        const at = (await storedRow(id))[field];
+        expect(at).toBeInstanceOf(Date);
+        expect((at as Date).getTime()).toBeGreaterThanOrEqual(from);
+        expect((at as Date).getTime()).toBeLessThanOrEqual(Date.now());
+        return at as Date;
+      };
+
+      describe('upsertLegacyConversion', () => {
+        /** The one stored row whose `_id` none of `before` holds, after the write stored it. */
+        const newRow = async (before: Row[]): Promise<Row> => {
+          const known = before.map(idOf);
+          const made = (await h.storedConversions()).filter(
+            (stored) => !known.includes(idText(stored._id) as string),
+          );
+          expect(made).toHaveLength(1);
+          return made[0];
+        };
+
+        /** The new row holds every field of `payload` with its value; any other field is one the payload does not name. */
+        const expectHolds = (stored: Row, payload: Row): void => {
+          for (const [key, value] of Object.entries(payload)) {
+            expect(stored[key]).toEqual(value);
+          }
+        };
+
+        it('stores a new row holding the whole payload when no row carries the id, and answers nothing', async () => {
+          await expect(
+            h.port().upsertLegacyConversion(7001, legacyPayload()),
+          ).resolves.toBeUndefined();
+
+          expectHolds(await newRow([]), legacyPayload());
+        });
+
+        it('sets every field of the payload on the row that carries the id, keeps every field it does not name, and makes no row', async () => {
+          const wanted = conv(1, {
+            locked_cashback: 40,
+            terms_fee_percent: 20,
+            partner_status: 'approved',
+          });
+          await h.storeConversions([wanted]);
+
+          await h.port().upsertLegacyConversion(7001, legacyPayload());
+
+          await expectStored(
+            [{ ...wanted, ...legacyPayload() }],
+            [idOf(wanted)],
+          );
+        });
+
+        it('leaves a row under another conversion id as it was, stored alone: it stores a new row for the id', async () => {
+          const decoy = decoyConv(2);
+          await h.storeConversions([decoy]);
+
+          await h.port().upsertLegacyConversion(7001, legacyPayload());
+
+          const made = await newRow([decoy]);
+          expectHolds(made, legacyPayload());
+          await expectStored([decoy, made], [idText(made._id) as string]);
+        });
+
+        it('writes the row that carries the id when a row under another id is stored before it, and leaves that row as it was', async () => {
+          const decoy = decoyConv(2);
+          const wanted = conv(1);
+          await h.storeConversions([decoy, wanted]);
+
+          await h.port().upsertLegacyConversion(7001, legacyPayload());
+
+          await expectStored(
+            [decoy, { ...wanted, ...legacyPayload() }],
+            [idOf(wanted)],
+          );
+        });
+
+        it.each(ANY_SOURCE_ROWS)(
+          'names the id alone: %s under the id is the row it writes',
+          async (_label, over, omit) => {
+            const wanted = conv(1, over, omit);
+            await h.storeConversions([wanted]);
+
+            await h.port().upsertLegacyConversion(7001, legacyPayload());
+
+            await expectStored(
+              [{ ...wanted, ...legacyPayload() }],
+              [idOf(wanted)],
+            );
+          },
+        );
+
+        it('writes one row when two carry the id, and leaves the other as it was', async () => {
+          const first = conv(1);
+          const second = conv(1, { _id: hex(731), source: null });
+          await h.storeConversions([first, second]);
+
+          await h.port().upsertLegacyConversion(7001, legacyPayload());
+
+          const written = (await h.storedConversions())
+            .filter((stored) => stored.offer_name === 'Legacy Shop')
+            .map((stored) => idText(stored._id) as string);
+          expect(written).toHaveLength(1);
+          await expectStored(
+            [first, second].map((stored) =>
+              idOf(stored) === written[0]
+                ? { ...stored, ...legacyPayload() }
+                : stored,
+            ),
+            written,
+          );
+        });
+
+        it('two writes at once of one stored id leave one payload whole on its row, over fresh rounds', async () => {
+          for (let round = 0; round < 12; round += 1) {
+            await h.reset();
+            const decoy = decoyConv(2);
+            const wanted = conv(1);
+            await h.storeConversions([decoy, wanted]);
+
+            await Promise.all([
+              h.port().upsertLegacyConversion(7001, legacyPayload()),
+              h.port().upsertLegacyConversion(7001, OTHER_LEGACY_PAYLOAD),
+            ]);
+
+            const stored = await storedRow(idOf(wanted));
+            const won =
+              stored.offer_name === 'Legacy Shop'
+                ? legacyPayload()
+                : OTHER_LEGACY_PAYLOAD;
+            await expectStored([decoy, { ...wanted, ...won }], [idOf(wanted)]);
+          }
+        });
+
+        it('rejects on a broken store', async () => {
+          await expectRejection(() =>
+            h.brokenPort().upsertLegacyConversion(7001, legacyPayload()),
+          );
+        });
+      });
+
+      describe('stampUpsizeSnapshot', () => {
+        const MATCHED = {
+          upsize_window_matched: true,
+          upsize_max_cap_snapshot: 80,
+        };
+
+        it('answers disabled with the cap not enforced, and reads and writes nothing: a broken store answers the same', async () => {
+          await seedStandIns();
+          const wanted = purchase(1);
+          await h.storeConversions([wanted]);
+
+          await expect(
+            h.port().stampUpsizeSnapshot(involveNotice(1), null),
+          ).resolves.toBe('disabled');
+          await expect(
+            h.brokenPort().stampUpsizeSnapshot(involveNotice(1), null),
+          ).resolves.toBe('disabled');
+
+          await expectStored([wanted]);
+        });
+
+        it('saves the decision on an Involve purchase in the upsize window, once', async () => {
+          await seedStandIns();
+          const wanted = purchase(1);
+          await h.storeConversions([wanted]);
+          const from = Date.now();
+
+          await expect(
+            h.port().stampUpsizeSnapshot(involveNotice(1), ENFORCE_FROM),
+          ).resolves.toBe('stamped');
+
+          const at = await writtenTime(
+            idOf(wanted),
+            'upsize_snapshot_at',
+            from,
+          );
+          const decided = { ...wanted, ...MATCHED, upsize_snapshot_at: at };
+          await expectStored([decided], [idOf(wanted)]);
+          const afterFirst = await storedRow(idOf(wanted));
+
+          await expect(
+            h.port().stampUpsizeSnapshot(involveNotice(1), ENFORCE_FROM),
+          ).resolves.toBe('already_decided');
+          await expectStored([afterFirst]);
+        });
+
+        it('saves "outside the window" on a purchase bought after the window, with no cap', async () => {
+          await seedStandIns();
+          const wanted = purchase(1, { datetime_conversion: day(5) });
+          await h.storeConversions([wanted]);
+          const from = Date.now();
+
+          await expect(
+            h.port().stampUpsizeSnapshot(involveNotice(1), ENFORCE_FROM),
+          ).resolves.toBe('stamped');
+
+          const at = await writtenTime(
+            idOf(wanted),
+            'upsize_snapshot_at',
+            from,
+          );
+          await expectStored(
+            [
+              {
+                ...wanted,
+                upsize_window_matched: false,
+                upsize_snapshot_at: at,
+              },
+            ],
+            [idOf(wanted)],
+          );
+        });
+
+        it('saves the cap of the Optimise catalogue row on an Optimise purchase found by its address', async () => {
+          await seedStandIns();
+          const wanted = networkPurchase(1);
+          await h.storeConversions([wanted]);
+          const from = Date.now();
+
+          await expect(
+            h.port().stampUpsizeSnapshot(networkNotice(1), ENFORCE_FROM),
+          ).resolves.toBe('stamped');
+
+          const at = await writtenTime(
+            idOf(wanted),
+            'upsize_snapshot_at',
+            from,
+          );
+          await expectStored(
+            [
+              {
+                ...wanted,
+                upsize_window_matched: true,
+                upsize_max_cap_snapshot: 70,
+                upsize_snapshot_at: at,
+              },
+            ],
+            [idOf(wanted)],
+          );
+        });
+
+        it.each<[string, Row | null, string]>([
+          ['no row', null, 'missing'],
+          [
+            'a row that holds a decision',
+            purchase(1, { upsize_window_matched: false }),
+            'already_decided',
+          ],
+          ['a manual-link purchase', conv(1), 'manual'],
+          [
+            'a purchase whose offer is in no catalogue row',
+            purchase(1, { offer_id: 99, catalog_offer_id: 99 }),
+            'offer_missing',
+          ],
+        ])(
+          'answers for %s with nothing written',
+          async (_label, stored, outcome) => {
+            await seedStandIns();
+            const rows = stored ? [stored] : [];
+            await h.storeConversions(rows);
+
+            await expect(
+              h.port().stampUpsizeSnapshot(involveNotice(1), ENFORCE_FROM),
+            ).resolves.toBe(outcome);
+
+            await expectStored(rows);
+          },
+        );
+
+        it('answers missing for a row under another conversion id stored alone, and leaves it as it was', async () => {
+          await seedStandIns();
+          const decoy = purchase(2);
+          await h.storeConversions([decoy]);
+
+          await expect(
+            h.port().stampUpsizeSnapshot(involveNotice(1), ENFORCE_FROM),
+          ).resolves.toBe('missing');
+
+          await expectStored([decoy]);
+        });
+
+        it('stamps the wanted row when a row under another conversion id is stored before it', async () => {
+          await seedStandIns();
+          const decoy = purchase(2);
+          const wanted = purchase(1);
+          await h.storeConversions([decoy, wanted]);
+          const from = Date.now();
+
+          await h.port().stampUpsizeSnapshot(involveNotice(1), ENFORCE_FROM);
+
+          const at = await writtenTime(
+            idOf(wanted),
+            'upsize_snapshot_at',
+            from,
+          );
+          await expectStored(
+            [decoy, { ...wanted, ...MATCHED, upsize_snapshot_at: at }],
+            [idOf(wanted)],
+          );
+        });
+
+        it.each(NETWORK_ADDRESS_DECOYS)(
+          'for an Optimise payload, answers missing for %s stored alone, and stamps the wanted row when it is stored before it',
+          async (_label, over, omit) => {
+            await seedStandIns();
+            const decoy = networkPurchase(1, { _id: hex(761), ...over }, omit);
+            await h.storeConversions([decoy]);
+            await expect(
+              h.port().stampUpsizeSnapshot(networkNotice(1), ENFORCE_FROM),
+            ).resolves.toBe('missing');
+            await expectStored([decoy]);
+
+            const wanted = networkPurchase(1);
+            await h.storeConversions([wanted]);
+            const from = Date.now();
+            await expect(
+              h.port().stampUpsizeSnapshot(networkNotice(1), ENFORCE_FROM),
+            ).resolves.toBe('stamped');
+            const at = await writtenTime(
+              idOf(wanted),
+              'upsize_snapshot_at',
+              from,
+            );
+            await expectStored(
+              [
+                decoy,
+                {
+                  ...wanted,
+                  upsize_window_matched: true,
+                  upsize_max_cap_snapshot: 70,
+                  upsize_snapshot_at: at,
+                },
+              ],
+              [idOf(wanted)],
+            );
+          },
+        );
+
+        it('two stamps at once save one decision, over fresh rounds', async () => {
+          for (let round = 0; round < 8; round += 1) {
+            await h.reset();
+            await seedStandIns();
+            const decoy = purchase(2);
+            const wanted = purchase(1);
+            await h.storeConversions([decoy, wanted]);
+
+            const outcomes = await Promise.all([
+              h.port().stampUpsizeSnapshot(involveNotice(1), ENFORCE_FROM),
+              h.port().stampUpsizeSnapshot(involveNotice(1), ENFORCE_FROM),
+            ]);
+
+            expect([...outcomes].sort()).toEqual([
+              'already_decided',
+              'stamped',
+            ]);
+            const at = (await storedRow(idOf(wanted))).upsize_snapshot_at;
+            await expectStored(
+              [decoy, { ...wanted, ...MATCHED, upsize_snapshot_at: at }],
+              [idOf(wanted)],
+            );
+          }
+        });
+
+        it('rejects on a broken store with the cap enforced', async () => {
+          await expectRejection(() =>
+            h.brokenPort().stampUpsizeSnapshot(involveNotice(1), ENFORCE_FROM),
+          );
+        });
+      });
+
+      describe('stampPurchaseTerms', () => {
+        /** The live terms of an Involve purchase of offer 10: the Fee Structure's 20%, the offer's cap of 50 and its rate of 8%. */
+        const LIVE_TERMS = {
+          terms_fee_percent: 20,
+          terms_max_cap: 50,
+          terms_member_rate: 8,
+        };
+        const noWarning = (message: string): void => {
+          throw new Error(`unexpected warning: ${message}`);
+        };
+
+        it('saves the live terms on a new Involve purchase, once', async () => {
+          await seedStandIns();
+          const wanted = purchase(1);
+          await h.storeConversions([wanted]);
+          const from = Date.now();
+
+          await expect(
+            h
+              .port()
+              .stampPurchaseTerms(
+                involveNotice(1),
+                FIRST_STORED_FROM,
+                noWarning,
+              ),
+          ).resolves.toBe('stamped');
+
+          const at = await writtenTime(idOf(wanted), 'terms_snapshot_at', from);
+          await expectStored(
+            [{ ...wanted, ...LIVE_TERMS, terms_snapshot_at: at }],
+            [idOf(wanted)],
+          );
+          const afterFirst = await storedRow(idOf(wanted));
+          await expect(
+            h
+              .port()
+              .stampPurchaseTerms(
+                involveNotice(1),
+                FIRST_STORED_FROM,
+                noWarning,
+              ),
+          ).resolves.toBe('already_decided');
+          await expectStored([afterFirst]);
+        });
+
+        it('saves the terms of the Optimise catalogue row on an Optimise purchase found by its address', async () => {
+          await seedStandIns();
+          const wanted = networkPurchase(1);
+          await h.storeConversions([wanted]);
+          const from = Date.now();
+
+          await expect(
+            h
+              .port()
+              .stampPurchaseTerms(
+                networkNotice(1),
+                FIRST_STORED_FROM,
+                noWarning,
+              ),
+          ).resolves.toBe('stamped');
+
+          const at = await writtenTime(idOf(wanted), 'terms_snapshot_at', from);
+          await expectStored(
+            [
+              {
+                ...wanted,
+                terms_fee_percent: 20,
+                terms_max_cap: 40,
+                terms_member_rate: 3,
+                terms_snapshot_at: at,
+              },
+            ],
+            [idOf(wanted)],
+          );
+        });
+
+        it.each<[string, Row | null, { fee?: boolean }, string]>([
+          ['no row', null, {}, 'missing'],
+          [
+            'a row with saved terms',
+            purchase(1, { terms_fee_percent: 15 }),
+            {},
+            'already_decided',
+          ],
+          [
+            'a row first stored before the ingest started',
+            purchase(1, { createdAt: new Date('2026-10-31T05:00:00.000Z') }),
+            {},
+            'not_new',
+          ],
+          [
+            'a payout GoGoCash minted',
+            purchase(1, { quest_synthetic_reward: true }),
+            {},
+            'fee_exempt',
+          ],
+          [
+            'a store with no Fee Structure',
+            purchase(1),
+            { fee: false },
+            'fee_missing',
+          ],
+          [
+            'a purchase whose offer is in no catalogue row',
+            purchase(1, { offer_id: 99, catalog_offer_id: 99 }),
+            {},
+            'offer_missing',
+          ],
+          [
+            'a manual purchase whose click-time currency is not the claimed one',
+            conv(1),
+            {},
+            'cap_unresolved',
+          ],
+        ])(
+          'answers for %s with nothing written',
+          async (_label, stored, options, outcome) => {
+            await seedStandIns(options);
+            const rows = stored ? [stored] : [];
+            await h.storeConversions(rows);
+
+            await expect(
+              h
+                .port()
+                .stampPurchaseTerms(
+                  involveNotice(1),
+                  FIRST_STORED_FROM,
+                  noWarning,
+                ),
+            ).resolves.toBe(outcome);
+
+            await expectStored(rows);
+          },
+        );
+
+        it('saves the terms the first brand-terms saves after the purchase replaced, while the history covers it', async () => {
+          await seedStandIns();
+          process.env.BRAND_TERMS_HISTORY_FROM = '2026-11-01T00:00:00.000Z';
+          await h.storeTermsVersions([
+            // Stored first and later than the save the purchase reads, so a
+            // read that lost its sort would answer it.
+            {
+              _id: hex(1402),
+              scope: 'fee_structure',
+              effective_from: day(4),
+              before: { fee_percent: 12, global_max_cap: 90 },
+            },
+            {
+              _id: hex(1403),
+              scope: 'fee_structure',
+              effective_from: day(3),
+              before: { fee_percent: 15, global_max_cap: 80 },
+            },
+            // A save that took effect before the purchase is not read.
+            {
+              _id: hex(1404),
+              scope: 'offer',
+              offer_source: 'involve',
+              offer_id: 10,
+              effective_from: day(1),
+              before: { max_cap: 10, member_rate: 1 },
+            },
+            // A save of another offer, and of another source, is not read.
+            {
+              _id: hex(1405),
+              scope: 'offer',
+              offer_source: 'involve',
+              offer_id: 11,
+              effective_from: day(3),
+              before: { max_cap: 11, member_rate: 2 },
+            },
+            {
+              _id: hex(1406),
+              scope: 'offer',
+              offer_source: 'optimise',
+              offer_id: 10,
+              effective_from: day(3),
+              before: { max_cap: 12, member_rate: 3 },
+            },
+            {
+              _id: hex(1407),
+              scope: 'offer',
+              offer_source: 'involve',
+              offer_id: 10,
+              effective_from: day(3),
+              before: { max_cap: 30, member_rate: 6 },
+            },
+          ]);
+          const wanted = purchase(1);
+          await h.storeConversions([wanted]);
+          const from = Date.now();
+
+          await expect(
+            h
+              .port()
+              .stampPurchaseTerms(
+                involveNotice(1),
+                FIRST_STORED_FROM,
+                noWarning,
+              ),
+          ).resolves.toBe('stamped');
+
+          const at = await writtenTime(idOf(wanted), 'terms_snapshot_at', from);
+          await expectStored(
+            [
+              {
+                ...wanted,
+                terms_fee_percent: 15,
+                terms_max_cap: 30,
+                terms_member_rate: 6,
+                terms_snapshot_at: at,
+              },
+            ],
+            [idOf(wanted)],
+          );
+        });
+
+        it('reports a history read that fails once through the warning it is handed, and saves the live terms', async () => {
+          await seedStandIns();
+          process.env.BRAND_TERMS_HISTORY_FROM = '2026-11-01T00:00:00.000Z';
+          const wanted = purchase(1);
+          await h.storeConversions([wanted]);
+          const warnings: string[] = [];
+          const from = Date.now();
+
+          await expect(
+            h
+              .portWithFailingTermsHistory()
+              .stampPurchaseTerms(involveNotice(1), FIRST_STORED_FROM, (m) =>
+                warnings.push(m),
+              ),
+          ).resolves.toBe('stamped');
+
+          expect(warnings).toHaveLength(1);
+          expect(warnings[0]).toMatch(
+            new RegExp(
+              `^purchase_terms_history_read_failed row=${idOf(wanted)} reason=\\w+$`,
+            ),
+          );
+          const at = await writtenTime(idOf(wanted), 'terms_snapshot_at', from);
+          await expectStored(
+            [{ ...wanted, ...LIVE_TERMS, terms_snapshot_at: at }],
+            [idOf(wanted)],
+          );
+        });
+
+        it('stamps the wanted row when a row under another conversion id is stored before it, and answers missing for that row stored alone', async () => {
+          await seedStandIns();
+          const decoy = purchase(2);
+          await h.storeConversions([decoy]);
+          await expect(
+            h
+              .port()
+              .stampPurchaseTerms(
+                involveNotice(1),
+                FIRST_STORED_FROM,
+                noWarning,
+              ),
+          ).resolves.toBe('missing');
+          await expectStored([decoy]);
+
+          const wanted = purchase(1);
+          await h.storeConversions([wanted]);
+          const from = Date.now();
+          await h
+            .port()
+            .stampPurchaseTerms(involveNotice(1), FIRST_STORED_FROM, noWarning);
+          const at = await writtenTime(idOf(wanted), 'terms_snapshot_at', from);
+          await expectStored(
+            [decoy, { ...wanted, ...LIVE_TERMS, terms_snapshot_at: at }],
+            [idOf(wanted)],
+          );
+        });
+
+        it.each(NETWORK_ADDRESS_DECOYS)(
+          'for an Optimise payload, answers missing for %s stored alone, and stamps the wanted row when it is stored before it',
+          async (_label, over, omit) => {
+            await seedStandIns();
+            const decoy = networkPurchase(1, { _id: hex(762), ...over }, omit);
+            await h.storeConversions([decoy]);
+            await expect(
+              h
+                .port()
+                .stampPurchaseTerms(
+                  networkNotice(1),
+                  FIRST_STORED_FROM,
+                  noWarning,
+                ),
+            ).resolves.toBe('missing');
+            await expectStored([decoy]);
+
+            const wanted = networkPurchase(1);
+            await h.storeConversions([wanted]);
+            await expect(
+              h
+                .port()
+                .stampPurchaseTerms(
+                  networkNotice(1),
+                  FIRST_STORED_FROM,
+                  noWarning,
+                ),
+            ).resolves.toBe('stamped');
+            expect((await storedRow(idOf(decoy))).terms_fee_percent).toBe(
+              decoy.terms_fee_percent,
+            );
+            expect((await storedRow(idOf(wanted))).terms_fee_percent).toBe(20);
+          },
+        );
+
+        it('two stamps at once save one set of terms, over fresh rounds', async () => {
+          for (let round = 0; round < 8; round += 1) {
+            await h.reset();
+            await seedStandIns();
+            const wanted = purchase(1);
+            await h.storeConversions([wanted]);
+
+            const outcomes = await Promise.all([
+              h
+                .port()
+                .stampPurchaseTerms(
+                  involveNotice(1),
+                  FIRST_STORED_FROM,
+                  noWarning,
+                ),
+              h
+                .port()
+                .stampPurchaseTerms(
+                  involveNotice(1),
+                  FIRST_STORED_FROM,
+                  noWarning,
+                ),
+            ]);
+
+            expect([...outcomes].sort()).toEqual([
+              'already_decided',
+              'stamped',
+            ]);
+            const at = (await storedRow(idOf(wanted))).terms_snapshot_at;
+            await expectStored(
+              [{ ...wanted, ...LIVE_TERMS, terms_snapshot_at: at }],
+              [idOf(wanted)],
+            );
+          }
+        });
+
+        it('rejects on a broken store', async () => {
+          await expectRejection(() =>
+            h
+              .brokenPort()
+              .stampPurchaseTerms(
+                involveNotice(1),
+                FIRST_STORED_FROM,
+                noWarning,
+              ),
+          );
+        });
+      });
+
+      describe('stampProviderShop', () => {
+        it('sets the shop on the Involve row of the order and leaves its last-written time as it was', async () => {
+          const wanted = conv(1);
+          await h.storeConversions([wanted]);
+
+          await expect(h.port().stampProviderShop(shopNotice())).resolves.toBe(
+            'stamped',
+          );
+
+          await expectStored([{ ...wanted, ...SHOP_FIELDS }]);
+        });
+
+        it.each<[string, Row]>([
+          [
+            'a payload of another programme',
+            shopNotice({ offer_id: 10, merchant_id: 77 }),
+          ],
+          ['a payload of another network', shopNotice({ source: 'optimise' })],
+          [
+            'a payload whose shop does not read',
+            shopNotice({ adv_sub5: 'not a shop' }),
+          ],
+          [
+            'a payload with no conversion id',
+            shopNotice({ conversion_id: null }),
+          ],
+        ])(
+          'answers skipped for %s, reading and writing nothing: a broken store answers the same',
+          async (_label, notice) => {
+            const wanted = conv(1);
+            await h.storeConversions([wanted]);
+
+            await expect(h.port().stampProviderShop(notice)).resolves.toBe(
+              'skipped',
+            );
+            await expect(
+              h.brokenPort().stampProviderShop(notice),
+            ).resolves.toBe('skipped');
+
+            await expectStored([wanted]);
+          },
+        );
+
+        const DECOYS: Decoy[] = [
+          ['a row under another conversion id', { conversion_id: 7002 }, []],
+          ...SIBLING_NETWORK_DECOYS,
+          ['a row that holds a shop already', { provider_shop_id: '555' }, []],
+        ];
+        const BRANCHES: Decoy[] = [
+          ...INVOLVE_ROW_BRANCHES,
+          ['a row whose shop is null', { provider_shop_id: null }, []],
+        ];
+
+        it.each(DECOYS)(
+          'answers already_set and leaves %s as it was: it meets every other condition',
+          async (_label, over, omit) => {
+            const decoy = decoyConv(1, over, omit);
+            await h.storeConversions([decoy]);
+
+            await expect(
+              h.port().stampProviderShop(shopNotice()),
+            ).resolves.toBe('already_set');
+
+            await expectStored([decoy]);
+          },
+        );
+
+        it.each(BRANCHES)('writes %s', async (_label, over, omit) => {
+          const wanted = conv(1, over, omit);
+          await h.storeConversions([wanted]);
+
+          await expect(h.port().stampProviderShop(shopNotice())).resolves.toBe(
+            'stamped',
+          );
+
+          await expectStored([{ ...wanted, ...SHOP_FIELDS }]);
+        });
+
+        it('writes the wanted row when a decoy of each kind is stored before it, and leaves every decoy as it was', async () => {
+          const decoys = DECOYS.map(([, over, omit], i) =>
+            decoyConv(1, { _id: hex(770 + i), ...over }, omit),
+          );
+          const wanted = conv(1);
+          await h.storeConversions([...decoys, wanted]);
+
+          await expect(h.port().stampProviderShop(shopNotice())).resolves.toBe(
+            'stamped',
+          );
+
+          await expectStored([...decoys, { ...wanted, ...SHOP_FIELDS }]);
+        });
+
+        it('two stamps at once write the shop once, over fresh rounds', async () => {
+          for (let round = 0; round < 12; round += 1) {
+            await h.reset();
+            const decoy = decoyConv(2);
+            const wanted = conv(1);
+            await h.storeConversions([decoy, wanted]);
+
+            const outcomes = await Promise.all([
+              h.port().stampProviderShop(shopNotice()),
+              h.port().stampProviderShop(
+                shopNotice({
+                  adv_sub5: '987654321|mall|ordered_in_different_shop',
+                }),
+              ),
+            ]);
+
+            expect([...outcomes].sort()).toEqual(['already_set', 'stamped']);
+            const shop = (await storedRow(idOf(wanted))).provider_shop_id;
+            const fields =
+              shop === '123456789'
+                ? SHOP_FIELDS
+                : {
+                    provider_shop_id: '987654321',
+                    provider_shop_type: 'MALL',
+                    provider_same_shop: false,
+                  };
+            await expectStored([decoy, { ...wanted, ...fields }]);
+          }
+        });
+
+        it('rejects on a broken store for a payload it would stamp', async () => {
+          await expectRejection(() =>
+            h.brokenPort().stampProviderShop(shopNotice()),
+          );
+        });
+      });
+
+      describe('lockConfirmedCashback', () => {
+        const LOCKED = { locked_cashback: 50, locked_payout: 100 };
+
+        it('does nothing while CASHBACK_LOCK_ENABLED is not 1: no read, no write, no line, a broken store included', async () => {
+          await seedStandIns();
+          const wanted = confirmedOrder(1);
+          await h.storeConversions([wanted]);
+          for (const value of [undefined, '0', 'true', ' 1 ']) {
+            if (value === undefined) delete process.env.CASHBACK_LOCK_ENABLED;
+            else process.env.CASHBACK_LOCK_ENABLED = value;
+            const logger = lockLogger();
+
+            await h
+              .port()
+              .lockConfirmedCashback(
+                involveNotice(1),
+                'after_write',
+                logger,
+                false,
+              );
+            await h
+              .brokenPort()
+              .lockConfirmedCashback(
+                involveNotice(1),
+                'before_write',
+                logger,
+                true,
+              );
+
+            expect(logger.lines).toEqual([]);
+            await expectStored([wanted]);
+          }
+        });
+
+        it.each([
+          'before_write',
+          'after_write',
+          'after_release',
+          'after_claim_attach',
+        ] as const)(
+          'locks a Confirmed order at its member cashback at stage %s, and says so at log level',
+          async (stage) => {
+            process.env.CASHBACK_LOCK_ENABLED = '1';
+            await seedStandIns();
+            const wanted = confirmedOrder(1);
+            await h.storeConversions([wanted]);
+            const logger = lockLogger();
+            const from = Date.now();
+
+            await expect(
+              h
+                .port()
+                .lockConfirmedCashback(involveNotice(1), stage, logger, false),
+            ).resolves.toBeUndefined();
+
+            const at = await writtenTime(idOf(wanted), 'locked_at', from);
+            await expectStored(
+              [{ ...wanted, ...LOCKED, locked_at: at }],
+              [idOf(wanted)],
+            );
+            expect(logger.lines).toEqual([
+              ['log', `cashback_locked conversion_id=7001 stage=${stage}`],
+            ]);
+          },
+        );
+
+        it('locks an Optimise order found by its address', async () => {
+          process.env.CASHBACK_LOCK_ENABLED = '1';
+          await seedStandIns();
+          const wanted = confirmedOrder(1, {
+            source: 'optimise',
+            provider_account: 'acct-a',
+            provider_conversion_id: 'OPT-1',
+          });
+          await h.storeConversions([wanted]);
+          const logger = lockLogger();
+          const from = Date.now();
+
+          await h
+            .port()
+            .lockConfirmedCashback(
+              networkNotice(1),
+              'after_write',
+              logger,
+              false,
+            );
+
+          const at = await writtenTime(idOf(wanted), 'locked_at', from);
+          await expectStored(
+            [{ ...wanted, ...LOCKED, locked_at: at }],
+            [idOf(wanted)],
+          );
+        });
+
+        it('locks an order whose saved cap is Off at the Fee Structure limit', async () => {
+          process.env.CASHBACK_LOCK_ENABLED = '1';
+          await seedStandIns({ fee: false });
+          await h.storeFeeStructures([{ ...FEE_STRUCTURE, max_cap: 30 }]);
+          const wanted = confirmedOrder(1, { terms_max_cap: 0 });
+          await h.storeConversions([wanted]);
+          const logger = lockLogger();
+          const from = Date.now();
+
+          await h
+            .port()
+            .lockConfirmedCashback(
+              involveNotice(1),
+              'after_write',
+              logger,
+              false,
+            );
+
+          const at = await writtenTime(idOf(wanted), 'locked_at', from);
+          await expectStored(
+            [
+              {
+                ...wanted,
+                locked_cashback: 30,
+                locked_payout: 100,
+                locked_at: at,
+              },
+            ],
+            [idOf(wanted)],
+          );
+        });
+
+        it.each<[string, Row | null, { fee?: boolean }, [string, string][]]>([
+          ['no row', null, {}, []],
+          [
+            'a pending order',
+            confirmedOrder(1, { conversion_status: 'pending' }),
+            {},
+            [],
+          ],
+          [
+            'a rejected order',
+            confirmedOrder(1, { conversion_status: 'rejected' }),
+            {},
+            [],
+          ],
+          [
+            'an order locked already',
+            confirmedOrder(1, { locked_cashback: 12 }),
+            {},
+            [],
+          ],
+          [
+            'an order with no saved terms',
+            confirmedOrder(1, {}, ['terms_fee_percent', 'terms_max_cap']),
+            {},
+            [],
+          ],
+          [
+            'an order whose payout is 0',
+            confirmedOrder(1, { payout: 0 }),
+            {},
+            [
+              [
+                'log',
+                'cashback_not_locked conversion_id=7001 stage=after_write reason=payout_zero',
+              ],
+            ],
+          ],
+          [
+            'an order whose payout does not read as an amount',
+            confirmedOrder(1, { payout: 'unreadable' }),
+            {},
+            [
+              [
+                'warn',
+                'cashback_not_locked conversion_id=7001 stage=after_write reason=payout_unreadable',
+              ],
+            ],
+          ],
+          [
+            'an order whose saved cap is Off with no Fee Structure',
+            confirmedOrder(1, { terms_max_cap: 0 }),
+            { fee: false },
+            [
+              [
+                'warn',
+                'cashback_not_locked conversion_id=7001 stage=after_write reason=fee_limit_unreadable',
+              ],
+            ],
+          ],
+        ])('locks nothing for %s', async (_label, stored, options, lines) => {
+          process.env.CASHBACK_LOCK_ENABLED = '1';
+          await seedStandIns(options);
+          const rows = stored ? [stored] : [];
+          await h.storeConversions(rows);
+          const logger = lockLogger();
+
+          await h
+            .port()
+            .lockConfirmedCashback(
+              involveNotice(1),
+              'after_write',
+              logger,
+              false,
+            );
+
+          await expectStored(rows);
+          expect(logger.lines).toEqual(lines);
+        });
+
+        it('locks the wanted order when an order under another conversion id is stored before it, and nothing for that order stored alone', async () => {
+          process.env.CASHBACK_LOCK_ENABLED = '1';
+          await seedStandIns();
+          const decoy = confirmedOrder(2);
+          await h.storeConversions([decoy]);
+          const quiet = lockLogger();
+          await h
+            .port()
+            .lockConfirmedCashback(
+              involveNotice(1),
+              'after_write',
+              quiet,
+              false,
+            );
+          await expectStored([decoy]);
+          expect(quiet.lines).toEqual([]);
+
+          const wanted = confirmedOrder(1);
+          await h.storeConversions([wanted]);
+          const from = Date.now();
+          await h
+            .port()
+            .lockConfirmedCashback(
+              involveNotice(1),
+              'after_write',
+              lockLogger(),
+              false,
+            );
+          const at = await writtenTime(idOf(wanted), 'locked_at', from);
+          await expectStored(
+            [decoy, { ...wanted, ...LOCKED, locked_at: at }],
+            [idOf(wanted)],
+          );
+        });
+
+        it.each(NETWORK_ADDRESS_DECOYS)(
+          'for an Optimise payload, locks nothing for %s stored alone, and locks the wanted order when it is stored before it',
+          async (_label, over, omit) => {
+            process.env.CASHBACK_LOCK_ENABLED = '1';
+            await seedStandIns();
+            const address = {
+              source: 'optimise',
+              provider_account: 'acct-a',
+              provider_conversion_id: 'OPT-1',
+            };
+            const decoy = confirmedOrder(
+              1,
+              { _id: hex(763), ...address, ...over },
+              omit,
+            );
+            await h.storeConversions([decoy]);
+            await h
+              .port()
+              .lockConfirmedCashback(
+                networkNotice(1),
+                'after_write',
+                lockLogger(),
+                false,
+              );
+            await expectStored([decoy]);
+
+            const wanted = confirmedOrder(1, address);
+            await h.storeConversions([wanted]);
+            const from = Date.now();
+            await h
+              .port()
+              .lockConfirmedCashback(
+                networkNotice(1),
+                'after_write',
+                lockLogger(),
+                false,
+              );
+            const at = await writtenTime(idOf(wanted), 'locked_at', from);
+            await expectStored(
+              [decoy, { ...wanted, ...LOCKED, locked_at: at }],
+              [idOf(wanted)],
+            );
+          },
+        );
+
+        it('two locks at once lock the order once, and only one says it locked, over fresh rounds', async () => {
+          process.env.CASHBACK_LOCK_ENABLED = '1';
+          for (let round = 0; round < 8; round += 1) {
+            await h.reset();
+            await seedStandIns();
+            const wanted = confirmedOrder(1);
+            await h.storeConversions([wanted]);
+            const first = lockLogger();
+            const second = lockLogger();
+
+            await Promise.all([
+              h
+                .port()
+                .lockConfirmedCashback(
+                  involveNotice(1),
+                  'after_write',
+                  first,
+                  false,
+                ),
+              h
+                .port()
+                .lockConfirmedCashback(
+                  involveNotice(1),
+                  'after_write',
+                  second,
+                  false,
+                ),
+            ]);
+
+            const lines = [...first.lines, ...second.lines];
+            expect(lines).toContainEqual([
+              'log',
+              'cashback_locked conversion_id=7001 stage=after_write',
+            ]);
+            for (const line of lines) {
+              expect([
+                ['log', 'cashback_locked conversion_id=7001 stage=after_write'],
+                [
+                  'warn',
+                  'cashback_not_locked conversion_id=7001 stage=after_write reason=raced',
+                ],
+              ]).toContainEqual(line);
+            }
+            expect(
+              lines.filter(([, text]) => text.startsWith('cashback_locked')),
+            ).toHaveLength(1);
+            const at = (await storedRow(idOf(wanted))).locked_at;
+            await expectStored(
+              [{ ...wanted, ...LOCKED, locked_at: at }],
+              [idOf(wanted)],
+            );
+          }
+        });
+
+        it('swallows a store failure and warns it on the logger it is handed, unless told to let it escape', async () => {
+          process.env.CASHBACK_LOCK_ENABLED = '1';
+          const open = lockLogger();
+          await expect(
+            h
+              .brokenPort()
+              .lockConfirmedCashback(
+                involveNotice(1),
+                'after_write',
+                open,
+                false,
+              ),
+          ).resolves.toBeUndefined();
+          expect(open.lines).toHaveLength(1);
+          expect(open.lines[0][0]).toBe('warn');
+          expect(open.lines[0][1]).toMatch(
+            /^cashback_lock_failed conversion_id=7001 stage=after_write reason=\w+$/,
+          );
+
+          const closed = lockLogger();
+          await expectRejection(() =>
+            h
+              .brokenPort()
+              .lockConfirmedCashback(
+                involveNotice(1),
+                'before_write',
+                closed,
+                true,
+              ),
+          );
+          expect(closed.lines).toEqual([]);
+        });
+      });
+
+      describe('applyPartnerReversal', () => {
+        /** The stored lines whose `partner_reversal.kind` is `kind`. */
+        const linesOf = async (kind: string): Promise<Row[]> =>
+          (await h.storedAdjustments()).filter(
+            (line) => (line.partner_reversal as Row | undefined)?.kind === kind,
+          );
+
+        /**
+         * The one take-back or restore line, checked by the fields the rule
+         * writes; `source` is the network of the order it was written for.
+         */
+        const expectLine = (
+          line: Row,
+          kind: 'take_back' | 'restore',
+          member: string,
+          orderId: string,
+          source = 'involve',
+        ): void => {
+          expect(idText(line.user_id)).toBe(member);
+          expect(line).toMatchObject({
+            type: kind === 'take_back' ? 'debit' : 'credit',
+            amount: 50,
+            currency: 'THB',
+            idempotency_key: `partner-reversal:${orderId}:1:${kind}`,
+            admin_id: 'system:partner-reversal',
+            admin_name: 'Partner notice (automatic)',
+            reason:
+              kind === 'take_back'
+                ? 'Synthetic Shop notice: Order was cancelled or returned'
+                : 'Synthetic Shop notice: confirmed again',
+          });
+          const reversal = line.partner_reversal as Row;
+          expect(idText(reversal.conversion_object_id)).toBe(orderId);
+          expect(reversal).toMatchObject({
+            kind,
+            conversion_id: '7001',
+            source,
+            episode: 1,
+            brand: 'Synthetic Shop',
+          });
+        };
+
+        /** The other member's line the stand-ins hold, as it was stored. */
+        const otherLineUntouched = async (): Promise<void> => {
+          const kept = (await h.storedAdjustments()).filter(
+            (line) => idText(line.user_id) === OTHER_MEMBER,
+          );
+          expect(kept).toHaveLength(1);
+          expect(idText(kept[0]._id)).toBe(hex(1509));
+          expect(kept[0].amount).toBe(50);
+        };
+
+        /**
+         * A take-back line of 45 THB on `holder` under the order `orderId`'s own
+         * key. To the rule's line lookups (an account and a key) it differs from
+         * the member's line in its account alone. Its amount is its own, so a
+         * lookup that lost its member answers 45 when it finishes the take-back
+         * from it, or counts it as the member's line and writes none.
+         */
+        const sameKeyLine = (orderId: string, holder: string): Row =>
+          takeBackLine(2, orderId, holder, {
+            idempotency_key: takeBackKey(orderId),
+            amount: 45,
+          });
+
+        /** The `sameKeyLine` on `holder` under the order `orderId`'s key, as it was stored. */
+        const sameKeyLineUntouched = async (
+          holder: string,
+          orderId: string,
+        ): Promise<void> => {
+          const kept = (await h.storedAdjustments()).filter(
+            (line) => idText(line._id) === hex(1502),
+          );
+          expect(kept).toHaveLength(1);
+          expect(idText(kept[0].user_id)).toBe(holder);
+          expect(kept[0].idempotency_key).toBe(takeBackKey(orderId));
+          expect(kept[0].amount).toBe(45);
+        };
+
+        it('turns a reversal of a Confirmed order into one take-back line on its member and opens the order, and answers it', async () => {
+          process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+          await seedStandIns();
+          const otherOrder = confirmedOrder(9, {
+            user_id: OTHER_MEMBER,
+            aff_sub1: `user_id:${OTHER_MEMBER}`,
+          });
+          const wanted = confirmedOrder(1);
+          await h.storeConversions([otherOrder, wanted]);
+          const from = Date.now();
+
+          await expect(
+            h.port().applyPartnerReversal(reversalNotice('rejected'), POSTBACK),
+          ).resolves.toEqual({
+            refuseNotice: true,
+            outcome: 'take_back_recorded',
+            episode: 1,
+            amount: 50,
+            currency: 'THB',
+          });
+
+          const lines = await linesOf('take_back');
+          const mine = lines.filter((line) => idText(line.user_id) === MEMBER);
+          expect(mine).toHaveLength(1);
+          expectLine(mine[0], 'take_back', MEMBER, idOf(wanted));
+          expect((mine[0].partner_reversal as Row).partner_status).toBe(
+            'rejected',
+          );
+          await otherLineUntouched();
+          const at = await writtenTime(
+            idOf(wanted),
+            'partner_reversal_open_at',
+            from,
+          );
+          await expectStored(
+            [
+              otherOrder,
+              {
+                ...wanted,
+                partner_reversal_open_at: at,
+                partner_reversal_count: 1,
+              },
+            ],
+            [idOf(wanted)],
+          );
+        });
+
+        it('writes the take-back line once: a second reversal answers the repeat and writes nothing', async () => {
+          process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+          await seedStandIns();
+          const wanted = confirmedOrder(1);
+          await h.storeConversions([wanted]);
+          await h
+            .port()
+            .applyPartnerReversal(reversalNotice('rejected'), POSTBACK);
+          const afterFirst = await storedRow(idOf(wanted));
+
+          await expect(
+            h.port().applyPartnerReversal(reversalNotice('rejected'), PULL),
+          ).resolves.toEqual({
+            refuseNotice: true,
+            outcome: 'take_back_repeat',
+            episode: 1,
+          });
+
+          expect(
+            (await linesOf('take_back')).filter(
+              (line) => idText(line.user_id) === MEMBER,
+            ),
+          ).toHaveLength(1);
+          await expectStored([afterFirst]);
+        });
+
+        it('finishes a take-back whose line is stored under its key with no open marker: no second line, the marker opened, the stored amount answered', async () => {
+          process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+          await seedStandIns();
+          const wanted = confirmedOrder(1);
+          await h.storeConversions([wanted]);
+          await h.storeCompensations([
+            takeBackLine(1, idOf(wanted), MEMBER, { amount: 45 }),
+          ]);
+          const from = Date.now();
+
+          await expect(
+            h.port().applyPartnerReversal(reversalNotice('rejected'), POSTBACK),
+          ).resolves.toEqual({
+            refuseNotice: true,
+            outcome: 'take_back_recorded',
+            episode: 1,
+            amount: 45,
+            currency: 'THB',
+          });
+
+          expect(
+            (await linesOf('take_back')).filter(
+              (line) => idText(line.user_id) === MEMBER,
+            ),
+          ).toHaveLength(1);
+          const at = await writtenTime(
+            idOf(wanted),
+            'partner_reversal_open_at',
+            from,
+          );
+          await expectStored(
+            [
+              {
+                ...wanted,
+                partner_reversal_open_at: at,
+                partner_reversal_count: 1,
+              },
+            ],
+            [idOf(wanted)],
+          );
+        });
+
+        it("puts the line on the account the order's member was merged into", async () => {
+          process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+          await h.storeOffers(CATALOGUE);
+          await h.storeFeeStructures([FEE_STRUCTURE]);
+          // The closed account is stored first, so a read that ignored the
+          // pointer would land the line on it.
+          await h.storeMembers([
+            { _id: MEMBER, merged_into_user_id: KEPT_MEMBER },
+            { _id: KEPT_MEMBER },
+            { _id: OTHER_MEMBER },
+          ]);
+          const wanted = confirmedOrder(1);
+          await h.storeConversions([wanted]);
+
+          await expect(
+            h.port().applyPartnerReversal(reversalNotice('rejected'), POSTBACK),
+          ).resolves.toMatchObject({ outcome: 'take_back_recorded' });
+
+          const lines = await linesOf('take_back');
+          expect(lines).toHaveLength(1);
+          expectLine(lines[0], 'take_back', KEPT_MEMBER, idOf(wanted));
+        });
+
+        it('restores an open take-back on an authoritative approval: one credit line, the marker cleared', async () => {
+          process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+          await seedStandIns();
+          const wanted = confirmedOrder(1, {
+            partner_reversal_open_at: day(9),
+            partner_reversal_count: 1,
+          });
+          await h.storeConversions([wanted]);
+          await h.storeCompensations([takeBackLine(1, idOf(wanted), MEMBER)]);
+
+          await expect(
+            h.port().applyPartnerReversal(reversalNotice('approved'), PULL),
+          ).resolves.toEqual({
+            refuseNotice: false,
+            outcome: 'restored',
+            episode: 1,
+            amount: 50,
+            currency: 'THB',
+          });
+
+          const restores = await linesOf('restore');
+          expect(restores).toHaveLength(1);
+          expectLine(restores[0], 'restore', MEMBER, idOf(wanted));
+          await otherLineUntouched();
+          await expectStored(
+            [without(wanted, 'partner_reversal_open_at')],
+            [idOf(wanted)],
+          );
+        });
+
+        it("restores the wanted order when another order's take-back of the same episode is open and stored before it, and leaves that order open", async () => {
+          process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+          await seedStandIns();
+          // Open at the same episode, so it meets every condition of the
+          // marker close but the order's own id: a close that lost the id
+          // would clear this order and leave the wanted one open.
+          const decoy = confirmedOrder(2, {
+            partner_reversal_open_at: day(9),
+            partner_reversal_count: 1,
+          });
+          const wanted = confirmedOrder(1, {
+            partner_reversal_open_at: day(9),
+            partner_reversal_count: 1,
+          });
+          await h.storeConversions([decoy, wanted]);
+          await h.storeCompensations([takeBackLine(1, idOf(wanted), MEMBER)]);
+
+          await expect(
+            h.port().applyPartnerReversal(reversalNotice('approved'), PULL),
+          ).resolves.toEqual({
+            refuseNotice: false,
+            outcome: 'restored',
+            episode: 1,
+            amount: 50,
+            currency: 'THB',
+          });
+
+          const restores = await linesOf('restore');
+          expect(restores).toHaveLength(1);
+          expectLine(restores[0], 'restore', MEMBER, idOf(wanted));
+          await otherLineUntouched();
+          await expectStored(
+            [decoy, without(wanted, 'partner_reversal_open_at')],
+            [idOf(wanted)],
+          );
+        });
+
+        it.each<[string, Row, Row, PartnerReversalNotice, Row, number]>([
+          [
+            'an approval read by a postback, which is not authoritative',
+            { partner_reversal_open_at: day(9), partner_reversal_count: 1 },
+            reversalNotice('approved'),
+            POSTBACK,
+            {
+              refuseNotice: false,
+              outcome: 'restore_skipped',
+              reason: 'not_authoritative',
+              episode: 1,
+            },
+            1,
+          ],
+          [
+            'an approval of an open take-back whose line is not stored',
+            { partner_reversal_open_at: day(9), partner_reversal_count: 2 },
+            reversalNotice('approved'),
+            PULL,
+            {
+              refuseNotice: false,
+              outcome: 'restore_skipped',
+              reason: 'take_back_line_missing',
+              episode: 2,
+            },
+            1,
+          ],
+          [
+            'an approval of an order with no open take-back',
+            {},
+            reversalNotice('approved'),
+            PULL,
+            {
+              refuseNotice: false,
+              outcome: 'not_judged',
+              reason: 'no_open_take_back',
+            },
+            1,
+          ],
+          [
+            'a reversal of a pending order',
+            { conversion_status: 'pending' },
+            reversalNotice('rejected'),
+            POSTBACK,
+            { refuseNotice: false, outcome: 'not_confirmed' },
+            1,
+          ],
+          [
+            'a reversal of an order of another network under the id',
+            { source: 'optimise' },
+            reversalNotice('rejected'),
+            POSTBACK,
+            {
+              refuseNotice: false,
+              outcome: 'not_judged',
+              reason: 'other_order',
+            },
+            1,
+          ],
+          [
+            "a reversal of another member's order under the id",
+            { user_id: OTHER_MEMBER, aff_sub1: `user_id:${OTHER_MEMBER}` },
+            reversalNotice('rejected'),
+            POSTBACK,
+            {
+              refuseNotice: false,
+              outcome: 'not_judged',
+              reason: 'other_order',
+            },
+            1,
+          ],
+          [
+            'a pending notice',
+            {},
+            reversalNotice('pending'),
+            POSTBACK,
+            { refuseNotice: false, outcome: 'not_judged' },
+            1,
+          ],
+          [
+            'a reversal of an order whose payout GoGoCash minted',
+            { quest_synthetic_reward: true },
+            reversalNotice('rejected'),
+            POSTBACK,
+            {
+              refuseNotice: false,
+              outcome: 'not_judged',
+              reason: 'minted_payout',
+            },
+            1,
+          ],
+          [
+            'a reversal of an order waiting for an exchange rate',
+            { ingest_fx_pending: true },
+            reversalNotice('rejected'),
+            POSTBACK,
+            {
+              refuseNotice: false,
+              outcome: 'take_back_skipped',
+              reason: 'fx_pending',
+            },
+            1,
+          ],
+          [
+            'a reversal of an order in a currency the ledger does not hold',
+            { currency: 'JPY' },
+            reversalNotice('rejected'),
+            POSTBACK,
+            {
+              refuseNotice: false,
+              outcome: 'take_back_skipped',
+              reason: 'currency_unsupported',
+            },
+            1,
+          ],
+        ])(
+          'writes no line for %s, and answers it',
+          async (_label, over, notice, read, verdict, adjustments) => {
+            process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+            await seedStandIns();
+            const wanted = confirmedOrder(1, over);
+            await h.storeConversions([wanted]);
+
+            await expect(
+              h.port().applyPartnerReversal(notice, read),
+            ).resolves.toEqual(verdict);
+
+            expect(await h.storedAdjustments()).toHaveLength(adjustments);
+            await otherLineUntouched();
+            await expectStored([wanted]);
+          },
+        );
+
+        it('answers a take-back it cannot price with no Fee Structure, and writes nothing', async () => {
+          process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+          await seedStandIns({ fee: false });
+          const wanted = confirmedOrder(1);
+          await h.storeConversions([wanted]);
+
+          await expect(
+            h.port().applyPartnerReversal(reversalNotice('rejected'), POSTBACK),
+          ).resolves.toEqual({
+            refuseNotice: false,
+            outcome: 'take_back_skipped',
+            reason: 'fee_unreadable',
+          });
+
+          await otherLineUntouched();
+          expect(await h.storedAdjustments()).toHaveLength(1);
+          await expectStored([wanted]);
+        });
+
+        it('answers not_stored when no row carries the id, and off for it with the switch off', async () => {
+          await seedStandIns();
+          const decoy = confirmedOrder(2);
+          await h.storeConversions([decoy]);
+
+          await expect(
+            h.port().applyPartnerReversal(reversalNotice('rejected'), POSTBACK),
+          ).resolves.toEqual({
+            refuseNotice: false,
+            outcome: 'off',
+            reason: 'not_stored',
+          });
+          process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+          await expect(
+            h.port().applyPartnerReversal(reversalNotice('rejected'), POSTBACK),
+          ).resolves.toEqual({
+            refuseNotice: false,
+            outcome: 'not_judged',
+            reason: 'not_stored',
+          });
+
+          expect(await h.storedAdjustments()).toHaveLength(1);
+          await expectStored([decoy]);
+        });
+
+        it('with the switch off, writes no line for a reversal, still refuses one of an order with an open take-back, and reads nothing for an approval', async () => {
+          await seedStandIns();
+          const open = confirmedOrder(1, {
+            partner_reversal_open_at: day(9),
+            partner_reversal_count: 1,
+          });
+          const closed = confirmedOrder(2);
+          await h.storeConversions([open, closed]);
+
+          await expect(
+            h.port().applyPartnerReversal(reversalNotice('rejected'), POSTBACK),
+          ).resolves.toEqual({
+            refuseNotice: true,
+            outcome: 'take_back_repeat',
+            episode: 1,
+          });
+          await expect(
+            h
+              .port()
+              .applyPartnerReversal(
+                reversalNotice('rejected', { conversion_id: 7002 }),
+                POSTBACK,
+              ),
+          ).resolves.toEqual({ refuseNotice: false, outcome: 'off' });
+          await expect(
+            h
+              .brokenPort()
+              .applyPartnerReversal(reversalNotice('approved'), PULL),
+          ).resolves.toEqual({ refuseNotice: false, outcome: 'off' });
+
+          expect(await h.storedAdjustments()).toHaveLength(1);
+          await expectStored([open, closed]);
+        });
+
+        it('refuses an operator write that would move an order with an open take-back off approved, and reads nothing for an operator approval', async () => {
+          await seedStandIns();
+          const wanted = confirmedOrder(1, {
+            partner_reversal_open_at: day(9),
+            partner_reversal_count: 1,
+          });
+          await h.storeConversions([wanted]);
+
+          await expect(
+            h.port().applyPartnerReversal(reversalNotice('rejected'), OPERATOR),
+          ).resolves.toEqual({
+            refuseNotice: true,
+            outcome: 'operator_refused',
+            reason: 'open_take_back',
+            episode: 1,
+          });
+          await expect(
+            h
+              .brokenPort()
+              .applyPartnerReversal(reversalNotice('approved'), OPERATOR),
+          ).resolves.toEqual({
+            refuseNotice: false,
+            outcome: 'not_judged',
+            reason: 'operator_write',
+          });
+
+          expect(await h.storedAdjustments()).toHaveLength(1);
+          await expectStored([wanted]);
+        });
+
+        it('lets an operator write through for an order with no open take-back', async () => {
+          await seedStandIns();
+          const wanted = confirmedOrder(1);
+          await h.storeConversions([wanted]);
+
+          await expect(
+            h.port().applyPartnerReversal(reversalNotice('rejected'), OPERATOR),
+          ).resolves.toEqual({
+            refuseNotice: false,
+            outcome: 'not_judged',
+            reason: 'operator_write',
+          });
+          await expectStored([wanted]);
+        });
+
+        it('refuses an operator write for the wanted order with an open take-back when an order under another conversion id with none is stored before it, and leaves both as they were', async () => {
+          await seedStandIns();
+          // No open take-back: an operator read that lost the conversion id
+          // would find this order first and let the write through.
+          const decoy = confirmedOrder(2);
+          const wanted = confirmedOrder(1, {
+            partner_reversal_open_at: day(9),
+            partner_reversal_count: 1,
+          });
+          await h.storeConversions([decoy, wanted]);
+
+          await expect(
+            h.port().applyPartnerReversal(reversalNotice('rejected'), OPERATOR),
+          ).resolves.toEqual({
+            refuseNotice: true,
+            outcome: 'operator_refused',
+            reason: 'open_take_back',
+            episode: 1,
+          });
+
+          expect(await h.storedAdjustments()).toHaveLength(1);
+          await otherLineUntouched();
+          await expectStored([decoy, wanted]);
+        });
+
+        it.each(NETWORK_ADDRESS_DECOYS)(
+          'for an Optimise operator rejection, refuses the write for the wanted order with an open take-back when %s with none is stored before it',
+          async (_label, over, omit) => {
+            await seedStandIns();
+            const address = {
+              source: 'optimise',
+              provider_account: 'acct-a',
+              provider_conversion_id: 'OPT-1',
+            };
+            // The same member's Confirmed order with no open take-back, at an
+            // address that differs from the notice's in one part alone.
+            const decoy = confirmedOrder(
+              1,
+              { _id: hex(763), ...address, ...over },
+              omit,
+            );
+            const wanted = confirmedOrder(1, {
+              ...address,
+              partner_reversal_open_at: day(9),
+              partner_reversal_count: 1,
+            });
+            await h.storeConversions([decoy, wanted]);
+
+            await expect(
+              h.port().applyPartnerReversal(
+                networkNotice(1, {
+                  aff_sub1: `user_id:${MEMBER}`,
+                  conversion_status: 'rejected',
+                  rejection_reason_type: 'cancelled_or_returned',
+                }),
+                OPERATOR,
+              ),
+            ).resolves.toEqual({
+              refuseNotice: true,
+              outcome: 'operator_refused',
+              reason: 'open_take_back',
+              episode: 1,
+            });
+
+            expect(await h.storedAdjustments()).toHaveLength(1);
+            await otherLineUntouched();
+            await expectStored([decoy, wanted]);
+          },
+        );
+
+        it('judges the wanted order when an order under another conversion id is stored before it, and leaves that order as it was', async () => {
+          process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+          await seedStandIns();
+          const decoy = confirmedOrder(2);
+          const wanted = confirmedOrder(1);
+          await h.storeConversions([decoy, wanted]);
+
+          await expect(
+            h.port().applyPartnerReversal(reversalNotice('rejected'), POSTBACK),
+          ).resolves.toMatchObject({ outcome: 'take_back_recorded' });
+
+          expect((await storedRow(idOf(decoy))).partner_reversal_count).toBe(
+            undefined,
+          );
+          expect((await storedRow(idOf(wanted))).partner_reversal_count).toBe(
+            1,
+          );
+        });
+
+        it.each(NETWORK_ADDRESS_DECOYS)(
+          'for an Optimise rejection, judges no order for %s stored alone, and takes back the wanted order when it is stored before it',
+          async (_label, over, omit) => {
+            process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+            await seedStandIns();
+            const address = {
+              source: 'optimise',
+              provider_account: 'acct-a',
+              provider_conversion_id: 'OPT-1',
+            };
+            const notice = (): Row =>
+              networkNotice(1, {
+                aff_sub1: `user_id:${MEMBER}`,
+                conversion_status: 'rejected',
+                rejection_reason_type: 'cancelled_or_returned',
+              });
+            // The same member's Confirmed order, at an address that differs
+            // from the notice's in one part alone.
+            const decoy = confirmedOrder(
+              1,
+              { _id: hex(763), ...address, ...over },
+              omit,
+            );
+            await h.storeConversions([decoy]);
+
+            await expect(
+              h.port().applyPartnerReversal(notice(), POSTBACK),
+            ).resolves.toEqual({
+              refuseNotice: false,
+              outcome: 'not_judged',
+              reason: 'not_stored',
+            });
+            expect(await h.storedAdjustments()).toHaveLength(1);
+            await otherLineUntouched();
+            await expectStored([decoy]);
+
+            const wanted = confirmedOrder(1, address);
+            await h.storeConversions([wanted]);
+            const from = Date.now();
+
+            await expect(
+              h.port().applyPartnerReversal(notice(), POSTBACK),
+            ).resolves.toEqual({
+              refuseNotice: true,
+              outcome: 'take_back_recorded',
+              episode: 1,
+              amount: 50,
+              currency: 'THB',
+            });
+
+            const mine = (await linesOf('take_back')).filter(
+              (line) => idText(line.user_id) === MEMBER,
+            );
+            expect(mine).toHaveLength(1);
+            expectLine(mine[0], 'take_back', MEMBER, idOf(wanted), 'optimise');
+            await otherLineUntouched();
+            const at = await writtenTime(
+              idOf(wanted),
+              'partner_reversal_open_at',
+              from,
+            );
+            await expectStored(
+              [
+                decoy,
+                {
+                  ...wanted,
+                  partner_reversal_open_at: at,
+                  partner_reversal_count: 1,
+                },
+              ],
+              [idOf(wanted)],
+            );
+          },
+        );
+
+        it("writes the member's own line when another member's line under the order's key is stored first, and leaves that line as it was", async () => {
+          process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+          await seedStandIns();
+          const wanted = confirmedOrder(1);
+          await h.storeConversions([wanted]);
+          await h.storeCompensations([sameKeyLine(idOf(wanted), OTHER_MEMBER)]);
+          const from = Date.now();
+
+          await expect(
+            h.port().applyPartnerReversal(reversalNotice('rejected'), POSTBACK),
+          ).resolves.toEqual({
+            refuseNotice: true,
+            outcome: 'take_back_recorded',
+            episode: 1,
+            amount: 50,
+            currency: 'THB',
+          });
+
+          const mine = (await linesOf('take_back')).filter(
+            (line) => idText(line.user_id) === MEMBER,
+          );
+          expect(mine).toHaveLength(1);
+          expectLine(mine[0], 'take_back', MEMBER, idOf(wanted));
+          await sameKeyLineUntouched(OTHER_MEMBER, idOf(wanted));
+          // The stand-ins' line, the decoy line and the member's new line.
+          expect(await h.storedAdjustments()).toHaveLength(3);
+          const at = await writtenTime(
+            idOf(wanted),
+            'partner_reversal_open_at',
+            from,
+          );
+          await expectStored(
+            [
+              {
+                ...wanted,
+                partner_reversal_open_at: at,
+                partner_reversal_count: 1,
+              },
+            ],
+            [idOf(wanted)],
+          );
+        });
+
+        it("writes the line once on the account the member was merged into when a third account's line under the order's key is stored first, and leaves that line as it was", async () => {
+          process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+          await h.storeOffers(CATALOGUE);
+          await h.storeFeeStructures([FEE_STRUCTURE]);
+          await h.storeMembers([
+            { _id: MEMBER, merged_into_user_id: KEPT_MEMBER },
+            { _id: KEPT_MEMBER },
+            { _id: OTHER_MEMBER },
+          ]);
+          const wanted = confirmedOrder(1);
+          await h.storeConversions([wanted]);
+          // OTHER_MEMBER is neither the closed account nor the kept one.
+          await h.storeCompensations([sameKeyLine(idOf(wanted), OTHER_MEMBER)]);
+          const from = Date.now();
+
+          await expect(
+            h.port().applyPartnerReversal(reversalNotice('rejected'), POSTBACK),
+          ).resolves.toEqual({
+            refuseNotice: true,
+            outcome: 'take_back_recorded',
+            episode: 1,
+            amount: 50,
+            currency: 'THB',
+          });
+
+          // The decoy line and the kept account's new line: none on MEMBER.
+          const lines = await linesOf('take_back');
+          expect(lines).toHaveLength(2);
+          const kept = lines.filter(
+            (line) => idText(line.user_id) === KEPT_MEMBER,
+          );
+          expect(kept).toHaveLength(1);
+          expectLine(kept[0], 'take_back', KEPT_MEMBER, idOf(wanted));
+          await sameKeyLineUntouched(OTHER_MEMBER, idOf(wanted));
+          const at = await writtenTime(
+            idOf(wanted),
+            'partner_reversal_open_at',
+            from,
+          );
+          await expectStored(
+            [
+              {
+                ...wanted,
+                partner_reversal_open_at: at,
+                partner_reversal_count: 1,
+              },
+            ],
+            [idOf(wanted)],
+          );
+        });
+
+        it.each<[string, string]>([
+          ['the closed account', MEMBER],
+          ['the kept account', KEPT_MEMBER],
+        ])(
+          "after a merge, finishes the take-back from the line already stored on %s under the order's key: the stored amount answered, no second line, the marker opened",
+          async (_label, holder) => {
+            process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+            await h.storeOffers(CATALOGUE);
+            await h.storeFeeStructures([FEE_STRUCTURE]);
+            await h.storeMembers([
+              { _id: MEMBER, merged_into_user_id: KEPT_MEMBER },
+              { _id: KEPT_MEMBER },
+              { _id: OTHER_MEMBER },
+            ]);
+            const wanted = confirmedOrder(1);
+            await h.storeConversions([wanted]);
+            // The line is found only through `holder`, one of the merged
+            // member's two accounts. Its amount is its own (45 THB), so a
+            // lookup that lost that account answers 50 or writes a second line.
+            await h.storeCompensations([sameKeyLine(idOf(wanted), holder)]);
+            const from = Date.now();
+
+            await expect(
+              h
+                .port()
+                .applyPartnerReversal(reversalNotice('rejected'), POSTBACK),
+            ).resolves.toEqual({
+              refuseNotice: true,
+              outcome: 'take_back_recorded',
+              episode: 1,
+              amount: 45,
+              currency: 'THB',
+            });
+
+            expect(await h.storedAdjustments()).toHaveLength(1);
+            await sameKeyLineUntouched(holder, idOf(wanted));
+            const at = await writtenTime(
+              idOf(wanted),
+              'partner_reversal_open_at',
+              from,
+            );
+            await expectStored(
+              [
+                {
+                  ...wanted,
+                  partner_reversal_open_at: at,
+                  partner_reversal_count: 1,
+                },
+              ],
+              [idOf(wanted)],
+            );
+          },
+        );
+
+        it('rejects on a broken store for a reversal it reads', async () => {
+          await expectRejection(() =>
+            h
+              .brokenPort()
+              .applyPartnerReversal(reversalNotice('rejected'), POSTBACK),
+          );
+        });
       });
     });
 

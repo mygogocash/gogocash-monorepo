@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source_sha": "d992ff1d454f30c0bd7cc923120afc5aa4421cf0",
-  "config_sha256": "0698867a7d882ec94891880193c85a55fdce3c2a9c057ba7487c4678fa249db3",
+  "config_sha256": "0f95b96cdfd8495f74beb9efe7904b85c0d2afb637b4c96c9c7fa5ca6680be00",
   "scanner": {
     "name": "gitleaks",
     "version": "8.30.1"

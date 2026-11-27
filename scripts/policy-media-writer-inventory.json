@@ -6,7 +6,7 @@
       "path": "apps/api/src/admin/admin.service.ts",
       "domains": ["Category", "Offer"],
       "classification": "registry-transaction-fenced",
-      "evidence": ["policyMediaWrite.execute", "touchAttachInSession"]
+      "evidence": ["policyMediaWrite.execute", "touchAttach("]
     },
     {
       "id": "offer-create-media",
@@ -24,10 +24,10 @@
     },
     {
       "id": "brand-grouping-media",
-      "path": "apps/api/src/admin/brand-grouping/brand-grouping.service.ts",
+      "path": "apps/api/src/admin/brand-grouping/brand-grouping.mongo.adapter.ts",
       "domains": ["Brand"],
       "classification": "registry-transaction-fenced",
-      "evidence": ["runInOneUnit", "touchAttachInSession"]
+      "evidence": ["setBrandMedia", "restoreBrandMedia", "optionsOf(tx)"]
     },
     {
       "id": "category-direct-media",

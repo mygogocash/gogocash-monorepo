@@ -1,0 +1,28 @@
+{
+  "call": {
+    "service": "RejectionReasonService",
+    "method": "stampAndQueue",
+    "status": "cancelled"
+  },
+  "output": {
+    "result": {
+      "rejection_reason_type": "cancelled_or_returned"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "warnings": [
+      [
+        "rejection_reason_overrides_unavailable reason=Error"
+      ]
+    ],
+    "unmapped_rejection_notes": [],
+    "rejection_reason_note_maps": [],
+    "affiliate_mint_reservations": [],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
+    "opsAlertCalls": []
+  }
+}

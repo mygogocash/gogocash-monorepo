@@ -12,14 +12,22 @@
 // command-injection surface.
 import { execFileSync } from "node:child_process";
 
+import { scrubGitEnv } from "./lib/scrub-git-env.mjs";
+
 try {
-  execFileSync("git", ["rev-parse", "--is-inside-work-tree"], { stdio: "ignore" });
+  execFileSync("git", ["rev-parse", "--is-inside-work-tree"], {
+    stdio: "ignore",
+    env: scrubGitEnv(),
+  });
 } catch {
   process.exit(0); // not a git checkout — nothing to wire
 }
 
 try {
-  execFileSync("git", ["config", "core.hooksPath", ".githooks"], { stdio: "ignore" });
+  execFileSync("git", ["config", "core.hooksPath", ".githooks"], {
+    stdio: "ignore",
+    env: scrubGitEnv(),
+  });
   console.log("[hooks] core.hooksPath -> .githooks (pre-commit + pre-push active)");
 } catch (err) {
   // Kept non-fatal so a `git config` failure cannot break every `npm install`.

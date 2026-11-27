@@ -158,6 +158,7 @@ function world(answers: Answers = {}) {
     refusingModel('lineAck') as never,
     port as never,
     refusingModel('threadPort') as never,
+    refusingModel('sendPort') as never,
   );
   return { service, calls, port };
 }

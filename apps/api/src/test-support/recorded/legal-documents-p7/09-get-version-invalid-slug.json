@@ -1,0 +1,39 @@
+{
+  "call": {
+    "method": "GET",
+    "path": "/legal-documents/Bad_Slug/versions/9.9"
+  },
+  "output": {
+    "status": 400,
+    "headers": {
+      "content-length": "145",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"91-YHDsQMyYilR/rEtMB2bBXm+0HRY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Invalid legal document slug",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/legal-documents/Bad_Slug/versions/9.9"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "GET /legal-documents/Bad_Slug/versions/9.9 -> 400: Invalid legal document slug",
+          "BadRequestException: Invalid legal document slug"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

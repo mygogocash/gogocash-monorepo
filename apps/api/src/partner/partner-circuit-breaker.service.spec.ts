@@ -1,4 +1,3 @@
-import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Types } from 'mongoose';
 
@@ -6,7 +5,8 @@ import {
   PartnerCircuitBreakerService,
   type PartnerCircuitBreakerContext,
 } from './partner-circuit-breaker.service';
-import { PartnerCircuitBreakerEvent } from './schemas/partner-circuit-breaker-event.schema';
+import { PartnerPort } from './partner.port';
+import { partnerPortFromModels } from './testing/partner-port-test-adapter';
 
 /**
  * Minimal Mongoose model stand-in — records rows in memory so the spec
@@ -40,8 +40,8 @@ async function makeService(
     providers: [
       PartnerCircuitBreakerService,
       {
-        provide: getModelToken(PartnerCircuitBreakerEvent.name),
-        useValue: model,
+        provide: PartnerPort,
+        useValue: partnerPortFromModels({ breaker: model }),
       },
     ],
   }).compile();

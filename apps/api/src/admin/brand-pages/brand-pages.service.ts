@@ -5,8 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import {
   ADMIN_V2_BRAND_LIST_WORLDWIDE,
   ADMIN_V2_PROGRAM_STATES,
@@ -20,15 +19,8 @@ import {
 
 import {
   brandSlugConflictMessage,
-  brandSlugTakenFilter,
   normalizeBrandSlugInput,
 } from 'src/brand/brand-slug';
-import {
-  Brand,
-  type BrandMainLink,
-  type BrandProgramOrder,
-} from 'src/brand/schemas/brand.schema';
-import { mongoSetUpdate } from 'src/common/mongo-query';
 import {
   CASHBACK_ALLOWED_UNANSWERED,
   isCashbackAllowedAnswered,
@@ -41,11 +33,8 @@ import {
   normalizeOfferDisplayTags,
   parseOfferDisplayTagsField,
 } from 'src/offer/offer-display-tags.util';
-import { Coupon } from 'src/offer/schemas/coupon.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import { toIso2Server } from 'src/utils/country';
-import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
 import { AdminService } from '../admin.service';
 import { AdminActivityService } from '../activity/admin-activity.service';
@@ -67,8 +56,6 @@ import {
   noSummaryPart,
 } from '../summary/admin-v2-summary';
 import {
-  BRAND_PAGE_BRAND_FIELDS,
-  BRAND_PAGE_OFFER_FIELDS as OFFER_FIELDS,
   brandCountries,
   brandPageMedia as pageMedia,
   effectiveMainLinkId,
@@ -86,9 +73,16 @@ import {
   type ProgrammeView,
 } from './brand-page.util';
 import {
+  BrandPagesPort,
+  type BrandInfoPatch,
+  type MainLinkEntry,
+  type ProgramOrderEntry,
+  type SystemPick,
+  type SystemPickGuard,
+} from './brand-pages.port';
+import {
   autoPickMainLink,
   autoPickSummary,
-  LINK_HEALTH_FIELDS,
   suggestMainLink,
   type AutoPick,
   type LinkHealth,
@@ -106,8 +100,6 @@ import {
   programInUse,
   savedOrderFor,
 } from './program-order.util';
-
-const BRAND_FIELDS = BRAND_PAGE_BRAND_FIELDS;
 
 /**
  * #3883: who a main link the system picked is recorded as. The classic page
@@ -141,9 +133,10 @@ const PROGRAM_COUNT_KEY: Record<
   cashback_not_allowed: 'programs_cashback_not_allowed',
 };
 
+/** An offer as `BrandPagesPort` answers it: its ids as text. */
 export type PageOffer = ProgrammeOffer & {
-  _id: Types.ObjectId;
-  brand_id?: Types.ObjectId | null;
+  _id: string;
+  brand_id?: string | null;
   countries?: string | null;
   countries_iso?: string[] | null;
   is_global?: boolean;
@@ -154,16 +147,17 @@ export type PageOffer = ProgrammeOffer & {
 } & OfferMediaFields &
   LinkHealth;
 
+/** A brand as `BrandPagesPort` answers it: its ids as text, at any depth. */
 export type PageBrand = BrandPageMedia & {
-  _id: Types.ObjectId;
+  _id: string;
   brand_name?: string;
   brand_slug?: string;
   former_slugs?: string[];
   is_global?: boolean;
   default_country?: string;
-  main_links?: BrandMainLink[];
+  main_links?: MainLinkEntry[];
   /** #4537 */
-  program_orders?: BrandProgramOrder[];
+  program_orders?: ProgramOrderEntry[];
 };
 
 export type BrandListQuery = {
@@ -234,7 +228,7 @@ type CountryProgramOrder = {
   /** Program ids, the Primary first. */
   order: string[];
   /** The admin's saved order; null until one is saved for the country. */
-  saved: BrandProgramOrder | null;
+  saved: ProgramOrderEntry | null;
   /** The program at place 0 once chosen; null while the country waits. */
   primaryId: string | null;
   /** The program customers get. */
@@ -310,13 +304,13 @@ function inCountry(offer: PageOffer, country: string): boolean {
   return linkCountries(offer).includes(country);
 }
 
-function savedAt(entry: BrandMainLink): number {
+function savedAt(entry: MainLinkEntry): number {
   const t = entry.set_at ? new Date(entry.set_at).getTime() : 0;
   return Number.isFinite(t) ? t : 0;
 }
 
 /** The latest pick saved for a country (two saves at once can leave two). */
-function storedMain(brand: PageBrand, country: string): BrandMainLink | null {
+function storedMain(brand: PageBrand, country: string): MainLinkEntry | null {
   const entries = (brand.main_links ?? []).filter((l) => l.country === country);
   if (!entries.length) return null;
   return entries.reduce((a, b) => (savedAt(b) >= savedAt(a) ? b : a));
@@ -372,30 +366,6 @@ export function mainsByCountry(
       programOrderIn(brand, serving(views, c), c).inUseId,
     ]),
   );
-}
-
-/**
- * A pipeline `$set` value that drops a field's entries for `countries` and
- * adds `entries`, in one write. Entries for other countries are kept as
- * stored, not as read, so a colleague's save for another country survives.
- */
-function replaceCountryEntries(
-  field: 'main_links' | 'program_orders',
-  countries: readonly string[],
-  entries: readonly unknown[],
-) {
-  return {
-    $concatArrays: [
-      {
-        $filter: {
-          input: { $ifNull: [`$${field}`, []] },
-          cond: { $not: [{ $in: ['$$this.country', countries] }] },
-        },
-      },
-      // $literal: stored exactly as given, never read as a path.
-      { $literal: entries },
-    ],
-  };
 }
 
 /** Links that are the main link in at least one country of the brand. */
@@ -505,9 +475,9 @@ type PrimaryChange = {
   affected: string[];
   /** `main_links` countries replaced by `mainLinks`. */
   cleared: string[];
-  mainLinks: BrandMainLink[];
+  mainLinks: MainLinkEntry[];
   /** Saved orders replaced, one per country. */
-  orders: BrandProgramOrder[];
+  orders: ProgramOrderEntry[];
 };
 
 /** Who holds Top Brands once a save lands, and the links that change. */
@@ -596,13 +566,14 @@ function everyLinkWritable(
   );
 }
 
+/**
+ * The admin brand list, the brand page and its saves (#6402 Part 40a: every
+ * read and write goes through `BrandPagesPort`; the service injects no model).
+ */
 @Injectable()
 export class BrandPagesService {
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
-    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
-    @InjectModel(Coupon.name) private readonly couponModel: Model<Coupon>,
-    @InjectModel(FeeRate.name) private readonly feeRateModel: Model<FeeRate>,
+    private readonly port: BrandPagesPort,
     private readonly adminService: AdminService,
     private readonly activity: AdminActivityService,
     private readonly categoryIntegrity: CategoryIntegrityService,
@@ -613,9 +584,7 @@ export class BrandPagesService {
     const country = normalizeCountry(query.country);
     assertInScope([country], access.countrySet);
 
-    const everyOffer = (await this.offerModel
-      .find({}, OFFER_FIELDS)
-      .lean()) as unknown as PageOffer[];
+    const everyOffer = (await this.port.everyOffer()) as unknown as PageOffer[];
     const built = await this.buildListRows(everyOffer, country);
     const filtered = this.filterAndSortListRows(built, query);
 
@@ -642,9 +611,7 @@ export class BrandPagesService {
     const country = normalizeCountry(query.country);
     assertInScope([country], access.countrySet);
 
-    const everyOffer = (await this.offerModel
-      .find({}, OFFER_FIELDS)
-      .lean()) as unknown as PageOffer[];
+    const everyOffer = (await this.port.everyOffer()) as unknown as PageOffer[];
     const rows = (await this.buildListRows(everyOffer, country)).map(
       (b) => b.row,
     );
@@ -679,9 +646,7 @@ export class BrandPagesService {
       ),
     ];
     const brands = brandIds.length
-      ? ((await this.brandModel
-          .find({ _id: { $in: brandIds } }, BRAND_FIELDS)
-          .lean()) as unknown as PageBrand[])
+      ? ((await this.port.brandsByIds(brandIds)) as unknown as PageBrand[])
       : [];
     const brandById = new Map(brands.map((b) => [String(b._id), b]));
 
@@ -816,7 +781,7 @@ export class BrandPagesService {
     actor: AdminActor,
   ) {
     const ctx = await this.load(brandId, view, access);
-    const patch: Record<string, unknown> = {};
+    const patch: BrandInfoPatch = {};
     if (dto.name !== undefined) {
       const name = text(dto.name);
       if (!name) throw new BadRequestException('Name cannot be empty.');
@@ -856,7 +821,7 @@ export class BrandPagesService {
     // failure (the curated list is full) never leaves two names behind.
     if (Object.keys(patch).length) {
       await this.writeInfo(
-        ctx.views.map((link) => new Types.ObjectId(link.offer_id)),
+        ctx.views.map((link) => link.offer_id),
         patch,
       );
     }
@@ -929,9 +894,7 @@ export class BrandPagesService {
       );
     }
     if (next === current) return null;
-    const taken = await this.brandModel
-      .findOne(brandSlugTakenFilter(next, brand._id))
-      .lean();
+    const taken = await this.port.slugTakenByAnotherBrand(next, brand._id);
     if (taken) {
       throw new ConflictException(brandSlugConflictMessage(next));
     }
@@ -946,36 +909,28 @@ export class BrandPagesService {
   }
 
   private async writeBrandSlug(
-    brandId: Types.ObjectId,
+    brandId: string,
     change: { after: string; former_slugs: string[] },
   ): Promise<void> {
-    const updated = await this.brandModel
-      .findByIdAndUpdate(
-        brandId,
-        mongoSetUpdate({
-          brand_slug: change.after,
-          former_slugs: change.former_slugs,
-        }),
-        { returnDocument: 'after', runValidators: true },
-      )
-      .exec();
-    if (!updated) throw new NotFoundException('Brand not found.');
+    const outcome = await this.port.writeBrandSlug(
+      brandId,
+      change.after,
+      change.former_slugs,
+    );
+    if (outcome === 'missing') throw new NotFoundException('Brand not found.');
   }
 
-  /** One write for every link's brand-info fields, and nothing else. */
-  private async writeInfo(
-    ids: Types.ObjectId[],
-    patch: Record<string, unknown>,
-  ): Promise<void> {
-    const filter = { _id: { $in: ids } };
+  /**
+   * One write for every link's brand-info fields, and nothing else: on its
+   * own before the save switch is on, then inside one fenced transaction
+   * (#6402 Part 40a: the token of `withIntegrityMutationWithTx`).
+   */
+  private async writeInfo(ids: string[], patch: BrandInfoPatch): Promise<void> {
     await this.categoryIntegrity.withNormalWrite({
-      legacy: () =>
-        this.offerModel.updateMany(filter, mongoSetUpdate(patch)).exec(),
+      legacy: () => this.port.writeBrandInfo(ids, patch, null),
       enforced: () =>
-        this.categoryIntegrity.withIntegrityMutation((session) =>
-          this.offerModel
-            .updateMany(filter, mongoSetUpdate(patch), { session })
-            .exec(),
+        this.categoryIntegrity.withIntegrityMutationWithTx((tx) =>
+          this.port.writeBrandInfo(ids, patch, tx),
         ),
     });
   }
@@ -1111,7 +1066,7 @@ export class BrandPagesService {
 
     const now = new Date();
     const inUse = programInUse(next, viewById);
-    const orderEntry: BrandProgramOrder = {
+    const orderEntry: ProgramOrderEntry = {
       country,
       offer_ids: next.map((offer) => offerById.get(offer)!._id),
       in_use_offer_id: inUse ? offerById.get(inUse)!._id : null,
@@ -1137,22 +1092,7 @@ export class BrandPagesService {
         access,
       );
     } else {
-      await this.brandModel.updateOne(
-        { _id: ctx.brand._id },
-        [
-          {
-            $set: {
-              program_orders: replaceCountryEntries(
-                'program_orders',
-                [country],
-                [orderEntry],
-              ),
-            },
-          },
-        ],
-        // Mongoose refuses an update pipeline without this.
-        { updatePipeline: true },
-      );
+      await this.port.replaceProgramOrder(ctx.brand._id, orderEntry);
     }
 
     await this.activity.append({
@@ -1243,20 +1183,8 @@ export class BrandPagesService {
         // Nobody chose for the country since it was read: no pick of its
         // own, no saved order, no All-tab pick of a link that works here.
         {
-          'main_links.country': { $ne: country },
-          'program_orders.country': { $ne: country },
-          $nor: [
-            {
-              main_links: {
-                $elemMatch: {
-                  country: ALL_VIEW,
-                  offer_id: {
-                    $in: links.map((l) => offerById.get(l.offer_id)!._id),
-                  },
-                },
-              },
-            },
-          ],
+          brandWide: ALL_VIEW,
+          offerIds: links.map((l) => offerById.get(l.offer_id)!._id),
         },
       );
       results.push({ ...pick, applied: !!after });
@@ -1301,58 +1229,18 @@ export class BrandPagesService {
    */
   private async saveSystemPick(
     ctx: PageContext,
-    entry: BrandMainLink,
-    guard: Record<string, unknown>,
+    entry: SystemPick,
+    guard: SystemPickGuard,
   ): Promise<PageContext | null> {
     const { country } = entry;
-    const result = await this.brandModel.updateOne(
-      { _id: ctx.brand._id, ...guard },
-      [
-        {
-          $set: {
-            main_links: replaceCountryEntries('main_links', [country], [entry]),
-          },
-        },
-      ],
-      // Mongoose refuses an update pipeline without this.
-      { updatePipeline: true },
-    );
-    if (!(Number(result?.modifiedCount) > 0)) return null;
+    const saved = await this.port.saveSystemPick(ctx.brand._id, entry, guard);
+    if (!saved) return null;
 
     const after = await this.load(String(ctx.brand._id), ALL_VIEW, HQ_ACCESS);
     try {
       await this.followTopBrands(after.brand, after, [country], HQ_ACCESS);
     } catch (error) {
-      const same = (field: keyof BrandMainLink) => ({
-        $eq: [`$$this.${field}`, { $literal: entry[field] }],
-      });
-      await this.brandModel.updateOne(
-        { _id: ctx.brand._id },
-        [
-          {
-            $set: {
-              main_links: {
-                $filter: {
-                  input: { $ifNull: ['$main_links', []] },
-                  cond: {
-                    $not: [
-                      {
-                        $and: [
-                          same('country'),
-                          same('offer_id'),
-                          same('set_by'),
-                          same('set_at'),
-                        ],
-                      },
-                    ],
-                  },
-                },
-              },
-            },
-          },
-        ],
-        { updatePipeline: true },
-      );
+      await this.port.takeBackSystemPick(ctx.brand._id, entry);
       throw error;
     }
     return after;
@@ -1455,7 +1343,7 @@ export class BrandPagesService {
     countries: readonly string[],
     primary: PageOffer,
     stamp: { set_by: string; set_at: Date },
-  ): BrandProgramOrder[] {
+  ): ProgramOrderEntry[] {
     const ids = new Map(ctx.allOffers.map((o) => [idOf(o), o._id]));
     return countries.flatMap((country) => {
       const saved = savedOrderFor(ctx.brand.program_orders, country);
@@ -1493,7 +1381,6 @@ export class BrandPagesService {
     access: AdminGeoAccess,
   ): Promise<void> {
     const { affected, cleared, mainLinks, orders } = change;
-    const orderCountries = orders.map((o) => o.country);
     const topBrandsMoved = await this.followTopBrands(
       brandAfterPrimary(ctx.brand, change),
       ctx,
@@ -1504,31 +1391,11 @@ export class BrandPagesService {
     // One write: drop the picks being replaced and add the new ones together,
     // so a failure can never leave the brand with no main link.
     try {
-      await this.brandModel.updateOne(
-        { _id: ctx.brand._id },
-        [
-          {
-            $set: {
-              main_links: replaceCountryEntries(
-                'main_links',
-                cleared,
-                mainLinks,
-              ),
-              ...(orders.length
-                ? {
-                    program_orders: replaceCountryEntries(
-                      'program_orders',
-                      orderCountries,
-                      orders,
-                    ),
-                  }
-                : {}),
-            },
-          },
-        ],
-        // Mongoose refuses an update pipeline without this.
-        { updatePipeline: true },
-      );
+      await this.port.replaceMainLinks(ctx.brand._id, {
+        cleared,
+        mainLinks,
+        orders,
+      });
     } catch (error) {
       // The brand still has its old main links: put Top Brands back too.
       await this.undoTopBrands(topBrandsMoved, access);
@@ -1615,7 +1482,7 @@ export class BrandPagesService {
   private keptFromOldAllPick(
     ctx: PageContext,
     affected: string[],
-  ): BrandMainLink[] {
+  ): MainLinkEntry[] {
     if (ctx.country !== ALL_VIEW) return [];
     const oldAll = storedMain(ctx.brand, ALL_VIEW);
     if (!oldAll) return [];
@@ -1653,17 +1520,14 @@ export class BrandPagesService {
       assertInScope([view], access.countrySet);
     }
 
-    const brand = (await this.brandModel
-      .findById(brandId, BRAND_FIELDS)
-      .lean()) as unknown as PageBrand | null;
+    const brand = (await this.port.brandForPage(
+      brandId,
+    )) as unknown as PageBrand | null;
     if (!brand) throw new NotFoundException('Brand not found.');
 
-    const allOffers = (await this.offerModel
-      .find(
-        { brand_id: new Types.ObjectId(brandId) },
-        `${OFFER_FIELDS} ${LINK_HEALTH_FIELDS}`,
-      )
-      .lean()) as unknown as PageOffer[];
+    const allOffers = (await this.port.offersOfBrand(
+      brandId,
+    )) as unknown as PageOffer[];
     const plain = allOffers.map((o) => programmeView(o));
     const countries = brandCountries(plain);
     if (view !== ALL_VIEW && !countries.includes(view)) {
@@ -1765,20 +1629,13 @@ export class BrandPagesService {
     const coupons =
       offerIds.length === 0
         ? []
-        : ((await this.couponModel
-            .find({
-              archived_at: { $exists: false },
-              offer_id: { $in: offerIds },
-            })
-            .lean()) as unknown as Record<string, unknown>[]);
+        : await this.port.unarchivedCouponsOf(offerIds);
     const offersById = new Map(
       views.map((v) => [v.offer_id, { name: v.name }] as const),
     );
     const coupon = rollupBrandCoupons({ coupons, offersById, now });
 
-    const feeRow = (await this.feeRateModel.findOne().lean().exec()) as {
-      system?: unknown;
-    } | null;
+    const feeRow = await this.port.firstFeeRate();
     const fee_percent = resolveBrandPageFeePercent(feeRow?.system);
     const mainView = views.find((v) => v.offer_id === mainId) ?? null;
     const customer_rate = mainView?.highest_rate ?? null;

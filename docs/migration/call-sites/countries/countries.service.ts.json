@@ -1,0 +1,15 @@
+{
+  "file": "countries/countries.service.ts",
+  "module": "countries",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "AdminRegion",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

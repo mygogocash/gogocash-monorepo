@@ -1,0 +1,5 @@
+# A provider every other spec mocks is pinned only by its own spec
+
+- Lesson: When the other specs that import a module all `jest.mock` it, its gates run in its own spec and nowhere else. Give each conjunct and each `trim()` a step there (an equal pair, a whitespace-padded equal pair, a whitespace-only value), call the gate the way production does (with no argument, so it reads `process.env`), and assert the gate's answer. Then drop each conjunct and each trim as a mutant and check that a named step fails on that answer.
+- Why: In #6912, 35 of the 36 specs that import `firebase-admin.provider` mock it. Dropping `secondaryId !== primaryId` from `isFirebaseSecondaryProjectConfigured`, or any of the four `trim()` calls in the three credential gates, passed all 23 provider tests and the rest of the suite. Three of those mutants turn the answer `none` into `missing_credential`, which keeps every login the primary project no longer has queued for a key that does not exist.
+- Source: #6912 (fix round 1, M1)

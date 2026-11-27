@@ -1,0 +1,71 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/tracking-liveness/catalog-probe"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "139",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8b-WhmuAM2wQ+D+UdZ2Er8m6wODr64\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:59:00.000Z",
+      "path": "/admin/tracking-liveness/catalog-probe"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/tracking-liveness/catalog-probe -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "status": "running",
+          "started_at": {
+            "$lt": {
+              "$date": "2026-11-15T05:39:00.000Z"
+            }
+          },
+          "kind": "catalog_probe"
+        },
+        "update": {
+          "$set": {
+            "status": "failed",
+            "error_code": "JOB_STALE",
+            "finished_at": {
+              "$date": "2026-11-15T05:59:00.000Z"
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T05:59:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:59:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "audit": [],
+    "involve": [],
+    "alerts": []
+  }
+}
