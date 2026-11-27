@@ -1,0 +1,25 @@
+{
+  "file": "admin/rewards/reward-key-release.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "admin/rewards/reward-key-release.service.ts",
+      "enclosing": "RewardKeyReleaseService.release",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "conversionModel",
+        "releaseModel",
+        "scheduledRewardModel",
+        "userModel",
+        "walletAdjustmentModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    }
+  ]
+}

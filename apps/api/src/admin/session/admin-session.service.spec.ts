@@ -14,6 +14,7 @@ import {
   isAdminRefreshReuseDetectionEnabled,
 } from './admin-session.service';
 import { ADMIN_MCP_SESSION_GENERATION_FLAG } from './admin-mcp-session';
+import { MongoAdminSessionAdapter } from './admin-session.mongo.adapter';
 
 const SECRET = 'test-only-admin-secret-not-a-real-credential';
 
@@ -186,8 +187,10 @@ function makeService(row: Row | null = ADMIN, chains = chainStore()) {
   );
   const service = new AdminSessionService(
     jwt,
-    { findOne, updateOne } as never,
-    chains as never,
+    new MongoAdminSessionAdapter(
+      { findOne, updateOne } as never,
+      chains as never,
+    ),
   );
   return { service, jwt, findOne, updateOne, chains };
 }

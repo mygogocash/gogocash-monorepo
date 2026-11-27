@@ -4,23 +4,18 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
-import { ClientSession, Model, Types } from 'mongoose';
+import { Types, type ClientSession } from 'mongoose';
 
-import { Brand } from 'src/brand/schemas/brand.schema';
-import { BrandRoute } from 'src/brand/schemas/brand-route.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
 import { toIso2Server } from 'src/utils/country';
 
 import type { AdminActor } from '../activity/admin-activity.actor';
 import { AdminActivityService } from '../activity/admin-activity.service';
-import {
-  BRAND_PAGE_BRAND_FIELDS,
-  BRAND_PAGE_OFFER_FIELDS,
-} from '../brand-pages/brand-page.util';
 import {
   activityGeoMetadata,
   assertBrandMutable,
@@ -44,18 +39,20 @@ import {
   type GroupingTarget,
 } from './brand-grouping.plan';
 import {
+  BrandGroupingPort,
+  type GroupingLinkRow,
+  type GroupingRow,
+  type GroupingScope,
+  type InvolveOfferRow,
+  type MediaField,
+  type NewGrouping,
+} from './brand-grouping.port';
+import type {
   BrandGrouping,
-  type BrandGroupingBrandSnapshot,
-  type BrandGroupingLink,
-  type BrandGroupingUndoResult,
+  BrandGroupingBrandSnapshot,
+  BrandGroupingUndoResult,
 } from './brand-grouping.schema';
-import { runInOneUnit, type Compensate } from './brand-grouping.unit';
-import {
-  duplicateHeldElsewhere,
-  holdInvolveDuplicates,
-  rowsSplitFromDuplicate,
-  type InvolveRow,
-} from './involve-duplicate';
+import { runInOneUnitWithTx, type Compensate } from './brand-grouping.unit';
 
 /**
  * #5549 review: an Undo refused because it would split an Involve campaign
@@ -63,18 +60,11 @@ import {
  */
 const GROUPING_UNDO_SPLITS_CAMPAIGN = 'GROUPING_UNDO_SPLITS_CAMPAIGN';
 
-// #5549: `offer_id` tells Involve's duplicate rows of one campaign apart.
-const OFFER_FIELDS = `${BRAND_PAGE_OFFER_FIELDS} logo_asset banner_asset offer_id`;
-const BRAND_FIELDS = `${BRAND_PAGE_BRAND_FIELDS} brand_slug disabled`;
 /** Brand media fields grouping can write and Undo can put back. */
-const MEDIA_FIELDS = ['logo', 'banner'] as const;
-type MediaField = (typeof MEDIA_FIELDS)[number];
+const MEDIA_FIELDS: readonly MediaField[] = ['logo', 'banner'];
 
-type GroupingRecord = BrandGrouping & {
-  _id: Types.ObjectId;
-  createdAt?: Date;
-  updatedAt?: Date;
-};
+/** A grouping record as the port answers it (its ids as text). */
+type GroupingRecord = GroupingRow;
 
 export type BrandGroupingView = {
   _id: string;
@@ -102,8 +92,13 @@ function idOf(value: { _id: unknown }): string {
   return String(value._id);
 }
 
-function oid(value: string): Types.ObjectId {
-  return new Types.ObjectId(value);
+/** What the Involve duplicate checks read of an offer: its id, source and campaign id. */
+function involveRow(row: {
+  _id: unknown;
+  source?: unknown;
+  offer_id?: unknown;
+}): InvolveOfferRow {
+  return { _id: String(row._id), source: row.source, offer_id: row.offer_id };
 }
 
 /** A market the admin groups in: an ISO-2 code (Global is not a market). */
@@ -149,40 +144,12 @@ function changedMedia(
   return MEDIA_FIELDS.filter((f) => (before[f] ?? null) !== (after[f] ?? null));
 }
 
-/** Sets each field to its snapshot value, or removes it when it had none. */
-function restoreUpdate(
-  snapshot: BrandGroupingBrandSnapshot,
-  fields: readonly MediaField[],
-): Record<string, Record<string, unknown>> {
-  const $set: Record<string, unknown> = {};
-  const $unset: Record<string, 1> = {};
-  for (const field of fields) {
-    const assetField = `${field}_asset` as const;
-    if (snapshot[field]) $set[field] = snapshot[field];
-    else $unset[field] = 1;
-    if (snapshot[assetField]) $set[assetField] = snapshot[assetField];
-    else $unset[assetField] = 1;
-  }
-  return {
-    ...(Object.keys($set).length ? { $set } : {}),
-    ...(Object.keys($unset).length ? { $unset } : {}),
-  };
-}
-
 /** ", 2 moved from other brands" for the activity summary, or nothing. */
 function movedSummary(moved: number): string {
   if (!moved) return '';
   return moved === 1
     ? ', 1 moved from another brand'
     : `, ${moved} moved from other brands`;
-}
-
-function isDuplicateKey(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === 11000
-  );
 }
 
 /**
@@ -203,16 +170,14 @@ function isDuplicateKey(error: unknown): boolean {
  * deleted, so Undo restores it by moving the link back (and only checks it
  * was not deleted meanwhile). The admin must be allowed to change that brand
  * too.
+ *
+ * Every read and write of offers, brands, brand routes and grouping records
+ * goes through `BrandGroupingPort` (#6402 Part 37); ids cross it as text.
  */
 @Injectable()
 export class BrandGroupingService {
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
-    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
-    @InjectModel(BrandGrouping.name)
-    private readonly groupingModel: Model<BrandGrouping>,
-    @InjectModel(BrandRoute.name)
-    private readonly routeModel: Model<BrandRoute>,
+    private readonly port: BrandGroupingPort,
     private readonly categoryIntegrity: CategoryIntegrityService,
     private readonly mediaRegistry: PolicyMediaAssetRegistryService,
     private readonly activity: AdminActivityService,
@@ -263,18 +228,21 @@ export class BrandGroupingService {
     }
 
     const isNew = target.kind === 'new';
-    const brandId = isNew ? new Types.ObjectId() : target.brand._id;
+    const brandId = isNew ? this.port.newBrandId() : idOf(target.brand);
     const offerById = new Map(offers.map((o) => [idOf(o), o]));
-    const links: BrandGroupingLink[] = preview.changes.link_offer_ids.map(
-      (id) => ({
-        offer_id: oid(id),
-        before_brand_id: offerById.get(id)?.brand_id ?? null,
-      }),
+    const links: GroupingLinkRow[] = preview.changes.link_offer_ids.map(
+      (id) => {
+        const before = offerById.get(id)?.brand_id;
+        return {
+          offer_id: id,
+          before_brand_id: before ? String(before) : null,
+        };
+      },
     );
     const movedFrom = links
       .filter((l) => l.before_brand_id)
       .map((l) => ({
-        offer_id: String(l.offer_id),
+        offer_id: l.offer_id,
         brand_id: String(l.before_brand_id),
       }));
     const media = preview.changes.brand_media;
@@ -297,7 +265,7 @@ export class BrandGroupingService {
           }
         : {}),
     };
-    const record: BrandGrouping = {
+    const record: NewGrouping = {
       request_id: dto.request_id,
       payload_hash: payloadHash,
       country,
@@ -312,63 +280,42 @@ export class BrandGroupingService {
     };
 
     try {
-      const saved = await this.inOneUnit(async (session, compensate) => {
-        const options = session ? { session } : undefined;
+      const saved = await this.inOneUnit(async (tx, compensate) => {
+        const session = this.sessionOf(tx);
         if (isNew) {
-          await this.brandModel.create(
-            [
-              {
-                _id: brandId,
-                brand_name: preview.brand.name,
-                brand_slug: preview.brand.slug,
-                default_country: country,
-                is_global: false,
-                description: '',
-                categories: [],
-                ...(media.logo
-                  ? { logo: media.logo.url, logo_asset: media.logo.asset }
-                  : {}),
-                ...(media.banner
-                  ? {
-                      banner: media.banner.url,
-                      banner_asset: media.banner.asset,
-                    }
-                  : {}),
-              },
-            ],
-            options,
+          await this.port.createBrand(
+            {
+              _id: brandId,
+              brand_name: preview.brand.name,
+              brand_slug: preview.brand.slug,
+              default_country: country,
+              ...(media.logo ? { logo: media.logo } : {}),
+              ...(media.banner ? { banner: media.banner } : {}),
+            },
+            tx,
           );
           compensate(
-            () => this.brandModel.deleteOne({ _id: brandId }),
-            `grouping's new brand ${String(brandId)}`,
+            () => this.port.discardBrand(brandId),
+            `grouping's new brand ${brandId}`,
           );
         } else {
           const fields = changedMedia(brandBefore!, brandAfter);
           if (fields.length) {
-            const filter: Record<string, unknown> = { _id: brandId };
-            const $set: Record<string, unknown> = {};
-            for (const field of fields) {
-              filter[field] = brandBefore![field] ?? null;
-              $set[field] = brandAfter[field];
-              $set[`${field}_asset`] = brandAfter[`${field}_asset`] ?? null;
-            }
-            const res = await this.brandModel.updateOne(
-              filter,
-              { $set },
-              options,
+            const written = await this.port.setBrandMedia(
+              brandId,
+              fields,
+              brandBefore!,
+              brandAfter,
+              tx,
             );
-            if (res.matchedCount !== 1) {
+            if (!written) {
               throw new ConflictException(
                 `${preview.brand.name} was changed while you were grouping. Preview again.`,
               );
             }
             compensate(
-              () =>
-                this.brandModel.updateOne(
-                  { _id: brandId },
-                  restoreUpdate(brandBefore!, fields),
-                ),
-              `grouping's media of brand ${String(brandId)}`,
+              () => this.port.putBrandMediaBack(brandId, fields, brandBefore!),
+              `grouping's media of brand ${brandId}`,
             );
           }
         }
@@ -380,22 +327,18 @@ export class BrandGroupingService {
         }
 
         for (const link of links) {
-          const shown = preview.links.find(
-            (l) => l.offer_id === String(link.offer_id),
-          );
-          const name = shown?.name ?? String(link.offer_id);
+          const shown = preview.links.find((l) => l.offer_id === link.offer_id);
+          const name = shown?.name ?? link.offer_id;
           if (link.before_brand_id) {
             // The preview blocked a link a brand route of its brand points
             // at; a route added since must block it too, or that brand would
             // route to another brand's link. Counted in the unit, right
             // before the move.
-            const routed = await this.routeModel
-              .countDocuments({
-                brand_id: link.before_brand_id,
-                integration_id: link.offer_id,
-              })
-              .session(session ?? null)
-              .exec();
+            const routed = await this.port.countRoutesToLink(
+              link.before_brand_id,
+              link.offer_id,
+              tx,
+            );
             if (routed > 0) {
               const from = shown?.move_from?.brand_name || 'its brand';
               throw new ConflictException(
@@ -403,25 +346,25 @@ export class BrandGroupingService {
               );
             }
           }
-          const res = await this.offerModel.updateOne(
-            { _id: link.offer_id, brand_id: link.before_brand_id ?? null },
-            { $set: { brand_id: brandId } },
-            options,
+          const moved = await this.port.moveLink(
+            link.offer_id,
+            link.before_brand_id,
+            brandId,
+            tx,
           );
-          if (res.matchedCount !== 1) {
+          if (!moved) {
             throw new ConflictException(
               `${name} changed while you were grouping. Preview again.`,
             );
           }
           compensate(
             () =>
-              this.offerModel.updateOne(
-                { _id: link.offer_id, brand_id: brandId },
-                link.before_brand_id
-                  ? { $set: { brand_id: link.before_brand_id } }
-                  : { $unset: { brand_id: 1 } },
+              this.port.putLinkBack(
+                link.offer_id,
+                brandId,
+                link.before_brand_id,
               ),
-            `grouping of link ${String(link.offer_id)} into brand ${String(brandId)}`,
+            `grouping of link ${link.offer_id} into brand ${brandId}`,
           );
         }
 
@@ -429,18 +372,10 @@ export class BrandGroupingService {
         // must be in no brand or in this one, as the preview checked. The
         // write holds it in this unit, so a join or Attach of the campaign
         // racing this Apply conflicts and the campaign is never split.
-        const moved = links.map(
-          (link) =>
-            offerById.get(String(link.offer_id)) ?? { _id: link.offer_id },
+        const movedRows = links.map((link) =>
+          involveRow(offerById.get(link.offer_id) ?? { _id: link.offer_id }),
         );
-        if (
-          !(await holdInvolveDuplicates(
-            this.offerModel,
-            moved,
-            brandId,
-            session,
-          ))
-        ) {
+        if (!(await this.port.holdDuplicates(movedRows, brandId, tx))) {
           throw new ConflictException(
             'Another row of the same Involve campaign was put in another brand while you were grouping. Preview again.',
           );
@@ -455,24 +390,19 @@ export class BrandGroupingService {
           // transaction. Without transactions it runs after the link writes,
           // so a delete in between is still caught, and Undo looks again
           // after its delete for the other order.
-          const res = await this.brandModel.updateOne(
-            { _id: brandId, disabled: { $ne: true } },
-            { $set: { updatedAt: new Date() } },
-            options,
-          );
-          if (res.matchedCount !== 1) {
+          const live = await this.port.touchLiveBrand(brandId, tx);
+          if (!live) {
             throw new ConflictException(
               `${preview.brand.name} was deleted or switched off while you were grouping. Preview again.`,
             );
           }
         }
 
-        const [created] = await this.groupingModel.create([record], options);
+        const groupingId = await this.port.createGrouping(record, tx);
         compensate(
-          () => this.groupingModel.deleteOne({ _id: created._id }),
-          `grouping record ${String(created._id)}`,
+          () => this.port.discardGrouping(groupingId),
+          `grouping record ${groupingId}`,
         );
-        const groupingId = String(created._id);
         await this.activity.appendRequired(
           {
             actor_type: 'admin',
@@ -480,13 +410,13 @@ export class BrandGroupingService {
             actor_label: actor.label,
             action: 'brand.grouping.applied',
             entity_type: 'brand',
-            entity_id: String(brandId),
+            entity_id: brandId,
             summary: `Grouped ${links.length} links into ${preview.brand.name} (${country})${movedSummary(movedFrom.length)}`,
             metadata: {
               ...activityGeoMetadata([country], access),
               grouping_id: groupingId,
               country,
-              offer_ids: links.map((l) => String(l.offer_id)),
+              offer_ids: links.map((l) => l.offer_id),
               moved_from: movedFrom,
               brand_created: isNew,
               brand_before: brandBefore,
@@ -495,7 +425,7 @@ export class BrandGroupingService {
           },
           session,
         );
-        return { ...record, _id: created._id } as GroupingRecord;
+        return { ...record, _id: groupingId } as GroupingRecord;
       });
       return { grouping: this.view(saved), preview };
     } catch (error) {
@@ -503,7 +433,7 @@ export class BrandGroupingService {
       // whichever way the loser failed, return the winner's result.
       const winner = await this.findByRequest(dto.request_id);
       if (winner) return this.replay(winner, payloadHash);
-      if (isDuplicateKey(error)) {
+      if (error instanceof DuplicateKeyError) {
         // Otherwise another admin created a brand with this name meanwhile.
         throw new ConflictException(
           `A brand called "${preview.brand.name}" was just created. Preview again.`,
@@ -521,9 +451,7 @@ export class BrandGroupingService {
     if (!Types.ObjectId.isValid(id)) {
       throw new BadRequestException('Invalid grouping id.');
     }
-    const grouping = (await this.groupingModel
-      .findById(oid(id))
-      .lean()) as GroupingRecord | null;
+    const grouping = await this.port.findGrouping(id);
     if (!grouping) throw new NotFoundException('Grouping not found.');
     assertInScope([grouping.country], access.countrySet);
     if (grouping.status === 'undone') return { grouping: this.view(grouping) };
@@ -531,13 +459,14 @@ export class BrandGroupingService {
       // Undo may put back an existing brand's logo and cover, so the admin
       // must be allowed to change that brand, as Apply required.
       if (!grouping.brand_created) {
-        const brand = (await this.brandModel
-          .findById(grouping.brand_id, BRAND_FIELDS)
-          .lean()) as unknown as GroupingBrand | null;
+        const brand = (await this.port.brandById(
+          grouping.brand_id,
+        )) as unknown as GroupingBrand | null;
         if (brand) {
-          const members = (await this.offerModel
-            .find({ brand_id: brand._id }, 'countries countries_iso')
-            .lean()) as unknown as GroupingOffer[];
+          const members = (await this.port.offersOfBrand(
+            idOf(brand),
+            'markets',
+          )) as unknown as GroupingOffer[];
           assertBrandMutable({
             isGlobal: brand.is_global,
             defaultCountry: brand.default_country,
@@ -546,12 +475,10 @@ export class BrandGroupingService {
           });
         }
       }
-      const offers = (await this.offerModel
-        .find(
-          { _id: { $in: grouping.links.map((l) => l.offer_id) } },
-          'countries countries_iso',
-        )
-        .lean()) as unknown as GroupingOffer[];
+      const offers = (await this.port.offersByIds(
+        grouping.links.map((l) => l.offer_id),
+        'markets',
+      )) as unknown as GroupingOffer[];
       for (const offer of offers) {
         assertOfferWritable(tokensFromOffer(offer), access);
       }
@@ -564,19 +491,20 @@ export class BrandGroupingService {
       const returning = new Map<string, GroupingOffer[]>();
       for (const link of grouping.links) {
         if (!link.before_brand_id) continue;
-        const offer = offerById.get(String(link.offer_id));
+        const offer = offerById.get(link.offer_id);
         if (!offer) continue;
-        const key = String(link.before_brand_id);
+        const key = link.before_brand_id;
         returning.set(key, [...(returning.get(key) ?? []), offer]);
       }
       for (const [sourceId, back] of returning) {
-        const source = (await this.brandModel
-          .findById(oid(sourceId), BRAND_FIELDS)
-          .lean()) as unknown as GroupingBrand | null;
+        const source = (await this.port.brandById(
+          sourceId,
+        )) as unknown as GroupingBrand | null;
         if (!source) continue;
-        const members = (await this.offerModel
-          .find({ brand_id: source._id }, 'countries countries_iso')
-          .lean()) as unknown as GroupingOffer[];
+        const members = (await this.port.offersOfBrand(
+          idOf(source),
+          'markets',
+        )) as unknown as GroupingOffer[];
         assertBrandMutable({
           isGlobal: source.is_global,
           defaultCountry: source.default_country,
@@ -590,8 +518,8 @@ export class BrandGroupingService {
 
     const brandId = grouping.brand_id;
     try {
-      const updated = await this.inOneUnit(async (session, compensate) => {
-        const options = session ? { session } : undefined;
+      const updated = await this.inOneUnit(async (tx, compensate) => {
+        const session = this.sessionOf(tx);
         const reverted: string[] = [];
         // Every link not put back; `sourceDeleted` are the ones among them
         // that stayed because the brand they came from was deleted.
@@ -599,50 +527,47 @@ export class BrandGroupingService {
         const sourceDeleted: string[] = [];
         const notes: string[] = [];
         for (const link of grouping.links) {
-          const res = await this.offerModel.updateOne(
-            { _id: link.offer_id, brand_id: brandId },
-            link.before_brand_id
-              ? { $set: { brand_id: link.before_brand_id } }
-              : { $unset: { brand_id: 1 } },
-            options,
+          const matched = await this.port.revertLink(
+            link.offer_id,
+            brandId,
+            link.before_brand_id,
+            tx,
           );
-          if (res.matchedCount === 1 && link.before_brand_id) {
+          if (matched && link.before_brand_id) {
             // A moved link goes back only into a brand that is still there:
             // an emptied brand may have been deleted since, which switches
             // it off (customers no longer see its links) or removes it.
             // Writing it makes a racing delete conflict, as in Apply; without
             // transactions it runs after the link write for the same reason.
-            const back = await this.brandModel.updateOne(
-              { _id: link.before_brand_id, disabled: { $ne: true } },
-              { $set: { updatedAt: new Date() } },
-              options,
+            const back = await this.port.touchLiveBrand(
+              link.before_brand_id,
+              tx,
             );
-            if (back.matchedCount !== 1) {
-              await this.offerModel.updateOne(
-                { _id: link.offer_id, brand_id: link.before_brand_id },
-                { $set: { brand_id: brandId } },
-                options,
+            if (!back) {
+              await this.port.moveLink(
+                link.offer_id,
+                link.before_brand_id,
+                brandId,
+                tx,
               );
-              skipped.push(String(link.offer_id));
-              sourceDeleted.push(String(link.offer_id));
+              skipped.push(link.offer_id);
+              sourceDeleted.push(link.offer_id);
               continue;
             }
           }
-          if (res.matchedCount === 1) {
-            reverted.push(String(link.offer_id));
+          if (matched) {
+            reverted.push(link.offer_id);
             compensate(
               () =>
-                this.offerModel.updateOne(
-                  {
-                    _id: link.offer_id,
-                    brand_id: link.before_brand_id ?? null,
-                  },
-                  { $set: { brand_id: brandId } },
+                this.port.regroupLink(
+                  link.offer_id,
+                  link.before_brand_id,
+                  brandId,
                 ),
-              `undo of grouping ${String(grouping._id)}, link ${String(link.offer_id)}`,
+              `undo of grouping ${grouping._id}, link ${link.offer_id}`,
             );
           } else {
-            skipped.push(String(link.offer_id));
+            skipped.push(link.offer_id);
           }
         }
         // #5549 review: a link going back into the brand it came from must
@@ -652,41 +577,30 @@ export class BrandGroupingService {
         // transaction it is checked after the links moved). Refused, not
         // skipped: a partial Undo would leave this grouping's links in two
         // places, and the admin can move the other row first, then Undo.
-        const goingBack = new Map<string, Types.ObjectId[]>();
+        const goingBack = new Map<string, string[]>();
         for (const link of grouping.links) {
           if (!link.before_brand_id) continue;
-          if (!reverted.includes(String(link.offer_id))) continue;
-          const key = String(link.before_brand_id);
+          if (!reverted.includes(link.offer_id)) continue;
+          const key = link.before_brand_id;
           goingBack.set(key, [...(goingBack.get(key) ?? []), link.offer_id]);
         }
         if (goingBack.size > 0) {
-          const rows = (await this.offerModel
-            .find(
-              { _id: { $in: [...goingBack.values()].flat() } },
-              'source offer_id',
-            )
-            .session(session ?? null)
-            .lean()) as unknown as InvolveRow[];
+          const rows = await this.port.involveFieldsOf(
+            [...goingBack.values()].flat(),
+            tx,
+          );
           for (const [into, ids] of goingBack) {
             const going = rows.filter((row) =>
-              ids.some((id) => String(id) === String(row._id)),
+              ids.some((offerId) => offerId === String(row._id)),
             );
-            if (
-              !(await holdInvolveDuplicates(
-                this.offerModel,
-                going,
-                oid(into),
-                session,
-              ))
-            ) {
+            if (!(await this.port.holdDuplicates(going, into, tx))) {
               // Ids only. Moving the other row alone into the old brand is
               // itself refused (it would split the campaign the other way),
               // so the words give the two ways that work.
-              const held = await duplicateHeldElsewhere(
-                this.offerModel,
+              const held = await this.port.duplicateHeldElsewhere(
                 going,
-                oid(into),
-                session,
+                into,
+                tx,
               );
               const link = held?.row ?? 'a link';
               const other = held
@@ -715,24 +629,12 @@ export class BrandGroupingService {
         let brandRemoved = false;
         let mediaRestored = false;
         if (grouping.brand_created) {
-          const remaining = await this.offerModel
-            .countDocuments({ brand_id: brandId })
-            .session(session ?? null)
-            .exec();
-          const routes = await this.routeModel
-            .countDocuments({ brand_id: brandId })
-            .session(session ?? null)
-            .exec();
+          const remaining = await this.port.countLinks(brandId, tx);
+          const routes = await this.port.countRoutes(brandId, tx);
           // A later grouping that moved links out of this brand puts them
           // back here on its own Undo; removing the brand would leave them
           // where they are instead.
-          const movedOut = await this.groupingModel
-            .countDocuments({
-              status: 'applied',
-              'links.before_brand_id': brandId,
-            })
-            .session(session ?? null)
-            .exec();
+          const movedOut = await this.port.countGroupingsMovingOut(brandId, tx);
           // Links that stayed because their old brand was deleted were in
           // the grouping, not added after it.
           const added = Math.max(0, remaining - sourceGone);
@@ -753,35 +655,23 @@ export class BrandGroupingService {
               'Another grouping moved links out of this brand, so it was kept. Undoing that grouping puts them back here.',
             );
           } else {
-            const brand = await this.brandModel
-              .findById(brandId)
-              .session(session ?? null)
-              .lean();
+            const brand = await this.port.copyBrand(brandId, tx);
             if (brand) {
-              await this.brandModel.deleteOne({ _id: brandId }, options);
+              await this.port.deleteBrand(brandId, tx);
               // Without transactions an Apply can add a link between the
               // count and the delete; look again and put the brand back
               // exactly as it was, so no link points at a removed brand.
-              const joined = await this.offerModel
-                .countDocuments({ brand_id: brandId })
-                .session(session ?? null)
-                .exec();
+              const joined = await this.port.countLinks(brandId, tx);
               if (joined > 0) {
-                await this.brandModel.collection.insertOne(
-                  brand as unknown as Record<string, unknown>,
-                  options,
-                );
+                await this.port.reinsertBrand(brand, tx);
                 notes.push(
                   'A link was added to the brand while it was being undone, so the brand was kept.',
                 );
               } else {
                 brandRemoved = true;
                 compensate(
-                  () =>
-                    this.brandModel.collection.insertOne(
-                      brand as unknown as Record<string, unknown>,
-                    ),
-                  `undo of grouping ${String(grouping._id)}, brand ${String(brandId)}`,
+                  () => this.port.putBrandBack(brand),
+                  `undo of grouping ${grouping._id}, brand ${brandId}`,
                 );
               }
             }
@@ -792,24 +682,23 @@ export class BrandGroupingService {
             grouping.brand_after,
           );
           if (fields.length) {
-            const filter: Record<string, unknown> = { _id: brandId };
-            for (const field of fields) {
-              filter[field] = grouping.brand_after[field] ?? null;
-            }
-            const res = await this.brandModel.updateOne(
-              filter,
-              restoreUpdate(grouping.brand_before, fields),
-              options,
+            const restored = await this.port.restoreBrandMedia(
+              brandId,
+              fields,
+              grouping.brand_after,
+              grouping.brand_before,
+              tx,
             );
-            if (res.matchedCount === 1) {
+            if (restored) {
               mediaRestored = true;
               compensate(
                 () =>
-                  this.brandModel.updateOne(
-                    { _id: brandId },
-                    restoreUpdate(grouping.brand_after, fields),
+                  this.port.putBrandMediaBack(
+                    brandId,
+                    fields,
+                    grouping.brand_after,
                   ),
-                `undo of grouping ${String(grouping._id)}, media of brand ${String(brandId)}`,
+                `undo of grouping ${grouping._id}, media of brand ${brandId}`,
               );
             } else {
               notes.push(
@@ -827,33 +716,19 @@ export class BrandGroupingService {
           media_restored: mediaRestored,
           notes,
         };
-        const done = (await this.groupingModel
-          .findOneAndUpdate(
-            { _id: grouping._id, status: 'applied' },
-            {
-              $set: {
-                status: 'undone',
-                undone_by: { id: actor.id, label: actor.label },
-                undone_at: new Date(),
-                undo_result: undoResult,
-              },
-            },
-            { ...options, returnDocument: 'after' },
-          )
-          .lean()) as GroupingRecord | null;
+        const done = await this.port.markUndone(
+          grouping._id,
+          { id: actor.id, label: actor.label },
+          new Date(),
+          undoResult,
+          tx,
+        );
         if (!done) {
           throw new ConflictException('This grouping was already undone.');
         }
         compensate(
-          () =>
-            this.groupingModel.updateOne(
-              { _id: grouping._id },
-              {
-                $set: { status: 'applied' },
-                $unset: { undone_by: 1, undone_at: 1, undo_result: 1 },
-              },
-            ),
-          `undo of grouping ${String(grouping._id)}, its record`,
+          () => this.port.reopenGrouping(grouping._id),
+          `undo of grouping ${grouping._id}, its record`,
         );
         await this.activity.appendRequired(
           {
@@ -862,11 +737,11 @@ export class BrandGroupingService {
             actor_label: actor.label,
             action: 'brand.grouping.undone',
             entity_type: 'brand',
-            entity_id: String(brandId),
+            entity_id: brandId,
             summary: `Undid grouping of ${reverted.length} links into ${text(grouping.brand_after.brand_name)} (${grouping.country})`,
             metadata: {
               ...activityGeoMetadata([grouping.country], access),
-              grouping_id: String(grouping._id),
+              grouping_id: grouping._id,
               country: grouping.country,
               reverted,
               skipped,
@@ -886,9 +761,7 @@ export class BrandGroupingService {
     } catch (error) {
       // A second Undo racing this one: return the finished record instead.
       if (error instanceof ConflictException) {
-        const now = (await this.groupingModel
-          .findById(grouping._id)
-          .lean()) as GroupingRecord | null;
+        const now = await this.port.findGrouping(grouping._id);
         if (now?.status === 'undone') return { grouping: this.view(now) };
       }
       throw error;
@@ -899,19 +772,15 @@ export class BrandGroupingService {
     query: ListBrandGroupingsQueryDto,
     access: AdminGeoAccess,
   ): Promise<{ data: BrandGroupingView[] }> {
-    const filter: Record<string, unknown> = {};
+    let scope: GroupingScope = { by: 'every-market' };
     if (query.country) {
       const country = marketOf(query.country);
       assertInScope([country], access.countrySet);
-      filter.country = country;
+      scope = { by: 'market', market: country };
     } else if (!isHqCountrySet(access.countrySet)) {
-      filter.country = { $in: [...access.countrySet] };
+      scope = { by: 'markets', markets: [...access.countrySet] };
     }
-    const rows = (await this.groupingModel
-      .find(filter)
-      .sort({ applied_at: -1 })
-      .limit(query.limit ?? 20)
-      .lean()) as GroupingRecord[];
+    const rows = await this.port.listGroupings(scope, query.limit ?? 20);
     return { data: rows.map((row) => this.view(row)) };
   }
 
@@ -932,9 +801,10 @@ export class BrandGroupingService {
       }
     }
 
-    const found = (await this.offerModel
-      .find({ _id: { $in: ids.map(oid) } }, OFFER_FIELDS)
-      .lean()) as unknown as GroupingOffer[];
+    const found = (await this.port.offersByIds(
+      ids,
+      'planner',
+    )) as unknown as GroupingOffer[];
     const byId = new Map(found.map((o) => [idOf(o), o]));
     const offers = ids
       .map((id) => byId.get(id))
@@ -946,13 +816,14 @@ export class BrandGroupingService {
 
     let target: GroupingTarget;
     if (dto.brand_id) {
-      const brand = (await this.brandModel
-        .findById(oid(dto.brand_id), BRAND_FIELDS)
-        .lean()) as unknown as GroupingBrand | null;
+      const brand = (await this.port.brandById(
+        dto.brand_id,
+      )) as unknown as GroupingBrand | null;
       if (!brand) throw new NotFoundException('Brand not found.');
-      const members = (await this.offerModel
-        .find({ brand_id: brand._id }, OFFER_FIELDS)
-        .lean()) as unknown as GroupingOffer[];
+      const members = (await this.port.offersOfBrand(
+        idOf(brand),
+        'planner',
+      )) as unknown as GroupingOffer[];
       assertBrandMutable({
         isGlobal: brand.is_global,
         defaultCountry: brand.default_country,
@@ -962,11 +833,7 @@ export class BrandGroupingService {
       target = { kind: 'existing', brand, members };
     } else {
       const slug = slugifyBrandName(brandName);
-      const taken = slug
-        ? ((await this.brandModel
-            .findOne({ brand_slug: slug }, '_id brand_name')
-            .lean()) as { _id: unknown; brand_name?: string } | null)
-        : null;
+      const taken = slug ? await this.port.brandBySlug(slug) : null;
       target = {
         kind: 'new',
         name: brandName,
@@ -988,16 +855,14 @@ export class BrandGroupingService {
     // Links in another brand move out of it: read that brand, its links and
     // its routes, so the preview can say what it loses (slice B).
     const others = otherIds.length
-      ? ((await this.brandModel
-          .find({ _id: { $in: otherIds.map(oid) } }, BRAND_FIELDS)
-          .lean()) as unknown as GroupingBrand[])
+      ? ((await this.port.brandsByIds(otherIds)) as unknown as GroupingBrand[])
       : [];
     const currentMembers = new Map<string, GroupingOffer[]>();
     const routedLinkIds = new Set<string>();
     if (otherIds.length) {
-      const members = (await this.offerModel
-        .find({ brand_id: { $in: otherIds.map(oid) } }, OFFER_FIELDS)
-        .lean()) as unknown as GroupingOffer[];
+      const members = (await this.port.offersOfBrands(
+        otherIds,
+      )) as unknown as GroupingOffer[];
       for (const member of members) {
         const key = String(member.brand_id);
         currentMembers.set(key, [...(currentMembers.get(key) ?? []), member]);
@@ -1015,18 +880,10 @@ export class BrandGroupingService {
       const moving = offers.filter(
         (o) => o.brand_id && otherIds.includes(String(o.brand_id)),
       );
-      const routes = (await this.routeModel
-        .find(
-          {
-            brand_id: { $in: otherIds.map(oid) },
-            integration_id: { $in: moving.map((o) => o._id) },
-          },
-          'brand_id integration_id',
-        )
-        .lean()) as unknown as Array<{
-        brand_id: unknown;
-        integration_id: unknown;
-      }>;
+      const routes = await this.port.routesBetween(
+        otherIds,
+        moving.map((o) => idOf(o)),
+      );
       for (const route of routes) {
         const offer = moving.find(
           (o) => idOf(o) === String(route.integration_id),
@@ -1038,9 +895,8 @@ export class BrandGroupingService {
     }
 
     // #5549: a link whose Involve duplicate row is in another brand.
-    const splitLinkIds = await rowsSplitFromDuplicate(
-      this.offerModel,
-      offers,
+    const splitLinkIds = await this.port.offersSplitFromDuplicate(
+      offers.map(involveRow),
       targetId,
     );
 
@@ -1061,20 +917,28 @@ export class BrandGroupingService {
 
   /** The unit grouping and the brand join share (`brand-grouping.unit.ts`). */
   private inOneUnit<T>(
-    work: (
-      session: ClientSession | undefined,
-      compensate: Compensate,
-    ) => Promise<T>,
+    work: (tx: TransactionToken | null, compensate: Compensate) => Promise<T>,
   ): Promise<T> {
-    return runInOneUnit(this.categoryIntegrity, work);
+    return runInOneUnitWithTx(this.categoryIntegrity, work);
+  }
+
+  /**
+   * The MongoDB session of the unit's transaction (undefined without one), for
+   * the two callers that still take a session: the admin activity row
+   * (`AdminActivityService.appendRequired`) and the media registry's touch
+   * (`touchAttachInSession`). Every other write goes through the port with the
+   * token. This is the one reference to `mongoSessionOf` in this file, so it is
+   * the one named exception the model-injection lint will need when the folder
+   * is listed (#6402 Part 39; the admin activity module moves in Part 3).
+   */
+  private sessionOf(tx: TransactionToken | null): ClientSession | undefined {
+    return tx ? mongoSessionOf(tx) : undefined;
   }
 
   private async findByRequest(
     requestId: string,
   ): Promise<GroupingRecord | null> {
-    return (await this.groupingModel
-      .findOne({ request_id: requestId })
-      .lean()) as GroupingRecord | null;
+    return this.port.findGroupingByRequest(requestId);
   }
 
   private replay(prior: GroupingRecord, payloadHash: string) {

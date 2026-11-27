@@ -6,18 +6,19 @@ import {
   Logger,
   Optional,
 } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ConfigService } from '@nestjs/config';
-import { Connection, Model } from 'mongoose';
 import { createHash, randomBytes } from 'crypto';
 import * as bcrypt from 'bcrypt';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import {
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
 import {
   AdminRole,
-  UserAdmin,
   roleHasAccess,
 } from './user-admin/schemas/user-admin.schema';
-import { AdminToken } from './schemas/admin-token.schema';
-import { AdminInviteState } from './schemas/admin-invite-state.schema';
+import { AdminInvitePort } from './admin-invite.port';
 import { EmailService } from 'src/email/email.service';
 import {
   emailMayHaveBeenDelivered,
@@ -62,32 +63,23 @@ function inviteInProgress(): ConflictException {
   });
 }
 
-const isDuplicateKeyError = (error: unknown): boolean =>
-  typeof error === 'object' &&
-  error !== null &&
-  'code' in error &&
-  (error as { code?: unknown }).code === 11000;
-
 /**
  * Admin invite + password-reset flows. Both issue a one-time, hashed, expiring
  * token (AdminToken) and email a link to the admin app; the link's page POSTs
- * the raw token back to accept-invite / reset-password.
+ * the raw token back to accept-invite / reset-password. The accounts, tokens
+ * and invite states are read and written through `AdminInvitePort` (#6402
+ * Part 17), and a reset's writes land together through `TransactionPort`.
  */
 @Injectable()
 export class AdminInviteService {
   private readonly logger = new Logger(AdminInviteService.name);
 
   constructor(
-    @InjectModel(UserAdmin.name)
-    private readonly userAdminModel: Model<UserAdmin>,
-    @InjectModel(AdminToken.name)
-    private readonly tokenModel: Model<AdminToken>,
-    @InjectModel(AdminInviteState.name)
-    private readonly inviteStateModel: Model<AdminInviteState>,
+    private readonly store: AdminInvitePort,
+    private readonly transactions: TransactionPort,
     private readonly emailService: EmailService,
     private readonly config: ConfigService,
     private readonly adminActivity: AdminActivityService,
-    @InjectConnection() private readonly connection: Connection,
     private readonly branded: BrandedEmailRenderer,
     // Provided by AdminModule; optional only so unit tests can build the
     // service positionally.
@@ -120,41 +112,22 @@ export class AdminInviteService {
     const now = new Date();
     const leaseExpiresAt = new Date(now.getTime() + INVITE_LEASE_MS);
 
-    try {
-      const state = await this.inviteStateModel
-        .findOneAndUpdate(
-          {
-            email,
-            $or: [
-              { leaseOwner: null },
-              { leaseExpiresAt: null },
-              { leaseExpiresAt: { $lte: now } },
-            ],
-          },
-          {
-            $set: { leaseOwner, leaseExpiresAt },
-            $setOnInsert: { email, activeTokenHash: null },
-          },
-          { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true },
-        )
-        .exec();
-
-      if (!state) {
-        throw inviteInProgress();
-      }
-
-      return {
-        leaseOwner,
-        previousActiveTokenHash: state.activeTokenHash?.trim() || null,
-      };
-    } catch (error) {
-      // With the unique email index, a locked existing row cannot match the
-      // update filter, so the attempted upsert loses with E11000.
-      if (error instanceof ConflictException || isDuplicateKeyError(error)) {
-        throw inviteInProgress();
-      }
-      throw error;
+    // A lease another sender still holds answers 'held' (the store refused
+    // the attempted row for this email); any other store failure rejects.
+    const state = await this.store.acquireInviteLease({
+      email,
+      leaseOwner,
+      now,
+      leaseExpiresAt,
+    });
+    if (state === 'held' || !state) {
+      throw inviteInProgress();
     }
+
+    return {
+      leaseOwner,
+      previousActiveTokenHash: state.activeTokenHash?.trim() || null,
+    };
   }
 
   private async releaseInviteLease(
@@ -162,12 +135,7 @@ export class AdminInviteService {
     leaseOwner: string,
   ): Promise<void> {
     try {
-      await this.inviteStateModel
-        .updateOne(
-          { email, leaseOwner },
-          { $set: { leaseOwner: null, leaseExpiresAt: null } },
-        )
-        .exec();
+      await this.store.releaseInviteLease(email, leaseOwner);
     } catch {
       // The bounded expiry prevents a failed compensation write from creating
       // a permanent lock. Never include the mailbox or lease value in logs.
@@ -211,10 +179,7 @@ export class AdminInviteService {
     // probe which emails already hold an admin account.
     assertCanGrantAdminRole(actor.role, role);
 
-    const existing = await this.userAdminModel
-      .findOne({ email: normalizedEmail })
-      .collation({ locale: 'en', strength: 2 })
-      .exec();
+    const existing = await this.store.findAdminByEmail(normalizedEmail);
     if (existing) {
       throw new BadRequestException('An admin with this email already exists');
     }
@@ -236,7 +201,7 @@ export class AdminInviteService {
       await this.acquireInviteLease(normalizedEmail);
     const raw = this.freshToken();
     const candidateTokenHash = this.hash(raw);
-    let candidateId: unknown = null;
+    let candidateId: string | null = null;
     // #5722 slice 1.3b: set when the send failed in a way that may still have
     // delivered the email. The new admin most likely holds this link, so it
     // is promoted as when the send is confirmed, instead of being deleted.
@@ -246,14 +211,12 @@ export class AdminInviteService {
       // The previous authoritative hash remains unchanged until the provider
       // acknowledges this replacement (or may have delivered it, #5722 slice
       // 1.3b) and the promotion below succeeds.
-      const candidate = await this.tokenModel.create({
+      const candidate = await this.store.createInviteToken({
         email: normalizedEmail,
-        purpose: 'invite',
         role,
         scope: assignedScope,
         tokenHash: candidateTokenHash,
         expiresAt: new Date(Date.now() + INVITE_TTL_MS),
-        usedAt: null,
       });
       candidateId = candidate._id;
 
@@ -274,19 +237,11 @@ export class AdminInviteService {
 
       // Matching the opaque lease owner prevents a timed-out sender from
       // overwriting a newer request that acquired the expired lease.
-      const promoted = await this.inviteStateModel
-        .findOneAndUpdate(
-          { email: normalizedEmail, leaseOwner },
-          {
-            $set: {
-              activeTokenHash: candidateTokenHash,
-              leaseOwner: null,
-              leaseExpiresAt: null,
-            },
-          },
-          { returnDocument: 'after' },
-        )
-        .exec();
+      const promoted = await this.store.promoteInviteToken({
+        email: normalizedEmail,
+        leaseOwner,
+        tokenHash: candidateTokenHash,
+      });
       if (!promoted) {
         throw new ConflictException(
           'This invitation attempt was superseded. Please try again.',
@@ -295,7 +250,7 @@ export class AdminInviteService {
     } catch (error) {
       if (candidateId) {
         try {
-          await this.tokenModel.deleteOne({ _id: candidateId }).exec();
+          await this.store.deleteTokenById(candidateId);
         } catch {
           this.logger.error(
             'Failed to remove an unacknowledged admin invite token.',
@@ -311,14 +266,10 @@ export class AdminInviteService {
     // candidate after this lease has been released.
     if (previousActiveTokenHash) {
       try {
-        await this.tokenModel
-          .deleteMany({
-            purpose: 'invite',
-            email: normalizedEmail,
-            tokenHash: previousActiveTokenHash,
-          })
-          .collation({ locale: 'en', strength: 2 })
-          .exec();
+        await this.store.retireInviteTokens({
+          email: normalizedEmail,
+          tokenHash: previousActiveTokenHash,
+        });
       } catch {
         this.logger.error('Failed to retire a previous admin invite token.');
       }
@@ -369,46 +320,35 @@ export class AdminInviteService {
     }
 
     const tokenHash = this.hash(token);
-    const rec = await this.tokenModel
-      .findOne({
-        tokenHash,
-        purpose: 'invite',
-        usedAt: null,
-        expiresAt: { $gt: new Date() },
-      })
-      .exec();
+    const rec = await this.store.findLiveInviteToken({
+      tokenHash,
+      now: new Date(),
+    });
 
     if (!rec || !adminEmailEquals(rec.email, normalizedEmail)) {
       throw new BadRequestException('Invalid or expired invitation');
     }
 
-    const inviteState = await this.inviteStateModel
-      .findOne({ email: normalizedEmail })
-      .exec();
+    const inviteState = await this.store.findInviteState(normalizedEmail);
     if (inviteState && inviteState.activeTokenHash !== tokenHash) {
       throw new BadRequestException('Invalid or expired invitation');
     }
 
-    const existing = await this.userAdminModel
-      .findOne({ email: normalizedEmail })
-      .collation({ locale: 'en', strength: 2 })
-      .exec();
+    const existing = await this.store.findAdminByEmail(normalizedEmail);
     if (existing) {
       throw new BadRequestException('An admin with this email already exists');
     }
 
     const username = input.username?.trim() || normalizedEmail.split('@')[0];
     const password = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
-    const created = await this.userAdminModel.create({
+    const created = await this.store.createAdmin({
       username,
       email: normalizedEmail,
       password,
       role: rec.role,
       scope: parseAdminGeoScope(rec.scope),
     });
-    await this.tokenModel
-      .updateOne({ _id: rec._id }, { usedAt: new Date() })
-      .exec();
+    await this.store.markTokenUsed({ id: rec._id, usedAt: new Date() });
 
     await this.adminActivity.append({
       actor_type: 'admin',
@@ -431,28 +371,20 @@ export class AdminInviteService {
   /** Email a reset link to an existing admin. Always returns generic success. */
   async forgotPassword(email: string): Promise<{ message: string }> {
     const normalizedEmail = normalizeAdminEmail(email);
-    const admin = await this.userAdminModel
-      .findOne({ email: normalizedEmail })
-      .collation({ locale: 'en', strength: 2 })
-      .exec();
+    const admin = await this.store.findAdminByEmail(normalizedEmail);
     if (admin) {
       const raw = this.freshToken();
-      await this.tokenModel
-        .deleteMany({
-          purpose: 'reset',
-          $or: [{ adminId: admin._id }, { email: normalizedEmail }],
-        })
-        .exec();
-
-      await this.tokenModel.create({
+      await this.store.clearResetTokens({
+        adminId: admin._id,
         email: normalizedEmail,
-        purpose: 'reset',
+      });
+
+      await this.store.createResetToken({
+        email: normalizedEmail,
         adminId: admin._id,
         sessionVersion: admin.session_version ?? 0,
-        role: null,
         tokenHash: this.hash(raw),
         expiresAt: new Date(Date.now() + RESET_TTL_MS),
-        usedAt: null,
       });
 
       const url = this.link('/reset-password', raw, normalizedEmail);
@@ -492,80 +424,50 @@ export class AdminInviteService {
     }
 
     const password = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
-    const session = await this.connection.startSession();
     let adminId: string | null = null;
 
-    try {
-      await session.withTransaction(async () => {
-        adminId = null;
-        const rec = await this.tokenModel
-          .findOneAndUpdate(
-            {
-              tokenHash: this.hash(token),
-              purpose: 'reset',
-              email: normalizedEmail,
-              usedAt: null,
-              expiresAt: { $gt: new Date() },
-            },
-            { $set: { usedAt: new Date() } },
-            { returnDocument: 'after', session },
-          )
-          .exec();
+    await this.transactions.run(async (tx) => {
+      adminId = null;
+      const rec = await this.store.consumeResetToken(
+        {
+          tokenHash: this.hash(token),
+          email: normalizedEmail,
+          notExpiredAt: new Date(),
+          usedAt: new Date(),
+        },
+        tx,
+      );
 
-        const tokenSessionVersion = rec?.sessionVersion;
-        if (
-          !rec?.adminId ||
-          !adminEmailEquals(rec.email, normalizedEmail) ||
-          typeof tokenSessionVersion !== 'number' ||
-          !Number.isSafeInteger(tokenSessionVersion) ||
-          tokenSessionVersion < 0
-        ) {
-          throw new BadRequestException('Invalid or expired reset link');
-        }
+      const tokenSessionVersion = rec?.sessionVersion;
+      if (
+        !rec?.adminId ||
+        !adminEmailEquals(rec.email, normalizedEmail) ||
+        typeof tokenSessionVersion !== 'number' ||
+        !Number.isSafeInteger(tokenSessionVersion) ||
+        tokenSessionVersion < 0
+      ) {
+        throw new BadRequestException('Invalid or expired reset link');
+      }
 
-        const versionFilter =
-          tokenSessionVersion === 0
-            ? {
-                $or: [
-                  { session_version: 0 },
-                  { session_version: { $exists: false } },
-                ],
-              }
-            : { session_version: tokenSessionVersion };
-        const result = await this.userAdminModel
-          .updateOne(
-            { _id: rec.adminId, ...versionFilter },
-            {
-              $set: { password },
-              $inc: { session_version: 1 },
-            },
-            { session },
-          )
-          .exec();
+      // Version 0 also matches an account stored with no generation (the
+      // store's compare-and-set keeps both representations).
+      const result = await this.store.resetAdminPassword(
+        {
+          adminId: rec.adminId,
+          sessionVersion: tokenSessionVersion,
+          passwordHash: password,
+        },
+        tx,
+      );
 
-        if (result.matchedCount !== 1) {
-          // Binding both identity and credential generation rejects a token
-          // after account recreation or another successful password reset.
-          throw new BadRequestException('Invalid or expired reset link');
-        }
-        adminId = String(rec.adminId);
-        await this.adminActivity.appendRequired(
-          {
-            actor_type: 'admin',
-            actor_id: adminId,
-            actor_label: normalizedEmail,
-            action: 'admin_user.password_reset',
-            entity_type: 'admin_user',
-            entity_id: adminId,
-            summary: `Reset password for admin user ${normalizedEmail}`,
-            metadata: { email: normalizedEmail },
-          },
-          session,
-        );
-      });
-    } finally {
-      await session.endSession();
-    }
+      if (result.matchedCount !== 1) {
+        // Binding both identity and credential generation rejects a token
+        // after account recreation or another successful password reset.
+        throw new BadRequestException('Invalid or expired reset link');
+      }
+      adminId = rec.adminId;
+      await this.appendResetActivity(adminId, normalizedEmail, tx);
+    });
 
     if (!adminId) {
       throw new BadRequestException('Invalid or expired reset link');
@@ -585,5 +487,32 @@ export class AdminInviteService {
     }
 
     return { message: 'Password updated. You can now sign in.' };
+  }
+
+  /**
+   * The reset's audit row, written in the reset's transaction.
+   * `AdminActivityService.appendRequired` still takes a MongoDB session, so
+   * this is the one reference to `mongoSessionOf` in this file, the named
+   * exception the lint keeps until the admin activity module moves behind the
+   * layer (#6402 Part 3).
+   */
+  private appendResetActivity(
+    adminId: string,
+    email: string,
+    tx: TransactionToken,
+  ): Promise<void> {
+    return this.adminActivity.appendRequired(
+      {
+        actor_type: 'admin',
+        actor_id: adminId,
+        actor_label: email,
+        action: 'admin_user.password_reset',
+        entity_type: 'admin_user',
+        entity_id: adminId,
+        summary: `Reset password for admin user ${email}`,
+        metadata: { email },
+      },
+      mongoSessionOf(tx),
+    );
   }
 }

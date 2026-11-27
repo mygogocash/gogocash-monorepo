@@ -1,0 +1,56 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/session/mcp/exchange",
+    "headers": {},
+    "body": {
+      "accessToken": "synthetic-access-token-admin-2"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "484",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1e4-WPqwIskdNaafZY9Rh0R2eEiksR4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "token": "<token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a001000000000000000002\",\"typ\":\"admin_access\",\"session_channel\":\"mcp\",\"email\":\"admin-2@example.invalid\",\"username\":\"Synthetic Admin 2\",\"role\":\"superadmin\",\"session_version\":3,\"session_generation\":\"recorded-generation-1\",\"iat\":4098426480,\"exp\":4098427380}>",
+      "expires_in": 900,
+      "writes_enabled": false
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "email": {
+            "$eq": "admin-2@example.invalid"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"email\":{\"$eq\":\"admin-2@example.invalid\"}},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "accessCheck": [
+      [
+        "synthetic-access-token-admin-2"
+      ]
+    ]
+  }
+}

@@ -1,0 +1,129 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/get-deep-link-list"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "126",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7e-YF0NaOnF/aQqbRK7QLzbzKEIl6g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T11:40:00.000Z",
+      "path": "/admin/get-deep-link-list"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/get-deep-link-list -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "Deeplink",
+        "method": "aggregate",
+        "nth": 1,
+        "call": [
+          [
+            {
+              "$lookup": {
+                "from": "offers",
+                "let": {
+                  "oid": "$offer_id",
+                  "src": {
+                    "$ifNull": [
+                      "$source",
+                      "involve"
+                    ]
+                  }
+                },
+                "pipeline": [
+                  {
+                    "$match": {
+                      "$expr": {
+                        "$and": [
+                          {
+                            "$eq": [
+                              {
+                                "$ifNull": [
+                                  "$source",
+                                  "involve"
+                                ]
+                              },
+                              "$$src"
+                            ]
+                          },
+                          {
+                            "$eq": [
+                              "$offer_id",
+                              "$$oid"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "$limit": 1
+                  }
+                ],
+                "as": "offer"
+              }
+            },
+            {
+              "$unwind": "$offer"
+            },
+            {
+              "$lookup": {
+                "from": "users",
+                "localField": "user_id",
+                "foreignField": "_id",
+                "pipeline": [
+                  {
+                    "$project": {
+                      "email": 1
+                    }
+                  }
+                ],
+                "as": "user"
+              }
+            },
+            {
+              "$unwind": "$user"
+            }
+          ]
+        ]
+      }
+    ]
+  }
+}

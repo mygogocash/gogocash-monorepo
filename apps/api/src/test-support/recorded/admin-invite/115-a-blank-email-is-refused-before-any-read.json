@@ -1,0 +1,35 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "invite",
+    "email": "   ",
+    "role": "editor",
+    "actor": {
+      "id": "synthetic-inviter-17",
+      "label": "inviter@example.invalid",
+      "role": "superadmin"
+    },
+    "scope": "<none>",
+    "access": "<HQ_ACCESS, the default>"
+  },
+  "output": {
+    "threw": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "Email is required",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "call": {
+    "call": "insertOne",
+    "index": "source_type_1_source_event_id_1"
+  },
+  "output": {
+    "ok": {
+      "threw": {
+        "name": "MongoServerError",
+        "code": 11000,
+        "codeName": null,
+        "message": "E11000 duplicate key error collection: <db>.quest_event_ingestions index: uniq_quest_event_ingestion dup key: { source_type: \"account_registration\", source_event_id: \"signup-unique\" }"
+      }
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "quest_event_ingestions",
+        "document": {
+          "source_type": "account_registration",
+          "source_event_id": "signup-unique",
+          "status": "processing"
+        },
+        "inTransaction": false
+      }
+    ],
+    "rows": {}
+  }
+}

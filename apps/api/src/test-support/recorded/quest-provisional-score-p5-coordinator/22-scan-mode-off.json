@@ -1,0 +1,17 @@
+{
+  "call": {
+    "service": "QuestProvisionalScoreCoordinator",
+    "method": "scheduledGapScan",
+    "mode": "off"
+  },
+  "output": {
+    "ok": true
+  },
+  "effects": {
+    "logs": [],
+    "jobs": [],
+    "leases": [],
+    "states": [],
+    "commands": []
+  }
+}

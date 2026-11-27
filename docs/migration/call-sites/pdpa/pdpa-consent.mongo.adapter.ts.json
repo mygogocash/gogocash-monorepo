@@ -1,0 +1,15 @@
+{
+  "file": "pdpa/pdpa-consent.mongo.adapter.ts",
+  "module": "pdpa",
+  "calls": 6,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "PdpaConsent",
+      "calls": 6,
+      "passingSession": 0
+    }
+  ]
+}

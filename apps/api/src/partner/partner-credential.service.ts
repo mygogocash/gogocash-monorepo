@@ -3,11 +3,7 @@ import {
   ConflictException,
   Injectable,
   Logger,
-  NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
-
 import {
   generateCredentialIdAndSecret,
   hashSecret,
@@ -15,10 +11,10 @@ import {
 } from './partner-crypto';
 import {
   PartnerCredential,
-  PartnerCredentialDocument,
   type PartnerCredentialEnv,
   type PartnerCredentialStatus,
 } from './schemas/partner-credential.schema';
+import { PartnerPort } from './partner.port';
 
 /** Public metadata view — never contains hash, salt, or plaintext. */
 export interface PartnerCredentialMetadata {
@@ -67,10 +63,7 @@ function toMetadata(doc: PartnerCredential): PartnerCredentialMetadata {
 export class PartnerCredentialService {
   private readonly logger = new Logger(PartnerCredentialService.name);
 
-  constructor(
-    @InjectModel(PartnerCredential.name)
-    private readonly credentialModel: Model<PartnerCredentialDocument>,
-  ) {}
+  constructor(private readonly partnerPort: PartnerPort) {}
 
   /**
    * Public metadata for one partner + env, most-recent-first. Never
@@ -82,12 +75,10 @@ export class PartnerCredentialService {
     env?: PartnerCredentialEnv,
   ): Promise<PartnerCredentialMetadata[]> {
     const key = normalizeKey(partnerKey);
-    const filter: Record<string, unknown> = { partner_key: key };
-    if (env) filter.env = env;
-    const docs = await this.credentialModel
-      .find(filter)
-      .sort({ created_at: -1 })
-      .lean();
+    const docs = await this.partnerPort.listPartnerCredentials({
+      partner_key: key,
+      env,
+    });
     return docs.map((d) => toMetadata(d as unknown as PartnerCredential));
   }
 
@@ -101,11 +92,10 @@ export class PartnerCredentialService {
     env: PartnerCredentialEnv,
   ): Promise<IssuedPartnerCredential> {
     const key = normalizeKey(partnerKey);
-    const activeCount = await this.credentialModel.countDocuments({
-      partner_key: key,
+    const activeCount = await this.partnerPort.countActivePartnerCredentials(
+      key,
       env,
-      status: 'active',
-    });
+    );
     if (activeCount >= MAX_ACTIVE_PER_PARTNER_ENV) {
       throw new ConflictException(
         `Partner "${key}" already has ${activeCount} active ${env} credentials. Revoke one before issuing another.`,
@@ -114,7 +104,7 @@ export class PartnerCredentialService {
 
     const { credentialId, plaintextSecret } = generateCredentialIdAndSecret();
     const { secretHash, secretSalt } = await hashSecret(plaintextSecret);
-    const doc = await this.credentialModel.create({
+    const doc = await this.partnerPort.createPartnerCredential({
       partner_key: key,
       credential_id: credentialId,
       env,
@@ -126,7 +116,7 @@ export class PartnerCredentialService {
     // The plaintext leaves this function exactly once, and only via the
     // return value — never via the logger, never via the schema.
     return {
-      ...toMetadata(doc),
+      ...toMetadata(doc as unknown as PartnerCredential),
       plaintext_secret: plaintextSecret,
     };
   }
@@ -149,26 +139,22 @@ export class PartnerCredentialService {
     env: PartnerCredentialEnv;
   } | null> {
     if (!credentialId || !plaintextSecret) return null;
-    const doc = await this.credentialModel
-      .findOne({ credential_id: credentialId })
-      .select('+secret_hash +secret_salt')
-      .exec();
+    const doc =
+      await this.partnerPort.findPartnerCredentialForVerify(credentialId);
     if (!doc) return null;
-    if (doc.status !== 'active') return null;
+    const row = doc as unknown as PartnerCredential;
+    if (row.status !== 'active') return null;
     const ok = await verifySecret(
       plaintextSecret,
-      doc.secret_hash,
-      doc.secret_salt,
+      row.secret_hash,
+      row.secret_salt,
     );
     if (!ok) return null;
     // Best-effort last_used_at bump — a failure here is not fatal and
     // must not turn a successful auth into a 5xx. The next verify will
     // re-bump.
-    void this.credentialModel
-      .updateOne(
-        { credential_id: credentialId },
-        { $set: { last_used_at: new Date() } },
-      )
+    void this.partnerPort
+      .touchPartnerCredentialLastUsed(credentialId, new Date())
       .catch((error: unknown) => {
         this.logger.warn(
           `last_used_at update failed for ${credentialId}: ${
@@ -177,9 +163,9 @@ export class PartnerCredentialService {
         );
       });
     return {
-      partner_key: doc.partner_key,
-      credential_id: doc.credential_id,
-      env: doc.env,
+      partner_key: row.partner_key,
+      credential_id: row.credential_id,
+      env: row.env,
     };
   }
 
@@ -192,20 +178,11 @@ export class PartnerCredentialService {
     credentialId: string,
   ): Promise<PartnerCredentialMetadata> {
     const key = normalizeKey(partnerKey);
-    const doc = await this.credentialModel.findOne({
-      partner_key: key,
-      credential_id: credentialId,
-    });
-    if (!doc) {
-      throw new NotFoundException(
-        `Credential "${credentialId}" not found for partner "${key}".`,
-      );
-    }
-    if (doc.status === 'active') {
-      doc.status = 'revoked';
-      await doc.save();
-    }
-    return toMetadata(doc);
+    const doc = await this.partnerPort.revokePartnerCredential(
+      key,
+      credentialId,
+    );
+    return toMetadata(doc as unknown as PartnerCredential);
   }
 }
 

@@ -1,0 +1,71 @@
+{
+  "call": {
+    "method": "GET",
+    "path": "/legal-documents/terms-of-service/versions/8.0"
+  },
+  "output": {
+    "status": 404,
+    "headers": {
+      "content-length": "158",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9e-LlL/zhFJLsEKxTVnaNU58EVYX5s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Legal document version not found",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/legal-documents/terms-of-service/versions/8.0"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_documents",
+        "filter": {
+          "slug": "terms-of-service",
+          "archived_at": null
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "slug": "terms-of-service",
+          "version": "8.0",
+          "publication_status": {
+            "$in": [
+              "published",
+              "scheduled"
+            ]
+          },
+          "effective_at": {
+            "$lte": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "GET /legal-documents/terms-of-service/versions/8.0 -> 404: Legal document version not found",
+          "NotFoundException: Legal document version not found"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

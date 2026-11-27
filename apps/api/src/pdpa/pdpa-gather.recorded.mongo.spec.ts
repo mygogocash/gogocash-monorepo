@@ -52,12 +52,12 @@ import {
 import {
   SpendCategory,
   SpendCategorySchema,
-} from 'src/spend/schemas/spend-category.schema';
-import { SpendTx, SpendTxSchema } from 'src/spend/schemas/spend-tx.schema';
+} from 'src/spend-data/schemas/spend-category.schema';
+import { SpendTx, SpendTxSchema } from 'src/spend-data/schemas/spend-tx.schema';
 import {
   SpendWallet,
   SpendWalletSchema,
-} from 'src/spend/schemas/spend-wallet.schema';
+} from 'src/spend-data/schemas/spend-wallet.schema';
 import { captureEveryLog } from 'src/test-support/capture-every-log';
 import {
   localMongoDatabaseUri,

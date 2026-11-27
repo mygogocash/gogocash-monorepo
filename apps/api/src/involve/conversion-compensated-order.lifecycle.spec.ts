@@ -330,6 +330,11 @@ function build(
       return query;
     }),
   };
+  const memberModel = {
+    findById: jest.fn((id: unknown) =>
+      queryReturning(users[String(id)] ?? null),
+    ),
+  };
   const service = new ConversionIngestService(
     store.model as never,
     offerModel as never,
@@ -341,12 +346,9 @@ function build(
       (options.compensationLookup === false
         ? undefined
         : walletAdjustments) as never,
+      memberModel as never,
     ),
-    {
-      findById: jest.fn((id: unknown) =>
-        queryReturning(users[String(id)] ?? null),
-      ),
-    } as never,
+    memberModel as never,
     lifecycle,
     undefined, // analytics
     undefined, // notifications

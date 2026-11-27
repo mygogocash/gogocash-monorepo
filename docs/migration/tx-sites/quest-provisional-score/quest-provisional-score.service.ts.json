@@ -1,0 +1,30 @@
+{
+  "file": "quest-provisional-score/quest-provisional-score.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "quest-provisional-score/quest-provisional-score.service.ts",
+      "enclosing": "QuestProvisionalScoreService.refreshPointDerivedProjection",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "pointModel",
+        "projectionModel",
+        "questModel",
+        "stateModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "QuestProvisionalScoreEnginePort.findPointById",
+        "QuestProvisionalScoreEnginePort.findQuestById",
+        "QuestProvisionalScoreEnginePort.findStates",
+        "QuestProvisionalScoreEnginePort.upsertProjection",
+        "sessionShaped",
+        "this.rebuildInToken",
+        "this.rebuildUserProjectionInSession"
+      ],
+      "unresolved": false
+    }
+  ]
+}

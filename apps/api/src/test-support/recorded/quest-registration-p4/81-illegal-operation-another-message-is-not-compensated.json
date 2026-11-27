@@ -1,0 +1,32 @@
+{
+  "call": {
+    "path": "transaction",
+    "gate": "other message"
+  },
+  "output": {
+    "ok": false,
+    "name": "Error",
+    "code": 20,
+    "codeName": "IllegalOperation",
+    "keyPattern": null,
+    "keyValue": null,
+    "message": "not a transaction problem"
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [],
+    "rows": {
+      "users": [],
+      "terms_acceptances": [],
+      "terms_decisions": [],
+      "quest_account_transitions": [],
+      "quest_outbox": [],
+      "points": []
+    },
+    "hooks": {
+      "notify": [],
+      "analytics": [],
+      "fence": []
+    }
+  }
+}

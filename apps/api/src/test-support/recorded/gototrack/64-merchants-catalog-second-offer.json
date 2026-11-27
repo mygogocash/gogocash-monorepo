@@ -1,0 +1,190 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/gototrack/merchants?country=TH"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1089",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"441-78MNTl3ah5t0l+gCKcfa/pJ/07k\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "merchant_id": "merchant-shopee",
+        "merchant_name": "Shopee",
+        "brand_id": "brand-shopee",
+        "brand_slug": "shopee",
+        "android_packages": [
+          "com.shopee.th"
+        ],
+        "domains": [
+          "shopee.co.th"
+        ],
+        "cashback_rate": "7.5%",
+        "affiliate_network": "involve",
+        "supported_platforms": [
+          "android",
+          "web"
+        ],
+        "enabled": true
+      },
+      {
+        "merchant_id": "merchant-lazada",
+        "merchant_name": "Lazada",
+        "brand_id": "brand-lazada",
+        "brand_slug": "lazada",
+        "android_packages": [],
+        "domains": [
+          "lazada.co.th"
+        ],
+        "cashback_rate": "5%",
+        "affiliate_network": "involve",
+        "supported_platforms": [
+          "android",
+          "web"
+        ],
+        "enabled": true
+      },
+      {
+        "merchant_id": "merchant-manual-review",
+        "merchant_name": "Manual Review Shop",
+        "brand_id": "brand-manual",
+        "brand_slug": "manual-review",
+        "android_packages": [
+          "com.manual.review"
+        ],
+        "domains": [],
+        "cashback_rate": "3%",
+        "affiliate_network": "involve",
+        "supported_platforms": [
+          "android"
+        ],
+        "enabled": true
+      },
+      {
+        "merchant_id": "offer-involve-5046",
+        "merchant_name": "TH Direct",
+        "brand_slug": "th-direct",
+        "android_packages": [],
+        "domains": [
+          "thdirect.co.th"
+        ],
+        "cashback_rate": "8%",
+        "affiliate_network": "involve",
+        "supported_platforms": [
+          "android",
+          "ios",
+          "web",
+          "line"
+        ],
+        "enabled": true
+      }
+    ]
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "gogosense_user_settings",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_detection_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_activation_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_screenshot_jobs",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_merchants",
+        "filter": {
+          "enabled": true
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "is_global": true
+                },
+                {
+                  "countries_iso": {
+                    "$in": [
+                      "TH",
+                      "INTERNATIONAL",
+                      "GLOBAL"
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "preview_url": 1,
+          "commission_store": 1,
+          "product_type": 1
+        }
+      }
+    ],
+    "AnalyticsService.capture": [],
+    "TrackingTapService": [],
+    "rows:gogosense_user_settings": [],
+    "rows:gogosense_detection_events": [],
+    "rows:gogosense_activation_events": [],
+    "rows:gogosense_screenshot_jobs": []
+  }
+}

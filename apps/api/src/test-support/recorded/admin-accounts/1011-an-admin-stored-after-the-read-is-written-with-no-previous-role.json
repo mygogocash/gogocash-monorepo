@@ -1,0 +1,166 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "update",
+    "id": "14a001000000000000000003",
+    "patch": {
+      "role": "approver"
+    },
+    "actor": {
+      "id": "synthetic-manager-14",
+      "label": "manager@example.invalid",
+      "role": "superadmin"
+    }
+  },
+  "output": {
+    "answered": {
+      "_id": {
+        "$oid": "14a001000000000000000003"
+      },
+      "username": "Synthetic Admin 3",
+      "email": "admin-3@example.invalid",
+      "role": "approver",
+      "session_version": 3,
+      "scope": {
+        "kind": "hq",
+        "regionIds": [],
+        "countryCodes": []
+      },
+      "createdAt": {
+        "$date": "2099-11-01T05:00:00.000Z"
+      },
+      "updatedAt": {
+        "$date": "2099-11-15T21:51:00.000Z"
+      },
+      "__v": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "14a001000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "14a001000000000000000003"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-11-15T21:51:00.000Z"
+            },
+            "role": "approver"
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-15T21:51:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "synthetic-manager-14",
+          "actor_label": "manager@example.invalid",
+          "action": "admin_user.updated",
+          "entity_type": "admin_user",
+          "entity_id": "14a001000000000000000003",
+          "summary": "Updated admin user admin-3@example.invalid",
+          "metadata": {
+            "email": "admin-3@example.invalid",
+            "role": "approver"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"14a001000000000000000003\"}},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify useradmins {\"findAndModify\":\"useradmins\",\"query\":{\"_id\":{\"$oid\":\"14a001000000000000000003\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"password\":0},\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T21:51:00.000Z\"},\"role\":\"approver\"}}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T21:51:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"synthetic-manager-14\",\"actor_label\":\"manager@example.invalid\",\"action\":\"admin_user.updated\",\"entity_type\":\"admin_user\",\"entity_id\":\"14a001000000000000000003\",\"summary\":\"Updated admin user admin-3@example.invalid\",\"metadata\":{\"email\":\"admin-3@example.invalid\",\"role\":\"approver\"},\"_id\":{\"$oid\":\"f44993c401030a0103000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "useradmins": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "14a001000000000000000003"
+            },
+            "createdAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "email": "admin-3@example.invalid",
+            "password": "<bcrypt, cost 04, of password C>",
+            "role": "approver",
+            "scope": {
+              "kind": "hq"
+            },
+            "session_version": 3,
+            "updatedAt": {
+              "$date": "2099-11-15T21:51:00.000Z"
+            },
+            "username": "Synthetic Admin 3"
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f44993c401030a0103000001"
+            },
+            "action": "admin_user.updated",
+            "actor_id": "synthetic-manager-14",
+            "actor_label": "manager@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "14a001000000000000000003",
+            "entity_type": "admin_user",
+            "metadata": {
+              "email": "admin-3@example.invalid",
+              "role": "approver"
+            },
+            "occurred_at": {
+              "$date": "2099-11-15T21:51:00.000Z"
+            },
+            "summary": "Updated admin user admin-3@example.invalid"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": [
+      {
+        "rival": "admin 3 is stored",
+        "after": "UserAdmin.findById",
+        "nth": 1
+      }
+    ]
+  }
+}

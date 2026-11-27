@@ -1,0 +1,55 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "acceptInvite",
+    "token": "<invite token 36>",
+    "email": "accept.admin@example.invalid",
+    "password": "<password A>"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admintokens",
+        "filter": {
+          "tokenHash": "<sha256 of invite token 36>",
+          "purpose": "invite",
+          "usedAt": null,
+          "expiresAt": {
+            "$gt": {
+              "$date": "2099-11-15T08:36:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admintokens {\"find\":\"admintokens\",\"filter\":{\"tokenHash\":\"<sha256 of invite token 36>\",\"purpose\":\"invite\",\"usedAt\":null,\"expiresAt\":{\"$gt\":{\"$date\":\"2099-11-15T08:36:00.000Z\"}}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": [
+      {
+        "failed": "AdminInviteState.findOne",
+        "nth": 1,
+        "call": [
+          {
+            "email": "accept.admin@example.invalid"
+          }
+        ]
+      }
+    ]
+  }
+}

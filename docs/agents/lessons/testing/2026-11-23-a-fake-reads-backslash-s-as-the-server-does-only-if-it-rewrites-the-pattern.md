@@ -1,0 +1,5 @@
+# A fake reads `\s` and `\S` as the server does only if it rewrites the pattern
+
+- Lesson: The shared `mongoFilterMatches` hands a `$regex` (a RegExp, a text pattern, or a regex inside `$in` or `$not`) to JavaScript as it is, and JavaScript's `\s` takes 25 characters where the server's takes the six ASCII ones. A fake store whose answers decide a guard written with `\s` or `\S` (`systemFlagMongoMatch()`'s `/\S/`, a `^\s*tmn\.` sub, an `^\s*approved\s*$` status) rewrites each pattern first: `\s` to `[\t\n\x0b\f\r ]`, `\S` to `[^\t\n\x0b\f\r ]`, and refuses `\S` inside a class. Then run the same parity rows (U+00A0, U+2028, U+3000, U+FEFF) on the fake and on real MongoDB, and pin the rewrite with all 25 characters in the fake's own spec.
+- Why: In #6405 Part 2 a guard applied to conversions only (the #6846 Open Low L2 mutant) died on real MongoDB through the withdrawal parity rows, but on a fake that read `/\S/` with JavaScript those rows answer "not the system's" with or without the guard, so CI could not see it. With the rewrite it fails 11 tests on the fake and 12 on MongoDB.
+- Source: #6405 (Part 2, `admin/transactions/testing/fake-transactions-store.ts`)

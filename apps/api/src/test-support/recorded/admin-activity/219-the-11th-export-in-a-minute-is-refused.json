@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/activity/export?actor_id=6402020a0000000000000000"
+  },
+  "response": {
+    "status": 429,
+    "headers": {
+      "content-length": "258",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"102-XonmJxU/r+DO+6bx01BBk7GwRVM\"",
+      "retry-after": "60",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 429,
+      "message": "You're making requests too quickly. Please wait a moment and try again.",
+      "code": "RATE_LIMITED",
+      "retry_after_seconds": 60,
+      "bucket": "client",
+      "timestamp": "2026-11-15T08:39:00.000Z",
+      "path": "/admin/activity/export?actor_id=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.warn",
+        "args": [
+          "rate-limit hit /admin/activity/export::127.0.0.1 (10/10) bucket=client"
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/activity/export?actor_id=[redacted] -> 429: You're making requests too quickly. Please wait a moment and try again.",
+          "HttpException: You're making requests too quickly. Please wait a moment and try again."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

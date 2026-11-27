@@ -22,19 +22,25 @@ Canonical: [knowledge/delivery/ci-workflows.md](../../../knowledge/delivery/ci-w
 
 ## Merge gate
 
-The check that must exist and **pass on the PR head SHA** is **`CI / CI gate`**.
+The check that must exist and **pass on the PR head SHA** is **`CI / CI gate`**
+from an app in `.depot/check-run-apps.json`. A run of that name from any other
+app does not count: any Depot job token can post one as app 219785.
 "Every listed check is green" is not enough if the gate never started.
 
 ```bash
-gh pr view <n> --json headRefOid,mergeable,mergeStateStatus,statusCheckRollup
+gh pr view <n> --json headRefOid,mergeable,mergeStateStatus
+.claude/skills/gogocash-card-delivery/scripts/gate.sh <n>
 ```
 
-Prefer REST check-runs on the commit over GraphQL rollup when a PAT cannot
-read Checks:
-
-```bash
-gh api "repos/mygogocash/gogocash-monorepo/commits/<sha>/check-runs?filter=latest&per_page=100"
-```
+Read the gate with the pinned reader `gate.sh`, never by name from
+`statusCheckRollup` or `check-runs?filter=latest`. It prints
+`<n> <head-sha> <status> <conclusion>` for the gate on that exact head. It
+reads every gate run there from the REST check runs (`filter=all`, every page),
+counts only the apps in that list, and prints an accepted run that failed or
+is still running. `none` means the gate has not started, or only another app
+posted one; `ERROR` means the read failed, never a pass. It reads the list in
+the checkout that holds the script: for a PR that changes the list, run it from
+a checkout of `main`.
 
 `gh run list` is mostly Dependabot `dynamic` runs. Depot jobs report as GitHub
 **check runs**, not classic Actions runs. Debug with:

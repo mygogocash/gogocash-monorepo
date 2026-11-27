@@ -1,0 +1,5 @@
+# Give a conditional stamp a valid value with its condition false
+
+- Lesson: When a value is stamped only under a condition (the referral window only when an inviter resolves), record one step where the provider answers a valid value and the condition is false, and expect no stamp in the answer or the row. Steps that send a valid value only with the condition true, or the condition false with no provider at all, cannot tell the gate from a stamp on every row. This is the write-side twin of `2026-11-21-decoy-the-false-side-of-a-conditional-scope-helper.md`, which covers a query scope.
+- Why: On #6918 every step with a window provider also had an inviter, so a mutant that read and stamped the window before the inviter check passed all 145 tests. In production the window provider is always composed, so every new account would have been stamped. Steps 137 (legacy path) and 138 (journal path) answer window 30 for an account with no inviter, and the same mutant now fails both by the answer and the users row.
+- Source: #6918 (re-check at 015f8a3, fix round 2)

@@ -14,8 +14,11 @@ import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { createHash, randomUUID } from 'node:crypto';
 import { ClientSession, Connection, Model, QueryFilter, Types } from 'mongoose';
 
-import { mongoEq, requireTrimmedString } from 'src/common/mongo-query';
+import { requireTrimmedString } from 'src/common/mongo-query';
 import { readMulterUploadBuffer } from 'src/common/multer-upload-buffer';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import {
   CommandOwnedStoredMediaAsset,
@@ -30,7 +33,11 @@ import { Category } from 'src/offer/schemas/category.schema';
 
 import { AggregatePolicyCommandDto } from './dto/aggregate-policy.dto';
 import {
-  inspectPolicyTransactionCapability,
+  PolicyAggregatePort,
+  type PolicyAggregateAttemptFence,
+  type PolicyAggregateNewCommand,
+} from './policy-aggregate.port';
+import {
   policyTransactionsUnsupportedError,
   type PolicyTransactionCapability,
 } from './policy-transaction-capability';
@@ -69,7 +76,8 @@ type CommandRow = {
   _id?: unknown;
   request_key: string;
   payload_hash: string;
-  category_id: Types.ObjectId;
+  /** The category id's 24-hex text, as the port answers it and takes it. */
+  category_id: unknown;
   status: CommandStatus;
   attempt_token: string;
   compensation_token?: string;
@@ -81,10 +89,12 @@ type CommandRow = {
   last_error?: string;
 };
 
-type AttemptFence = Pick<
-  CommandRow,
-  'request_key' | 'payload_hash' | 'category_id' | 'attempt_token'
->;
+type AttemptFence = {
+  request_key: string;
+  payload_hash: string;
+  category_id: Types.ObjectId;
+  attempt_token: string;
+};
 
 type CommandClaimStep =
   | { kind: 'claimed'; command: CommandRow }
@@ -189,12 +199,16 @@ function leaseIsActive(row: CommandRow, now: Date) {
   );
 }
 
-function expiredLeaseFilter(now: Date) {
+/** The attempt a fenced write acts for, and nothing else of the command. */
+function attemptOf(row: {
+  request_key: string;
+  payload_hash: string;
+  attempt_token: string;
+}): PolicyAggregateAttemptFence {
   return {
-    $or: [
-      { lease_expires_at: { $lte: now } },
-      { lease_expires_at: { $exists: false } },
-    ],
+    request_key: row.request_key,
+    payload_hash: row.payload_hash,
+    attempt_token: row.attempt_token,
   };
 }
 
@@ -235,6 +249,10 @@ export class PolicyAggregateService {
     @Inject(POLICY_CATEGORY_ID_FACTORY)
     private readonly idFactory: () => Types.ObjectId = () =>
       new Types.ObjectId(),
+    // Last, with `?` and no `@Optional()` (#6462 Part 12): a spec that builds
+    // the service by position may stop before it, and Nest still refuses to
+    // boot a module that does not provide it.
+    private readonly store?: PolicyAggregatePort,
   ) {}
 
   async execute(
@@ -380,7 +398,7 @@ export class PolicyAggregateService {
       return this.transactionCapabilityCache.value;
     }
 
-    const value = await inspectPolicyTransactionCapability(this.connection);
+    const value = await this.store.inspectTransactionCapability();
     this.transactionCapabilityCache = { checkedAt: now, value };
     return value;
   }
@@ -399,53 +417,41 @@ export class PolicyAggregateService {
   /** Recover abandoned command attempts without requiring a client retry. */
   async recoverExpiredCommands(limit = 25): Promise<number> {
     const now = new Date();
-    const rows = await this.commandModel
-      .find({
-        status: { $in: ['processing', 'compensating'] },
-        ...expiredLeaseFilter(now),
-      })
-      .limit(Math.min(Math.max(limit, 1), 100))
-      .lean();
+    const rows = await this.store.expiredCommands(
+      now,
+      Math.min(Math.max(limit, 1), 100),
+    );
     let recovered = 0;
     for (const raw of rows) {
       const row = asCommandRow(raw);
       if (!row.attempt_token) continue;
       if (row.status === 'processing') {
         if (row.planned_asset || row.upload_state) {
-          const moved = await this.categoryIntegrity.withIntegrityMutation(
-            (session) => this.moveExpiredToCompensating(row, now, session),
-          );
+          const moved =
+            await this.categoryIntegrity.withIntegrityMutationWithTx((tx) =>
+              this.moveExpiredToCompensating(row, now, tx),
+            );
           if (moved) {
             recovered += 1;
             await this.completeCompensation(asCommandRow(moved));
           }
         } else {
-          const failed = await this.categoryIntegrity.withIntegrityMutation(
-            (session) =>
-              this.commandModel
-                .findOneAndUpdate(
-                  {
-                    ...fenceFilter(row),
-                    status: 'processing',
-                    ...expiredLeaseFilter(now),
-                  },
-                  {
-                    $set: {
-                      status: 'failed',
-                      last_error: 'Expired policy save recovered without media',
-                    },
-                    $unset: { lease_expires_at: 1 },
-                  },
-                  { returnDocument: 'after', session },
-                )
-                .lean(),
-          );
+          const failed =
+            await this.categoryIntegrity.withIntegrityMutationWithTx((tx) =>
+              this.store.failExpiredAttempt(
+                attemptOf(row),
+                now,
+                'Expired policy save recovered without media',
+                tx,
+              ),
+            );
           if (failed) recovered += 1;
         }
       } else if (row.status === 'compensating') {
-        const renewed = await this.categoryIntegrity.withIntegrityMutation(
-          (session) => this.renewExpiredCompensation(row, now, session),
-        );
+        const renewed =
+          await this.categoryIntegrity.withIntegrityMutationWithTx((tx) =>
+            this.renewExpiredCompensation(row, now, tx),
+          );
         if (renewed) {
           recovered += 1;
           await this.completeCompensation(asCommandRow(renewed));
@@ -482,9 +488,7 @@ export class PolicyAggregateService {
     requestKey: string,
     payloadHash: string,
   ): Promise<AggregateResponse | undefined> {
-    const existing = await this.commandModel
-      .findOne({ request_key: mongoEq(requestKey) })
-      .lean();
+    const existing = await this.store.commandByRequestKey(requestKey, null);
     if (!existing) return undefined;
     if (existing.payload_hash !== payloadHash) {
       throw new ConflictException(
@@ -506,13 +510,18 @@ export class PolicyAggregateService {
     await this.assertSourceIdentityAvailable(
       nameNormalized,
       dto.category_id ? new Types.ObjectId(dto.category_id) : undefined,
+      null,
     );
     if (!dto.category_id) {
       buildPolicyUpdate(hashPolicy, {
         existingPolicy: false,
         requireBanner: true,
       });
-      const duplicate = await this.findDuplicateCategory(nameNormalized);
+      const duplicate = await this.findDuplicateCategory(
+        nameNormalized,
+        undefined,
+        null,
+      );
       if (duplicate) {
         throw new ConflictException(
           `A category named "${name}" already exists.`,
@@ -524,11 +533,9 @@ export class PolicyAggregateService {
     const categoryId = new Types.ObjectId(dto.category_id);
     const [existingCategory, duplicateCategory, existingPolicy] =
       await Promise.all([
-        this.categoryModel
-          .findOne(activeCategoryFilter({ _id: categoryId }))
-          .lean(),
-        this.findDuplicateCategory(nameNormalized, categoryId),
-        this.policyModel.findOne({ category_id: categoryId }).lean(),
+        this.store.activeCategory(categoryId.toHexString()),
+        this.findDuplicateCategory(nameNormalized, categoryId, null),
+        this.store.categoryPolicy(categoryId.toHexString()),
       ]);
     if (!existingCategory) {
       throw new NotFoundException('Category not found or inactive');
@@ -544,27 +551,22 @@ export class PolicyAggregateService {
 
   private async assertSourceIdentityAvailable(
     sourceKey: string,
-    categoryId?: Types.ObjectId,
-    session?: Awaited<ReturnType<Connection['startSession']>>,
+    categoryId: Types.ObjectId | undefined,
+    tx: TransactionToken | null,
   ) {
-    let query = this.sourceModel.findOne({
-      source_key: sourceKey,
-      tombstoned: true,
-    });
-    if (session) query = query.session(session);
-    const tombstone = await query.lean();
+    const tombstone = await this.store.tombstonedSource(sourceKey, tx);
     if (tombstone) {
       throw new ConflictException(
         `Category identity "${sourceKey}" was retired and cannot be recreated.`,
       );
     }
-    let activeQuery = this.sourceModel.findOne({
-      source_key: sourceKey,
-      active: true,
-      ...(categoryId ? { category_id: { $ne: categoryId } } : {}),
-    });
-    if (session) activeQuery = activeQuery.session(session);
-    if (await activeQuery.lean()) {
+    if (
+      await this.store.activeSourceOfAnotherCategory(
+        sourceKey,
+        categoryId ? categoryId.toHexString() : null,
+        tx,
+      )
+    ) {
       throw new ConflictException(
         `Category identity "${sourceKey}" already belongs to another category.`,
       );
@@ -573,26 +575,18 @@ export class PolicyAggregateService {
 
   private async findDuplicateCategory(
     nameNormalized: string,
-    excludeId?: Types.ObjectId,
-    session?: Awaited<ReturnType<Connection['startSession']>>,
+    excludeId: Types.ObjectId | undefined,
+    tx: TransactionToken | null,
   ) {
-    const exclude = excludeId ? { _id: { $ne: excludeId } } : {};
-    let exactQuery = this.categoryModel.findOne(
-      activeCategoryFilter({ name_normalized: nameNormalized, ...exclude }),
+    const excluded = excludeId ? excludeId.toHexString() : null;
+    const exact = await this.store.activeCategoryNamed(
+      nameNormalized,
+      excluded,
+      tx,
     );
-    if (session) exactQuery = exactQuery.session(session);
-    const exact = await exactQuery.lean();
     if (exact) return exact;
 
-    let legacyQuery = this.categoryModel.find(
-      activeCategoryFilter({
-        name_normalized: { $exists: false },
-        ...exclude,
-      }),
-      { _id: 1, name: 1 },
-    );
-    if (session) legacyQuery = legacyQuery.session(session);
-    const legacy = await legacyQuery.lean();
+    const legacy = await this.store.activeLegacyCategoryNames(excluded, tx);
     for (const category of legacy) {
       if (
         typeof category.name !== 'string' ||
@@ -620,18 +614,13 @@ export class PolicyAggregateService {
     for (let pass = 0; pass < 8; pass += 1) {
       let step: CommandClaimStep;
       try {
-        step = await this.categoryIntegrity.withIntegrityMutation((session) =>
-          this.claimCommandStep(dto, payloadHash, nextAttemptToken, session),
+        step = await this.categoryIntegrity.withIntegrityMutationWithTx((tx) =>
+          this.claimCommandStep(dto, payloadHash, nextAttemptToken, tx),
         );
       } catch (error) {
-        if (
-          error &&
-          typeof error === 'object' &&
-          'code' in error &&
-          error.code === 11000
-        ) {
-          continue;
-        }
+        // Another save stored the request key between this run's read and
+        // its insert: the run ended at once, and the next pass reads it.
+        if (error instanceof DuplicateKeyError) continue;
         throw error;
       }
       if (step.kind === 'claimed') return step.command;
@@ -651,28 +640,22 @@ export class PolicyAggregateService {
     dto: AggregatePolicyCommandDto,
     payloadHash: string,
     nextAttemptToken: string,
-    session: ClientSession,
+    tx: TransactionToken,
   ): Promise<CommandClaimStep> {
-    const existing = await this.commandModel
-      .findOne({ request_key: mongoEq(dto.request_key) })
-      .session(session)
-      .lean();
+    const existing = await this.store.commandByRequestKey(dto.request_key, tx);
     if (!existing) {
-      const created: CommandRow = {
+      const created: PolicyAggregateNewCommand = {
         request_key: dto.request_key,
         payload_hash: payloadHash,
         category_id: dto.category_id
-          ? new Types.ObjectId(dto.category_id)
-          : this.idFactory(),
+          ? new Types.ObjectId(dto.category_id).toHexString()
+          : this.idFactory().toHexString(),
         status: 'processing',
         attempt_token: nextAttemptToken,
         lease_expires_at: new Date(Date.now() + COMMAND_LEASE_MS),
         attempts: 1,
       };
-      await this.commandModel.create(
-        [created as unknown as PolicyLifecycleCommand],
-        { session },
-      );
+      await this.store.createCommand(created, tx);
       return { kind: 'claimed', command: created };
     }
 
@@ -697,7 +680,7 @@ export class PolicyAggregateService {
         throw new ConflictException('This policy save is still processing');
       }
       if (row.planned_asset || row.upload_state) {
-        const moved = await this.moveExpiredToCompensating(row, now, session);
+        const moved = await this.moveExpiredToCompensating(row, now, tx);
         return moved
           ? { kind: 'compensate', command: asCommandRow(moved) }
           : { kind: 'retry' };
@@ -706,30 +689,15 @@ export class PolicyAggregateService {
         throw new ConflictException('Policy save retry limit was reached');
       }
       const reclaimedAttemptToken = randomUUID();
-      const reclaimed = await this.commandModel
-        .findOneAndUpdate(
-          {
-            ...fenceFilter(row),
-            status: 'processing',
-            ...expiredLeaseFilter(now),
-            'planned_asset.object_key': { $exists: false },
-            upload_state: { $exists: false },
-          },
-          {
-            $set: {
-              attempt_token: reclaimedAttemptToken,
-              lease_expires_at: new Date(Date.now() + COMMAND_LEASE_MS),
-            },
-            $unset: {
-              compensation_token: 1,
-              compensation_claimed_at: 1,
-              last_error: 1,
-            },
-            $inc: { attempts: 1 },
-          },
-          { returnDocument: 'after', session },
-        )
-        .lean();
+      const reclaimed = await this.store.reclaimExpiredAttempt(
+        attemptOf(row),
+        now,
+        {
+          attempt_token: reclaimedAttemptToken,
+          lease_expires_at: new Date(Date.now() + COMMAND_LEASE_MS),
+        },
+        tx,
+      );
       return reclaimed
         ? { kind: 'claimed', command: asCommandRow(reclaimed) }
         : { kind: 'retry' };
@@ -741,7 +709,7 @@ export class PolicyAggregateService {
           'Previous policy media cleanup is still pending',
         );
       }
-      const renewed = await this.renewExpiredCompensation(row, now, session);
+      const renewed = await this.renewExpiredCompensation(row, now, tx);
       return renewed
         ? { kind: 'compensate', command: asCommandRow(renewed) }
         : { kind: 'retry' };
@@ -757,30 +725,14 @@ export class PolicyAggregateService {
         throw new ConflictException('Policy save retry limit was reached');
       }
       const claimedAttemptToken = randomUUID();
-      const claimed = await this.commandModel
-        .findOneAndUpdate(
-          {
-            ...fenceFilter(row),
-            status: 'failed',
-            'planned_asset.object_key': { $exists: false },
-            upload_state: { $exists: false },
-          },
-          {
-            $set: {
-              status: 'processing',
-              attempt_token: claimedAttemptToken,
-              lease_expires_at: new Date(Date.now() + COMMAND_LEASE_MS),
-            },
-            $unset: {
-              compensation_token: 1,
-              compensation_claimed_at: 1,
-              last_error: 1,
-            },
-            $inc: { attempts: 1 },
-          },
-          { returnDocument: 'after', session },
-        )
-        .lean();
+      const claimed = await this.store.reclaimFailedAttempt(
+        attemptOf(row),
+        {
+          attempt_token: claimedAttemptToken,
+          lease_expires_at: new Date(Date.now() + COMMAND_LEASE_MS),
+        },
+        tx,
+      );
       return claimed
         ? { kind: 'claimed', command: asCommandRow(claimed) }
         : { kind: 'retry' };
@@ -937,12 +889,12 @@ export class PolicyAggregateService {
         const duplicateCategory = await this.findDuplicateCategory(
           nameNormalized,
           dto.category_id ? fence.category_id : undefined,
-          session,
+          this.commitToken(session),
         );
         await this.assertSourceIdentityAvailable(
           nameNormalized,
           dto.category_id ? fence.category_id : undefined,
-          session,
+          this.commitToken(session),
         );
         if (dto.category_id && !currentCategory) {
           throw new NotFoundException('Category not found or inactive');
@@ -1110,85 +1062,65 @@ export class PolicyAggregateService {
 
   private async beginCompensation(fence: AttemptFence, error: unknown) {
     const compensationToken = randomUUID();
-    return this.categoryIntegrity.withIntegrityMutation((session) =>
-      this.commandModel
-        .findOneAndUpdate(
-          { ...fenceFilter(fence), status: 'processing' },
-          {
-            $set: {
-              status: 'compensating',
-              compensation_token: compensationToken,
-              last_error: errorMessage(error),
-              lease_expires_at: new Date(Date.now() + COMPENSATION_LEASE_MS),
-            },
-            $unset: { compensation_claimed_at: 1 },
-          },
-          { returnDocument: 'after', session },
-        )
-        .lean(),
+    return this.categoryIntegrity.withIntegrityMutationWithTx((tx) =>
+      this.store.beginCompensation(
+        attemptOf(fence),
+        {
+          compensation_token: compensationToken,
+          last_error: errorMessage(error),
+          lease_expires_at: new Date(Date.now() + COMPENSATION_LEASE_MS),
+        },
+        tx,
+      ),
     );
   }
 
   private async moveExpiredToCompensating(
     row: CommandRow,
     now: Date,
-    session?: ClientSession,
+    tx: TransactionToken | null,
   ) {
     const compensationToken = randomUUID();
-    return this.commandModel
-      .findOneAndUpdate(
-        {
-          ...fenceFilter(row),
-          status: 'processing',
-          ...expiredLeaseFilter(now),
-          $and: [
-            {
-              $or: [
-                { 'planned_asset.object_key': { $exists: true } },
-                { upload_state: { $exists: true } },
-              ],
-            },
-          ],
-        },
-        {
-          $set: {
-            status: 'compensating',
-            compensation_token: compensationToken,
-            last_error: 'Expired policy save requires fenced media cleanup',
-            lease_expires_at: new Date(Date.now() + COMPENSATION_LEASE_MS),
-          },
-          $unset: { compensation_claimed_at: 1 },
-        },
-        { returnDocument: 'after', ...(session ? { session } : {}) },
-      )
-      .lean();
+    return this.store.moveExpiredToCompensation(
+      attemptOf(row),
+      now,
+      {
+        compensation_token: compensationToken,
+        last_error: 'Expired policy save requires fenced media cleanup',
+        lease_expires_at: new Date(Date.now() + COMPENSATION_LEASE_MS),
+      },
+      tx,
+    );
   }
 
   private async renewExpiredCompensation(
     row: CommandRow,
     now: Date,
-    session?: ClientSession,
+    tx: TransactionToken | null,
   ) {
     if (!row.compensation_token) return null;
     const compensationToken = randomUUID();
-    return this.commandModel
-      .findOneAndUpdate(
-        {
-          ...fenceFilter(row),
-          status: 'compensating',
-          compensation_token: row.compensation_token,
-          ...expiredLeaseFilter(now),
-        },
-        {
-          $set: {
-            compensation_token: compensationToken,
-            lease_expires_at: new Date(Date.now() + COMPENSATION_LEASE_MS),
-          },
-          $unset: { compensation_claimed_at: 1 },
-        },
-        { returnDocument: 'after', ...(session ? { session } : {}) },
-      )
-      .lean();
+    return this.store.renewExpiredCompensation(
+      attemptOf(row),
+      row.compensation_token,
+      now,
+      {
+        compensation_token: compensationToken,
+        lease_expires_at: new Date(Date.now() + COMPENSATION_LEASE_MS),
+      },
+      tx,
+    );
+  }
+
+  /**
+   * The one bridge to the port: `commitAggregate` still opens its own
+   * session, so its duplicate-name and source-identity checks get a token for
+   * the transaction it opened. The token dies when that transaction ends.
+   * #6462 Part 13 moves `commitAggregate` onto the transaction port and
+   * deletes this.
+   */
+  private commitToken(session: ClientSession): TransactionToken {
+    return mongoTokenFor(session);
   }
 
   private async completeCompensation(row: CommandRow): Promise<boolean> {

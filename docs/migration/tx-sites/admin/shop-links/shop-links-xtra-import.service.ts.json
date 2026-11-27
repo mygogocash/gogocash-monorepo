@@ -1,0 +1,23 @@
+{
+  "file": "admin/shop-links/shop-links-xtra-import.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "admin/shop-links/shop-links-xtra-import.service.ts",
+      "enclosing": "ShopLinksXtraImportService.apply",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "shopLinkModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "ShopLinksPort.importXtraShops",
+        "this.appendImportActivity",
+        "this.write"
+      ],
+      "unresolved": false
+    }
+  ]
+}

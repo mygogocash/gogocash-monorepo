@@ -1,0 +1,91 @@
+{
+  "call": {
+    "call": "listIndexes"
+  },
+  "output": {
+    "ok": {
+      "quest_event_ingestions": [
+        {
+          "name": "uniq_quest_event_ingestion",
+          "key": {
+            "source_type": 1,
+            "source_event_id": 1
+          }
+        }
+      ],
+      "quest_task_progress": [
+        {
+          "name": "uniq_quest_task_progress",
+          "key": {
+            "quest_id": 1,
+            "task_key": 1,
+            "progress_scope_key": 1
+          }
+        }
+      ],
+      "quest_task_contributions": [
+        {
+          "name": "uniq_quest_contribution_transition",
+          "key": {
+            "quest_id": 1,
+            "task_key": 1,
+            "progress_scope_key": 1,
+            "source_type": 1,
+            "source_aggregate_id": 1,
+            "source_transition_version": 1
+          }
+        }
+      ],
+      "quest_task_conversion_state": [
+        {
+          "name": "uniq_quest_conversion_state",
+          "key": {
+            "quest_id": 1,
+            "task_key": 1,
+            "progress_scope_key": 1,
+            "conversion_identity": 1
+          }
+        }
+      ],
+      "points": [
+        {
+          "name": "uniq_point_idempotency_key",
+          "key": {
+            "idempotency_key": 1
+          }
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "listIndexes",
+        "collection": "quest_event_ingestions",
+        "inTransaction": false
+      },
+      {
+        "op": "listIndexes",
+        "collection": "quest_task_progress",
+        "inTransaction": false
+      },
+      {
+        "op": "listIndexes",
+        "collection": "quest_task_contributions",
+        "inTransaction": false
+      },
+      {
+        "op": "listIndexes",
+        "collection": "quest_task_conversion_state",
+        "inTransaction": false
+      },
+      {
+        "op": "listIndexes",
+        "collection": "points",
+        "inTransaction": false
+      }
+    ],
+    "rows": {}
+  }
+}

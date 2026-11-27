@@ -1,0 +1,183 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "update",
+    "id": "14a001000000000000000002",
+    "patch": {
+      "scope": {
+        "kind": "region",
+        "regionIds": [
+          "SEA"
+        ]
+      }
+    },
+    "actor": {
+      "id": "synthetic-manager-14",
+      "label": "manager@example.invalid",
+      "role": "superadmin"
+    }
+  },
+  "output": {
+    "answered": {
+      "_id": {
+        "$oid": "14a001000000000000000002"
+      },
+      "username": "Synthetic Admin 2",
+      "email": "admin-2@example.invalid",
+      "role": "superadmin",
+      "session_version": 3,
+      "scope": {
+        "kind": "region",
+        "regionIds": [
+          "sea"
+        ],
+        "countryCodes": []
+      },
+      "createdAt": {
+        "$date": "2099-11-01T05:00:00.000Z"
+      },
+      "updatedAt": {
+        "$date": "2099-11-15T21:42:00.000Z"
+      },
+      "__v": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "14a001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "14a001000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2099-11-15T21:42:00.000Z"
+            },
+            "scope": {
+              "kind": "region",
+              "regionIds": [
+                "sea"
+              ],
+              "countryCodes": []
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-15T21:42:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "synthetic-manager-14",
+          "actor_label": "manager@example.invalid",
+          "action": "admin_user.updated",
+          "entity_type": "admin_user",
+          "entity_id": "14a001000000000000000002",
+          "summary": "Updated admin user admin-2@example.invalid",
+          "metadata": {
+            "email": "admin-2@example.invalid",
+            "role": "superadmin",
+            "previous_role": "superadmin"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"14a001000000000000000002\"}},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify useradmins {\"findAndModify\":\"useradmins\",\"query\":{\"_id\":{\"$oid\":\"14a001000000000000000002\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"password\":0},\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T21:42:00.000Z\"},\"scope\":{\"kind\":\"region\",\"regionIds\":[\"sea\"],\"countryCodes\":[]}}}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T21:42:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"synthetic-manager-14\",\"actor_label\":\"manager@example.invalid\",\"action\":\"admin_user.updated\",\"entity_type\":\"admin_user\",\"entity_id\":\"14a001000000000000000002\",\"summary\":\"Updated admin user admin-2@example.invalid\",\"metadata\":{\"email\":\"admin-2@example.invalid\",\"role\":\"superadmin\",\"previous_role\":\"superadmin\"},\"_id\":{\"$oid\":\"f44991a801030a0103000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "useradmins": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "14a001000000000000000002"
+            },
+            "createdAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "email": "admin-2@example.invalid",
+            "password": "<bcrypt, cost 04, of password A>",
+            "role": "superadmin",
+            "scope": {
+              "countryCodes": [],
+              "kind": "region",
+              "regionIds": [
+                "sea"
+              ]
+            },
+            "session_version": 3,
+            "updatedAt": {
+              "$date": "2099-11-15T21:42:00.000Z"
+            },
+            "username": "Synthetic Admin 2"
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f44991a801030a0103000001"
+            },
+            "action": "admin_user.updated",
+            "actor_id": "synthetic-manager-14",
+            "actor_label": "manager@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "14a001000000000000000002",
+            "entity_type": "admin_user",
+            "metadata": {
+              "email": "admin-2@example.invalid",
+              "previous_role": "superadmin",
+              "role": "superadmin"
+            },
+            "occurred_at": {
+              "$date": "2099-11-15T21:42:00.000Z"
+            },
+            "summary": "Updated admin user admin-2@example.invalid"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [
+      {
+        "standIn": "AdminScopeService.listRegions"
+      }
+    ],
+    "injected": []
+  }
+}

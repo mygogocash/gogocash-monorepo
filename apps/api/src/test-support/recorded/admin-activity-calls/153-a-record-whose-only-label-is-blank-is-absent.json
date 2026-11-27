@@ -1,0 +1,47 @@
+{
+  "call": {
+    "service": "AdminActivityService",
+    "method": "actorLabelsFor",
+    "input": {
+      "entity_type": "conversion",
+      "entity_ids": [
+        "6402020e0000000000000005"
+      ],
+      "action": "reward.converted"
+    }
+  },
+  "output": {
+    "returned": {}
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {
+          "entity_type": "conversion",
+          "entity_id": {
+            "$in": [
+              "6402020e0000000000000005"
+            ]
+          },
+          "action": "reward.converted"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "entity_id": 1,
+          "actor_label": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_activity_events {\"find\":\"admin_activity_events\",\"filter\":{\"entity_type\":\"conversion\",\"entity_id\":{\"$in\":[\"6402020e0000000000000005\"]},\"action\":\"reward.converted\"},\"projection\":{\"entity_id\":1,\"actor_label\":1}}"
+    ],
+    "rows": {},
+    "heard": [],
+    "logs": [],
+    "failures": []
+  }
+}

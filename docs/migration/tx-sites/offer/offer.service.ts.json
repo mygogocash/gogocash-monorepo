@@ -1,0 +1,109 @@
+{
+  "file": "offer/offer.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "offer/offer.service.ts",
+      "enclosing": "OfferService.removeOfferWithIntegrity",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.assertOfferMayBeDeleted",
+        "this.offerDelete.deleteFavorites",
+        "this.offerDelete.deleteOfferUnlessProviderBoundInRun",
+        "this.offerDelete.deleteSearchBoosts",
+        "this.offerDelete.findOffer",
+        "this.offerDelete.removeFromTopBrands",
+        "this.policyMediaCleanup.journalCommandOwnedAssets"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "offer/offer.service.ts",
+      "enclosing": "OfferService.createAdminOffer > enforced",
+      "via": "withIntegrityMutation",
+      "ordinal": 1,
+      "models": [
+        "offerModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "persist"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "offer/offer.service.ts",
+      "enclosing": "OfferService.createAdminOffer > enforced",
+      "via": "execute",
+      "ordinal": 1,
+      "models": [
+        "offerModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.categoryIntegrity.policyCategoryAssignmentInSession",
+        "this.policyMediaRegistry.touchAttachInSession"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "offer/offer.service.ts",
+      "enclosing": "OfferService.updateCoupon",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "couponModel",
+        "offerModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "OfferCouponWritePort.findCouponInRun",
+        "OfferCouponWritePort.findOfferCountries",
+        "OfferCouponWritePort.updateCoupon",
+        "this.appendCouponActivity",
+        "this.assertStoredCouponOfferWritable"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "offer/offer.service.ts",
+      "enclosing": "OfferService.updateCoupon",
+      "via": "TransactionPort.run",
+      "ordinal": 2,
+      "models": [
+        "couponModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "OfferCouponWritePort.createCoupon",
+        "this.appendCouponActivity"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "offer/offer.service.ts",
+      "enclosing": "OfferService.archiveCoupon",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "couponModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "OfferCouponWritePort.archiveIfLive",
+        "OfferCouponWritePort.couponExists",
+        "this.appendCouponActivity"
+      ],
+      "unresolved": false
+    }
+  ]
+}

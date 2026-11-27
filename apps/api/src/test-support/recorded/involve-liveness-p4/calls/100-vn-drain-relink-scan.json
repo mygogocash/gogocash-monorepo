@@ -1,0 +1,310 @@
+{
+  "call": "drainNextRun",
+  "output": {
+    "status": "succeeded",
+    "total": 1,
+    "counts": {
+      "relinked": 1,
+      "kept_hidden": 0
+    },
+    "th2Link": "https://invl.me/synthetic/track",
+    "vn12Link": "https://invl.me/synthetic/vn-replacement"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "update",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "status": "running",
+          "started_at": {
+            "$lt": {
+              "$date": "2026-11-15T06:20:00.000Z"
+            }
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "failed",
+            "error_code": "JOB_STALE",
+            "finished_at": {
+              "$date": "2026-11-15T06:40:00.000Z"
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T06:40:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:40:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "status": "queued"
+        },
+        "update": {
+          "$set": {
+            "status": "running",
+            "started_at": {
+              "$date": "2026-11-15T06:40:00.000Z"
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T06:40:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:40:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "is_global": true
+            },
+            {
+              "countries_iso": {
+                "$in": [
+                  "VN",
+                  "INTERNATIONAL",
+                  "GLOBAL"
+                ]
+              }
+            }
+          ],
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "tracking_link": {
+            "$type": "string"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "source": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "preview_url": 1,
+          "tracking_link": 1,
+          "provider_offer_id": 1,
+          "provider_merchant_id": 1,
+          "partner_availability": 1,
+          "disabled": 1,
+          "status": 1,
+          "cashback_allowed": 1,
+          "commission_store": 1,
+          "product_type": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000012"
+          }
+        },
+        "update": {
+          "$set": {
+            "tracking_link": "https://invl.me/synthetic/vn-replacement",
+            "provider_offer_id": 5104,
+            "provider_merchant_id": 103951,
+            "partner_availability": "available",
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T06:40:00.000Z"
+            },
+            "partner_hidden_reason": null,
+            "partner_hidden_at": null,
+            "partner_hidden_by_type": null,
+            "partner_hidden_by_id": null,
+            "partner_hidden_by_label": null,
+            "partner_hidden_was_live": null,
+            "updatedAt": {
+              "$date": "2026-11-15T06:40:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000029"
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "succeeded",
+            "total": 1,
+            "completed": 1,
+            "counts": {
+              "relinked": 1,
+              "kept_hidden": 0
+            },
+            "finished_at": {
+              "$date": "2026-11-15T06:40:00.000Z"
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T06:40:00.000Z"
+            },
+            "error_code": null,
+            "updatedAt": {
+              "$date": "2026-11-15T06:40:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "warnings": [],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b100000000000000000012"
+            },
+            "cashback_allowed": true,
+            "commission_store": 5,
+            "countries_iso": [
+              "VN"
+            ],
+            "disabled": false,
+            "merchant_id": 7012,
+            "offer_id": 8812,
+            "offer_name": "VN Synthetic Shop",
+            "offer_name_display": "VN Synthetic Shop",
+            "partner_availability": "available",
+            "partner_hidden_at": null,
+            "partner_hidden_by_id": null,
+            "partner_hidden_by_label": null,
+            "partner_hidden_by_type": null,
+            "partner_hidden_reason": null,
+            "partner_hidden_was_live": null,
+            "partner_last_sync_error": null,
+            "partner_last_sync_state": "succeeded",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T06:40:00.000Z"
+            },
+            "preview_url": "https://vn-shop.example.test/",
+            "product_type": [],
+            "provider_merchant_id": 103951,
+            "provider_offer_id": 5104,
+            "source": "involve",
+            "status": "approved",
+            "tracking_link": "https://invl.me/synthetic/vn-replacement",
+            "updatedAt": {
+              "$date": "2026-11-15T06:40:00.000Z"
+            }
+          }
+        }
+      ],
+      "involve_tracking_liveness_runs": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b200000000000000000029"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "completed": 1,
+            "country_set": [
+              "VN"
+            ],
+            "counts": {
+              "kept_hidden": 0,
+              "relinked": 1
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "error_code": null,
+            "finished_at": {
+              "$date": "2026-11-15T06:40:00.000Z"
+            },
+            "kind": "relink_scan",
+            "progressed_at": {
+              "$date": "2026-11-15T06:40:00.000Z"
+            },
+            "started_at": {
+              "$date": "2026-11-15T06:40:00.000Z"
+            },
+            "status": "succeeded",
+            "total": 1,
+            "updatedAt": {
+              "$date": "2026-11-15T06:40:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "audit": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:40:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "tracking_liveness.relink_scan",
+          "entity_type": "tracking_liveness_run",
+          "entity_id": "64b200000000000000000029",
+          "summary": "relink_scan succeeded",
+          "metadata": {
+            "run_id": "64b200000000000000000029",
+            "hidden": 0,
+            "relinked": 1
+          }
+        }
+      }
+    ],
+    "involve": [
+      [
+        "loadOfferIndex"
+      ]
+    ],
+    "alerts": [],
+    "logs": []
+  }
+}

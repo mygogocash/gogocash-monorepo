@@ -1,0 +1,15 @@
+{
+  "call": {
+    "method": "listShopsByIds",
+    "shopIds": []
+  },
+  "output": [],
+  "effects": {
+    "logs": [],
+    "commands": [],
+    "shopRows": [],
+    "campaignRows": [],
+    "partnerCalls": [],
+    "analyticsCalls": []
+  }
+}

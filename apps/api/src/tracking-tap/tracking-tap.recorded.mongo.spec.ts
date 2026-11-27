@@ -739,12 +739,10 @@ type Fn = (...args: unknown[]) => unknown;
 
 /**
  * A command as the driver sends it, with each array Mongoose cast to a document
- * array copied into a plain array. A document array replaces `map` with a
- * version that calls back into the mapper without end, so the retention update
- * (its `retention_orders` list) could not be summarized and the write threw.
- * The shared summarizer now copies array indexes and reads a cast sub-document
- * through `toObject`. This copy stays so the listener still hands it a plain
- * command.
+ * array copied into a plain array. `summarizeMongoCommand` maps arrays with
+ * `Array.prototype.map`, which a document array replaces with a version that
+ * calls back into the mapper without end, so the retention update (its
+ * `retention_orders` list) could not be summarized and the write threw.
  */
 function plainCommand(value: unknown): unknown {
   if (Array.isArray(value)) return Array.from(value as unknown[], plainCommand);

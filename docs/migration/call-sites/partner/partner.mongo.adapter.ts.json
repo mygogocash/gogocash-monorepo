@@ -1,0 +1,30 @@
+{
+  "file": "partner/partner.mongo.adapter.ts",
+  "module": "partner",
+  "calls": 18,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "PartnerCredential",
+      "calls": 6,
+      "passingSession": 0
+    },
+    {
+      "model": "PartnerEventReceipt",
+      "calls": 6,
+      "passingSession": 0
+    },
+    {
+      "model": "PartnerApp",
+      "calls": 5,
+      "passingSession": 0
+    },
+    {
+      "model": "PartnerCircuitBreakerEvent",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

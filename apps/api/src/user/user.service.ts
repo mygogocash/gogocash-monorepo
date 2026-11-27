@@ -84,7 +84,8 @@ import {
 import { Cron, CronExpression } from '@nestjs/schedule';
 import {
   getAdminAuth,
-  getSecondaryAdminAuth,
+  hasFirebasePrivilegedCredential,
+  resolvePrivilegedSecondaryAdminAuth,
 } from 'src/auth/firebase-admin.provider';
 import {
   FIREBASE_LOGIN_FIELDS,
@@ -108,7 +109,7 @@ import { AnalyticsService } from 'src/analytics/analytics.service';
 import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-deletion.service';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 import { ProductAccessService } from 'src/product-access/product-access.service';
-import { SpendImportService } from 'src/spend/spend-import.service';
+import { SpendDataErasureService } from './spend-data-erasure.service';
 import { PdpaExportRetentionService } from 'src/pdpa/pdpa-export-retention.service';
 import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
@@ -395,6 +396,8 @@ type ErasureTally = {
   purged: number;
   loginsQueued: number;
   loginsStillPending: number;
+  /** Non-PII cause when login removal could not run (alert Cause row). */
+  loginRemovalReason?: string;
 };
 
 /** A duplicate key from the port, or from the model when the port is absent. */
@@ -431,7 +434,15 @@ export class UserService {
     @Optional()
     @Inject(QuestOutboxPort)
     private readonly questOutboxPort: QuestOutboxPort | null = null,
-    @Optional() private readonly spendImport?: SpendImportService,
+    /**
+     * #6834 step 2: the member's GoGoSpend rows and Salt Edge customer,
+     * erased with the account. The Spend routes are gone but the data stays,
+     * so this still runs. Optional only so the specs that build this service
+     * by hand keep compiling; the module graph always supplies it (pinned by
+     * spend-data-erasure.wiring.spec.ts), and the erasure sweep refuses to
+     * erase an account without it rather than skip the Spend rows.
+     */
+    @Optional() private readonly spendDataErasure?: SpendDataErasureService,
     @Optional()
     private readonly pdpaExportRetention?: PdpaExportRetentionService,
     @Optional() private readonly productAccess?: ProductAccessService,
@@ -2495,13 +2506,88 @@ export class UserService {
   }
 
   /**
+   * Logins that must survive into `firebase_uids_pending_delete` on anonymize
+   * (or be tried tonight): live fields, phone-found uids, #3664 email-change
+   * queue, and the legacy single marker. Soft-skip and the keyed removal path
+   * share this so a soft-skip cannot overwrite a queued uid.
+   */
+  private static queuedFirebaseLoginsOf(
+    user: {
+      id_firebase?: string;
+      id_google?: string;
+      id_facebook?: string;
+      id_password?: string;
+      firebase_phone_uids?: string[];
+      firebase_uids_pending_delete?: string[];
+      firebase_uid_pending_delete?: string;
+    },
+    foundByPhone: readonly string[] = [],
+  ): string[] {
+    const legacy =
+      typeof user.firebase_uid_pending_delete === 'string'
+        ? user.firebase_uid_pending_delete.trim()
+        : '';
+    return [
+      ...new Set(
+        [
+          ...UserService.firebaseLoginsOf(user),
+          ...foundByPhone,
+          ...(Array.isArray(user.firebase_uids_pending_delete)
+            ? user.firebase_uids_pending_delete
+            : []),
+          legacy,
+        ]
+          .filter((uid): uid is string => typeof uid === 'string')
+          .map((uid) => uid.trim())
+          .filter((uid) => UserService.hasFirebaseLogin(uid)),
+      ),
+    ];
+  }
+
+  /**
+   * Numbers to hold in `firebase_phones_pending_lookup`: extras from tonight
+   * (verified number on soft-skip, or a lookup that could not finish) unioned
+   * with any number already queued, so a rewrite cannot drop one.
+   */
+  private static queuedPhonesPendingLookupOf(
+    user: { firebase_phones_pending_lookup?: string[] },
+    extra: readonly string[] = [],
+  ): string[] {
+    return [
+      ...new Set(
+        [
+          ...extra,
+          ...(Array.isArray(user.firebase_phones_pending_lookup)
+            ? user.firebase_phones_pending_lookup
+            : []),
+        ]
+          .filter((phone): phone is string => typeof phone === 'string')
+          .map((phone) => phone.trim())
+          .filter((phone) => phone.length > 0),
+      ),
+    ];
+  }
+
+  /**
+   * Firebase / Admin SDK error code for logs. Non-PII: code only, never the
+   * message (messages can carry a phone number or email).
+   */
+  private static firebaseErrorCode(error: unknown): string {
+    const code = (error as { code?: string | number })?.code;
+    if (typeof code === 'string' && code.length > 0) return code;
+    if (typeof code === 'number') return String(code);
+    return error instanceof Error ? error.name : 'unknown_error';
+  }
+
+  /**
    * Removes a Firebase login. True when the login is gone — including when it
    * was already gone — so the caller can tell "done" from "try again".
    *
-   * #2798 — "not found" in the current project is not proof it is gone. During
-   * the cutover window a login may have been minted by the old project, which
-   * is the only one that can remove it. When the old project is configured it
-   * is asked too, and a failure there queues the login like any other.
+   * #2798 / GGC-774 — "not found" in the current project is not proof it is
+   * gone when a cutover secondary project is configured. That project may
+   * still hold the login; without FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON the
+   * item stays pending (reason=secondary_credential_missing). Only when no
+   * secondary project is configured does primary not-found mean done.
    */
   private async removeFirebaseLogin(
     firebaseUid: string,
@@ -2515,22 +2601,26 @@ export class UserService {
     } catch (error) {
       if (!isGone(error)) {
         this.deletionLogger.error(
-          `Firebase login removal failed for user ${userIdHex} — retrying next run`,
-          error instanceof Error ? error.stack : String(error),
+          `Firebase login removal failed for user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — retrying next run`,
         );
         return false;
       }
     }
     try {
-      const oldProject = getSecondaryAdminAuth();
-      if (!oldProject) return true;
-      await oldProject.deleteUser(firebaseUid);
+      const secondary = resolvePrivilegedSecondaryAdminAuth();
+      if (secondary.status === 'missing_credential') {
+        this.deletionLogger.error(
+          `Firebase login removal deferred for user ${userIdHex} reason=secondary_credential_missing — retrying next run`,
+        );
+        return false;
+      }
+      if (secondary.status === 'none') return true;
+      await secondary.auth.deleteUser(firebaseUid);
       return true;
     } catch (error) {
       if (isGone(error)) return true;
       this.deletionLogger.error(
-        `Firebase login removal failed in the old (cutover) project for user ${userIdHex} — retrying next run`,
-        error instanceof Error ? error.stack : String(error),
+        `Firebase login removal failed in the old (cutover) project for user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — retrying next run`,
       );
       return false;
     }
@@ -2615,7 +2705,10 @@ export class UserService {
 
   /**
    * #2803 — the number a login holds at Google, from whichever project has
-   * the login. '' when it holds none or is gone from both.
+   * the login. '' when it holds none or is gone from both. When a cutover
+   * project is configured without a privileged key, throws with
+   * reason=secondary_credential_missing so the caller keeps the item pending
+   * (GGC-774).
    */
   private async numberOnLogin(firebaseUid: string): Promise<string> {
     const isGone = (error: unknown) =>
@@ -2625,10 +2718,15 @@ export class UserService {
     } catch (error) {
       if (!isGone(error)) throw error;
     }
-    const oldProject = getSecondaryAdminAuth();
-    if (!oldProject) return '';
+    const secondary = resolvePrivilegedSecondaryAdminAuth();
+    if (secondary.status === 'missing_credential') {
+      throw Object.assign(new Error('secondary credential missing'), {
+        code: 'secondary_credential_missing',
+      });
+    }
+    if (secondary.status === 'none') return '';
     try {
-      return (await oldProject.getUser(firebaseUid)).phoneNumber ?? '';
+      return (await secondary.auth.getUser(firebaseUid)).phoneNumber ?? '';
     } catch (error) {
       if (isGone(error)) return '';
       throw error;
@@ -2676,11 +2774,6 @@ export class UserService {
     // No login can hold a number Firebase would not store.
     if (!UserService.E164_PHONE.test(phone)) return { found: [] };
 
-    // Only the error code is logged: an error here must not carry the number.
-    const failure = (error: unknown) =>
-      (error as { code?: string | number })?.code ??
-      (error instanceof Error ? error.name : 'unknown error');
-
     // An erased account releases its number. A live account that verified it
     // since signs in with the login that holds it, so that login is theirs.
     try {
@@ -2692,7 +2785,7 @@ export class UserService {
       }
     } catch (error) {
       this.deletionLogger.error(
-        `Could not check who holds the number of user ${userIdHex} (${failure(error)}) — held for the next run`,
+        `Could not check who holds the number of user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — held for the next run`,
       );
       return { found: [], phoneLeft: phone };
     }
@@ -2718,17 +2811,27 @@ export class UserService {
       if (current) found.push(current);
     } catch (error) {
       this.deletionLogger.error(
-        `Firebase phone login lookup failed for user ${userIdHex} (${failure(error)}) — held for the next run`,
+        `Firebase phone login lookup failed for user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — held for the next run`,
       );
       return { found, phoneLeft: phone };
     }
     try {
-      const oldProject = getSecondaryAdminAuth();
-      const old = oldProject ? await loginHolding(oldProject) : undefined;
-      if (old) found.push(old);
+      // GGC-774: secondary project named without a key → hold the number; the
+      // login may still live only on cutover. No secondary project → done.
+      const secondary = resolvePrivilegedSecondaryAdminAuth();
+      if (secondary.status === 'missing_credential') {
+        this.deletionLogger.error(
+          `Firebase phone login lookup deferred for user ${userIdHex} reason=secondary_credential_missing — held for the next run`,
+        );
+        return { found, phoneLeft: phone };
+      }
+      if (secondary.status === 'ready') {
+        const old = await loginHolding(secondary.auth);
+        if (old) found.push(old);
+      }
     } catch (error) {
       this.deletionLogger.error(
-        `Firebase phone login lookup failed in the old (cutover) project for user ${userIdHex} (${failure(error)}) — held for the next run`,
+        `Firebase phone login lookup failed in the old (cutover) project for user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — held for the next run`,
       );
       return { found, phoneLeft: phone };
     }
@@ -2758,25 +2861,15 @@ export class UserService {
       id_password?: string;
       firebase_phone_uids?: string[];
       firebase_uids_pending_delete?: string[];
+      firebase_uid_pending_delete?: string;
     },
     userIdHex: string,
     foundByPhone: string[],
   ): Promise<string[]> {
     const loginsLeft: string[] = [];
-    const logins = new Set([
-      ...UserService.firebaseLoginsOf(user),
-      ...foundByPhone,
-      // #3664: a login an email change queued while the account was live. The
-      // anonymize write replaces the queue with what is left here, so it is
-      // tried here too, or a failure tonight would drop it from the queue.
-      ...(Array.isArray(user.firebase_uids_pending_delete)
-        ? user.firebase_uids_pending_delete
-        : []
-      )
-        .filter((uid): uid is string => typeof uid === 'string')
-        .map((uid) => uid.trim())
-        .filter((uid) => UserService.hasFirebaseLogin(uid)),
-    ]);
+    // #3664 + legacy marker: anonymize replaces the queue with what is left
+    // here, so every already-queued uid must be tried (or kept) tonight.
+    const logins = UserService.queuedFirebaseLoginsOf(user, foundByPhone);
     for (const firebaseUid of logins) {
       let usedElsewhere: boolean;
       try {
@@ -2786,8 +2879,7 @@ export class UserService {
         );
       } catch (error) {
         this.deletionLogger.error(
-          `Could not check who else uses a login of user ${userIdHex} — queued for the next run`,
-          error instanceof Error ? error.stack : String(error),
+          `Could not check who else uses a login of user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — queued for the next run`,
         );
         loginsLeft.push(firebaseUid);
         continue;
@@ -2812,7 +2904,9 @@ export class UserService {
    * #2803 — and the numbers Google could not be asked about. The logins found
    * for a number join the queued ones, and the number is then dropped.
    */
-  private async retryPendingFirebaseLoginRemovals(): Promise<number> {
+  private async retryPendingFirebaseLoginRemovals(
+    tally?: ErasureTally,
+  ): Promise<number> {
     const pending = await this.userModel
       .find(
         {
@@ -2834,6 +2928,38 @@ export class UserService {
         },
       )
       .exec();
+
+    if (pending.length > 0 && !hasFirebasePrivilegedCredential()) {
+      // Soft-skip: money crons keep running; only login removal is disabled.
+      // Leave every pending marker untouched for the next run with a key.
+      this.deletionLogger.error(
+        `Firebase login removal skipped: FIREBASE_SERVICE_ACCOUNT_JSON unset reason=missing_credential pending_accounts=${pending.length}`,
+      );
+      if (tally) tally.loginRemovalReason = 'missing_credential';
+      let held = 0;
+      for (const user of pending) {
+        const legacy =
+          typeof user.firebase_uid_pending_delete === 'string'
+            ? user.firebase_uid_pending_delete.trim()
+            : '';
+        const queued = [
+          ...new Set(
+            [...(user.firebase_uids_pending_delete ?? []), legacy].filter(
+              (uid) => typeof uid === 'string' && uid.length > 0,
+            ),
+          ),
+        ];
+        const phones = [
+          ...new Set(
+            (user.firebase_phones_pending_lookup ?? []).filter(
+              (phone) => typeof phone === 'string' && phone.length > 0,
+            ),
+          ),
+        ];
+        held += queued.length + phones.length;
+      }
+      return held;
+    }
 
     let stillPending = 0;
     for (const user of pending) {
@@ -2888,8 +3014,7 @@ export class UserService {
             inUse = await this.loginInUseByLiveAccount(user._id, uid);
           } catch (error) {
             this.deletionLogger.error(
-              `Could not check who else uses a pending login of erased user ${userIdHex} — kept for the next run`,
-              error instanceof Error ? error.stack : String(error),
+              `Could not check who else uses a pending login of erased user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — kept for the next run`,
             );
             remaining.push(uid);
             continue;
@@ -2936,8 +3061,7 @@ export class UserService {
         // Nothing irreversible is left half-done: the next run asks again and
         // finds each login gone, owned, or still waiting.
         this.deletionLogger.error(
-          `Pending login retry failed for user ${userIdHex} — retrying next run`,
-          error instanceof Error ? error.stack : String(error),
+          `Pending login retry failed for user ${userIdHex} reason=${UserService.firebaseErrorCode(error)} — retrying next run`,
         );
         stillPending += queuedLogins.length + heldPhones.length;
       }
@@ -3245,6 +3369,7 @@ export class UserService {
         now,
         tally.due - tally.purged,
         tally.loginsStillPending + tally.loginsQueued,
+        tally.loginRemovalReason,
       );
     }
     return tally.purged;
@@ -3276,7 +3401,8 @@ export class UserService {
   ): Promise<void> {
     // Yesterday's leftovers first, so a login that failed tonight waits for the
     // next run instead of being retried seconds later against the same outage.
-    tally.loginsStillPending = await this.retryPendingFirebaseLoginRemovals();
+    tally.loginsStillPending =
+      await this.retryPendingFirebaseLoginRemovals(tally);
 
     const due = await this.userModel
       .find({
@@ -3293,6 +3419,13 @@ export class UserService {
     const plan = await this.mergedErasurePlan(due, now);
     tally.due = plan.queue.length + plan.deferred.size;
     const erasedThisRun = new Set<string>();
+    const loginRemovalReady = hasFirebasePrivilegedCredential();
+    if (!loginRemovalReady && plan.queue.length > 0) {
+      this.deletionLogger.error(
+        `Firebase login removal skipped for due erasures: FIREBASE_SERVICE_ACCOUNT_JSON unset reason=missing_credential`,
+      );
+      tally.loginRemovalReason = 'missing_credential';
+    }
 
     for (const user of plan.queue) {
       const userIdHex = String(user._id);
@@ -3316,17 +3449,34 @@ export class UserService {
       // #2803 — phone logins made before their ids were kept are found by the
       // verified number, here, before the anonymize write clears it. When
       // Google cannot be asked, only the number is held, for the retry.
-      const phoneLookup = await this.phoneLoginsOf(
-        user._id,
-        UserService.verifiedNumberOf(user),
-        userIdHex,
-      );
-      const loginsLeft = await this.removeFirebaseLoginsOf(
-        user,
-        userIdHex,
-        phoneLookup.found,
-      );
-      const phonesLeft = phoneLookup.phoneLeft ? [phoneLookup.phoneLeft] : [];
+      // Soft-skip when the Railway key is missing: queue every known login
+      // (including #3664 / legacy pending) and the verified number; do not
+      // call Firebase (ADC would fail).
+      let loginsLeft: string[];
+      let phonesLeft: string[];
+      if (!loginRemovalReady) {
+        loginsLeft = UserService.queuedFirebaseLoginsOf(user);
+        const verified = UserService.verifiedNumberOf(user);
+        phonesLeft = UserService.queuedPhonesPendingLookupOf(
+          user,
+          verified ? [verified] : [],
+        );
+      } else {
+        const phoneLookup = await this.phoneLoginsOf(
+          user._id,
+          UserService.verifiedNumberOf(user),
+          userIdHex,
+        );
+        loginsLeft = await this.removeFirebaseLoginsOf(
+          user,
+          userIdHex,
+          phoneLookup.found,
+        );
+        phonesLeft = UserService.queuedPhonesPendingLookupOf(
+          user,
+          phoneLookup.phoneLeft ? [phoneLookup.phoneLeft] : [],
+        );
+      }
 
       // Read before the write so the released grant can be logged. `find()`
       // above is unprojected, so the field is present.
@@ -3367,7 +3517,13 @@ export class UserService {
       }
 
       try {
-        await this.spendImport?.purgeForUser(user._id);
+        // #6834 step 2: never skipped. Without the Spend erasure the account
+        // is retried next run, not erased with its Spend rows and Salt Edge
+        // customer left behind.
+        if (!this.spendDataErasure) {
+          throw new Error('SpendDataErasureService is not provided');
+        }
+        await this.spendDataErasure.purgeForUser(user._id);
       } catch (error) {
         this.deletionLogger.error(
           `Spend diary purge failed for user ${userIdHex} — retrying next run`,
@@ -4009,14 +4165,19 @@ export class UserService {
    * Before this, the only trace was an error line in the worker log, and the
    * erasure failed every night for weeks without anyone seeing it.
    *
-   * Counts only: never a name, a phone number, a user id or a login id. One
-   * alert per night — the occurrence id is the date, so a rerun cannot email
-   * twice.
+   * Counts, the night and at most one fixed reason code: never a name, a
+   * phone number, a user id or a login id. The one reason sent is
+   * `missing_credential` (no FIREBASE_SERVICE_ACCOUNT_JSON, so login removal
+   * was skipped tonight). A login held for the cutover project's key
+   * (`secondary_credential_missing`) is counted in `loginsPending` with no
+   * reason. One alert per night: the occurrence id is the date, so a rerun
+   * cannot email twice.
    */
   private async alertIncompleteErasures(
     now: Date,
     accountsNotErased: number,
     loginsPending: number,
+    reason?: string,
   ): Promise<void> {
     if (!this.opsAlerts || accountsNotErased + loginsPending === 0) return;
     const night = now.toISOString().slice(0, 10);
@@ -4028,6 +4189,7 @@ export class UserService {
         count: String(accountsNotErased),
         loginsPending: String(loginsPending),
         occurredAt: night,
+        ...(reason ? { reason } : {}),
       },
     });
   }

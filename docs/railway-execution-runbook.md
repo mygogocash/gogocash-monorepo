@@ -281,9 +281,11 @@ by itself guarantee a fresh build). Use an action Railway **always** rebuilds.
   APP_WEB_URL=https://app.gogocash.co FOREIGN_API_HOSTS=api-staging.gogocash.co \
     ./scripts/railway-acceptance.sh
 
-  # staging: expected api-staging, foreign = canonical production
-  API_URL=https://api-staging.gogocash.co ADMIN_URL=https://admin-staging.gogocash.co \
-  APP_WEB_URL=https://app-staging.gogocash.co FOREIGN_API_HOSTS=api.gogocash.co \
+  # staging is the preview environment, through its own addresses (app-staging
+  # and admin-staging were retired on 25 Nov 2026, on Fronk's word):
+  # expected api-preview, foreign = canonical production
+  API_URL=https://api-preview.gogocash.co ADMIN_URL=https://admin-preview.gogocash.co \
+  APP_WEB_URL=https://preview.gogocash.co FOREIGN_API_HOSTS=api.gogocash.co \
     ./scripts/railway-acceptance.sh
   ```
   Exit is non-zero if the reused bundle is still live; the guard prints

@@ -1,0 +1,26 @@
+{
+  "call": {
+    "method": "memberRateFeePercent",
+    "feeRow": "missing-system"
+  },
+  "output": 30,
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "system": 1
+        }
+      }
+    ],
+    "shopRows": [],
+    "campaignRows": [],
+    "partnerCalls": [],
+    "analyticsCalls": []
+  }
+}

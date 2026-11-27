@@ -301,7 +301,8 @@ The `mutation · advisory report` job in `.depot/workflows/ci.yml` (#6454 Part
   gate comes to depend on it. Fronk sets a blocking threshold after two weeks of
   reports, in a later `.depot/` change.
 - Stryker's incremental files (`.stryker-reports/incremental-*.json`) are
-  cached per pull request (`actions/cache`, key
+  cached per pull request (`actions/cache/restore` before the run and
+  `actions/cache/save` after it, key
   `mutation-incremental-pr<number>-<sha>`, restored only from the same pull
   request number; a branch name could be another's prefix, as in
   `...-6503` and `...-6503-r2`). A push that leaves the changed lines alone,

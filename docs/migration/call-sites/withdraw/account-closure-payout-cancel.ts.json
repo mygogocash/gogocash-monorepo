@@ -1,0 +1,20 @@
+{
+  "file": "withdraw/account-closure-payout-cancel.ts",
+  "module": "withdraw",
+  "calls": 7,
+  "inTransaction": 5,
+  "moved": false,
+  "locked": true,
+  "models": [
+    {
+      "model": "Withdraw",
+      "calls": 5,
+      "passingSession": 4
+    },
+    {
+      "model": "User",
+      "calls": 2,
+      "passingSession": 1
+    }
+  ]
+}

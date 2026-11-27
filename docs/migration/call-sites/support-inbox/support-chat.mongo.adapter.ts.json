@@ -1,0 +1,20 @@
+{
+  "file": "support-inbox/support-chat.mongo.adapter.ts",
+  "module": "support-inbox",
+  "calls": 19,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "SupportMessage",
+      "calls": 10,
+      "passingSession": 0
+    },
+    {
+      "model": "SupportThread",
+      "calls": 9,
+      "passingSession": 0
+    }
+  ]
+}

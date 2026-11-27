@@ -9,15 +9,18 @@ import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import {
   HQ_ACCESS,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { CountriesService } from 'src/countries/countries.service';
+import { Brand } from 'src/brand/schemas/brand.schema';
 import { Coupon } from 'src/offer/schemas/coupon.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 
 import { FlashSaleAdminService } from './flash-sale-admin.service';
+import { FLASH_SALE_PORT_PROVIDER } from './flash-sale.mongo.adapter';
 import { FlashSaleService } from './flash-sale.service';
 import { FlashSaleCampaignRecord } from './schemas/flash-sale-campaign.schema';
 import { FlashSaleMarketLock } from './schemas/flash-sale-market-lock.schema';
@@ -175,12 +178,15 @@ describe('FlashSaleAdminService', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         FlashSaleAdminService,
+        FLASH_SALE_PORT_PROVIDER,
+        TRANSACTION_PORT_PROVIDER,
         {
           provide: getModelToken(FlashSaleCampaignRecord.name),
           useValue: campaignModel,
         },
         { provide: getModelToken(Coupon.name), useValue: couponModel },
         { provide: getModelToken(Offer.name), useValue: offerModel },
+        { provide: getModelToken(Brand.name), useValue: { find: jest.fn() } },
         {
           provide: getModelToken(FlashSaleMarketLock.name),
           useValue: lockModel,

@@ -93,6 +93,7 @@ describe('conversion ingest > Shopee shop from adv_sub5 (#2835)', () => {
         conversionModel as never,
         undefined as never,
         undefined as never,
+        userModel as never,
       ),
       userModel as never,
       lifecycleService as unknown as QuestConversionLifecycleService,

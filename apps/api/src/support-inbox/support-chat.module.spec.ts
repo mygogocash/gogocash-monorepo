@@ -26,6 +26,8 @@ import { SupportInboxListPort } from './support-inbox-list.port';
 import { MongoSupportInboxNotesAdapter } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesPort } from './support-inbox-notes.port';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
+import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
+import { SupportInboxSendPort } from './support-inbox-send.port';
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { SupportInboxThreadPort } from './support-inbox-thread.port';
 import { SupportInboxModule } from './support-inbox.module';
@@ -439,6 +441,25 @@ describe('SupportInboxModule wiring (S10)', () => {
         }
       ).threadPort,
     ).toBe(moduleRef.get(SupportInboxThreadPort));
+    // #6468 Part 9a: the claim, the hold, the mark and the thread note go
+    // through the send port, and the inbox service holds that one adapter.
+    expect(moduleRef.get(SupportInboxSendPort)).toBeInstanceOf(
+      MongoSupportInboxSendAdapter,
+    );
+    const sendModels = moduleRef.get(SupportInboxSendPort) as unknown as {
+      threads?: unknown;
+      messages?: unknown;
+    };
+    expect(sendModels.threads).toEqual({ __model: SupportThread.name });
+    expect(sendModels.messages).toEqual({ __model: SupportMessage.name });
+    expect(sendModels.threads).not.toBe(sendModels.messages);
+    expect(
+      (
+        moduleRef.get(SupportInboxService) as unknown as {
+          sendPort?: unknown;
+        }
+      ).sendPort,
+    ).toBe(moduleRef.get(SupportInboxSendPort));
     await moduleRef.close();
   });
 });

@@ -1,0 +1,180 @@
+{
+  "call": {
+    "fn": "settleCapCurrency",
+    "abort": "recordCapCurrency"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "after": {
+        "_id": "65e10000000000000000000a",
+        "offer_id": 5103,
+        "merchant_id": 51030,
+        "offer_name": "Session Abort Dry Run",
+        "merchant_domains": [],
+        "is_require_approval": 0,
+        "currency": "THB",
+        "tracking_period_mode": "auto",
+        "flow_type": "three_step",
+        "marketplace_store_offer": false,
+        "countries_iso": [],
+        "commissions": [],
+        "special_commissions": [],
+        "max_cap": 500,
+        "extra_point": 1,
+        "product_type": [],
+        "upsize_start_date": null,
+        "upsize_end_date": null,
+        "upsize_start_time": null,
+        "upsize_end_time": null,
+        "upsize_special_commission": null,
+        "upsize_max_cap": null,
+        "source": "optimise",
+        "partner_availability": "unknown",
+        "partner_last_sync_state": "never",
+        "affiliate_network_id": null,
+        "deeplink_store_id": null,
+        "status": "approved",
+        "is_global": false,
+        "is_platform": false,
+        "competitor_rates": [],
+        "createdAt": "2026-11-17T06:01:00.000Z",
+        "updatedAt": "2026-11-17T06:01:00.000Z",
+        "__v": 0
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e10000000000000000000a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e10000000000000000000a"
+          },
+          "cap_currency": {
+            "$in": [
+              null
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "cap_currency": "THB",
+            "updatedAt": {
+              "$date": "2026-11-17T06:01:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inSession": true
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e10000000000000000000a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "activityCalls": [],
+    "alertCalls": [],
+    "offerChanges": [],
+    "baselineChanges": [],
+    "offerRows": [
+      {
+        "_id": "fixed:65e10000000000000000000a",
+        "offer_id": 5103,
+        "merchant_id": 51030,
+        "offer_name": "Session Abort Dry Run",
+        "merchant_domains": [],
+        "is_require_approval": 0,
+        "currency": "THB",
+        "tracking_period_mode": "auto",
+        "flow_type": "three_step",
+        "marketplace_store_offer": false,
+        "countries_iso": [],
+        "commissions": [],
+        "special_commissions": [],
+        "max_cap": 500,
+        "extra_point": 1,
+        "product_type": [],
+        "upsize_start_date": null,
+        "upsize_end_date": null,
+        "upsize_start_time": null,
+        "upsize_end_time": null,
+        "upsize_special_commission": null,
+        "upsize_max_cap": null,
+        "source": "optimise",
+        "partner_availability": "unknown",
+        "partner_last_sync_state": "never",
+        "affiliate_network_id": null,
+        "deeplink_store_id": null,
+        "status": "approved",
+        "is_global": false,
+        "is_platform": false,
+        "competitor_rates": [],
+        "createdAt": "2026-11-17T06:01:00.000Z",
+        "updatedAt": "2026-11-17T06:01:00.000Z",
+        "__v": 0
+      },
+      {
+        "_id": "fixed:65e100000000000000000024",
+        "offer_id": 5902,
+        "merchant_id": 59020,
+        "offer_name": "Decoy Empty Cap Currency",
+        "merchant_domains": [],
+        "is_require_approval": 0,
+        "currency": "USD",
+        "tracking_period_mode": "auto",
+        "flow_type": "three_step",
+        "marketplace_store_offer": false,
+        "countries_iso": [],
+        "commissions": [],
+        "special_commissions": [],
+        "max_cap": 500,
+        "extra_point": 1,
+        "product_type": [],
+        "upsize_start_date": null,
+        "upsize_end_date": null,
+        "upsize_start_time": null,
+        "upsize_end_time": null,
+        "upsize_special_commission": null,
+        "upsize_max_cap": null,
+        "source": "optimise",
+        "partner_availability": "unknown",
+        "partner_last_sync_state": "never",
+        "affiliate_network_id": null,
+        "deeplink_store_id": null,
+        "status": "approved",
+        "is_global": false,
+        "is_platform": false,
+        "competitor_rates": [],
+        "createdAt": "2026-11-17T06:01:00.000Z",
+        "updatedAt": "2026-11-17T06:01:00.000Z",
+        "__v": 0
+      }
+    ],
+    "baselineRows": []
+  }
+}

@@ -1,0 +1,5 @@
+# List the wire effect before the commands effect when a step fails one of two parallel reads
+
+- Lesson: The brand-grouping `commandLog` (`commands`) reads its list at once when a step ends, while the member-activity `commandLog` (`wire`) first waits until the commands in flight have finished; effects are read in the order of the `effects` object. In a step that fails one read of a `Promise.all` and leaves a sibling still being sent, `commands` before `wire` records the sibling or not depending on load. Put `wire` first so its wait comes first and `commands` then holds every command sent, re-record, and replay the folder three times at once (three time zones) before trusting it.
+- Why: In #6865 step 1 the summary step that fails the matched-ids read recorded only the link read in `commands` (while `wire` held the three counts), and the same replay in three time zones at once failed that one step three times out of three; once `wire` was listed first and the folder re-recorded, `commands` held the counts too. A spec that lists `commands` first and fails a read beside a parallel one can carry the same race; this PR did not check the others.
+- Source: #6880

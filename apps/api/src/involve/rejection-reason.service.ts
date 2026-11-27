@@ -1,6 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import {
   classifyRejectionReason,
@@ -11,14 +9,7 @@ import {
   type ConversionRejectionReasonType,
 } from 'src/common/conversion-rejection-reason';
 
-import {
-  RejectionReasonNoteMap,
-  RejectionReasonNoteMapDocument,
-} from './schemas/rejection-reason-note-map.schema';
-import {
-  UnmappedRejectionNote,
-  UnmappedRejectionNoteDocument,
-} from './schemas/unmapped-rejection-note.schema';
+import { RejectionReasonPort } from './rejection-reason.port';
 
 const EXAMPLE_CONVERSION_LIMIT = 5;
 const OVERRIDE_CACHE_TTL_MS = 60_000;
@@ -75,12 +66,7 @@ export class RejectionReasonService {
   private overrideCache:
     { at: number; map: RejectionNoteOverrides } | undefined;
 
-  constructor(
-    @InjectModel(UnmappedRejectionNote.name)
-    private readonly unmappedModel: Model<UnmappedRejectionNoteDocument>,
-    @InjectModel(RejectionReasonNoteMap.name)
-    private readonly mapModel: Model<RejectionReasonNoteMapDocument>,
-  ) {}
+  constructor(private readonly store: RejectionReasonPort) {}
 
   /** The team's mappings, cached for a minute per API instance. */
   async loadOverrides(): Promise<RejectionNoteOverrides> {
@@ -91,10 +77,7 @@ export class RejectionReasonService {
     ) {
       return this.overrideCache.map;
     }
-    const rows = await this.mapModel
-      .find({}, { note_key: 1, type: 1, _id: 0 })
-      .lean()
-      .exec();
+    const rows = await this.store.loadMappingOverrideRows();
     const map: Partial<Record<string, ConversionRejectionReasonType>> = {};
     for (const row of rows) {
       if (
@@ -173,63 +156,17 @@ export class RejectionReasonService {
     source: string;
     conversionId: unknown;
   }): Promise<void> {
-    const now = new Date();
-    const conversionId = Number(input.conversionId);
-    const hasConversionId =
-      Number.isSafeInteger(conversionId) && conversionId > 0;
-
-    await this.unmappedModel.updateOne(
-      { note_key: input.noteKey },
-      {
-        $set: {
-          sample_note:
-            input.sampleNote.slice(0, MAX_PARTNER_NOTE_KEY_LENGTH) ||
-            input.noteKey,
-          source: input.source,
-          last_seen_at: now,
-        },
-        $setOnInsert: {
-          first_seen_at: now,
-          open: true,
-          sightings: 0,
-          example_conversion_ids: [],
-        },
-      },
-      { upsert: true },
-    );
-    if (!hasConversionId) {
-      await this.unmappedModel.updateOne(
-        { note_key: input.noteKey },
-        { $inc: { sightings: 1 } },
-      );
-      return;
-    }
-    await this.unmappedModel.updateOne(
-      {
-        note_key: input.noteKey,
-        example_conversion_ids: { $ne: conversionId },
-      },
-      {
-        $inc: { sightings: 1 },
-        $push: {
-          example_conversion_ids: {
-            $each: [conversionId],
-            $slice: -EXAMPLE_CONVERSION_LIMIT,
-          },
-        },
-      },
-    );
+    await this.store.queueUnmapped({
+      ...input,
+      maxSampleLength: MAX_PARTNER_NOTE_KEY_LENGTH,
+      exampleConversionLimit: EXAMPLE_CONVERSION_LIMIT,
+    });
   }
 
   /** Open notes, most recently seen first. */
   async listOpen(limit?: number): Promise<UnmappedRejectionNoteRow[]> {
     const bounded = this.boundListLimit(limit);
-    const rows = await this.unmappedModel
-      .find({ open: true })
-      .sort({ last_seen_at: -1 })
-      .limit(bounded)
-      .lean()
-      .exec();
+    const rows = await this.store.listOpenUnmapped(bounded);
     return rows.map((row) => ({
       note_key: String(row.note_key),
       sample_note: String(row.sample_note),
@@ -251,19 +188,11 @@ export class RejectionReasonService {
    */
   async listMapped(limit?: number): Promise<SavedRejectionNoteRow[]> {
     const bounded = this.boundListLimit(limit);
-    const maps = await this.mapModel
-      .find({})
-      .sort({ mapped_at: -1 })
-      .limit(bounded)
-      .lean()
-      .exec();
+    const maps = await this.store.listSavedMappings(bounded);
     if (maps.length === 0) return [];
 
     const keys = maps.map((row) => String(row.note_key));
-    const closed = await this.unmappedModel
-      .find({ note_key: { $in: keys } })
-      .lean()
-      .exec();
+    const closed = await this.store.findUnmappedSummaries(keys);
     const byKey = new Map<
       string,
       { sample_note: string; source: string; sightings: number }
@@ -330,33 +259,20 @@ export class RejectionReasonService {
       throw new RejectionNoteMapError('type_invalid');
     }
     const now = new Date();
-    const previous = await this.mapModel
-      .findOneAndUpdate(
-        { note_key: noteKey },
-        {
-          $set: {
-            type: input.type,
-            mapped_by: input.actorId,
-            mapped_at: now,
-          },
-        },
-        { upsert: true, returnDocument: 'before' },
-      )
-      .lean()
-      .exec();
-    await this.unmappedModel.updateMany(
-      { note_key: noteKey },
-      {
-        $set: {
-          open: false,
-          mapped_type: input.type,
-          mapped_by: input.actorId,
-          mapped_at: now,
-        },
-      },
-    );
+    const previous = await this.store.upsertMapping({
+      noteKey,
+      type: input.type,
+      actorId: input.actorId,
+      mappedAt: now,
+    });
+    await this.store.closeUnmappedForNote({
+      noteKey,
+      type: input.type,
+      actorId: input.actorId,
+      mappedAt: now,
+    });
     this.overrideCache = undefined;
-    const previousType = (previous as { type?: unknown } | null)?.type;
+    const previousType = previous?.type;
     return {
       note_key: noteKey,
       type: input.type,

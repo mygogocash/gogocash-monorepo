@@ -15,10 +15,6 @@ import {
  * saves it; anything else does nothing.
  */
 
-function lean<T>(value: T) {
-  return { lean: jest.fn().mockResolvedValue(value) };
-}
-
 const SHOPEE = new Types.ObjectId();
 const LAZADA = new Types.ObjectId();
 const AGODA = new Types.ObjectId();
@@ -115,12 +111,22 @@ describe('MainLinkAutoPickCron (#3883)', () => {
     else process.env.MAIN_LINK_AUTO_PICK_ENABLED = OLD_JOB;
   });
 
-  let offerModel: { find: jest.Mock };
+  let port: { multiLinkAutoPickCandidates: jest.Mock };
   let brandPages: { autoPickMainLinks: jest.Mock };
   let cron: MainLinkAutoPickCron;
 
   beforeEach(() => {
-    offerModel = { find: jest.fn(() => lean(CANDIDATES)) };
+    port = {
+      multiLinkAutoPickCandidates: jest.fn(() =>
+        Promise.resolve(
+          CANDIDATES.map((row) => ({
+            ...row,
+            _id: String(row._id),
+            brand_id: String(row.brand_id),
+          })),
+        ),
+      ),
+    };
     brandPages = {
       autoPickMainLinks: jest.fn(
         async (
@@ -146,7 +152,7 @@ describe('MainLinkAutoPickCron (#3883)', () => {
           ),
       ),
     };
-    cron = new MainLinkAutoPickCron(offerModel as never, brandPages as never);
+    cron = new MainLinkAutoPickCron(port as never, brandPages as never);
   });
 
   it('runs at 05:30 pinned to Bangkok, after the 05:00 rate refresh and before the 06:00 report', () => {
@@ -174,7 +180,7 @@ describe('MainLinkAutoPickCron (#3883)', () => {
 
       await cron.run();
 
-      expect(offerModel.find).not.toHaveBeenCalled();
+      expect(port.multiLinkAutoPickCandidates).not.toHaveBeenCalled();
       expect(brandPages.autoPickMainLinks).not.toHaveBeenCalled();
     },
   );
@@ -185,7 +191,7 @@ describe('MainLinkAutoPickCron (#3883)', () => {
 
     await cron.run();
 
-    expect(offerModel.find).not.toHaveBeenCalled();
+    expect(port.multiLinkAutoPickCandidates).not.toHaveBeenCalled();
     expect(brandPages.autoPickMainLinks).not.toHaveBeenCalled();
   });
 
@@ -195,13 +201,7 @@ describe('MainLinkAutoPickCron (#3883)', () => {
 
     await cron.run();
 
-    // Only live partner links of a brand are read.
-    const [filter] = offerModel.find.mock.calls[0];
-    expect(filter).toMatchObject({
-      disabled: { $ne: true },
-      brand_id: { $ne: null },
-      source: { $in: ['involve', 'optimise', 'accesstrade'] },
-    });
+    expect(port.multiLinkAutoPickCandidates).toHaveBeenCalledTimes(1);
     expect(brandPages.autoPickMainLinks.mock.calls).toEqual(
       expect.arrayContaining([
         [String(SHOPEE), ['TH'], { apply: true, now: expect.any(Date) }],
@@ -277,9 +277,9 @@ describe('MainLinkAutoPickCron (#3883)', () => {
 
     expect(brandPages.autoPickMainLinks).toHaveBeenCalledTimes(2);
     expect(report.failed).toHaveLength(1);
-    offerModel.find.mockImplementationOnce(() => {
-      throw new Error('mongo down');
-    });
+    port.multiLinkAutoPickCandidates.mockRejectedValueOnce(
+      new Error('mongo down'),
+    );
     await expect(cron.run()).resolves.toBeUndefined();
   });
 });

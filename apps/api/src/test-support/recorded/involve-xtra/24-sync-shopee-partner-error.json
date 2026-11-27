@@ -1,0 +1,30 @@
+{
+  "call": {
+    "method": "syncShopeeXtra",
+    "partnerError": true
+  },
+  "output": {
+    "ok": false,
+    "message": "partner down"
+  },
+  "effects": {
+    "logs": [],
+    "commands": [],
+    "shopRows": [],
+    "campaignRows": [],
+    "partnerCalls": [
+      {
+        "url": "https://api.involve.asia/api/shopeextra/all",
+        "body": {
+          "filters": {
+            "country": "Thailand",
+            "sort_type": "default"
+          },
+          "limit": 200,
+          "page": 1
+        }
+      }
+    ],
+    "analyticsCalls": []
+  }
+}

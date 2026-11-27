@@ -1,0 +1,23 @@
+{
+  "call": "drainTrackingLivenessRuns",
+  "output": {
+    "caught": true
+  },
+  "effects": {
+    "commands": [],
+    "warnings": [],
+    "rows": {},
+    "audit": [],
+    "involve": [],
+    "alerts": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "Tracking liveness drain tick failed.",
+          "Error: drain down"
+        ]
+      }
+    ]
+  }
+}

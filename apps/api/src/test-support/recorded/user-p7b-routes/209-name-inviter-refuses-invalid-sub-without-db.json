@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/user/referral-inviter",
+    "body": {
+      "code": "W4R8PT"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "36",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"24-p2Z5OaGkfMDWe11B8HfoiKle5y8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "named": false,
+      "reason": "not_found"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [],
+    "logs": []
+  }
+}

@@ -63,7 +63,24 @@ import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
  * seeds are ObjectIds. `referred_by` is a string, so that seed is the
  * hex text. None of these calls sort, and none return a list: `countBy`
  * is capped, so a capped step seeds limit + 1 matching rows plus one row
- * that fails the filter. Every other predicate has its own decoy row.
+ * that fails the filter. Every other predicate has its own decoy row; the
+ * retired uid's is another member who retired a different uid (99, 100).
+ * With the retired index flag on, each Firebase lookup answers held when a
+ * login field OR the retired list holds the uid, and each side has a row
+ * that matches through it alone: the retired list at 37 and 41, a login
+ * field at 107 and 108, where the other member holds the uid in `id_google`
+ * and no retired uid. At 109 and 110 the retired lookup is down and that
+ * row still answers held: the list is asked only after the login fields
+ * miss. At 111 and 112 the caller narrows the fields as the link check
+ * does for a member's own main login: the retired list is still asked
+ * (111), and a copy in a field it did not name does not count (112).
+ * The `$type: 'string'` beside each uid equality is the partial index's
+ * shape: no row matches the equality and fails it. A field that a filter
+ * or an update can find missing has a row lacking it: the replace filter's
+ * `email` and `email_verified` (98, 97), the `$setOnInsert` defaults on a
+ * matched row (101), `$inc` (49, 102), `$unset` (18, 20, 103, 104),
+ * `$addToSet` (24, 27), and the caller's field in `findOne` and `countBy`
+ * (105, 106).
  */
 const RECORDED_AT = new Date('2026-11-16T05:00:00.000Z');
 const REVOKED_AT = new Date('2026-11-16T06:00:00.000Z');
@@ -71,12 +88,14 @@ const REVOKED_AT = new Date('2026-11-16T06:00:00.000Z');
 const MEMBER = new Types.ObjectId('639907a00000000000000001');
 const OTHER = new Types.ObjectId('639907a00000000000000002');
 const THIRD = new Types.ObjectId('639907a00000000000000003');
+const FOURTH = new Types.ObjectId('639907a00000000000000004');
 const VISIT_MEMBER = new Types.ObjectId('639907a00000000000000011');
 const VISIT_OTHER = new Types.ObjectId('639907a00000000000000012');
 const FIXTURE_IDS = new Set([
   MEMBER.toHexString(),
   OTHER.toHexString(),
   THIRD.toHexString(),
+  FOURTH.toHexString(),
   VISIT_MEMBER.toHexString(),
   VISIT_OTHER.toHexString(),
 ]);
@@ -168,11 +187,51 @@ function plain(value: unknown): unknown {
   return value;
 }
 
+/**
+ * The command with each array copied by index and each cast sub-document read
+ * through `toObject`, for the shared summary. That summary maps arrays with
+ * `map`, and a cast Mongoose array (the referral trail's `$push`) replaces
+ * `map` with one that calls back into its document until the stack
+ * overflows. Thrown from the listener, as before the catch in `commandLog`,
+ * that overflow failed the trail write, and the best-effort referral step
+ * swallowed it, so steps 27 and 87 sent no trail and no funnel row. ObjectIds,
+ * dates, regexps and maps stay as they are, so the shared summary prints them
+ * as before, and the shared recorder stays as it is on main.
+ */
+function plainCommand(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    const out: unknown[] = [];
+    for (let i = 0; i < value.length; i += 1) out.push(plainCommand(value[i]));
+    return out;
+  }
+  if (!value || typeof value !== 'object') return value;
+  if (
+    value instanceof Date ||
+    value instanceof RegExp ||
+    value instanceof Map ||
+    (value as { _bsontype?: unknown })._bsontype
+  ) {
+    return value;
+  }
+  const cast = value as { $__?: unknown; toObject?: () => unknown };
+  if (cast.$__ && typeof cast.toObject === 'function') {
+    return plainCommand(cast.toObject());
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, inner] of Object.entries(value)) {
+    out[key] = plainCommand(inner);
+  }
+  return out;
+}
+
 function summarize(
   commandName: string,
   command: Record<string, unknown>,
 ): unknown[] {
-  const rows = summarizeMongoCommand(commandName, command);
+  const rows = summarizeMongoCommand(
+    commandName,
+    plainCommand(command) as Record<string, unknown>,
+  );
   if (commandName === 'find' && command.hint != null) {
     return rows.map((row) => ({
       ...(row as Record<string, unknown>),
@@ -200,7 +259,22 @@ function commandLog(
       seen.length = 0;
       if (listener) client().off('commandStarted', listener);
       listener = (event) => {
-        for (const row of summarize(event.commandName, event.command)) {
+        // A listener that throws fails the write it watches. A summary that
+        // fails is logged as a row instead, so the replay shows it.
+        let rows: unknown[];
+        try {
+          rows = summarize(event.commandName, event.command);
+        } catch (error) {
+          rows = [
+            {
+              op: event.commandName,
+              collection: event.command[event.commandName],
+              summaryFailed:
+                error instanceof Error ? error.message : String(error),
+            },
+          ];
+        }
+        for (const row of rows) {
           const collection = (row as { collection?: unknown }).collection;
           if (typeof collection === 'string' && names.has(collection)) {
             seen.push(row);
@@ -271,6 +345,34 @@ function retiredLookupDownModel(): Model<User> {
       let hinted = false;
       const run = () =>
         hinted ? Promise.reject(storeDown()) : Promise.resolve(null);
+      const query = {
+        hint() {
+          hinted = true;
+          return query;
+        },
+        then: (
+          onOk?: (value: unknown) => unknown,
+          onErr?: (error: unknown) => unknown,
+        ) => run().then(onOk, onErr),
+      };
+      return query;
+    },
+  } as never;
+}
+
+/**
+ * The real store for every lookup that sends no hint, and a retired lookup
+ * (the hinted one) that is down. A holder the login-field query finds must
+ * answer before the retired list is asked.
+ */
+function retiredLookupDownOver(real: Model<User>): Model<User> {
+  return {
+    exists: (filter: unknown) => {
+      let hinted = false;
+      const run = (): Promise<unknown> =>
+        hinted
+          ? Promise.reject(storeDown())
+          : real.exists(filter as never).exec();
       const query = {
         hint() {
           hinted = true;
@@ -362,6 +464,7 @@ describeLocalMongo(
     let service: UserService;
     let down: UserService;
     let retiredDown: UserService;
+    let retiredOnlyDown: UserService;
     let avatarDown: UserService;
     let phoneOutboxDown: UserService;
 
@@ -499,6 +602,7 @@ describeLocalMongo(
       service = await buildService(users);
       down = await buildService(downModel());
       retiredDown = await buildService(retiredLookupDownModel());
+      retiredOnlyDown = await buildService(retiredLookupDownOver(users));
       avatarDown = await buildService(avatarUpdateDown(users));
       phoneOutboxDown = await buildService(users, outboxDownModel());
     });
@@ -585,7 +689,7 @@ describeLocalMongo(
       run: (step: number) => Promise<unknown>,
       prepare?: () => Promise<void>,
     ): void {
-      const step = Number(file.slice(0, 2));
+      const step = Number(file.split('-', 1)[0]);
       it(`${file} ${title}`, () =>
         replay(
           file,
@@ -1703,6 +1807,430 @@ describeLocalMongo(
       'streamProfileAvatar',
       { id: MEMBER.toHexString(), ref: 'local-media:avatar-p7a.jpg' },
       () => down.streamProfileAvatar(MEMBER, 'local-media:avatar-p7a.jpg'),
+    );
+
+    // The filter is `_id`, the expected email and `email_verified`. `email` is
+    // unique, but the expected email comes from the caller: when it is the
+    // other member's verified address, only `_id` keeps that row unwritten.
+    itStep(
+      '94-replace-email-expected-is-other-members',
+      "the other member's verified address as the expected one changes no row",
+      'replaceVerifiedEmail',
+      {
+        id: MEMBER.toHexString(),
+        expected: 'other@example.test',
+        next: 'next@example.test',
+      },
+      () =>
+        service.replaceVerifiedEmail(
+          MEMBER,
+          'other@example.test',
+          'next@example.test',
+        ),
+      () => seedUsers({ email_verified: true }, { email_verified: true }),
+    );
+
+    // Steps 31 and 67 to 69 hold the uid in each login field for the
+    // another-account check. Steps 39, 81 and 82 do it for the any-account
+    // check; this is its id_google row.
+    itStep(
+      '95-firebase-any-only-google',
+      'any account counts a uid held only in id_google',
+      'firebaseLoginHeldByAnyAccount',
+      { uid: 'uid-google' },
+      () => service.firebaseLoginHeldByAnyAccount('uid-google'),
+      () => seedUsers({}, { id_google: 'uid-google' }),
+    );
+
+    // The default limit with limit + 1 matching rows, after a row that fails
+    // the filter: a default of 1 answers 1, a default of 3 or none answers 3.
+    itStep(
+      '96-count-default-limit-three-matches',
+      'three matches with no limit count as two, the production cap',
+      'countBy',
+      { username: 'twin' },
+      () => service.countBy({ username: 'twin' }),
+      async () => {
+        await seedUsers({ username: 'twin' }, { username: 'not-twin' });
+        await users.create({
+          _id: THIRD,
+          id_firebase: 'firebase-third',
+          email: 'third@example.test',
+          username: 'twin',
+        });
+        await users.create({
+          _id: FOURTH,
+          id_firebase: 'firebase-fourth',
+          email: 'fourth@example.test',
+          username: 'twin',
+        });
+      },
+    );
+
+    // Steps 97, 98 and 101 to 106 store a row lacking a field that a filter
+    // or an update of these calls reads, and 99 and 100 give the retired uid
+    // a decoy with another value. The other member goes in first, as
+    // everywhere.
+    //
+    // The replace filter matches `email` and `email_verified`, and a member
+    // row can lack either: `email` has no default (phone and LINE accounts,
+    // or a blank email that `update` unset, step 50), and rows written before
+    // its default have no `email_verified`. Each step stores a member row
+    // lacking one of them, and the change matches nothing.
+    itStep(
+      '97-replace-email-legacy-no-verified-flag',
+      'a legacy row with the expected address and no email_verified matches nothing',
+      'replaceVerifiedEmail',
+      {
+        id: MEMBER.toHexString(),
+        expected: 'member@example.test',
+        next: 'next@example.test',
+        memberLacks: 'email_verified',
+      },
+      () =>
+        service.replaceVerifiedEmail(
+          MEMBER,
+          'member@example.test',
+          'next@example.test',
+        ),
+      async () => {
+        await users.create({
+          _id: OTHER,
+          id_firebase: 'firebase-other',
+          email: 'other@example.test',
+          username: 'other',
+          email_verified: true,
+        });
+        await connection.collection(USERS).insertOne({
+          _id: MEMBER,
+          id_firebase: 'firebase-member',
+          email: 'member@example.test',
+          username: 'member',
+        });
+      },
+    );
+
+    itStep(
+      '98-replace-email-verified-no-address',
+      'a verified row with no email matches nothing',
+      'replaceVerifiedEmail',
+      {
+        id: MEMBER.toHexString(),
+        expected: 'member@example.test',
+        next: 'next@example.test',
+        memberLacks: 'email',
+      },
+      () =>
+        service.replaceVerifiedEmail(
+          MEMBER,
+          'member@example.test',
+          'next@example.test',
+        ),
+      async () => {
+        await users.create({
+          _id: OTHER,
+          id_firebase: 'firebase-other',
+          email: 'other@example.test',
+          username: 'other',
+          email_verified: true,
+        });
+        await users.create({
+          _id: MEMBER,
+          id_firebase: 'firebase-member',
+          username: 'member',
+          email_verified: true,
+        });
+      },
+    );
+
+    // With the index ready, the retired list is asked for this uid. The other
+    // member retired a DIFFERENT uid, so only the uid keeps that row out, and
+    // both lookups answer that the asked uid is free.
+    itStep(
+      '99-firebase-retired-on-other-uid',
+      'with the index ready, another member who retired a different uid does not count',
+      'firebaseLoginHeldByAnotherAccount',
+      { userId: MEMBER.toHexString(), uid: 'uid-free', ready: true },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: 'true' }, () =>
+          service.firebaseLoginHeldByAnotherAccount(MEMBER, 'uid-free'),
+        ),
+      () => seedUsers({}, { retired_password_uids: ['uid-retired-other'] }),
+    );
+
+    itStep(
+      '100-firebase-any-retired-on-free',
+      'with the index ready, a uid no account retired is free for registration',
+      'firebaseLoginHeldByAnyAccount',
+      { uid: 'uid-free', ready: true },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: 'true' }, () =>
+          service.firebaseLoginHeldByAnyAccount('uid-free'),
+        ),
+      () => seedUsers({}, { retired_password_uids: ['uid-retired-other'] }),
+    );
+
+    // Mongoose sends the schema defaults as `$setOnInsert`, which a matched
+    // row does not take, so a legacy row keeps lacking them.
+    itStep(
+      '101-create-upsert-legacy-row',
+      'the upsert of a legacy row adds none of the insert defaults to it',
+      'createFromFirebase',
+      { id_firebase: 'firebase-legacy', username: 'legacy-renamed' },
+      () =>
+        service.createFromFirebase({
+          id_firebase: 'firebase-legacy',
+          username: 'legacy-renamed',
+        } as never),
+      async () => {
+        await users.create({
+          _id: OTHER,
+          id_firebase: 'firebase-other',
+          email: 'other@example.test',
+          username: 'other',
+        });
+        await connection.collection(USERS).insertOne({
+          _id: MEMBER,
+          id_firebase: 'firebase-legacy',
+          email: 'legacy@example.test',
+          username: 'legacy',
+        });
+      },
+    );
+
+    // `$inc` on a missing session_version sets it to 1, as step 49 shows for
+    // incrementSessionVersion.
+    itStep(
+      '102-replace-email-revoke-legacy-no-version',
+      'ending sessions on a legacy row with no session_version sets it to 1',
+      'replaceVerifiedEmail',
+      {
+        id: MEMBER.toHexString(),
+        expected: 'member@example.test',
+        next: 'moved@example.test',
+        endSessionsAt: REVOKED_AT.toISOString(),
+        memberLacks: 'session_version',
+      },
+      () =>
+        service.replaceVerifiedEmail(
+          MEMBER,
+          'member@example.test',
+          'moved@example.test',
+          undefined,
+          undefined,
+          REVOKED_AT,
+        ),
+      async () => {
+        await users.create({
+          _id: OTHER,
+          id_firebase: 'firebase-other',
+          email: 'other@example.test',
+          username: 'other',
+          email_verified: true,
+          session_version: 9,
+        });
+        await connection.collection(USERS).insertOne({
+          _id: MEMBER,
+          id_firebase: 'firebase-member',
+          email: 'member@example.test',
+          username: 'member',
+          email_verified: true,
+        });
+      },
+    );
+
+    // `$unset` of a field the member does not hold is a no-op, and the write
+    // still lands. The clock moves on first, so the update stamp shows it.
+    itStep(
+      '103-release-telegram-not-held',
+      'releasing a Telegram login the member does not hold still writes the member',
+      'releaseSocialIdentity',
+      { id: MEMBER.toHexString(), field: 'id_telegram' },
+      () => {
+        jest.setSystemTime(REVOKED_AT);
+        return service.releaseSocialIdentity(MEMBER, 'id_telegram');
+      },
+      () => seedUsers({}, { id_telegram: 'tg-other' }),
+    );
+
+    itStep(
+      '104-update-blank-email-not-held',
+      'a blank email for a member with no email still writes the username',
+      'update',
+      {
+        id: MEMBER.toHexString(),
+        username: 'member-handle',
+        email: '',
+        memberLacks: 'email',
+      },
+      () =>
+        service.update(MEMBER, {
+          username: 'member-handle',
+          email: '',
+        } as never),
+      async () => {
+        await users.create({
+          _id: OTHER,
+          id_firebase: 'firebase-other',
+          email: 'other@example.test',
+          username: 'other',
+        });
+        await users.create({
+          _id: MEMBER,
+          id_firebase: 'firebase-member',
+          username: 'member',
+        });
+      },
+    );
+
+    // findOne and countBy pass the caller's filter through. Callers send
+    // optional fields such as `email` and `id_telegram`, so the row lacking
+    // the field goes in first and must not match.
+    itStep(
+      '105-find-one-by-email-skips-row-without-email',
+      'a lookup by email skips the earlier row that has no email',
+      'findOne',
+      { email: 'member@example.test' },
+      () => service.findOne({ email: 'member@example.test' }),
+      async () => {
+        await users.create({
+          _id: OTHER,
+          id_firebase: 'firebase-other',
+          username: 'other',
+        });
+        await users.create({
+          _id: MEMBER,
+          id_firebase: 'firebase-member',
+          email: 'member@example.test',
+          username: 'member',
+        });
+      },
+    );
+
+    itStep(
+      '106-count-by-telegram-skips-row-without-it',
+      'a count by Telegram id leaves out the row that has none',
+      'countBy',
+      { id_telegram: 'tg-member' },
+      () => service.countBy({ id_telegram: 'tg-member' }),
+      () => seedUsers({ id_telegram: 'tg-member' }),
+    );
+
+    // With the index ready, each lookup answers held when a login field OR
+    // the retired list holds the uid. Steps 37 and 41 hold it only in the
+    // retired list. Here the other member, stored first, holds it only in
+    // `id_google` and has no retired uid, so the hinted partial index has no
+    // entry for that row: an answer taken from the retired list alone, or
+    // from one lookup hinted to that index, says free. The login-field query
+    // answers, and the retired list is not asked.
+    itStep(
+      '107-firebase-on-other-holds-google',
+      'with the index ready, another member holding the uid only in id_google counts',
+      'firebaseLoginHeldByAnotherAccount',
+      { userId: MEMBER.toHexString(), uid: 'uid-google', ready: true },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: 'true' }, () =>
+          service.firebaseLoginHeldByAnotherAccount(MEMBER, 'uid-google'),
+        ),
+      () => seedUsers({}, { id_google: 'uid-google' }),
+    );
+
+    itStep(
+      '108-firebase-any-on-holds-google',
+      'with the index ready, any account holding the uid only in id_google counts',
+      'firebaseLoginHeldByAnyAccount',
+      { uid: 'uid-google', ready: true },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: 'true' }, () =>
+          service.firebaseLoginHeldByAnyAccount('uid-google'),
+        ),
+      () => seedUsers({}, { id_google: 'uid-google' }),
+    );
+
+    // The same row with the retired lookup down. The login-field query runs
+    // on the real store and finds the holder, so both lookups answer held
+    // and the retired list is not asked. A lookup that asks the list first,
+    // or asks it as well, is refused here instead of answering.
+    itStep(
+      '109-firebase-on-other-holds-google-retired-down',
+      'with the index ready, a holder in a login field answers before the retired list is asked',
+      'firebaseLoginHeldByAnotherAccount',
+      {
+        userId: MEMBER.toHexString(),
+        uid: 'uid-google',
+        ready: true,
+        retiredLookup: 'down',
+      },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: 'true' }, () =>
+          retiredOnlyDown.firebaseLoginHeldByAnotherAccount(
+            MEMBER,
+            'uid-google',
+          ),
+        ),
+      () => seedUsers({}, { id_google: 'uid-google' }),
+    );
+
+    itStep(
+      '110-firebase-any-on-holds-google-retired-down',
+      'with the index ready, any holder in a login field answers before the retired list is asked',
+      'firebaseLoginHeldByAnyAccount',
+      { uid: 'uid-google', ready: true, retiredLookup: 'down' },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: 'true' }, () =>
+          retiredOnlyDown.firebaseLoginHeldByAnyAccount('uid-google'),
+        ),
+      () => seedUsers({}, { id_google: 'uid-google' }),
+    );
+
+    // Every caller of the another-account lookup sends a field list. When the
+    // uid is the member's own main login, that list is `id_firebase` and the
+    // field being linked (`firebaseLoginFieldsToCheck` in auth.service.ts).
+    // The retired list is not one of those fields: with the index ready it is
+    // asked whatever the caller names, so the other member, who retired this
+    // uid, counts at 111. At 112 the other member holds only a copy in
+    // `id_password`, which the caller did not name, and the member's own row
+    // is left out: the answer is free.
+    itStep(
+      '111-firebase-on-own-login-retired-by-other',
+      'with the index ready and the fields narrowed, a uid another member retired still counts',
+      'firebaseLoginHeldByAnotherAccount',
+      {
+        userId: MEMBER.toHexString(),
+        uid: 'firebase-member',
+        fields: ['id_firebase', 'id_google'],
+        ready: true,
+        otherHolds: 'retired_password_uids',
+      },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: 'true' }, () =>
+          service.firebaseLoginHeldByAnotherAccount(MEMBER, 'firebase-member', [
+            'id_firebase',
+            'id_google',
+          ]),
+        ),
+      () => seedUsers({}, { retired_password_uids: ['firebase-member'] }),
+    );
+
+    itStep(
+      '112-firebase-on-own-login-copy-in-unnamed-field',
+      'with the index ready and the fields narrowed, a copy in a field the caller did not name does not count',
+      'firebaseLoginHeldByAnotherAccount',
+      {
+        userId: MEMBER.toHexString(),
+        uid: 'firebase-member',
+        fields: ['id_firebase', 'id_google'],
+        ready: true,
+        otherHolds: 'id_password',
+      },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: 'true' }, () =>
+          service.firebaseLoginHeldByAnotherAccount(MEMBER, 'firebase-member', [
+            'id_firebase',
+            'id_google',
+          ]),
+        ),
+      () => seedUsers({}, { id_password: 'firebase-member' }),
     );
   },
 );

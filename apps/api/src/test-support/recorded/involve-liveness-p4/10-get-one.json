@@ -1,0 +1,82 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/tracking-liveness/64b100000000000000000001"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "880",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"370-R/vC6hvs0fmp5r9vhpUb96zf2sU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "64b100000000000000000001",
+      "offer_id": 6001,
+      "merchant_id": 7001,
+      "offer_name": "Synthetic Brand 1",
+      "offer_name_display": "Synthetic Brand 1",
+      "source": "involve",
+      "tracking_link_host": "invl.me",
+      "preview_host": "synthetic-shop.example.test",
+      "provider_offer_id": null,
+      "provider_merchant_id": null,
+      "partner_availability": "available",
+      "mintability": {
+        "can_mint": true,
+        "reason": "ok",
+        "product_authority": "preview_url_fallback"
+      },
+      "hop_class": "merchant",
+      "hop_probed_at": null,
+      "hop_status": null,
+      "hop_host": null,
+      "hop_error": null,
+      "remap_previous_offer_id": null,
+      "remap_next_offer_id": null,
+      "relinked_at": null,
+      "relink_from_offer_id": null,
+      "relink_to_offer_id": null,
+      "applied_by_type": null,
+      "applied_by_label": null,
+      "applied_at": null,
+      "unhide_override_reason": null,
+      "hidden_reason": null,
+      "hidden_at": null,
+      "hidden_by_type": null,
+      "hidden_by_label": null,
+      "skip_auto_hide": false,
+      "can_relink": false,
+      "can_unhide": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "logs": [],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "audit": [],
+    "involve": [
+      [
+        "loadOfferIndex"
+      ]
+    ],
+    "alerts": []
+  }
+}
