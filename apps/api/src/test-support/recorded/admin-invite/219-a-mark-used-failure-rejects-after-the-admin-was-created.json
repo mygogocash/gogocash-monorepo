@@ -1,0 +1,140 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "acceptInvite",
+    "token": "<invite token 39>",
+    "email": "accept.admin@example.invalid",
+    "password": "<password A>"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admintokens",
+        "filter": {
+          "tokenHash": "<sha256 of invite token 39>",
+          "purpose": "invite",
+          "usedAt": null,
+          "expiresAt": {
+            "$gt": {
+              "$date": "2099-11-15T08:39:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_invite_states",
+        "filter": {
+          "email": "accept.admin@example.invalid"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "email": "accept.admin@example.invalid"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "useradmins",
+        "document": {
+          "username": "accept.admin",
+          "password": "<bcrypt, cost 10, of password A>",
+          "email": "accept.admin@example.invalid",
+          "session_version": 0,
+          "role": "editor",
+          "scope": {
+            "kind": "country",
+            "regionIds": [],
+            "countryCodes": [
+              "TH"
+            ]
+          },
+          "createdAt": {
+            "$date": "2099-11-15T08:39:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-15T08:39:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_invite_states {\"find\":\"admin_invite_states\",\"filter\":{\"email\":\"accept.admin@example.invalid\"},\"limit\":1,\"singleBatch\":true}",
+      "find admintokens {\"find\":\"admintokens\",\"filter\":{\"tokenHash\":\"<sha256 of invite token 39>\",\"purpose\":\"invite\",\"usedAt\":null,\"expiresAt\":{\"$gt\":{\"$date\":\"2099-11-15T08:39:00.000Z\"}}},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"email\":\"accept.admin@example.invalid\"},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true,\"collation\":{\"locale\":\"en\",\"strength\":2}}",
+      "insert useradmins {\"insert\":\"useradmins\",\"documents\":[{\"username\":\"accept.admin\",\"password\":\"<bcrypt, cost 10, of password A>\",\"email\":\"accept.admin@example.invalid\",\"session_version\":0,\"role\":\"editor\",\"scope\":{\"kind\":\"country\",\"regionIds\":[],\"countryCodes\":[\"TH\"]},\"_id\":{\"$oid\":\"f448da2401030a0103000001\"},\"createdAt\":{\"$date\":\"2099-11-15T08:39:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T08:39:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "useradmins": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448da2401030a0103000001"
+            },
+            "createdAt": {
+              "$date": "2099-11-15T08:39:00.000Z"
+            },
+            "email": "accept.admin@example.invalid",
+            "password": "<bcrypt, cost 10, of password A>",
+            "role": "editor",
+            "scope": {
+              "countryCodes": [
+                "TH"
+              ],
+              "kind": "country",
+              "regionIds": []
+            },
+            "session_version": 0,
+            "updatedAt": {
+              "$date": "2099-11-15T08:39:00.000Z"
+            },
+            "username": "accept.admin"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": [
+      {
+        "failed": "AdminToken.updateOne",
+        "nth": 1,
+        "call": [
+          {
+            "_id": "17a002000000000000000027"
+          },
+          {
+            "usedAt": "2099-11-15T08:39:00.000Z"
+          }
+        ]
+      }
+    ]
+  }
+}
