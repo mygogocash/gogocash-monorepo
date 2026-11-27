@@ -14,6 +14,18 @@ import {
   shortListMinimum,
   shortListVerdict,
 } from './catalogue-visibility';
+import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
+import type { AffiliateCataloguePort } from './affiliate-catalogue.port';
+
+/**
+ * #6398 Part 7a: the helpers make their store calls through the catalogue
+ * port. This spec builds the real MongoDB adapter on its own model doubles,
+ * so every call it pins still reaches the double as before.
+ */
+const catalogueOf = (offers: unknown): AffiliateCataloguePort =>
+  new MongoAffiliateCatalogueAdapter(offers as never, {} as never);
+const baselineCatalogueOf = (baselines: unknown): AffiliateCataloguePort =>
+  new MongoAffiliateCatalogueAdapter({} as never, baselines as never);
 
 const now = new Date('2026-10-21T22:00:00.000Z');
 
@@ -108,7 +120,9 @@ describe('#3112 S1 baseline store', () => {
 
   it('reads the last good count by partner', async () => {
     const model = baselineModel({ _id: 'involve', last_good_count: 141 });
-    await expect(readFeedBaseline(model as never, 'involve')).resolves.toEqual({
+    await expect(
+      readFeedBaseline(baselineCatalogueOf(model as never), 'involve'),
+    ).resolves.toEqual({
       count: 141,
       unavailable: false,
     });
@@ -117,7 +131,10 @@ describe('#3112 S1 baseline store', () => {
 
   it('reports no baseline when none is saved', async () => {
     await expect(
-      readFeedBaseline(baselineModel(null) as never, 'optimise'),
+      readFeedBaseline(
+        baselineCatalogueOf(baselineModel(null) as never),
+        'optimise',
+      ),
     ).resolves.toEqual({ count: null, unavailable: false });
   });
 
@@ -128,7 +145,7 @@ describe('#3112 S1 baseline store', () => {
     });
     await expect(
       readFeedBaseline(
-        baselineModel(null, new Error('down')) as never,
+        baselineCatalogueOf(baselineModel(null, new Error('down')) as never),
         'involve',
       ),
     ).resolves.toEqual({ count: null, unavailable: true });
@@ -137,7 +154,7 @@ describe('#3112 S1 baseline store', () => {
   it('saves a good run as the new baseline', async () => {
     const model = baselineModel(null);
     await recordFeedVerdict(
-      model as never,
+      baselineCatalogueOf(model as never),
       'involve',
       { hide: true, feedCount: 120, baselineCount: 100 },
       now,
@@ -152,7 +169,7 @@ describe('#3112 S1 baseline store', () => {
   it('records a refused run beside the baseline without replacing it', async () => {
     const model = baselineModel(null);
     await recordFeedVerdict(
-      model as never,
+      baselineCatalogueOf(model as never),
       'involve',
       {
         hide: false,
@@ -197,7 +214,7 @@ describe('#3112 S1 hideProgrammesMissingFromFeed', () => {
     ]);
 
     const hidden = await hideProgrammesMissingFromFeed({
-      offerModel: model as never,
+      catalogue: catalogueOf(model as never),
       filter,
       patch,
       actor,
@@ -256,7 +273,7 @@ describe('#3112 S1 hideProgrammesMissingFromFeed', () => {
     const session = { id: 's' } as never;
 
     const hidden = await hideProgrammesMissingFromFeed({
-      offerModel: model as never,
+      catalogue: catalogueOf(model as never),
       filter,
       patch,
       actor,

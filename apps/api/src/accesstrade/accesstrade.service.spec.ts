@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { MongoAccesstradeAdapter } from './accesstrade.mongo.adapter';
 import { AccesstradeService } from './accesstrade.service';
 import { buildAccesstradeProvisioningAuth } from './accesstrade.auth';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 
 jest.mock('axios');
 const mockedAxios = axios as jest.Mocked<typeof axios>;
@@ -33,6 +34,7 @@ function makeService() {
     new MongoAccesstradeAdapter(
       offerModel as never,
       deeplinkModel as never,
+      new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
       undefined,
     ),
   );

@@ -30,6 +30,36 @@ class FakeAffiliateCataloguePort extends AffiliateCataloguePort {
     return [];
   }
 
+  // Interim (fix round 1, slice 1): the cap-currency methods arrive with the
+  // full stand-in in the contract slice.
+  clearPartnerCurrencyHeld(): Promise<void> {
+    return Promise.reject(new Error('not in this stand-in yet'));
+  }
+
+  writeGuardedCurrency(): Promise<boolean> {
+    return Promise.reject(new Error('not in this stand-in yet'));
+  }
+
+  recordCapCurrency(): Promise<boolean> {
+    return Promise.reject(new Error('not in this stand-in yet'));
+  }
+
+  recordPartnerCurrencyHeld(): Promise<boolean> {
+    return Promise.reject(new Error('not in this stand-in yet'));
+  }
+
+  findCapPrograms(): Promise<[]> {
+    return Promise.reject(new Error('not in this stand-in yet'));
+  }
+
+  claimHeldMark(): Promise<boolean> {
+    return Promise.reject(new Error('not in this stand-in yet'));
+  }
+
+  releaseHeldMark(): Promise<void> {
+    return Promise.reject(new Error('not in this stand-in yet'));
+  }
+
   snapshotBaselines(): Record<string, unknown>[] {
     return [...this.baselines];
   }
@@ -62,7 +92,7 @@ describeAffiliateCataloguePortContract(
           },
           recordFeedVerdict: async () => undefined,
           hideProgrammesMissingFromFeed: async () => [],
-        }) as AffiliateCataloguePort,
+        }) as unknown as AffiliateCataloguePort,
     };
   },
 );

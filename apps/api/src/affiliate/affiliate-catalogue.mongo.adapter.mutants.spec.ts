@@ -6,13 +6,7 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 
-import {
-  mongoCapGuardedCurrencyWrite,
-  mongoCapRecordCapCurrency,
-  mongoHideProgrammesMissingFromFeed,
-  mongoReadFeedBaselineDoc,
-  mongoRecordFeedVerdict,
-} from './affiliate-catalogue.mongo.adapter';
+import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
 import {
   PartnerFeedBaseline,
   PartnerFeedBaselineSchema,
@@ -36,8 +30,10 @@ const OFFER_REQUIRED = {
 } as const;
 
 /**
- * #6398 Part 7a: hand mutants through model spies (adapter exports are not
- * spyable under ESM). Each probe passes on real code and fails with its mutant.
+ * #6398 Part 7a: hand mutants through model spies on MongoDB only. Each probe
+ * calls the catalogue port's MongoDB adapter (or a helper on it), passes on
+ * real code and fails with its mutant. The port contract runs the same
+ * properties on both stores.
  */
 describeLocalMongo(
   'affiliate catalogue adapter mutants (#6398 Part 7a)',
@@ -74,6 +70,8 @@ describeLocalMongo(
       await connection?.close();
     });
 
+    const adapter = () => new MongoAffiliateCatalogueAdapter(offers, baselines);
+
     async function seedLiveMissing(): Promise<Types.ObjectId> {
       const oid = new Types.ObjectId();
       await offers.deleteMany({});
@@ -91,8 +89,7 @@ describeLocalMongo(
 
     async function probeHideRowHidden(): Promise<void> {
       const oid = await seedLiveMissing();
-      await mongoHideProgrammesMissingFromFeed({
-        offerModel: offers,
+      await adapter().hideProgrammesMissingFromFeed({
         filter: { source: 'optimise', offer_id: { $nin: [77099] } },
         patch: unavailableAffiliateSyncPatch(NOW),
         actor: ACTOR,
@@ -106,18 +103,16 @@ describeLocalMongo(
     async function probeBaselineRead(): Promise<void> {
       await baselines.deleteMany({});
       await baselines.create({ _id: 'involve', last_good_count: 88 });
-      const count = await mongoReadFeedBaselineDoc(baselines, 'involve');
-      expect(count?.last_good_count).toBe(88);
+      const count = await adapter().readFeedBaseline('involve');
+      expect(count).toBe(88);
     }
 
     async function probeBaselineUpsert(): Promise<void> {
       await baselines.deleteMany({});
-      await mongoRecordFeedVerdict(
-        baselines,
+      await adapter().recordFeedVerdict(
         'optimise',
         { hide: true, feedCount: 2, baselineCount: 10 },
         NOW,
-        { last_good_count: 2, last_good_at: NOW },
       );
       const row = await baselines.findById('optimise').lean();
       expect(row).toBeTruthy();
@@ -143,7 +138,7 @@ describeLocalMongo(
       >;
       const held: HeldCapCurrency[] = [];
       await settleCapCurrency(
-        offers,
+        adapter(),
         planCapCurrencyWrite('on', before, { currency: 'SGD' }),
         before,
         held,
@@ -166,7 +161,7 @@ describeLocalMongo(
         max_cap: 100,
         upsize_max_cap: 0,
       });
-      await mongoCapGuardedCurrencyWrite(offers, oid, 'USD', {});
+      await adapter().writeGuardedCurrency(oid, 'USD');
       const after = await offers.findById(oid).lean();
       expect(after?.currency).toBe('THB');
     }
@@ -216,8 +211,7 @@ describeLocalMongo(
           try {
             try {
               await session.withTransaction(async () => {
-                await mongoHideProgrammesMissingFromFeed({
-                  offerModel: offers,
+                await adapter().hideProgrammesMissingFromFeed({
                   filter: { source: 'optimise', offer_id: { $nin: [77099] } },
                   patch: unavailableAffiliateSyncPatch(NOW),
                   actor: ACTOR,
@@ -270,8 +264,7 @@ describeLocalMongo(
             disabled: false,
             partner_availability: 'available',
           });
-          await mongoHideProgrammesMissingFromFeed({
-            offerModel: offers,
+          await adapter().hideProgrammesMissingFromFeed({
             filter: { source: 'optimise', offer_id: { $nin: [77099] } },
             patch: unavailableAffiliateSyncPatch(NOW),
             actor: ACTOR,
@@ -396,7 +389,7 @@ describeLocalMongo(
             .lean()) as unknown as Record<string, unknown>;
           const held: HeldCapCurrency[] = [];
           await settleCapCurrency(
-            offers,
+            adapter(),
             planCapCurrencyWrite('on', before, { currency: 'USD' }),
             before,
             held,
@@ -433,7 +426,7 @@ describeLocalMongo(
             max_cap: 0,
             upsize_max_cap: 0,
           });
-          const wrote = await mongoCapRecordCapCurrency(offers, oid, 'THB', {});
+          const wrote = await adapter().recordCapCurrency(oid, 'THB');
           expect(wrote).toBe(false);
           const row = await offers.findById(oid).lean();
           expect(row?.cap_currency).toBe('USD');

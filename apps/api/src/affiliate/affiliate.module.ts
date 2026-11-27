@@ -29,11 +29,6 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { CatalogueAutoReturnService } from './catalogue-auto-return.service';
 import { CatalogueDailyRunCron } from './catalogue-daily-run.cron';
 import { ProgrammeAutoLiveService } from './programme-auto-live.service';
-import {
-  PartnerFeedBaseline,
-  PartnerFeedBaselineSchema,
-} from './schemas/partner-feed-baseline.schema';
-import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from './affiliate-catalogue.mongo.adapter';
 
 /**
  * The affiliate provider seam.
@@ -74,7 +69,6 @@ import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from './affiliate-catalogue.mongo.a
       // by the multi-link rate refresh. The Impact provider reads it through
       // ImpactModule's adapter since #6398 Part 3.
       { name: FeeRate.name, schema: FeeRateSchema },
-      { name: PartnerFeedBaseline.name, schema: PartnerFeedBaselineSchema },
     ]),
   ],
   controllers: [AffiliateController],
@@ -108,7 +102,6 @@ import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from './affiliate-catalogue.mongo.a
     CatalogueDailyRunCron,
     // #3884 slice 2: the auto-live step (dry-run or apply behind the switch).
     ProgrammeAutoLiveService,
-    AFFILIATE_CATALOGUE_PORT_PROVIDER,
     JwtService,
     RateLimitGuard,
   ],

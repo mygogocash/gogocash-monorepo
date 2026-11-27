@@ -29,6 +29,8 @@ import { INVOLVE_STORAGE_INDEX_PORT_PROVIDER } from './involve-storage-index.mon
 import { InvolveModule } from './involve.module';
 import { InvolveService } from './involve.service';
 import { Deeplink } from './schemas/deeplink.schema';
+import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
 
 /**
  * #6465 Parts 4, 5a and 5b: InvolveModule provides the read port and imports
@@ -127,12 +129,15 @@ describe('InvolveReadPort and UserReadPort wiring (#6465 Parts 4, 5a and 5b)', (
       return Test.createTestingModule({
         providers: [
           InvolveService,
+          // #6398 Part 7a: InvolveService takes the catalogue port.
+          AFFILIATE_CATALOGUE_PORT_PROVIDER,
           INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
           INVOLVE_READ_PORT_PROVIDER,
           INVOLVE_CLICK_WRITE_PORT_PROVIDER,
           USER_READ_PORT_PROVIDER,
           { provide: CACHE_MANAGER, useValue: {} },
           { provide: getModelToken(Offer.name), useValue: model.offers },
+          { provide: getModelToken(PartnerFeedBaseline.name), useValue: {} },
           { provide: getModelToken(User.name), useValue: model.users },
           {
             provide: getModelToken(Conversion.name),

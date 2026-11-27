@@ -1,12 +1,10 @@
 import { Logger } from '@nestjs/common';
-import type { ClientSession, Model, Types } from 'mongoose';
+import type { ClientSession, Types } from 'mongoose';
 
-import {
-  mongoHideProgrammesMissingFromFeed,
-  mongoReadFeedBaselineDoc,
-  mongoRecordFeedVerdict as mongoWriteFeedVerdict,
-  type OfferSweepModel,
-} from './affiliate-catalogue.mongo.adapter';
+import type {
+  AffiliateCataloguePort,
+  CatalogueSweepRow,
+} from './affiliate-catalogue.port';
 import { brandIdOf } from 'src/admin/activity/offer-programme-activity';
 import type { PartnerHiddenReason } from 'src/offer/schemas/offer.schema';
 import {
@@ -18,8 +16,6 @@ import {
   partnerSyncReturnSummary,
   programmeDisplayName,
 } from 'src/admin/activity/offer-programme-activity';
-
-import type { PartnerFeedBaseline } from './schemas/partner-feed-baseline.schema';
 
 /**
  * #3112 S1 and S2: hiding a programme the partner dropped, and bringing it
@@ -209,17 +205,18 @@ export function shortListVerdict(input: {
 const logger = new Logger('CatalogueVisibility');
 
 /**
- * The last good list size for `source`. `unavailable` when there is no store
- * or it cannot be read, so the caller refuses to hide.
+ * The last good list size for `source`, read through the catalogue port.
+ * `unavailable` when there is no store or it cannot be read, so the caller
+ * refuses to hide.
  */
 export async function readFeedBaseline(
-  model: Model<PartnerFeedBaseline> | undefined,
+  catalogue: AffiliateCataloguePort | undefined,
   source: CatalogueSweepSource,
 ): Promise<{ count: number | null; unavailable: boolean }> {
-  if (!model) return { count: null, unavailable: true };
+  if (!catalogue) return { count: null, unavailable: true };
   try {
-    const doc = await mongoReadFeedBaselineDoc(model, source);
-    return { count: wholeCount(doc?.last_good_count), unavailable: false };
+    const count = await catalogue.readFeedBaseline(source);
+    return { count: wholeCount(count), unavailable: false };
   } catch (error) {
     logger.error(
       `Short-list guard: could not read the ${source} baseline: ${
@@ -231,27 +228,22 @@ export async function readFeedBaseline(
 }
 
 /**
- * Saves the run's outcome. A good run becomes the new baseline; a refused run
- * is recorded beside it and never replaces it. Never throws: a lost write only
- * means the next run compares against an older good run.
+ * Saves the run's outcome through the catalogue port. A good run becomes the
+ * new baseline; a refused run is recorded beside it and never replaces it,
+ * and a `baseline_unavailable` refusal is not recorded (the port's
+ * `recordFeedVerdict`). Never throws: the port rethrows a store error, and a
+ * lost write is logged here, because it only means the next run compares
+ * against an older good run.
  */
 export async function recordFeedVerdict(
-  model: Model<PartnerFeedBaseline> | undefined,
+  catalogue: AffiliateCataloguePort | undefined,
   source: CatalogueSweepSource,
   verdict: FeedVerdict,
   now: Date,
 ): Promise<void> {
-  if (!model) return;
-  if (isFeedRefused(verdict) && verdict.why === 'baseline_unavailable') return;
-  const $set = isFeedRefused(verdict)
-    ? {
-        last_refused_count: verdict.feedCount,
-        last_refused_at: now,
-        last_refused_why: verdict.why,
-      }
-    : { last_good_count: verdict.feedCount, last_good_at: now };
+  if (!catalogue) return;
   try {
-    await mongoWriteFeedVerdict(model, source, verdict, now, $set);
+    await catalogue.recordFeedVerdict(source, verdict, now);
   } catch (error) {
     logger.error(
       `Short-list guard: could not save the ${source} run: ${
@@ -281,18 +273,6 @@ export type CatalogueVisibilityRow = {
   unreviewed?: boolean;
 };
 
-type SweepCandidate = {
-  _id: Types.ObjectId;
-  offer_id?: number;
-  source?: string | null;
-  brand_id?: unknown;
-  offer_name?: string;
-  offer_name_display?: string;
-  status?: string;
-  disabled?: boolean;
-  cashback_allowed?: boolean | null;
-};
-
 /** Brand history wording (#3982): Involve Asia / Optimise, not the actor id. */
 function partnerSyncDisplayName(actor: CatalogueActor): string {
   if (actor.id === 'catalogue-sync:involve') return 'Involve Asia';
@@ -313,7 +293,7 @@ export function catalogueRowName(row: {
 
 /** It was serving customers before a change: on, approved and cashback allowed. */
 function wasServing(
-  row: Pick<SweepCandidate, 'disabled' | 'status' | 'cashback_allowed'>,
+  row: Pick<CatalogueSweepRow, 'disabled' | 'status' | 'cashback_allowed'>,
 ): boolean {
   return (
     row.disabled !== true &&
@@ -325,7 +305,8 @@ function wasServing(
 
 /**
  * Hides the programmes `filter` matches (the sync's missing-from-feed rule),
- * saving why on the ones this run hides.
+ * saving why on the ones this run hides. The writes go through the catalogue
+ * port (`hideProgrammesMissingFromFeed`), on the caller's session.
  *
  * Three writes, in this order:
  *  1. the rows the partner no longer lists that are not hidden yet and are
@@ -342,17 +323,15 @@ function wasServing(
  * Returns the rows steps 1 and 2 could hide, for the audit trail and the email.
  */
 export async function hideProgrammesMissingFromFeed(input: {
-  offerModel: Model<any>;
+  catalogue: AffiliateCataloguePort;
   filter: Record<string, unknown>;
   patch: Record<string, unknown>;
   actor: CatalogueActor;
   now: Date;
   session?: ClientSession;
 }): Promise<CatalogueVisibilityRow[]> {
-  const rows = await mongoHideProgrammesMissingFromFeed({
-    ...input,
-    offerModel: input.offerModel as OfferSweepModel,
-  });
+  const { catalogue, ...sweep } = input;
+  const rows = await catalogue.hideProgrammesMissingFromFeed(sweep);
   return rows.map((row) => ({
     _id: row._id,
     offer_id: row.offer_id,

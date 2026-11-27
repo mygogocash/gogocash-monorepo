@@ -33,6 +33,8 @@ import {
   summarizeMongoCommand,
 } from 'src/test-support/recorded-service-call';
 
+import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
+import type { AffiliateCataloguePort } from './affiliate-catalogue.port';
 import {
   type CapCurrencyPlan,
   type HeldCapCurrency,
@@ -260,6 +262,10 @@ describeLocalMongo(
     let terms: Model<BrandTermsVersion>;
     let baselines: Model<PartnerFeedBaseline>;
     let brokenBaselines: Model<PartnerFeedBaseline>;
+    // #6398 Part 7a: the helpers take the catalogue port, built on these
+    // models in beforeAll, so the commands it sends are the ones recorded.
+    let catalogue: AffiliateCataloguePort;
+    let brokenCatalogue: AffiliateCataloguePort;
     let transactions = false;
     let reader: Connection;
     const activityCalls: unknown[] = [];
@@ -393,6 +399,11 @@ describeLocalMongo(
         `${PartnerFeedBaseline.name}Failing`,
         PartnerFeedBaselineSchema,
         'partner_feed_baselines_failing',
+      );
+      catalogue = new MongoAffiliateCatalogueAdapter(offers, baselines);
+      brokenCatalogue = new MongoAffiliateCatalogueAdapter(
+        offers,
+        brokenBaselines,
       );
       const databaseName = connection.db!.databaseName;
       reader = await mongoose
@@ -710,13 +721,13 @@ describeLocalMongo(
     recordStep(
       '01-read-baseline-no-row',
       { fn: 'readFeedBaseline', source: 'involve' },
-      () => readFeedBaseline(baselines, 'involve'),
+      () => readFeedBaseline(catalogue, 'involve'),
     );
 
     recordStep(
       '02-read-baseline-involve',
       { fn: 'readFeedBaseline', source: 'involve' },
-      () => readFeedBaseline(baselines, 'involve'),
+      () => readFeedBaseline(catalogue, 'involve'),
       async () => {
         await baselines.deleteMany({});
         await baselines.insertMany([
@@ -743,8 +754,8 @@ describeLocalMongo(
       '03-read-baseline-optimise-not-involve',
       { fn: 'readFeedBaseline', source: 'optimise' },
       async () => ({
-        involve: await readFeedBaseline(baselines, 'involve'),
-        optimise: await readFeedBaseline(baselines, 'optimise'),
+        involve: await readFeedBaseline(catalogue, 'involve'),
+        optimise: await readFeedBaseline(catalogue, 'optimise'),
       }),
       async () => {
         await baselines.deleteMany({});
@@ -765,7 +776,7 @@ describeLocalMongo(
     recordStep(
       '05-read-baseline-unavailable-read-fails',
       { fn: 'readFeedBaseline', source: 'optimise', broken: true },
-      () => readFeedBaseline(brokenBaselines, 'optimise'),
+      () => readFeedBaseline(brokenCatalogue, 'optimise'),
       async () => {
         await baselines.deleteMany({});
         await baselines.create({
@@ -781,7 +792,7 @@ describeLocalMongo(
       { fn: 'recordFeedVerdict', verdict: 'good' },
       async () => {
         await recordFeedVerdict(
-          baselines,
+          catalogue,
           'optimise',
           GOOD_VERDICT,
           new Date(),
@@ -802,7 +813,7 @@ describeLocalMongo(
       { fn: 'recordFeedVerdict', verdict: 'refused' },
       async () => {
         await recordFeedVerdict(
-          baselines,
+          catalogue,
           'involve',
           REFUSED_VERDICT,
           new Date(),
@@ -824,7 +835,7 @@ describeLocalMongo(
       { fn: 'recordFeedVerdict', verdict: 'baseline_unavailable' },
       async () => {
         await recordFeedVerdict(
-          baselines,
+          catalogue,
           'optimise',
           BASELINE_DOWN,
           new Date(),
@@ -854,7 +865,7 @@ describeLocalMongo(
         );
         try {
           await recordFeedVerdict(
-            baselines,
+            catalogue,
             'involve',
             GOOD_VERDICT,
             new Date(),
@@ -880,7 +891,7 @@ describeLocalMongo(
       async () => {
         const patch = unavailableAffiliateSyncPatch(new Date());
         const hidden = await hideProgrammesMissingFromFeed({
-          offerModel: offers,
+          catalogue,
           filter: { source: 'optimise', offer_id: { $nin: [3001] } },
           patch,
           actor: ACTOR,
@@ -904,7 +915,7 @@ describeLocalMongo(
       async () => {
         const patch = unavailableAffiliateSyncPatch(new Date());
         const hidden = await hideProgrammesMissingFromFeed({
-          offerModel: offers,
+          catalogue,
           filter: {
             source: 'optimise',
             offer_id: { $nin: [3001, 2003] },
@@ -944,7 +955,7 @@ describeLocalMongo(
           let hidden: unknown = [];
           session.startTransaction();
           hidden = await hideProgrammesMissingFromFeed({
-            offerModel: offers,
+            catalogue,
             filter: { source: 'involve', offer_id: { $nin: [9001] } },
             patch,
             actor: INVOLVE_ACTOR,
@@ -988,7 +999,7 @@ describeLocalMongo(
         const patch = unavailableAffiliateSyncPatch(new Date());
         try {
           await hideProgrammesMissingFromFeed({
-            offerModel: offers,
+            catalogue,
             filter: { source: 'optimise', offer_id: { $nin: [3001] } },
             patch,
             actor: ACTOR,
@@ -1019,7 +1030,7 @@ describeLocalMongo(
         const patch = unavailableAffiliateSyncPatch(new Date());
         try {
           await hideProgrammesMissingFromFeed({
-            offerModel: offers,
+            catalogue,
             filter: { source: 'optimise', offer_id: { $nin: [3001] } },
             patch,
             actor: ACTOR,
@@ -1054,7 +1065,7 @@ describeLocalMongo(
         const patch = unavailableAffiliateSyncPatch(new Date());
         try {
           await hideProgrammesMissingFromFeed({
-            offerModel: offers,
+            catalogue,
             filter: { source: 'optimise', offer_id: { $nin: [3001] } },
             patch,
             actor: ACTOR,
@@ -1092,7 +1103,7 @@ describeLocalMongo(
       async () => {
         const held: HeldCapCurrency[] = [];
         const patch = await settleCapCurrency(
-          offers,
+          catalogue,
           heldPlan(false),
           null,
           held,
@@ -1110,7 +1121,7 @@ describeLocalMongo(
           .findById(PLAIN)
           .lean()) as unknown as Record<string, unknown>;
         const patch = await settleCapCurrency(
-          offers,
+          catalogue,
           planCapCurrencyWrite('on', before, { currency: 'SGD' }),
           before,
           held,
@@ -1150,7 +1161,7 @@ describeLocalMongo(
           .findById(CAPPED)
           .lean()) as unknown as Record<string, unknown>;
         await settleCapCurrency(
-          offers,
+          catalogue,
           planCapCurrencyWrite('on', before, { currency: 'SGD' }),
           before,
           held,
@@ -1185,7 +1196,7 @@ describeLocalMongo(
           currency: 'SGD',
         });
         await offers.updateOne({ _id: before._id }, { $set: plan.$set });
-        await settleCapCurrency(offers, plan, before, held);
+        await settleCapCurrency(catalogue, plan, before, held);
         return { held, after: await readOffer(DRYRUN) };
       },
       async () => {
@@ -1210,7 +1221,7 @@ describeLocalMongo(
         const before = (await offers
           .findById(HELD_ROW)
           .lean()) as unknown as Record<string, unknown>;
-        await settleCapCurrency(offers, heldPlan(true), before, held);
+        await settleCapCurrency(catalogue, heldPlan(true), before, held);
         return { held, after: await readOffer(HELD_ROW) };
       },
       async () => {
@@ -1242,7 +1253,7 @@ describeLocalMongo(
         const plan = planCapCurrencyWrite('on', before, { currency: 'SGD' });
         await offers.updateOne({ offer_id: 5105 }, { $set: { max_cap: 500 } });
         const held: HeldCapCurrency[] = [];
-        await settleCapCurrency(offers, plan, before, held);
+        await settleCapCurrency(catalogue, plan, before, held);
         return { held, after: await readOffer(RACE_ROW) };
       },
       async () => {
@@ -1269,7 +1280,7 @@ describeLocalMongo(
           actor: ACTOR,
           held: [],
           now: new Date(),
-          offers,
+          catalogue,
         });
         return { activityCalls: activityCalls.length };
       },
@@ -1284,7 +1295,7 @@ describeLocalMongo(
           .findById(CAPPED)
           .lean()) as unknown as Record<string, unknown>;
         await settleCapCurrency(
-          offers,
+          catalogue,
           planCapCurrencyWrite('on', before, { currency: 'SGD' }),
           before,
           held,
@@ -1306,7 +1317,7 @@ describeLocalMongo(
             actor: ACTOR,
             held,
             now: new Date(),
-            offers,
+            catalogue,
           },
         );
         return {
@@ -1406,7 +1417,7 @@ describeLocalMongo(
         try {
           await session.withTransaction(async () => {
             patch = await settleCapCurrency(
-              offers,
+              catalogue,
               planCapCurrencyWrite('on', before, { currency: 'VND' }),
               before,
               held,
@@ -1443,7 +1454,7 @@ describeLocalMongo(
           commissions: [{ Commission: '5%' }],
         });
         const held: HeldCapCurrency[] = [];
-        const patch = await settleCapCurrency(offers, plan, before, held);
+        const patch = await settleCapCurrency(catalogue, plan, before, held);
         return { plan, patch, held };
       },
       () =>
@@ -1472,7 +1483,12 @@ describeLocalMongo(
             const plan = planCapCurrencyWrite(capCurrencyGuardMode(), before, {
               currency: 'SGD',
             });
-            const patch = await settleCapCurrency(offers, plan, before, held);
+            const patch = await settleCapCurrency(
+              catalogue,
+              plan,
+              before,
+              held,
+            );
             return {
               plan,
               patch,
@@ -1503,7 +1519,7 @@ describeLocalMongo(
           .lean()) as unknown as Record<string, unknown>;
         const plan = planCapCurrencyWrite('on', before, { currency: 'SGD' });
         const held: HeldCapCurrency[] = [];
-        await settleCapCurrency(offers, plan, before, held);
+        await settleCapCurrency(catalogue, plan, before, held);
         return { plan, held, after: await readOffer(CAPPED) };
       },
       () =>
@@ -1522,7 +1538,7 @@ describeLocalMongo(
       '30-cap-mismatch-involve-null-source',
       { fn: 'capCurrencyMismatchFor', branch: 'involve-null' },
       async () => ({
-        mismatch: await capCurrencyMismatchFor(offers, 'involve', {
+        mismatch: await capCurrencyMismatchFor(catalogue, 'involve', {
           offer_id: 5200,
           currency: 'USD',
         }),
@@ -1548,14 +1564,18 @@ describeLocalMongo(
       '31-cap-mismatch-optimise-program',
       { fn: 'capCurrencyMismatchFor', branch: 'mismatch' },
       async () => ({
-        mismatch: await capCurrencyMismatchFor(offers, 'optimise', {
+        mismatch: await capCurrencyMismatchFor(catalogue, 'optimise', {
           offer_id: 5201,
           currency: 'USD',
         }),
-        otherSourceSameOffer: await capCurrencyMismatchFor(offers, 'optimise', {
-          offer_id: 5201,
-          currency: 'THB',
-        }),
+        otherSourceSameOffer: await capCurrencyMismatchFor(
+          catalogue,
+          'optimise',
+          {
+            offer_id: 5201,
+            currency: 'THB',
+          },
+        ),
       }),
       async () => {
         await seedOffer({
@@ -1585,7 +1605,7 @@ describeLocalMongo(
       '32-cap-mismatch-manual-purchase-skips',
       { fn: 'capCurrencyMismatchFor', branch: 'manual' },
       async () => ({
-        mismatch: await capCurrencyMismatchFor(offers, 'involve', {
+        mismatch: await capCurrencyMismatchFor(catalogue, 'involve', {
           offer_id: 5202,
           currency: 'USD',
           catalog_offer_source: 'manual',
@@ -1637,7 +1657,7 @@ describeLocalMongo(
           .findById(CAPPED)
           .lean()) as unknown as Record<string, unknown>;
         const plan = planCapCurrencyWrite('on', before, { currency: 'SGD' });
-        const patch = await settleCapCurrency(offers, plan, before, held);
+        const patch = await settleCapCurrency(catalogue, plan, before, held);
         return { patch, held, after: await readOffer(CAPPED) };
       },
       async () => {
@@ -1661,7 +1681,7 @@ describeLocalMongo(
       { fn: 'recordFeedVerdict', why: 'feed_incomplete' },
       async () => {
         await recordFeedVerdict(
-          baselines,
+          catalogue,
           'optimise',
           FEED_INCOMPLETE,
           new Date(),
@@ -1683,7 +1703,7 @@ describeLocalMongo(
       { fn: 'recordFeedVerdict', upsert: 'insert' },
       async () => {
         await recordFeedVerdict(
-          baselines,
+          catalogue,
           'involve',
           { hide: true, feedCount: 9, baselineCount: null },
           new Date(),
@@ -1701,7 +1721,7 @@ describeLocalMongo(
           .findById(CAPPED)
           .lean()) as unknown as Record<string, unknown>;
         await settleCapCurrency(
-          offers,
+          catalogue,
           planCapCurrencyWrite('on', before, { currency: 'SGD' }),
           before,
           held,
@@ -1723,7 +1743,7 @@ describeLocalMongo(
             actor: ACTOR,
             held,
             now: new Date(),
-            offers,
+            catalogue,
           },
         );
         const alert = alertCalls[0] as
@@ -1759,7 +1779,7 @@ describeLocalMongo(
           .findById(CAPPED)
           .lean()) as unknown as Record<string, unknown>;
         await settleCapCurrency(
-          offers,
+          catalogue,
           planCapCurrencyWrite('on', before, { currency: 'SGD' }),
           before,
           held,
@@ -1782,7 +1802,7 @@ describeLocalMongo(
               actor: ACTOR,
               held,
               now: new Date(),
-              offers,
+              catalogue,
             },
           );
           return { ok: true };
@@ -1886,7 +1906,7 @@ describeLocalMongo(
           actor: ACTOR,
           held,
           now: new Date(),
-          offers,
+          catalogue,
         },
       );
     }
@@ -1906,7 +1926,7 @@ describeLocalMongo(
       { fn: 'capCurrencyMismatchFor', gate: 'offerCapInForce' },
       async () => ({
         mismatch: await capCurrencyMismatchFor(
-          offers,
+          catalogue,
           'optimise',
           {
             offer_id: 5301,
@@ -1956,7 +1976,7 @@ describeLocalMongo(
       { fn: 'capCurrencyMismatchFor', gate: 'purchase-before-history' },
       async () => ({
         mismatch: await capCurrencyMismatchFor(
-          offers,
+          catalogue,
           'optimise',
           {
             offer_id: 5302,
@@ -2000,7 +2020,7 @@ describeLocalMongo(
           .findById(ENTRY_DONE_ROW)
           .lean()) as unknown as Record<string, unknown>;
         await settleCapCurrency(
-          offers,
+          catalogue,
           planCapCurrencyWrite('on', before, { currency: 'SGD' }),
           before,
           held,
@@ -2045,7 +2065,7 @@ describeLocalMongo(
           .findById(EMAIL_DONE_ROW)
           .lean()) as unknown as Record<string, unknown>;
         await settleCapCurrency(
-          offers,
+          catalogue,
           planCapCurrencyWrite('on', before, { currency: 'SGD' }),
           before,
           held,
@@ -2090,7 +2110,7 @@ describeLocalMongo(
           .findById(ALERT_FAIL_ROW)
           .lean()) as unknown as Record<string, unknown>;
         await settleCapCurrency(
-          offers,
+          catalogue,
           planCapCurrencyWrite('on', before, { currency: 'SGD' }),
           before,
           held,
@@ -2133,7 +2153,7 @@ describeLocalMongo(
         try {
           session.startTransaction();
           patch = await settleCapCurrency(
-            offers,
+            catalogue,
             planCapCurrencyWrite('on', before, { currency: 'SGD' }),
             before,
             held,
@@ -2182,7 +2202,7 @@ describeLocalMongo(
         try {
           session.startTransaction();
           patch = await settleCapCurrency(
-            offers,
+            catalogue,
             plan,
             before,
             held,
@@ -2225,7 +2245,7 @@ describeLocalMongo(
         try {
           await session.withTransaction(async () => {
             patch = await settleCapCurrency(
-              offers,
+              catalogue,
               heldPlan(true),
               before,
               held,
@@ -2259,7 +2279,7 @@ describeLocalMongo(
     recordStep(
       '46-read-baseline-zero-count-ignored',
       { fn: 'readFeedBaseline', gate: 'A07', lastGoodCount: 0 },
-      () => readFeedBaseline(baselines, 'involve'),
+      () => readFeedBaseline(catalogue, 'involve'),
       async () => {
         await baselines.create({
           _id: 'involve',
@@ -2272,7 +2292,7 @@ describeLocalMongo(
     recordStep(
       '47-read-baseline-non-integer-ignored',
       { fn: 'readFeedBaseline', gate: 'A08', lastGoodCount: 12.5 },
-      () => readFeedBaseline(baselines, 'optimise'),
+      () => readFeedBaseline(catalogue, 'optimise'),
       async () => {
         await baselines.create({
           _id: 'optimise',
@@ -2416,7 +2436,7 @@ describeLocalMongo(
           currency: 'SGD',
         });
         await offers.updateOne({ _id: before._id }, { $set: plan.$set });
-        await settleCapCurrency(offers, plan, before, held);
+        await settleCapCurrency(catalogue, plan, before, held);
         await reportHeld(held, 'sent');
         return {
           plan,
@@ -2451,7 +2471,7 @@ describeLocalMongo(
             .findById(CAPPED)
             .lean()) as unknown as Record<string, unknown>;
           await settleCapCurrency(
-            offers,
+            catalogue,
             planCapCurrencyWrite('on', before, { currency: 'SGD' }),
             before,
             held,
@@ -2489,7 +2509,7 @@ describeLocalMongo(
           .findById(CAPPED)
           .lean()) as unknown as Record<string, unknown>;
         await settleCapCurrency(
-          offers,
+          catalogue,
           planCapCurrencyWrite('on', before, { currency: 'SGD' }),
           before,
           held,
@@ -2547,7 +2567,7 @@ describeLocalMongo(
           let hidden: unknown = [];
           await session.withTransaction(async () => {
             hidden = await hideProgrammesMissingFromFeed({
-              offerModel: offers,
+              catalogue,
               filter: { source: 'optimise', offer_id: { $nin: [3001] } },
               patch,
               actor: ACTOR,
@@ -2595,7 +2615,7 @@ describeLocalMongo(
             { session },
           );
           hidden = await hideProgrammesMissingFromFeed({
-            offerModel: offers,
+            catalogue,
             filter: { source: 'involve', offer_id: { $nin: [9001] } },
             patch,
             actor: INVOLVE_ACTOR,
@@ -2642,7 +2662,7 @@ describeLocalMongo(
         try {
           session.startTransaction();
           await hideProgrammesMissingFromFeed({
-            offerModel: offers,
+            catalogue,
             filter: { source: 'involve', offer_id: { $nin: [9001] } },
             patch,
             actor: INVOLVE_ACTOR,
@@ -2679,7 +2699,7 @@ describeLocalMongo(
         try {
           session.startTransaction();
           await hideProgrammesMissingFromFeed({
-            offerModel: offers,
+            catalogue,
             filter: { source: 'involve', offer_id: { $nin: [9001] } },
             patch,
             actor: INVOLVE_ACTOR,
@@ -2715,7 +2735,7 @@ describeLocalMongo(
         try {
           session.startTransaction();
           await hideProgrammesMissingFromFeed({
-            offerModel: offers,
+            catalogue,
             filter: { source: 'involve', offer_id: { $nin: [9001] } },
             patch,
             actor: INVOLVE_ACTOR,
@@ -2757,7 +2777,7 @@ describeLocalMongo(
         try {
           session.startTransaction();
           await settleCapCurrency(
-            offers,
+            catalogue,
             plan,
             before,
             held,
@@ -2799,7 +2819,7 @@ describeLocalMongo(
         try {
           session.startTransaction();
           await settleCapCurrency(
-            offers,
+            catalogue,
             plan,
             before,
             held,
@@ -2839,7 +2859,7 @@ describeLocalMongo(
         try {
           session.startTransaction();
           await settleCapCurrency(
-            offers,
+            catalogue,
             plan,
             before,
             held,
@@ -2881,7 +2901,7 @@ describeLocalMongo(
         try {
           session.startTransaction();
           await settleCapCurrency(
-            offers,
+            catalogue,
             heldPlan(true),
             before,
             held,
@@ -2921,7 +2941,7 @@ describeLocalMongo(
           .findById(ENTRY_DONE_ROW)
           .lean()) as unknown as Record<string, unknown>;
         await settleCapCurrency(
-          offers,
+          catalogue,
           planCapCurrencyWrite('on', before, { currency: 'SGD' }),
           before,
           held,
@@ -2965,7 +2985,7 @@ describeLocalMongo(
       '65-cap-mismatch-upsize-cap-only',
       { fn: 'capCurrencyMismatchFor', gate: 'X18' },
       async () => ({
-        mismatch: await capCurrencyMismatchFor(offers, 'optimise', {
+        mismatch: await capCurrencyMismatchFor(catalogue, 'optimise', {
           offer_id: 5203,
           currency: 'USD',
         }),
@@ -2987,7 +3007,7 @@ describeLocalMongo(
       '66-cap-mismatch-shop-detail-manual-skips',
       { fn: 'capCurrencyMismatchFor', gate: 'X19b' },
       async () => ({
-        mismatch: await capCurrencyMismatchFor(offers, 'involve', {
+        mismatch: await capCurrencyMismatchFor(catalogue, 'involve', {
           offer_id: 5202,
           currency: 'USD',
           attribution_source: 'shop_detail_manual',
@@ -3010,7 +3030,7 @@ describeLocalMongo(
       '67-cap-mismatch-non-positive-offer-id-skips',
       { fn: 'capCurrencyMismatchFor', gate: 'X20' },
       async () => ({
-        mismatch: await capCurrencyMismatchFor(offers, 'involve', {
+        mismatch: await capCurrencyMismatchFor(catalogue, 'involve', {
           offer_id: 0,
           currency: 'USD',
         }),
@@ -3037,7 +3057,7 @@ describeLocalMongo(
           .findById(EMAIL_DONE_ROW)
           .lean()) as unknown as Record<string, unknown>;
         await settleCapCurrency(
-          offers,
+          catalogue,
           planCapCurrencyWrite('on', before, { currency: 'SGD' }),
           before,
           held,
@@ -3090,7 +3110,7 @@ describeLocalMongo(
           { _id: oid(CAPPED) },
           { $set: { currency: 'USD' } },
         );
-        await settleCapCurrency(offers, plan, before, held);
+        await settleCapCurrency(catalogue, plan, before, held);
         return { held, after: await readOffer(CAPPED) };
       },
       async () => {
@@ -3158,7 +3178,7 @@ describeLocalMongo(
           .findById(CAPPED)
           .lean()) as unknown as Record<string, unknown>;
         await settleCapCurrency(
-          offers,
+          catalogue,
           planCapCurrencyWrite('on', before, { currency: 'SGD' }),
           before,
           held,
@@ -3208,7 +3228,7 @@ describeLocalMongo(
       async () => {
         const patch = unavailableAffiliateSyncPatch(new Date());
         const hidden = await hideProgrammesMissingFromFeed({
-          offerModel: offers,
+          catalogue,
           filter: { source: 'optimise', offer_id: { $nin: [3001] } },
           patch,
           actor: ACTOR,
@@ -3300,7 +3320,7 @@ describeLocalMongo(
           .findById(UNCAPPED_NO_CAPS)
           .lean()) as unknown as Record<string, unknown>;
         const patch = await settleCapCurrency(
-          offers,
+          catalogue,
           planCapCurrencyWrite('on', before, { currency: 'SGD' }),
           before,
           held,
@@ -3345,7 +3365,7 @@ describeLocalMongo(
           .findById(CAPPED_NO_CURRENCY)
           .lean()) as unknown as Record<string, unknown>;
         await settleCapCurrency(
-          offers,
+          catalogue,
           planCapCurrencyWrite('on', before, { currency: 'SGD' }),
           before,
           held,
