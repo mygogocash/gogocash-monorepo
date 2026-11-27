@@ -1,5 +1,6 @@
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import mongoose, { Types } from 'mongoose';
+import { MIXED_OBJECT_ID_PATHS } from 'src/audit/mixed-object-id-paths';
 import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { UserSchema } from 'src/user/schemas/user.schema';
@@ -21,6 +22,33 @@ const HydratingUserModel = mongoose.model(
   'AccountRegistrationSpecUser',
   UserSchema,
 );
+
+/**
+ * The User paths that hold ids, read from the schema: its ObjectId paths
+ * and ObjectId lists, and the Mixed id paths that
+ * audit/mixed-object-id-paths.ts lists for it (`mycashback_linked_ids`). The
+ * caller-id tests answer each one as hex, so a path added to either source
+ * must be restored by the service too.
+ */
+function userIdPaths(): { ids: string[]; lists: string[] } {
+  const ids: string[] = [];
+  const lists: string[] = [];
+  UserSchema.eachPath((path, type) => {
+    if (path === '_id') return;
+    const item = (type as { embeddedSchemaType?: { instance?: string } })
+      .embeddedSchemaType;
+    if (type.instance === 'ObjectId') ids.push(path);
+    else if (type.instance === 'Array' && item?.instance === 'ObjectId') {
+      lists.push(path);
+    }
+  });
+  for (const row of MIXED_OBJECT_ID_PATHS) {
+    if (row.schema !== 'UserSchema') continue;
+    if (row.array) lists.push(row.path);
+    else ids.push(row.path);
+  }
+  return { ids: ids.sort(), lists: lists.sort() };
+}
 
 describe('AccountRegistrationService', () => {
   const originalEnv = process.env;
@@ -380,6 +408,7 @@ describe('AccountRegistrationService', () => {
   // that). Callers still get the account as before the move: `_id` an
   // ObjectId. A hex string matches nothing on a Mixed path such as
   // Point.referral_id or UserIdentity.user_id, and is stored as a string there.
+  // Every other path comes back as the port answered it.
   it.each([
     [
       'a new account (task v2)',
@@ -387,6 +416,7 @@ describe('AccountRegistrationService', () => {
       undefined,
       (port: AccountRegistrationPort, row: RegistrationUserRow) => {
         port.createUser = jest.fn().mockResolvedValue(row);
+        return row;
       },
     ],
     [
@@ -394,12 +424,14 @@ describe('AccountRegistrationService', () => {
       'true',
       undefined,
       (port: AccountRegistrationPort, row: RegistrationUserRow) => {
-        port.findUserByFirebase = jest.fn().mockResolvedValue({
+        const existing = {
           ...row,
           terms_version_accepted: '2.2',
           terms_content_sha256_accepted: 'a'.repeat(64),
           terms_accepted_at: new Date('2026-08-02T00:00:00.000Z'),
-        });
+        };
+        port.findUserByFirebase = jest.fn().mockResolvedValue(existing);
+        return existing;
       },
     ],
     [
@@ -408,6 +440,7 @@ describe('AccountRegistrationService', () => {
       undefined,
       (port: AccountRegistrationPort, row: RegistrationUserRow) => {
         port.upsertUserByFirebase = jest.fn().mockResolvedValue(row);
+        return row;
       },
     ],
     [
@@ -421,21 +454,34 @@ describe('AccountRegistrationService', () => {
       ),
       (port: AccountRegistrationPort, row: RegistrationUserRow) => {
         port.createUser = jest.fn().mockResolvedValue(row);
+        return row;
       },
     ],
   ])(
-    'hands callers the _id and every other User ObjectId path of %s as ObjectIds when the port answers hex strings',
+    'hands callers the _id and every other User id path of %s as ObjectIds when the port answers hex strings, and every other path as answered',
     async (_label, taskV2, transactionError, answer) => {
       process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: taskV2 };
       const mocks = makeService({ transactionError });
       const linked = referrerId.toHexString();
-      answer(mocks.port, {
+      const { ids, lists } = userIdPaths();
+      // The schema's id paths today (user.schema.ts:433-546), so the reading
+      // above cannot come back empty.
+      expect(ids).toEqual(
+        expect.arrayContaining([
+          'merged_into_user_id',
+          'deletion_follows_user_id',
+        ]),
+      );
+      expect(lists).toEqual(
+        expect.arrayContaining(['merged_account_ids', 'mycashback_linked_ids']),
+      );
+      const answered = answer(mocks.port, {
         _id: refereeId.toHexString(),
         id_firebase: 'firebase-new',
-        merged_into_user_id: linked,
-        deletion_follows_user_id: linked,
-        merged_account_ids: [linked],
-        mycashback_linked_ids: [linked],
+        // A String path that registration fills with the referrer's hex id.
+        referred_by: linked,
+        ...Object.fromEntries(ids.map((path) => [path, linked])),
+        ...Object.fromEntries(lists.map((path) => [path, [linked]])),
       });
 
       const result = await mocks.service.registerVerified({
@@ -444,20 +490,31 @@ describe('AccountRegistrationService', () => {
       });
 
       const user = result.user as Record<string, unknown>;
+      expect(Object.keys(user).sort()).toEqual(Object.keys(answered).sort());
       const id = user._id;
       expect(id).toBeInstanceOf(Types.ObjectId);
       expect((id as Types.ObjectId).equals(refereeId)).toBe(true);
-      expect(result.user).toMatchObject({ id_firebase: 'firebase-new' });
-      // The User schema's other ObjectId paths (user.schema.ts:433-546).
-      for (const path of ['merged_into_user_id', 'deletion_follows_user_id']) {
+      for (const path of ids) {
         expect(user[path]).toBeInstanceOf(Types.ObjectId);
         expect((user[path] as Types.ObjectId).equals(referrerId)).toBe(true);
       }
-      for (const path of ['merged_account_ids', 'mycashback_linked_ids']) {
+      for (const path of lists) {
         const list = user[path] as unknown[];
         expect(list).toHaveLength(1);
         expect(list[0]).toBeInstanceOf(Types.ObjectId);
         expect((list[0] as Types.ObjectId).equals(referrerId)).toBe(true);
+      }
+      // A hex id on a String path stays the string the port answered.
+      expect(user.referred_by).toBe(linked);
+      const idPaths = new Set(['_id', ...ids, ...lists]);
+      const others = Object.entries(answered).filter(
+        ([path]) => !idPaths.has(path),
+      );
+      expect(others.map(([path]) => path)).toEqual(
+        expect.arrayContaining(['id_firebase', 'referred_by']),
+      );
+      for (const [path, value] of others) {
+        expect(user[path]).toStrictEqual(value);
       }
     },
   );
