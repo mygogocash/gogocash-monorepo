@@ -9,7 +9,7 @@
     "populate calls": "Calls counted by the scan of #6362 as `populate`."
   },
   "counts": {
-    "model calls": 2554,
+    "model calls": 2552,
     "model calls that pass a session": 445,
     "injected models": 787,
     "files that inject models": 267,
@@ -25,7 +25,7 @@
     },
     {
       "method": "findOne",
-      "calls": 517,
+      "calls": 515,
       "inTransaction": 114
     },
     {

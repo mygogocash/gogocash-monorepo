@@ -353,6 +353,15 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // until #6402 Part 14, which lists the folder instead and drops this entry
   // (a folder listed with an entry inside it is a finding).
   'admin/user-admin/admin-login-lockout.ts',
+  // #6402 Part 17: one file and one folder. The admin invite and password
+  // reset service reads and writes the admin accounts, the invite and reset
+  // tokens and the invite states only through AdminInvitePort, and a reset
+  // runs on TransactionPort.run; its audit row is the one named exception
+  // below. UserAdmin, AdminToken and AdminInviteState are injected only
+  // inside the adapter. The folder holds the two token and state schemas,
+  // which inject nothing.
+  'admin/admin-invite.service.ts',
+  'admin/schemas',
 ]);
 
 /**
@@ -640,6 +649,13 @@ export const EXCEPTIONS = Object.freeze([
     call: '11000',
     ticket: '#6398',
     why: 'The chain verifier reads a duplicate PartnerChainClaim insert as already claimed until chain claims move behind the layer.',
+  },
+  // #6402 Part 17
+  {
+    file: 'admin/admin-invite.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "A password reset writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the reset's transaction (appendResetActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
 ]);
 
