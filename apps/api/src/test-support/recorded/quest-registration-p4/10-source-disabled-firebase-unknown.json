@@ -1,0 +1,33 @@
+{
+  "call": {
+    "source": "firebase:unknown",
+    "firebase": "firebase-new"
+  },
+  "output": {
+    "ok": false,
+    "name": "ForbiddenException",
+    "status": 403,
+    "response": {
+      "code": "REGISTRATION_SOURCE_DISABLED",
+      "source": "firebase_unknown",
+      "message": "Unlisted Firebase providers fail closed."
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [],
+    "rows": {
+      "users": [],
+      "terms_acceptances": [],
+      "terms_decisions": [],
+      "quest_account_transitions": [],
+      "quest_outbox": [],
+      "points": []
+    },
+    "hooks": {
+      "notify": [],
+      "analytics": [],
+      "fence": []
+    }
+  }
+}
