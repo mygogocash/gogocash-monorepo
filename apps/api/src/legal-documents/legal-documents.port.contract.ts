@@ -160,7 +160,7 @@ export function describeLegalDocumentsPortContract(
     });
 
     it('lists only an active slug and skips an archived definition', async () => {
-      await h.seedDocument(definition());
+      // Seed the archived decoy before the active target so dropped archived_at hits it first.
       await h.seedDocument(
         definition({
           _id: id(3),
@@ -168,6 +168,7 @@ export function describeLegalDocumentsPortContract(
           archived_at: new Date('2026-08-01T05:00:00.000Z'),
         }),
       );
+      await h.seedDocument(definition());
       const rows = await h.port().listActiveSlugs();
       expectPlainRow(rows);
       // select('slug') still returns _id. The service reads only slug.
@@ -176,7 +177,6 @@ export function describeLegalDocumentsPortContract(
 
     it('finds a public version and excludes each other predicate', async () => {
       const now = new Date('2026-11-15T05:00:00.000Z');
-      await h.seedRevision(revision());
       await h.seedRevision(
         revision({ _id: id(3), slug: OTHER, version: '1.1' }),
       );
@@ -191,6 +191,7 @@ export function describeLegalDocumentsPortContract(
           effective_at: new Date('2026-12-01T05:00:00.000Z'),
         }),
       );
+      await h.seedRevision(revision());
       await h.seedRevision(
         revision({
           _id: id(7),
@@ -265,10 +266,10 @@ export function describeLegalDocumentsPortContract(
     });
 
     it('picks the latest public source and skips a draft and another slug', async () => {
-      // Lower _id on the later effective_at row separates effective_at:-1 from _id:-1.
+      // Seed decoys before the target; lower _id on the scheduled target separates effective_at:-1 from _id:-1.
       await h.seedRevision(
         revision({
-          _id: id(2),
+          _id: id(6),
           effective_at: new Date('2026-10-01T05:00:00.000Z'),
           version: '2.0',
         }),
@@ -296,9 +297,18 @@ export function describeLegalDocumentsPortContract(
           effective_at: new Date('2026-12-01T05:00:00.000Z'),
         }),
       );
+      await h.seedRevision(
+        revision({
+          _id: id(2),
+          version: '5.0',
+          publication_status: 'scheduled',
+          effective_at: new Date('2026-11-01T05:00:00.000Z'),
+        }),
+      );
       const source = await h.port().findLatestPublicRevision(SLUG);
       expectPlainRow(source);
-      expect(source?.version).toBe('2.0');
+      expect(source?.version).toBe('5.0');
+      expect(source?.publication_status).toBe('scheduled');
     });
 
     it('breaks an effective_at tie by _id descending', async () => {
@@ -485,10 +495,10 @@ export function describeLegalDocumentsPortContract(
 
     it('finds a revision by id and slug and rejects another slug', async () => {
       await h.seedRevision(
-        revision({ _id: id(2), slug: SLUG, version: '1.0' }),
+        revision({ _id: id(3), slug: OTHER, version: '1.0' }),
       );
       await h.seedRevision(
-        revision({ _id: id(3), slug: OTHER, version: '1.0' }),
+        revision({ _id: id(2), slug: SLUG, version: '1.0' }),
       );
       const found = await h.port().findRevision(String(id(2)), SLUG);
       expectPlainRow(found);
@@ -659,7 +669,12 @@ export function describeLegalDocumentsPortContract(
       );
       await expect(
         h.run(async (tx) => {
-          await h.port().publishDraft(String(id(2)), SLUG, 0, publishPatch, tx);
+          const published = await h
+            .port()
+            .publishDraft(String(id(2)), SLUG, 0, publishPatch, tx);
+          expectPlainRow(published);
+          expect(published?.publication_status).toBe('published');
+          expect(published?.revision).toBe(1);
           throw new Error('abort the publish');
         }),
       ).rejects.toThrow('abort the publish');
@@ -723,6 +738,15 @@ export function describeLegalDocumentsPortContract(
       );
       await h.seedRevision(
         revision({
+          _id: id(7),
+          version: '1.4',
+          publication_status: 'scheduled',
+          effective_at: now,
+          revision: 2,
+        }),
+      );
+      await h.seedRevision(
+        revision({
           _id: id(10),
           version: '1.0',
           publication_status: 'scheduled',
@@ -757,6 +781,11 @@ export function describeLegalDocumentsPortContract(
           h.port().cancelScheduled(SLUG, '1.3', 2, now, cancelPatch, tx),
         ),
       ).toBeNull();
+      expect(
+        await h.run((tx) =>
+          h.port().cancelScheduled(SLUG, '1.4', 2, now, cancelPatch, tx),
+        ),
+      ).toBeNull();
 
       const cancelled = await h.run((tx) =>
         h.port().cancelScheduled(SLUG, '1.0', 2, now, cancelPatch, tx),
@@ -774,6 +803,10 @@ export function describeLegalDocumentsPortContract(
       ).toBe('scheduled');
       expect(
         stored.find((row) => String(row._id) === String(id(3)))
+          ?.publication_status,
+      ).toBe('scheduled');
+      expect(
+        stored.find((row) => String(row._id) === String(id(7)))
           ?.publication_status,
       ).toBe('scheduled');
     });
@@ -846,7 +879,12 @@ export function describeLegalDocumentsPortContract(
       );
       await expect(
         h.run(async (tx) => {
-          await h.port().updateDraft(String(id(2)), SLUG, 3, draftPatch, tx);
+          const updated = await h
+            .port()
+            .updateDraft(String(id(2)), SLUG, 3, draftPatch, tx);
+          expectPlainRow(updated);
+          expect(updated?.title).toBe('Edited');
+          expect(updated?.revision).toBe(4);
           throw new Error('abort the draft update');
         }),
       ).rejects.toThrow('abort the draft update');
@@ -869,7 +907,12 @@ export function describeLegalDocumentsPortContract(
       );
       await expect(
         h.run(async (tx) => {
-          await h.port().cancelScheduled(SLUG, '1.0', 2, now, cancelPatch, tx);
+          const cancelled = await h
+            .port()
+            .cancelScheduled(SLUG, '1.0', 2, now, cancelPatch, tx);
+          expectPlainRow(cancelled);
+          expect(cancelled?.publication_status).toBe('cancelled');
+          expect(cancelled?.revision).toBe(3);
           throw new Error('abort the cancel');
         }),
       ).rejects.toThrow('abort the cancel');
@@ -884,7 +927,7 @@ export function describeLegalDocumentsPortContract(
       await h.seedDocument(definition({ revision: 4 }));
       await expect(
         h.run(async (tx) => {
-          await h.port().archiveDocument(
+          const archived = await h.port().archiveDocument(
             SLUG,
             4,
             {
@@ -893,6 +936,9 @@ export function describeLegalDocumentsPortContract(
             },
             tx,
           );
+          expectPlainRow(archived);
+          expect(archived?.archived_at).toBeInstanceOf(Date);
+          expect(archived?.revision).toBe(5);
           throw new Error('abort the archive');
         }),
       ).rejects.toThrow('abort the archive');
