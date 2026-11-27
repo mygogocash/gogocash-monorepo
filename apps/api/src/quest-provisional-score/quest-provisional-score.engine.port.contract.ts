@@ -54,6 +54,10 @@ const RENEWED = new Date('2026-11-15T06:30:00.000Z');
 const QUEST = new Types.ObjectId('64b1000000000000000000a1');
 const MEMBER = new Types.ObjectId('64b1000000000000000000b1');
 const DECOY_USER = new Types.ObjectId('64b1000000000000000000b2');
+// Decoys that sort before the member and the conversion, in insertion order
+// and in every index the MongoDB leg builds (a dropped predicate then finds
+// the decoy first, whichever plan the server picks).
+const LOW_USER = new Types.ObjectId('64b1000000000000000000b0');
 const CONVERSION = new Types.ObjectId('64b1000000000000000000c1');
 const OTHER_CONVERSION = new Types.ObjectId('64b1000000000000000000c2');
 
@@ -85,6 +89,17 @@ const OFFER_HIDDEN = new Types.ObjectId('64b1000000000000000000e7');
 const QUEST_LIVE = new Types.ObjectId('64b1000000000000000000a3');
 const QUEST_FROZEN = new Types.ObjectId('64b1000000000000000000a4');
 const QUEST_LEGACY = new Types.ObjectId('64b1000000000000000000a5');
+
+const STATE_ID = new Types.ObjectId('64b1000000000000000000f1');
+const STATE_DECOY_ID = new Types.ObjectId('64b1000000000000000000f2');
+const PROJECTION_OTHER_MEMBER = new Types.ObjectId('64b1000000000000000000f3');
+const PROJECTION_OTHER_VERSION = new Types.ObjectId('64b1000000000000000000f4');
+const PROJECTION_ID = new Types.ObjectId('64b1000000000000000000f5');
+
+const HASH_STORED = 'a'.repeat(64);
+const HASH_NEXT = 'd'.repeat(64);
+const HASH_OTHER = 'c'.repeat(64);
+const OBSERVED = new Date('2026-11-15T05:30:00.000Z');
 
 let isStoreFailure: (error: unknown) => boolean = () => false;
 
@@ -228,6 +243,96 @@ const projectionFilter = {
   projection_version: 1,
   user_id: MEMBER,
 };
+
+/**
+ * The state applyPreparedInSession writes after a transition: every field
+ * of its `nextState`, each different from stateDoc's.
+ */
+function nextStateDoc(): Row {
+  return {
+    canonical_provider_identity: 'involve:default:640302',
+    user_id: MEMBER,
+    projection_version: 1,
+    status: 'approved',
+    classification: 'tracked_approved',
+    reason: 'provider_approved',
+    score_active: false,
+    frozen_score: 37.5,
+    fx_currency: 'USD',
+    fx_rate_to_thb: 35.25,
+    fx_source: 'bot_reference',
+    fx_as_of: OBSERVED,
+    epoch: 2,
+    merchant_id: 9,
+    source_payload_hash: HASH_NEXT,
+    score_input_hash: 'e'.repeat(64),
+    score_conversion_at: PAST,
+    last_observed_at: OBSERVED,
+    source_transition_version: 3,
+  };
+}
+
+/** The update rebuildInToken sends: its `$set` and its `$setOnInsert`. */
+function projectionWrite(score: number): { $set: Row; $setOnInsert: Row } {
+  return {
+    $set: {
+      conversion_points: 290,
+      merchant_bonus_points: 12,
+      threshold_bonus_points: 50,
+      referral_points: 5,
+      social_points: 7,
+      score,
+      active_merchant_ids: [8, 9],
+      source_high_water: 'f'.repeat(64),
+      point_source_high_water: '9'.repeat(64),
+      projected_at: OBSERVED,
+    },
+    $setOnInsert: { quest_id: QUEST, user_id: MEMBER, projection_version: 1 },
+  };
+}
+
+/** The filter rebuildInToken sends, in its key order. */
+const memberProjection = {
+  quest_id: QUEST,
+  user_id: MEMBER,
+  projection_version: 1,
+};
+
+function projectionRow(
+  id: Types.ObjectId,
+  userId: Types.ObjectId,
+  version: number,
+  score: number,
+): Row {
+  return {
+    _id: id,
+    quest_id: QUEST,
+    user_id: userId,
+    projection_version: version,
+    conversion_points: score,
+    merchant_bonus_points: 0,
+    threshold_bonus_points: 0,
+    referral_points: 0,
+    social_points: 0,
+    score,
+    active_merchant_ids: [],
+    source_high_water: '0',
+    point_source_high_water: '0',
+    projected_at: PAST,
+  };
+}
+
+/** The named fields of a row, in `canonical` form. */
+function fields(row: unknown, names: string[]): unknown {
+  const value = (row ?? {}) as Row;
+  return canonical(
+    Object.fromEntries(names.map((name) => [name, value[name]])),
+  );
+}
+
+function byId(rows: Row[], id: Types.ObjectId): Row | undefined {
+  return rows.find((row) => text(row._id) === id.toHexString());
+}
 
 function lease(key: string, owner: string, expiresAt: Date | undefined): Row {
   const row: Row = { lease_key: key, owner_token: owner };
@@ -871,6 +976,161 @@ export function describeEnginePortContract(
       const stored = await keys(h, 'events', 'event_key');
       expect(stored).toEqual(expect.arrayContaining(['kept', 'fresh']));
       expect(stored).toHaveLength(2);
+    });
+
+    // The score writes commit and read back (#6929 review H3): the state's
+    // compare-and-swap and the board's projection upsert, each with the
+    // update document the service sends.
+    it('a committed state update writes the next state on the compare-and-swap row only', async () => {
+      await h.seed('states', [
+        {
+          ...stateDoc('decoy'),
+          _id: STATE_DECOY_ID,
+          conversion_id: OTHER_CONVERSION,
+        },
+        { ...stateDoc('tracked'), _id: STATE_ID },
+      ]);
+      const decoy = canonical(byId(await h.rows('states'), STATE_DECOY_ID));
+      const next = nextStateDoc();
+      const result = await answered(
+        h
+          .transactions()
+          .run((tx) =>
+            h
+              .port()
+              .updateState(
+                { _id: STATE_ID, source_payload_hash: HASH_STORED },
+                { $set: next },
+                tx,
+              ),
+          ),
+      );
+      expect(result).toEqual({ matchedCount: 1 });
+      const stored = await h.rows('states');
+      const target = byId(stored, STATE_ID);
+      expect(fields(target, Object.keys(next))).toEqual(canonical(next));
+      expect(fields(target, ['quest_id', 'conversion_id'])).toEqual(
+        canonical({ quest_id: QUEST, conversion_id: CONVERSION }),
+      );
+      expect(canonical(byId(stored, STATE_DECOY_ID))).toEqual(decoy);
+    });
+
+    it('a state update under another stored hash changes nothing', async () => {
+      await h.seed('states', [
+        {
+          ...stateDoc('tracked'),
+          _id: STATE_ID,
+          source_payload_hash: HASH_OTHER,
+        },
+      ]);
+      const before = canonical(await h.rows('states'));
+      const result = await answered(
+        h
+          .transactions()
+          .run((tx) =>
+            h
+              .port()
+              .updateState(
+                { _id: STATE_ID, source_payload_hash: HASH_STORED },
+                { $set: nextStateDoc() },
+                tx,
+              ),
+          ),
+      );
+      expect(result).toEqual({ matchedCount: 0 });
+      expect(canonical(await h.rows('states'))).toEqual(before);
+    });
+
+    it('a committed new state is stored as sent, beside the other conversion', async () => {
+      await h.seed('states', [
+        {
+          ...stateDoc('decoy'),
+          _id: STATE_DECOY_ID,
+          conversion_id: OTHER_CONVERSION,
+        },
+      ]);
+      const decoy = canonical(await h.rows('states'));
+      const doc = {
+        quest_id: QUEST,
+        conversion_id: CONVERSION,
+        ...nextStateDoc(),
+      };
+      await answered(
+        h.transactions().run((tx) => h.port().createState(doc, tx)),
+      );
+      const stored = await h.rows('states');
+      expect(stored).toHaveLength(2);
+      const created = stored.find(
+        (row) => text(row.conversion_id) === CONVERSION.toHexString(),
+      );
+      expect(fields(created, Object.keys(doc))).toEqual(canonical(doc));
+      expect(canonical(stored.filter((row) => row !== created))).toEqual(decoy);
+    });
+
+    it('a committed projection upsert inserts the member row and leaves the other member and version', async () => {
+      await h.seed('projections', [
+        projectionRow(PROJECTION_OTHER_MEMBER, LOW_USER, 1, 900),
+        projectionRow(PROJECTION_OTHER_VERSION, MEMBER, 2, 60),
+      ]);
+      const decoys = canonical(await h.rows('projections'));
+      const write = projectionWrite(364);
+      const names = [
+        ...Object.keys(write.$set),
+        ...Object.keys(write.$setOnInsert),
+      ];
+      const expected = canonical({ ...write.$set, ...write.$setOnInsert });
+      const returned = await answered(
+        h
+          .transactions()
+          .run((tx) =>
+            h.port().upsertProjection({ ...memberProjection }, write, tx),
+          ),
+      );
+      expect(fields(returned, names)).toEqual(expected);
+      const stored = await h.rows('projections');
+      expect(stored).toHaveLength(3);
+      const mine = stored.find(
+        (row) =>
+          text(row.user_id) === MEMBER.toHexString() &&
+          row.projection_version === 1,
+      );
+      expect(fields(mine, names)).toEqual(expected);
+      expect(canonical(stored.filter((row) => row !== mine))).toEqual(decoys);
+    });
+
+    it('a committed projection upsert updates the member row in place and returns it as written', async () => {
+      await h.seed('projections', [
+        projectionRow(PROJECTION_OTHER_MEMBER, LOW_USER, 1, 900),
+        projectionRow(PROJECTION_OTHER_VERSION, MEMBER, 2, 60),
+        projectionRow(PROJECTION_ID, MEMBER, 1, 15),
+      ]);
+      const seeded = await h.rows('projections');
+      const otherMember = canonical(byId(seeded, PROJECTION_OTHER_MEMBER));
+      const otherVersion = canonical(byId(seeded, PROJECTION_OTHER_VERSION));
+      const write = projectionWrite(364);
+      const names = [
+        ...Object.keys(write.$set),
+        ...Object.keys(write.$setOnInsert),
+      ];
+      const expected = canonical({ ...write.$set, ...write.$setOnInsert });
+      const returned = (await answered(
+        h
+          .transactions()
+          .run((tx) =>
+            h.port().upsertProjection({ ...memberProjection }, write, tx),
+          ),
+      )) as Row | null;
+      expect(text(returned?._id)).toBe(PROJECTION_ID.toHexString());
+      expect(fields(returned, names)).toEqual(expected);
+      const stored = await h.rows('projections');
+      expect(stored).toHaveLength(3);
+      expect(fields(byId(stored, PROJECTION_ID), names)).toEqual(expected);
+      expect(canonical(byId(stored, PROJECTION_OTHER_MEMBER))).toEqual(
+        otherMember,
+      );
+      expect(canonical(byId(stored, PROJECTION_OTHER_VERSION))).toEqual(
+        otherVersion,
+      );
     });
   });
 }
