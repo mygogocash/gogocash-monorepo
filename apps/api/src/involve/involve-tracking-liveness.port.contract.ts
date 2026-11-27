@@ -45,6 +45,7 @@ const OFFER_7 = 'aaaaaaaaaaaaaaaaaaaaaaa7';
 const OFFER_8 = 'aaaaaaaaaaaaaaaaaaaaaaa8';
 const OFFER_9 = 'aaaaaaaaaaaaaaaaaaaaaaa9';
 const OFFER_10 = 'aaaaaaaaaaaaaaaaaaaaaaa0';
+const OFFER_11 = 'aaaaaaaaaaaaaaaaaaaaaa11';
 const RUN = 'bbbbbbbbbbbbbbbbbbbbbbb1';
 const OTHER_RUN = 'bbbbbbbbbbbbbbbbbbbbbbb2';
 const RUN_3 = 'bbbbbbbbbbbbbbbbbbbbbbb3';
@@ -92,6 +93,17 @@ function liveOfferSeed(
     cashback_allowed: null,
     ...extra,
   };
+}
+
+function omitFields(
+  row: Record<string, unknown>,
+  fields: readonly string[],
+): Record<string, unknown> {
+  const copy = { ...row };
+  for (const field of fields) {
+    delete copy[field];
+  }
+  return copy;
 }
 
 function runSeed(
@@ -468,6 +480,18 @@ export function describeInvolveTrackingLivenessPortContract(
           countries_iso: ['GLOBAL'],
         }),
       );
+      await h.seedOffer(
+        omitFields(
+          liveOfferSeed(OFFER_11, {
+            source: 'involve',
+            offer_id: 15,
+            offer_name: 'TargetLegacyNoStatusDisabled',
+            tracking_link: 'https://target-legacy.test',
+            is_global: true,
+          }),
+          ['status', 'disabled'],
+        ),
+      );
 
       const rows = await h.port().findOffersForProbe(
         {
@@ -483,9 +507,9 @@ export function describeInvolveTrackingLivenessPortContract(
         '_id source offer_id tracking_link',
       );
       expectPlainRow(rows);
-      expect(rows).toHaveLength(4);
+      expect(rows).toHaveLength(5);
       const ids = rows.map((r) => String(r._id)).sort();
-      expect(ids).toEqual([OFFER, OFFER_7, OFFER_9, OFFER_10].sort());
+      expect(ids).toEqual([OFFER, OFFER_7, OFFER_9, OFFER_10, OFFER_11].sort());
       for (const row of rows) {
         expect(row.offer_name).toBeUndefined();
         expect(typeof row.tracking_link).toBe('string');
@@ -694,6 +718,7 @@ export function describeInvolveTrackingLivenessPortContract(
           kind: 'catalog_probe',
           status: 'running',
           started_at: staleAt,
+          progressed_at: staleAt,
         }),
       );
 
@@ -721,10 +746,14 @@ export function describeInvolveTrackingLivenessPortContract(
       expect(phase1.find((r) => String(r._id) === RUN_4)?.status).toBe(
         'running',
       );
-      expect(phase1.find((r) => String(r._id) === RUN)).toMatchObject({
+      const phase1Reaped = phase1.find((r) => String(r._id) === RUN);
+      expect(phase1Reaped).toMatchObject({
         status: 'failed',
         error_code: 'JOB_STALE',
       });
+      expect(new Date(String(phase1Reaped?.progressed_at)).getTime()).toBe(
+        NOW.getTime(),
+      );
 
       await h.reset();
       await h.seedRun(
@@ -746,6 +775,7 @@ export function describeInvolveTrackingLivenessPortContract(
           kind: 'catalog_sync',
           status: 'running',
           started_at: staleAt,
+          progressed_at: staleAt,
         }),
       );
 
@@ -923,6 +953,32 @@ export function describeInvolveTrackingLivenessPortContract(
       expect(decoy?.partner_hidden_reason).toBeUndefined();
       expect(decoy?.tracking_hop_class).toBeUndefined();
 
+      await h.reset();
+      await h.seedOffer(liveOfferSeed(OTHER));
+      await h.seedOffer(
+        omitFields(liveOfferSeed(OFFER), [
+          'status',
+          'disabled',
+          'partner_availability',
+        ]),
+      );
+      const legacyResult: OfferUpdateResult = await h
+        .port()
+        .tryHideLiveOnPausedHop(
+          new Types.ObjectId(OFFER),
+          hideSet,
+          partnerHidden,
+        );
+      expect(legacyResult.matchedCount).toBe(1);
+      const legacyRows = await h.offers();
+      const legacyHidden = legacyRows.find((r) => String(r._id) === OFFER);
+      expectAllWritten(legacyHidden, hideSet);
+      expectAllWritten(legacyHidden, partnerHidden);
+      const legacyDecoy = legacyRows.find((r) => String(r._id) === OTHER);
+      expect(legacyDecoy?.partner_availability).toBe('available');
+      expect(legacyDecoy?.partner_hidden_reason).toBeUndefined();
+      expect(legacyDecoy?.tracking_hop_class).toBeUndefined();
+
       const blockedCases: Array<[string, Record<string, unknown>]> = [
         ['skip_auto_hide', { tracking_liveness_skip_auto_hide: true }],
         ['disabled', { disabled: true }],
@@ -992,6 +1048,32 @@ export function describeInvolveTrackingLivenessPortContract(
       expect(decoy?.partner_availability).toBe('available');
       expect(decoy?.partner_hidden_reason).toBeUndefined();
       expect(decoy?.tracking_hop_class).toBeUndefined();
+
+      await h.reset();
+      await h.seedOffer(
+        liveOfferSeed(OTHER, { partner_availability: 'available' }),
+      );
+      await h.seedOffer(
+        omitFields(liveOfferSeed(OFFER, { disabled: true }), [
+          'partner_availability',
+        ]),
+      );
+      const missingAvailabilityRes = await h
+        .port()
+        .tryHideNotYetUnavailableOnPausedHop(
+          new Types.ObjectId(OFFER),
+          hideSet,
+          partnerHidden,
+        );
+      expect(missingAvailabilityRes.matchedCount).toBe(1);
+      const missingRows = await h.offers();
+      const missingHidden = missingRows.find((r) => String(r._id) === OFFER);
+      expectAllWritten(missingHidden, hideSet);
+      expectAllWritten(missingHidden, partnerHidden);
+      const missingDecoy = missingRows.find((r) => String(r._id) === OTHER);
+      expect(missingDecoy?.partner_availability).toBe('available');
+      expect(missingDecoy?.partner_hidden_reason).toBeUndefined();
+      expect(missingDecoy?.tracking_hop_class).toBeUndefined();
 
       for (const override of [
         { partner_availability: 'unavailable' },
