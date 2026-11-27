@@ -1,0 +1,109 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "register",
+    "body": {
+      "email": "new.admin@example.invalid",
+      "username": "New Synthetic Admin",
+      "password": "<password B>"
+    },
+    "actor": {
+      "id": "synthetic-manager-14",
+      "label": "manager@example.invalid",
+      "role": "superadmin"
+    },
+    "access": "<HQ_ACCESS, the default>"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "useradmins",
+        "document": {
+          "username": "New Synthetic Admin",
+          "password": "<bcrypt, cost 10, of password B>",
+          "email": "new.admin@example.invalid",
+          "session_version": 0,
+          "role": "viewer",
+          "scope": {
+            "kind": "hq",
+            "regionIds": [],
+            "countryCodes": []
+          },
+          "createdAt": {
+            "$date": "2099-11-15T15:07:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-15T15:07:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "insert useradmins {\"insert\":\"useradmins\",\"documents\":[{\"username\":\"New Synthetic Admin\",\"password\":\"<bcrypt, cost 10, of password B>\",\"email\":\"new.admin@example.invalid\",\"session_version\":0,\"role\":\"viewer\",\"scope\":{\"kind\":\"hq\",\"regionIds\":[],\"countryCodes\":[]},\"_id\":{\"$oid\":\"f449351401030a0103000001\"},\"createdAt\":{\"$date\":\"2099-11-15T15:07:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T15:07:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "useradmins": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f449351401030a0103000001"
+            },
+            "createdAt": {
+              "$date": "2099-11-15T15:07:00.000Z"
+            },
+            "email": "new.admin@example.invalid",
+            "password": "<bcrypt, cost 10, of password B>",
+            "role": "viewer",
+            "scope": {
+              "countryCodes": [],
+              "kind": "hq",
+              "regionIds": []
+            },
+            "session_version": 0,
+            "updatedAt": {
+              "$date": "2099-11-15T15:07:00.000Z"
+            },
+            "username": "New Synthetic Admin"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": [
+      {
+        "failed": "AdminActivityEvent.create",
+        "nth": 1,
+        "call": [
+          {
+            "occurred_at": {
+              "$date": "2099-11-15T15:07:00.000Z"
+            },
+            "actor_type": "admin",
+            "actor_id": "synthetic-manager-14",
+            "actor_label": "manager@example.invalid",
+            "action": "admin_user.created",
+            "entity_type": "admin_user",
+            "entity_id": "f449351401030a0103000001",
+            "summary": "Created admin user new.admin@example.invalid",
+            "metadata": {
+              "email": "new.admin@example.invalid",
+              "role": "viewer"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

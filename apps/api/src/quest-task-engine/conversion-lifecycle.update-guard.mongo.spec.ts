@@ -204,6 +204,23 @@ describeLocalMongo(
         .countDocuments({ conversion_id: conversionId });
 
     /**
+     * Waits until the clock is past the row's stored `updatedAt`, so the next
+     * write through the model really moves it. Mongoose stamps `updatedAt`
+     * from the clock, to the millisecond: a write in the same millisecond as
+     * the row's last write stores the same `updatedAt`, and a writer that
+     * changes no field the guard compares then moves nothing the guard reads.
+     */
+    const clockPastStoredUpdatedAt = async (conversionId: number) => {
+      const updatedAt = (await stored(conversionId))?.updatedAt;
+      if (!(updatedAt instanceof Date)) {
+        throw new Error(`conversion ${conversionId} has no stored updatedAt`);
+      }
+      while (Date.now() <= updatedAt.getTime()) {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+      }
+    };
+
+    /**
      * Lets `between` run right after the writer's own read of the row (the
      * legacy path's read, `isLegacyRowRead`), before it writes: another writer
      * landing in between. Only the first `times` such reads are held; the
@@ -867,11 +884,13 @@ describeLocalMongo(
         ],
         [
           'a change to another field, which moves only updatedAt',
-          (id, n) =>
-            conversionModel.updateOne(
+          async (id, n) => {
+            await clockPastStoredUpdatedAt(id);
+            return conversionModel.updateOne(
               { conversion_id: id },
               { $set: { sale_amount: 1000 + n } },
-            ),
+            );
+          },
           'sale_amount',
         ],
       ];
@@ -1017,11 +1036,13 @@ describeLocalMongo(
         const id = newOrder();
         await lifecycle.ingest(notice(id, 'pending', 40), POSTBACK);
         const held = afterReads(1, async () => {
+          await clockPastStoredUpdatedAt(id);
           await conversionModel.updateOne(
             { conversion_id: id },
             { $set: { sale_amount: 1200 } },
           );
         });
+        const write = jest.spyOn(conversionModel, 'findOneAndUpdate');
         await expect(
           lifecycle.ingest(notice(id, 'approved', 40), {
             adapter: 'admin',
@@ -1030,6 +1051,8 @@ describeLocalMongo(
           }),
         ).resolves.toEqual({ outcome: 'legacy_applied' });
         expect(held.reads).toBe(1);
+        // Only updatedAt moved: the first try missed, the second wrote.
+        expect(write).toHaveBeenCalledTimes(2);
         expect(await stored(id)).toMatchObject({
           conversion_status: 'approved',
           sale_amount: 1000,

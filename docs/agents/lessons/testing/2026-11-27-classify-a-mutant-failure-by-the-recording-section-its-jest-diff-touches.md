@@ -1,0 +1,5 @@
+# Classify a mutant's failure by the recording section its jest diff touches
+
+- Lesson: To show a mutant fails a recorded step by an answer and not by command text, without a copy of the recordings, read jest's own diff of the normal run: re-format the recording as jest-diff does (`pretty-format` resolved from jest-diff's own dependency, jest's six plugins, indent 2), walk each `@@ -a,b +c,d @@` hunk with one key stack for the expected lines and one for the received lines (both start from the expected stack just before the hunk), and name each changed line's section. A step whose changed lines sit only in `effects.commands`, `effects.wire` or `effects.injected` failed by command text (the #7091 review's N1 counts `injected` as command text).
+- Why: `npm run test:mongo` takes no Jest options, and the kit's answers-only mode reads a stripped copy of the recordings, which a no-copies brief rules out; the full-run diff already holds what changed, and in #7105 it classified 56 mutants (55 by an answer, one equivalent).
+- Source: #7105
