@@ -47,6 +47,7 @@ import {
   QuestTaskProgress,
   QuestTaskProgressSchema,
 } from './schemas/quest-task-progress.schema';
+import { MongoQuestTaskAwardsAdapter } from './quest-task-awards.mongo.adapter';
 import { QuestTaskProgressController } from './quest-task-progress.controller';
 import {
   QuestTaskProgressService,
@@ -451,14 +452,18 @@ describeLocalMongo(
         connection.model(Brand.name).createIndexes(),
       ]);
       service = new QuestTaskProgressService(
-        quests as never,
-        users as never,
-        connection.model(Membership.name) as never,
-        connection.model(Point.name) as never,
-        ingestions as never,
-        progress as never,
-        connection.model(QuestContribution.name) as never,
-        connection.model(QuestConversionState.name) as never,
+        new MongoQuestTaskAwardsAdapter(
+          quests as never,
+          users as never,
+          connection.model(Membership.name) as never,
+          connection.model(Point.name) as never,
+          ingestions as never,
+          progress as never,
+          connection.model(QuestContribution.name) as never,
+          connection.model(QuestConversionState.name) as never,
+          connection.model(ReferralClaim.name) as never,
+          connection.model(Brand.name) as never,
+        ),
         {
           quoteToThb: async (_currency: string, at: Date) => {
             if (!fxQuote) return null;
@@ -467,9 +472,7 @@ describeLocalMongo(
         } as never,
         { afterStage: async () => undefined } as never,
         REVENUE_CAT as never,
-        connection.model(ReferralClaim.name) as never,
         (async () => V2_LINE) as never,
-        connection.model(Brand.name) as never,
       );
       controller = new QuestTaskProgressController(service);
     });
