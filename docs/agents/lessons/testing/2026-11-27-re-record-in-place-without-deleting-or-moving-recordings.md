@@ -1,5 +1,5 @@
-# Re-record in place without moving or deleting files under no-removal orders
+# Re-record in place with a temporary env-gated overwrite when rm and moves are forbidden
 
-- Lesson: Because the stock recorder writes with `flag: 'wx'` and never overwrites existing files, verify or re-record in place under no-move/no-delete orders using a temporary env-gated overwrite (`flag: 'w'`) or byte-comparison in `recorded-service-call.ts` (or `git restore` + `RECORD_RESPONSES=1` when resetting to base), then restore with `git checkout --` and verify SHA-256 hashes.
-- Why: Moving recordings aside or deleting them violates no-removal orders, while running `RECORD_RESPONSES=1` unmodified against existing files only replays.
-- Source: #6905 (`notes/reviews/6905-6f373b6.md`), #6906 (`notes/reviews/6906-9a6806a.md`), #7091 (`notes/reviews/7091-87ed9ee.md`)
+- Lesson: Because the stock recorder writes only a missing file (`flag: 'wx'`), re-record a recorded spec in place under no-move and no-delete orders using a temporary env-gated overwrite in `recorded-service-call.ts` (`JSON.stringify(live, null, 2)` plus a newline before the existence check), then check `git status` and restore the harness with `git checkout`.
+- Why: On #6905's delta re-check, 98 of 98 files rewrote cleanly in two time zones and compared byte-identical without moving or deleting committed files.
+- Source: #6905 (`notes/reviews/6905-6f373b6.md`)
