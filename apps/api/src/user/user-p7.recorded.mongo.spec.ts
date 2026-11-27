@@ -69,12 +69,14 @@ const REVOKED_AT = new Date('2026-11-16T06:00:00.000Z');
 const MEMBER = new Types.ObjectId('639907a00000000000000001');
 const OTHER = new Types.ObjectId('639907a00000000000000002');
 const THIRD = new Types.ObjectId('639907a00000000000000003');
+const FOURTH = new Types.ObjectId('639907a00000000000000004');
 const VISIT_MEMBER = new Types.ObjectId('639907a00000000000000011');
 const VISIT_OTHER = new Types.ObjectId('639907a00000000000000012');
 const FIXTURE_IDS = new Set([
   MEMBER.toHexString(),
   OTHER.toHexString(),
   THIRD.toHexString(),
+  FOURTH.toHexString(),
   VISIT_MEMBER.toHexString(),
   VISIT_OTHER.toHexString(),
 ]);
@@ -1752,6 +1754,64 @@ describeLocalMongo(
       'streamProfileAvatar',
       { id: MEMBER.toHexString(), ref: 'local-media:avatar-p7a.jpg' },
       () => down.streamProfileAvatar(MEMBER, 'local-media:avatar-p7a.jpg'),
+    );
+
+    // The filter is `_id`, the expected email and `email_verified`. `email` is
+    // unique, but the expected email comes from the caller: when it is the
+    // other member's verified address, only `_id` keeps that row unwritten.
+    itStep(
+      '94-replace-email-expected-is-other-members',
+      "the other member's verified address as the expected one changes no row",
+      'replaceVerifiedEmail',
+      {
+        id: MEMBER.toHexString(),
+        expected: 'other@example.test',
+        next: 'next@example.test',
+      },
+      () =>
+        service.replaceVerifiedEmail(
+          MEMBER,
+          'other@example.test',
+          'next@example.test',
+        ),
+      () => seedUsers({ email_verified: true }, { email_verified: true }),
+    );
+
+    // Steps 31 and 67 to 69 hold the uid in each login field for the
+    // another-account check. Steps 39, 81 and 82 do it for the any-account
+    // check; this is its id_google row.
+    itStep(
+      '95-firebase-any-only-google',
+      'any account counts a uid held only in id_google',
+      'firebaseLoginHeldByAnyAccount',
+      { uid: 'uid-google' },
+      () => service.firebaseLoginHeldByAnyAccount('uid-google'),
+      () => seedUsers({}, { id_google: 'uid-google' }),
+    );
+
+    // The default limit with limit + 1 matching rows, after a row that fails
+    // the filter: a default of 1 answers 1, a default of 3 or none answers 3.
+    itStep(
+      '96-count-default-limit-three-matches',
+      'three matches with no limit count as two, the production cap',
+      'countBy',
+      { username: 'twin' },
+      () => service.countBy({ username: 'twin' }),
+      async () => {
+        await seedUsers({ username: 'twin' }, { username: 'not-twin' });
+        await users.create({
+          _id: THIRD,
+          id_firebase: 'firebase-third',
+          email: 'third@example.test',
+          username: 'twin',
+        });
+        await users.create({
+          _id: FOURTH,
+          id_firebase: 'firebase-fourth',
+          email: 'fourth@example.test',
+          username: 'twin',
+        });
+      },
     );
   },
 );
