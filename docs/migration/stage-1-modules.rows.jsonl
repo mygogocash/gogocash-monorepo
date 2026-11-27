@@ -124,7 +124,7 @@
 
 {"module":"golink","calls":2,"passingSession":0,"movedCalls":0,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":1,"files":1,"models":[{"model":"Offer","calls":2,"passingSession":0}]}
 
-{"module":"gototrack","calls":19,"passingSession":0,"movedCalls":0,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":6,"files":1,"models":[{"model":"GototrackActivationEvent","calls":6,"passingSession":0},{"model":"GototrackUserSettings","calls":5,"passingSession":0},{"model":"GototrackDetectionEvent","calls":3,"passingSession":0},{"model":"GototrackMerchant","calls":2,"passingSession":0},{"model":"GototrackScreenshotJob","calls":2,"passingSession":0},{"model":"Offer","calls":1,"passingSession":0}]}
+{"module":"gototrack","calls":15,"passingSession":0,"movedCalls":15,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":6,"files":1,"models":[{"model":"GototrackActivationEvent","calls":5,"passingSession":0},{"model":"GototrackDetectionEvent","calls":3,"passingSession":0},{"model":"GototrackMerchant","calls":2,"passingSession":0},{"model":"GototrackScreenshotJob","calls":2,"passingSession":0},{"model":"GototrackUserSettings","calls":2,"passingSession":0},{"model":"Offer","calls":1,"passingSession":0}]}
 
 {"module":"home-layout","calls":2,"passingSession":0,"movedCalls":2,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":1,"files":1,"models":[{"model":"HomeLayoutEntry","calls":2,"passingSession":0}]}
 

@@ -1,0 +1,44 @@
+{
+  "call": {
+    "path": "compensating",
+    "fail": "first-read"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "code": 2,
+    "codeName": "BadValue",
+    "keyPattern": null,
+    "keyValue": null,
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users_down",
+        "filter": {
+          "id_firebase": "firebase-new"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "users": [],
+      "terms_acceptances": [],
+      "terms_decisions": [],
+      "quest_account_transitions": [],
+      "quest_outbox": [],
+      "points": []
+    },
+    "hooks": {
+      "notify": [],
+      "analytics": [],
+      "fence": []
+    }
+  }
+}

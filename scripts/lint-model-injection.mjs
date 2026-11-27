@@ -194,6 +194,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'involve/involve-mint-quota.service.ts',
   // #6398 Part 4
   'accesstrade',
+  // #6398 Part 6. Offer is owned by the offer module and injected only inside
+  // the adapter.
+  'gototrack',
   // #6398 Part 7: partner registry, credentials, ingest receipts, breaker
   'partner',
   // #6397 Part 5, the last Part of the catalogue modules for sponsor. Every

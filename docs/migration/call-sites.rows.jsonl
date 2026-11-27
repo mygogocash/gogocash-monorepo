@@ -124,7 +124,7 @@
 
 {"module":"golink","calls":2,"inTransaction":0}
 
-{"module":"gototrack","calls":19,"inTransaction":0}
+{"module":"gototrack","calls":15,"inTransaction":0}
 
 {"module":"home-layout","calls":2,"inTransaction":0}
 
