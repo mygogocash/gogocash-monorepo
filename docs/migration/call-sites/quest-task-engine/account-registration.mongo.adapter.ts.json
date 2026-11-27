@@ -1,18 +1,23 @@
 {
-  "file": "quest-task-engine/account-registration.service.ts",
+  "file": "quest-task-engine/account-registration.mongo.adapter.ts",
   "module": "quest-task-engine",
-  "calls": 13,
-  "inTransaction": 8,
-  "moved": false,
+  "calls": 14,
+  "inTransaction": 9,
+  "moved": true,
   "locked": false,
   "models": [
     {
       "model": "User",
-      "calls": 8,
+      "calls": 7,
       "passingSession": 4
     },
     {
       "model": "TermsAcceptance",
+      "calls": 3,
+      "passingSession": 2
+    },
+    {
+      "model": "TermsDecision",
       "calls": 2,
       "passingSession": 1
     },
@@ -23,11 +28,6 @@
     },
     {
       "model": "QuestOutbox",
-      "calls": 1,
-      "passingSession": 1
-    },
-    {
-      "model": "TermsDecision",
       "calls": 1,
       "passingSession": 1
     }

@@ -1,0 +1,47 @@
+{
+  "call": {
+    "fn": "recordFeedVerdict",
+    "verdict": "baseline_unavailable"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "_id": "optimise",
+      "last_good_count": 4,
+      "last_good_at": "2026-10-01T00:00:00.000Z",
+      "createdAt": "2026-11-17T05:08:00.000Z",
+      "updatedAt": "2026-11-17T05:08:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "optimise"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "activityCalls": [],
+    "alertCalls": [],
+    "offerChanges": [],
+    "baselineChanges": [],
+    "offerRows": [],
+    "baselineRows": [
+      {
+        "_id": "optimise",
+        "last_good_count": 4,
+        "last_good_at": "2026-10-01T00:00:00.000Z",
+        "createdAt": "2026-11-17T05:08:00.000Z",
+        "updatedAt": "2026-11-17T05:08:00.000Z",
+        "__v": 0
+      }
+    ]
+  }
+}

@@ -1,10 +1,17 @@
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import mongoose, { Types } from 'mongoose';
+import { MIXED_OBJECT_ID_PATHS } from 'src/audit/mixed-object-id-paths';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { UserSchema } from 'src/user/schemas/user.schema';
 
 import { resolveMarketAvailability } from '@gogocash/contracts';
 
 import { AccountRegistrationService } from './account-registration.service';
+import type {
+  AccountRegistrationPort,
+  RegistrationUserRow,
+} from './account-registration.port';
 
 /**
  * #4336 review round 1 money L4: a read WITHOUT `lean` returns a full
@@ -15,6 +22,33 @@ const HydratingUserModel = mongoose.model(
   'AccountRegistrationSpecUser',
   UserSchema,
 );
+
+/**
+ * The User paths that hold ids, read from the schema: its ObjectId paths
+ * and ObjectId lists, and the Mixed id paths that
+ * audit/mixed-object-id-paths.ts lists for it (`mycashback_linked_ids`). The
+ * caller-id tests answer each one as hex, so a path added to either source
+ * must be restored by the service too.
+ */
+function userIdPaths(): { ids: string[]; lists: string[] } {
+  const ids: string[] = [];
+  const lists: string[] = [];
+  UserSchema.eachPath((path, type) => {
+    if (path === '_id') return;
+    const item = (type as { embeddedSchemaType?: { instance?: string } })
+      .embeddedSchemaType;
+    if (type.instance === 'ObjectId') ids.push(path);
+    else if (type.instance === 'Array' && item?.instance === 'ObjectId') {
+      lists.push(path);
+    }
+  });
+  for (const row of MIXED_OBJECT_ID_PATHS) {
+    if (row.schema !== 'UserSchema') continue;
+    if (row.array) lists.push(row.path);
+    else ids.push(row.path);
+  }
+  return { ids: ids.sort(), lists: lists.sort() };
+}
 
 describe('AccountRegistrationService', () => {
   const originalEnv = process.env;
@@ -65,6 +99,7 @@ describe('AccountRegistrationService', () => {
         ? jest.fn().mockRejectedValue(options.transactionError)
         : jest.fn(async (operation: () => Promise<void>) => operation()),
       endSession: jest.fn().mockResolvedValue(undefined),
+      transaction: { isActive: true },
     };
     const connection = { startSession: jest.fn().mockResolvedValue(session) };
     const accountById = (id: unknown) => {
@@ -177,14 +212,143 @@ describe('AccountRegistrationService', () => {
             if (bonusSwitch instanceof Error) throw bonusSwitch;
             return bonusSwitch;
           });
+    const sessionOf = (tx: TransactionToken | null) =>
+      tx ? mongoSessionOf(tx) : undefined;
+    const objectId = (id: string) => new Types.ObjectId(id);
+    const port = {
+      findUserByFirebase: (id: string, tx: TransactionToken | null) => {
+        const open = sessionOf(tx);
+        return open
+          ? userModel.findOne({ id_firebase: id }, null, { session: open })
+          : userModel.findOne({ id_firebase: id });
+      },
+      findUserById: (id: string, tx: TransactionToken | null) => {
+        const open = sessionOf(tx);
+        const filter = { _id: objectId(id) };
+        return open
+          ? userModel.findOne(filter, null, { session: open })
+          : userModel.findOne(filter);
+      },
+      createUser: async (
+        document: { _id: string },
+        tx: TransactionToken | null,
+      ) => {
+        const open = sessionOf(tx);
+        const doc = { ...document, _id: objectId(document._id) };
+        const created = open
+          ? await userModel.create([doc], { session: open })
+          : await userModel.create([doc]);
+        return created[0] ?? null;
+      },
+      upsertUserByFirebase: (
+        idFirebase: string,
+        document: { _id: string },
+        tx: TransactionToken,
+      ) =>
+        userModel.findOneAndUpdate(
+          { id_firebase: idFirebase },
+          { ...document, _id: objectId(document._id) },
+          {
+            upsert: true,
+            returnDocument: 'after',
+            session: mongoSessionOf(tx),
+          },
+        ),
+      upsertTermsAcceptance: async (
+        row: {
+          userId: string;
+          version: string;
+          contentSha256: string;
+          acceptedAt: Date;
+        },
+        tx: TransactionToken | null,
+      ) => {
+        const open = sessionOf(tx);
+        await termsAcceptanceModel.updateOne(
+          {
+            user_id: objectId(row.userId),
+            version: row.version,
+            content_sha256: row.contentSha256,
+          },
+          {
+            $setOnInsert: {
+              accepted_at: row.acceptedAt,
+              source: 'registration',
+            },
+          },
+          open ? { upsert: true, session: open } : { upsert: true },
+        );
+      },
+      deleteRegistrationTerms: async (
+        key: { userId: string; version: string; contentSha256: string },
+        tx: TransactionToken | null,
+      ) => {
+        const open = sessionOf(tx);
+        const filter = {
+          user_id: objectId(key.userId),
+          version: key.version,
+          content_sha256: key.contentSha256,
+          source: 'registration',
+        };
+        if (open)
+          await termsAcceptanceModel.deleteOne(filter, { session: open });
+        else await termsAcceptanceModel.deleteOne(filter);
+      },
+      insertTermsDecision: async (
+        row: {
+          userId: string;
+          version: string;
+          contentSha256: string;
+          acceptedAt: Date;
+        },
+        tx: TransactionToken | null,
+      ) => {
+        const open = sessionOf(tx);
+        await termsDecisionModel.create(
+          [
+            {
+              user_id: objectId(row.userId),
+              version: row.version,
+              content_sha256: row.contentSha256,
+              decision: 'accepted',
+              decided_at: row.acceptedAt,
+              source: 'registration',
+            },
+          ],
+          open ? { session: open } : undefined,
+        );
+      },
+      insertAccountTransition: async (
+        row: {
+          user_id: string;
+          referrer_id?: string;
+        },
+        tx: TransactionToken,
+      ) => {
+        await accountTransitionModel.create(
+          [
+            {
+              ...row,
+              user_id: objectId(row.user_id),
+              ...(row.referrer_id
+                ? { referrer_id: objectId(row.referrer_id) }
+                : {}),
+            },
+          ],
+          { session: mongoSessionOf(tx) },
+        );
+      },
+      insertAccountOutbox: async (
+        row: Record<string, unknown>,
+        tx: TransactionToken,
+      ) => {
+        await outboxModel.create([row], { session: mongoSessionOf(tx) });
+      },
+    } as AccountRegistrationPort;
     const service = new AccountRegistrationService(
       connection as never,
       userModel as never,
-      pointModel as never,
-      accountTransitionModel as never,
-      outboxModel as never,
-      termsAcceptanceModel as never,
-      termsDecisionModel as never,
+      port,
       topology as never,
       revisionFence as never,
       marketAvailability as never,
@@ -195,6 +359,7 @@ describe('AccountRegistrationService', () => {
     );
     return {
       service,
+      port,
       bonusSwitchProvider,
       marketAvailability,
       session,
@@ -228,6 +393,131 @@ describe('AccountRegistrationService', () => {
     referral_id: referrerId.toHexString(),
     occurred_at: new Date('2026-07-17T08:00:00.000Z'),
   });
+
+  it('reads a registration through the port', async () => {
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+    const mocks = makeService();
+    const find = jest.spyOn(mocks.port, 'findUserByFirebase');
+
+    await mocks.service.registerVerified(input());
+
+    expect(find).toHaveBeenCalledWith('firebase-new', expect.anything());
+  });
+
+  // The port answers plain rows whose ids are hex strings (its contract pins
+  // that). Callers still get the account as before the move: `_id` an
+  // ObjectId. A hex string matches nothing on a Mixed path such as
+  // Point.referral_id or UserIdentity.user_id, and is stored as a string there.
+  // Every other path comes back as the port answered it.
+  it.each([
+    [
+      'a new account (task v2)',
+      'true',
+      undefined,
+      (port: AccountRegistrationPort, row: RegistrationUserRow) => {
+        port.createUser = jest.fn().mockResolvedValue(row);
+        return row;
+      },
+    ],
+    [
+      'an existing account (task v2)',
+      'true',
+      undefined,
+      (port: AccountRegistrationPort, row: RegistrationUserRow) => {
+        const existing = {
+          ...row,
+          terms_version_accepted: '2.2',
+          terms_content_sha256_accepted: 'a'.repeat(64),
+          terms_accepted_at: new Date('2026-08-02T00:00:00.000Z'),
+        };
+        port.findUserByFirebase = jest.fn().mockResolvedValue(existing);
+        return existing;
+      },
+    ],
+    [
+      'the legacy upsert',
+      'false',
+      undefined,
+      (port: AccountRegistrationPort, row: RegistrationUserRow) => {
+        port.upsertUserByFirebase = jest.fn().mockResolvedValue(row);
+        return row;
+      },
+    ],
+    [
+      'the compensating create',
+      'false',
+      Object.assign(
+        new Error(
+          'Transaction numbers are only allowed on a replica set member or mongos',
+        ),
+        { code: 20, codeName: 'IllegalOperation' },
+      ),
+      (port: AccountRegistrationPort, row: RegistrationUserRow) => {
+        port.createUser = jest.fn().mockResolvedValue(row);
+        return row;
+      },
+    ],
+  ])(
+    'hands callers the _id and every other User id path of %s as ObjectIds when the port answers hex strings, and every other path as answered',
+    async (_label, taskV2, transactionError, answer) => {
+      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: taskV2 };
+      const mocks = makeService({ transactionError });
+      const linked = referrerId.toHexString();
+      const { ids, lists } = userIdPaths();
+      // The schema's id paths today (user.schema.ts:433-546), so the reading
+      // above cannot come back empty.
+      expect(ids).toEqual(
+        expect.arrayContaining([
+          'merged_into_user_id',
+          'deletion_follows_user_id',
+        ]),
+      );
+      expect(lists).toEqual(
+        expect.arrayContaining(['merged_account_ids', 'mycashback_linked_ids']),
+      );
+      const answered = answer(mocks.port, {
+        _id: refereeId.toHexString(),
+        id_firebase: 'firebase-new',
+        // A String path that registration fills with the referrer's hex id.
+        referred_by: linked,
+        ...Object.fromEntries(ids.map((path) => [path, linked])),
+        ...Object.fromEntries(lists.map((path) => [path, [linked]])),
+      });
+
+      const result = await mocks.service.registerVerified({
+        ...input(),
+        referral_id: undefined,
+      });
+
+      const user = result.user as Record<string, unknown>;
+      expect(Object.keys(user).sort()).toEqual(Object.keys(answered).sort());
+      const id = user._id;
+      expect(id).toBeInstanceOf(Types.ObjectId);
+      expect((id as Types.ObjectId).equals(refereeId)).toBe(true);
+      for (const path of ids) {
+        expect(user[path]).toBeInstanceOf(Types.ObjectId);
+        expect((user[path] as Types.ObjectId).equals(referrerId)).toBe(true);
+      }
+      for (const path of lists) {
+        const list = user[path] as unknown[];
+        expect(list).toHaveLength(1);
+        expect(list[0]).toBeInstanceOf(Types.ObjectId);
+        expect((list[0] as Types.ObjectId).equals(referrerId)).toBe(true);
+      }
+      // A hex id on a String path stays the string the port answered.
+      expect(user.referred_by).toBe(linked);
+      const idPaths = new Set(['_id', ...ids, ...lists]);
+      const others = Object.entries(answered).filter(
+        ([path]) => !idPaths.has(path),
+      );
+      expect(others.map(([path]) => path)).toEqual(
+        expect.arrayContaining(['id_firebase', 'referred_by']),
+      );
+      for (const [path, value] of others) {
+        expect(user[path]).toStrictEqual(value);
+      }
+    },
+  );
 
   it('fails topology readiness before user/referral mutation when task-v2 is enabled', async () => {
     process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
