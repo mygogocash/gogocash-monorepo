@@ -164,9 +164,7 @@ type StubSession = {
   endSession: () => Promise<void>;
 };
 
-async function buildModule(
-  answers: Record<string, Answer>,
-): Promise<{
+async function buildModule(answers: Record<string, Answer>): Promise<{
   moduleRef: TestingModule;
   calls: Call[];
   sessions: StubSession[];
