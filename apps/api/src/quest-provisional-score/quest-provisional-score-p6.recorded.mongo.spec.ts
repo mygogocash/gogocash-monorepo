@@ -346,8 +346,10 @@ suite(
     const saved: Record<string, string | undefined> = {};
 
     const connRef = () => connection;
+    // The folder is written out so the mongo-specs selector (#6768) binds a
+    // changed recording to this spec at the call site.
     const replay = recordedServiceCalls(
-      `${__dirname}/../test-support/recorded/${RECORDINGS}`,
+      `${__dirname}/../test-support/recorded/quest-provisional-score-p6`,
       {
         effects: {
           warnings: loggerLines(),
