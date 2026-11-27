@@ -105,41 +105,49 @@ function valueMatches(stored: unknown, expected: unknown): boolean {
 }
 
 /**
- * One field predicate, the way MongoDB matches it. A missing field matches
- * `null` (equality, `$in`, `$ne` of anything but `null`) and does not match
- * a list that lacks `null`.
+ * One field predicate, the way MongoDB matches it. Operators on the same
+ * field are all required. A missing field matches `null` (equality, `$in`,
+ * `$ne` of anything but `null`) and does not match a list that lacks `null`.
+ * `$exists: true` then excludes that missing field.
  */
 function matchesValue(row: Row, key: string, expected: unknown): boolean {
   const missing = missingField(row, key);
   const stored = row[key];
-  if (isOperator(expected)) {
-    if ('$ne' in expected) {
-      if (missing || stored === null) return expected.$ne !== null;
-      return !valueMatches(stored, expected.$ne);
-    }
-    if ('$nin' in expected) {
-      const list = expected.$nin as readonly unknown[];
-      if (missing || stored === null) {
-        return !list.some((item) => item === null);
-      }
-      return !list.some((item) => valueMatches(stored, item));
-    }
-    if ('$in' in expected) {
-      const list = expected.$in as readonly unknown[];
-      if (list.length === 0) return false;
-      if (missing || stored === null) {
-        return list.some((item) => item === null);
-      }
-      return list.some((item) => valueMatches(stored, item));
-    }
-    if ('$exists' in expected) {
-      return expected.$exists ? !missing : missing;
-    }
-    if ('$eq' in expected) return matchesValue(row, key, expected.$eq);
+  if (!isOperator(expected)) {
+    if (expected === null) return missing || stored === null;
+    if (missing) return false;
+    return valueMatches(stored, expected);
   }
-  if (expected === null) return missing || stored === null;
-  if (missing) return false;
-  return valueMatches(stored, expected);
+  if ('$exists' in expected) {
+    const present = expected.$exists ? !missing : missing;
+    if (!present) return false;
+  }
+  if ('$eq' in expected && !matchesValue(row, key, expected.$eq)) return false;
+  if ('$ne' in expected) {
+    const unequal =
+      missing || stored === null
+        ? expected.$ne !== null
+        : !valueMatches(stored, expected.$ne);
+    if (!unequal) return false;
+  }
+  if ('$in' in expected) {
+    const list = expected.$in as readonly unknown[];
+    const listed =
+      list.length > 0 &&
+      (missing || stored === null
+        ? list.some((item) => item === null)
+        : list.some((item) => valueMatches(stored, item)));
+    if (!listed) return false;
+  }
+  if ('$nin' in expected) {
+    const list = expected.$nin as readonly unknown[];
+    const outside =
+      missing || stored === null
+        ? !list.some((item) => item === null)
+        : !list.some((item) => valueMatches(stored, item));
+    if (!outside) return false;
+  }
+  return true;
 }
 
 function matches(row: Row, filter: Row): boolean {
