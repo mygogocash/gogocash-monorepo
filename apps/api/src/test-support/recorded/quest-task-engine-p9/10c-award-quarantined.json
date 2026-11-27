@@ -1,0 +1,33 @@
+{
+  "call": {
+    "call": "applyOutboxInSession",
+    "prior": "quarantined"
+  },
+  "output": {
+    "ok": {
+      "duplicate": true,
+      "marker": "quarantined"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_event_ingestions",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": "signup-quarantine"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {}
+  }
+}

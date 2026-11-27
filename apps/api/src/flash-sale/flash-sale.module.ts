@@ -9,11 +9,14 @@ import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import { CountriesModule } from 'src/countries/countries.module';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { Coupon, CouponSchema } from 'src/offer/schemas/coupon.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 
 import { FlashSaleAdminController } from './flash-sale-admin.controller';
 import { FlashSaleAdminService } from './flash-sale-admin.service';
+import { FLASH_SALE_PORT_PROVIDER } from './flash-sale.mongo.adapter';
 import { FlashSaleController } from './flash-sale.controller';
 import { FlashSaleService } from './flash-sale.service';
 import {
@@ -36,6 +39,7 @@ import {
  */
 @Module({
   imports: [
+    DataAccessModule,
     JwtModule.register({ secret: process.env.JWT_ADMIN_SECRET }),
     MongooseModule.forFeature([
       {
@@ -61,6 +65,8 @@ import {
   providers: [
     FlashSaleService,
     FlashSaleAdminService,
+    FLASH_SALE_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     AuthAdminGuard,
     RolesGuard,
   ],

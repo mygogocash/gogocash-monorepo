@@ -1,18 +1,13 @@
 {
-  "file": "gototrack/gototrack.service.ts",
+  "file": "gototrack/gototrack.mongo.adapter.ts",
   "module": "gototrack",
-  "calls": 19,
+  "calls": 15,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {
       "model": "GototrackActivationEvent",
-      "calls": 6,
-      "passingSession": 0
-    },
-    {
-      "model": "GototrackUserSettings",
       "calls": 5,
       "passingSession": 0
     },
@@ -28,6 +23,11 @@
     },
     {
       "model": "GototrackScreenshotJob",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "GototrackUserSettings",
       "calls": 2,
       "passingSession": 0
     },

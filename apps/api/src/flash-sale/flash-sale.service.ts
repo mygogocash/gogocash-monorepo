@@ -1,6 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import {
   FLASH_SALE_MAX_ITEMS,
   FLASH_SALE_REF_KINDS,
@@ -14,30 +13,20 @@ import {
   type FlashSaleStatus,
 } from '@gogocash/contracts';
 
-import { Brand } from 'src/brand/schemas/brand.schema';
-import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
-import {
-  BRAND_PRESENTATION_SELECT,
-  SHOP_DETAIL_GATE_FILTER,
-  passesShopDetailGate,
-} from 'src/offer/home-feed-parent-gate';
+import { passesShopDetailGate } from 'src/offer/home-feed-parent-gate';
 import {
   couponBangkokBoundary,
   isPublicCouponEligible,
 } from 'src/offer/public-coupon-eligibility';
-import { Coupon } from 'src/offer/schemas/coupon.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import { countryEligibilityClause } from 'src/utils/country';
 
 import { isFlashSaleEnabled } from './flash-sale-enabled';
 import {
-  FLASH_SALE_COUPON_SELECT,
-  FLASH_SALE_OFFER_SELECT,
   objectIdHex,
   toBrandFlashSaleItem,
   toCouponFlashSaleItem,
 } from './flash-sale-items';
-import { FlashSaleCampaignRecord } from './schemas/flash-sale-campaign.schema';
+import { FlashSalePort } from './flash-sale.port';
 
 /** Plan: "Cached in process for 30s per market." */
 const CACHE_TTL_MS = 30_000;
@@ -46,16 +35,6 @@ const UPCOMING_LEAD_MS = FLASH_SALE_UPCOMING_LEAD_HOURS * 3_600_000;
 const DEFAULT_MARKET = 'TH';
 
 type Row = Record<string, unknown>;
-
-type StoredCampaign = {
-  appearance?: unknown;
-  _id: unknown;
-  title?: unknown;
-  subtitle?: unknown;
-  starts_at?: unknown;
-  ends_at?: unknown;
-  items?: unknown;
-};
 
 type CacheEntry = {
   computedAt: number;
@@ -157,16 +136,7 @@ export class FlashSaleService {
    */
   private readonly inflight = new Map<string, Promise<CacheEntry>>();
 
-  constructor(
-    @InjectModel(FlashSaleCampaignRecord.name)
-    private readonly campaignModel: Model<FlashSaleCampaignRecord>,
-    @InjectModel(Coupon.name)
-    private readonly couponModel: Model<Coupon>,
-    @InjectModel(Offer.name)
-    private readonly offerModel: Model<Offer>,
-    @InjectModel(Brand.name)
-    private readonly brandModel: Model<Brand>,
-  ) {}
+  constructor(private readonly store: FlashSalePort) {}
 
   /**
    * `now` and `env` are injectable so the clock boundaries and the kill switch
@@ -244,18 +214,7 @@ export class FlashSaleService {
       campaign: null,
     });
 
-    const doc = (await this.campaignModel
-      .findOne({
-        market,
-        enabled: true,
-        ends_at: { $gt: now },
-        starts_at: { $lte: new Date(nowMs + UPCOMING_LEAD_MS) },
-      })
-      // Overlaps are refused on write; if a race ever let two through, the
-      // earliest start wins deterministically.
-      .sort({ starts_at: 1, _id: 1 })
-      .lean()
-      .exec()) as StoredCampaign | null;
+    const doc = await this.store.findCurrentCampaign(market, now);
     if (!doc) return noneEntry();
 
     const startsAt = validDate(doc.starts_at);
@@ -333,11 +292,9 @@ export class FlashSaleService {
       .filter((ref) => ref.kind === 'coupon')
       .map((ref) => ref.id);
     const coupons = couponIds.length
-      ? ((await this.couponModel
-          .find({ _id: { $in: couponIds }, archived_at: { $exists: false } })
-          .select(FLASH_SALE_COUPON_SELECT)
-          .lean()
-          .exec()) as unknown as Row[])
+      ? await this.store.findPublicCoupons(
+          couponIds.map((id) => id.toHexString()),
+        )
       : [];
 
     const liveCoupons = new Map<string, { row: Row; parent: string }>();
@@ -356,17 +313,10 @@ export class FlashSaleService {
       ...refs.filter((ref) => ref.kind === 'offer').map((ref) => ref.id),
     ]);
     const offers = offerIds.length
-      ? ((await this.offerModel
-          .find({
-            _id: { $in: offerIds },
-            ...ACTIVE_OFFER_FILTER,
-            ...SHOP_DETAIL_GATE_FILTER,
-            $and: [marketClause],
-            // `$type: 'number'` is missing from the driver's filter typing.
-          } as never)
-          .select(FLASH_SALE_OFFER_SELECT)
-          .lean()
-          .exec()) as unknown as Row[])
+      ? await this.store.findPublicOffers(
+          offerIds.map((id) => id.toHexString()),
+          market,
+        )
       : [];
     const offerById = new Map<string, Row>();
     for (const offer of offers) {
@@ -429,11 +379,9 @@ export class FlashSaleService {
     );
     const brandById = new Map<string, Row>();
     if (brandIds.length === 0) return brandById;
-    const brands = (await this.brandModel
-      .find({ _id: { $in: brandIds }, disabled: { $ne: true } })
-      .select(BRAND_PRESENTATION_SELECT)
-      .lean()
-      .exec()) as unknown as Row[];
+    const brands = await this.store.findLinkedBrands(
+      brandIds.map((id) => id.toHexString()),
+    );
     for (const brand of brands) {
       const id = objectIdHex(brand._id);
       if (id) brandById.set(id, brand);

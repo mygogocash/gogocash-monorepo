@@ -156,6 +156,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'member-sign-in',
   // #6396 Part 3
   'market-availability',
+  // #6396 Part 6
+  'flash-sale',
   'programme-rules',
   // #6399 Part 3: consent and export. #6399 Part 4: the gather's 20 reads of
   // other modules' records, in its own adapter (option A, no exception).
@@ -192,6 +194,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'involve/involve-mint-quota.service.ts',
   // #6398 Part 4
   'accesstrade',
+  // #6398 Part 6. Offer is owned by the offer module and injected only inside
+  // the adapter.
+  'gototrack',
   // #6398 Part 7: partner registry, credentials, ingest receipts, breaker
   'partner',
   // #6397 Part 5, the last Part of the catalogue modules for sponsor. Every
@@ -570,6 +575,26 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(BrandTermsVersion.name)',
     ticket: '#6466',
     why: 'The service no longer reads or hands on the brand-terms history: the purchase-terms stamp reads it behind ConversionIngestPort (Part 9). The parameter keeps its place because two constructions by position pass the next one (flaggedProgrammes) after it: the recorded kit (involve/testing/conversion-ingest-recording.ts) and involve/conversion-ingest.cap-currency-hold.mongo.spec.ts.',
+  },
+  // #6396 Part 6. One exception excuses one call, and create, update and
+  // delete each pass the session to appendRequired.
+  {
+    file: 'flash-sale/flash-sale-admin.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6396',
+    why: 'Creating a campaign writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the campaign write. The admin activity module moves behind the layer in #6402 Part 3.',
+  },
+  {
+    file: 'flash-sale/flash-sale-admin.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6396',
+    why: 'Updating a campaign writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the campaign write. The admin activity module moves behind the layer in #6402 Part 3.',
+  },
+  {
+    file: 'flash-sale/flash-sale-admin.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6396',
+    why: 'Deleting a campaign writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the campaign write. The admin activity module moves behind the layer in #6402 Part 3.',
   },
   // #6402 Part 22b
   {

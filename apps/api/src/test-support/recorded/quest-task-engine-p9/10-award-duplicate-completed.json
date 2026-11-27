@@ -1,0 +1,36 @@
+{
+  "call": {
+    "call": "applyOutboxInSession",
+    "source": "account_registration",
+    "prior": "completed"
+  },
+  "output": {
+    "ok": {
+      "duplicate": true,
+      "marker": "done",
+      "effects": [],
+      "effect_count": 0
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_event_ingestions",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": "signup-done"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {}
+  }
+}
