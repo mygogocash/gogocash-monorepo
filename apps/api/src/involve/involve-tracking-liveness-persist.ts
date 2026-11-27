@@ -1,4 +1,4 @@
-import type { Model, Types } from 'mongoose';
+import type { Types } from 'mongoose';
 
 import { unavailableAffiliateSyncPatch } from 'src/affiliate/affiliate-commercial-sync';
 import {
@@ -6,10 +6,8 @@ import {
   partnerHiddenFields,
   type CatalogueActivityWriter,
 } from 'src/affiliate/catalogue-visibility';
-import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
-import type { Offer } from 'src/offer/schemas/offer.schema';
-
 import type { InvolveTrackingHopObservation } from './involve-tracking-hop';
+import type { InvolveTrackingLivenessPort } from './involve-tracking-liveness.port';
 import { trackingHopPersistFields } from './involve-tracking-hop';
 
 export type TrackingLivenessActor = {
@@ -47,7 +45,7 @@ function hideMatched(result: { matchedCount?: number; n?: number }): boolean {
  * probed by the catalog job is never marked live.
  */
 export async function persistHopObservationAndMaybeHide(input: {
-  offerModel: Model<Offer>;
+  port: InvolveTrackingLivenessPort;
   offerId: Types.ObjectId;
   observation: InvolveTrackingHopObservation;
   actor: TrackingLivenessActor;
@@ -59,10 +57,7 @@ export async function persistHopObservationAndMaybeHide(input: {
   const now = input.now ?? new Date();
   const hopFields = trackingHopPersistFields(input.observation, now);
   if (input.observation.class !== 'paused_interstitial') {
-    await input.offerModel.updateOne(
-      { _id: input.offerId },
-      { $set: hopFields },
-    );
+    await input.port.persistHopFieldsOnly(input.offerId, hopFields);
     return { hidden: false, observation: input.observation };
   }
 
@@ -74,34 +69,18 @@ export async function persistHopObservationAndMaybeHide(input: {
     tracking_liveness_applied_by_label: input.actor.label,
     tracking_liveness_applied_at: now,
   };
-  const liveHide = await input.offerModel.updateOne(
-    {
-      _id: input.offerId,
-      tracking_liveness_skip_auto_hide: { $ne: true },
-      ...ACTIVE_OFFER_FILTER,
-    },
-    {
-      $set: {
-        ...hideSet,
-        ...partnerHiddenFields('link_paused', input.actor, now, true),
-      },
-    },
+  const liveHide = await input.port.tryHideLiveOnPausedHop(
+    input.offerId,
+    hideSet,
+    partnerHiddenFields('link_paused', input.actor, now, true),
   );
   const wasLive = hideMatched(liveHide);
   const fresh = wasLive
     ? liveHide
-    : await input.offerModel.updateOne(
-        {
-          _id: input.offerId,
-          tracking_liveness_skip_auto_hide: { $ne: true },
-          partner_availability: { $ne: 'unavailable' },
-        },
-        {
-          $set: {
-            ...hideSet,
-            ...partnerHiddenFields('link_paused', input.actor, now, false),
-          },
-        },
+    : await input.port.tryHideNotYetUnavailableOnPausedHop(
+        input.offerId,
+        hideSet,
+        partnerHiddenFields('link_paused', input.actor, now, false),
       );
   if (hideMatched(fresh)) {
     if (input.actor.type === 'system') {
@@ -126,18 +105,12 @@ export async function persistHopObservationAndMaybeHide(input: {
     };
   }
 
-  const hide = await input.offerModel.updateOne(
-    {
-      _id: input.offerId,
-      tracking_liveness_skip_auto_hide: { $ne: true },
-    },
-    { $set: hideSet },
+  const hide = await input.port.tryHideWhenAutoHideAllowed(
+    input.offerId,
+    hideSet,
   );
   if (!hideMatched(hide)) {
-    await input.offerModel.updateOne(
-      { _id: input.offerId },
-      { $set: hopFields },
-    );
+    await input.port.persistHopFieldsFallback(input.offerId, hopFields);
     return { hidden: false, observation: input.observation };
   }
   return { hidden: true, newlyHidden: false, observation: input.observation };
