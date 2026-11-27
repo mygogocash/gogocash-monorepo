@@ -5,24 +5,38 @@ import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 import type {
   AccountRegistrationPort,
   RegistrationOutboxWrite,
+  RegistrationTermsKey,
   RegistrationTransitionWrite,
   RegistrationUserWrite,
 } from './account-registration.port';
 
 /**
- * What every registration store keeps (#6403 Part 4). Ids in this suite are
- * hex strings. A throwing stub fails it. The MongoDB adapter and the fake
- * store both pass it.
+ * What every registration store keeps (#6403 Part 4). Ids the port takes
+ * and answers are hex strings, and the dates it answers are Dates. A
+ * throwing stub fails it. The MongoDB adapter and the fake store both
+ * pass it.
+ *
+ * `stored()` answers each collection's rows in extended JSON: an id kept
+ * as an ObjectId reads `{ $oid: hex }`, a date reads `{ $date: iso }`,
+ * and a hex id kept as a string stays a string. The terms, decision and
+ * transition ids sit on Mixed paths, where a hex string matches nothing a
+ * reader queries by ObjectId, so the contract compares their stored type.
  */
 
 const MEMBER = '6403000000000000000000a1';
 const DECOY = '6403000000000000000000d1';
 const OTHER = '6403000000000000000000a2';
+const REFERRER = '6403000000000000000000e1';
 const SHA = 'a'.repeat(64);
 const SHA_OTHER = 'b'.repeat(64);
 const ACCEPTED = new Date('2026-08-02T00:00:00.000Z');
 const LATER = new Date('2026-08-03T00:00:00.000Z');
 const OCCURRED = new Date('2026-11-21T05:00:00.000Z');
+const KEY: RegistrationTermsKey = {
+  userId: MEMBER,
+  version: '2.2',
+  contentSha256: SHA,
+};
 
 export type RegistrationStored = {
   users: Record<string, unknown>[];
@@ -46,6 +60,13 @@ function codeOf(error: unknown): unknown {
   return (error as { code?: unknown } | null)?.code;
 }
 
+async function caughtFrom(call: Promise<unknown>): Promise<unknown> {
+  return call.then(
+    () => null,
+    (caught: unknown) => caught,
+  );
+}
+
 /** Paths that still carry a bson value. A port row has none. */
 function bsonPaths(value: unknown): string[] {
   if (value === null || typeof value !== 'object') return [];
@@ -55,10 +76,27 @@ function bsonPaths(value: unknown): string[] {
   return Object.values(value as Record<string, unknown>).flatMap(bsonPaths);
 }
 
+/** A stored id kept as an ObjectId, in extended JSON. */
+function oid(hex: string): { $oid: string } {
+  return { $oid: hex };
+}
+
+/** A stored date, in extended JSON. */
+function stamp(value: Date): { $date: string } {
+  return { $date: value.toISOString() };
+}
+
+/** The hex of a stored ObjectId; a hex string stored as a string has none. */
+function hexOf(value: unknown): string | undefined {
+  const inner = (value as { $oid?: unknown } | null)?.$oid;
+  return typeof inner === 'string' ? inner : undefined;
+}
+
 function user(
   id: string,
   firebase: string,
   email: string,
+  extra: Record<string, unknown> = {},
 ): RegistrationUserWrite {
   return {
     _id: id,
@@ -66,6 +104,7 @@ function user(
     email,
     terms_accepted_at: ACCEPTED,
     sessions_revoked_at: LATER,
+    ...extra,
   };
 }
 
@@ -75,21 +114,55 @@ function user(
  * and the terms evidence check read them).
  */
 function expectDates(row: Record<string, unknown> | null | undefined): void {
-  expect(row?.terms_accepted_at).toBeInstanceOf(Date);
-  expect((row?.terms_accepted_at as Date).getTime()).toBe(ACCEPTED.getTime());
-  expect(row?.sessions_revoked_at).toBeInstanceOf(Date);
-  expect((row?.sessions_revoked_at as Date).getTime()).toBe(LATER.getTime());
+  const accepted = row?.terms_accepted_at;
+  const revoked = row?.sessions_revoked_at;
+  expect(accepted).toBeInstanceOf(Date);
+  expect(accepted instanceof Date && accepted.getTime()).toBe(
+    ACCEPTED.getTime(),
+  );
+  expect(revoked).toBeInstanceOf(Date);
+  expect(revoked instanceof Date && revoked.getTime()).toBe(LATER.getTime());
   for (const key of ['createdAt', 'updatedAt']) {
     if (row && key in row) expect(row[key]).toBeInstanceOf(Date);
   }
 }
 
-function transition(id: string, eventId: string): RegistrationTransitionWrite {
+function terms(
+  userId: string,
+  version: string,
+  contentSha256: string,
+  source?: string,
+): Record<string, unknown> {
+  return {
+    user_id: userId,
+    version,
+    content_sha256: contentSha256,
+    accepted_at: ACCEPTED.toISOString(),
+    ...(source ? { source } : {}),
+  };
+}
+
+/** One stored terms row as `user|version|digest|source`. */
+function termsLine(row: Record<string, unknown>): string {
+  return [
+    hexOf(row.user_id) ?? `string:${String(row.user_id)}`,
+    row.version,
+    row.content_sha256 === SHA ? 'SHA' : 'SHA_OTHER',
+    row.source,
+  ].join('|');
+}
+
+function transition(
+  id: string,
+  eventId: string,
+  referrer?: string,
+): RegistrationTransitionWrite {
   return {
     transition_id: eventId,
     user_id: id,
     version: 1,
     registration_source: 'firebase_google',
+    ...(referrer ? { referrer_id: referrer } : {}),
     occurred_at: OCCURRED,
     payload_hash: 'hash',
   };
@@ -110,12 +183,15 @@ function outbox(id: string, eventId: string): RegistrationOutboxWrite {
   };
 }
 
-function ids(rows: Record<string, unknown>[]): string[] {
-  return rows.map((row) => String(row._id)).sort();
-}
-
 function firebaseIds(rows: Record<string, unknown>[]): string[] {
   return rows.map((row) => String(row.id_firebase)).sort();
+}
+
+function byFirebase(
+  rows: Record<string, unknown>[],
+  firebase: string,
+): Record<string, unknown> | undefined {
+  return rows.find((row) => row.id_firebase === firebase);
 }
 
 export function describeAccountRegistrationPortContract(
@@ -148,6 +224,36 @@ export function describeAccountRegistrationPortContract(
       ).toBeNull();
     });
 
+    it("reads the firebase id in the caller's transaction and sees its uncommitted row", async () => {
+      const { port, seedUser, transact } = harness();
+      await seedUser(user(DECOY, 'firebase-decoy', 'decoy@example.com'));
+      await seedUser(user(MEMBER, 'firebase-member', 'member@example.com'));
+
+      const found = await transact((tx) =>
+        port().findUserByFirebase('firebase-member', tx),
+      );
+      expect(found?._id).toBe(MEMBER);
+      expectPlainRow(found);
+      expect(bsonPaths(found)).toEqual([]);
+      expectDates(found);
+      // The read runs in the caller's session: it sees the row the same
+      // transaction wrote and has not committed.
+      const written = await transact(async (tx) => {
+        await port().createUser(
+          user(OTHER, 'firebase-other', 'other@example.com'),
+          tx,
+        );
+        return port().findUserByFirebase('firebase-other', tx);
+      });
+      expect(written?._id).toBe(OTHER);
+      expectDates(written);
+      expect(
+        await transact((tx) =>
+          port().findUserByFirebase('firebase-missing', tx),
+        ),
+      ).toBeNull();
+    });
+
     it('reads the user id and leaves the decoy', async () => {
       const { port, seedUser } = harness();
       await seedUser(user(DECOY, 'firebase-decoy', 'decoy@example.com'));
@@ -165,42 +271,83 @@ export function describeAccountRegistrationPortContract(
       expect(await port().findUserById(OTHER, null)).toBeNull();
     });
 
-    it('creates the member and leaves the decoy', async () => {
-      const { port, seedUser, stored } = harness();
+    it("reads the user id in the caller's transaction and sees its uncommitted row", async () => {
+      const { port, seedUser, transact } = harness();
+      await seedUser(user(DECOY, 'firebase-decoy', 'decoy@example.com'));
+      await seedUser(user(MEMBER, 'firebase-member', 'member@example.com'));
+
+      const found = await transact((tx) => port().findUserById(MEMBER, tx));
+      expect(found?.id_firebase).toBe('firebase-member');
+      expectDates(found);
+      const written = await transact(async (tx) => {
+        await port().createUser(
+          user(OTHER, 'firebase-other', 'other@example.com'),
+          tx,
+        );
+        return port().findUserById(OTHER, tx);
+      });
+      expect(written?.id_firebase).toBe('firebase-other');
+      expectDates(written);
+    });
+
+    it('creates the member, with or without a transaction, and leaves the decoy', async () => {
+      const { port, seedUser, stored, transact } = harness();
       await seedUser(user(DECOY, 'firebase-decoy', 'decoy@example.com'));
 
       const created = await port().createUser(
-        user(MEMBER, 'firebase-member', 'member@example.com'),
+        user(MEMBER, 'firebase-member', 'member@example.com', {
+          referred_by: REFERRER,
+        }),
         null,
       );
       expect(created?._id).toBe(MEMBER);
+      expect(created?.referred_by).toBe(REFERRER);
       expectPlainRow(created);
       expect(bsonPaths(created)).toEqual([]);
       expectDates(created);
-      const rows = await stored();
-      expect(firebaseIds(rows.users)).toEqual([
+      const inTransaction = await transact((tx) =>
+        port().createUser(
+          user(OTHER, 'firebase-other', 'other@example.com'),
+          tx,
+        ),
+      );
+      expect(inTransaction?._id).toBe(OTHER);
+      expectDates(inTransaction);
+
+      const rows = (await stored()).users;
+      expect(firebaseIds(rows)).toEqual([
         'firebase-decoy',
         'firebase-member',
+        'firebase-other',
       ]);
-      expect(rows.users.find((row) => row._id === DECOY)?.email).toBe(
-        'decoy@example.com',
-      );
+      expect(byFirebase(rows, 'firebase-member')).toMatchObject({
+        _id: oid(MEMBER),
+        email: 'member@example.com',
+        referred_by: REFERRER,
+        terms_accepted_at: stamp(ACCEPTED),
+        sessions_revoked_at: stamp(LATER),
+      });
+      expect(byFirebase(rows, 'firebase-other')?._id).toEqual(oid(OTHER));
+      expect(byFirebase(rows, 'firebase-decoy')).toMatchObject({
+        _id: oid(DECOY),
+        email: 'decoy@example.com',
+      });
     });
 
     it('rethrows a duplicate user with the store code 11000', async () => {
       const { port, seedUser, stored } = harness();
       await seedUser(user(DECOY, 'firebase-member', 'decoy@example.com'));
 
-      const error = await port()
-        .createUser(user(MEMBER, 'firebase-member', 'member@example.com'), null)
-        .then(
-          () => null,
-          (caught: unknown) => caught,
-        );
+      const error = await caughtFrom(
+        port().createUser(
+          user(MEMBER, 'firebase-member', 'member@example.com'),
+          null,
+        ),
+      );
       expect(codeOf(error)).toBe(11000);
       expect(error).not.toBeInstanceOf(DuplicateKeyError);
       expect(firebaseIds((await stored()).users)).toEqual(['firebase-member']);
-      expect((await stored()).users[0]?._id).toBe(DECOY);
+      expect((await stored()).users[0]?._id).toEqual(oid(DECOY));
     });
 
     it('rethrows a duplicate email with the store code 11000', async () => {
@@ -213,6 +360,33 @@ export function describeAccountRegistrationPortContract(
           null,
         ),
       ).rejects.toMatchObject({ code: 11000 });
+    });
+
+    it('rethrows a duplicate mobile, and a second blank email, with the store code 11000', async () => {
+      const { port, seedUser, stored } = harness();
+      await seedUser(
+        user(DECOY, 'firebase-decoy', 'decoy@example.com', {
+          mobile: '+66800000001',
+        }),
+      );
+      await seedUser(user(OTHER, 'firebase-other', ''));
+
+      await expect(
+        port().createUser(
+          user(MEMBER, 'firebase-member', 'member@example.com', {
+            mobile: '+66800000001',
+          }),
+          null,
+        ),
+      ).rejects.toMatchObject({ code: 11000 });
+      // A sparse unique key skips a row without the field, not a blank one.
+      await expect(
+        port().createUser(user(MEMBER, 'firebase-member', ''), null),
+      ).rejects.toMatchObject({ code: 11000 });
+      expect(firebaseIds((await stored()).users)).toEqual([
+        'firebase-decoy',
+        'firebase-other',
+      ]);
     });
 
     it('upserts a new firebase id and leaves the decoy', async () => {
@@ -230,103 +404,200 @@ export function describeAccountRegistrationPortContract(
       expectPlainRow(saved);
       expect(bsonPaths(saved)).toEqual([]);
       expectDates(saved);
-      expect(firebaseIds((await stored()).users)).toEqual([
-        'firebase-decoy',
-        'firebase-member',
-      ]);
+      const rows = (await stored()).users;
+      expect(firebaseIds(rows)).toEqual(['firebase-decoy', 'firebase-member']);
+      expect(byFirebase(rows, 'firebase-member')).toMatchObject({
+        _id: oid(MEMBER),
+        email: 'member@example.com',
+        terms_accepted_at: stamp(ACCEPTED),
+      });
+    });
+
+    it("upserts a matched firebase id by setting the document's fields, keeps the rest, and refuses a new _id", async () => {
+      const { port, seedUser, stored, transact } = harness();
+      await seedUser(user(DECOY, 'firebase-decoy', 'decoy@example.com'));
+      await seedUser(
+        user(MEMBER, 'firebase-member', 'old@example.com', {
+          mobile: '+66800000002',
+        }),
+      );
+
+      const saved = await transact((tx) =>
+        port().upsertUserByFirebase(
+          'firebase-member',
+          user(MEMBER, 'firebase-member', 'member@example.com', {
+            referred_by: REFERRER,
+          }),
+          tx,
+        ),
+      );
+      expect(saved).toMatchObject({
+        _id: MEMBER,
+        email: 'member@example.com',
+        referred_by: REFERRER,
+        mobile: '+66800000002',
+      });
+      expectDates(saved);
+      const rows = (await stored()).users;
+      expect(firebaseIds(rows)).toEqual(['firebase-decoy', 'firebase-member']);
+      expect(byFirebase(rows, 'firebase-member')).toMatchObject({
+        _id: oid(MEMBER),
+        email: 'member@example.com',
+        referred_by: REFERRER,
+        mobile: '+66800000002',
+      });
+      expect(byFirebase(rows, 'firebase-decoy')?.email).toBe(
+        'decoy@example.com',
+      );
+
+      // A matched row keeps its _id: the store refuses a document that
+      // would change it (MongoDB code 66, ImmutableField).
+      const refused = await caughtFrom(
+        transact((tx) =>
+          port().upsertUserByFirebase(
+            'firebase-member',
+            user(OTHER, 'firebase-member', 'member@example.com'),
+            tx,
+          ),
+        ),
+      );
+      expect(codeOf(refused)).toBe(66);
+      expect(
+        byFirebase((await stored()).users, 'firebase-member')?._id,
+      ).toEqual(oid(MEMBER));
     });
 
     it('writes terms once and leaves each decoy predicate', async () => {
       const { port, seedTerms, stored } = harness();
-      await seedTerms({
-        user_id: DECOY,
-        version: '2.2',
-        content_sha256: SHA,
-        accepted_at: ACCEPTED.toISOString(),
-        source: 'registration',
-      });
-      await seedTerms({
-        user_id: MEMBER,
-        version: '9.9',
-        content_sha256: SHA,
-        accepted_at: ACCEPTED.toISOString(),
-        source: 'registration',
-      });
-      await seedTerms({
-        user_id: MEMBER,
-        version: '2.2',
-        content_sha256: SHA_OTHER,
-        accepted_at: ACCEPTED.toISOString(),
-        source: 'registration',
-      });
+      await seedTerms(terms(DECOY, '2.2', SHA, 'registration'));
+      await seedTerms(terms(MEMBER, '9.9', SHA, 'registration'));
+      await seedTerms(terms(MEMBER, '2.2', SHA_OTHER, 'registration'));
 
       await port().upsertTermsAcceptance(
-        {
-          userId: MEMBER,
-          version: '2.2',
-          contentSha256: SHA,
-          acceptedAt: ACCEPTED,
-        },
+        { ...KEY, acceptedAt: ACCEPTED },
         null,
       );
-      await port().upsertTermsAcceptance(
-        {
-          userId: MEMBER,
-          version: '2.2',
-          contentSha256: SHA,
-          acceptedAt: LATER,
-        },
-        null,
+      await port().upsertTermsAcceptance({ ...KEY, acceptedAt: LATER }, null);
+
+      const rows = (await stored()).terms;
+      expect(rows.map(termsLine).sort()).toEqual(
+        [
+          `${DECOY}|2.2|SHA|registration`,
+          `${MEMBER}|9.9|SHA|registration`,
+          `${MEMBER}|2.2|SHA_OTHER|registration`,
+          `${MEMBER}|2.2|SHA|registration`,
+        ].sort(),
+      );
+      const kept = rows.find(
+        (row) => termsLine(row) === `${MEMBER}|2.2|SHA|registration`,
+      );
+      expect(kept).toMatchObject({
+        user_id: oid(MEMBER),
+        version: '2.2',
+        content_sha256: SHA,
+        accepted_at: stamp(ACCEPTED),
+        source: 'registration',
+      });
+    });
+
+    it("writes terms in the caller's transaction, once", async () => {
+      const { port, seedTerms, stored, transact } = harness();
+      await seedTerms(terms(DECOY, '2.2', SHA, 'registration'));
+
+      await transact((tx) =>
+        port().upsertTermsAcceptance({ ...KEY, acceptedAt: ACCEPTED }, tx),
+      );
+      await transact((tx) =>
+        port().upsertTermsAcceptance({ ...KEY, acceptedAt: LATER }, tx),
       );
 
-      const terms = (await stored()).terms;
-      const kept = terms.find(
-        (row) =>
-          row.user_id === MEMBER &&
-          row.version === '2.2' &&
-          row.content_sha256 === SHA,
+      const rows = (await stored()).terms;
+      expect(rows.map(termsLine).sort()).toEqual(
+        [
+          `${DECOY}|2.2|SHA|registration`,
+          `${MEMBER}|2.2|SHA|registration`,
+        ].sort(),
       );
-      expect(kept?.accepted_at).toBe(ACCEPTED.toISOString());
-      expect(kept?.source).toBe('registration');
-      expect(terms).toHaveLength(4);
-      expect(terms.some((row) => row.user_id === DECOY)).toBe(true);
-      expect(terms.some((row) => row.version === '9.9')).toBe(true);
-      expect(terms.some((row) => row.content_sha256 === SHA_OTHER)).toBe(true);
+      expect(rows.find((row) => hexOf(row.user_id) === MEMBER)).toMatchObject({
+        user_id: oid(MEMBER),
+        accepted_at: stamp(ACCEPTED),
+        source: 'registration',
+      });
+    });
+
+    it('leaves a matched terms row as stored, one that lacks a source included', async () => {
+      const { port, seedTerms, stored } = harness();
+      await seedTerms(terms(MEMBER, '2.2', SHA));
+
+      await port().upsertTermsAcceptance({ ...KEY, acceptedAt: LATER }, null);
+
+      const rows = (await stored()).terms;
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        user_id: oid(MEMBER),
+        accepted_at: stamp(ACCEPTED),
+      });
+      expect(rows[0]).not.toHaveProperty('source');
+    });
+
+    it('deletes the registration row by all four predicates and leaves one decoy per predicate', async () => {
+      const { port, seedTerms, stored } = harness();
+      // Each decoy differs from the target in one predicate alone, and is
+      // stored before it.
+      await seedTerms(terms(DECOY, '2.2', SHA, 'registration'));
+      await seedTerms(terms(MEMBER, '9.9', SHA, 'registration'));
+      await seedTerms(terms(MEMBER, '2.2', SHA_OTHER, 'registration'));
+      await seedTerms(terms(MEMBER, '2.2', SHA, 'registration'));
+
+      await port().deleteRegistrationTerms(KEY, null);
+
+      expect((await stored()).terms.map(termsLine).sort()).toEqual(
+        [
+          `${DECOY}|2.2|SHA|registration`,
+          `${MEMBER}|9.9|SHA|registration`,
+          `${MEMBER}|2.2|SHA_OTHER|registration`,
+        ].sort(),
+      );
     });
 
     it('deletes only the registration source and leaves the other source', async () => {
       const { port, seedTerms, stored } = harness();
-      await seedTerms({
-        user_id: MEMBER,
-        version: '2.2',
-        content_sha256: SHA,
-        accepted_at: ACCEPTED.toISOString(),
-        source: 'reauthenticated_acceptance',
-      });
-      await seedTerms({
-        user_id: DECOY,
-        version: '2.2',
-        content_sha256: SHA,
-        accepted_at: ACCEPTED.toISOString(),
-        source: 'registration',
-      });
+      // The source decoy shares the unique key with a target, so it is
+      // stored on its own.
+      await seedTerms(terms(MEMBER, '2.2', SHA, 'reauthenticated_acceptance'));
+      await seedTerms(terms(DECOY, '2.2', SHA, 'registration'));
 
-      await port().deleteRegistrationTerms(
-        { userId: MEMBER, version: '2.2', contentSha256: SHA },
-        null,
-      );
+      await port().deleteRegistrationTerms(KEY, null);
 
-      const terms = (await stored()).terms;
-      expect(terms.map((row) => row.user_id).sort()).toEqual(
-        [DECOY, MEMBER].sort(),
-      );
-      expect(terms.find((row) => row.user_id === MEMBER)?.source).toBe(
-        'reauthenticated_acceptance',
+      expect((await stored()).terms.map(termsLine).sort()).toEqual(
+        [
+          `${MEMBER}|2.2|SHA|reauthenticated_acceptance`,
+          `${DECOY}|2.2|SHA|registration`,
+        ].sort(),
       );
     });
 
-    it('inserts a decision for the member and leaves the decoy', async () => {
-      const { port, stored } = harness();
+    it("deletes in the caller's transaction, and an abort keeps the row", async () => {
+      const { port, seedTerms, stored, transact } = harness();
+      await seedTerms(terms(MEMBER, '9.9', SHA, 'registration'));
+      await seedTerms(terms(MEMBER, '2.2', SHA, 'registration'));
+
+      await expect(
+        transact(async (tx) => {
+          await port().deleteRegistrationTerms(KEY, tx);
+          throw new Error('abort the delete');
+        }),
+      ).rejects.toThrow('abort the delete');
+      expect((await stored()).terms).toHaveLength(2);
+
+      await transact((tx) => port().deleteRegistrationTerms(KEY, tx));
+      expect((await stored()).terms.map(termsLine)).toEqual([
+        `${MEMBER}|9.9|SHA|registration`,
+      ]);
+    });
+
+    it('inserts a decision for the member, with or without a transaction, and leaves the decoy', async () => {
+      const { port, stored, transact } = harness();
       await port().insertTermsDecision(
         {
           userId: DECOY,
@@ -336,100 +607,120 @@ export function describeAccountRegistrationPortContract(
         },
         null,
       );
-      await port().insertTermsDecision(
-        {
-          userId: MEMBER,
-          version: '2.2',
-          contentSha256: SHA,
-          acceptedAt: ACCEPTED,
-        },
-        null,
+      await port().insertTermsDecision({ ...KEY, acceptedAt: ACCEPTED }, null);
+      await transact((tx) =>
+        port().insertTermsDecision(
+          { ...KEY, userId: OTHER, acceptedAt: LATER },
+          tx,
+        ),
       );
 
       const decisions = (await stored()).decisions;
-      expect(decisions.map((row) => row.user_id).sort()).toEqual(
-        [DECOY, MEMBER].sort(),
+      expect(decisions.map((row) => hexOf(row.user_id)).sort()).toEqual(
+        [DECOY, MEMBER, OTHER].sort(),
       );
-      expect(decisions.find((row) => row.user_id === MEMBER)).toMatchObject({
+      expect(
+        decisions.find((row) => hexOf(row.user_id) === MEMBER),
+      ).toMatchObject({
+        user_id: oid(MEMBER),
         version: '2.2',
         content_sha256: SHA,
         decision: 'accepted',
         source: 'registration',
-        decided_at: ACCEPTED.toISOString(),
+        decided_at: stamp(ACCEPTED),
       });
+      expect(
+        decisions.find((row) => hexOf(row.user_id) === OTHER),
+      ).toMatchObject({ user_id: oid(OTHER), decided_at: stamp(LATER) });
     });
 
-    it('inserts a transition and an outbox row, and rethrows each duplicate', async () => {
+    it('inserts a transition with its referrer and an outbox row, and rethrows each duplicate', async () => {
       const { port, transact, stored } = harness();
       const eventId = `account:${MEMBER}:created:v1`;
+      const decoyEventId = `account:${DECOY}:created:v1`;
       await transact(async (tx) => {
         await port().insertAccountTransition(
-          transition(DECOY, `account:${DECOY}:created:v1`),
+          transition(DECOY, decoyEventId),
           tx,
         );
-        await port().insertAccountOutbox(
-          outbox(DECOY, `account:${DECOY}:created:v1`),
+        await port().insertAccountOutbox(outbox(DECOY, decoyEventId), tx);
+        await port().insertAccountTransition(
+          transition(MEMBER, eventId, REFERRER),
           tx,
         );
-        await port().insertAccountTransition(transition(MEMBER, eventId), tx);
         await port().insertAccountOutbox(outbox(MEMBER, eventId), tx);
       });
-      expect(ids((await stored()).transitions)).toHaveLength(2);
+      const rows = await stored();
+      expect(rows.transitions).toHaveLength(2);
       expect(
-        (await stored()).outbox.map((row) => row.source_event_id).sort(),
-      ).toEqual([`account:${DECOY}:created:v1`, eventId].sort());
+        rows.transitions.find((row) => row.transition_id === eventId),
+      ).toMatchObject({
+        user_id: oid(MEMBER),
+        referrer_id: oid(REFERRER),
+        version: 1,
+        registration_source: 'firebase_google',
+        occurred_at: stamp(OCCURRED),
+        payload_hash: 'hash',
+      });
+      const decoy = rows.transitions.find(
+        (row) => row.transition_id === decoyEventId,
+      );
+      expect(decoy).toMatchObject({ user_id: oid(DECOY) });
+      expect(decoy).not.toHaveProperty('referrer_id');
+      expect(rows.outbox.map((row) => row.source_event_id).sort()).toEqual(
+        [decoyEventId, eventId].sort(),
+      );
+      expect(
+        rows.outbox.find((row) => row.source_event_id === eventId),
+      ).toMatchObject({
+        aggregate_id: MEMBER,
+        payload: { user_id: MEMBER },
+        occurred_at: stamp(OCCURRED),
+        available_at: stamp(OCCURRED),
+      });
 
-      const duplicate = await harness()
-        .transact((tx) =>
+      const duplicate = await caughtFrom(
+        harness().transact((tx) =>
           port().insertAccountTransition(transition(OTHER, eventId), tx),
-        )
-        .then(
-          () => null,
-          (caught: unknown) => caught,
-        );
+        ),
+      );
       expect(codeOf(duplicate)).toBe(11000);
       expect(duplicate).not.toBeInstanceOf(DuplicateKeyError);
 
-      const outboxDuplicate = await harness()
-        .transact((tx) =>
+      const outboxDuplicate = await caughtFrom(
+        harness().transact((tx) =>
           port().insertAccountOutbox(outbox(OTHER, eventId), tx),
-        )
-        .then(
-          () => null,
-          (caught: unknown) => caught,
-        );
+        ),
+      );
       expect(codeOf(outboxDuplicate)).toBe(11000);
     });
 
     it('rolls back every write when the caller aborts', async () => {
-      const { port, transact, stored, seedUser } = harness();
+      const { port, transact, stored, seedUser, seedTerms } = harness();
       await seedUser(user(DECOY, 'firebase-decoy', 'decoy@example.com'));
+      await seedTerms(terms(DECOY, '2.2', SHA, 'registration'));
       await expect(
         transact(async (tx) => {
           await port().createUser(
             user(MEMBER, 'firebase-member', 'member@example.com'),
             tx,
           );
-          await port().upsertTermsAcceptance(
-            {
-              userId: MEMBER,
-              version: '2.2',
-              contentSha256: SHA,
-              acceptedAt: ACCEPTED,
-            },
+          await port().upsertUserByFirebase(
+            'firebase-other',
+            user(OTHER, 'firebase-other', 'other@example.com'),
             tx,
           );
+          await port().upsertTermsAcceptance(
+            { ...KEY, acceptedAt: ACCEPTED },
+            tx,
+          );
+          await port().deleteRegistrationTerms({ ...KEY, userId: DECOY }, tx);
           await port().insertTermsDecision(
-            {
-              userId: MEMBER,
-              version: '2.2',
-              contentSha256: SHA,
-              acceptedAt: ACCEPTED,
-            },
+            { ...KEY, acceptedAt: ACCEPTED },
             tx,
           );
           await port().insertAccountTransition(
-            transition(MEMBER, `account:${MEMBER}:created:v1`),
+            transition(MEMBER, `account:${MEMBER}:created:v1`, REFERRER),
             tx,
           );
           await port().insertAccountOutbox(
@@ -442,7 +733,9 @@ export function describeAccountRegistrationPortContract(
 
       const rows = await stored();
       expect(firebaseIds(rows.users)).toEqual(['firebase-decoy']);
-      expect(rows.terms).toEqual([]);
+      expect(rows.terms.map(termsLine)).toEqual([
+        `${DECOY}|2.2|SHA|registration`,
+      ]);
       expect(rows.decisions).toEqual([]);
       expect(rows.transitions).toEqual([]);
       expect(rows.outbox).toEqual([]);
@@ -491,30 +784,10 @@ export function describeAccountRegistrationPortContract(
             ),
           ),
         () =>
-          broken.upsertTermsAcceptance(
-            {
-              userId: MEMBER,
-              version: '2.2',
-              contentSha256: SHA,
-              acceptedAt: ACCEPTED,
-            },
-            null,
-          ),
+          broken.upsertTermsAcceptance({ ...KEY, acceptedAt: ACCEPTED }, null),
+        () => broken.deleteRegistrationTerms({ ...KEY, userId: DECOY }, null),
         () =>
-          broken.deleteRegistrationTerms(
-            { userId: DECOY, version: '2.2', contentSha256: SHA },
-            null,
-          ),
-        () =>
-          broken.insertTermsDecision(
-            {
-              userId: MEMBER,
-              version: '2.2',
-              contentSha256: SHA,
-              acceptedAt: ACCEPTED,
-            },
-            null,
-          ),
+          broken.insertTermsDecision({ ...KEY, acceptedAt: ACCEPTED }, null),
         () =>
           transact((tx) =>
             broken.insertAccountTransition(
@@ -531,10 +804,7 @@ export function describeAccountRegistrationPortContract(
           ),
       ];
       for (const call of methods) {
-        const error = await call().then(
-          () => null,
-          (caught: unknown) => caught,
-        );
+        const error = await caughtFrom(call());
         expect(error).toBeTruthy();
         expect(codeOf(error)).not.toBe(11000);
         expect(error).not.toBeInstanceOf(DuplicateKeyError);

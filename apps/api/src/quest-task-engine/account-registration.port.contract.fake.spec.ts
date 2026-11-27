@@ -16,9 +16,13 @@ import {
 } from './account-registration.port.contract';
 
 /**
- * The same registration contract on an in-memory store. Unique keys match
- * the MongoDB indexes the adapter relies on. A duplicate throws an error
- * whose `code` is 11000, and a broken store throws code 2.
+ * The same registration contract on an in-memory store. It keeps rows as
+ * MongoDB does, in extended JSON: each id the adapter stores as an
+ * ObjectId as `{ $oid: hex }` and each date as `{ $date: iso }`. It
+ * answers ids as hex strings and dates as Dates. Unique keys match the
+ * MongoDB indexes the adapter relies on: a duplicate throws an error whose
+ * `code` is 11000, a matched upsert that would change `_id` throws code
+ * 66, and a broken store throws code 2.
  */
 
 type Row = Record<string, unknown>;
@@ -42,6 +46,15 @@ function duplicate(): Error {
   });
 }
 
+function immutableId(): Error {
+  return Object.assign(
+    new Error(
+      "Performing an update on the path '_id' would modify the immutable field '_id'",
+    ),
+    { code: 66, codeName: 'ImmutableField' },
+  );
+}
+
 /**
  * A clone in this realm that keeps Dates, as MongoDB answers them.
  * `structuredClone` can land on another prototype, and a JSON round trip
@@ -60,6 +73,52 @@ function copy<T>(value: T): T {
   return value;
 }
 
+/** An id kept as an ObjectId. */
+function oid(hex: string): Row {
+  return { $oid: hex };
+}
+
+function isOid(value: unknown, hex: string): boolean {
+  return (value as { $oid?: unknown } | null)?.$oid === hex;
+}
+
+/** What the store keeps: each Date as `{ $date }`. */
+function kept(value: unknown): unknown {
+  if (value instanceof Date) return { $date: value.toISOString() };
+  if (Array.isArray(value)) return value.map(kept);
+  if (value && typeof value === 'object') {
+    const out: Row = {};
+    for (const [key, inner] of Object.entries(value as Row)) {
+      if (inner !== undefined) out[key] = kept(inner);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** What the store answers: `{ $oid }` as its hex, `{ $date }` as a Date. */
+function answered(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(answered);
+  if (value && typeof value === 'object') {
+    const row = value as Row;
+    if (typeof row.$oid === 'string') return row.$oid;
+    if (typeof row.$date === 'string') return new Date(row.$date);
+    const out: Row = {};
+    for (const [key, inner] of Object.entries(row)) out[key] = answered(inner);
+    return out;
+  }
+  return value;
+}
+
+function userRow(document: RegistrationUserWrite): Row {
+  return { ...(kept(document) as Row), _id: oid(document._id) };
+}
+
+/** A sparse unique key skips a row without the field, not a blank one. */
+function sameSparseKey(stored: unknown, written: unknown): boolean {
+  return written !== undefined && stored !== undefined && stored === written;
+}
+
 class FakeAccountRegistrationStore extends AccountRegistrationPort {
   constructor(private readonly tables: () => Tables) {
     super();
@@ -74,15 +133,15 @@ class FakeAccountRegistrationStore extends AccountRegistrationPort {
     _tx: TransactionToken | null,
   ): Promise<RegistrationUserRow | null> {
     const found = this.rows.users.find((row) => row.id_firebase === idFirebase);
-    return found ? (copy(found) as RegistrationUserRow) : null;
+    return found ? (answered(found) as RegistrationUserRow) : null;
   }
 
   async findUserById(
     id: string,
     _tx: TransactionToken | null,
   ): Promise<RegistrationUserRow | null> {
-    const found = this.rows.users.find((row) => row._id === id);
-    return found ? (copy(found) as RegistrationUserRow) : null;
+    const found = this.rows.users.find((row) => isOid(row._id, id));
+    return found ? (answered(found) as RegistrationUserRow) : null;
   }
 
   async createUser(
@@ -90,8 +149,9 @@ class FakeAccountRegistrationStore extends AccountRegistrationPort {
     _tx: TransactionToken | null,
   ): Promise<RegistrationUserRow | null> {
     this.assertUserUnique(document);
-    this.rows.users.push(copy(document));
-    return copy(document);
+    const row = userRow(document);
+    this.rows.users.push(row);
+    return answered(row) as RegistrationUserRow;
   }
 
   async upsertUserByFirebase(
@@ -104,12 +164,14 @@ class FakeAccountRegistrationStore extends AccountRegistrationPort {
     );
     if (!existing) {
       this.assertUserUnique(document);
-      this.rows.users.push(copy(document));
-      return copy(document);
+      const row = userRow(document);
+      this.rows.users.push(row);
+      return answered(row) as RegistrationUserRow;
     }
+    if (!isOid(existing._id, document._id)) throw immutableId();
     this.assertUserUnique(document, existing);
-    Object.assign(existing, copy(document));
-    return copy(existing) as RegistrationUserRow;
+    Object.assign(existing, userRow(document));
+    return answered(existing) as RegistrationUserRow;
   }
 
   async upsertTermsAcceptance(
@@ -118,16 +180,16 @@ class FakeAccountRegistrationStore extends AccountRegistrationPort {
   ): Promise<void> {
     const existing = this.rows.terms.find(
       (stored) =>
-        stored.user_id === row.userId &&
+        isOid(stored.user_id, row.userId) &&
         stored.version === row.version &&
         stored.content_sha256 === row.contentSha256,
     );
     if (existing) return;
     this.rows.terms.push({
-      user_id: row.userId,
+      user_id: oid(row.userId),
       version: row.version,
       content_sha256: row.contentSha256,
-      accepted_at: row.acceptedAt.toISOString(),
+      accepted_at: kept(row.acceptedAt),
       source: 'registration',
     });
   }
@@ -136,15 +198,14 @@ class FakeAccountRegistrationStore extends AccountRegistrationPort {
     key: RegistrationTermsKey,
     _tx: TransactionToken | null,
   ): Promise<void> {
-    this.rows.terms = this.rows.terms.filter(
+    const index = this.rows.terms.findIndex(
       (stored) =>
-        !(
-          stored.user_id === key.userId &&
-          stored.version === key.version &&
-          stored.content_sha256 === key.contentSha256 &&
-          stored.source === 'registration'
-        ),
+        isOid(stored.user_id, key.userId) &&
+        stored.version === key.version &&
+        stored.content_sha256 === key.contentSha256 &&
+        stored.source === 'registration',
     );
+    if (index >= 0) this.rows.terms.splice(index, 1);
   }
 
   async insertTermsDecision(
@@ -152,11 +213,11 @@ class FakeAccountRegistrationStore extends AccountRegistrationPort {
     _tx: TransactionToken | null,
   ): Promise<void> {
     this.rows.decisions.push({
-      user_id: row.userId,
+      user_id: oid(row.userId),
       version: row.version,
       content_sha256: row.contentSha256,
       decision: 'accepted',
-      decided_at: row.acceptedAt.toISOString(),
+      decided_at: kept(row.acceptedAt),
       source: 'registration',
     });
   }
@@ -171,15 +232,20 @@ class FakeAccountRegistrationStore extends AccountRegistrationPort {
       ) ||
       this.rows.transitions.some(
         (stored) =>
-          stored.user_id === row.user_id && stored.version === row.version,
+          isOid(stored.user_id, row.user_id) && stored.version === row.version,
       )
     ) {
       throw duplicate();
     }
     this.rows.transitions.push({
       _id: `transition-${this.rows.transitions.length + 1}`,
-      ...row,
-      occurred_at: row.occurred_at.toISOString(),
+      transition_id: row.transition_id,
+      user_id: oid(row.user_id),
+      version: row.version,
+      registration_source: row.registration_source,
+      ...(row.referrer_id ? { referrer_id: oid(row.referrer_id) } : {}),
+      occurred_at: kept(row.occurred_at),
+      payload_hash: row.payload_hash,
     });
   }
 
@@ -198,9 +264,7 @@ class FakeAccountRegistrationStore extends AccountRegistrationPort {
     }
     this.rows.outbox.push({
       _id: `outbox-${this.rows.outbox.length + 1}`,
-      ...row,
-      occurred_at: row.occurred_at.toISOString(),
-      available_at: row.available_at.toISOString(),
+      ...(kept(row) as Row),
     });
   }
 
@@ -210,12 +274,11 @@ class FakeAccountRegistrationStore extends AccountRegistrationPort {
   ): void {
     const clash = this.rows.users.find((row) => {
       if (except && row === except) return false;
-      if (row._id === document._id) return true;
+      if (isOid(row._id, document._id)) return true;
       if (row.id_firebase === document.id_firebase) return true;
       return (
-        typeof document.email === 'string' &&
-        document.email !== '' &&
-        row.email === document.email
+        sameSparseKey(row.email, document.email) ||
+        sameSparseKey(row.mobile, document.mobile)
       );
     });
     if (clash) throw duplicate();
@@ -274,17 +337,14 @@ describe('fake registration store', () => {
     },
     stored: async (): Promise<RegistrationStored> => copy(tables()),
     seedUser: async (row) => {
-      tables().users.push(copy(row));
+      tables().users.push(userRow(row));
     },
     seedTerms: async (row) => {
-      const accepted = row.accepted_at;
-      tables().terms.push(
-        copy({
-          ...row,
-          accepted_at:
-            accepted instanceof Date ? accepted.toISOString() : accepted,
-        }),
-      );
+      tables().terms.push({
+        ...(kept(row) as Row),
+        user_id: oid(String(row.user_id)),
+        accepted_at: kept(new Date(String(row.accepted_at))),
+      });
     },
     transact: async <T>(fn: (tx: TransactionToken) => Promise<T>) => {
       const snapshot = copy(state);

@@ -42,24 +42,29 @@ const DECISIONS = 'terms_decisions';
 const TRANSITIONS = 'quest_account_transitions';
 const OUTBOX = 'quest_outbox';
 
-function normalize(value: unknown): unknown {
-  if (value instanceof Date) return value.toISOString();
+/**
+ * A stored row in extended JSON, as the contract compares it: an ObjectId
+ * reads `{ $oid: hex }` and a Date `{ $date: iso }`, so a hex string the
+ * adapter stores where it should store an ObjectId stays visible.
+ */
+function extendedJson(value: unknown): unknown {
+  if (value instanceof Date) return { $date: value.toISOString() };
   if (
     value &&
     typeof value === 'object' &&
     (value as { _bsontype?: string })._bsontype === 'ObjectId' &&
     typeof (value as { toHexString?: unknown }).toHexString === 'function'
   ) {
-    return (value as { toHexString: () => string }).toHexString();
+    return { $oid: (value as { toHexString: () => string }).toHexString() };
   }
-  if (Array.isArray(value)) return value.map(normalize);
+  if (Array.isArray(value)) return value.map(extendedJson);
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {};
     for (const [key, inner] of Object.entries(
       value as Record<string, unknown>,
     )) {
       if (key === '__v') continue;
-      out[key] = normalize(inner);
+      out[key] = extendedJson(inner);
     }
     return out;
   }
@@ -166,7 +171,7 @@ describeLocalMongo(
 
     async function dump(name: string): Promise<Record<string, unknown>[]> {
       const rows = await connection.collection(name).find({}).toArray();
-      return rows.map((row) => normalize(row) as Record<string, unknown>);
+      return rows.map((row) => extendedJson(row) as Record<string, unknown>);
     }
 
     describeAccountRegistrationPortContract('MongoDB', () => ({
