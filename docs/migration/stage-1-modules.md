@@ -29,17 +29,17 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2551 | 444 | - | - | - |
-| Moved, in adapter files | 1194 | 135 | - | - | - |
-| Remaining | 1357 | 309 | 234.6 | 241.9 | 521.7 |
+| All model calls | 2524 | 429 | - | - | - |
+| Moved, in adapter files | 1239 | 157 | - | - | - |
+| Remaining | 1285 | 272 | 220.1 | 226.9 | 489.4 |
 | Remaining, in locked files | 707 | 152 | 121.3 | 125.1 | 269.8 |
-| Remaining, not in locked files | 650 | 157 | 113.3 | 116.8 | 252.0 |
+| Remaining, not in locked files | 578 | 120 | 98.8 | 101.8 | 219.6 |
 | Remaining, in folders on the lint list | 78 | 4 | 12.1 | 12.5 | 26.9 |
-| Remaining, in folders not on the lint list | 1279 | 305 | 222.6 | 229.4 | 494.9 |
+| Remaining, in folders not on the lint list | 1207 | 268 | 208.0 | 214.4 | 462.5 |
 
-Totals: 2551 model calls in 99 folders, 1194 moved (in adapter files), 1357 remaining, 309 of them passing a session, 707 remaining in locked files, 78 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 234.6, 241.9, 521.7.
+Totals: 2524 model calls in 99 folders, 1239 moved (in adapter files), 1285 remaining, 272 of them passing a session, 707 remaining in locked files, 78 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 220.1, 226.9, 489.4.
 
-Also: 211 distinct model names in 309 files.
+Also: 211 distinct model names in 308 files.
 
 ## Options
 
@@ -50,11 +50,11 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 1357 | 309 | 707 | 52.1 | 234.6 | 241.9 | 521.7 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 650 | 157 | 0 | 0.0 | 113.3 | 116.8 | 252.0 |
+| a. All remaining calls | Every call not yet in an adapter file | 1285 | 272 | 707 | 55.0 | 220.1 | 226.9 | 489.4 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 578 | 120 | 0 | 0.0 | 98.8 | 101.8 | 219.6 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 707 | 152 | 707 | 100.0 | 121.3 | 125.1 | 269.8 |
 | c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 157 | 0 | 9 | 5.7 | 23.5 | 24.2 | 52.2 |
-| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1200 | 309 | 698 | 58.2 | 211.2 | 217.6 | 469.5 |
+| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1128 | 272 | 698 | 61.9 | 196.6 | 202.6 | 437.1 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
 
@@ -67,10 +67,10 @@ Per-unit alternatives for row a. A unit is a model, with its port, adapter and c
 
 | Unit | Units still to move | Parts without contract suites (low to high) | Parts with contract suites (low to high) |
 | --- | --- | --- | --- |
-| d1. One port per (folder, model) pair still to move, four plain modules | 249 | 89.0 to 151.3 | 208.5 to 342.4 |
-| d2. One port per model name across the API, four plain modules | 121 | 43.3 to 73.5 | 101.3 to 166.4 |
-| d3. One port per (folder, model) pair, money module in the band | 249 | 89.0 to 280.1 | 208.5 to 555.3 |
-| d4. One port per model name across the API, money module in the band | 121 | 43.3 to 136.1 | 101.3 to 269.8 |
+| d1. One port per (folder, model) pair still to move, four plain modules | 244 | 87.2 to 148.2 | 204.3 to 335.5 |
+| d2. One port per model name across the API, four plain modules | 118 | 42.2 to 71.7 | 98.8 to 162.3 |
+| d3. One port per (folder, model) pair, money module in the band | 244 | 87.2 to 274.5 | 204.3 to 544.1 |
+| d4. One port per model name across the API, money module in the band | 118 | 42.2 to 132.8 | 98.8 to 263.1 |
 
 Calls per model, the ten folders with the most remaining calls (remaining calls over distinct models still called outside an adapter file):
 
@@ -79,13 +79,13 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | withdraw | 199 | 20 | 9.9 |
 | point | 179 | 16 | 11.2 |
 | user | 119 | 26 | 4.6 |
-| quest-task-engine | 103 | 18 | 5.7 |
 | brand | 100 | 11 | 9.1 |
 | quest-provisional-score | 63 | 9 | 7.0 |
+| quest-task-engine | 62 | 14 | 4.4 |
 | catalog | 60 | 9 | 6.7 |
 | admin | 52 | 11 | 4.7 |
-| involve | 52 | 6 | 8.7 |
 | admin/referrals | 51 | 11 | 4.6 |
+| admin/rewards | 41 | 8 | 5.1 |
 
 ## By module folder
 
@@ -95,12 +95,12 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | point | 188 | 9 | 179 | 12 | 16 | 18 | yes | no | 28.0 | 28.9 | 62.3 |  |
 | user | 138 | 19 | 119 | 6 | 30 | 22 | partly (33) | no | 18.4 | 19.0 | 41.0 |  |
 | admin | 131 | 79 | 52 | 22 | 23 | 12 | no | no | 10.0 | 10.3 | 22.3 |  |
-| involve | 120 | 68 | 52 | 3 | 14 | 15 | no | no | 8.1 | 8.3 | 18.0 |  |
 | policy | 112 | 102 | 10 | 10 | 10 | 8 | no | no | 2.5 | 2.6 | 5.6 |  |
-| quest-task-engine | 110 | 7 | 103 | 66 | 18 | 10 | partly (4) | no | 22.2 | 22.8 | 49.3 |  |
+| involve | 108 | 87 | 21 | 3 | 14 | 14 | no | no | 3.4 | 3.6 | 7.7 |  |
 | support-inbox | 104 | 71 | 33 | 0 | 9 | 14 | no | partly (33 direct calls left) | 4.9 | 5.1 | 11.0 |  |
 | brand | 100 | 0 | 100 | 22 | 11 | 4 | partly (91) | no | 17.2 | 17.7 | 38.3 |  |
 | offer | 99 | 86 | 13 | 1 | 21 | 15 | no | no | 2.0 | 2.1 | 4.6 |  |
+| quest-task-engine | 95 | 33 | 62 | 29 | 18 | 10 | partly (4) | no | 12.2 | 12.6 | 27.2 |  |
 | quest-provisional-score | 63 | 0 | 63 | 23 | 9 | 7 | no | no | 11.8 | 12.1 | 26.2 |  |
 | catalog | 60 | 0 | 60 | 2 | 9 | 2 | yes | no | 9.2 | 9.5 | 20.4 |  |
 | admin/brand-grouping | 53 | 49 | 4 | 3 | 6 | 3 | no | no | 0.9 | 0.9 | 2.0 |  |
@@ -286,20 +286,6 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | admin | WithdrawFeeCoupon | 1 | 1 |
 | admin | WithdrawFeeCouponRedemption | 1 | 1 |
 | admin | legacyModel | 1 | 0 |
-| involve | Offer | 44 | 1 |
-| involve | Conversion | 17 | 2 |
-| involve | Deeplink | 14 | 0 |
-| involve | InvolveTrackingLivenessRun | 14 | 0 |
-| involve | User | 7 | 0 |
-| involve | UnmappedRejectionNote | 6 | 0 |
-| involve | conversionModel | 5 | 0 |
-| involve | AffiliateMintReservation | 3 | 0 |
-| involve | RejectionReasonNoteMap | 3 | 0 |
-| involve | FeeRate | 2 | 0 |
-| involve | GototrackActivationEvent | 2 | 0 |
-| involve | InvolveShop | 1 | 0 |
-| involve | WalletAdjustment | 1 | 0 |
-| involve | offerModel | 1 | 0 |
 | policy | Category | 27 | 20 |
 | policy | PolicyCategorySource | 19 | 16 |
 | policy | PolicyLifecycleCommand | 19 | 16 |
@@ -310,24 +296,20 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | policy | PolicyIntegrityState | 3 | 1 |
 | policy | Offer | 2 | 1 |
 | policy | Brand | 1 | 1 |
-| quest-task-engine | User | 19 | 13 |
-| quest-task-engine | Conversion | 14 | 5 |
-| quest-task-engine | QuestOutbox | 13 | 4 |
-| quest-task-engine | QuestTaskProgress | 12 | 9 |
-| quest-task-engine | Quest | 9 | 6 |
-| quest-task-engine | QuestEventIngestion | 8 | 4 |
-| quest-task-engine | Point | 6 | 6 |
-| quest-task-engine | QuestConversionQuarantine | 6 | 3 |
-| quest-task-engine | ReferralProgramme | 4 | 0 |
-| quest-task-engine | QuestAccountTransition | 3 | 2 |
-| quest-task-engine | QuestConversionState | 3 | 3 |
-| quest-task-engine | QuestConversionTransition | 3 | 2 |
-| quest-task-engine | Membership | 2 | 2 |
-| quest-task-engine | QuestContribution | 2 | 2 |
-| quest-task-engine | QuestSourceConfigFence | 2 | 2 |
-| quest-task-engine | TermsAcceptance | 2 | 1 |
-| quest-task-engine | ReferralClaim | 1 | 1 |
-| quest-task-engine | TermsDecision | 1 | 1 |
+| involve | Offer | 39 | 1 |
+| involve | Conversion | 17 | 2 |
+| involve | Deeplink | 14 | 0 |
+| involve | InvolveTrackingLivenessRun | 7 | 0 |
+| involve | User | 7 | 0 |
+| involve | UnmappedRejectionNote | 6 | 0 |
+| involve | conversionModel | 5 | 0 |
+| involve | AffiliateMintReservation | 3 | 0 |
+| involve | RejectionReasonNoteMap | 3 | 0 |
+| involve | FeeRate | 2 | 0 |
+| involve | GototrackActivationEvent | 2 | 0 |
+| involve | InvolveShop | 1 | 0 |
+| involve | WalletAdjustment | 1 | 0 |
+| involve | offerModel | 1 | 0 |
 | support-inbox | SupportThread | 46 | 0 |
 | support-inbox | SupportMessage | 30 | 0 |
 | support-inbox | User | 10 | 0 |
@@ -369,6 +351,24 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | offer | TrackingTap | 1 | 0 |
 | offer | allBrandBannerModel | 1 | 0 |
 | offer | specificPageBannerModel | 1 | 0 |
+| quest-task-engine | Conversion | 14 | 5 |
+| quest-task-engine | QuestOutbox | 13 | 4 |
+| quest-task-engine | User | 13 | 7 |
+| quest-task-engine | Quest | 9 | 6 |
+| quest-task-engine | QuestTaskProgress | 8 | 5 |
+| quest-task-engine | QuestEventIngestion | 7 | 3 |
+| quest-task-engine | QuestConversionQuarantine | 6 | 3 |
+| quest-task-engine | ReferralProgramme | 4 | 0 |
+| quest-task-engine | Point | 3 | 3 |
+| quest-task-engine | QuestAccountTransition | 3 | 2 |
+| quest-task-engine | QuestConversionState | 3 | 3 |
+| quest-task-engine | QuestConversionTransition | 3 | 2 |
+| quest-task-engine | QuestContribution | 2 | 2 |
+| quest-task-engine | QuestSourceConfigFence | 2 | 2 |
+| quest-task-engine | TermsAcceptance | 2 | 1 |
+| quest-task-engine | Membership | 1 | 1 |
+| quest-task-engine | ReferralClaim | 1 | 1 |
+| quest-task-engine | TermsDecision | 1 | 1 |
 | quest-provisional-score | QuestProvisionalScoreJob | 11 | 2 |
 | quest-provisional-score | Quest | 10 | 5 |
 | quest-provisional-score | QuestConversionScoreState | 10 | 5 |

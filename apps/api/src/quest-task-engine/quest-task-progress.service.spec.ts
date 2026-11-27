@@ -27,10 +27,48 @@ import {
   REFERRAL_PURCHASE_WINDOW_DAYS,
   referralJoinedAlreadyPaid,
 } from './quest-task-progress.service';
+import { MongoQuestTaskAwardsAdapter } from './quest-task-awards.mongo.adapter';
 import {
   buildReferralAttributionRepairedOutboxDoc,
   buildReferralPhoneVerifiedOutboxDoc,
 } from './referral-phone-verified-recovery';
+
+/** The spec still lists models in the old constructor order. */
+function progressServiceFromModels(
+  quest: unknown,
+  user: unknown,
+  membership: unknown,
+  point: unknown,
+  ingestion: unknown,
+  progress: unknown,
+  contribution: unknown,
+  conversion: unknown,
+  fx: unknown,
+  hook: unknown,
+  revenueCat: unknown,
+  claims?: unknown,
+  v2StartLine?: unknown,
+  brand?: unknown,
+) {
+  return new QuestTaskProgressService(
+    new MongoQuestTaskAwardsAdapter(
+      quest as never,
+      user as never,
+      membership as never,
+      point as never,
+      ingestion as never,
+      progress as never,
+      contribution as never,
+      conversion as never,
+      claims as never,
+      brand as never,
+    ),
+    fx as never,
+    hook as never,
+    revenueCat as never,
+    v2StartLine as never,
+  );
+}
 
 describe('QuestTaskProgressService pure contracts', () => {
   describe('membership audience validity at immutable event time', () => {
@@ -753,7 +791,7 @@ describe('QuestTaskProgressService pure contracts', () => {
     const brandModel = {
       find: jest.fn(() => ({ select: () => ({ lean: brandLean }) })),
     };
-    const service = new QuestTaskProgressService(
+    const service = progressServiceFromModels(
       { find: jest.fn().mockReturnValue(chain) } as never,
       {} as never,
       {} as never,
@@ -992,7 +1030,7 @@ describe('QuestTaskProgressService pure contracts', () => {
       }),
     };
     const progressModel = { find: jest.fn().mockResolvedValue([]) };
-    const service = new QuestTaskProgressService(
+    const service = progressServiceFromModels(
       questModel as never,
       {} as never,
       membershipModel as never,
@@ -1134,7 +1172,7 @@ describe('friend_referral pays in two halves (#2352)', () => {
       create: jest.fn().mockResolvedValue([{}]),
     };
     const failureHook = { afterStage: jest.fn().mockResolvedValue(undefined) };
-    const service = new QuestTaskProgressService(
+    const service = progressServiceFromModels(
       questModel as never,
       userModel as never,
       membershipModel as never,
@@ -1632,7 +1670,7 @@ function memoryEngine(
     // The per-inviter lock (acquireAwardCapacity).
     updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
   };
-  const service = new QuestTaskProgressService(
+  const service = progressServiceFromModels(
     {
       find: jest.fn().mockResolvedValue(Array.isArray(quest) ? quest : [quest]),
       updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
@@ -2891,7 +2929,16 @@ describe('reversing a plain task award pays back its ad double (#4012)', () => {
   const TASK_KEY = 'task_spend_4012';
   const TARGET_MINOR = 40000; // 400 THB; the default purchase is 500 THB.
   const DOUBLE_POINTS = 30;
-  const SESSION = { id: 'session-4012' } as never;
+  /*
+   * #6921 fix round 1 (H2): the stand-in session has an open transaction
+   * attempt, so the service's `mongoTokenFor` accepts it and the real adapter
+   * hands this same object to the model stand-ins. `transaction` is not
+   * enumerable, so the session still equals the `{ id }` it was.
+   */
+  const SESSION = Object.defineProperty({ id: 'session-4012' }, 'transaction', {
+    value: { isActive: true },
+    enumerable: false,
+  }) as never;
   const spendQuest = () => ({
     ...referralQuest2819(),
     tasks: [
@@ -2975,7 +3022,8 @@ describe('reversing a plain task award pays back its ad double (#4012)', () => {
       { session: SESSION },
     );
     // The award's compensation keeps the service's existing bare filter; the
-    // double's reversal is written through the indexed key filter.
+    // double's reversal is written through the indexed key filter. Both are
+    // written in the caller's session.
     expect(engine.points.updateOne).toHaveBeenCalledWith(
       { idempotency_key: `${identity}:epoch:0:compensation` },
       expect.anything(),
@@ -2993,6 +3041,57 @@ describe('reversing a plain task award pays back its ad double (#4012)', () => {
         0,
       );
     expect(net).toBe(0);
+  });
+
+  it('given a doubled spend task > when the reversal aborts after the double is taken back > neither reversal stays written', async () => {
+    // #6921 fix round 1 (H2): the transaction is modelled on the points
+    // stand-in. A row written in SESSION goes with the abort; a row written
+    // outside it has committed and stays. A reversal sent without the session
+    // would leave its remove row behind while the award it reverses rolls back.
+    const { engine, identity, approve, reverse, seedDouble } = setup();
+    await approve();
+    seedDouble();
+    const committed = engine.points.rows.map((row) => ({ ...row }));
+    const outside: MemoryRow[] = [];
+    const upsert = engine.points.updateOne.getMockImplementation();
+    if (!upsert) throw new Error('the points stand-in has no updateOne');
+    engine.points.updateOne.mockImplementation(
+      async (filter, update, options = {}) => {
+        const written = engine.points.rows.length;
+        const answer = await upsert(filter, update, options);
+        if ((options as { session?: unknown }).session !== SESSION) {
+          outside.push(...engine.points.rows.slice(written));
+        }
+        return answer;
+      },
+    );
+    // The progress write after the award fails: the transaction aborts.
+    engine.progress.updateOne.mockRejectedValueOnce(
+      Object.assign(new Error('WriteConflict'), { code: 112 }),
+    );
+
+    await expect(reverse()).rejects.toThrow('WriteConflict');
+    // The double was taken back before the abort.
+    expect(engine.points.updateOne).toHaveBeenCalledWith(
+      pointLedgerKeyFilter(`ad_double:v1:${identity}:compensation`),
+      expect.anything(),
+      expect.anything(),
+    );
+    engine.points.rows.splice(
+      0,
+      engine.points.rows.length,
+      ...committed,
+      ...outside,
+    );
+
+    expect(
+      engine.points.rows
+        .filter((row) => String(row.idempotency_key).includes(identity))
+        .map((row) => `${String(row.type)}:${String(row.idempotency_key)}`)
+        .sort(),
+    ).toEqual(
+      [`add:${identity}:epoch:0`, `add:ad_double:v1:${identity}`].sort(),
+    );
   });
 
   it('given an undoubled spend task > when its purchase is reversed > no double row or double write is made', async () => {
@@ -3087,6 +3186,48 @@ describe('reversing a plain task award pays back its ad double (#4012)', () => {
         ),
       ),
     ).toEqual([]);
+  });
+});
+
+describe('a session without an open transaction is refused, never sent as no session (#6921 L2)', () => {
+  it('given a session with no transaction attempt > applyOutboxInSession refuses it before any model call', async () => {
+    // Fix round 2 (L-new-1): every model is a trap that records the call
+    // and throws. The refusal comes from mongoTokenFor, before the first
+    // read; the old fail-open sent the session as none and read on.
+    const calls: string[] = [];
+    const trap = (name: string) =>
+      new Proxy(
+        {},
+        {
+          get: (_target, method) => () => {
+            calls.push(`${name}.${String(method)}`);
+            throw new Error(`model called: ${name}.${String(method)}`);
+          },
+        },
+      );
+    const service = progressServiceFromModels(
+      trap('quest'),
+      trap('user'),
+      trap('membership'),
+      trap('point'),
+      trap('ingestion'),
+      trap('progress'),
+      trap('contribution'),
+      trap('conversion'),
+      {},
+      { afterStage: jest.fn().mockResolvedValue(undefined) },
+      {},
+      trap('claim'),
+      undefined,
+      trap('brand'),
+    );
+    const friend = new Types.ObjectId();
+    await expect(
+      service.applyOutboxInSession(signUpOutbox(friend, new Types.ObjectId()), {
+        id: 'no-attempt',
+      } as never),
+    ).rejects.toThrow('not a MongoDB transaction token');
+    expect(calls).toEqual([]);
   });
 });
 
@@ -3318,7 +3459,7 @@ describe('the purchased half looks up quests by the friend join date (#2352)', (
       find: jest.fn().mockResolvedValue([]),
       updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     };
-    const service = new QuestTaskProgressService(
+    const service = progressServiceFromModels(
       questModel as never,
       {
         findById: jest.fn().mockResolvedValue({
@@ -3433,7 +3574,7 @@ describe('customer referral progress counts friends, not rows (#2349)', () => {
       sort: () => chain,
       populate: () => Promise.resolve([quest]),
     };
-    const service = new QuestTaskProgressService(
+    const service = progressServiceFromModels(
       { find: jest.fn().mockReturnValue(chain) } as never,
       {} as never,
       {} as never,
@@ -3552,7 +3693,7 @@ describe('friend_referral getCustomerProgress aggregation (#2349)', () => {
         })),
       ),
     };
-    const service = new QuestTaskProgressService(
+    const service = progressServiceFromModels(
       { find: jest.fn().mockReturnValue(questQuery) } as never,
       {} as never,
       {} as never,

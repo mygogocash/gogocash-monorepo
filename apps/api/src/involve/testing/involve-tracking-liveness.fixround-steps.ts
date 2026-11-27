@@ -15,6 +15,8 @@ import {
 import type { Row } from '../../admin/brand-grouping/testing/recorded-effects';
 import type { InvolveTrackingHopObservation } from '../involve-tracking-hop';
 import type { InvolveTrackingLivenessCron } from '../involve-tracking-liveness.cron';
+import { offerHopPersistPort } from '../involve-tracking-liveness.mongo.adapter';
+import { InvolveTrackingLivenessPort } from '../involve-tracking-liveness.port';
 import { persistHopObservationAndMaybeHide } from '../involve-tracking-liveness-persist';
 import type { InvolveTrackingLivenessService } from '../involve-tracking-liveness.service';
 import type { InvolveTrackingLivenessRun } from '../schemas/involve-tracking-liveness-run.schema';
@@ -235,7 +237,7 @@ export function registerInvolveLivenessFixRoundSteps(
     label?: string;
   }) {
     return persistHopObservationAndMaybeHide({
-      offerModel: hooks.offers() as never,
+      port: offerHopPersistPort(hooks.offers()),
       offerId: hooks.oid(input.offerN) as never,
       observation: input.observation,
       actor:
@@ -505,8 +507,11 @@ export function registerInvolveLivenessFixRoundSteps(
 
   it('60-index-not-ready', async () => {
     const live = hooks.liveness() as unknown as IndexState;
-    live.indexSetup = undefined;
-    live.indexSetupError = undefined;
+    const adapter = hooks
+      .nestApp()
+      .get(InvolveTrackingLivenessPort) as unknown as IndexState;
+    adapter.indexSetup = undefined;
+    adapter.indexSetupError = undefined;
     const spy = rejectCalls(hooks.runs(), 'createIndexes', [1]);
     try {
       await hooks.runCall(
@@ -523,8 +528,8 @@ export function registerInvolveLivenessFixRoundSteps(
       );
     } finally {
       spy.mockRestore();
-      live.indexSetupError = undefined;
-      live.indexSetup = Promise.resolve();
+      adapter.indexSetupError = undefined;
+      adapter.indexSetup = Promise.resolve();
     }
   });
 

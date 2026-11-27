@@ -51,6 +51,10 @@ import {
 } from './schemas/involve-tracking-liveness-run.schema';
 import { InvolveService } from './involve.service';
 import { InvolveTrackingLivenessCron } from './involve-tracking-liveness.cron';
+import {
+  INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER,
+  offerHopPersistPort,
+} from './involve-tracking-liveness.mongo.adapter';
 import { InvolveTrackingLivenessService } from './involve-tracking-liveness.service';
 import {
   probeInvolveTrackingHop,
@@ -491,6 +495,7 @@ const BASE_OFFERS: Row[] = [
   ],
   controllers: [TrackingLivenessController],
   providers: [
+    INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER,
     InvolveTrackingLivenessService,
     InvolveTrackingLivenessCron,
     RolesGuard,
@@ -1281,7 +1286,7 @@ describeLocalMongo(
         'persistHopObservationAndMaybeHide',
         () =>
           persistHopObservationAndMaybeHide({
-            offerModel: offers as never,
+            port: offerHopPersistPort(offers),
             offerId: OID(2),
             observation: PAUSED_HOP,
             actor: { type: 'admin', id: 'recorder', label: 'recorder' },
