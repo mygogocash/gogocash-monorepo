@@ -48,6 +48,12 @@ const OFFER_10 = 'aaaaaaaaaaaaaaaaaaaaaaa0';
 const OFFER_11 = 'aaaaaaaaaaaaaaaaaaaaaa11';
 const OFFER_12 = 'aaaaaaaaaaaaaaaaaaaaaa12';
 const OFFER_13 = 'aaaaaaaaaaaaaaaaaaaaaa13';
+const OFFER_14 = 'aaaaaaaaaaaaaaaaaaaaaa14';
+const OFFER_15 = 'aaaaaaaaaaaaaaaaaaaaaa15';
+const OFFER_16 = 'aaaaaaaaaaaaaaaaaaaaaa16';
+const OFFER_17 = 'aaaaaaaaaaaaaaaaaaaaaa17';
+const OFFER_18 = 'aaaaaaaaaaaaaaaaaaaaaa18';
+const OFFER_19 = 'aaaaaaaaaaaaaaaaaaaaaa19';
 const RUN = 'bbbbbbbbbbbbbbbbbbbbbbb1';
 const OTHER_RUN = 'bbbbbbbbbbbbbbbbbbbbbbb2';
 const RUN_3 = 'bbbbbbbbbbbbbbbbbbbbbbb3';
@@ -265,10 +271,13 @@ export function describeInvolveTrackingLivenessPortContract(
     });
 
     const catalogFilterContractRows = (): Record<string, unknown>[] => {
+      const t5 = new Date('2026-11-16T05:00:00.000Z');
       const t4 = new Date('2026-11-16T04:00:00.000Z');
       const t3 = new Date('2026-11-16T03:00:00.000Z');
       const t2 = new Date('2026-11-16T02:00:00.000Z');
       const t1 = new Date('2026-11-16T01:00:00.000Z');
+      const t0 = new Date('2026-11-16T00:30:00.000Z');
+      const t00 = new Date('2026-11-16T00:15:00.000Z');
       return [
         liveOfferSeed(OTHER, {
           source: 'manual',
@@ -277,7 +286,9 @@ export function describeInvolveTrackingLivenessPortContract(
           tracking_hop_class: 'merchant',
           partner_availability: 'available',
           offer_id: 777,
-          offer_name: 'Shop 777',
+          offer_name: 'Promo 777 Manual',
+          offer_name_display: 'Promo Display 777',
+          provider_offer_id: 777,
           tracking_hop_probed_at: t4,
         }),
         liveOfferSeed(OFFER_3, {
@@ -288,7 +299,9 @@ export function describeInvolveTrackingLivenessPortContract(
           tracking_hop_class: 'merchant',
           partner_availability: 'available',
           offer_id: 777,
-          offer_name: 'Shop 777',
+          offer_name: 'Promo 777 Disabled',
+          offer_name_display: 'Promo Display 777',
+          provider_offer_id: 777,
           tracking_hop_probed_at: t4,
         }),
         liveOfferSeed(OFFER_4, {
@@ -299,7 +312,9 @@ export function describeInvolveTrackingLivenessPortContract(
           tracking_hop_class: 'merchant',
           partner_availability: 'available',
           offer_id: 777,
-          offer_name: 'Shop 777',
+          offer_name: 'Promo 777 Pending',
+          offer_name_display: 'Promo Display 777',
+          provider_offer_id: 777,
           tracking_hop_probed_at: t4,
         }),
         liveOfferSeed(OFFER_5, {
@@ -310,7 +325,9 @@ export function describeInvolveTrackingLivenessPortContract(
           tracking_hop_class: 'merchant',
           partner_availability: 'available',
           offer_id: 777,
-          offer_name: 'Shop 777',
+          offer_name: 'Promo 777 Rejected',
+          offer_name_display: 'Promo Display 777',
+          provider_offer_id: 777,
           tracking_hop_probed_at: t4,
         }),
         liveOfferSeed(OFFER_6, {
@@ -318,7 +335,21 @@ export function describeInvolveTrackingLivenessPortContract(
           tracking_hop_class: 'merchant',
           partner_availability: 'available',
           offer_id: 777,
-          offer_name: 'Shop 777',
+          offer_name: 'Promo 777 MissingGeo',
+          offer_name_display: 'Promo Display 777',
+          provider_offer_id: 777,
+          tracking_hop_probed_at: t4,
+        }),
+        liveOfferSeed(OFFER_16, {
+          source: 'involve',
+          is_global: false,
+          countries_iso: ['VN'],
+          tracking_hop_class: 'merchant',
+          partner_availability: 'available',
+          offer_id: 777,
+          offer_name: 'Promo 777 VN',
+          offer_name_display: 'Promo Display 777 VN',
+          provider_offer_id: 777,
           tracking_hop_probed_at: t4,
         }),
         liveOfferSeed(OFFER_8, {
@@ -328,7 +359,18 @@ export function describeInvolveTrackingLivenessPortContract(
           partner_availability: 'available',
           offer_id: 777,
           offer_name: 'Shop 777',
-          tracking_hop_probed_at: t4,
+          tracking_hop_probed_at: new Date('2026-11-16T04:40:00.000Z'),
+        }),
+        liveOfferSeed(OFFER_15, {
+          source: 'involve',
+          is_global: true,
+          countries_iso: ['VN'],
+          tracking_hop_class: 'merchant',
+          partner_availability: 'available',
+          offer_id: 777,
+          offer_name: 'Promo 777 GlobalVN',
+          provider_offer_id: 777,
+          tracking_hop_probed_at: t5,
         }),
         liveOfferSeed(OFFER_9, {
           source: 'involve',
@@ -337,7 +379,9 @@ export function describeInvolveTrackingLivenessPortContract(
           partner_availability: 'available',
           offer_id: 777,
           offer_name: 'Shop 777',
-          tracking_hop_probed_at: t4,
+          offer_name_display: 'Display 777',
+          provider_offer_id: 777,
+          tracking_hop_probed_at: new Date('2026-11-16T04:30:00.000Z'),
         }),
         omitFields(
           liveOfferSeed(OFFER_10, {
@@ -347,7 +391,9 @@ export function describeInvolveTrackingLivenessPortContract(
             tracking_hop_class: 'merchant',
             offer_id: 777,
             offer_name: 'Shop 777',
-            tracking_hop_probed_at: t4,
+            offer_name_display: 'Display 777',
+            provider_offer_id: 777,
+            tracking_hop_probed_at: new Date('2026-11-16T04:20:00.000Z'),
           }),
           ['partner_availability'],
         ),
@@ -359,7 +405,7 @@ export function describeInvolveTrackingLivenessPortContract(
           partner_availability: 'available',
           offer_id: 999,
           offer_name: 'Unmatched Brand',
-          tracking_hop_probed_at: t4,
+          tracking_hop_probed_at: new Date('2026-11-16T04:10:00.000Z'),
         }),
         omitFields(
           liveOfferSeed(OFFER, {
@@ -377,6 +423,7 @@ export function describeInvolveTrackingLivenessPortContract(
           source: null,
           offer_id: 902,
           offer_name: 'Alpha Brand',
+          is_global: false,
           countries_iso: ['TH'],
           tracking_hop_class: 'merchant',
           partner_availability: 'available',
@@ -387,7 +434,7 @@ export function describeInvolveTrackingLivenessPortContract(
           source: 'accesstrade',
           offer_id: 903,
           offer_name: 'Beta Brand',
-          offer_name_display: 'Display 777',
+          offer_name_display: 'Promo Display 777',
           is_global: false,
           countries_iso: ['INTERNATIONAL'],
           tracking_hop_class: 'merchant',
@@ -403,6 +450,26 @@ export function describeInvolveTrackingLivenessPortContract(
           tracking_hop_class: 'merchant',
           partner_availability: 'available',
           tracking_hop_probed_at: t1,
+        }),
+        liveOfferSeed(OFFER_14, {
+          source: 'optimise',
+          offer_id: 904,
+          offer_name: 'Delta 777 Optimise',
+          is_global: false,
+          countries_iso: ['TH'],
+          tracking_hop_class: 'merchant',
+          partner_availability: 'available',
+          tracking_hop_probed_at: t0,
+        }),
+        liveOfferSeed(OFFER_17, {
+          source: 'involve',
+          offer_id: 905,
+          offer_name: 'Epsilon 777 Multi',
+          is_global: false,
+          countries_iso: ['VN', 'TH'],
+          tracking_hop_class: 'merchant',
+          partner_availability: 'available',
+          tracking_hop_probed_at: t00,
         }),
       ];
     };
@@ -436,6 +503,42 @@ export function describeInvolveTrackingLivenessPortContract(
       ],
     };
 
+    const catalogSearchNoMarketFilter: Record<string, unknown> = {
+      ...catalogGeoOnlyFilter,
+      $or: [
+        { offer_name: { $regex: 'promo', $options: 'i' } },
+        { offer_name_display: { $regex: 'promo', $options: 'i' } },
+      ],
+    };
+
+    const catalogNumericSearchNoMarketFilter: Record<string, unknown> = {
+      ...catalogGeoOnlyFilter,
+      $or: [
+        { offer_name: { $regex: '777', $options: 'i' } },
+        { offer_name_display: { $regex: '777', $options: 'i' } },
+        { offer_id: 777 },
+        { provider_offer_id: 777 },
+      ],
+    };
+
+    const catalogSearchOutsideMarketFilter: Record<string, unknown> = {
+      ...catalogGeoOnlyFilter,
+      countries_iso: { $in: ['VN', 'INTERNATIONAL', 'GLOBAL'] },
+      $or: [
+        { offer_name: { $regex: 'promo', $options: 'i' } },
+        { offer_name_display: { $regex: 'promo', $options: 'i' } },
+      ],
+    };
+
+    const catalogFenceFilter: Record<string, unknown> = {
+      source: {
+        $in: ['involve', 'accesstrade', 'optimise', 'impact', null],
+      },
+      disabled: { $ne: true },
+      status: { $nin: ['pending_review', 'rejected'] },
+      $and: [{ _id: { $in: [] } }],
+    };
+
     it('countCatalogOffers evaluates caller geo, market, hop_class, availability, search, and null source filters', async () => {
       for (const row of catalogFilterContractRows()) {
         await h.seedOffer(row);
@@ -443,10 +546,22 @@ export function describeInvolveTrackingLivenessPortContract(
 
       await expect(
         h.port().countCatalogOffers(catalogGeoOnlyFilter),
-      ).resolves.toBe(8);
+      ).resolves.toBe(11);
       await expect(
         h.port().countCatalogOffers(catalogFullFilter),
-      ).resolves.toBe(4);
+      ).resolves.toBe(6);
+      await expect(
+        h.port().countCatalogOffers(catalogSearchNoMarketFilter),
+      ).resolves.toBe(3);
+      await expect(
+        h.port().countCatalogOffers(catalogNumericSearchNoMarketFilter),
+      ).resolves.toBe(10);
+      await expect(
+        h.port().countCatalogOffers(catalogSearchOutsideMarketFilter),
+      ).resolves.toBe(2);
+      await expect(
+        h.port().countCatalogOffers(catalogFenceFilter),
+      ).resolves.toBe(0);
     });
 
     it('listHealthPage filters decoys, orders $switch ranks + probed_at desc, paginates, and returns plain rows', async () => {
@@ -534,6 +649,7 @@ export function describeInvolveTrackingLivenessPortContract(
       expect(geoRows.map((r) => String(r._id)).sort()).toEqual(
         [
           OFFER_8,
+          OFFER_15,
           OFFER_9,
           OFFER_10,
           OFFER_12,
@@ -541,6 +657,8 @@ export function describeInvolveTrackingLivenessPortContract(
           OFFER_7,
           OFFER_11,
           OFFER_13,
+          OFFER_14,
+          OFFER_17,
         ].sort(),
       );
 
@@ -551,6 +669,213 @@ export function describeInvolveTrackingLivenessPortContract(
         OFFER_7,
         OFFER_11,
         OFFER_13,
+        OFFER_14,
+        OFFER_17,
+      ]);
+
+      const searchNoMarketRows = await h
+        .port()
+        .listHealthPage(catalogSearchNoMarketFilter, 1, 20);
+      expectPlainRow(searchNoMarketRows);
+      expect(searchNoMarketRows.map((r) => String(r._id))).toEqual([
+        OFFER_15,
+        OFFER,
+        OFFER_11,
+      ]);
+
+      const numericSearchNoMarketRows = await h
+        .port()
+        .listHealthPage(catalogNumericSearchNoMarketFilter, 1, 20);
+      expectPlainRow(numericSearchNoMarketRows);
+      expect(numericSearchNoMarketRows.map((r) => String(r._id))).toEqual([
+        OFFER_9,
+        OFFER_15,
+        OFFER_8,
+        OFFER_10,
+        OFFER,
+        OFFER_7,
+        OFFER_11,
+        OFFER_13,
+        OFFER_14,
+        OFFER_17,
+      ]);
+
+      const searchOutsideMarketRows = await h
+        .port()
+        .listHealthPage(catalogSearchOutsideMarketFilter, 1, 20);
+      expectPlainRow(searchOutsideMarketRows);
+      expect(searchOutsideMarketRows.map((r) => String(r._id))).toEqual([
+        OFFER_15,
+        OFFER_11,
+      ]);
+
+      const fencedRows = await h
+        .port()
+        .listHealthPage(catalogFenceFilter, 1, 20);
+      expect(fencedRows).toEqual([]);
+    });
+
+    it('countCatalogOffers and listHealthPage pin single-branch search precedence and regex-literal escaping', async () => {
+      const t4 = new Date('2026-11-16T04:00:00.000Z');
+      const t3 = new Date('2026-11-16T03:00:00.000Z');
+      const t2 = new Date('2026-11-16T02:00:00.000Z');
+      const t1 = new Date('2026-11-16T01:00:00.000Z');
+
+      await h.seedOffer(
+        liveOfferSeed(OTHER, {
+          source: 'involve',
+          is_global: false,
+          countries_iso: ['VN'],
+          offer_id: 911,
+          offer_name: 'Solo a.b+c Name',
+          tracking_hop_probed_at: t4,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_3, {
+          source: 'involve',
+          is_global: false,
+          countries_iso: ['VN'],
+          offer_id: 912,
+          offer_name: 'Unmatched',
+          offer_name_display: 'Solo a.b+c Display',
+          tracking_hop_probed_at: t4,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_4, {
+          source: 'involve',
+          is_global: false,
+          countries_iso: ['VN'],
+          offer_id: 777,
+          offer_name: 'Unmatched',
+          tracking_hop_probed_at: t4,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_5, {
+          source: 'involve',
+          is_global: false,
+          countries_iso: ['VN'],
+          offer_id: 913,
+          offer_name: 'Unmatched',
+          provider_offer_id: 777,
+          tracking_hop_probed_at: t4,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_6, {
+          source: 'involve',
+          is_global: true,
+          countries_iso: ['TH'],
+          offer_id: 914,
+          offer_name: 'axbbc',
+          offer_name_display: 'Unmatched',
+          tracking_hop_probed_at: t4,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_11, {
+          source: 'involve',
+          is_global: true,
+          countries_iso: ['TH'],
+          offer_id: 919,
+          offer_name: 'axbc',
+          offer_name_display: 'Unmatched',
+          tracking_hop_probed_at: t4,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_8, {
+          source: 'involve',
+          is_global: true,
+          countries_iso: ['TH'],
+          offer_id: 915,
+          offer_name: 'Unmatched',
+          offer_name_display: 'axbbc',
+          tracking_hop_probed_at: t4,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_12, {
+          source: 'involve',
+          is_global: true,
+          countries_iso: ['TH'],
+          offer_id: 920,
+          offer_name: 'Unmatched',
+          offer_name_display: 'axbc',
+          tracking_hop_probed_at: t4,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER, {
+          source: 'involve',
+          is_global: false,
+          countries_iso: ['TH'],
+          offer_id: 916,
+          offer_name: 'Target a.b+c Name',
+          tracking_hop_probed_at: t4,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_7, {
+          source: 'involve',
+          is_global: false,
+          countries_iso: ['TH'],
+          offer_id: 917,
+          offer_name: 'Unmatched',
+          offer_name_display: 'Target a.b+c Display',
+          tracking_hop_probed_at: t3,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_9, {
+          source: 'involve',
+          is_global: false,
+          countries_iso: ['TH'],
+          offer_id: 777,
+          offer_name: 'Unmatched',
+          tracking_hop_probed_at: t2,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_10, {
+          source: 'involve',
+          is_global: false,
+          countries_iso: ['TH'],
+          offer_id: 918,
+          offer_name: 'Unmatched',
+          provider_offer_id: 777,
+          tracking_hop_probed_at: t1,
+        }),
+      );
+
+      const escapedSearchFilter: Record<string, unknown> = {
+        ...catalogGeoOnlyFilter,
+        $or: [
+          { offer_name: { $regex: 'a\\.b\\+c', $options: 'i' } },
+          { offer_name_display: { $regex: 'a\\.b\\+c', $options: 'i' } },
+        ],
+      };
+      await expect(
+        h.port().countCatalogOffers(escapedSearchFilter),
+      ).resolves.toBe(2);
+      const escapedList = await h
+        .port()
+        .listHealthPage(escapedSearchFilter, 1, 20);
+      expectPlainRow(escapedList);
+      expect(escapedList.map((r) => String(r._id))).toEqual([OFFER, OFFER_7]);
+
+      await expect(
+        h.port().countCatalogOffers(catalogNumericSearchNoMarketFilter),
+      ).resolves.toBe(2);
+      const numericList = await h
+        .port()
+        .listHealthPage(catalogNumericSearchNoMarketFilter, 1, 20);
+      expectPlainRow(numericList);
+      expect(numericList.map((r) => String(r._id))).toEqual([
+        OFFER_9,
+        OFFER_10,
       ]);
     });
 
@@ -594,13 +919,17 @@ export function describeInvolveTrackingLivenessPortContract(
       expect(grouped).toHaveLength(3);
     });
 
-    it('groupHopClassCounts evaluates summary catalogFilter with missing source/disabled/status, source null, geo and market', async () => {
+    it('groupHopClassCounts evaluates summary catalogFilter with missing source/disabled/status, source null, geo, market, search, and fence', async () => {
       await h.seedOffer(
         liveOfferSeed(OTHER, {
           source: 'manual',
           is_global: true,
           countries_iso: ['TH'],
           tracking_hop_class: 'merchant',
+          offer_id: 777,
+          offer_name: 'Promo 777 Manual',
+          offer_name_display: 'Promo Display 777',
+          provider_offer_id: 777,
         }),
       );
       await h.seedOffer(
@@ -610,6 +939,10 @@ export function describeInvolveTrackingLivenessPortContract(
           is_global: true,
           countries_iso: ['TH'],
           tracking_hop_class: 'merchant',
+          offer_id: 777,
+          offer_name: 'Promo 777 Disabled',
+          offer_name_display: 'Promo Display 777',
+          provider_offer_id: 777,
         }),
       );
       await h.seedOffer(
@@ -619,6 +952,10 @@ export function describeInvolveTrackingLivenessPortContract(
           is_global: true,
           countries_iso: ['TH'],
           tracking_hop_class: 'merchant',
+          offer_id: 777,
+          offer_name: 'Promo 777 Pending',
+          offer_name_display: 'Promo Display 777',
+          provider_offer_id: 777,
         }),
       );
       await h.seedOffer(
@@ -628,12 +965,32 @@ export function describeInvolveTrackingLivenessPortContract(
           is_global: true,
           countries_iso: ['TH'],
           tracking_hop_class: 'merchant',
+          offer_id: 777,
+          offer_name: 'Promo 777 Rejected',
+          offer_name_display: 'Promo Display 777',
+          provider_offer_id: 777,
         }),
       );
       await h.seedOffer(
         liveOfferSeed(OFFER_6, {
           source: 'involve',
           tracking_hop_class: 'paused_interstitial',
+          offer_id: 777,
+          offer_name: 'Promo 777 MissingGeo',
+          offer_name_display: 'Promo Display 777',
+          provider_offer_id: 777,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_12, {
+          source: 'involve',
+          is_global: false,
+          countries_iso: ['VN'],
+          tracking_hop_class: 'merchant',
+          offer_id: 777,
+          offer_name: 'Promo 777 VN',
+          offer_name_display: 'Promo Display 777 VN',
+          provider_offer_id: 777,
         }),
       );
       await h.seedOffer(
@@ -644,11 +1001,22 @@ export function describeInvolveTrackingLivenessPortContract(
         }),
       );
       await h.seedOffer(
+        liveOfferSeed(OFFER_13, {
+          source: 'involve',
+          is_global: true,
+          countries_iso: ['VN'],
+          tracking_hop_class: 'identity_remap',
+          offer_id: 915,
+          offer_name: 'Promo 777 GlobalVN',
+        }),
+      );
+      await h.seedOffer(
         omitFields(
           liveOfferSeed(OFFER, {
             is_global: true,
             countries_iso: ['TH'],
             tracking_hop_class: 'merchant',
+            offer_name: 'Promo 777 Deal',
           }),
           ['source', 'disabled', 'status'],
         ),
@@ -656,14 +1024,17 @@ export function describeInvolveTrackingLivenessPortContract(
       await h.seedOffer(
         liveOfferSeed(OFFER_11, {
           source: 'impact',
-          is_global: true,
-          countries_iso: ['TH'],
+          is_global: false,
+          countries_iso: ['INTERNATIONAL'],
           tracking_hop_class: 'merchant',
+          offer_name: 'Beta Brand',
+          offer_name_display: 'Promo Display 777',
         }),
       );
       await h.seedOffer(
         liveOfferSeed(OFFER_7, {
           source: null,
+          is_global: false,
           countries_iso: ['TH'],
           tracking_hop_class: 'paused_interstitial',
         }),
@@ -683,6 +1054,14 @@ export function describeInvolveTrackingLivenessPortContract(
           tracking_hop_class: 'unknown',
         }),
       );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_14, {
+          source: 'involve',
+          is_global: false,
+          countries_iso: ['VN', 'TH'],
+          tracking_hop_class: 'unknown',
+        }),
+      );
 
       const geoGrouped = await h
         .port()
@@ -693,8 +1072,8 @@ export function describeInvolveTrackingLivenessPortContract(
       );
       expect(byGeoClass.get('merchant')).toBe(2);
       expect(byGeoClass.get('paused_interstitial')).toBe(1);
-      expect(byGeoClass.get('identity_remap')).toBe(1);
-      expect(byGeoClass.get('unknown')).toBe(1);
+      expect(byGeoClass.get('identity_remap')).toBe(2);
+      expect(byGeoClass.get('unknown')).toBe(2);
       expect(byGeoClass.get(null)).toBe(1);
       expect(geoGrouped).toHaveLength(5);
 
@@ -709,9 +1088,36 @@ export function describeInvolveTrackingLivenessPortContract(
       expect(byMarketClass.get('merchant')).toBe(2);
       expect(byMarketClass.get('paused_interstitial')).toBe(1);
       expect(byMarketClass.get('identity_remap')).toBeUndefined();
-      expect(byMarketClass.get('unknown')).toBe(1);
+      expect(byMarketClass.get('unknown')).toBe(2);
       expect(byMarketClass.get(null)).toBe(1);
       expect(marketGrouped).toHaveLength(4);
+
+      const searchNoMarketGrouped = await h
+        .port()
+        .groupHopClassCounts(catalogSearchNoMarketFilter);
+      expectPlainRow(searchNoMarketGrouped);
+      const bySearchNoMarketClass = new Map(
+        searchNoMarketGrouped.map((g) => [g._id ?? null, g.count]),
+      );
+      expect(bySearchNoMarketClass.get('merchant')).toBe(2);
+      expect(bySearchNoMarketClass.get('identity_remap')).toBe(1);
+      expect(searchNoMarketGrouped).toHaveLength(2);
+
+      const searchOutsideMarketGrouped = await h
+        .port()
+        .groupHopClassCounts(catalogSearchOutsideMarketFilter);
+      expectPlainRow(searchOutsideMarketGrouped);
+      const bySearchOutsideMarketClass = new Map(
+        searchOutsideMarketGrouped.map((g) => [g._id ?? null, g.count]),
+      );
+      expect(bySearchOutsideMarketClass.get('merchant')).toBe(1);
+      expect(bySearchOutsideMarketClass.get('identity_remap')).toBe(1);
+      expect(searchOutsideMarketGrouped).toHaveLength(2);
+
+      const fencedGrouped = await h
+        .port()
+        .groupHopClassCounts(catalogFenceFilter);
+      expect(fencedGrouped).toEqual([]);
     });
 
     it('patchOfferById changes only the named row when a decoy is stored first', async () => {
@@ -846,6 +1252,48 @@ export function describeInvolveTrackingLivenessPortContract(
         }),
       );
       await h.seedOffer(
+        liveOfferSeed(OFFER_14, {
+          source: 'involve',
+          tracking_link: 'https://decoy-vn.test',
+          is_global: false,
+          countries_iso: ['VN'],
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_15, {
+          source: 'optimise',
+          tracking_link: 'https://decoy-src-th.test',
+          is_global: false,
+          countries_iso: ['TH'],
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_16, {
+          source: 'involve',
+          disabled: true,
+          tracking_link: 'https://decoy-dis-th.test',
+          is_global: false,
+          countries_iso: ['TH'],
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_17, {
+          source: 'involve',
+          status: 'rejected',
+          tracking_link: 'https://decoy-rej-th.test',
+          is_global: false,
+          countries_iso: ['TH'],
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_18, {
+          source: 'involve',
+          tracking_link: null,
+          is_global: false,
+          countries_iso: ['TH'],
+        }),
+      );
+      await h.seedOffer(
         liveOfferSeed(OFFER, {
           source: 'involve',
           offer_id: 11,
@@ -885,6 +1333,16 @@ export function describeInvolveTrackingLivenessPortContract(
         }),
       );
       await h.seedOffer(
+        liveOfferSeed(OFFER_19, {
+          source: 'involve',
+          offer_id: 18,
+          offer_name: 'TargetMultiIso',
+          tracking_link: 'https://target-multi-iso.test',
+          is_global: false,
+          countries_iso: ['VN', 'TH'],
+        }),
+      );
+      await h.seedOffer(
         omitFields(
           liveOfferSeed(OFFER_11, {
             offer_id: 15,
@@ -916,13 +1374,39 @@ export function describeInvolveTrackingLivenessPortContract(
         '_id source offer_id tracking_link',
       );
       expectPlainRow(rows);
-      expect(rows).toHaveLength(5);
+      expect(rows).toHaveLength(6);
       const ids = rows.map((r) => String(r._id)).sort();
-      expect(ids).toEqual([OFFER, OFFER_7, OFFER_9, OFFER_10, OFFER_11].sort());
+      expect(ids).toEqual(
+        [OFFER, OFFER_7, OFFER_9, OFFER_10, OFFER_11, OFFER_19].sort(),
+      );
       for (const row of rows) {
         expect(row.offer_name).toBeUndefined();
         expect(typeof row.tracking_link).toBe('string');
       }
+
+      const catalogProbeFenced = await h.port().findOffersForProbe(
+        {
+          source: {
+            $in: ['involve', 'accesstrade', 'optimise', 'impact', null],
+          },
+          tracking_link: { $type: 'string' },
+          _id: { $in: [] },
+        },
+        '_id source offer_id tracking_link',
+      );
+      expect(catalogProbeFenced).toEqual([]);
+
+      const relinkScanFenced = await h.port().findOffersForProbe(
+        {
+          source: { $in: ['involve', null] },
+          disabled: { $ne: true },
+          status: { $nin: ['pending_review', 'rejected'] },
+          tracking_link: { $type: 'string' },
+          _id: { $in: [] },
+        },
+        '_id source offer_id tracking_link',
+      );
+      expect(relinkScanFenced).toEqual([]);
 
       await h.reset();
       await h.seedOffer(
@@ -984,6 +1468,30 @@ export function describeInvolveTrackingLivenessPortContract(
         }),
       );
       await h.seedOffer(
+        liveOfferSeed(OFFER_10, {
+          source: 'optimise',
+          offer_id: 24,
+          tracking_link: 'https://target-optimise.test',
+          cashback_allowed: true,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_12, {
+          source: 'impact',
+          offer_id: 25,
+          tracking_link: 'https://target-impact.test',
+          cashback_allowed: true,
+        }),
+      );
+      await h.seedOffer(
+        liveOfferSeed(OFFER_13, {
+          source: 'involve',
+          offer_id: 26,
+          tracking_link: 'https://target-involve-active.test',
+          cashback_allowed: true,
+        }),
+      );
+      await h.seedOffer(
         omitFields(
           liveOfferSeed(OFFER_11, {
             offer_id: 23,
@@ -1013,9 +1521,9 @@ export function describeInvolveTrackingLivenessPortContract(
         '_id source offer_id tracking_link',
       );
       expectPlainRow(activeRows);
-      expect(activeRows).toHaveLength(3);
+      expect(activeRows).toHaveLength(6);
       expect(activeRows.map((r) => String(r._id)).sort()).toEqual(
-        [OFFER, OFFER_7, OFFER_11].sort(),
+        [OFFER, OFFER_7, OFFER_10, OFFER_11, OFFER_12, OFFER_13].sort(),
       );
     });
 
