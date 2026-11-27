@@ -21,11 +21,12 @@ import type { AdminAccountsPort } from './admin-accounts.port';
  * labels read answers rows as stored. Generation 0 of the password write
  * matches through each of its two spellings alone (a stored 0, a row with no
  * generation) and never a stored null; generation 3 matches neither a row with
- * no generation nor a stored null. Each filter on a field a stored row may
- * lack (an email, a username, a generation) meets such a row that no text or
- * value names, so a form that also matches a missing field (`null` in an
- * `$in`, or an `$exists: false` branch) changes an answer. A store failure is
- * a rejection from every method, never a null, an empty list or a count.
+ * no generation nor a stored null. Each filter that must not match a missing
+ * field (the two reads by email, both shapes of the labels read, the exact
+ * generation) meets a row without that field that no text or value names, so
+ * a form that also matches a missing field (`null` in an `$in`, or an
+ * `$exists: false` branch) changes an answer. A store failure is a rejection
+ * from every method, never a null, an empty list or a count.
  */
 export type SeedAccount = { _id: string } & Record<string, unknown>;
 
