@@ -1630,16 +1630,64 @@ export function describeQuestTaskAwardsPortContract(
       });
     });
 
+    it('refuses a reversal row already under the key without conversion_id, and leaves it lacking it', async () => {
+      // Fix round 2 (class walk, row 14): the reversal helper upserts with
+      // $setOnInsert and then runs the ledger check. A row another writer
+      // left under the reversal key without conversion_id keeps lacking it
+      // on MongoDB, so the check refuses; a store that filled it on the
+      // match would let the reversal pass on that row.
+      const identity = `quest:${member.toHexString()}:task:shop:user:${other.toHexString()}`;
+      await h.seed('points', {
+        idempotency_key: `ad_double:v1:${identity}`,
+        user_id: other,
+        conversion_id: 0,
+        point: 30,
+        type: 'add',
+        action: 'quest_task_ad_double',
+      });
+      await h.seed('points', {
+        idempotency_key: `ad_double:v1:${identity}:compensation`,
+        user_id: other,
+        point: 30,
+        type: 'remove',
+        action: 'quest_task_ad_double',
+      });
+      const before = await h.stored('points');
+      const refusal = await run((tx) =>
+        h.port().reverseAdDouble(identity, tx),
+      ).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(refusal).toBeInstanceOf(ConflictException);
+      expect((refusal as ConflictException).getResponse()).toMatchObject({
+        code: POINT_IDEMPOTENCY_KEY_CONFLICT,
+      });
+      const points = await h.stored('points');
+      expect(points).toEqual(before);
+      expect(
+        points.find(
+          (row) =>
+            row.idempotency_key === `ad_double:v1:${identity}:compensation`,
+        ),
+      ).not.toHaveProperty('conversion_id');
+    });
+
     it('names the enabled brands the offers link to, and no other', async () => {
       const enabled = new Types.ObjectId();
       const disabled = new Types.ObjectId();
       const unlinked = new Types.ObjectId();
+      const legacy = new Types.ObjectId();
       await h.seed('brands', {
         _id: disabled,
         brand_name: 'Off',
         disabled: true,
       });
       await h.seed('brands', { _id: unlinked, brand_name: 'Unlinked' });
+      // Fix round 2 (class walk, row 15): a linked brand without the
+      // disabled field, stored before the target. { $ne: true } names it on
+      // MongoDB; a store that skips it would drop its name.
+      await h.seed('brands', { _id: legacy, brand_name: 'Legacy' });
       await h.seed('brands', {
         _id: enabled,
         brand_name: '  Alpha  ',
@@ -1650,10 +1698,16 @@ export function describeQuestTaskAwardsPortContract(
         .brandNames([
           { brand_id: enabled },
           { brand_id: { _id: disabled } },
+          { brand_id: legacy },
           { brand_id: 'not-an-id' },
           {},
         ]);
-      expect([...names.entries()]).toEqual([[enabled.toHexString(), 'Alpha']]);
+      expect([...names.entries()].sort()).toEqual(
+        [
+          [enabled.toHexString(), 'Alpha'],
+          [legacy.toHexString(), 'Legacy'],
+        ].sort(),
+      );
     });
 
     it('rethrows a duplicate ingestion and a store failure', async () => {
