@@ -820,6 +820,9 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
     await processEvent(result.source_event_id!);
     await processEvent(result.source_event_id!);
     const refereeId = (result.user as { _id: Types.ObjectId })._id;
+    // The account comes back with an ObjectId `_id`, not the port row's hex
+    // string: `referral_id` is a Mixed path, so a string would match nothing.
+    expect(refereeId).toBeInstanceOf(Types.ObjectId);
     // The flat 50-point signup bonus (`action: 'referral'`) is gone for new
     // sign-ups (#2538): the inviter's only ledger row is the quest award, and a
     // replayed event must not write it twice.
@@ -863,6 +866,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
       occurred_at: new Date('2026-07-17T02:30:00.000Z'),
     });
     const refereeId = (result.user as { _id: Types.ObjectId })._id;
+    expect(refereeId).toBeInstanceOf(Types.ObjectId);
     const entered = deferred();
     const release = deferred();
     const applyOutboxInSession = progress.applyOutboxInSession.bind(progress);

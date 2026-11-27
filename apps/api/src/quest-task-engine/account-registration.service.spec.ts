@@ -7,7 +7,10 @@ import { UserSchema } from 'src/user/schemas/user.schema';
 import { resolveMarketAvailability } from '@gogocash/contracts';
 
 import { AccountRegistrationService } from './account-registration.service';
-import type { AccountRegistrationPort } from './account-registration.port';
+import type {
+  AccountRegistrationPort,
+  RegistrationUserRow,
+} from './account-registration.port';
 
 /**
  * #4336 review round 1 money L4: a read WITHOUT `lean` returns a full
@@ -372,6 +375,75 @@ describe('AccountRegistrationService', () => {
 
     expect(find).toHaveBeenCalledWith('firebase-new', expect.anything());
   });
+
+  // The port answers plain rows whose ids are hex strings (its contract pins
+  // that). Callers still get the account as before the move: `_id` an
+  // ObjectId. A hex string matches nothing on a Mixed path such as
+  // Point.referral_id or UserIdentity.user_id, and is stored as a string there.
+  it.each([
+    [
+      'a new account (task v2)',
+      'true',
+      undefined,
+      (port: AccountRegistrationPort, row: RegistrationUserRow) => {
+        port.createUser = jest.fn().mockResolvedValue(row);
+      },
+    ],
+    [
+      'an existing account (task v2)',
+      'true',
+      undefined,
+      (port: AccountRegistrationPort, row: RegistrationUserRow) => {
+        port.findUserByFirebase = jest.fn().mockResolvedValue({
+          ...row,
+          terms_version_accepted: '2.2',
+          terms_content_sha256_accepted: 'a'.repeat(64),
+          terms_accepted_at: new Date('2026-08-02T00:00:00.000Z'),
+        });
+      },
+    ],
+    [
+      'the legacy upsert',
+      'false',
+      undefined,
+      (port: AccountRegistrationPort, row: RegistrationUserRow) => {
+        port.upsertUserByFirebase = jest.fn().mockResolvedValue(row);
+      },
+    ],
+    [
+      'the compensating create',
+      'false',
+      Object.assign(
+        new Error(
+          'Transaction numbers are only allowed on a replica set member or mongos',
+        ),
+        { code: 20, codeName: 'IllegalOperation' },
+      ),
+      (port: AccountRegistrationPort, row: RegistrationUserRow) => {
+        port.createUser = jest.fn().mockResolvedValue(row);
+      },
+    ],
+  ])(
+    'hands callers the _id of %s as an ObjectId when the port answers a hex string',
+    async (_label, taskV2, transactionError, answer) => {
+      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: taskV2 };
+      const mocks = makeService({ transactionError });
+      answer(mocks.port, {
+        _id: refereeId.toHexString(),
+        id_firebase: 'firebase-new',
+      });
+
+      const result = await mocks.service.registerVerified({
+        ...input(),
+        referral_id: undefined,
+      });
+
+      const id = (result.user as { _id: unknown })._id;
+      expect(id).toBeInstanceOf(Types.ObjectId);
+      expect((id as Types.ObjectId).equals(refereeId)).toBe(true);
+      expect(result.user).toMatchObject({ id_firebase: 'firebase-new' });
+    },
+  );
 
   it('fails topology readiness before user/referral mutation when task-v2 is enabled', async () => {
     process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };

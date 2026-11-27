@@ -19,7 +19,7 @@ import {
 import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { User, UserDocument } from 'src/user/schemas/user.schema';
-import { rawMergeLinkLoader } from 'src/user/merged-account';
+import { rawMergeLinkLoader, storedObjectId } from 'src/user/merged-account';
 import {
   ensureUserReferralCode,
   forwardMergedInviter,
@@ -347,7 +347,7 @@ export class AccountRegistrationService {
         source,
       );
       await this.allocateReferralCodeBestEffort(legacyResult);
-      return legacyResult;
+      return this.withCallerUser(legacyResult);
     }
 
     // Deliberately before startSession and every source mutation. After the
@@ -364,7 +364,9 @@ export class AccountRegistrationService {
             : new Types.ObjectId(),
       },
     };
-    return this.registerTaskV2Transaction(preparedInput, source);
+    return this.withCallerUser(
+      await this.registerTaskV2Transaction(preparedInput, source),
+    );
   }
 
   private async registerTaskV2Transaction(
@@ -772,6 +774,20 @@ export class AccountRegistrationService {
         candidate?.message ?? '',
       )
     );
+  }
+
+  /**
+   * The port answers plain rows whose ids are hex strings. Callers get the
+   * account as before the move: `_id` an ObjectId. A hex string matches
+   * nothing on a Mixed path (Point.user_id, Point.referral_id,
+   * UserIdentity.user_id) and is stored as a string there.
+   */
+  private withCallerUser(
+    result: VerifiedRegistrationResult,
+  ): VerifiedRegistrationResult {
+    const user = result.user as Record<string, unknown> | null | undefined;
+    const id = storedObjectId(user?._id);
+    return user && id ? { ...result, user: { ...user, _id: id } } : result;
   }
 
   private portUser(document: Record<string, unknown>): RegistrationUserWrite {
