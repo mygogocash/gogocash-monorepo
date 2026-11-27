@@ -1,0 +1,5 @@
+# A rival write that moves only updatedAt must land in a later millisecond
+
+- Lesson: When a race test's rival writes through the model and changes no field the guard compares, only `updatedAt` shows the change, and Mongoose stamps it from the clock to the millisecond. Before each such write, wait until `Date.now()` is past the row's stored `updatedAt` (or write an explicit later one), and assert the retry itself (the write count), not only the final row.
+- Why: In `conversion-lifecycle.update-guard.mongo.spec.ts` a rival `$set` of `sale_amount` sometimes landed in the same millisecond as the row's last write, so the guard saw no miss and the first try wrote: CI answered `duplicate` where `stale` was expected (23 Nov) and 1 read where 2 were expected (26 Nov). Stamping the rival with the stored `updatedAt` reproduced both every time, and a sibling case that checked only the final row still passed with the guard's `updatedAt` condition dropped.
+- Source: #6494 (the spec, #6358 Part 2 A1); the flake reported on item 48 (event e991)
