@@ -166,11 +166,51 @@ function plain(value: unknown): unknown {
   return value;
 }
 
+/**
+ * The command with each array copied by index and each cast sub-document read
+ * through `toObject`, for the shared summary. That summary maps arrays with
+ * `map`, and a cast Mongoose array (the referral trail's `$push`) replaces
+ * `map` with one that calls back into its document until the stack
+ * overflows. Thrown in this listener, that fails the write, and the
+ * best-effort referral step swallows it, so steps 27 and 87 recorded no trail
+ * and no funnel row. ObjectIds, dates, regexps and maps stay as they are, so
+ * the shared summary prints them as before. The shared recorder stays as it
+ * is on main.
+ */
+function plainCommand(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    const out: unknown[] = [];
+    for (let i = 0; i < value.length; i += 1) out.push(plainCommand(value[i]));
+    return out;
+  }
+  if (!value || typeof value !== 'object') return value;
+  if (
+    value instanceof Date ||
+    value instanceof RegExp ||
+    value instanceof Map ||
+    (value as { _bsontype?: unknown })._bsontype
+  ) {
+    return value;
+  }
+  const cast = value as { $__?: unknown; toObject?: () => unknown };
+  if (cast.$__ && typeof cast.toObject === 'function') {
+    return plainCommand(cast.toObject());
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, inner] of Object.entries(value)) {
+    out[key] = plainCommand(inner);
+  }
+  return out;
+}
+
 function summarize(
   commandName: string,
   command: Record<string, unknown>,
 ): unknown[] {
-  const rows = summarizeMongoCommand(commandName, command);
+  const rows = summarizeMongoCommand(
+    commandName,
+    plainCommand(command) as Record<string, unknown>,
+  );
   if (commandName === 'find' && command.hint != null) {
     return rows.map((row) => ({
       ...(row as Record<string, unknown>),
@@ -198,7 +238,22 @@ function commandLog(
       seen.length = 0;
       if (listener) client().off('commandStarted', listener);
       listener = (event) => {
-        for (const row of summarize(event.commandName, event.command)) {
+        // A listener that throws fails the write it watches. A summary that
+        // fails is logged as a row instead, so the replay shows it.
+        let rows: unknown[];
+        try {
+          rows = summarize(event.commandName, event.command);
+        } catch (error) {
+          rows = [
+            {
+              op: event.commandName,
+              collection: event.command[event.commandName],
+              summaryFailed:
+                error instanceof Error ? error.message : String(error),
+            },
+          ];
+        }
+        for (const row of rows) {
           const collection = (row as { collection?: unknown }).collection;
           if (typeof collection === 'string' && names.has(collection)) {
             seen.push(row);
