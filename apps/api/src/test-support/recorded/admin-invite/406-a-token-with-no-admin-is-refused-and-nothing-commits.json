@@ -1,0 +1,63 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "resetPassword",
+    "token": "<reset token 52>",
+    "email": "reset.admin@example.invalid",
+    "password": "<password B>"
+  },
+  "output": {
+    "threw": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "Invalid or expired reset link",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "admintokens",
+        "filter": {
+          "tokenHash": "<sha256 of reset token 52>",
+          "purpose": "reset",
+          "email": "reset.admin@example.invalid",
+          "usedAt": null,
+          "expiresAt": {
+            "$gt": {
+              "$date": "2099-11-15T11:46:00.000Z"
+            }
+          }
+        },
+        "update": {
+          "$set": {
+            "usedAt": {
+              "$date": "2099-11-15T11:46:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-11-15T11:46:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "wire": [
+      "findAndModify admintokens {\"findAndModify\":\"admintokens\",\"query\":{\"tokenHash\":\"<sha256 of reset token 52>\",\"purpose\":\"reset\",\"email\":\"reset.admin@example.invalid\",\"usedAt\":null,\"expiresAt\":{\"$gt\":{\"$date\":\"2099-11-15T11:46:00.000Z\"}}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"usedAt\":{\"$date\":\"2099-11-15T11:46:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T11:46:00.000Z\"}}},\"autocommit\":false,\"startTransaction\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}

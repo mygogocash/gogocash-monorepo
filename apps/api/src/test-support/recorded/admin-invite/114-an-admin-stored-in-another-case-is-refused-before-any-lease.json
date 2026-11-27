@@ -1,0 +1,51 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "invite",
+    "email": " TAKEN.ADMIN@example.invalid ",
+    "role": "editor",
+    "actor": {
+      "id": "synthetic-inviter-17",
+      "label": "inviter@example.invalid",
+      "role": "superadmin"
+    },
+    "scope": "<none>",
+    "access": "<HQ_ACCESS, the default>"
+  },
+  "output": {
+    "threw": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "An admin with this email already exists",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "email": "taken.admin@example.invalid"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"email\":\"taken.admin@example.invalid\"},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true,\"collation\":{\"locale\":\"en\",\"strength\":2}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}

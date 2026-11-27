@@ -1,0 +1,130 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "forgotPassword",
+    "email": "reset.admin@example.invalid"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "email": "reset.admin@example.invalid"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "delete",
+        "collection": "admintokens",
+        "filter": {
+          "$or": [
+            {
+              "adminId": {
+                "$oid": "17a001000000000000000004"
+              }
+            },
+            {
+              "email": "reset.admin@example.invalid"
+            }
+          ],
+          "purpose": "reset"
+        },
+        "limit": 0,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "delete admintokens {\"delete\":\"admintokens\",\"deletes\":[{\"q\":{\"$or\":[{\"adminId\":{\"$oid\":\"17a001000000000000000004\"}},{\"email\":\"reset.admin@example.invalid\"}],\"purpose\":\"reset\"},\"limit\":0}],\"ordered\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"email\":\"reset.admin@example.invalid\"},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true,\"collation\":{\"locale\":\"en\",\"strength\":2}}"
+    ],
+    "rows": {
+      "admintokens": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "17a00200000000000000002a"
+            },
+            "adminId": {
+              "$oid": "17a001000000000000000004"
+            },
+            "createdAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "email": "old.reset.address@example.invalid",
+            "expiresAt": {
+              "$date": "2099-11-15T10:37:00.000Z"
+            },
+            "purpose": "reset",
+            "role": null,
+            "sessionVersion": 3,
+            "tokenHash": "<sha256 of reset token 42>",
+            "updatedAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "usedAt": null
+          }
+        },
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "17a00200000000000000002b"
+            },
+            "adminId": {
+              "$oid": "17a001000000000000000008"
+            },
+            "createdAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "email": "reset.admin@example.invalid",
+            "expiresAt": {
+              "$date": "2099-11-15T10:37:00.000Z"
+            },
+            "purpose": "reset",
+            "role": null,
+            "sessionVersion": 3,
+            "tokenHash": "<sha256 of reset token 43>",
+            "updatedAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "usedAt": null
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": [
+      {
+        "failed": "AdminToken.create",
+        "nth": 1,
+        "call": [
+          {
+            "email": "reset.admin@example.invalid",
+            "purpose": "reset",
+            "adminId": "17a001000000000000000004",
+            "sessionVersion": 3,
+            "role": null,
+            "tokenHash": "<sha256 of random 32 bytes 1 of the step>",
+            "expiresAt": "2099-11-15T11:07:00.000Z",
+            "usedAt": null
+          }
+        ]
+      }
+    ]
+  }
+}

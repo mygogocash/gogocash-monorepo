@@ -1,0 +1,62 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "acceptInvite",
+    "token": "<invite token 29>",
+    "email": "accept.admin@example.invalid",
+    "password": "<password A>"
+  },
+  "output": {
+    "threw": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "Invalid or expired invitation",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admintokens",
+        "filter": {
+          "tokenHash": "<sha256 of invite token 29>",
+          "purpose": "invite",
+          "usedAt": null,
+          "expiresAt": {
+            "$gt": {
+              "$date": "2099-11-15T08:29:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_invite_states",
+        "filter": {
+          "email": "accept.admin@example.invalid"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_invite_states {\"find\":\"admin_invite_states\",\"filter\":{\"email\":\"accept.admin@example.invalid\"},\"limit\":1,\"singleBatch\":true}",
+      "find admintokens {\"find\":\"admintokens\",\"filter\":{\"tokenHash\":\"<sha256 of invite token 29>\",\"purpose\":\"invite\",\"usedAt\":null,\"expiresAt\":{\"$gt\":{\"$date\":\"2099-11-15T08:29:00.000Z\"}}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}
