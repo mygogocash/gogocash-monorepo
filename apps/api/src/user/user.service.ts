@@ -82,6 +82,12 @@ import {
   UserAccountPort,
   type UserAccountWriteOptions,
 } from './user-account.port';
+
+/**
+ * A member row as the account port answers it (#6399 Part 7a): the User
+ * fields as plain data, `_id` an ObjectId, never a Mongoose document.
+ */
+type UserRow = User & { _id: Types.ObjectId };
 import { Cron, CronExpression } from '@nestjs/schedule';
 import {
   getAdminAuth,
@@ -151,7 +157,7 @@ import {
   type MergeLinkRow,
   type MergedListRow,
 } from './merged-account';
-import { Model, Query, Types, isValidObjectId } from 'mongoose';
+import { Model, Types, isValidObjectId } from 'mongoose';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { UserIdentityService } from './user-identity.service';
 import { resolveLinkedMyCashbackIds } from './mycashback-link';
@@ -599,44 +605,46 @@ export class UserService {
   /** The member identity paths' store (#6399 Part 7a). */
   private readonly userAccountPort: UserAccountPort;
 
-  private readUser(
-    filter: Record<string, unknown>,
-  ): Query<UserDocument | null, UserDocument> {
-    return this.userAccountPort.findOne(filter) as unknown as Query<
-      UserDocument | null,
-      UserDocument
-    >;
+  /*
+   * #6926 fix round 1, L1: the port answers plain rows, never a Mongoose
+   * document or query, and these helpers say so. A caller that chains a
+   * query method, calls a document method or reads the `id` virtual on a
+   * moved method's answer no longer type-checks.
+   */
+  private readUser(filter: Record<string, unknown>): Promise<UserRow | null> {
+    return this.userAccountPort.findOne(
+      filter,
+    ) as unknown as Promise<UserRow | null>;
   }
 
-  private readUserById(id: unknown): Query<UserDocument | null, UserDocument> {
-    return this.userAccountPort.findById(id) as unknown as Query<
-      UserDocument | null,
-      UserDocument
-    >;
+  private readUserById(id: unknown): Promise<UserRow | null> {
+    return this.userAccountPort.findById(
+      id,
+    ) as unknown as Promise<UserRow | null>;
   }
 
   private writeUserById(
     id: unknown,
     update: object,
     options: UserAccountWriteOptions,
-  ): Query<UserDocument | null, UserDocument> {
+  ): Promise<UserRow | null> {
     return this.userAccountPort.modifyById(
       id,
       update as Record<string, unknown>,
       options,
-    ) as unknown as Query<UserDocument | null, UserDocument>;
+    ) as unknown as Promise<UserRow | null>;
   }
 
   private writeUserOne(
     filter: Record<string, unknown>,
     update: object,
     options: UserAccountWriteOptions,
-  ): Query<UserDocument | null, UserDocument> {
+  ): Promise<UserRow | null> {
     return this.userAccountPort.modifyOne(
       filter,
       update as Record<string, unknown>,
       options,
-    ) as unknown as Query<UserDocument | null, UserDocument>;
+    ) as unknown as Promise<UserRow | null>;
   }
 
   private duplicateKey(error: unknown): boolean {

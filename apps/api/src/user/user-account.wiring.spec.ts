@@ -440,6 +440,23 @@ describe('UserService member identity methods call the account port only (#6399 
     },
   );
 
+  /**
+   * Fix round 1, L1: the moved methods answer plain rows, and their types say
+   * so. tsc (the typecheck and the pre-push gate) fails this file if
+   * `findOne` answers a Mongoose query or document type again, because each
+   * `@ts-expect-error` below then has no error to expect.
+   */
+  it('a moved read answers a plain row to the compiler as well', () => {
+    const typeOnly = async (service: UserService) => {
+      const row = await service.findOne({ id_firebase: 'fb-member' });
+      // @ts-expect-error a plain row has no document method
+      await row?.save();
+      // @ts-expect-error findOne answers a Promise, not a Query
+      await service.findOne({ id_firebase: 'fb-member' }).lean();
+    };
+    expect(typeof typeOnly).toBe('function');
+  });
+
   it('the adapter injects the User model by its own token', () => {
     const declared = (
       (Reflect.getMetadata(
