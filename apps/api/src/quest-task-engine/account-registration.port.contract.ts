@@ -194,6 +194,26 @@ function byFirebase(
   return rows.find((row) => row.id_firebase === firebase);
 }
 
+/**
+ * Runs the terms delete again after the first call, once with a token and
+ * once without. MongoDB's `deleteOne` takes the first match in the order of
+ * the index its plan reads, not the first row stored: in
+ * `uniq_user_terms_acceptance` the target (version `2.2`, `SHA`) comes
+ * before the `SHA_OTHER` and `9.9` decoys. So a delete with a predicate
+ * missing can take the target and pass. Once the target is gone, such a
+ * delete takes a decoy on the next call, whatever order the store reads
+ * in, and both branches get that call.
+ */
+async function deleteTermsAgain(
+  harness: AccountRegistrationContractHarness,
+  key: RegistrationTermsKey,
+): Promise<void> {
+  await harness.transact((tx) =>
+    harness.port().deleteRegistrationTerms(key, tx),
+  );
+  await harness.port().deleteRegistrationTerms(key, null);
+}
+
 export function describeAccountRegistrationPortContract(
   name: string,
   harness: () => AccountRegistrationContractHarness,
@@ -543,13 +563,15 @@ export function describeAccountRegistrationPortContract(
     it('deletes the registration row by all four predicates and leaves one decoy per predicate', async () => {
       const { port, seedTerms, stored } = harness();
       // Each decoy differs from the target in one predicate alone, and is
-      // stored before it.
+      // stored before it. Stored order does not decide which row a delete
+      // with a missing predicate takes, so the delete runs again.
       await seedTerms(terms(DECOY, '2.2', SHA, 'registration'));
       await seedTerms(terms(MEMBER, '9.9', SHA, 'registration'));
       await seedTerms(terms(MEMBER, '2.2', SHA_OTHER, 'registration'));
       await seedTerms(terms(MEMBER, '2.2', SHA, 'registration'));
 
       await port().deleteRegistrationTerms(KEY, null);
+      await deleteTermsAgain(harness(), KEY);
 
       expect((await stored()).terms.map(termsLine).sort()).toEqual(
         [
@@ -568,6 +590,7 @@ export function describeAccountRegistrationPortContract(
       await seedTerms(terms(DECOY, '2.2', SHA, 'registration'));
 
       await port().deleteRegistrationTerms(KEY, null);
+      await deleteTermsAgain(harness(), KEY);
 
       expect((await stored()).terms.map(termsLine).sort()).toEqual(
         [
@@ -591,6 +614,7 @@ export function describeAccountRegistrationPortContract(
       expect((await stored()).terms).toHaveLength(2);
 
       await transact((tx) => port().deleteRegistrationTerms(KEY, tx));
+      await deleteTermsAgain(harness(), KEY);
       expect((await stored()).terms.map(termsLine)).toEqual([
         `${MEMBER}|9.9|SHA|registration`,
       ]);
