@@ -63,6 +63,13 @@ import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
  * is capped, so a capped step seeds limit + 1 matching rows plus one row
  * that fails the filter. Every other predicate has its own decoy row; the
  * retired uid's is another member who retired a different uid (99, 100).
+ * With the retired index flag on, each Firebase lookup answers held when a
+ * login field OR the retired list holds the uid, and each side has a row
+ * that matches through it alone: the retired list at 37 and 41, a login
+ * field at 107 and 108, where the other member holds the uid in `id_google`
+ * and no retired uid. At 109 and 110 the retired lookup is down and that
+ * row still answers held: the list is asked only after the login fields
+ * miss.
  * The `$type: 'string'` beside each uid equality is the partial index's
  * shape: no row matches the equality and fails it. A field that a filter
  * or an update can find missing has a row lacking it: the replace filter's
@@ -349,6 +356,34 @@ function retiredLookupDownModel(): Model<User> {
   } as never;
 }
 
+/**
+ * The real store for every lookup that sends no hint, and a retired lookup
+ * (the hinted one) that is down. A holder the login-field query finds must
+ * answer before the retired list is asked.
+ */
+function retiredLookupDownOver(real: Model<User>): Model<User> {
+  return {
+    exists: (filter: unknown) => {
+      let hinted = false;
+      const run = (): Promise<unknown> =>
+        hinted
+          ? Promise.reject(storeDown())
+          : real.exists(filter as never).exec();
+      const query = {
+        hint() {
+          hinted = true;
+          return query;
+        },
+        then: (
+          onOk?: (value: unknown) => unknown,
+          onErr?: (error: unknown) => unknown,
+        ) => run().then(onOk, onErr),
+      };
+      return query;
+    },
+  } as never;
+}
+
 function thrownAnswer(error: unknown): unknown {
   if (
     error &&
@@ -425,6 +460,7 @@ describeLocalMongo(
     let service: UserService;
     let down: UserService;
     let retiredDown: UserService;
+    let retiredOnlyDown: UserService;
     let avatarDown: UserService;
     let phoneOutboxDown: UserService;
 
@@ -558,6 +594,7 @@ describeLocalMongo(
       service = await buildService(users);
       down = await buildService(downModel());
       retiredDown = await buildService(retiredLookupDownModel());
+      retiredOnlyDown = await buildService(retiredLookupDownOver(users));
       avatarDown = await buildService(avatarUpdateDown(users));
       phoneOutboxDown = await buildService(users, outboxDownModel());
     });
@@ -2069,6 +2106,73 @@ describeLocalMongo(
       { id_telegram: 'tg-member' },
       () => service.countBy({ id_telegram: 'tg-member' }),
       () => seedUsers({ id_telegram: 'tg-member' }),
+    );
+
+    // With the index ready, each lookup answers held when a login field OR
+    // the retired list holds the uid. Steps 37 and 41 hold it only in the
+    // retired list. Here the other member, stored first, holds it only in
+    // `id_google` and has no retired uid, so the hinted partial index has no
+    // entry for that row: an answer taken from the retired list alone, or
+    // from one lookup hinted to that index, says free. The login-field query
+    // answers, and the retired list is not asked.
+    itStep(
+      '107-firebase-on-other-holds-google',
+      'with the index ready, another member holding the uid only in id_google counts',
+      'firebaseLoginHeldByAnotherAccount',
+      { userId: MEMBER.toHexString(), uid: 'uid-google', ready: true },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: 'true' }, () =>
+          service.firebaseLoginHeldByAnotherAccount(MEMBER, 'uid-google'),
+        ),
+      () => seedUsers({}, { id_google: 'uid-google' }),
+    );
+
+    itStep(
+      '108-firebase-any-on-holds-google',
+      'with the index ready, any account holding the uid only in id_google counts',
+      'firebaseLoginHeldByAnyAccount',
+      { uid: 'uid-google', ready: true },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: 'true' }, () =>
+          service.firebaseLoginHeldByAnyAccount('uid-google'),
+        ),
+      () => seedUsers({}, { id_google: 'uid-google' }),
+    );
+
+    // The same row with the retired lookup down. The login-field query runs
+    // on the real store and finds the holder, so both lookups answer held
+    // and the retired list is not asked. A lookup that asks the list first,
+    // or asks it as well, is refused here instead of answering.
+    itStep(
+      '109-firebase-on-other-holds-google-retired-down',
+      'with the index ready, a holder in a login field answers before the retired list is asked',
+      'firebaseLoginHeldByAnotherAccount',
+      {
+        userId: MEMBER.toHexString(),
+        uid: 'uid-google',
+        ready: true,
+        retiredLookup: 'down',
+      },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: 'true' }, () =>
+          retiredOnlyDown.firebaseLoginHeldByAnotherAccount(
+            MEMBER,
+            'uid-google',
+          ),
+        ),
+      () => seedUsers({}, { id_google: 'uid-google' }),
+    );
+
+    itStep(
+      '110-firebase-any-on-holds-google-retired-down',
+      'with the index ready, any holder in a login field answers before the retired list is asked',
+      'firebaseLoginHeldByAnyAccount',
+      { uid: 'uid-google', ready: true, retiredLookup: 'down' },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: 'true' }, () =>
+          retiredOnlyDown.firebaseLoginHeldByAnyAccount('uid-google'),
+        ),
+      () => seedUsers({}, { id_google: 'uid-google' }),
     );
   },
 );
