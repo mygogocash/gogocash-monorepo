@@ -28,7 +28,8 @@ export type ContractAdmin = {
   email: string;
   password: string;
   role?: string;
-  session_version?: number;
+  /** A null is stored only as a raw write would (the schema needs a number). */
+  session_version?: number | null;
   scope?: Row;
 };
 
@@ -354,6 +355,22 @@ export function describeAdminInvitePortContract(
         expect(byId(rows, contractId(1))).not.toHaveProperty('session_version');
       });
 
+      // #7091 re-check N2: the version-0 filter's `$exists: false` takes an
+      // admin with no generation, never one stored with a null generation.
+      it('does not match generation 0 to an admin stored with a null generation, and writes nothing', async () => {
+        await h.store({
+          admins: [
+            admin(1, OTHER, { session_version: null }),
+            admin(2, EMAIL, { session_version: null }),
+          ],
+        });
+        const before = await h.admins();
+        expect(
+          await h.run((tx) => h.port().resetAdminPassword(write(0), tx)),
+        ).toEqual({ matchedCount: 0 });
+        expect(await h.admins()).toEqual(before);
+      });
+
       it('matches nothing, and writes nothing, for a generation the admin moved past', async () => {
         await h.store({
           admins: [admin(1, OTHER), admin(2, EMAIL, { session_version: 4 })],
@@ -510,6 +527,31 @@ export function describeAdminInvitePortContract(
           expect((await h.states())[1]).toEqual(expected);
         },
       );
+
+      // #7091 re-check L1: the upsert's insert-only fields go to a row it
+      // creates, never to a row it takes, so a free state stored with no
+      // `activeTokenHash` field still has none once the lease is taken.
+      it('takes a free state stored with no activeTokenHash field and stores no such field', async () => {
+        await h.store({
+          states: [
+            freeDecoy(),
+            without(state(2, EMAIL), 'activeTokenHash') as ContractState,
+          ],
+        });
+        expect(await h.port().acquireInviteLease(request())).toEqual({
+          email: EMAIL,
+          activeTokenHash: null,
+          leaseOwner: 'lease-owner-1',
+          leaseExpiresAt: plus(NOW, 120_000),
+        });
+        const stored = (await h.states())[1];
+        expect(stored).not.toHaveProperty('activeTokenHash');
+        expect(stored).toEqual({
+          email: EMAIL,
+          leaseOwner: 'lease-owner-1',
+          leaseExpiresAt: plus(NOW, 120_000),
+        });
+      });
 
       it('answers held, and writes nothing, while a lease ends a millisecond after this instant', async () => {
         const held = state(2, EMAIL, {
@@ -673,6 +715,35 @@ export function describeAdminInvitePortContract(
           leaseExpiresAt: null,
         });
       });
+
+      // #7091 re-check H2: a state that names no active token is still a
+      // state, never "no state": the service refuses every invite of an
+      // email whose state names none.
+      it.each([
+        ['a null activeTokenHash', state(2, EMAIL, { activeTokenHash: null })],
+        [
+          'no activeTokenHash field',
+          without(state(2, EMAIL), 'activeTokenHash') as ContractState,
+        ],
+      ])(
+        'answers a state stored with %s as a state with no active token, past another email stored first',
+        async (_label, stored) => {
+          await h.store({
+            states: [
+              state(1, OTHER, { activeTokenHash: 'hash-of-the-decoy' }),
+              stored,
+            ],
+          });
+          const found = await h.port().findInviteState(EMAIL);
+          expectExactPortRow(found, STATE_KEYS);
+          expect(found).toEqual({
+            email: EMAIL,
+            activeTokenHash: null,
+            leaseOwner: null,
+            leaseExpiresAt: null,
+          });
+        },
+      );
 
       it('answers null for an email with no state', async () => {
         await h.store({ states: [state(1, OTHER)] });
