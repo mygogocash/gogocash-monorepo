@@ -124,6 +124,19 @@ export type VerifiedRegistrationResult = {
   source_event_id?: string;
 };
 
+/**
+ * The User schema's ObjectId paths besides `_id` (user.schema.ts): one id
+ * each, then lists of ids. The port answers them as hex strings.
+ */
+const USER_OBJECT_ID_PATHS = [
+  'merged_into_user_id',
+  'deletion_follows_user_id',
+] as const;
+const USER_OBJECT_ID_LIST_PATHS = [
+  'merged_account_ids',
+  'mycashback_linked_ids',
+] as const;
+
 function stableValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stableValue);
   if (value && typeof value === 'object' && !(value instanceof Date)) {
@@ -778,16 +791,31 @@ export class AccountRegistrationService {
 
   /**
    * The port answers plain rows whose ids are hex strings. Callers get the
-   * account as before the move: `_id` an ObjectId. A hex string matches
-   * nothing on a Mixed path (Point.user_id, Point.referral_id,
-   * UserIdentity.user_id) and is stored as a string there.
+   * account as before the move: `_id` and every other ObjectId path the
+   * User schema declares hold ObjectIds. A hex string matches nothing on a
+   * Mixed path (Point.user_id, Point.referral_id, UserIdentity.user_id) and
+   * is stored as a string there.
    */
   private withCallerUser(
     result: VerifiedRegistrationResult,
   ): VerifiedRegistrationResult {
     const user = result.user as Record<string, unknown> | null | undefined;
     const id = storedObjectId(user?._id);
-    return user && id ? { ...result, user: { ...user, _id: id } } : result;
+    if (!user || !id) return result;
+    const restored: Record<string, unknown> = { ...user, _id: id };
+    for (const path of USER_OBJECT_ID_PATHS) {
+      const value = storedObjectId(user[path]);
+      if (value) restored[path] = value;
+    }
+    for (const path of USER_OBJECT_ID_LIST_PATHS) {
+      const list = user[path];
+      if (Array.isArray(list)) {
+        restored[path] = list.map(
+          (item: unknown) => storedObjectId(item) ?? item,
+        );
+      }
+    }
+    return { ...result, user: restored };
   }
 
   private portUser(document: Record<string, unknown>): RegistrationUserWrite {

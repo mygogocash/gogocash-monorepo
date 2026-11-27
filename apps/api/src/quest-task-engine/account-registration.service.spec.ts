@@ -424,13 +424,18 @@ describe('AccountRegistrationService', () => {
       },
     ],
   ])(
-    'hands callers the _id of %s as an ObjectId when the port answers a hex string',
+    'hands callers the _id and every other User ObjectId path of %s as ObjectIds when the port answers hex strings',
     async (_label, taskV2, transactionError, answer) => {
       process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: taskV2 };
       const mocks = makeService({ transactionError });
+      const linked = referrerId.toHexString();
       answer(mocks.port, {
         _id: refereeId.toHexString(),
         id_firebase: 'firebase-new',
+        merged_into_user_id: linked,
+        deletion_follows_user_id: linked,
+        merged_account_ids: [linked],
+        mycashback_linked_ids: [linked],
       });
 
       const result = await mocks.service.registerVerified({
@@ -438,10 +443,22 @@ describe('AccountRegistrationService', () => {
         referral_id: undefined,
       });
 
-      const id = (result.user as { _id: unknown })._id;
+      const user = result.user as Record<string, unknown>;
+      const id = user._id;
       expect(id).toBeInstanceOf(Types.ObjectId);
       expect((id as Types.ObjectId).equals(refereeId)).toBe(true);
       expect(result.user).toMatchObject({ id_firebase: 'firebase-new' });
+      // The User schema's other ObjectId paths (user.schema.ts:433-546).
+      for (const path of ['merged_into_user_id', 'deletion_follows_user_id']) {
+        expect(user[path]).toBeInstanceOf(Types.ObjectId);
+        expect((user[path] as Types.ObjectId).equals(referrerId)).toBe(true);
+      }
+      for (const path of ['merged_account_ids', 'mycashback_linked_ids']) {
+        const list = user[path] as unknown[];
+        expect(list).toHaveLength(1);
+        expect(list[0]).toBeInstanceOf(Types.ObjectId);
+        expect((list[0] as Types.ObjectId).equals(referrerId)).toBe(true);
+      }
     },
   );
 
