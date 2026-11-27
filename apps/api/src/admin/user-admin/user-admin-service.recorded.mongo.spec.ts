@@ -95,6 +95,17 @@ import { UserAdminService } from './user-admin-service';
  * (another name in 401, another role in 1001), so that read losing its `_id`
  * clause changes the audit row.
  *
+ * THE ADMIN WITHOUT AN EMAIL. The two email reads (sign-in and the MCP
+ * lookup) also meet admin 6 first: an admin stored without an email, with its
+ * own id and the target's name, role, generation and scope. A read whose
+ * email clause also matched a missing email (`$exists: false`, or `$in` with
+ * null) and reached admin 6 first would answer it: in 116 and 206 the email
+ * is the target's and admin 6 holds a hash of password C, so such a sign-in
+ * is refused and such a lookup answers admin 6. In 117 and 207 the email
+ * matches no admin, so admin 6 is the only row such a read finds, in any
+ * order: such a lookup answers it, and in 117 admin 6 holds a hash of the
+ * password given, so such a sign-in succeeds as admin 6.
+ *
  * GUARDS AND ORDER. Admin 3 stored between a read that found nothing and the
  * write after it (414, 1011) shows the read's own refusal, which the write's
  * `!updated` check would otherwise hide. Where two refusals hold at once, the
@@ -397,6 +408,21 @@ function pair(target: Row = {}, twin: Row = {}): Row[] {
   ];
 }
 
+/**
+ * Admin 6, a legacy admin stored without an email: its own id, a hash of
+ * `password`, and the target's name, role, generation and scope. The key is
+ * left out, not set to undefined (the driver would store that as null). The
+ * kit stores a step's rows with the driver's own insert, so no Mongoose
+ * default or required-field check touches it; the email index is unique and
+ * not sparse, so one such row fits.
+ */
+function emaillessAdmin(password: string): Row {
+  return without(
+    adminRow(6, { username: 'Synthetic Admin 2', password }),
+    'email',
+  );
+}
+
 // --- what a call answered ---
 
 const scrub = (text: string) =>
@@ -696,6 +722,12 @@ describeLocalMongo(
       (): Row[] =>
         pair(target, twin);
 
+    /** Admin 6, without an email, stored before the twin and the target. */
+    const emaillessFirstWorld = (password: string) => (): Row[] => [
+      emaillessAdmin(password),
+      ...pair(),
+    ];
+
     // --- sign-in ---
 
     const login = (
@@ -833,6 +865,24 @@ describeLocalMongo(
       login('115-with-no-client-key-the-lockout-is-keyed-to-the-default', {
         clientKey: null,
       });
+
+      // Admin 6, stored first, has no email and a hash of password C: a read
+      // whose email clause also matched a missing email, and reached admin 6
+      // first, would answer it, and password A fails on it.
+      login(
+        '116-an-admin-stored-first-without-an-email-is-passed-over-and-admin-2-signs-in',
+        {},
+        { admins: emaillessFirstWorld(HASH.C) },
+      );
+
+      // The email matches no admin, and admin 6 (no email) holds a hash of the
+      // password given: a read that also matched a missing email would find
+      // admin 6 alone and sign in as it, in whatever order it read.
+      login(
+        '117-an-unknown-email-is-refused-though-an-admin-without-an-email-has-that-password',
+        { email: 'nobody@example.invalid' },
+        { admins: emaillessFirstWorld(HASH.A) },
+      );
     });
 
     // --- the admin by email (MCP exchange) ---
@@ -865,6 +915,19 @@ describeLocalMongo(
       byEmail('205-the-read-fails', 'admin-2@example.invalid', {
         installs: [failQuery(UserAdmin.name, 'findOne', 1)],
       });
+      // Admin 6, stored first, has no email: a read whose email clause also
+      // matched a missing email, and reached admin 6 first, would answer it.
+      byEmail(
+        '206-an-admin-stored-first-without-an-email-is-passed-over-for-the-exact-email',
+        'admin-2@example.invalid',
+        { admins: emaillessFirstWorld(HASH.C) },
+      );
+      // The email matches no admin: such a read would answer admin 6 alone.
+      byEmail(
+        '207-an-unknown-email-answers-null-though-an-admin-without-an-email-is-stored',
+        'nobody@example.invalid',
+        { admins: emaillessFirstWorld(HASH.C) },
+      );
     });
 
     // --- the admin by id (GET /admin/profile) ---

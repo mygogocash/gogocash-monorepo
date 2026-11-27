@@ -1,0 +1,59 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "findByEmail",
+    "email": "admin-2@example.invalid"
+  },
+  "output": {
+    "answered": {
+      "_id": {
+        "$oid": "14a001000000000000000002"
+      },
+      "username": "Synthetic Admin 2",
+      "email": "admin-2@example.invalid",
+      "role": "superadmin",
+      "session_version": 3,
+      "scope": {
+        "kind": "hq",
+        "regionIds": [],
+        "countryCodes": []
+      },
+      "createdAt": {
+        "$date": "2099-11-01T05:00:00.000Z"
+      },
+      "updatedAt": {
+        "$date": "2099-11-01T05:00:00.000Z"
+      },
+      "__v": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "email": {
+            "$eq": "admin-2@example.invalid"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"email\":{\"$eq\":\"admin-2@example.invalid\"}},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}
