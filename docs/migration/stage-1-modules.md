@@ -29,17 +29,17 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2526 | 429 | - | - | - |
-| Moved, in adapter files | 1224 | 155 | - | - | - |
-| Remaining | 1302 | 274 | 222.8 | 229.7 | 495.5 |
+| All model calls | 2522 | 426 | - | - | - |
+| Moved, in adapter files | 1247 | 168 | - | - | - |
+| Remaining | 1275 | 258 | 217.2 | 223.8 | 482.9 |
 | Remaining, in locked files | 707 | 152 | 121.3 | 125.1 | 269.8 |
-| Remaining, not in locked files | 595 | 122 | 101.5 | 104.6 | 225.7 |
+| Remaining, not in locked files | 568 | 106 | 95.8 | 98.8 | 213.1 |
 | Remaining, in folders on the lint list | 78 | 4 | 12.1 | 12.5 | 26.9 |
-| Remaining, in folders not on the lint list | 1224 | 270 | 210.8 | 217.2 | 468.6 |
+| Remaining, in folders not on the lint list | 1197 | 254 | 205.1 | 211.4 | 456.0 |
 
-Totals: 2526 model calls in 99 folders, 1224 moved (in adapter files), 1302 remaining, 274 of them passing a session, 707 remaining in locked files, 78 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 222.8, 229.7, 495.5.
+Totals: 2522 model calls in 99 folders, 1247 moved (in adapter files), 1275 remaining, 258 of them passing a session, 707 remaining in locked files, 78 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 217.2, 223.8, 482.9.
 
-Also: 211 distinct model names in 308 files.
+Also: 211 distinct model names in 307 files.
 
 ## Options
 
@@ -50,11 +50,11 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 1302 | 274 | 707 | 54.3 | 222.8 | 229.7 | 495.5 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 595 | 122 | 0 | 0.0 | 101.5 | 104.6 | 225.7 |
+| a. All remaining calls | Every call not yet in an adapter file | 1275 | 258 | 707 | 55.5 | 217.2 | 223.8 | 482.9 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 568 | 106 | 0 | 0.0 | 95.8 | 98.8 | 213.1 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 707 | 152 | 707 | 100.0 | 121.3 | 125.1 | 269.8 |
 | c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 157 | 0 | 9 | 5.7 | 23.5 | 24.2 | 52.2 |
-| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1145 | 274 | 698 | 61.0 | 199.3 | 205.5 | 443.2 |
+| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1118 | 258 | 698 | 62.4 | 193.7 | 199.6 | 430.6 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
 
@@ -67,9 +67,9 @@ Per-unit alternatives for row a. A unit is a model, with its port, adapter and c
 
 | Unit | Units still to move | Parts without contract suites (low to high) | Parts with contract suites (low to high) |
 | --- | --- | --- | --- |
-| d1. One port per (folder, model) pair still to move, four plain modules | 246 | 87.9 to 149.4 | 206.0 to 338.3 |
+| d1. One port per (folder, model) pair still to move, four plain modules | 244 | 87.2 to 148.2 | 204.3 to 335.5 |
 | d2. One port per model name across the API, four plain modules | 120 | 42.9 to 72.9 | 100.5 to 165.0 |
-| d3. One port per (folder, model) pair, money module in the band | 246 | 87.9 to 276.8 | 206.0 to 548.6 |
+| d3. One port per (folder, model) pair, money module in the band | 244 | 87.2 to 274.5 | 204.3 to 544.1 |
 | d4. One port per model name across the API, money module in the band | 120 | 42.9 to 135.0 | 100.5 to 267.6 |
 
 Calls per model, the ten folders with the most remaining calls (remaining calls over distinct models still called outside an adapter file):
@@ -81,11 +81,11 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | user | 119 | 26 | 4.6 |
 | brand | 100 | 11 | 9.1 |
 | admin | 69 | 13 | 5.3 |
-| quest-provisional-score | 63 | 9 | 7.0 |
 | quest-task-engine | 62 | 14 | 4.4 |
 | catalog | 60 | 9 | 6.7 |
 | admin/referrals | 51 | 11 | 4.6 |
 | admin/rewards | 41 | 8 | 5.1 |
+| quest-provisional-score | 36 | 7 | 5.1 |
 
 ## By module folder
 
@@ -101,8 +101,8 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | brand | 100 | 0 | 100 | 22 | 11 | 4 | partly (91) | no | 17.2 | 17.7 | 38.3 |  |
 | offer | 99 | 86 | 13 | 1 | 21 | 15 | no | no | 2.0 | 2.1 | 4.6 |  |
 | quest-task-engine | 95 | 33 | 62 | 29 | 18 | 10 | partly (4) | no | 12.2 | 12.6 | 27.2 |  |
-| quest-provisional-score | 63 | 0 | 63 | 23 | 9 | 7 | no | no | 11.8 | 12.1 | 26.2 |  |
 | catalog | 60 | 0 | 60 | 2 | 9 | 2 | yes | no | 9.2 | 9.5 | 20.4 |  |
+| quest-provisional-score | 59 | 23 | 36 | 7 | 9 | 6 | no | no | 6.1 | 6.3 | 13.6 |  |
 | admin/brand-grouping | 53 | 49 | 4 | 3 | 6 | 3 | no | no | 0.9 | 0.9 | 2.0 |  |
 | admin/referrals | 51 | 0 | 51 | 12 | 11 | 2 | yes | no | 8.9 | 9.1 | 19.7 |  |
 | notification-campaign | 47 | 37 | 10 | 0 | 7 | 9 | no | no | 1.5 | 1.5 | 3.3 |  |
@@ -369,15 +369,6 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | quest-task-engine | Membership | 1 | 1 |
 | quest-task-engine | ReferralClaim | 1 | 1 |
 | quest-task-engine | TermsDecision | 1 | 1 |
-| quest-provisional-score | QuestProvisionalScoreJob | 11 | 2 |
-| quest-provisional-score | Quest | 10 | 5 |
-| quest-provisional-score | QuestConversionScoreState | 10 | 5 |
-| quest-provisional-score | QuestProvisionalScoreLease | 10 | 0 |
-| quest-provisional-score | Conversion | 6 | 1 |
-| quest-provisional-score | Point | 6 | 3 |
-| quest-provisional-score | QuestUserScoreProjection | 5 | 2 |
-| quest-provisional-score | QuestConversionScoreEvent | 4 | 4 |
-| quest-provisional-score | Offer | 1 | 1 |
 | catalog | CatalogProduct | 18 | 1 |
 | catalog | CommerceOrder | 11 | 1 |
 | catalog | Brand | 8 | 0 |
@@ -387,6 +378,15 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | catalog | Offer | 3 | 0 |
 | catalog | User | 3 | 0 |
 | catalog | InventoryReservation | 2 | 0 |
+| quest-provisional-score | QuestProvisionalScoreJob | 11 | 2 |
+| quest-provisional-score | QuestConversionScoreState | 10 | 5 |
+| quest-provisional-score | Quest | 9 | 4 |
+| quest-provisional-score | QuestProvisionalScoreLease | 9 | 0 |
+| quest-provisional-score | Conversion | 6 | 1 |
+| quest-provisional-score | Point | 5 | 2 |
+| quest-provisional-score | QuestUserScoreProjection | 5 | 2 |
+| quest-provisional-score | QuestConversionScoreEvent | 3 | 3 |
+| quest-provisional-score | Offer | 1 | 1 |
 | admin/brand-grouping | Offer | 18 | 0 |
 | admin/brand-grouping | Brand | 13 | 0 |
 | admin/brand-grouping | BrandGrouping | 8 | 0 |
