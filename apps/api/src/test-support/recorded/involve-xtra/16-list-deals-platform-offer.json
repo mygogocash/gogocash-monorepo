@@ -1,0 +1,142 @@
+{
+  "call": {
+    "method": "listDeals",
+    "platformOfferId": true
+  },
+  "output": {
+    "page": 1,
+    "limit": 20,
+    "total": 3,
+    "totalPages": 1,
+    "data": [
+      {
+        "_id": "65e000000000000000000010",
+        "campaignBannerId": 901,
+        "offerName": "Shopee Thailand",
+        "campaignName": "TH Voucher",
+        "voucherCode": "THSAVE",
+        "country": "Thailand",
+        "categoryKey": "fashion",
+        "dateEnd": "2026-12-31T23:59:59.000Z",
+        "offerId": "65c000000000000000000002"
+      },
+      {
+        "_id": "65e000000000000000000020",
+        "campaignBannerId": 911,
+        "offerName": "Shopee Thailand",
+        "campaignName": "TH Open Null",
+        "voucherCode": "TH-OPEN-NULL",
+        "country": "Thailand",
+        "categoryKey": "fashion",
+        "dateEnd": null,
+        "offerId": "65c000000000000000000002"
+      },
+      {
+        "_id": "65e000000000000000000021",
+        "campaignBannerId": 912,
+        "offerName": "Shopee Thailand",
+        "campaignName": "TH Open Missing",
+        "voucherCode": "TH-OPEN-MISSING",
+        "country": "Thailand",
+        "categoryKey": "fashion",
+        "offerId": "65c000000000000000000002"
+      }
+    ]
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "involve_campaigns",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "dateEnd": null
+                },
+                {
+                  "dateEnd": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "dateEnd": {
+                    "$gte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ],
+              "source": "involve_campaigns",
+              "country": "Thailand",
+              "active": true,
+              "offerId": {
+                "$oid": "65c000000000000000000002"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "involve_campaigns",
+        "filter": {
+          "$or": [
+            {
+              "dateEnd": null
+            },
+            {
+              "dateEnd": {
+                "$exists": false
+              }
+            },
+            {
+              "dateEnd": {
+                "$gte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "source": "involve_campaigns",
+          "country": "Thailand",
+          "active": true,
+          "offerId": {
+            "$oid": "65c000000000000000000002"
+          }
+        },
+        "limit": 20,
+        "sort": {
+          "dateEnd": -1
+        },
+        "projection": {
+          "campaignBannerId": 1,
+          "offerName": 1,
+          "campaignName": 1,
+          "description": 1,
+          "voucherCode": 1,
+          "bannerImageUrl": 1,
+          "categoryKey": 1,
+          "withBanner": 1,
+          "dateEnd": 1,
+          "offerId": 1,
+          "country": 1
+        }
+      }
+    ],
+    "shopRows": [],
+    "campaignRows": [],
+    "partnerCalls": [],
+    "analyticsCalls": []
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "call": {
+    "method": "memberRateFeePercent",
+    "feeModel": "absent"
+  },
+  "output": 30,
+  "effects": {
+    "logs": [],
+    "commands": [],
+    "shopRows": [],
+    "campaignRows": [],
+    "partnerCalls": [],
+    "analyticsCalls": []
+  }
+}

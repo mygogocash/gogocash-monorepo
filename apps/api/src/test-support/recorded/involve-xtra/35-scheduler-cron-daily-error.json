@@ -1,0 +1,35 @@
+{
+  "call": {
+    "method": "dailyCampaigns",
+    "CRON_ENABLED": "unset",
+    "partnerError": true
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "error",
+        "message": "daily Xtra campaigns sync failed: partner down"
+      }
+    ],
+    "commands": [],
+    "shopRows": [],
+    "campaignRows": [],
+    "partnerCalls": [
+      {
+        "url": "https://api.involve.asia/api/campaigns/all",
+        "body": {
+          "filters": {
+            "coupons_only": true,
+            "country": "Thailand"
+          },
+          "limit": 100,
+          "page": 1
+        }
+      }
+    ],
+    "analyticsCalls": []
+  }
+}

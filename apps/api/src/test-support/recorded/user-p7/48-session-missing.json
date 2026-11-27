@@ -1,0 +1,78 @@
+{
+  "call": {
+    "service": "UserService",
+    "method": "incrementSessionVersion",
+    "args": {
+      "id": "639907a00000000000000099",
+      "revokedAt": "2026-11-16T06:00:00.000Z"
+    }
+  },
+  "output": {
+    "result": null
+  },
+  "effects": {
+    "warnings": [],
+    "users": [],
+    "visits": [],
+    "funnels": [],
+    "outbox": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "639907a00000000000000099"
+          }
+        },
+        "update": {
+          "$set": {
+            "sessions_revoked_at": {
+              "$date": "2026-11-16T06:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-16T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "session_version": 1
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralfunneldays",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "call": {
+    "method": "syncShopeeXtra",
+    "emptyFeed": true
+  },
+  "output": {
+    "source": "involve_shopeextra",
+    "pages": 1,
+    "fetched": 0,
+    "upserted": 0,
+    "skipped": 0,
+    "softDeleted": 0
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "warn",
+        "message": "shopeextra sync returned 0 shops; skipping soft-delete sweep (empty-guard)"
+      },
+      {
+        "level": "warn",
+        "message": "involve-xtra sync involve_shopeextra: 0 rows fetched over 1 page(s)"
+      }
+    ],
+    "commands": [],
+    "shopRows": [],
+    "campaignRows": [],
+    "partnerCalls": [
+      {
+        "url": "https://api.involve.asia/api/shopeextra/all",
+        "body": {
+          "filters": {
+            "country": "Thailand",
+            "sort_type": "default"
+          },
+          "limit": 200,
+          "page": 1
+        }
+      }
+    ],
+    "analyticsCalls": [
+      [
+        "involve_xtra_sync",
+        {
+          "platform": "api",
+          "anonymousId": "system:involve-xtra"
+        },
+        {
+          "source": "involve_shopeextra",
+          "pages": 1,
+          "fetched": 0,
+          "upserted": 0,
+          "skipped": 0,
+          "soft_deleted": 0
+        }
+      ]
+    ]
+  }
+}

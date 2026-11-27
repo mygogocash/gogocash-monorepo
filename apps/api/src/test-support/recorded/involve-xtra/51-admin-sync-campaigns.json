@@ -1,0 +1,210 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/admin/involve-xtra/sync-campaigns"
+  },
+  "output": {
+    "status": 201,
+    "body": {
+      "source": "involve_campaigns",
+      "pages": 1,
+      "fetched": 1,
+      "upserted": 1,
+      "skipped": 0,
+      "softDeleted": 2
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "log",
+        "message": "manual trigger: syncCampaigns"
+      },
+      {
+        "level": "log",
+        "message": "involve-xtra sync involve_campaigns: fetched=1 upserted=1 skipped=0 softDeleted=2 pages=1"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "offer_name": "Shopee Thailand"
+            },
+            {
+              "offer_name_display": "Shopee Thailand"
+            }
+          ]
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "involve_campaigns",
+        "filter": {
+          "source": "involve_campaigns",
+          "campaignBannerId": 55
+        },
+        "update": {
+          "$setOnInsert": {
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T05:51:00.000Z"
+            }
+          },
+          "$set": {
+            "source": "involve_campaigns",
+            "campaignBannerId": 55,
+            "country": "Thailand",
+            "offerName": "Shopee Thailand",
+            "voucherCode": "SAVE20",
+            "trackingLink": "https://invl.me/deal",
+            "categoryKey": null,
+            "withBanner": false,
+            "sourceHash": "0438d71ef23e9b17afd4796cb3f24a4832aad7259e89d88b6f76535b2538c3d9",
+            "offerId": null,
+            "active": true,
+            "syncedAt": {
+              "$date": "2026-11-15T05:51:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:51:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "involve_campaigns",
+        "filter": {
+          "source": "involve_campaigns",
+          "campaignBannerId": {
+            "$nin": [
+              55
+            ]
+          },
+          "active": true
+        },
+        "update": {
+          "$set": {
+            "active": false,
+            "syncedAt": {
+              "$date": "2026-11-15T05:51:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:51:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true
+      }
+    ],
+    "shopRows": [],
+    "campaignRows": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e000000000000000000800"
+          },
+          "active": true,
+          "campaignBannerId": 55,
+          "categoryKey": null,
+          "country": "Thailand",
+          "offerId": null,
+          "offerName": "Shopee Thailand",
+          "source": "involve_campaigns",
+          "sourceHash": "0438d71ef23e9b17afd4796cb3f24a4832aad7259e89d88b6f76535b2538c3d9",
+          "syncedAt": {
+            "$date": "2026-11-15T05:51:00.000Z"
+          },
+          "trackingLink": "https://invl.me/deal",
+          "updatedAt": {
+            "$date": "2026-11-15T05:51:00.000Z"
+          },
+          "voucherCode": "SAVE20",
+          "withBanner": false
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e000000000000000000801"
+          },
+          "active": false,
+          "campaignBannerId": 8001,
+          "country": "Thailand",
+          "source": "involve_campaigns",
+          "syncedAt": {
+            "$date": "2026-11-15T05:51:00.000Z"
+          },
+          "trackingLink": "https://invl.me/old-deal",
+          "updatedAt": {
+            "$date": "2026-11-15T05:51:00.000Z"
+          },
+          "voucherCode": "OLD"
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e000000000000000000804"
+          },
+          "active": false,
+          "country": "Thailand",
+          "source": "involve_campaigns",
+          "syncedAt": {
+            "$date": "2026-11-15T05:51:00.000Z"
+          },
+          "trackingLink": "https://invl.me/no-banner-id",
+          "updatedAt": {
+            "$date": "2026-11-15T05:51:00.000Z"
+          },
+          "voucherCode": "NOBANNERID"
+        }
+      }
+    ],
+    "partnerCalls": [
+      {
+        "url": "https://api.involve.asia/api/campaigns/all",
+        "body": {
+          "filters": {
+            "coupons_only": true,
+            "country": "Thailand"
+          },
+          "limit": 100,
+          "page": 1
+        }
+      }
+    ],
+    "analyticsCalls": [
+      [
+        "involve_xtra_sync",
+        {
+          "platform": "api",
+          "anonymousId": "system:involve-xtra"
+        },
+        {
+          "source": "involve_campaigns",
+          "pages": 1,
+          "fetched": 1,
+          "upserted": 1,
+          "skipped": 0,
+          "soft_deleted": 2
+        }
+      ]
+    ]
+  }
+}

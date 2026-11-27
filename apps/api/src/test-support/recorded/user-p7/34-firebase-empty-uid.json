@@ -1,0 +1,56 @@
+{
+  "call": {
+    "service": "UserService",
+    "method": "firebaseLoginHeldByAnotherAccount",
+    "args": {
+      "userId": "639907a00000000000000001",
+      "uid": "   "
+    }
+  },
+  "output": {
+    "threw": "Error",
+    "message": "A Firebase login lookup needs a non-empty uid.",
+    "code": null
+  },
+  "effects": {
+    "warnings": [],
+    "users": [],
+    "visits": [],
+    "funnels": [],
+    "outbox": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralfunneldays",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}
