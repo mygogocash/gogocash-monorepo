@@ -1,0 +1,5 @@
+# Store a row of each real value of an optional field a count filters on
+
+- Lesson: When a money read or count matches an optional field by equality, and the code writes that field with more than one real value, store a row of each real value with every other key matching, as well as a row that lacks the field. A row without the field cannot tell `= X` from `$exists: true`; only a row of another real value can. For the score-event count that means a natural event (no `event_kind`), a replay (`score_transition_replay`) and a compensation (`operator_compensation`), all with the same quest, conversion, version and hash.
+- Why: On #6905 the compensation count's `event_kind: 'operator_compensation'` was pinned only by step 79's natural event, which lacks the field, so OWN3 (`event_kind: { $exists: true }`, which also counts replays) changed nothing but the command log. Fix round 3 stored step 68's generation-1 replay with the count's four keys: OWN3 then counts 2, writes generation 2 and commits where the code refuses.
+- Source: #6905
