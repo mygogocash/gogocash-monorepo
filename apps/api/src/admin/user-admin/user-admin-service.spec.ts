@@ -19,6 +19,8 @@ import {
   AdminLoginLockout,
 } from './admin-login-lockout';
 import { MongoAdminLoginLockoutAdapter } from './admin-login-lockout.mongo.adapter';
+import { MongoAdminAccountsAdapter } from './admin-accounts.mongo.adapter';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 
 const actor = { id: 'admin-1', label: 'owner@gogocash.co' };
 
@@ -26,7 +28,7 @@ describe('UserAdminService activity provenance', () => {
   const append = jest.fn().mockResolvedValue(undefined);
   const create = jest.fn();
   const service = new UserAdminService(
-    { create } as never,
+    new MongoAdminAccountsAdapter({ create } as never),
     {} as never,
     { append } as never,
   );
@@ -150,14 +152,18 @@ describe('UserAdminService own-profile updates', () => {
       }),
     };
     const append = jest.fn().mockResolvedValue(undefined);
-    const findById = jest.fn().mockReturnValue({
+    // #6402 Part 14: the adapter's id read selects '-password' (the same
+    // command main sent, which relied on the schema's select: false).
+    const previousRead = {
+      select: jest.fn(() => previousRead),
       exec: jest.fn().mockResolvedValue(previous),
-    });
+    };
+    const findById = jest.fn().mockReturnValue(previousRead);
     const findByIdAndUpdate = jest.fn().mockReturnValue({
       exec: jest.fn().mockResolvedValue(updated),
     });
     const service = new UserAdminService(
-      { findById, findByIdAndUpdate } as never,
+      new MongoAdminAccountsAdapter({ findById, findByIdAndUpdate } as never),
       {} as never,
       { append } as never,
     );
@@ -203,15 +209,15 @@ describe('UserAdminService own-profile updates', () => {
     const startSession = jest.fn();
     const appendRequired = jest.fn();
     const service = new UserAdminService(
-      {
+      new MongoAdminAccountsAdapter({
         findById: jest.fn().mockReturnValue({
           select: jest.fn().mockReturnValue({ exec }),
         }),
         updateOne,
-      } as never,
+      } as never),
       {} as never,
       { append: jest.fn(), appendRequired } as never,
-      { startSession } as never,
+      new MongoTransactionAdapter({ startSession } as never),
     );
 
     await expect(
@@ -242,15 +248,15 @@ describe('UserAdminService own-profile updates', () => {
     const mongoSession = { withTransaction, endSession };
     const startSession = jest.fn().mockResolvedValue(mongoSession);
     const service = new UserAdminService(
-      {
+      new MongoAdminAccountsAdapter({
         findById: jest.fn().mockReturnValue({
           select: jest.fn().mockReturnValue({ exec }),
         }),
         updateOne,
-      } as never,
+      } as never),
       {} as never,
       { append, appendRequired } as never,
-      { startSession } as never,
+      new MongoTransactionAdapter({ startSession } as never),
     );
 
     const result = await service.changeOwnPassword(
@@ -313,15 +319,17 @@ describe('UserAdminService own-profile updates', () => {
       endSession: jest.fn().mockResolvedValue(undefined),
     };
     const service = new UserAdminService(
-      {
+      new MongoAdminAccountsAdapter({
         findById: jest.fn().mockReturnValue({
           select: jest.fn().mockReturnValue({ exec }),
         }),
         updateOne,
-      } as never,
+      } as never),
       {} as never,
       { append: jest.fn(), appendRequired } as never,
-      { startSession: jest.fn().mockResolvedValue(mongoSession) } as never,
+      new MongoTransactionAdapter({
+        startSession: jest.fn().mockResolvedValue(mongoSession),
+      } as never),
     );
 
     await service.changeOwnPassword(
@@ -350,13 +358,13 @@ describe('UserAdminService own-profile updates', () => {
     const updateOne = jest.fn();
     const startSession = jest.fn();
     const service = new UserAdminService(
-      {
+      new MongoAdminAccountsAdapter({
         findById: jest.fn(),
         updateOne,
-      } as never,
+      } as never),
       {} as never,
       { appendRequired: jest.fn() } as never,
-      { startSession } as never,
+      new MongoTransactionAdapter({ startSession } as never),
     );
 
     await expect(
@@ -378,10 +386,13 @@ describe('UserAdminService remember-me session length', () => {
       password,
       role: 'superadmin',
       session_version: 0,
+      // A document read with '+password' keeps the hash in toObject(), which
+      // is what the accounts port answers (#6402 Part 14).
       toObject: () => ({
         _id: '507f1f77bcf86cd799439011',
         email: 'owner@gogocash.co',
         username: 'owner',
+        password,
         role: 'superadmin',
         session_version: 0,
       }),
@@ -392,7 +403,7 @@ describe('UserAdminService remember-me session length', () => {
       .mockReturnValue({ select: jest.fn().mockReturnValue({ exec }) });
     const sign = jest.fn().mockReturnValue('signed-token');
     const service = new UserAdminService(
-      { findOne } as never,
+      new MongoAdminAccountsAdapter({ findOne } as never),
       { sign } as never,
       { append: jest.fn() } as never,
     );
@@ -446,7 +457,7 @@ describe('UserAdminService credential generations', () => {
     const findOne = jest.fn().mockReturnValue({ select });
     const sign = jest.fn().mockReturnValue('signed-token');
     const service = new UserAdminService(
-      { findOne } as never,
+      new MongoAdminAccountsAdapter({ findOne } as never),
       { sign } as never,
       { append: jest.fn() } as never,
     );
@@ -491,7 +502,7 @@ describe('UserAdminService credential generations', () => {
     });
     const sign = jest.fn().mockReturnValue('signed-token');
     const service = new UserAdminService(
-      { findOne } as never,
+      new MongoAdminAccountsAdapter({ findOne } as never),
       { sign } as never,
       { append: jest.fn() } as never,
     );
@@ -564,9 +575,13 @@ describe('UserAdminService login identity', () => {
     const jwtService = {
       sign: jest.fn().mockReturnValue('signed-token'),
     } as unknown as JwtService;
-    return new UserAdminService(model, jwtService, {
-      append: jest.fn(),
-    } as never);
+    return new UserAdminService(
+      new MongoAdminAccountsAdapter(model as never),
+      jwtService,
+      {
+        append: jest.fn(),
+      } as never,
+    );
   };
 
   it('login > given the account email and a valid password > then returns the account with a token', async () => {
@@ -632,7 +647,7 @@ describe('UserAdminService login backoff', () => {
       }),
     }));
     const service = new UserAdminService(
-      { findOne } as unknown as Model<UserAdmin>,
+      new MongoAdminAccountsAdapter({ findOne } as never),
       { sign: jest.fn().mockReturnValue('signed-token') } as never,
       { append: jest.fn() } as never,
       undefined,

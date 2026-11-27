@@ -358,12 +358,18 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // AdminSessionPort; UserAdmin and AdminRefreshChain are injected only
   // inside the adapter, and nothing here is a named exception.
   'admin/session',
-  // #6402 Part 16: the sign-in lockout. Its streaks (a raw collection) are
-  // behind AdminLoginLockoutPort, and only the adapter takes the connection.
-  // The file alone: `user-admin-service.ts` still injects the UserAdmin model
-  // until #6402 Part 14, which lists the folder instead and drops this entry
-  // (a folder listed with an entry inside it is a finding).
-  'admin/user-admin/admin-login-lockout.ts',
+  // #6402 Part 14: the whole admin user-admin folder. The admin accounts of
+  // UserAdminService (the sign-in, the profile, changing one's own password,
+  // register and the roster methods) are behind AdminAccountsPort, and the
+  // sign-in lockout's streaks behind AdminLoginLockoutPort (Part 16, which
+  // listed that file alone until this Part); only the adapters hold the
+  // UserAdmin model or the connection. Changing a password hands its run's
+  // session to the audit row: the one named exception below.
+  'admin/user-admin',
+  // #6402 Part 14: the rejection-reason routes. The saver labels' admin read
+  // is behind AdminAccountsPort; the note maps belong to the involve module's
+  // RejectionReasonService. No named exception.
+  'admin/rejection-reasons',
   // #6403 Part 4: one file. Registration reads and writes go through
   // AccountRegistrationPort. User stays for the referral helpers, and the
   // compensating path still reads 11000 (the exceptions below). The rest of
@@ -730,6 +736,13 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "Accepting a list writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the accept's transaction (appendAcceptActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6402 Part 14
+  {
+    file: 'admin/user-admin/user-admin-service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "Changing one's own password writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the password write. The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6398 Part 7 PR B: chain claims stay on PartnerChainClaim until a follow-on
   // part extends PartnerPort (Plan: four registry/ingest models only).

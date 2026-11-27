@@ -11,8 +11,8 @@
   "counts": {
     "model calls": 2517,
     "model calls that pass a session": 427,
-    "injected models": 788,
-    "files that inject models": 269,
+    "injected models": 786,
+    "files that inject models": 267,
     "raw driver rows": 240,
     "aggregation rows": 119,
     "populate calls": 33
@@ -25,7 +25,7 @@
     },
     {
       "method": "findOne",
-      "calls": 507,
+      "calls": 506,
       "inTransaction": 106
     },
     {
@@ -35,22 +35,22 @@
     },
     {
       "method": "findOneAndUpdate",
-      "calls": 248,
+      "calls": 249,
       "inTransaction": 109
     },
     {
       "method": "findById",
-      "calls": 246,
+      "calls": 243,
       "inTransaction": 29
     },
     {
       "method": "create",
-      "calls": 152,
+      "calls": 151,
       "inTransaction": 53
     },
     {
       "method": "countDocuments",
-      "calls": 127,
+      "calls": 126,
       "inTransaction": 9
     },
     {
@@ -75,7 +75,7 @@
     },
     {
       "method": "findByIdAndUpdate",
-      "calls": 39,
+      "calls": 44,
       "inTransaction": 12
     },
     {
