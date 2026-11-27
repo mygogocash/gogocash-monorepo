@@ -1,0 +1,30 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "findOne",
+    "id": "14a001000000000000000002"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": [
+      {
+        "failed": "UserAdmin.findById",
+        "nth": 1,
+        "call": [
+          "14a001000000000000000002"
+        ]
+      }
+    ]
+  }
+}

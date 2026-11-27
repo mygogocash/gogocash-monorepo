@@ -1,0 +1,90 @@
+{
+  "call": {
+    "service": "UserService",
+    "method": "firebaseLoginHeldByAnyAccount",
+    "args": {
+      "uid": "uid-only-firebase"
+    }
+  },
+  "output": {
+    "result": true
+  },
+  "effects": {
+    "warnings": [],
+    "users": [],
+    "visits": [],
+    "funnels": [],
+    "outbox": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "$or": [
+            {
+              "id_firebase": {
+                "$eq": "uid-only-firebase",
+                "$type": "string"
+              }
+            },
+            {
+              "id_google": {
+                "$eq": "uid-only-firebase",
+                "$type": "string"
+              }
+            },
+            {
+              "id_facebook": {
+                "$eq": "uid-only-firebase",
+                "$type": "string"
+              }
+            },
+            {
+              "id_password": {
+                "$eq": "uid-only-firebase",
+                "$type": "string"
+              }
+            }
+          ]
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralfunneldays",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

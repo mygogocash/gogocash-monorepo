@@ -1,0 +1,36 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "changeOwnPassword",
+    "id": "14a001000000000000000002",
+    "currentPassword": "<password A>",
+    "newPassword": "<password B>",
+    "actor": {
+      "id": "14a001000000000000000002",
+      "label": "admin-2@example.invalid"
+    }
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": [
+      {
+        "failed": "UserAdmin.findById",
+        "nth": 1,
+        "call": [
+          "14a001000000000000000002"
+        ]
+      }
+    ]
+  }
+}

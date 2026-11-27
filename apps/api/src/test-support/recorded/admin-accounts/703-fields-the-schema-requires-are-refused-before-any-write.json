@@ -1,0 +1,27 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "create",
+    "fields": {},
+    "actor": {
+      "id": "synthetic-manager-14",
+      "label": "manager@example.invalid",
+      "role": "superadmin"
+    }
+  },
+  "output": {
+    "threw": "ValidationError",
+    "message": "UserAdmin validation failed: email: Path `email` is required., password: Path `password` is required., username: Path `username` is required."
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}

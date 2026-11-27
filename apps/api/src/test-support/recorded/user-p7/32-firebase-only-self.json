@@ -1,0 +1,96 @@
+{
+  "call": {
+    "service": "UserService",
+    "method": "firebaseLoginHeldByAnotherAccount",
+    "args": {
+      "userId": "639907a00000000000000001",
+      "uid": "firebase-member"
+    }
+  },
+  "output": {
+    "result": false
+  },
+  "effects": {
+    "warnings": [],
+    "users": [],
+    "visits": [],
+    "funnels": [],
+    "outbox": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "$or": [
+            {
+              "id_firebase": {
+                "$eq": "firebase-member",
+                "$type": "string"
+              }
+            },
+            {
+              "id_google": {
+                "$eq": "firebase-member",
+                "$type": "string"
+              }
+            },
+            {
+              "id_facebook": {
+                "$eq": "firebase-member",
+                "$type": "string"
+              }
+            },
+            {
+              "id_password": {
+                "$eq": "firebase-member",
+                "$type": "string"
+              }
+            }
+          ],
+          "_id": {
+            "$ne": {
+              "$oid": "639907a00000000000000001"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralfunneldays",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

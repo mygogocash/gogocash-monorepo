@@ -1,0 +1,60 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "register",
+    "body": {
+      "email": "admin-2@example.invalid",
+      "username": "New Synthetic Admin",
+      "password": "<password B>"
+    },
+    "actor": {
+      "id": "synthetic-manager-14",
+      "label": "manager@example.invalid",
+      "role": "superadmin"
+    },
+    "access": "<HQ_ACCESS, the default>"
+  },
+  "output": {
+    "threw": "MongoServerError",
+    "message": "E11000 duplicate key error collection: <database>.useradmins index: email_1 dup key: { email: \"admin-2@example.invalid\" }",
+    "code": 11000
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "useradmins",
+        "document": {
+          "username": "New Synthetic Admin",
+          "password": "<bcrypt, cost 10, of password B>",
+          "email": "admin-2@example.invalid",
+          "session_version": 0,
+          "role": "viewer",
+          "scope": {
+            "kind": "hq",
+            "regionIds": [],
+            "countryCodes": []
+          },
+          "createdAt": {
+            "$date": "2099-11-15T15:05:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-15T15:05:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "insert useradmins {\"insert\":\"useradmins\",\"documents\":[{\"username\":\"New Synthetic Admin\",\"password\":\"<bcrypt, cost 10, of password B>\",\"email\":\"admin-2@example.invalid\",\"session_version\":0,\"role\":\"viewer\",\"scope\":{\"kind\":\"hq\",\"regionIds\":[],\"countryCodes\":[]},\"_id\":{\"$oid\":\"f449349c01030a0103000001\"},\"createdAt\":{\"$date\":\"2099-11-15T15:05:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T15:05:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}

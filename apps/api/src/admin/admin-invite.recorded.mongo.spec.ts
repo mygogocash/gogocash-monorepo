@@ -6,6 +6,7 @@ import { Types } from 'mongoose';
 
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { EmailDeliveryError } from 'src/email/email-delivery-error';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { EmailService } from 'src/email/email.service';
 import { optionalLocalMongoUri } from 'src/test-support/local-mongo-uri';
 import type { EffectSource } from 'src/test-support/recorded-response';
@@ -15,6 +16,7 @@ import {
   AdminActivityEvent,
   AdminActivityEventSchema,
 } from './activity/schemas/admin-activity-event.schema';
+import { ADMIN_INVITE_PORT_PROVIDER } from './admin-invite.mongo.adapter';
 import { AdminInviteService } from './admin-invite.service';
 import type { Row } from './brand-grouping/testing/recorded-effects';
 import type {
@@ -336,6 +338,10 @@ const lockoutStandIn = {
   ],
   providers: [
     AdminInviteService,
+    // #6402 Part 17: the service reads and writes through its port, and a
+    // reset runs on the transaction port, as AdminModule provides them.
+    ADMIN_INVITE_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     AdminActivityService,
     BrandedEmailRenderer,
     { provide: ConfigService, useValue: { get: (key: string) => config[key] } },

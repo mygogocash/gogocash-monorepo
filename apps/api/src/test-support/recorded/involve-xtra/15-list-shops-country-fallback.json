@@ -1,0 +1,123 @@
+{
+  "call": {
+    "method": "listShops",
+    "country": "ZZ"
+  },
+  "output": {
+    "page": 1,
+    "limit": 5,
+    "total": 0,
+    "totalPages": 0,
+    "data": []
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "involve_shops",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "periodEnd": null
+                },
+                {
+                  "periodEnd": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "periodEnd": {
+                    "$gte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ],
+              "source": "involve_shopeextra",
+              "marketplace": "shopee",
+              "country": {
+                "$regex": "^(zz)$",
+                "$options": "i"
+              },
+              "active": true
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "system": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "involve_shops",
+        "filter": {
+          "$or": [
+            {
+              "periodEnd": null
+            },
+            {
+              "periodEnd": {
+                "$exists": false
+              }
+            },
+            {
+              "periodEnd": {
+                "$gte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "source": "involve_shopeextra",
+          "marketplace": "shopee",
+          "country": {
+            "$regex": "^(zz)$",
+            "$options": "i"
+          },
+          "active": true
+        },
+        "limit": 5,
+        "sort": {
+          "cashbackRate": -1,
+          "_id": 1
+        },
+        "projection": {
+          "shopId": 1,
+          "shopName": 1,
+          "shopType": 1,
+          "shopLink": 1,
+          "shopImage": 1,
+          "shopBanner": 1,
+          "cashbackRate": 1,
+          "categoryKey": 1,
+          "country": 1,
+          "periodEnd": 1,
+          "offerId": 1,
+          "parentOfferName": 1
+        }
+      }
+    ],
+    "shopRows": [],
+    "campaignRows": [],
+    "partnerCalls": [],
+    "analyticsCalls": []
+  }
+}

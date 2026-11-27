@@ -1,0 +1,369 @@
+{
+  "call": {
+    "method": "listShops",
+    "platformOfferId": true
+  },
+  "output": {
+    "page": 1,
+    "limit": 20,
+    "total": 28,
+    "totalPages": 2,
+    "data": [
+      {
+        "_id": "65e000000000000000000003",
+        "shopId": 2422275,
+        "shopName": "Coverage Shop",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.0225,
+        "periodEnd": "2026-12-31T23:59:59.000Z"
+      },
+      {
+        "_id": "65e000000000000000000218",
+        "shopId": 2218,
+        "shopName": "Listed Shop 19",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.021,
+        "periodEnd": "2026-12-31T23:59:59.000Z"
+      },
+      {
+        "_id": "65e000000000000000000217",
+        "shopId": 2217,
+        "shopName": "Listed Shop 18",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.0202,
+        "periodEnd": "2026-12-31T23:59:59.000Z"
+      },
+      {
+        "_id": "65e000000000000000000216",
+        "shopId": 2216,
+        "shopName": "Listed Shop 17",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.0195,
+        "periodEnd": "2026-12-31T23:59:59.000Z"
+      },
+      {
+        "_id": "65e000000000000000000215",
+        "shopId": 2215,
+        "shopName": "Listed Shop 16",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.0187,
+        "periodEnd": "2026-12-31T23:59:59.000Z"
+      },
+      {
+        "_id": "65e000000000000000000214",
+        "shopId": 2214,
+        "shopName": "Listed Shop 15",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.018000000000000002,
+        "periodEnd": "2026-12-31T23:59:59.000Z"
+      },
+      {
+        "_id": "65e000000000000000000213",
+        "shopId": 2213,
+        "shopName": "Listed Shop 14",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.0172,
+        "periodEnd": "2026-12-31T23:59:59.000Z"
+      },
+      {
+        "_id": "65e000000000000000000212",
+        "shopId": 2212,
+        "shopName": "Listed Shop 13",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.0165,
+        "periodEnd": "2026-12-31T23:59:59.000Z"
+      },
+      {
+        "_id": "65e000000000000000000211",
+        "shopId": 2211,
+        "shopName": "Listed Shop 12",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.015700000000000002,
+        "periodEnd": "2026-12-31T23:59:59.000Z"
+      },
+      {
+        "_id": "65e000000000000000000311",
+        "shopId": 9911,
+        "shopName": "Open Ended Null",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.015300000000000001,
+        "periodEnd": null
+      },
+      {
+        "_id": "65e000000000000000000312",
+        "shopId": 9912,
+        "shopName": "Open Ended Missing",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.015300000000000001
+      },
+      {
+        "_id": "65e000000000000000000313",
+        "shopId": 9913,
+        "shopName": "Boundary Now",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.0152,
+        "periodEnd": "2026-11-15T05:00:00.000Z"
+      },
+      {
+        "_id": "65e000000000000000000001",
+        "shopId": 2001,
+        "shopName": "Recorded Alpha",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.015,
+        "periodEnd": "2026-12-31T23:59:59.000Z"
+      },
+      {
+        "_id": "65e000000000000000000210",
+        "shopId": 2210,
+        "shopName": "Listed Shop 11",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.015,
+        "periodEnd": "2026-12-31T23:59:59.000Z"
+      },
+      {
+        "_id": "65e000000000000000000305",
+        "shopId": 9905,
+        "shopName": "Decoy Search Miss",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.015,
+        "periodEnd": "2026-12-31T23:59:59.000Z"
+      },
+      {
+        "_id": "65e000000000000000000306",
+        "shopId": 9906,
+        "shopName": "Decoy Preferred Type",
+        "shopType": "preferred",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.015,
+        "periodEnd": "2026-12-31T23:59:59.000Z"
+      },
+      {
+        "_id": "65e000000000000000000309",
+        "shopId": 9909,
+        "shopName": "Sort Tie High Id",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.015,
+        "periodEnd": "2026-12-31T23:59:59.000Z"
+      },
+      {
+        "_id": "65e000000000000000000209",
+        "shopId": 2209,
+        "shopName": "Listed Shop 10",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.014199999999999999,
+        "periodEnd": "2026-12-31T23:59:59.000Z"
+      },
+      {
+        "_id": "65e000000000000000000208",
+        "shopId": 2208,
+        "shopName": "Listed Shop 9",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.013500000000000002,
+        "periodEnd": "2026-12-31T23:59:59.000Z"
+      },
+      {
+        "_id": "65e000000000000000000207",
+        "shopId": 2207,
+        "shopName": "Listed Shop 8",
+        "shopType": "mall",
+        "shopLink": "https://shopee.co.th/recorded-alpha",
+        "parentOfferName": "Shopee Thailand",
+        "offerId": "65c000000000000000000002",
+        "country": "Thailand",
+        "cashbackRate": 0.0127,
+        "periodEnd": "2026-12-31T23:59:59.000Z"
+      }
+    ]
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "involve_shops",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "periodEnd": null
+                },
+                {
+                  "periodEnd": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "periodEnd": {
+                    "$gte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ],
+              "source": "involve_shopeextra",
+              "marketplace": "shopee",
+              "country": {
+                "$regex": "^(thailand|th)$",
+                "$options": "i"
+              },
+              "active": true,
+              "offerId": {
+                "$oid": "65c000000000000000000002"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "system": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "involve_shops",
+        "filter": {
+          "$or": [
+            {
+              "periodEnd": null
+            },
+            {
+              "periodEnd": {
+                "$exists": false
+              }
+            },
+            {
+              "periodEnd": {
+                "$gte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "source": "involve_shopeextra",
+          "marketplace": "shopee",
+          "country": {
+            "$regex": "^(thailand|th)$",
+            "$options": "i"
+          },
+          "active": true,
+          "offerId": {
+            "$oid": "65c000000000000000000002"
+          }
+        },
+        "limit": 20,
+        "sort": {
+          "cashbackRate": -1,
+          "_id": 1
+        },
+        "projection": {
+          "shopId": 1,
+          "shopName": 1,
+          "shopType": 1,
+          "shopLink": 1,
+          "shopImage": 1,
+          "shopBanner": 1,
+          "cashbackRate": 1,
+          "categoryKey": 1,
+          "country": 1,
+          "periodEnd": 1,
+          "offerId": 1,
+          "parentOfferName": 1
+        }
+      }
+    ],
+    "shopRows": [],
+    "campaignRows": [],
+    "partnerCalls": [],
+    "analyticsCalls": []
+  }
+}

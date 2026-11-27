@@ -1,9 +1,9 @@
 {
-  "file": "admin/admin-invite.service.ts",
+  "file": "admin/admin-invite.mongo.adapter.ts",
   "module": "admin",
-  "calls": 17,
+  "calls": 15,
   "inTransaction": 2,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {
@@ -12,14 +12,14 @@
       "passingSession": 1
     },
     {
-      "model": "UserAdmin",
-      "calls": 5,
-      "passingSession": 1
-    },
-    {
       "model": "AdminInviteState",
       "calls": 4,
       "passingSession": 0
+    },
+    {
+      "model": "UserAdmin",
+      "calls": 3,
+      "passingSession": 1
     }
   ]
 }
