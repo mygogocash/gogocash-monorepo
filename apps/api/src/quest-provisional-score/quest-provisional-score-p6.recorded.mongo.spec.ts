@@ -3335,5 +3335,64 @@ suite(
         88,
       );
     });
+
+    it('89 prepare quarantines each invalid quest config, one conjunct at a time', async () => {
+      await seedUsers();
+      const hash = await seedConversion();
+      const valid = scoring();
+      // Each case breaks one conjunct of assertQuestConfig
+      // (`service.ts:890-910`) and keeps every other one valid; the two `>=`
+      // cases sit at equality. A dropped conjunct changes that case's answer.
+      const cases: Array<[string, Record<string, unknown> | null]> = [
+        ['no provisional_scoring', null],
+        ['projection_version 1.5', { ...valid, projection_version: 1.5 }],
+        ['projection_version 0', { ...valid, projection_version: 0 }],
+        ['state paused', { ...valid, state: 'paused' }],
+        [
+          'window_start_at is text',
+          { ...valid, window_start_at: WINDOW_START.toISOString() },
+        ],
+        [
+          'window_end_exclusive_at is text',
+          { ...valid, window_end_exclusive_at: WINDOW_END.toISOString() },
+        ],
+        [
+          'arrival_grace_end_at is text',
+          { ...valid, arrival_grace_end_at: GRACE.toISOString() },
+        ],
+        ['window starts at its end', { ...valid, window_start_at: WINDOW_END }],
+        [
+          'grace at the window end',
+          { ...valid, arrival_grace_end_at: WINDOW_END },
+        ],
+        ['frozen with no frozen_at', { ...valid, state: 'frozen' }],
+        ['frozen_at while shadow', { ...valid, frozen_at: GRACE }],
+        ['economics_epoch 0', { ...valid, economics_epoch: 0 }],
+      ];
+      await quests.collection.insertOne({
+        _id: QUEST,
+        provisional_scoring: valid,
+      });
+      await step(
+        '89-prepare-invalid-quest-config',
+        {
+          entry: 'prepare',
+          gate: 'invalid-quest-config',
+          cases: cases.map(([name]) => name),
+        },
+        async () => {
+          const outcomes: Record<string, unknown> = {};
+          for (const [name, config] of cases) {
+            await quests.collection.updateOne(
+              { _id: QUEST },
+              { $set: { provisional_scoring: config } },
+            );
+            outcomes[name] = await settled(() => service.prepare(job(hash)))();
+          }
+          return outcomes;
+        },
+        89,
+      );
+    });
   },
 );
