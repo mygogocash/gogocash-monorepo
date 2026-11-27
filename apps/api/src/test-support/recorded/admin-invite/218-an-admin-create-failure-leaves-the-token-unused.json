@@ -1,0 +1,90 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "acceptInvite",
+    "token": "<invite token 38>",
+    "email": "accept.admin@example.invalid",
+    "password": "<password A>"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admintokens",
+        "filter": {
+          "tokenHash": "<sha256 of invite token 38>",
+          "purpose": "invite",
+          "usedAt": null,
+          "expiresAt": {
+            "$gt": {
+              "$date": "2099-11-15T08:38:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_invite_states",
+        "filter": {
+          "email": "accept.admin@example.invalid"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "email": "accept.admin@example.invalid"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_invite_states {\"find\":\"admin_invite_states\",\"filter\":{\"email\":\"accept.admin@example.invalid\"},\"limit\":1,\"singleBatch\":true}",
+      "find admintokens {\"find\":\"admintokens\",\"filter\":{\"tokenHash\":\"<sha256 of invite token 38>\",\"purpose\":\"invite\",\"usedAt\":null,\"expiresAt\":{\"$gt\":{\"$date\":\"2099-11-15T08:38:00.000Z\"}}},\"limit\":1,\"singleBatch\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"email\":\"accept.admin@example.invalid\"},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true,\"collation\":{\"locale\":\"en\",\"strength\":2}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": [
+      {
+        "failed": "UserAdmin.create",
+        "nth": 1,
+        "call": [
+          {
+            "username": "accept.admin",
+            "email": "accept.admin@example.invalid",
+            "password": "<bcrypt, cost 10, of password A>",
+            "role": "editor",
+            "scope": {
+              "kind": "country",
+              "countryCodes": [
+                "TH"
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

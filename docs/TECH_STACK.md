@@ -161,11 +161,16 @@ gogocash-monorepo/
 
 ### 4.1 Staging (primary environment)
 
-| Service      | Host                                | Primary platform           |
-| ------------ | ----------------------------------- | -------------------------- |
-| API          | `https://api-staging.gogocash.co`   | Railway `gogocash-api`     |
-| Admin        | `https://admin-staging.gogocash.co` | Railway `gogocash-admin`   |
-| Customer web | `https://app-staging.gogocash.co`   | Railway `@gogocash/mobile` |
+| Service      | Host                                | Primary platform                 |
+| ------------ | ----------------------------------- | -------------------------------- |
+| API          | `https://api-preview.gogocash.co`   | Railway `gogocash-api-preview`   |
+| Admin        | `https://admin-preview.gogocash.co` | Railway `gogocash-admin-preview` |
+| Customer web | `https://preview.gogocash.co`       | Railway `gogocash-app-preview`   |
+
+Staging is the preview environment. `admin-staging` and `app-staging` were
+retired on 25 Nov 2026, on Fronk's word; `api-staging` is still an alias of
+`gogocash-api-preview`. See
+[Environments and hosts](../knowledge/delivery/environments.md).
 
 Pushes to `staging` are CI-gated and deployed by the Railway GitHub
 integration. GCP is not the normal staging deploy target.

@@ -85,8 +85,14 @@ Gate 1 **PASS** (warm `RUN_GRADLEW` ≤ 8). Phase 2 Depot Cache challenger **SKI
 EAS workers may ship npm 10.x; root `eas-build-pre-install` upgrades to
 `npm@12.0.1` before `npm ci`, and every profile pins `node: "26.5.1"`.
 
-Depot Gradle Cache (`withDepotBuildCache`) remains available for the local
-Depot lane. Token is `DEPOT_TOKEN` (never `EXPO_PUBLIC_*`). On Depot CI runners
+No Android profile in CI reads Depot Cache: in `native-android.yml` the build
+step's `DEPOT_TOKEN` is blank, `org.gradle.caching=false` is set in
+`GRADLE_USER_HOME`, and no Depot secret is needed (#7011 item 4, #7026 review
+O4). `withDepotBuildCache` is still registered (`apps/app/app.config.js`), so
+outside CI a build whose Gradle process sees a non-empty `DEPOT_TOKEN` and
+leaves `org.gradle.caching` on, such as `eas build --local` on a developer
+machine, still turns on its remote Gradle cache at Depot Cache.
+Token is `DEPOT_TOKEN` (never `EXPO_PUBLIC_*`). On Depot CI runners
 the name is reserved/auto-injected; for cloud EAS it is an EAS secret env.
 
 ## Observability (#1124)

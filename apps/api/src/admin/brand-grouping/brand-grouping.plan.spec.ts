@@ -10,14 +10,14 @@ import {
 
 const MEDIA = 'https://media.gogocash.co';
 
-const CPS = new Types.ObjectId();
-const KOL = new Types.ObjectId();
-const SG = new Types.ObjectId();
-const WORLD = new Types.ObjectId();
-const MY_ONLY = new Types.ObjectId();
-const SHOPEE = new Types.ObjectId();
+const CPS = new Types.ObjectId().toHexString();
+const KOL = new Types.ObjectId().toHexString();
+const SG = new Types.ObjectId().toHexString();
+const WORLD = new Types.ObjectId().toHexString();
+const MY_ONLY = new Types.ObjectId().toHexString();
+const SHOPEE = new Types.ObjectId().toHexString();
 
-function offer(patch: Partial<GroupingOffer> & { _id: Types.ObjectId }) {
+function offer(patch: Partial<GroupingOffer> & { _id: string }) {
   return {
     source: 'involve',
     countries_iso: ['TH'],
@@ -208,11 +208,11 @@ describe('planBrandGrouping (#2875)', () => {
   });
 
   describe('moving a link out of another brand (#2875 slice B)', () => {
-    const MALL = new Types.ObjectId();
-    const MALL_TH = new Types.ObjectId();
-    const MALL_TH_2 = new Types.ObjectId();
-    const MALL_TH_3 = new Types.ObjectId();
-    const MALL_MY = new Types.ObjectId();
+    const MALL = new Types.ObjectId().toHexString();
+    const MALL_TH = new Types.ObjectId().toHexString();
+    const MALL_TH_2 = new Types.ObjectId().toHexString();
+    const MALL_TH_3 = new Types.ObjectId().toHexString();
+    const MALL_MY = new Types.ObjectId().toHexString();
     const mallTh = offer({
       _id: MALL_TH,
       offer_name: 'Shopee Mall TH - CPS',

@@ -1,9 +1,17 @@
+import type { Logger } from '@nestjs/common';
+
+import type { CashbackLockStage } from 'src/withdraw/cashback-lock';
+import type { PartnerReversalVerdict } from 'src/withdraw/partner-reversal-line';
+import type { PurchaseTermsOutcome } from 'src/withdraw/purchase-terms-snapshot';
+import type { UpsizeSnapshotOutcome } from 'src/withdraw/upsize-max-cap-snapshot';
+
 /**
  * The conversion ingest's reads and stamps, as a port of the data-access
  * layer: the catalogue and mint-evidence reads (#6466 Part 4), the reads of
  * the conversion rows it has stored (#6466 Part 5), the partner-state stamps
- * it writes on them (#6466 Part 6), and the activation and compensation reads
- * (#6466 Part 7).
+ * it writes on them (#6466 Part 6), the activation and compensation reads
+ * (#6466 Part 7), and the helper-wrapped writes and the legacy whole-row
+ * upsert in their forms without a session (#6466 Part 9).
  * `ConversionIngestService` reads the offer catalogue (`offers`), the member's
  * tracking links (`deeplinks`), the stored conversions (`conversions`), the
  * GoGoTrack activations (`gogosense_activation_events`) and the members'
@@ -71,7 +79,42 @@
  * and its creation time as stored (`OrderCompensation`), and no other field;
  * its member id is the text of a store id, made the store's own id kind in the
  * adapter, so other text rejects before any read.
+ *
+ * The helper-wrapped writes (Part 9) are the money writes the ingest made by
+ * handing its models to the shared rules under `withdraw/`: the upsize Max cap
+ * decision, the purchase-time terms, the Shopee shop, the cashback lock and
+ * the partner-reversal take-back line. Each method runs that rule, unchanged,
+ * on the port's own stores, with no session: the forms that take a session
+ * (the write fence's transaction) are not on this port. The rule's judgement
+ * stays the rule's; the port promises only that it runs on these stores, and
+ * the service keeps every guard, log line and fallback around the call. The
+ * whole-row upsert (Part 9) is the write an ingest with no conversion
+ * lifecycle makes, kept as found: it relies on whatever unique index the
+ * environment holds on `conversion_id` (#6466 Plan). Each write answers what
+ * its rule answers; a store failure throws, except where a method says
+ * otherwise (the cashback lock, which logs and swallows one unless told to
+ * let it escape). The payloads come in as the caller holds them, a member id
+ * included, and the times a rule judges by (`firstStoredFrom`, `enforceFrom`)
+ * come in from the caller.
  */
+
+/** The two log levels the cashback lock writes its lines at; the caller's logger is passed through. */
+export type CashbackLockLogger = Pick<Logger, 'log' | 'warn'>;
+
+/** What the Shopee shop stamp did: not an Involve Shopee TH order or no readable shop, wrote the shop, or found it written. */
+export type ProviderShopOutcome = 'skipped' | 'stamped' | 'already_set';
+
+/**
+ * The partner notice a reversal is judged for: the lifecycle adapter of the
+ * write (an operator write is only ever refused, never lined), whether the
+ * read is authoritative (only the partner pull restores a take-back), and the
+ * partner's own status word before the paid fold, when the feed sent one.
+ */
+export type PartnerReversalNotice = {
+  adapter?: string;
+  authoritative: boolean;
+  partnerWord?: string;
+};
 
 /**
  * A conversion row as the store holds it, or the fields a read selected from
@@ -466,4 +509,124 @@ export abstract class ConversionIngestPort {
   abstract activationEvent(
     activationId: string,
   ): Promise<StoredActivationRow | null>;
+
+  /**
+   * The whole-row write of an ingest that runs with no conversion lifecycle
+   * (#6466 Part 9, the legacy path): sets every field of `row` on the stored
+   * row whose `conversion_id` is `conversionId`, whatever its source (the
+   * filter names the id alone), and stores a new row holding them when no row
+   * carries the id. A field of the stored row that `row` does not name stays
+   * as it was. The store may set its own creation and last-written times, and
+   * fill the declared defaults of the fields `row` does not name on a new row.
+   * When several rows carry the id, one is written, and which one is not
+   * promised. Nothing else guards it: it relies on whatever unique index the
+   * environment holds on `conversion_id` (#6466 Plan: kept as found). With
+   * that index, two writes of one new id at once leave one row, and a write
+   * that loses the race may reject with the store's duplicate-key error,
+   * which is not caught. It answers nothing; a store failure throws.
+   */
+  abstract upsertLegacyConversion(
+    conversionId: unknown,
+    row: StoredConversionRow,
+  ): Promise<void>;
+
+  /**
+   * #2845: the upsize Max cap decision on the stored purchase `conversion`
+   * was written to, once (`stampUpsizeMaxCapSnapshot`, run unchanged). The
+   * stored purchase is the row the lifecycle writer addresses: for Involve the
+   * row whose `conversion_id` is the payload's, otherwise the row of the
+   * payload's source, partner account and partner order id. Null
+   * `enforceFrom` is the cap not enforced: nothing is read or written, and it
+   * answers `disabled`. Otherwise it answers `missing` for no row,
+   * `already_decided` for a row that holds a decision, `manual` for a manual
+   * link purchase, `offer_missing` when the purchase's offer is not in the
+   * catalogue, and `stamped` when it wrote the decision:
+   * `upsize_window_matched`, the upsize cap (`upsize_max_cap_snapshot`) when
+   * the purchase is in the window, and the time (`upsize_snapshot_at`). The
+   * write is guarded on the row holding no decision, so of two stamps at once
+   * one writes. A store failure throws.
+   */
+  abstract stampUpsizeSnapshot(
+    conversion: StoredConversionRow,
+    enforceFrom: Date | null,
+  ): Promise<UpsizeSnapshotOutcome>;
+
+  /**
+   * #3106: the brand terms in force on a new purchase, saved once on the
+   * stored purchase `conversion` was written to, found as for
+   * `stampUpsizeSnapshot` (`stampPurchaseTermsSnapshot`, run unchanged). Only
+   * a row first stored at or after `firstStoredFrom` is a new purchase
+   * (`not_new` otherwise). It answers `missing` for no row,
+   * `already_decided` for a row with saved terms, `fee_exempt` for a payout
+   * GoGoCash minted, `fee_missing` with no Fee Structure, `offer_missing`
+   * when the purchase's offer is not in the catalogue, `cap_unresolved` for a
+   * manual purchase whose click-time policy is unresolved, and `stamped` when
+   * it wrote the terms (`terms_fee_percent`, `terms_max_cap`,
+   * `terms_member_rate` and `terms_snapshot_at`). While
+   * BRAND_TERMS_HISTORY_FROM covers the purchase, a brand-terms save that
+   * took effect after it replaces the live values with the ones it replaced;
+   * a history read that fails is reported once through `warn`, and the live
+   * terms are saved. The write is guarded on the row holding no terms, so of
+   * two stamps at once one writes. A store failure throws.
+   */
+  abstract stampPurchaseTerms(
+    conversion: StoredConversionRow,
+    firstStoredFrom: Date,
+    warn: (message: string) => void,
+  ): Promise<PurchaseTermsOutcome>;
+
+  /**
+   * #2835: Shopee's shop on an Involve Shopee TH order, once
+   * (`stampProviderShop`, run unchanged): for a payload of that programme
+   * whose `adv_sub5` reads as a shop, sets the shop fields
+   * (`PROVIDER_SHOP_FIELDS`: the shop's id and type and, for a known
+   * attribution word, whether the order was bought in that shop) on a row
+   * whose `conversion_id` is the payload's, whose source is `involve`, null
+   * or missing, and whose shop id is null or missing. The write leaves the
+   * row's last-written time as it was. It answers `skipped`, with nothing read or written, for any other
+   * payload, `stamped` when it wrote a row, and `already_set` when no row
+   * qualified. A store failure throws.
+   */
+  abstract stampProviderShop(
+    conversion: StoredConversionRow,
+  ): Promise<ProviderShopOutcome>;
+
+  /**
+   * #3106: the member cashback of the stored order `conversion` addresses
+   * (found as for `stampUpsizeSnapshot`), locked once if it is Confirmed
+   * (`lockConfirmedCashbackAndLog`, run unchanged). Off while
+   * CASHBACK_LOCK_ENABLED is not `1`: nothing is read, written or logged.
+   * An order that is Confirmed, has saved terms, no lock and a payout above
+   * 0 gets `locked_cashback`, `locked_payout` and `locked_at`, guarded on the
+   * lock still absent and on the payout and status it read, so of two locks
+   * at once one writes. A lock writes `cashback_locked conversion_id=<id>
+   * stage=<stage>` to `logger.log`; a payout of 0 is logged at `log`, and a
+   * raced write, an unreadable payout or an unreadable Fee Structure limit at
+   * `warn` (`cashback_not_locked ... reason=<why>`). It answers nothing. A
+   * store failure is warned on `logger` as `cashback_lock_failed` and
+   * swallowed, unless `failClosed`, when it escapes unlogged.
+   */
+  abstract lockConfirmedCashback(
+    conversion: StoredConversionRow,
+    stage: CashbackLockStage,
+    logger: CashbackLockLogger,
+    failClosed: boolean,
+  ): Promise<void>;
+
+  /**
+   * #3107 D3-B: one partner notice judged before it is written
+   * (`applyPartnerReversal`, run unchanged): a reversal of a Confirmed order
+   * becomes a take-back line on its member's balance (a debit in
+   * `walletadjustments`, written once under its key, before the order's open
+   * marker), an authoritative approval of an order with an open take-back
+   * restores it (a credit, then the marker is cleared), and an operator write
+   * that would move an order with an open take-back off approved is refused.
+   * A line follows its member's merges to the kept account. It answers the
+   * verdict, unlogged. A store failure throws, and a line the store refuses as
+   * a duplicate of its key counts as written.
+   */
+  abstract applyPartnerReversal(
+    priced: StoredConversionRow,
+    notice: PartnerReversalNotice,
+  ): Promise<PartnerReversalVerdict>;
 }

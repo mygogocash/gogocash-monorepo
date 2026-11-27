@@ -1,0 +1,5 @@
+# Store a step where a count used as a value reaches two
+
+- Lesson: When code uses a count's value and not only whether it is zero (a replay generation, an attempt number), store a step where the real count is 2, and one where the row for that value already exists. Steps whose count is only ever 0 or 1 cannot tell "how many" from "is there one": a count capped at one (`limit: 1`) or a value capped at one gives the same answers there, and only the command log, or nothing, changes.
+- Why: On #6905 the compensation count was 0 in step 66 and 1 in steps 68 and 79, so OWN7 (`countDocuments(..., { session, limit: 1 })`) changed only the command log and OWN9 (`Math.min(compensationCount, 1)`) changed nothing; the module's unit suite passed with either. Fix round 4 stored a second rollback in the writers' shapes: step 99 (count 2, apply writes the generation-2 replay) and step 100 (the generation-2 replay exists too, so apply refuses). OWN7 then refuses on 99 instead of applying, and OWN9 fails on 99 with a duplicate key on the generation-1 replay.
+- Source: #6905

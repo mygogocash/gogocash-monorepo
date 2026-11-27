@@ -1,0 +1,32 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "forgotPassword",
+    "email": "reset.admin@example.invalid"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": [
+      {
+        "failed": "UserAdmin.findOne",
+        "nth": 1,
+        "call": [
+          {
+            "email": "reset.admin@example.invalid"
+          }
+        ]
+      }
+    ]
+  }
+}

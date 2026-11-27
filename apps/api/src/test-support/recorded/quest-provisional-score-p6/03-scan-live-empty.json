@@ -140,7 +140,6 @@
       {
         "op": "inserted",
         "row": {
-          "lease_key": "quest-provisional-score:point-gap-scan:v1",
           "backoff_attempts": 0,
           "createdAt": {
             "$date": "2026-11-15T05:00:00.000Z"
@@ -148,14 +147,15 @@
           "expires_at": {
             "$date": "2026-11-15T05:00:00.000Z"
           },
-          "owner_token": "00000000-0000-4000-8000-000000000003",
-          "updatedAt": {
-            "$date": "2026-11-15T05:00:00.000Z"
-          },
           "last_completed_at": {
             "$date": "2026-11-15T04:58:00.000Z"
           },
+          "lease_key": "quest-provisional-score:point-gap-scan:v1",
+          "owner_token": "00000000-0000-4000-8000-000000000003",
           "point_scan_completed_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
             "$date": "2026-11-15T05:00:00.000Z"
           }
         }

@@ -1,0 +1,15 @@
+{
+  "file": "admin/commission-management/commission-management.mongo.adapter.ts",
+  "module": "admin/commission-management",
+  "calls": 4,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 4,
+      "passingSession": 0
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "archive support"
+  },
+  "output": {
+    "status": 403,
+    "headers": {
+      "content-length": "212",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d4-RXRgBox+3W+ISq3uTVDqN9AvPT0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/legal-documents/programme-notes-ph/archive"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/programme-notes-ph/archive -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

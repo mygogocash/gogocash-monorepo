@@ -1,0 +1,20 @@
+{
+  "file": "admin/membership/membership-summary.mongo.adapter.ts",
+  "module": "admin/membership",
+  "calls": 3,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Membership",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "GoGoPassBillingEvent",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

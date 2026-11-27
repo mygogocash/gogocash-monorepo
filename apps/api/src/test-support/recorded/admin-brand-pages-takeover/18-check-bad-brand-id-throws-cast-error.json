@@ -1,0 +1,17 @@
+{
+  "call": {
+    "method": "check",
+    "brandId": "not-an-id"
+  },
+  "output": {
+    "threw": "CastError",
+    "code": null,
+    "message": "Cast to ObjectId failed for value \"not-an-id\" (type string) at path \"_id\" for model \"Brand\""
+  },
+  "effects": {
+    "wire": [],
+    "rows": {},
+    "topBrands": [],
+    "logs": []
+  }
+}

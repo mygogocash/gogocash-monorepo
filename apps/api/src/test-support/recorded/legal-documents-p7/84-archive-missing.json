@@ -1,0 +1,69 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "archive missing"
+  },
+  "output": {
+    "status": 403,
+    "headers": {
+      "content-length": "184",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b8-hXEEMhUO15fn0yHSyZWCMBEtdxU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Only an active general legal document can be archived",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/legal-documents/missing-programme-ph/archive"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "findAndModify",
+        "findAndModify": "legal_documents",
+        "query": {
+          "slug": "missing-programme-ph",
+          "type": "general",
+          "archived_at": null,
+          "revision": 0
+        },
+        "remove": false,
+        "new": true,
+        "upsert": false,
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "archived_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "archived_by": "recorder-admin",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "autocommit": false,
+        "startTransaction": true
+      }
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/missing-programme-ph/archive -> 403: Only an active general legal document can be archived",
+          "ForbiddenException: Only an active general legal document can be archived"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "file": "flash-sale/flash-sale.mongo.adapter.ts",
+  "module": "flash-sale",
+  "calls": 14,
+  "inTransaction": 6,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "FlashSaleCampaignRecord",
+      "calls": 7,
+      "passingSession": 5
+    },
+    {
+      "model": "Coupon",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "FlashSaleMarketLock",
+      "calls": 2,
+      "passingSession": 1
+    },
+    {
+      "model": "Offer",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "Brand",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

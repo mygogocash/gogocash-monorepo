@@ -356,6 +356,10 @@ test('.tsx, .js, .mts and .cts files are scanned; .d.ts and adapters in any of t
   }
 });
 
+test('legal-documents is behind the layer (#6396 Part 7)', () => {
+  assert.ok(MODULES_BEHIND_THE_LAYER.includes('legal-documents'));
+});
+
 test('a regular expression cannot hide a call (the legal-documents case)', () => {
   const root = fixture({
     'widget/a.service.ts': [
@@ -1172,6 +1176,7 @@ test('every duplicate-key exception names its ticket: the Point ledger reversal,
       'support-inbox/support-inbox.service.ts 11000 #6468',
       'tasks/legacy-reward-manifest-resolution.mongo.ts 11000 #6423',
       'tasks/legacy-reward-manifest-resolution.mongo.ts 11000 #6423',
+      'partner/chain/evm-chain-receipt-verifier.ts 11000 #6398',
     ],
   );
 });

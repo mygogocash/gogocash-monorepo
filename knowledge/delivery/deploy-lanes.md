@@ -63,11 +63,20 @@ steps:
 
 **The release path is one label and one button.** Labeling a PR `automerge`
 (.depot/workflows/automerge.yml) squash-merges it once every check is
-terminal and a passing `CI gate` exists on the head SHA. Before that merge,
+terminal and a passing `CI gate` exists on the head SHA. A pull request no
+longer starts that workflow (26 Nov 2026, #7077): `main`'s copy sweeps the
+labelled PRs every 30 minutes, so the merge comes up to about half an hour
+after the gate passes. Before that merge,
 the job runs `scripts/risk-tier.mjs --founder-locked` from a checkout of
 `main`. It refuses when any changed path matches a `founderLocked: true` glob
-in `scripts/risk-tier.config.json`, or when the path is `.depot/**` or
-`scripts/risk-tier.*`. A changed-file list that cannot be computed, or more
+in `scripts/risk-tier.config.json`, or when the path is `.depot/**`,
+`scripts/risk-tier.*`, `scripts/ci/main-push-reuse.mjs` (the lookup that
+decides whether a push to main re-runs CI or reuses the pull request's
+result) or a repo file that lookup imports, since the reuse decision runs
+that code too. A test in `scripts/risk-tier.test.mjs` computes those imports
+from the source and fails when one is not locked. No CI job runs it yet, so
+it is run by hand when the lookup or a file it imports changes.
+A changed-file list that cannot be computed, or more
 than 100 changed files, is treated as locked. The job logs and comments
 `founder-locked path; founder merges` and leaves the PR open for the founder.
 Tests and docs are not exempt. The `CI gate` check is still required.

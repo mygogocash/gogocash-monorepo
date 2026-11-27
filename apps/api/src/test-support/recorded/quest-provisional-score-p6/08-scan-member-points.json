@@ -574,7 +574,6 @@
       {
         "op": "inserted",
         "row": {
-          "lease_key": "quest-provisional-score:point-gap-scan:v1",
           "backoff_attempts": 0,
           "createdAt": {
             "$date": "2026-11-15T05:00:00.000Z"
@@ -582,14 +581,15 @@
           "expires_at": {
             "$date": "2026-11-15T05:00:00.000Z"
           },
-          "owner_token": "00000000-0000-4000-8000-000000000008",
-          "updatedAt": {
-            "$date": "2026-11-15T05:00:00.000Z"
-          },
           "last_completed_at": {
             "$date": "2026-11-15T04:58:00.000Z"
           },
+          "lease_key": "quest-provisional-score:point-gap-scan:v1",
+          "owner_token": "00000000-0000-4000-8000-000000000008",
           "point_scan_completed_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
             "$date": "2026-11-15T05:00:00.000Z"
           }
         }
@@ -599,13 +599,6 @@
       {
         "op": "inserted",
         "row": {
-          "user_id": {
-            "$oid": "64b1000000000000000000b2"
-          },
-          "projection_version": 1,
-          "quest_id": {
-            "$oid": "64b1000000000000000000a1"
-          },
           "active_merchant_ids": [],
           "conversion_points": 0,
           "createdAt": {
@@ -616,6 +609,10 @@
           "projected_at": {
             "$date": "2026-11-15T04:59:29.000Z"
           },
+          "projection_version": 1,
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
           "referral_points": 99,
           "score": 99,
           "social_points": 0,
@@ -623,19 +620,15 @@
           "threshold_bonus_points": 0,
           "updatedAt": {
             "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "user_id": {
+            "$oid": "64b1000000000000000000b2"
           }
         }
       },
       {
         "op": "inserted",
         "row": {
-          "quest_id": {
-            "$oid": "64b1000000000000000000a1"
-          },
-          "projection_version": 1,
-          "user_id": {
-            "$oid": "64b1000000000000000000b1"
-          },
           "active_merchant_ids": [],
           "conversion_points": 0,
           "createdAt": {
@@ -646,6 +639,10 @@
           "projected_at": {
             "$date": "2026-11-15T04:59:30.000Z"
           },
+          "projection_version": 1,
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
           "referral_points": 20,
           "score": 20,
           "social_points": 0,
@@ -653,6 +650,9 @@
           "threshold_bonus_points": 0,
           "updatedAt": {
             "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
           }
         }
       }

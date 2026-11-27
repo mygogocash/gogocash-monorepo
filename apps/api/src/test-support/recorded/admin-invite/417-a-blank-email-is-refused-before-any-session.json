@@ -1,0 +1,29 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "resetPassword",
+    "token": "<reset token 62>",
+    "email": "   ",
+    "password": "<password B>"
+  },
+  "output": {
+    "threw": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "Invalid or expired reset link",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}

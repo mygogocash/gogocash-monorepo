@@ -174,7 +174,6 @@ policy/policy-media-write.service.ts#recoverExpiredCommandsOnSchedule | Recovers
 quest-provisional-score/quest-provisional-score.coordinator.ts#scheduledGapScan | Queues score jobs; writes score jobs and leases only.
 quest-provisional-score/quest-provisional-score.point-refresh.ts#scheduledPointGapScan | Refreshes the point-derived score view under a lease; reads points.
 quest-provisional-score/quest-provisional-score.worker.ts#scheduledDrain | Applies score jobs; writes score events and state only.
-spend/spend-import.service.ts#drainTick | Imports bank transactions into spend rows; its wallet is a bank label.
 support-inbox/support-retention.cron.ts#run | Deletes aged support threads, messages and inbox rows by retention.
 withdraw/cronjob/partner-archive-upload.service.ts#handleMonthlyArchive | Copies last month orders to archive storage; reads the database only.
 `

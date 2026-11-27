@@ -1,0 +1,20 @@
+{
+  "file": "support-inbox/support-retention.mongo.adapter.ts",
+  "module": "support-inbox",
+  "calls": 6,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "SupportMessage",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "SupportThread",
+      "calls": 3,
+      "passingSession": 0
+    }
+  ]
+}

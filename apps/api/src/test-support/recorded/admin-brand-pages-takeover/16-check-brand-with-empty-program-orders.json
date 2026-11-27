@@ -1,0 +1,17 @@
+{
+  "call": {
+    "method": "check",
+    "brandId": "350200000000000000000006"
+  },
+  "output": {
+    "returned": null
+  },
+  "effects": {
+    "wire": [
+      "find brands {\"find\":\"brands\",\"filter\":{\"_id\":{\"$oid\":\"350200000000000000000006\"}},\"projection\":{\"_id\":1,\"brand_name\":1,\"program_orders\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "topBrands": [],
+    "logs": []
+  }
+}

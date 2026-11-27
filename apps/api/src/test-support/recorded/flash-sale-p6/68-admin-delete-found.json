@@ -1,0 +1,58 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/flash-sales/65a000000000000000000001"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "48",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"30-c1K4E5orPB+1uIKV/k+ikHs55os\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "65a000000000000000000001",
+      "deleted": true
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"op\":\"find\",\"command\":{\"find\":\"flash_sale_campaigns\",\"filter\":{\"_id\":{\"$oid\":\"65a000000000000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}}",
+      "{\"op\":\"delete\",\"command\":{\"delete\":\"flash_sale_campaigns\",\"deletes\":[{\"q\":{\"_id\":{\"$oid\":\"65a000000000000000000001\"},\"market\":\"TH\"},\"limit\":1}],\"ordered\":true,\"autocommit\":false}}",
+      "{\"op\":\"insert\",\"command\":{\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@gogocash.co\",\"action\":\"flash_sale.deleted\",\"entity_type\":\"flash_sale_campaign\",\"entity_id\":\"65a000000000000000000001\",\"summary\":\"Deleted Flash Sale \\\"Going\\\" for TH\",\"metadata\":{\"market\":\"TH\",\"starts_at\":\"2026-11-15T04:00:00.000Z\",\"ends_at\":\"2026-11-15T08:00:00.000Z\",\"enabled\":true,\"item_count\":2,\"scope_kind\":\"hq\"},\"_id\":{\"$oid\":\"6af93c504653500044000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}}",
+      "{\"op\":\"commitTransaction\",\"command\":{\"commitTransaction\":1,\"autocommit\":false}}"
+    ],
+    "warnings": [],
+    "tables": {
+      "campaigns": [],
+      "locks": [],
+      "activity": [
+        {
+          "_id": {
+            "$oid": "6af93c504653500044000001"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "flash_sale.deleted",
+          "entity_type": "flash_sale_campaign",
+          "entity_id": "65a000000000000000000001",
+          "summary": "Deleted Flash Sale \"Going\" for TH",
+          "metadata": {
+            "market": "TH",
+            "starts_at": "2026-11-15T04:00:00.000Z",
+            "ends_at": "2026-11-15T08:00:00.000Z",
+            "enabled": true,
+            "item_count": 2,
+            "scope_kind": "hq"
+          },
+          "__v": 0
+        }
+      ]
+    }
+  }
+}

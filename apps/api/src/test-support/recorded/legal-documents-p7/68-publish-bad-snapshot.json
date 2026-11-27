@@ -1,0 +1,52 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "publish bad snapshot"
+  },
+  "output": {
+    "status": 400,
+    "headers": {
+      "content-length": "210",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d2-apqv+9dY2t894zbDNPHbOGkn/bk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "markdown must contain both English and Thai content",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/legal-documents/terms-of-service/drafts/64b200000000000000000001/publish"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000001"
+          },
+          "slug": "terms-of-service"
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/terms-of-service/drafts/64b200000000000000000001/publish -> 400: markdown must contain both English and Thai content",
+          "BadRequestException: markdown must contain both English and Thai content"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

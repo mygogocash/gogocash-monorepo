@@ -1,0 +1,25 @@
+{
+  "file": "tasks/tasks.mongo.adapter.ts",
+  "module": "tasks",
+  "calls": 8,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Conversion",
+      "calls": 5,
+      "passingSession": 0
+    },
+    {
+      "model": "Quest",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "QuestConversionTransition",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

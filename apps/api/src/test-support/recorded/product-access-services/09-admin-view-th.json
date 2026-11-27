@@ -24,128 +24,136 @@
     "users": [],
     "commands": [
       {
-        "op": "find",
-        "collection": "product_access",
-        "filter": {
-          "product": "spend"
-        },
-        "limit": 1,
-        "sort": null,
-        "projection": null,
-        "maxTimeMS": null
-      },
-      {
-        "op": "find",
-        "collection": "product_access",
-        "filter": {
-          "product": "compare"
-        },
-        "limit": 1,
-        "sort": null,
-        "projection": null,
-        "maxTimeMS": null
-      },
-      {
-        "op": "find",
-        "collection": "product_access_grants",
-        "filter": {
-          "product": "spend"
-        },
-        "limit": null,
-        "sort": null,
-        "projection": {
-          "user_id": 1
-        },
-        "maxTimeMS": null
-      },
-      {
-        "op": "find",
-        "collection": "product_access_grants",
-        "filter": {
-          "product": "compare"
-        },
-        "limit": null,
-        "sort": null,
-        "projection": {
-          "user_id": 1
-        },
-        "maxTimeMS": null
-      },
-      {
-        "op": "aggregate",
-        "collection": "users",
-        "pipeline": [
+        "concurrent": [
           {
-            "$match": {
-              "_id": {
-                "$in": [
-                  {
-                    "$oid": "507f1f77bcf86cd799439011"
-                  },
-                  {
-                    "$oid": "507f1f77bcf86cd799439012"
-                  },
-                  {
-                    "$oid": "507f1f77bcf86cd799439013"
-                  },
-                  {
-                    "$oid": "507f1f77bcf86cd799439099"
-                  }
-                ]
-              },
-              "market": {
-                "$in": [
-                  "TH",
-                  null
-                ]
-              }
-            }
+            "op": "find",
+            "collection": "product_access",
+            "filter": {
+              "product": "compare"
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null,
+            "maxTimeMS": null
           },
           {
-            "$group": {
-              "_id": 1,
-              "n": {
-                "$sum": 1
-              }
-            }
-          }
-        ],
-        "maxTimeMS": 5000
-      },
-      {
-        "op": "aggregate",
-        "collection": "users",
-        "pipeline": [
-          {
-            "$match": {
-              "_id": {
-                "$in": [
-                  {
-                    "$oid": "507f1f77bcf86cd799439011"
-                  },
-                  {
-                    "$oid": "507f1f77bcf86cd799439012"
-                  }
-                ]
-              },
-              "market": {
-                "$in": [
-                  "TH",
-                  null
-                ]
-              }
-            }
+            "op": "find",
+            "collection": "product_access",
+            "filter": {
+              "product": "spend"
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": null,
+            "maxTimeMS": null
           },
           {
-            "$group": {
-              "_id": 1,
-              "n": {
-                "$sum": 1
-              }
-            }
+            "op": "find",
+            "collection": "product_access_grants",
+            "filter": {
+              "product": "compare"
+            },
+            "limit": null,
+            "sort": null,
+            "projection": {
+              "user_id": 1
+            },
+            "maxTimeMS": null
+          },
+          {
+            "op": "find",
+            "collection": "product_access_grants",
+            "filter": {
+              "product": "spend"
+            },
+            "limit": null,
+            "sort": null,
+            "projection": {
+              "user_id": 1
+            },
+            "maxTimeMS": null
           }
-        ],
-        "maxTimeMS": 5000
+        ]
+      },
+      {
+        "concurrent": [
+          {
+            "op": "aggregate",
+            "collection": "users",
+            "pipeline": [
+              {
+                "$match": {
+                  "_id": {
+                    "$in": [
+                      {
+                        "$oid": "507f1f77bcf86cd799439011"
+                      },
+                      {
+                        "$oid": "507f1f77bcf86cd799439012"
+                      },
+                      {
+                        "$oid": "507f1f77bcf86cd799439013"
+                      },
+                      {
+                        "$oid": "507f1f77bcf86cd799439099"
+                      }
+                    ]
+                  },
+                  "market": {
+                    "$in": [
+                      "TH",
+                      null
+                    ]
+                  }
+                }
+              },
+              {
+                "$group": {
+                  "_id": 1,
+                  "n": {
+                    "$sum": 1
+                  }
+                }
+              }
+            ],
+            "maxTimeMS": 5000
+          },
+          {
+            "op": "aggregate",
+            "collection": "users",
+            "pipeline": [
+              {
+                "$match": {
+                  "_id": {
+                    "$in": [
+                      {
+                        "$oid": "507f1f77bcf86cd799439011"
+                      },
+                      {
+                        "$oid": "507f1f77bcf86cd799439012"
+                      }
+                    ]
+                  },
+                  "market": {
+                    "$in": [
+                      "TH",
+                      null
+                    ]
+                  }
+                }
+              },
+              {
+                "$group": {
+                  "_id": 1,
+                  "n": {
+                    "$sum": 1
+                  }
+                }
+              }
+            ],
+            "maxTimeMS": 5000
+          }
+        ]
       },
       {
         "op": "find",

@@ -1,0 +1,20 @@
+{
+  "file": "involve/involve-tracking-liveness.mongo.adapter.ts",
+  "module": "involve",
+  "calls": 19,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 12,
+      "passingSession": 0
+    },
+    {
+      "model": "InvolveTrackingLivenessRun",
+      "calls": 7,
+      "passingSession": 0
+    }
+  ]
+}

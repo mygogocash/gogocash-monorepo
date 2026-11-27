@@ -1,0 +1,15 @@
+{
+  "file": "admin/user-admin/user-admin-service.ts",
+  "module": "admin/user-admin",
+  "calls": 14,
+  "inTransaction": 1,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "UserAdmin",
+      "calls": 14,
+      "passingSession": 1
+    }
+  ]
+}

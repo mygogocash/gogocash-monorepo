@@ -1,0 +1,80 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "resetPassword",
+    "token": "<reset token 63>",
+    "email": "reset.admin@example.invalid",
+    "password": "<password B>"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "admintokens",
+        "filter": {
+          "tokenHash": "<sha256 of reset token 63>",
+          "purpose": "reset",
+          "email": "reset.admin@example.invalid",
+          "usedAt": null,
+          "expiresAt": {
+            "$gt": {
+              "$date": "2099-11-15T11:58:00.000Z"
+            }
+          }
+        },
+        "update": {
+          "$set": {
+            "usedAt": {
+              "$date": "2099-11-15T11:58:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-11-15T11:58:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "wire": [
+      "findAndModify admintokens {\"findAndModify\":\"admintokens\",\"query\":{\"tokenHash\":\"<sha256 of reset token 63>\",\"purpose\":\"reset\",\"email\":\"reset.admin@example.invalid\",\"usedAt\":null,\"expiresAt\":{\"$gt\":{\"$date\":\"2099-11-15T11:58:00.000Z\"}}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"usedAt\":{\"$date\":\"2099-11-15T11:58:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T11:58:00.000Z\"}}},\"autocommit\":false,\"startTransaction\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": [
+      {
+        "failed": "UserAdmin.updateOne",
+        "nth": 1,
+        "call": [
+          {
+            "_id": "17a001000000000000000004",
+            "session_version": 3
+          },
+          {
+            "$set": {
+              "password": "<bcrypt, cost 10, of password B>"
+            },
+            "$inc": {
+              "session_version": 1
+            }
+          },
+          {
+            "session": "<the transaction session>"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -3,6 +3,9 @@ import { Mongoose, Types } from 'mongoose';
 
 import { MissionOrderSchema } from 'src/offer/schemas/missing-order.schema';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+
+import { MongoMissingOrdersAdapter } from './missing-orders.mongo.adapter';
 import { MissingOrdersService } from './missing-orders.service';
 
 const CLAIM_ID = new Types.ObjectId('507f1f77bcf86cd799439010');
@@ -134,6 +137,39 @@ function makeModel(row: Record<string, unknown> = canonicalClaim()) {
   };
 }
 
+/**
+ * #6402 Part 33: the service as `AdminModule` builds it. Each stand-in keeps
+ * the position it had among the service's own arguments before the move
+ * (claims, programmes, members, tracer, conversions, activity, fee rate). The
+ * models go into the real adapter, so an assertion on a model checks what the
+ * adapter sends, and the transaction port runs on the claim model's
+ * connection, where the service opened its session before the move.
+ */
+function makeService(
+  missingOrderModel: unknown,
+  offerModel: unknown,
+  userModel?: unknown,
+  partnerTracer?: unknown,
+  conversionModel?: unknown,
+  adminActivity?: unknown,
+  feeRateModel?: unknown,
+): MissingOrdersService {
+  return new MissingOrdersService(
+    partnerTracer as never,
+    adminActivity as never,
+    new MongoMissingOrdersAdapter(
+      missingOrderModel as never,
+      offerModel as never,
+      userModel as never,
+      conversionModel as never,
+      feeRateModel as never,
+    ),
+    new MongoTransactionAdapter(
+      (missingOrderModel as { db?: unknown }).db as never,
+    ),
+  );
+}
+
 describe('MissingOrdersService canonical MissionOrder contract', () => {
   it('registers the canonical model in missionorders with normalized status and immutable provenance indexes', () => {
     expect(MissionOrderSchema.get('collection')).toBe('missionorders');
@@ -188,10 +224,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
   it('maps a customer-submitted canonical row to the explicit Admin claim DTO', async () => {
     const model = makeModel();
-    const service = new MissingOrdersService(
-      model as never,
-      makeOfferModel() as never,
-    );
+    const service = makeService(model as never, makeOfferModel() as never);
 
     const result = await service.findAll({ page: '1', limit: '20' });
 
@@ -253,10 +286,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
         partner_record_linked_at: new Date('2026-10-21T05:20:00.000Z'),
       }),
     );
-    const service = new MissingOrdersService(
-      model as never,
-      makeOfferModel() as never,
-    );
+    const service = makeService(model as never, makeOfferModel() as never);
 
     const result = await service.findAll({ page: '1', limit: '20' });
 
@@ -292,10 +322,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
     const model = makeModel(
       phoneOnly.toObject() as unknown as Record<string, unknown>,
     );
-    const service = new MissingOrdersService(
-      model as never,
-      makeOfferModel() as never,
-    );
+    const service = makeService(model as never, makeOfferModel() as never);
     const result = await service.findOne(CLAIM_ID.toHexString());
 
     // D3 (#3667): no username is an empty name, never a placeholder.
@@ -318,7 +345,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
         },
       }),
     );
-    const service = new MissingOrdersService(
+    const service = makeService(
       model as never,
       makeOfferModel([
         {
@@ -335,10 +362,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
   it('applies the Admin date range and escaped search to canonical fields', async () => {
     const model = makeModel();
-    const service = new MissingOrdersService(
-      model as never,
-      makeOfferModel() as never,
-    );
+    const service = makeService(model as never, makeOfferModel() as never);
 
     await service.findAll({
       page: '1',
@@ -379,10 +403,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
   it('filters claims by offerId when a valid Mongo id is provided', async () => {
     const model = makeModel();
-    const service = new MissingOrdersService(
-      model as never,
-      makeOfferModel() as never,
-    );
+    const service = makeService(model as never, makeOfferModel() as never);
 
     await service.findAll({
       page: '1',
@@ -397,10 +418,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
   it('rejects an invalid offerId instead of silently dropping the filter', async () => {
     const model = makeModel();
-    const service = new MissingOrdersService(
-      model as never,
-      makeOfferModel() as never,
-    );
+    const service = makeService(model as never, makeOfferModel() as never);
 
     await expect(
       service.findAll({ page: '1', limit: '20', offerId: 'not-an-id' }),
@@ -413,10 +431,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
   it('normalizes investigating in stats and exposes the shape consumed by Admin', async () => {
     const model = makeModel();
-    const service = new MissingOrdersService(
-      model as never,
-      makeOfferModel() as never,
-    );
+    const service = makeService(model as never, makeOfferModel() as never);
 
     await expect(service.getStats()).resolves.toEqual({
       byStatus: {
@@ -469,10 +484,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
         },
       ])
       .mockResolvedValueOnce([]);
-    const service = new MissingOrdersService(
-      model as never,
-      makeOfferModel() as never,
-    );
+    const service = makeService(model as never, makeOfferModel() as never);
 
     const stats = await service.getStats();
 
@@ -504,10 +516,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
         { _id: 'pending', count: 1, oldestCreatedAt: null },
       ])
       .mockResolvedValueOnce([]);
-    const service = new MissingOrdersService(
-      model as never,
-      makeOfferModel() as never,
-    );
+    const service = makeService(model as never, makeOfferModel() as never);
 
     await expect(service.getStats()).resolves.toMatchObject({
       oldestPendingAt: null,
@@ -525,7 +534,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
         }),
       }),
     };
-    const service = new MissingOrdersService(
+    const service = makeService(
       model as never,
       makeOfferModel() as never,
       userModel as never,
@@ -554,7 +563,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
         }),
       }),
     };
-    const service = new MissingOrdersService(
+    const service = makeService(
       model as never,
       makeOfferModel() as never,
       userModel as never,
@@ -577,7 +586,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
   it.each(['unsubmit', 'assign'])(
     '#3503 > %s > is gone: a submit cannot be undone and nobody is assigned',
     (method) => {
-      const service = new MissingOrdersService(
+      const service = makeService(
         makeModel() as never,
         makeOfferModel() as never,
       );
@@ -645,7 +654,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
         ),
     };
     const activity = makeActivity();
-    const service = new MissingOrdersService(
+    const service = makeService(
       model as never,
       makeOfferModel() as never,
       makeUserModel(options.market ?? 'TH') as never,
@@ -746,7 +755,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
       ...makeModel(canonicalClaim()),
       findOneAndUpdate: jest.fn(),
     };
-    const service = new MissingOrdersService(
+    const service = makeService(
       model as never,
       makeOfferModel() as never,
       undefined,
@@ -793,7 +802,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
   it('findOne > given a partner tracer > then attaches the partner tracking for the claim', async () => {
     const model = makeModel();
     const tracer = makeTracer(TRACKING);
-    const service = new MissingOrdersService(
+    const service = makeService(
       model as never,
       makeOfferModel() as never,
       undefined,
@@ -810,7 +819,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
   it('findAll > given a partner tracer > then attaches partner tracking to every row', async () => {
     const model = makeModel();
-    const service = new MissingOrdersService(
+    const service = makeService(
       model as never,
       makeOfferModel() as never,
       undefined,
@@ -899,7 +908,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
         trackedRow,
         { ...trackedRow, user_id: otherUserId, conversion_id: 1 },
       ]);
-      const service = new MissingOrdersService(
+      const service = makeService(
         makeModel() as never,
         makeOfferModel() as never,
         undefined,
@@ -955,7 +964,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
        * projection the claim view uses, so a field the projection drops is missing.
        */
       async function claimWithdrawable(row: Record<string, unknown>) {
-        const service = new MissingOrdersService(
+        const service = makeService(
           makeModel() as never,
           makeOfferModel() as never,
           undefined,
@@ -1029,7 +1038,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
        * projection the claim view uses, so a field the projection drops is missing.
        */
       async function claimCashback(row: Record<string, unknown>) {
-        const service = new MissingOrdersService(
+        const service = makeService(
           makeModel() as never,
           makeOfferModel() as never,
           undefined,
@@ -1059,7 +1068,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
     });
 
     it('findOne > given only a sibling order of the same checkout, or the checkout id itself > then an empty list', async () => {
-      const service = new MissingOrdersService(
+      const service = makeService(
         makeModel(canonicalClaim({ order_id: '112233445566' })) as never,
         makeOfferModel() as never,
         undefined,
@@ -1080,7 +1089,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
     });
 
     it('findOne > given no matching conversion > then an empty list', async () => {
-      const service = new MissingOrdersService(
+      const service = makeService(
         makeModel() as never,
         makeOfferModel() as never,
         undefined,
@@ -1109,7 +1118,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
         queryReturning([canonicalClaim(), otherOrder, otherMember]),
       );
       const conversionModel = conversionStore([trackedRow]);
-      const service = new MissingOrdersService(
+      const service = makeService(
         model as never,
         makeOfferModel() as never,
         undefined,
@@ -1152,7 +1161,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
     it('findAll > given stage=paid > then each row of the frame carries its own tracked conversions (#3502)', async () => {
       const model = makeModel(canonicalClaim({ status: 'approved' }));
-      const service = new MissingOrdersService(
+      const service = makeService(
         model as never,
         makeOfferModel() as never,
         undefined,
@@ -1192,7 +1201,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
         findOneAndUpdate: jest.fn(),
       };
       const activity = makeActivity();
-      const service = new MissingOrdersService(
+      const service = makeService(
         model as never,
         makeOfferModel() as never,
         undefined,
@@ -1224,7 +1233,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
           .fn()
           .mockReturnValue(queryReturning(submittedRow)),
       };
-      const service = new MissingOrdersService(
+      const service = makeService(
         model as never,
         makeOfferModel() as never,
         undefined,
@@ -1251,7 +1260,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
   it.each(['approve', 'reject'])(
     '#3115 > %s > is gone: admin cannot decide a claim',
     (method) => {
-      const service = new MissingOrdersService(
+      const service = makeService(
         makeModel() as never,
         makeOfferModel() as never,
       );
@@ -1264,7 +1273,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
   it('persists a durable note and returns the mapped note history', async () => {
     const model = makeModel();
-    const service = new MissingOrdersService(
+    const service = makeService(
       model as never,
       makeOfferModel() as never,
       undefined,
@@ -1308,7 +1317,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
   it('addNote > records who wrote a note on which claim in admin activity, never the note text', async () => {
     const model = makeModel();
     const activity = makeActivity();
-    const service = new MissingOrdersService(
+    const service = makeService(
       model as never,
       makeOfferModel() as never,
       makeUserModel('VN') as never,
@@ -1347,10 +1356,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
   it('addNote > given no admin activity store > then refuses before writing the note', async () => {
     const model = makeModel();
-    const service = new MissingOrdersService(
-      model as never,
-      makeOfferModel() as never,
-    );
+    const service = makeService(model as never, makeOfferModel() as never);
 
     await expect(
       service.addNote(CLAIM_ID.toHexString(), 'admin-1', 'Support One', 'x'),
@@ -1384,10 +1390,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
     it('findAll > given a userId > then filters user_id exactly and counts only that member', async () => {
       const model = makeModel();
-      const service = new MissingOrdersService(
-        model as never,
-        makeOfferModel() as never,
-      );
+      const service = makeService(model as never, makeOfferModel() as never);
 
       const result = await service.findAll({
         page: '1',
@@ -1402,10 +1405,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
     it('findAll > given an invalid userId > then 400, and nothing is read', async () => {
       const model = makeModel();
-      const service = new MissingOrdersService(
-        model as never,
-        makeOfferModel() as never,
-      );
+      const service = makeService(model as never, makeOfferModel() as never);
 
       await expect(
         service.findAll({ page: '1', limit: '20', userId: 'not-an-id' }),
@@ -1419,7 +1419,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
     it('findAll > given a country admin and a member outside their markets > then an empty page', async () => {
       const model = makeModel();
       const userModel = scopedUserModel('VN');
-      const service = new MissingOrdersService(
+      const service = makeService(
         model as never,
         makeOfferModel() as never,
         userModel as never,
@@ -1444,7 +1444,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
     it("findAll > given a country admin and a member inside their markets > then that member's claims", async () => {
       const model = makeModel();
-      const service = new MissingOrdersService(
+      const service = makeService(
         model as never,
         makeOfferModel() as never,
         scopedUserModel('TH') as never,
@@ -1463,10 +1463,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
     it('findAll > given status=pending,under_review > then New and Submitted in one page, a legacy investigating claim included, newest first', async () => {
       const model = makeModel();
-      const service = new MissingOrdersService(
-        model as never,
-        makeOfferModel() as never,
-      );
+      const service = makeService(model as never, makeOfferModel() as never);
 
       await service.findAll({
         page: '1',
@@ -1484,10 +1481,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
     it('findAll > given status=under_review alone > then a legacy investigating claim is found too', async () => {
       const model = makeModel();
-      const service = new MissingOrdersService(
-        model as never,
-        makeOfferModel() as never,
-      );
+      const service = makeService(model as never, makeOfferModel() as never);
 
       await service.findAll({ page: '1', limit: '20', status: 'under_review' });
 
@@ -1500,10 +1494,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
       'findAll > given status=%s alone > then the same exact match as before',
       async (status) => {
         const model = makeModel();
-        const service = new MissingOrdersService(
-          model as never,
-          makeOfferModel() as never,
-        );
+        const service = makeService(model as never, makeOfferModel() as never);
 
         await service.findAll({ page: '1', limit: '20', status });
 
@@ -1513,10 +1504,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
     it('findAll > given status=approved,rejected,approved > then each status once', async () => {
       const model = makeModel();
-      const service = new MissingOrdersService(
-        model as never,
-        makeOfferModel() as never,
-      );
+      const service = makeService(model as never, makeOfferModel() as never);
 
       await service.findAll({
         page: '1',
@@ -1532,7 +1520,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
     it('findAll > given a country admin with no markets assigned and a userId > then an empty page', async () => {
       const model = makeModel();
       const userModel = scopedUserModel('TH');
-      const service = new MissingOrdersService(
+      const service = makeService(
         model as never,
         makeOfferModel() as never,
         userModel as never,
@@ -1552,10 +1540,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
       'findAll > given status=%s > then 400, nothing silently dropped',
       async (status) => {
         const model = makeModel();
-        const service = new MissingOrdersService(
-          model as never,
-          makeOfferModel() as never,
-        );
+        const service = makeService(model as never, makeOfferModel() as never);
 
         await expect(
           service.findAll({ page: '1', limit: '20', status }),
@@ -1568,10 +1553,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
   describe('#3502 partner filter, search and frames', () => {
     it('findAll > given a search that is a member id > then matches that user_id exactly', async () => {
       const model = makeModel();
-      const service = new MissingOrdersService(
-        model as never,
-        makeOfferModel() as never,
-      );
+      const service = makeService(model as never, makeOfferModel() as never);
 
       await service.findAll({
         page: '1',
@@ -1588,10 +1570,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
     it('findAll > given partner=involve > then filters the offer snapshot source', async () => {
       const model = makeModel();
-      const service = new MissingOrdersService(
-        model as never,
-        makeOfferModel() as never,
-      );
+      const service = makeService(model as never, makeOfferModel() as never);
 
       await service.findAll({ page: '1', limit: '20', partner: 'involve' });
 
@@ -1602,10 +1581,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
     it('findAll > given an unknown partner > then 400', async () => {
       const model = makeModel();
-      const service = new MissingOrdersService(
-        model as never,
-        makeOfferModel() as never,
-      );
+      const service = makeService(model as never, makeOfferModel() as never);
 
       await expect(
         service.findAll({ page: '1', limit: '20', partner: 'shopback' }),
@@ -1618,10 +1594,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
     it('findAll > given stage=to_send > then only New claims', async () => {
       const model = makeModel();
-      const service = new MissingOrdersService(
-        model as never,
-        makeOfferModel() as never,
-      );
+      const service = makeService(model as never, makeOfferModel() as never);
 
       await service.findAll({ page: '1', limit: '20', stage: 'to_send' });
 
@@ -1630,10 +1603,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
     it('findAll > given stage=paid and a status that is not approved > then an empty page', async () => {
       const model = makeModel();
-      const service = new MissingOrdersService(
-        model as never,
-        makeOfferModel() as never,
-      );
+      const service = makeService(model as never, makeOfferModel() as never);
 
       const result = await service.findAll({
         page: '1',
@@ -1656,10 +1626,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
     it('findAll > given stage=no_answer > then claims sent to the partner 30 or more days ago with no partner record, oldest send first', async () => {
       const model = makeModel();
-      const service = new MissingOrdersService(
-        model as never,
-        makeOfferModel() as never,
-      );
+      const service = makeService(model as never, makeOfferModel() as never);
 
       const before = Date.now();
       await service.findAll({ page: '1', limit: '20', stage: 'no_answer' });
@@ -1694,10 +1661,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
     it('findAll > given stage=no_answer and status=pending > then an empty page', async () => {
       const model = makeModel();
-      const service = new MissingOrdersService(
-        model as never,
-        makeOfferModel() as never,
-      );
+      const service = makeService(model as never, makeOfferModel() as never);
 
       const result = await service.findAll({
         page: '1',
@@ -1712,10 +1676,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
     it("stats > counts the claims with no partner answer with the list's filter", async () => {
       const model = makeModel();
-      const service = new MissingOrdersService(
-        model as never,
-        makeOfferModel() as never,
-      );
+      const service = makeService(model as never, makeOfferModel() as never);
 
       const before = Date.now();
       const stats = await service.getStats();
@@ -1758,7 +1719,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
           }),
         }),
       };
-      const service = new MissingOrdersService(
+      const service = makeService(
         model as never,
         makeOfferModel() as never,
         userModel as never,
@@ -1788,7 +1749,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
           }),
         }),
       };
-      const service = new MissingOrdersService(
+      const service = makeService(
         model as never,
         makeOfferModel() as never,
         userModel as never,
@@ -1849,7 +1810,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
         { _id: vnUser, market: 'VN' },
         { _id: thUser, market: 'TH' },
       ]);
-      const service = new MissingOrdersService(
+      const service = makeService(
         model as never,
         makeOfferModel() as never,
         userModel as never,
@@ -1882,7 +1843,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
     it('findAll > given stage=no_answer and a country admin with no members in their markets > then an empty page', async () => {
       const model = makeModel();
       const userModel = usersInMarkets([{ _id: USER_ID, market: 'TH' }]);
-      const service = new MissingOrdersService(
+      const service = makeService(
         model as never,
         makeOfferModel() as never,
         userModel as never,
@@ -1910,10 +1871,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
       jest.useFakeTimers({ now });
       try {
         const model = makeModel();
-        const service = new MissingOrdersService(
-          model as never,
-          makeOfferModel() as never,
-        );
+        const service = makeService(model as never, makeOfferModel() as never);
 
         await service.findAll({ page: '1', limit: '20', stage: 'no_answer' });
 
@@ -1975,10 +1933,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
       );
       const model = makeModel();
       model.find.mockReturnValue(listQuery);
-      const service = new MissingOrdersService(
-        model as never,
-        makeOfferModel() as never,
-      );
+      const service = makeService(model as never, makeOfferModel() as never);
 
       const result = await service.findAll({
         page: '1',

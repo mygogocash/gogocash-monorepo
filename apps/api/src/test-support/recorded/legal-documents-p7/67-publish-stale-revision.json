@@ -1,0 +1,86 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "publish stale"
+  },
+  "output": {
+    "status": 409,
+    "headers": {
+      "content-length": "193",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c1-pdLvFk/IjHNea1vbdNQSR0EAtks\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Draft changed before publication",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/legal-documents/programme-notes-ph/drafts/64b200000000000000000001/publish"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000001"
+          },
+          "slug": "programme-notes-ph"
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "findAndModify",
+        "findAndModify": "legal_document_revisions",
+        "query": {
+          "_id": {
+            "$oid": "64b200000000000000000001"
+          },
+          "slug": "programme-notes-ph",
+          "publication_status": "draft",
+          "revision": 4
+        },
+        "remove": false,
+        "new": true,
+        "upsert": false,
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "publication_status": "published",
+            "published_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "published_by": "recorder-admin",
+            "publish_request_key": "publish-key-1",
+            "publish_payload_hash": "417d09562d916c6f2783135c8629c2d354019201cdd43c8c1d209fb7dccafb15",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "autocommit": false,
+        "startTransaction": true
+      }
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/programme-notes-ph/drafts/64b200000000000000000001/publish -> 409: Draft changed before publication",
+          "ConflictException: Draft changed before publication"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

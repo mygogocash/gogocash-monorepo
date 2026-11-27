@@ -1,0 +1,30 @@
+{
+  "campaigns": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    },
+    {
+      "v": 2,
+      "key": {
+        "market": 1,
+        "enabled": 1,
+        "starts_at": 1,
+        "ends_at": 1
+      },
+      "name": "flash_sale_market_window"
+    }
+  ],
+  "locks": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    }
+  ]
+}

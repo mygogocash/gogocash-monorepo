@@ -1,0 +1,25 @@
+{
+  "file": "admin/gogopass/admin-gogopass.mongo.adapter.ts",
+  "module": "admin/gogopass",
+  "calls": 5,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Membership",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "GoGoPassBenefitRedemption",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Point",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

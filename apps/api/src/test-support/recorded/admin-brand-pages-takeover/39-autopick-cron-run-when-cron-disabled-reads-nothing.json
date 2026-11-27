@@ -1,0 +1,16 @@
+{
+  "call": {
+    "method": "run",
+    "cronEnabled": "false",
+    "autoPickEnabled": "1"
+  },
+  "output": {
+    "returned": null
+  },
+  "effects": {
+    "wire": [],
+    "rows": {},
+    "topBrands": [],
+    "logs": []
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "file": "play-integrity/play-integrity.mongo.adapter.ts",
+  "module": "play-integrity",
+  "calls": 7,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "PlayIntegrityChallenge",
+      "calls": 4,
+      "passingSession": 0
+    },
+    {
+      "model": "PlayIntegrityVerdict",
+      "calls": 3,
+      "passingSession": 0
+    }
+  ]
+}

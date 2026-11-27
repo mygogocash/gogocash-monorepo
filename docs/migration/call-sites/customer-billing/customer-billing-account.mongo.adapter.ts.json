@@ -1,0 +1,15 @@
+{
+  "file": "customer-billing/customer-billing-account.mongo.adapter.ts",
+  "module": "customer-billing",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

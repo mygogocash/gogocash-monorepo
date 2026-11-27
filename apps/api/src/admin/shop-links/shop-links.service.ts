@@ -6,12 +6,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { isValidObjectId, Model, Types } from 'mongoose';
-
-import { escapeRegexLiteral } from 'src/common/escape-regex';
-import { Offer } from 'src/offer/schemas/offer.schema';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { isValidObjectId } from 'mongoose';
 
 import { AdminActivityService } from '../activity/admin-activity.service';
 import type { AdminActor } from '../activity/admin-activity.actor';
@@ -32,56 +27,37 @@ import type {
   ShopLinkProgrammesQueryDto,
   UpdateShopLinkDto,
 } from './dto/shop-links.dto';
-import { ShopLink, type ShopLinkSource } from './schemas/shop-link.schema';
-import {
-  SHOP_LINK_INDEXES_NOT_READY,
-  shopLinkUniqueIndexesReady,
-} from './shop-link-index.migration';
+import type { ShopLinkSource } from './schemas/shop-link.schema';
+import { SHOP_LINK_INDEXES_NOT_READY } from './shop-link-index.migration';
 import {
   marketplaceHost,
   parseShopUrl,
   programmeCoversShop,
   validateXtraWindow,
-  type ProgrammeForShop,
   type ShopMarketplace,
 } from './shop-link.rules';
 import {
   SHOP_ORDER_WINDOW_DAYS,
-  shopOrderCountsPipeline,
   shopeeThShopIdOf,
   type ShopOrderCounts,
 } from './shop-link-order-counts';
+import {
+  ShopLinksPort,
+  type ShopLinkCriteria,
+  type ShopLinkProgrammeRow,
+  type ShopLinkRow,
+  type ShopLinkScope,
+  type ShopOrderCountRow,
+} from './shop-links.port';
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
-/** The Shops page's order count read gives up after this; the page then shows no counts. */
-const ORDER_COUNTS_MAX_TIME_MS = 3_000;
 
-const PROGRAMME_FIELDS =
-  'offer_name offer_name_display source countries countries_iso is_global merchant_domains disabled status partner_availability cashback_allowed';
+/** A shop link as the store holds it (#6402 Part 30: read through `ShopLinksPort`). */
+type StoredShopLink = ShopLinkRow;
 
-type StoredShopLink = {
-  _id: Types.ObjectId;
-  shop_name: string;
-  marketplace: ShopMarketplace;
-  country: string;
-  shop_url: string;
-  shop_key?: string;
-  offer_id: Types.ObjectId;
-  cashback_rate: number;
-  logo_url?: string | null;
-  source: ShopLinkSource;
-  xtra_valid_from?: Date | null;
-  xtra_valid_until?: Date | null;
-  enabled: boolean;
-  createdAt?: Date;
-  updatedAt?: Date;
-};
-
-type StoredProgramme = ProgrammeForShop & {
-  _id: Types.ObjectId;
-  offer_name_display?: unknown;
-};
+/** A programme with the fields the shop rules read. */
+type StoredProgramme = ShopLinkProgrammeRow;
 
 export type ShopLinkProgramme = {
   offer_id: string;
@@ -169,10 +145,6 @@ function programmeRef(
   };
 }
 
-function isDuplicateKey(error: unknown): boolean {
-  return (error as { code?: unknown })?.code === 11000;
-}
-
 function checkLogo(value: string | null | undefined): string | null {
   if (!value) return null;
   let url: URL;
@@ -198,13 +170,10 @@ export class ShopLinksService {
   private uniqueIndexesReady = false;
 
   constructor(
-    @InjectModel(ShopLink.name)
-    private readonly shopLinkModel: Model<ShopLink>,
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    // #6402 Part 30: the shop links, programmes and order counts are read
+    // and written only through the port.
+    private readonly port: ShopLinksPort,
     private readonly activity: AdminActivityService,
-    // #2835: read only, for the Shops list's 30-day order counts.
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
   ) {}
 
   /**
@@ -214,7 +183,7 @@ export class ShopLinksService {
    */
   private async assertUniqueIndexesReady(): Promise<void> {
     if (this.uniqueIndexesReady) return;
-    if (!(await shopLinkUniqueIndexesReady(this.shopLinkModel.collection))) {
+    if (!(await this.port.uniqueIndexesReady())) {
       throw new ServiceUnavailableException(SHOP_LINK_INDEXES_NOT_READY);
     }
     this.uniqueIndexesReady = true;
@@ -224,34 +193,30 @@ export class ShopLinksService {
     query: ListShopLinksQueryDto,
     access: AdminGeoAccess,
   ): Promise<ShopLinkListResponse> {
-    const base: Record<string, unknown> = {};
-    if (query.marketplace) base.marketplace = query.marketplace;
+    let scope: ShopLinkScope = query.marketplace
+      ? { marketplace: query.marketplace }
+      : {};
     if (query.country) {
       const country = query.country.trim().toUpperCase();
       assertInScope([country], access.countrySet);
-      base.country = country;
+      scope = { ...scope, country };
     } else if (!isHqCountrySet(access.countrySet)) {
-      base.country = { $in: [...access.countrySet] };
+      scope = { ...scope, countries: [...access.countrySet] };
     }
-    if (query.enabled) base.enabled = query.enabled === 'true';
-
-    const filter: Record<string, unknown> = { ...base };
     const search = query.search?.trim();
-    if (search) {
-      filter.shop_name = { $regex: escapeRegexLiteral(search), $options: 'i' };
-    }
+    const criteria: ShopLinkCriteria = {
+      ...scope,
+      ...(query.enabled ? { enabled: query.enabled === 'true' } : {}),
+      ...(search ? { nameContains: search } : {}),
+    };
 
     const page = positiveInt(query.page, 1, 100_000);
     const limit = positiveInt(query.limit, DEFAULT_LIMIT, MAX_LIMIT);
     const [rows, total, on] = await Promise.all([
-      this.shopLinkModel
-        .find(filter)
-        .sort({ enabled: -1, shop_name: 1, _id: 1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .lean() as unknown as Promise<StoredShopLink[]>,
-      this.shopLinkModel.countDocuments(filter),
-      this.shopLinkModel.countDocuments({ ...base, enabled: true }),
+      this.port.listShopLinks(criteria, { skip: (page - 1) * limit, limit }),
+      this.port.countShopLinks(criteria),
+      // `on` counts the switched-on shops of the scope: no switch filter, no name search.
+      this.port.countEnabledShopLinks(scope),
     ]);
 
     const programmes = await this.programmesById(rows.map((r) => r.offer_id));
@@ -287,9 +252,7 @@ export class ShopLinksService {
     assertInScope([country], access.countrySet);
     const site = marketplaceHost(query.marketplace, country);
     if (!site) return { data: [] };
-    const offers = (await this.offerModel
-      .find({ merchant_domains: { $exists: true, $ne: [] } }, PROGRAMME_FIELDS)
-      .lean()) as unknown as StoredProgramme[];
+    const offers = await this.port.listProgrammesWithMerchantDomains();
     const data = offers
       .filter((o) => programmeCoversShop(o, country, site).ok)
       .map((o) => ({ ...programmeRef(o)!, state: programmeState(o) }))
@@ -315,31 +278,26 @@ export class ShopLinksService {
       xtra_valid_until: toDate(dto.xtra_valid_until),
     });
 
-    let saved: StoredShopLink;
-    try {
-      const doc = await this.shopLinkModel.create({
-        shop_name: dto.shop_name.trim(),
-        marketplace: dto.marketplace,
-        country,
-        shop_url: checked.shop_url,
-        shop_key: checked.shop_key,
-        offer_id: checked.programme._id,
-        cashback_rate: dto.cashback_rate,
-        logo_url: checked.logo_url,
-        source: 'admin',
-        xtra_valid_from: checked.xtra_valid_from,
-        xtra_valid_until: checked.xtra_valid_until,
-        enabled: dto.enabled === true,
-        created_by: actor.id,
-        updated_by: actor.id,
-      });
-      saved = doc.toObject() as unknown as StoredShopLink;
-    } catch (error) {
-      if (isDuplicateKey(error)) {
-        throw new ConflictException('This shop is already on the list.');
-      }
-      throw error;
+    const created = await this.port.createShopLink({
+      shop_name: dto.shop_name.trim(),
+      marketplace: dto.marketplace,
+      country,
+      shop_url: checked.shop_url,
+      shop_key: checked.shop_key,
+      offer_id: checked.programme._id,
+      cashback_rate: dto.cashback_rate,
+      logo_url: checked.logo_url,
+      source: 'admin',
+      xtra_valid_from: checked.xtra_valid_from,
+      xtra_valid_until: checked.xtra_valid_until,
+      enabled: dto.enabled === true,
+      created_by: actor.id,
+      updated_by: actor.id,
+    });
+    if (created.outcome === 'duplicate') {
+      throw new ConflictException('This shop is already on the list.');
     }
+    const saved: StoredShopLink = created.row;
 
     await this.activity.append({
       actor_type: 'admin',
@@ -433,22 +391,14 @@ export class ShopLinksService {
       set.admin_edited_at = new Date();
     }
 
-    let saved: StoredShopLink | null;
-    try {
-      saved = (await this.shopLinkModel
-        .findOneAndUpdate(
-          { _id: current._id },
-          { $set: set },
-          { returnDocument: 'after' },
-        )
-        .lean()) as unknown as StoredShopLink | null;
-    } catch (error) {
-      if (isDuplicateKey(error)) {
-        throw new ConflictException('This shop is already on the list.');
-      }
-      throw error;
+    const updated = await this.port.updateShopLink(current._id, set);
+    if (updated.outcome === 'duplicate') {
+      throw new ConflictException('This shop is already on the list.');
     }
-    if (!saved) throw new NotFoundException('Shop not found.');
+    if (updated.outcome === 'missing') {
+      throw new NotFoundException('Shop not found.');
+    }
+    const saved: StoredShopLink = updated.row;
 
     await this.activity.append({
       actor_type: 'admin',
@@ -475,9 +425,7 @@ export class ShopLinksService {
 
   private async load(id: string): Promise<StoredShopLink> {
     if (!isValidObjectId(id)) throw new BadRequestException('Invalid shop id.');
-    const row = (await this.shopLinkModel
-      .findById(id)
-      .lean()) as unknown as StoredShopLink | null;
+    const row = await this.port.findShopLink(id);
     if (!row) throw new NotFoundException('Shop not found.');
     return row;
   }
@@ -498,10 +446,7 @@ export class ShopLinksService {
     if (!isValidObjectId(input.offer_id)) {
       throw new BadRequestException('The programme was not found.');
     }
-    const programme = (await this.offerModel
-      .findById(input.offer_id)
-      .select(PROGRAMME_FIELDS)
-      .lean()) as unknown as StoredProgramme | null;
+    const programme = await this.port.findProgramme(input.offer_id);
     if (!programme) {
       throw new BadRequestException('The programme was not found.');
     }
@@ -526,13 +471,11 @@ export class ShopLinksService {
   }
 
   private async programmesById(
-    ids: Types.ObjectId[],
+    ids: readonly unknown[],
   ): Promise<Map<string, StoredProgramme>> {
     const unique = [...new Set(ids.map(String))];
     if (!unique.length) return new Map();
-    const offers = (await this.offerModel
-      .find({ _id: { $in: unique } }, PROGRAMME_FIELDS)
-      .lean()) as unknown as StoredProgramme[];
+    const offers = await this.port.findProgrammes(unique);
     return new Map(offers.map((o) => [String(o._id), o]));
   }
 
@@ -540,10 +483,10 @@ export class ShopLinksService {
    * #2835 — one aggregate for the page: Shopee TH orders of the last 30 days
    * for every shop on the page whose link names its Shopee shop number.
    * Nothing is read when no link on the page does. The counts are extra
-   * information: if the read fails or runs past ORDER_COUNTS_MAX_TIME_MS, the
-   * page still lists its shops, with no counts (null). The log line carries the
-   * error name and the server's one-word code name when it gives one, never the
-   * message.
+   * information: if the read fails or runs past its time limit (3 seconds,
+   * `ShopLinksPort.countShopOrders`), the page still lists its shops, with no
+   * counts (null). The log line carries the error name and the server's
+   * one-word code name when it gives one, never the message.
    */
   private async orderCountsByShopId(
     rows: StoredShopLink[],
@@ -559,16 +502,9 @@ export class ShopLinksService {
     const since = new Date(
       Date.now() - SHOP_ORDER_WINDOW_DAYS * 24 * 60 * 60 * 1000,
     );
-    let grouped: {
-      _id: unknown;
-      orders?: unknown;
-      same_shop_orders?: unknown;
-    }[];
+    let grouped: ShopOrderCountRow[];
     try {
-      grouped = (await this.conversionModel.aggregate(
-        shopOrderCountsPipeline(shopIds, since),
-        { maxTimeMS: ORDER_COUNTS_MAX_TIME_MS },
-      )) as unknown as typeof grouped;
+      grouped = await this.port.countShopOrders(shopIds, since);
     } catch (error) {
       // The server's codeName (for example MaxTimeMSExpired) tells a timeout
       // from other server errors; only a one-word code is logged, never the

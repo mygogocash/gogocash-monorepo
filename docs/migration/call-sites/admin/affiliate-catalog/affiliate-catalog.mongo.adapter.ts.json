@@ -1,0 +1,15 @@
+{
+  "file": "admin/affiliate-catalog/affiliate-catalog.mongo.adapter.ts",
+  "module": "admin/affiliate-catalog",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

@@ -182,15 +182,16 @@ export type AppChromeView = {
   recorded: AppChromeRecord[];
 };
 
-export type ProductAccessProduct = "spend" | "compare";
+/**
+ * The one product the admin sets who can use (#6834 step 3). The API still
+ * carries a second key for installed app builds until step 4 drops it; the
+ * admin neither reads nor writes it, so no control can send that product's
+ * mode, grants or app-chrome key.
+ */
+export type ProductAccessProduct = "compare";
 export type ProductAccessMode = "off" | "allowlist" | "everyone";
 
 export type ProductAccessView = {
-  spend: {
-    product: "spend";
-    mode: ProductAccessMode;
-    grant_count: number;
-  };
   compare: {
     product: "compare";
     mode: ProductAccessMode;
@@ -1945,7 +1946,6 @@ class ApiClient {
         referral?: "hidden" | "live";
         credit_score?: "hidden" | "live";
         missing_order?: "hidden" | "live";
-        spend?: "hidden" | "live";
         compare?: "hidden" | "live";
         onboarding?: "hidden" | "live";
         chat?: "hidden" | "live";
@@ -1959,7 +1959,6 @@ class ApiClient {
         referral?: "none" | "beta";
         credit_score?: "none" | "beta";
         missing_order?: "none" | "beta";
-        spend?: "none" | "beta";
         compare?: "none" | "beta";
         onboarding?: "none" | "beta";
       };

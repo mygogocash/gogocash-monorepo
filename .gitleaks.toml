@@ -139,6 +139,10 @@ paths = [
   # a sha256 of the member, the offer id and the order id. generic-api-key matches
   # that hex because the field name contains "key". It is not a credential.
   '''(^|/)apps/api/src/test-support/recorded/offer-member/13-missing-order-saved\.json$''',
+  # #6397 Part 4. Recorded partner events store fixture idempotency ids
+  # (idem-6397-*). generic-api-key matches because the field name contains "key".
+  # The values are test ids, not credentials.
+  '''(^|/)apps/api/src/test-support/recorded/sponsor-a/.*\.json$''',
 ]
 
 regexes = [
@@ -172,14 +176,21 @@ regexes = [
   '''^tmn\.0812345678$''',
 ]
 
-# #6397 Part 4 and #6403 Part 6. Recorded fixtures store idempotency ids and
-# event_key sha256 values. generic-api-key matches because the field name
-# contains "key". targetRules leaves every other rule active on these files,
-# and the path matches only that folder's own json files.
 [[allowlists]]
-description = "Recorded fixture key-shaped hashes are not credentials (#6397, #6403)"
+description = "#6396 Part 7: generic-api-key only, and only on a line whose publish_request_key is a publish-[a-z0-9-]+ test id. targetRules keeps this entry off the global allowlist, so gitleaks dir still reads every recording in this folder. Other rules stay on."
+condition = "AND"
 targetRules = ["generic-api-key"]
 paths = [
-  '''^apps/api/src/test-support/recorded/sponsor-a/[^/]+\.json$''',
-  '''^apps/api/src/test-support/recorded/quest-provisional-score-p6/[^/]+\.json$''',
+  '''(^|/)apps/api/src/test-support/recorded/legal-documents-p7/.*\.json$''',
+]
+regexTarget = "line"
+regexes = [
+  '''"publish_request_key"\s*:\s*"publish-[a-z0-9-]+"''',
+]
+
+[[allowlists]]
+description = "#6403 Part 6: generic-api-key only, on the provisional-score recordings. Their event_key field is a sha256 of the score transition (questScoreTransitionEventKey), not a credential; generic-api-key matches it because the field name contains key. targetRules keeps every other rule on these files, and [^/]*\\.json$ keeps it to the folder's own files, not a sub-folder."
+targetRules = ["generic-api-key"]
+paths = [
+  '''(^|/)apps/api/src/test-support/recorded/quest-provisional-score-p6/[^/]*\.json$''',
 ]

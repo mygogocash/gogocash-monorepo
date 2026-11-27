@@ -1,0 +1,35 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "invite",
+    "email": "new.admin@example.invalid",
+    "role": "accountant",
+    "actor": {
+      "id": "synthetic-approver-17",
+      "label": "approver@example.invalid",
+      "role": "approver"
+    },
+    "scope": "<none>",
+    "access": "<HQ_ACCESS, the default>"
+  },
+  "output": {
+    "threw": "ForbiddenException",
+    "status": 403,
+    "response": {
+      "message": "Only a Super Admin can give the Super Admin or Accountant role, and you can only give roles up to your own. Ask a Super Admin if this person needs more access.",
+      "error": "Forbidden",
+      "statusCode": 403
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}

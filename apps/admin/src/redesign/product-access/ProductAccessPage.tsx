@@ -19,7 +19,7 @@ import { useQuestionGate } from "./questionGate";
 import PageContainer from "../ui/PageContainer";
 
 const SUBTITLE =
-  "Who can use GoGoSpend and GoGoCompare. A country must be switched on in Markets, and the member must be allowed here. An empty list means nobody.";
+  "Who can use GoGoCompare. A country must be switched on in Markets, and the member must be allowed here. An empty list means nobody.";
 
 const LIST_HREF = "/product-access";
 
@@ -48,7 +48,7 @@ export default function ProductAccessPage() {
   // Review r5 M1, then #5326: a head-office Super Admin only.
   const canChooseMode = canEdit && canChangeGlobalSetting;
   const [toast, setToast] = useState<ToastMessage | null>(null);
-  // Both products' questions and the Remove questions take turns.
+  // The mode question and the Remove questions take turns.
   const questionGate = useQuestionGate();
 
   // The browser client keeps reads 30 minutes and does not read again on
@@ -105,8 +105,7 @@ export default function ProductAccessPage() {
         />
         {!canEdit ? (
           <Notice tone="rule">
-            Read only. Changing who can use GoGoSpend and GoGoCompare needs a
-            Super Admin.
+            Read only. Changing who can use GoGoCompare needs a Super Admin.
           </Notice>
         ) : null}
         {canEdit && !canChooseMode ? (
