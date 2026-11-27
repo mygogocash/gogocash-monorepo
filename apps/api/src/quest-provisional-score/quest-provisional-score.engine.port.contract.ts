@@ -127,6 +127,25 @@ function when(value: unknown): number {
   return new Date(String(value)).getTime();
 }
 
+/**
+ * A stored value in a form two stores can be compared by: ids as `$oid`,
+ * dates as `$date`, keys sorted. A string id or an ISO string stays a
+ * string, so it never equals the typed value it replaced.
+ */
+function canonical(value: unknown): unknown {
+  if (value instanceof Types.ObjectId) return { $oid: value.toHexString() };
+  if (value instanceof Date) return { $date: value.toISOString() };
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Row)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([key, each]) => [key, canonical(each)]),
+    );
+  }
+  return value;
+}
+
 async function keys(
   h: EngineContractHarness,
   collection: EngineCollection,
@@ -651,6 +670,89 @@ export function describeEnginePortContract(
       expect(
         stored.find((row) => row.lease_key === OTHER_KEY)?.last_error_code,
       ).toBe('leave-me');
+    });
+
+    // The scanner's checkpoint and failure release name the lease and its
+    // holder (#6929 review H2). A scanner whose lease expired mid-page and
+    // was taken by another must not move the new holder's expiry or cursor.
+    it('a checkpoint leaves the lease another owner holds unchanged', async () => {
+      await h.seed('leases', [
+        lease(OTHER_KEY, 'owner-a', FUTURE),
+        {
+          ...lease(LEASE_KEY, 'owner-b', FUTURE),
+          last_completed_at: PAST,
+          last_completed_id: POINT_EARLY,
+          last_error_code: 'held-by-b',
+        },
+      ]);
+      const before = canonical(await h.rows('leases'));
+      await answered(
+        h.port().updatePointGapLease(
+          { lease_key: LEASE_KEY, owner_token: 'owner-a' },
+          {
+            $set: {
+              last_completed_at: NOW,
+              point_scan_completed_at: NOW,
+              expires_at: NOW,
+            },
+            $unset: { last_error_code: 1, last_completed_id: 1 },
+          },
+        ),
+      );
+      expect(canonical(await h.rows('leases'))).toEqual(before);
+    });
+
+    it('a failure release leaves the lease another owner holds unchanged', async () => {
+      await h.seed('leases', [
+        lease(OTHER_KEY, 'owner-a', FUTURE),
+        { ...lease(LEASE_KEY, 'owner-b', FUTURE), last_completed_at: PAST },
+      ]);
+      const before = canonical(await h.rows('leases'));
+      await answered(
+        h.port().updatePointGapLease(
+          { lease_key: LEASE_KEY, owner_token: 'owner-a' },
+          {
+            $set: { expires_at: NOW, last_error_code: 'point_gap_scan_failed' },
+          },
+        ),
+      );
+      expect(canonical(await h.rows('leases'))).toEqual(before);
+    });
+
+    it("the holder's checkpoint unsets fields the lease lacks and keeps the other key", async () => {
+      await h.seed('leases', [
+        {
+          ...lease(OTHER_KEY, 'owner-a', FUTURE),
+          point_scan_completed_at: PAST,
+        },
+        { ...lease(LEASE_KEY, 'owner-a', FUTURE), last_completed_at: PAST },
+      ]);
+      await answered(
+        h.port().updatePointGapLease(
+          { lease_key: LEASE_KEY, owner_token: 'owner-a' },
+          {
+            $set: {
+              last_completed_at: NOW,
+              last_completed_id: POINT_LATE,
+              expires_at: NOW,
+            },
+            $unset: { last_error_code: 1, point_scan_completed_at: 1 },
+          },
+        ),
+      );
+      const stored = await h.rows('leases');
+      const mine = stored.find((row) => row.lease_key === LEASE_KEY) ?? {};
+      expect(mine.owner_token).toBe('owner-a');
+      expect(mine.last_completed_id).toBeInstanceOf(Types.ObjectId);
+      expect(text(mine.last_completed_id)).toBe(POINT_LATE.toHexString());
+      expect(mine.last_completed_at).toBeInstanceOf(Date);
+      expect(when(mine.last_completed_at)).toBe(NOW.getTime());
+      expect(when(mine.expires_at)).toBe(NOW.getTime());
+      expect('last_error_code' in mine).toBe(false);
+      expect('point_scan_completed_at' in mine).toBe(false);
+      const other = stored.find((row) => row.lease_key === OTHER_KEY) ?? {};
+      expect(when(other.point_scan_completed_at)).toBe(PAST.getTime());
+      expect(when(other.expires_at)).toBe(FUTURE.getTime());
     });
 
     it('a read inside the transaction sees the uncommitted event', async () => {
