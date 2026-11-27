@@ -3189,6 +3189,48 @@ describe('reversing a plain task award pays back its ad double (#4012)', () => {
   });
 });
 
+describe('a session without an open transaction is refused, never sent as no session (#6921 L2)', () => {
+  it('given a session with no transaction attempt > applyOutboxInSession refuses it before any model call', async () => {
+    // Fix round 2 (L-new-1): every model is a trap that records the call
+    // and throws. The refusal comes from mongoTokenFor, before the first
+    // read; the old fail-open sent the session as none and read on.
+    const calls: string[] = [];
+    const trap = (name: string) =>
+      new Proxy(
+        {},
+        {
+          get: (_target, method) => () => {
+            calls.push(`${name}.${String(method)}`);
+            throw new Error(`model called: ${name}.${String(method)}`);
+          },
+        },
+      );
+    const service = progressServiceFromModels(
+      trap('quest'),
+      trap('user'),
+      trap('membership'),
+      trap('point'),
+      trap('ingestion'),
+      trap('progress'),
+      trap('contribution'),
+      trap('conversion'),
+      {},
+      { afterStage: jest.fn().mockResolvedValue(undefined) },
+      {},
+      trap('claim'),
+      undefined,
+      trap('brand'),
+    );
+    const friend = new Types.ObjectId();
+    await expect(
+      service.applyOutboxInSession(signUpOutbox(friend, new Types.ObjectId()), {
+        id: 'no-attempt',
+      } as never),
+    ).rejects.toThrow('not a MongoDB transaction token');
+    expect(calls).toEqual([]);
+  });
+});
+
 describe('the GoGoPass Quest bonus goes to members only (#2867 F1)', () => {
   /*
    * #2867 lets the bonus lookup find the row the RevenueCat sync writes. An

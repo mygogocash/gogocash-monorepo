@@ -4,6 +4,10 @@ import { Types } from 'mongoose';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import type { TransactionPort } from 'src/data-access/transaction.port';
+import {
+  assertSamePointLedgerEffect,
+  POINT_IDEMPOTENCY_KEY_CONFLICT,
+} from 'src/point/point-ledger-idempotency';
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 import {
   MERGE_FAMILY_LINK_PROJECTION,
@@ -184,6 +188,16 @@ export function describeQuestTaskAwardsPortContract(
     it('applies each quest predicate and each window branch', async () => {
       const early = new Date('2026-07-01T00:00:00.000Z');
       const late = new Date('2026-08-01T00:00:00.000Z');
+      // Fix round 2 (M1): a quest without publication_status, stored before
+      // the targets. MongoDB's { $ne: 'draft' } matches a row that lacks the
+      // field, so a store that skips such quests loses this row.
+      await h.seed('quests', {
+        _id: new Types.ObjectId(),
+        reward_model: 'task_v2',
+        start_date: early,
+        end_date: new Date('2026-07-31T00:00:00.000Z'),
+        revision_reason: 'no-publication-status',
+      });
       await h.seed('quests', {
         _id: new Types.ObjectId(),
         reward_model: 'task_v2',
@@ -255,12 +269,14 @@ export function describeQuestTaskAwardsPortContract(
       expect(rows.map((row) => row.revision_reason).sort()).toEqual([
         'early-only',
         'late-only',
+        'no-publication-status',
       ]);
     });
 
     it('sorts customer quests by start_date, not insertion order', async () => {
       const later = new Types.ObjectId();
       const sooner = new Types.ObjectId();
+      const unpublished = new Types.ObjectId();
       const window = {
         reward_model: 'task_v2',
         publication_status: 'published',
@@ -296,6 +312,16 @@ export function describeQuestTaskAwardsPortContract(
         start_date: new Date('2026-01-01T00:00:00.000Z'),
         end_date: new Date('2026-06-01T00:00:00.000Z'),
       });
+      // Fix round 2 (M1, L-new-2): no publication_status at all, stored
+      // before the targets. { $ne: 'draft' } matches it on MongoDB, so it is
+      // listed in its start_date place.
+      await h.seed('quests', {
+        _id: unpublished,
+        reward_model: 'task_v2',
+        status: 'open',
+        start_date: new Date('2026-07-20T00:00:00.000Z'),
+        end_date: new Date('2026-12-31T00:00:00.000Z'),
+      });
       await h.seed('quests', {
         _id: later,
         ...window,
@@ -316,6 +342,7 @@ export function describeQuestTaskAwardsPortContract(
       expectPlainRow(rows);
       expect(rows.map((row) => String(row._id))).toEqual([
         String(sooner),
+        String(unpublished),
         String(later),
       ]);
     });
@@ -931,6 +958,79 @@ export function describeQuestTaskAwardsPortContract(
       ).toBeNull();
     });
 
+    it('leaves a matched point row without the optional targets its $setOnInsert names, so the ledger check refuses it', async () => {
+      // Fix round 2 (M2): MongoDB's $setOnInsert leaves a matched row as it
+      // is. Each row lacks one optional target that the award's $setOnInsert
+      // names and the ledger check compares. A store that filled it in on
+      // the match would make the check accept a row another writer made.
+      const referee = new Types.ObjectId();
+      await h.seed('points', {
+        idempotency_key: 'quest:no-conversion',
+        user_id: member,
+        referral_id: referee,
+        point: 25,
+        type: 'add',
+        action: 'quest_task_v2',
+      });
+      await h.seed('points', {
+        idempotency_key: 'quest:no-referral',
+        user_id: member,
+        conversion_id: 0,
+        point: 25,
+        type: 'add',
+        action: 'quest_task_v2',
+      });
+      // The effect the service upserts and then checks (service :2014-2039).
+      const effect = (key: string) => ({
+        user_id: member,
+        referral_id: referee,
+        conversion_id: 0,
+        point: 25,
+        type: 'add',
+        action: 'quest_task_v2',
+        idempotency_key: key,
+      });
+      const cases = [
+        { key: 'quest:no-conversion', missing: 'conversion_id' },
+        { key: 'quest:no-referral', missing: 'referral_id' },
+      ];
+      for (const { key, missing } of cases) {
+        const answer = await run((tx) =>
+          h
+            .port()
+            .pointUpdateOne(
+              { idempotency_key: key },
+              { $setOnInsert: effect(key) },
+              tx,
+              true,
+            ),
+        );
+        expectPlainRow(answer);
+        expect(answer).toMatchObject({ matchedCount: 1, upsertedCount: 0 });
+        const stored = (await h.stored('points')).find(
+          (row) => row.idempotency_key === key,
+        );
+        expect(stored).toMatchObject({ user_id: member, point: 25 });
+        expect(stored).not.toHaveProperty(missing);
+        const read = await run((tx) =>
+          h.port().pointFindOne({ idempotency_key: key }, null, tx),
+        );
+        expectPlainRow(read);
+        expect(read).not.toHaveProperty(missing);
+        let refusal: unknown = null;
+        try {
+          assertSamePointLedgerEffect(read, effect(key));
+        } catch (error) {
+          refusal = error;
+        }
+        expect(refusal).toBeInstanceOf(ConflictException);
+        expect((refusal as ConflictException).getResponse()).toMatchObject({
+          code: POINT_IDEMPOTENCY_KEY_CONFLICT,
+        });
+      }
+      expect(await h.stored('points')).toHaveLength(2);
+    });
+
     it('does not insert progress when upsert is false', async () => {
       const identity = {
         quest_id: new Types.ObjectId(),
@@ -1031,11 +1131,36 @@ export function describeQuestTaskAwardsPortContract(
         completed_at: completedAt,
       });
       expect(decoys(completed)).toEqual(decoys(before));
+      // Fix round 2 (L-new-2): re-claiming a row that never had an
+      // error_code leaves it without one. $unset of a missing field is a
+      // no-op on MongoDB; a store that wrote null would add the field.
+      const neverFailed = new Types.ObjectId();
+      await h.seed('ingestions', {
+        _id: neverFailed,
+        source_type: 'account_registration',
+        source_event_id: 'evt-never-failed',
+        status: 'failed',
+      });
+      await run((tx) =>
+        h
+          .port()
+          .ingestionUpdateOne(
+            { _id: neverFailed },
+            { $set: { status: 'processing' }, $unset: { error_code: 1 } },
+            tx,
+          ),
+      );
+      const reclaimedBare = (await h.stored('ingestions')).find((row) =>
+        sameId(row._id, neverFailed),
+      );
+      expect(reclaimedBare).toMatchObject({ status: 'processing' });
+      expect(reclaimedBare).not.toHaveProperty('error_code');
     });
 
     it('fences a quest config by id, model, publication and revision, and reads it back', async () => {
       const draft = new Types.ObjectId();
       const cashback = new Types.ObjectId();
+      const unpublished = new Types.ObjectId();
       const target = new Types.ObjectId();
       await h.seed('quests', {
         _id: draft,
@@ -1047,6 +1172,14 @@ export function describeQuestTaskAwardsPortContract(
         _id: cashback,
         reward_model: 'cashback',
         publication_status: 'published',
+        config_revision: 2,
+      });
+      // Fix round 2 (M1): a quest without publication_status, stored before
+      // the target. { $ne: 'draft' } matches it on MongoDB, so the fence must
+      // adopt it; a store that skips it would never freeze its config.
+      await h.seed('quests', {
+        _id: unpublished,
+        reward_model: 'task_v2',
         config_revision: 2,
       });
       await h.seed('quests', {
@@ -1107,12 +1240,27 @@ export function describeQuestTaskAwardsPortContract(
       expect(
         await h.port().questFindById(new Types.ObjectId(), null),
       ).toBeNull();
+      const adoptedUnpublished = await run((tx) =>
+        h.port().questUpdateOne(fence(unpublished, 2), freeze(2), tx),
+      );
+      expectPlainRow(adoptedUnpublished);
+      expect(adoptedUnpublished).toMatchObject({ matchedCount: 1 });
       const stored = await h.stored('quests');
       for (const id of [draft, cashback]) {
         expect(stored.find((row) => sameId(row._id, id))).not.toHaveProperty(
           'task_v2_state_frozen_at',
         );
       }
+      const frozenUnpublished = stored.find((row) =>
+        sameId(row._id, unpublished),
+      );
+      expect(frozenUnpublished).toMatchObject({
+        config_revision: 2,
+        task_v2_state_frozen_at: frozenAt,
+        task_v2_state_frozen_revision: 2,
+        task_v2_state_frozen_reason: 'outbox',
+      });
+      expect(frozenUnpublished).not.toHaveProperty('publication_status');
     });
 
     it('reads a member, an id list and the merge links through their projections', async () => {
