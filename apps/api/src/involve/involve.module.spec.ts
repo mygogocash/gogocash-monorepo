@@ -10,6 +10,8 @@ import { Deeplink } from './schemas/deeplink.schema';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
 import { SponsorAttributionModule } from 'src/sponsor/sponsor-attribution.module';
+import { INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER } from './involve-tracking-liveness.mongo.adapter';
+import { InvolveTrackingLivenessPort } from './involve-tracking-liveness.port';
 import { InvolveModule } from './involve.module';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
 import { InvolveTrackingLivenessRun } from './schemas/involve-tracking-liveness-run.schema';
@@ -190,6 +192,21 @@ describe('InvolveModule wiring', () => {
   // #3118 item 5: ConversionIngestService injects FlaggedProgrammeHoldService
   // @Optional(), so a dropped provider would stop holding new orders on a
   // programme marked "Partner allows cashback: No", with no boot error.
+  it('registers InvolveTrackingLivenessPort so a dropped adapter cannot pass bootstrap', () => {
+    const providers =
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
+        unknown[] | undefined) ?? [];
+    expect(providers).toContain(INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER);
+    expect(
+      providers.some(
+        (p) =>
+          typeof p === 'object' &&
+          p !== null &&
+          (p as { provide?: unknown }).provide === InvolveTrackingLivenessPort,
+      ),
+    ).toBe(true);
+  });
+
   it('registers FlaggedProgrammeHoldService, the read behind the flagged-programme hold', () => {
     const providers =
       (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as

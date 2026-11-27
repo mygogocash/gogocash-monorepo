@@ -135,6 +135,7 @@ import {
   probeInvolveTrackingHop,
   TRACKING_HOP_PROBE_CONCURRENCY,
 } from './involve-tracking-hop';
+import { offerHopPersistPort } from './involve-tracking-liveness.mongo.adapter';
 import { persistHopObservationAndMaybeHide } from './involve-tracking-liveness-persist';
 import { relinkMissingInvolveTrackingIdentities } from './involve-tracking-relink-apply';
 import { isTrackingLivenessProbesEnabled } from './involve-tracking-liveness-gate';
@@ -4059,7 +4060,7 @@ export class InvolveService implements OnModuleInit {
         row.offer_name_display || row.offer_name || row.offer_id,
       );
       const persist = await persistHopObservationAndMaybeHide({
-        offerModel: this.offerModel,
+        port: offerHopPersistPort(this.offerModel),
         offerId: row._id,
         observation,
         actor,
