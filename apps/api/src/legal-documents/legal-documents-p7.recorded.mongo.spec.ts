@@ -36,7 +36,9 @@ import { pinObjectIds } from 'src/test-support/pdpa-recorded-commands';
 import type { EffectSource } from 'src/test-support/recorded-response';
 import { changedRowsIn } from 'src/test-support/recorded-rows';
 import { recordedServiceCalls } from 'src/test-support/recorded-service-call';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { UserReadPort } from 'src/user/user-read.port';
+import { MongoLegalDocumentsAdapter } from './legal-documents.mongo.adapter';
 
 import {
   LegalDocumentService,
@@ -495,6 +497,8 @@ describeLocalMongo(
           connection,
           new AdminActivityService(activityModel as never),
           usersPort,
+          new MongoLegalDocumentsAdapter(docs, revs),
+          new MongoTransactionAdapter(connection),
         );
       docsDown = build(downDocs, revisions, activity);
       revsDown = build(documentModel, downRevs, activity);

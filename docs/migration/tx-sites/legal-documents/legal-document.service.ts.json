@@ -1,97 +1,110 @@
 {
   "file": "legal-documents/legal-document.service.ts",
-  "wrappers": [],
+  "wrappers": [
+    {
+      "name": "inTransaction",
+      "file": "legal-documents/legal-document.service.ts",
+      "reach": "private"
+    }
+  ],
   "sites": [
     {
-      "kind": "opening",
+      "kind": "wrapper",
+      "file": "legal-documents/legal-document.service.ts",
+      "enclosing": "LegalDocumentService.inTransaction",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "fn (work passed in)"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
       "file": "legal-documents/legal-document.service.ts",
       "enclosing": "LegalDocumentService.createDocument",
-      "via": "withTransaction",
+      "via": "inTransaction",
       "ordinal": 1,
-      "models": [
-        "documentModel",
-        "revisionModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.legalPort().insertDefinition",
+        "this.legalPort().insertRevision"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "legal-documents/legal-document.service.ts",
       "enclosing": "LegalDocumentService.createNextDraft",
-      "via": "withTransaction",
+      "via": "inTransaction",
       "ordinal": 1,
-      "models": [
-        "revisionModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.legalPort().insertRevision"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "legal-documents/legal-document.service.ts",
       "enclosing": "LegalDocumentService.updateDraft",
-      "via": "withTransaction",
+      "via": "inTransaction",
       "ordinal": 1,
-      "models": [
-        "revisionModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.legalPort().updateDraft"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "legal-documents/legal-document.service.ts",
       "enclosing": "LegalDocumentService.publishDraft",
-      "via": "withTransaction",
+      "via": "inTransaction",
       "ordinal": 1,
-      "models": [
-        "revisionModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.legalPort().publishDraft"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "legal-documents/legal-document.service.ts",
       "enclosing": "LegalDocumentService.cancelScheduled",
-      "via": "withTransaction",
+      "via": "inTransaction",
       "ordinal": 1,
-      "models": [
-        "revisionModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.legalPort().cancelScheduled"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "legal-documents/legal-document.service.ts",
       "enclosing": "LegalDocumentService.archiveDocument",
-      "via": "withTransaction",
+      "via": "inTransaction",
       "ordinal": 1,
-      "models": [
-        "documentModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.legalPort().archiveDocument"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "opening",
