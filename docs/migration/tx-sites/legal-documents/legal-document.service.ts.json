@@ -1,0 +1,125 @@
+{
+  "file": "legal-documents/legal-document.service.ts",
+  "wrappers": [
+    {
+      "name": "inTransaction",
+      "file": "legal-documents/legal-document.service.ts",
+      "reach": "private"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper",
+      "file": "legal-documents/legal-document.service.ts",
+      "enclosing": "LegalDocumentService.inTransaction",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "fn (work passed in)"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "legal-documents/legal-document.service.ts",
+      "enclosing": "LegalDocumentService.createDocument",
+      "via": "inTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired",
+        "this.legalPort().insertDefinition",
+        "this.legalPort().insertRevision"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "legal-documents/legal-document.service.ts",
+      "enclosing": "LegalDocumentService.createNextDraft",
+      "via": "inTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired",
+        "this.legalPort().insertRevision"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "legal-documents/legal-document.service.ts",
+      "enclosing": "LegalDocumentService.updateDraft",
+      "via": "inTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired",
+        "this.legalPort().updateDraft"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "legal-documents/legal-document.service.ts",
+      "enclosing": "LegalDocumentService.publishDraft",
+      "via": "inTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired",
+        "this.legalPort().publishDraft"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "legal-documents/legal-document.service.ts",
+      "enclosing": "LegalDocumentService.cancelScheduled",
+      "via": "inTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired",
+        "this.legalPort().cancelScheduled"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "legal-documents/legal-document.service.ts",
+      "enclosing": "LegalDocumentService.archiveDocument",
+      "via": "inTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired",
+        "this.legalPort().archiveDocument"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "legal-documents/legal-document.service.ts",
+      "enclosing": "LegalDocumentService.acceptTerms",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "acceptanceModel",
+        "decisionModel",
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [],
+      "unresolved": false
+    }
+  ]
+}

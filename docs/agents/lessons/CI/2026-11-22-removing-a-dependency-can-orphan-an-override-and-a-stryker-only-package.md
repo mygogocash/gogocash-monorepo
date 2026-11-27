@@ -1,0 +1,5 @@
+# Removing an npm dependency can orphan a root override and leave a package only Stryker needs
+
+- Lesson: Right after `npm uninstall -w gogocash-api <names>`, run `node --test scripts/dependency-hygiene.test.mjs` and `npm exec -- knip --no-progress` before deciding what the PR removes. Removing a package can (1) leave a root `overrides` key such as `exceljs@4.4.0` naming a parent that is no longer installed ("no override key pins a parent version that is not installed"), and (2) make one of its dependencies reachable only from Stryker (`lodash.groupby`), which the Dockerfile test then wants added to `apps/api/Dockerfile`'s Stryker `rm -rf` list. Keeping the package instead makes knip report it as an unused dependency. Choose the removal set with all three results in view.
+- Why: #6834 step 2 removed `tesseract.js`, `jsqr` and `exceljs`. The first two came out clean (the lockfile change was removal-only), but `exceljs` failed two hygiene tests, and its removal needed a Dockerfile edit the brief forbade, so it stayed with a knip ignore scoped to `apps/api`.
+- Source: #6834 (step 2, the GoGoSpend API removal)

@@ -2926,7 +2926,7 @@ function handleMockGET(
     }
     if (path[3] === "grants" && path.length === 4) {
       const product = path[2];
-      if (product !== "spend" && product !== "compare") {
+      if (product !== "compare") {
         return jsonErr(404, { message: "Unknown product" });
       }
       const q = String(searchParams.get("q") ?? "")
@@ -3246,7 +3246,7 @@ async function handleMockPOST(
     path.length === 4
   ) {
     const product = path[2];
-    if (product !== "spend" && product !== "compare") {
+    if (product !== "compare") {
       return jsonErr(404, { message: "Unknown product" });
     }
     const userId = String(
@@ -5106,12 +5106,11 @@ function mockAppChromeView() {
 }
 
 const mockProductAccessModes: {
-  spend: "off" | "allowlist" | "everyone";
   compare: "off" | "allowlist" | "everyone";
-} = { spend: "off", compare: "off" };
+} = { compare: "off" };
 
 const mockProductAccessGrants: Record<
-  "spend" | "compare",
+  "compare",
   Array<{
     user_id: string;
     email: string | null;
@@ -5119,7 +5118,7 @@ const mockProductAccessGrants: Record<
     granted_by: string;
     granted_at: string | null;
   }>
-> = { spend: [], compare: [] };
+> = { compare: [] };
 
 type MockWithdrawFeeCoupon = {
   _id: string;
@@ -5166,11 +5165,6 @@ export function __resetWithdrawFeeCouponsForTest() {
 
 function mockProductAccessView() {
   return {
-    spend: {
-      product: "spend" as const,
-      mode: mockProductAccessModes.spend,
-      grant_count: mockProductAccessGrants.spend.length,
-    },
     compare: {
       product: "compare" as const,
       mode: mockProductAccessModes.compare,
@@ -5711,7 +5705,6 @@ async function handleMockPATCH(
       "referral",
       "credit_score",
       "missing_order",
-      "spend",
       "compare",
       "onboarding",
       "chat",
@@ -5738,7 +5731,6 @@ async function handleMockPATCH(
       "referral",
       "credit_score",
       "missing_order",
-      "spend",
       "compare",
       "onboarding",
     ] as const;
@@ -6557,7 +6549,7 @@ async function handleMockPATCH(
     path.length === 3
   ) {
     const product = path[2];
-    if (product !== "spend" && product !== "compare") {
+    if (product !== "compare") {
       return jsonErr(404, { message: "Unknown product" });
     }
     const mode = String(b.mode ?? "");
@@ -6924,7 +6916,7 @@ function handleMockDELETE(path: string[], joined: string): MockApiResult {
   ) {
     const product = path[2];
     const userId = path[4]?.toLowerCase();
-    if (product !== "spend" && product !== "compare") {
+    if (product !== "compare") {
       return jsonErr(404, { message: "Unknown product" });
     }
     mockProductAccessGrants[product] = mockProductAccessGrants[product].filter(

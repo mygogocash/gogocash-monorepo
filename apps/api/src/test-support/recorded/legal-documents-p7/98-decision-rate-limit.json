@@ -1,0 +1,273 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/legal-documents/terms/declines"
+  },
+  "output": [
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400,
+    429
+  ],
+  "effects": {
+    "commands": [],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      },
+      {
+        "level": "warn",
+        "text": [
+          "rate-limit hit legal:terms-decision-write::principal:b990fb9ef1573e9db234d931 (30/30) bucket=principal"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /legal-documents/terms/declines -> 429: You're making requests too quickly. Please wait a moment and try again.",
+          "HttpException: You're making requests too quickly. Please wait a moment and try again."
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

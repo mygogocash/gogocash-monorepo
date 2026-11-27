@@ -1,0 +1,5 @@
+# Sample a broken bulk write with a document the schema accepts
+
+- Lesson: When a real-MongoDB contract samples the error codes of its broken store (a failing view per collection), give a Mongoose `bulkWrite` sample an `insertOne` document that passes the schema's own validation. Mongoose validates each inserted document before anything reaches the server, so a bare `{ shop_key: 'x' }` rejects with a `ValidationError` that has no numeric code, the sample throws in `beforeAll`, and every contract test fails for the harness, not for the adapter. A driver call (`collection.insertOne`) needs no valid document; a Mongoose model call does.
+- Why: In #6402 Part 30 the first red run on MongoDB failed all 87 tests in about a second, the two harness-only checks included, with `ShopLinkFailing validation failed`. A red run is only evidence when each failure is the stub's; with a valid sample document, 85 failed on the stub and the two harness checks passed.
+- Source: #6402 Part 30 (`apps/api/src/admin/shop-links/shop-links.port.contract.mongo.spec.ts`, `beforeAll`)

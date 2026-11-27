@@ -1,0 +1,186 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "forgotPassword",
+    "email": "reset.admin@example.invalid"
+  },
+  "output": {
+    "answered": {
+      "message": "If that email is registered, a reset link has been sent."
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "email": "reset.admin@example.invalid"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "delete",
+        "collection": "admintokens",
+        "filter": {
+          "$or": [
+            {
+              "adminId": {
+                "$oid": "17a001000000000000000004"
+              }
+            },
+            {
+              "email": "reset.admin@example.invalid"
+            }
+          ],
+          "purpose": "reset"
+        },
+        "limit": 0,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admintokens",
+        "document": {
+          "email": "reset.admin@example.invalid",
+          "tokenHash": "<sha256 of random 32 bytes 1 of the step>",
+          "purpose": "reset",
+          "adminId": {
+            "$oid": "17a001000000000000000004"
+          },
+          "sessionVersion": 3,
+          "role": null,
+          "expiresAt": {
+            "$date": "2099-11-15T11:04:00.000Z"
+          },
+          "usedAt": null,
+          "createdAt": {
+            "$date": "2099-11-15T10:04:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-15T10:04:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "delete admintokens {\"delete\":\"admintokens\",\"deletes\":[{\"q\":{\"$or\":[{\"adminId\":{\"$oid\":\"17a001000000000000000004\"}},{\"email\":\"reset.admin@example.invalid\"}],\"purpose\":\"reset\"},\"limit\":0}],\"ordered\":true}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"email\":\"reset.admin@example.invalid\"},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true,\"collation\":{\"locale\":\"en\",\"strength\":2}}",
+      "insert admintokens {\"insert\":\"admintokens\",\"documents\":[{\"email\":\"reset.admin@example.invalid\",\"tokenHash\":\"<sha256 of random 32 bytes 1 of the step>\",\"purpose\":\"reset\",\"adminId\":{\"$oid\":\"17a001000000000000000004\"},\"sessionVersion\":3,\"role\":null,\"expiresAt\":{\"$date\":\"2099-11-15T11:04:00.000Z\"},\"usedAt\":null,\"_id\":{\"$oid\":\"f448ee1001030a0103000001\"},\"createdAt\":{\"$date\":\"2099-11-15T10:04:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T10:04:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admintokens": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448ee1001030a0103000001"
+            },
+            "adminId": {
+              "$oid": "17a001000000000000000004"
+            },
+            "createdAt": {
+              "$date": "2099-11-15T10:04:00.000Z"
+            },
+            "email": "reset.admin@example.invalid",
+            "expiresAt": {
+              "$date": "2099-11-15T11:04:00.000Z"
+            },
+            "purpose": "reset",
+            "role": null,
+            "sessionVersion": 3,
+            "tokenHash": "<sha256 of random 32 bytes 1 of the step>",
+            "updatedAt": {
+              "$date": "2099-11-15T10:04:00.000Z"
+            },
+            "usedAt": null
+          }
+        },
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "17a00200000000000000002a"
+            },
+            "adminId": {
+              "$oid": "17a001000000000000000004"
+            },
+            "createdAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "email": "old.reset.address@example.invalid",
+            "expiresAt": {
+              "$date": "2099-11-15T10:34:00.000Z"
+            },
+            "purpose": "reset",
+            "role": null,
+            "sessionVersion": 3,
+            "tokenHash": "<sha256 of reset token 42>",
+            "updatedAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "usedAt": null
+          }
+        },
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "17a00200000000000000002b"
+            },
+            "adminId": {
+              "$oid": "17a001000000000000000008"
+            },
+            "createdAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "email": "reset.admin@example.invalid",
+            "expiresAt": {
+              "$date": "2099-11-15T10:34:00.000Z"
+            },
+            "purpose": "reset",
+            "role": null,
+            "sessionVersion": 3,
+            "tokenHash": "<sha256 of reset token 43>",
+            "updatedAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "usedAt": null
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "Admin password reset email delivery failed."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [
+      {
+        "standIn": "EmailService.sendEmail",
+        "to": "reset.admin@example.invalid",
+        "subject": "Reset your GoGoCash Admin password",
+        "text": "Reset your GoGoCash Admin password: https://admin.example.invalid/reset-password?token=<random 32 bytes 1 of the step>&email=reset.admin%40example.invalid (expires in 1 hour). If you didn't request this, ignore this email.",
+        "tags": {
+          "event": "admin.password_reset",
+          "category": "admin_account"
+        },
+        "html": "<the branded admin password reset for the link in text>"
+      }
+    ],
+    "injected": []
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/user/referral-share",
+    "body": {
+      "channel": "line"
+    }
+  },
+  "response": {
+    "status": 202,
+    "headers": {
+      "content-length": "17",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"11-Kbo0Dq8tyyMMZRkmV8ZM/mDsODo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "recorded": true
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [],
+    "logs": []
+  }
+}

@@ -1,5 +1,6 @@
 import { classifyRejectionReason } from 'src/common/conversion-rejection-reason';
 
+import { MongoRejectionReasonAdapter } from './rejection-reason.mongo.adapter';
 import {
   RejectionNoteMapError,
   RejectionReasonService,
@@ -28,7 +29,9 @@ function makeModels(mappings: Row[] = []) {
   return {
     unmapped,
     map,
-    service: new RejectionReasonService(unmapped as never, map as never),
+    service: new RejectionReasonService(
+      new MongoRejectionReasonAdapter(unmapped as never, map as never),
+    ),
   };
 }
 

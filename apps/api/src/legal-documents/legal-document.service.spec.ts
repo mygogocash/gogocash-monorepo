@@ -10,6 +10,7 @@ import {
   registrationAcceptanceDecision,
   LegalDocumentService,
 } from './legal-document.service';
+import { MongoLegalDocumentsAdapter } from './legal-documents.mongo.adapter';
 import { LEGAL_TERMS_NOT_PUBLISHED } from './legal-availability-readiness';
 import {
   PRIVACY_3_1_CONTENT_SHA256,
@@ -17,13 +18,17 @@ import {
 } from './legal-baseline-hashes';
 import { legalMarketForSlug } from './legal-locales';
 
-/** A chainable Mongoose query stand-in: select/sort return it, lean resolves. */
-function termsQuery(row: unknown) {
-  const query: Record<string, jest.Mock> = {};
-  query.select = jest.fn().mockReturnValue(query);
-  query.sort = jest.fn().mockReturnValue(query);
-  query.lean = jest.fn().mockResolvedValue(row);
-  return query;
+jest.mock('src/data-access/transaction.mongo.adapter', () => ({
+  ...jest.requireActual('src/data-access/transaction.mongo.adapter'),
+  mongoSessionOf: () => ({ id: 'unit-session' }),
+}));
+
+function runTransactions() {
+  const run = jest.fn(
+    async (fn: (tx: { kind: 'transaction-token' }) => Promise<unknown>) =>
+      fn({ kind: 'transaction-token' }),
+  );
+  return { run };
 }
 
 describe('getCurrentForMarket (M2, SEA expansion)', () => {
@@ -158,26 +163,38 @@ describe('market-variant legal authoring (#1907)', () => {
   });
 
   it('stamps the market on a variant definition and leaves the base unmarked', async () => {
-    const session = {
-      withTransaction: jest.fn(async (operation: () => Promise<void>) =>
-        operation(),
-      ),
-      endSession: jest.fn().mockResolvedValue(undefined),
-    };
-    const documentModel = {
-      create: jest.fn().mockResolvedValue([{ _id: new Types.ObjectId() }]),
-    };
-    const revisionModel = {
-      create: jest.fn().mockResolvedValue([{ toObject: () => ({}) }]),
+    const inserted: Array<Record<string, unknown>> = [];
+    const port = {
+      insertDefinition: jest.fn(async (doc: Record<string, unknown>) => {
+        inserted.push(doc);
+        return { _id: new Types.ObjectId() };
+      }),
+      insertRevision: jest.fn(async () => ({
+        _id: new Types.ObjectId(),
+        slug: 'privacy-notice',
+        type: 'privacy_notice',
+        title: 'Privacy Notice',
+        version: '3.1',
+        effective_at: new Date('2026-08-01T17:00:00.000Z'),
+        markdown: TH_PRIVACY,
+        content_sha256: 'a'.repeat(64),
+        navigation,
+        publication_status: 'draft',
+        revision: 0,
+        updated_by: actor.id,
+      })),
     };
     const service = new LegalDocumentService(
-      documentModel as never,
-      revisionModel as never,
       {} as never,
       {} as never,
       {} as never,
-      { startSession: jest.fn().mockResolvedValue(session) } as never,
+      {} as never,
+      {} as never,
+      {} as never,
       { appendRequired: jest.fn().mockResolvedValue(undefined) } as never,
+      undefined as never,
+      port as never,
+      runTransactions() as never,
     );
 
     await service.createDocument(
@@ -205,8 +222,8 @@ describe('market-variant legal authoring (#1907)', () => {
       actor,
     );
 
-    const [base] = documentModel.create.mock.calls[0][0];
-    const [variant] = documentModel.create.mock.calls[1][0];
+    const base = inserted[0];
+    const variant = inserted[1];
     expect(base).toEqual(
       expect.objectContaining({
         slug: 'privacy-notice',
@@ -224,16 +241,19 @@ describe('market-variant legal authoring (#1907)', () => {
   });
 
   it('refuses a variant for the default market: TH is the base document', async () => {
-    const documentModel = { create: jest.fn() };
-    const startSession = jest.fn();
+    const port = { insertDefinition: jest.fn() };
+    const transactions = runTransactions();
     const service = new LegalDocumentService(
-      documentModel as never,
       {} as never,
       {} as never,
       {} as never,
       {} as never,
-      { startSession } as never,
       {} as never,
+      {} as never,
+      {} as never,
+      undefined as never,
+      port as never,
+      transactions as never,
     );
 
     // Before #1907 the legacy unique+sparse {singleton_key} index made a
@@ -256,37 +276,40 @@ describe('market-variant legal authoring (#1907)', () => {
         actor,
       ),
     ).rejects.toThrow(/base document/i);
-    expect(documentModel.create).not.toHaveBeenCalled();
-    expect(startSession).not.toHaveBeenCalled();
+    expect(port.insertDefinition).not.toHaveBeenCalled();
+    expect(transactions.run).not.toHaveBeenCalled();
   });
 
   it('resolves the Terms acceptance target from the base document only', async () => {
-    const query = termsQuery({
+    const findCurrentTerms = jest.fn().mockResolvedValue({
       version: '2.2',
       content_sha256: 'a'.repeat(64),
       effective_at: new Date('2026-08-02T00:00:00.000Z'),
     });
-    const findOne = jest.fn().mockReturnValue(query);
     const service = new LegalDocumentService(
       {} as never,
-      { findOne } as never,
       {} as never,
       {} as never,
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
+      undefined as never,
+      { findCurrentTerms } as never,
     );
 
-    await service.currentTermsTarget(new Date('2026-09-02T00:00:00.000Z'));
-
-    const { slug } = findOne.mock.calls[0][0];
-    expect(slug.$not.test('terms-of-service-vn')).toBe(true);
-    expect(slug.$not.test('terms-of-service')).toBe(false);
-    // The guard runs on most authenticated requests; it must not pull the
-    // whole Terms markdown to read a version and a hash.
-    expect(query.select).toHaveBeenCalledWith(
-      'version content_sha256 effective_at',
+    await expect(
+      service.currentTermsTarget(new Date('2026-09-02T00:00:00.000Z')),
+    ).resolves.toEqual({
+      version: '2.2',
+      contentSha256: 'a'.repeat(64),
+      effectiveAt: '2026-08-02T00:00:00.000Z',
+    });
+    expect(findCurrentTerms).toHaveBeenCalledWith(
+      new Date('2026-09-02T00:00:00.000Z'),
     );
+    // The slug exclusion and the projection live on the port; the contract
+    // pins the exact key set, the slug exclusion, and a later market variant.
   });
 });
 
@@ -463,12 +486,14 @@ describe('legal document content boundary', () => {
     const revisionModel = { find: jest.fn().mockReturnValue({ lean }) };
     const service = new LegalDocumentService(
       {} as never,
-      revisionModel as never,
       {} as never,
       {} as never,
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
+      undefined as never,
+      new MongoLegalDocumentsAdapter({} as never, revisionModel as never),
     );
 
     await expect(
@@ -495,6 +520,8 @@ describe('legal document content boundary', () => {
         content_sha256: 1,
       },
     );
+    // Both this adapter projection pin and the contract's exact-key plus
+    // published-variant readiness check keep `slug` from being dropped.
   });
 
   it('keeps readiness on the base documents when a market variant is published', async () => {
@@ -526,12 +553,14 @@ describe('legal document content boundary', () => {
     ]);
     const service = new LegalDocumentService(
       {} as never,
-      { find: jest.fn().mockReturnValue({ lean }) } as never,
       {} as never,
       {} as never,
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
+      undefined as never,
+      { listAvailabilityRevisions: lean } as never,
     );
 
     // currentTermsTarget() resolves against base slugs only and would 503
@@ -546,28 +575,26 @@ describe('legal document content boundary', () => {
   });
 
   it('emits null hash and acceptedAt for a hashless grandfathered 2.2 record', async () => {
-    const revisionModel = {
-      findOne: jest.fn().mockReturnValue(
-        termsQuery({
-          version: '2.2',
-          content_sha256: 'a'.repeat(64),
-          effective_at: new Date('2026-08-02T00:00:00.000Z'),
-        }),
-      ),
-    };
     const findTermsAcceptanceById = jest.fn().mockResolvedValue({
       terms_version_accepted: '2.2',
       age_attested_at: new Date('2026-07-01T00:00:00.000Z'),
     });
     const service = new LegalDocumentService(
       {} as never,
-      revisionModel as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,
       {} as never,
       {} as never,
       { findTermsAcceptanceById } as unknown as UserReadPort,
+      {
+        findCurrentTerms: jest.fn().mockResolvedValue({
+          version: '2.2',
+          content_sha256: 'a'.repeat(64),
+          effective_at: new Date('2026-08-02T00:00:00.000Z'),
+        }),
+      } as never,
     );
 
     await expect(
@@ -595,41 +622,23 @@ describe('legal document content boundary', () => {
 describe('admin legal documents name their country (#4370)', () => {
   const actor = { id: 'admin-1', label: 'Super Admin' };
 
-  /**
-   * The find().sort().lean() chain getAdminDocuments reads both lists with,
-   * shaped like a Mongoose query: each step returns the query, and awaiting
-   * it answers the rows. Steps the read does not take are recorded too, so a
-   * projection, a cap or an offset shows in the calls instead of passing.
-   */
-  function sortedRows(rows: unknown[]) {
-    const query = {
-      select: jest.fn().mockReturnThis(),
-      sort: jest.fn().mockReturnThis(),
-      skip: jest.fn().mockReturnThis(),
-      limit: jest.fn().mockReturnThis(),
-      maxTimeMS: jest.fn().mockReturnThis(),
-      lean: jest.fn().mockReturnThis(),
-      then: (
-        onFulfilled?: (value: unknown[]) => unknown,
-        onRejected?: (reason: unknown) => unknown,
-      ) => Promise.resolve(rows).then(onFulfilled, onRejected),
-    };
-    return { find: jest.fn().mockReturnValue(query), query };
-  }
-
   function listService(documents: unknown[]) {
-    const documentModel = sortedRows(documents);
-    const revisionModel = sortedRows([]);
+    const port = {
+      listAdminDocuments: jest.fn(async () => documents),
+      listAdminRevisions: jest.fn(async () => []),
+    };
     const service = new LegalDocumentService(
-      documentModel as never,
-      revisionModel as never,
       {} as never,
       {} as never,
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
+      {} as never,
+      undefined as never,
+      port as never,
     );
-    return { service, documentModel, revisionModel };
+    return { service };
   }
 
   it('given two base documents and a Vietnam variant > then every document names its country, null (All countries) for a base document', async () => {
@@ -684,7 +693,7 @@ describe('admin legal documents name their country (#4370)', () => {
   });
 
   it('given a stored market in lower case, a null one, a three-letter one and none under a -vn slug > then the market is the stored code upper-cased or null, never the stored text or the slug', async () => {
-    const { service, documentModel, revisionModel } = listService([
+    const { service } = listService([
       {
         _id: new Types.ObjectId(),
         slug: 'terms-of-service-ph',
@@ -732,34 +741,11 @@ describe('admin legal documents name their country (#4370)', () => {
       null,
       null,
     ]);
-    // Both lists are whole reads that keep every stored field. The fake
-    // answers the same rows whatever the options, so a projection that drops
-    // `market`, a cap or an offset passes the rows above and fails here.
-    for (const { find, query } of [documentModel, revisionModel]) {
-      expect(find.mock.calls).toEqual([[]]);
-      expect(query.select).not.toHaveBeenCalled();
-      expect(query.lean).toHaveBeenCalledTimes(1);
-      expect(query.limit).not.toHaveBeenCalled();
-      expect(query.skip).not.toHaveBeenCalled();
-    }
-    expect(documentModel.query.sort.mock.calls).toEqual([[{ slug: 1 }]]);
-    expect(revisionModel.query.sort.mock.calls).toEqual([
-      [{ slug: 1, createdAt: -1 }],
-    ]);
-    // `toEqual` ignores key order, and MongoDB sorts by the first key first.
-    expect(Object.keys(revisionModel.query.sort.mock.calls[0][0])).toEqual([
-      'slug',
-      'createdAt',
-    ]);
+    // Both lists are whole reads. The port contract pins `market` and both
+    // sorts, and the recorded suite pins the whole-read commands.
   });
 
   it('given a Philippines variant is archived > then the archive answer names its market too', async () => {
-    const session = {
-      withTransaction: jest.fn(async (operation: () => Promise<void>) =>
-        operation(),
-      ),
-      endSession: jest.fn().mockResolvedValue(undefined),
-    };
     const archived = {
       _id: new Types.ObjectId(),
       slug: 'cookie-notice-ph',
@@ -769,19 +755,17 @@ describe('admin legal documents name their country (#4370)', () => {
       archived_at: new Date('2026-10-30T00:00:00.000Z'),
       archived_by: actor.id,
     };
-    const documentModel = {
-      findOneAndUpdate: jest.fn().mockReturnValue({
-        lean: jest.fn().mockResolvedValue(archived),
-      }),
-    };
     const service = new LegalDocumentService(
-      documentModel as never,
       {} as never,
       {} as never,
       {} as never,
       {} as never,
-      { startSession: jest.fn().mockResolvedValue(session) } as never,
+      {} as never,
+      {} as never,
       { appendRequired: jest.fn().mockResolvedValue(undefined) } as never,
+      undefined as never,
+      { archiveDocument: jest.fn(async () => archived) } as never,
+      runTransactions() as never,
     );
 
     await expect(

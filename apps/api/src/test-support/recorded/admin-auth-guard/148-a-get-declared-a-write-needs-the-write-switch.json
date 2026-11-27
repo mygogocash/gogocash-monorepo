@@ -1,0 +1,63 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/guard-probe/declared-write",
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a001000000000000000002\",\"typ\":\"admin_access\",\"session_channel\":\"mcp\",\"email\":\"admin-2@example.invalid\",\"username\":\"Synthetic Admin 2\",\"role\":\"superadmin\",\"session_version\":3,\"session_generation\":\"recorded-generation-1\",\"iat\":4098410880,\"exp\":4098411780}>"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "153",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"99-naDrCXXfKBJZyRHk/0dH/5WyNgQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Admin MCP writes are currently disabled.",
+      "timestamp": "2099-11-15T07:28:00.000Z",
+      "path": "/admin/guard-probe/declared-write"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a001000000000000000002\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/guard-probe/declared-write -> 403: Admin MCP writes are currently disabled.",
+          "ForbiddenException: Admin MCP writes are currently disabled."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

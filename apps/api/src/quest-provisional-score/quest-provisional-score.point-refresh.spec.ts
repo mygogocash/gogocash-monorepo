@@ -238,8 +238,9 @@ describe('Quest provisional-score Point refresh scanner', () => {
 
     try {
       const scan = scanner.scheduledPointGapScan();
-      await Promise.resolve();
-      await Promise.resolve();
+      // The port awaits the model through one more promise than the old
+      // direct call. The refresh must still have started before the beat.
+      for (let step = 0; step < 6; step += 1) await Promise.resolve();
       expect(scoreService.refreshPointDerivedProjection).toHaveBeenCalled();
 
       await jest.advanceTimersByTimeAsync(8_000);

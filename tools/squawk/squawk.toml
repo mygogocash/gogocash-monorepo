@@ -1,0 +1,11 @@
+# The settings scripts/lint-postgres-migrations.mjs runs Squawk with. The script
+# passes this file with --config, so no other .squawk.toml is read.
+#
+# The migrations run on PostgreSQL 18.
+pg_version = "18.0"
+# The runner applies each file in one transaction (apply-migration.ts), so a
+# file must not open or end one, and sets its timeouts with SET LOCAL.
+assume_in_transaction = true
+# The money-core files keep a count or a small bounded number as integer on
+# purpose (0005_core_users.sql, "Types"); every other default rule is on.
+excluded_rules = ["prefer-bigint-over-int"]

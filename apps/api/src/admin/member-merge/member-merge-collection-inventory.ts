@@ -110,12 +110,12 @@ quest-task-engine/schemas/quest-account-transition.schema.ts::QuestAccountTransi
 quest-task-engine/schemas/quest-task-progress.schema.ts::QuestTaskProgress.beneficiary_user_id | keep | Past quest progress and awards; this month's points move as points.
 quest-task-engine/schemas/quest-task-progress.schema.ts::QuestTaskProgress.referee_user_id | keep | Past quest progress for a friend.
 saved/schemas/saved-item.schema.ts::SavedItem.user_id | keep | A preference, not money; the kept account keeps its own saves.
-spend/schemas/spend-bank-connection.schema.ts::SpendBankConnection.saltedge_customer_id | keep | A Salt Edge customer id, not a GoGoCash member id.
-spend/schemas/spend-bank-connection.schema.ts::SpendBankConnection.user_id | keep | Spend tracker data, not cashback; erased with the account (C follows the pointer).
-spend/schemas/spend-category.schema.ts::SpendCategory.user_id | keep | Spend tracker data, not cashback.
-spend/schemas/spend-import-job.schema.ts::SpendImportJob.user_id | keep | Spend tracker data, not cashback.
-spend/schemas/spend-tx.schema.ts::SpendTx.user_id | keep | Spend tracker data, not cashback.
-spend/schemas/spend-wallet.schema.ts::SpendWallet.user_id | keep | Spend tracker data, not the cashback wallet.
+spend-data/schemas/spend-bank-connection.schema.ts::SpendBankConnection.saltedge_customer_id | keep | A Salt Edge customer id, not a GoGoCash member id.
+spend-data/schemas/spend-bank-connection.schema.ts::SpendBankConnection.user_id | keep | Spend tracker data, not cashback; erased with the account (C follows the pointer).
+spend-data/schemas/spend-category.schema.ts::SpendCategory.user_id | keep | Spend tracker data, not cashback.
+spend-data/schemas/spend-import-job.schema.ts::SpendImportJob.user_id | keep | Spend tracker data, not cashback.
+spend-data/schemas/spend-tx.schema.ts::SpendTx.user_id | keep | Spend tracker data, not cashback.
+spend-data/schemas/spend-wallet.schema.ts::SpendWallet.user_id | keep | Spend tracker data, not the cashback wallet.
 sponsor/schemas/attribution-event.schema.ts::AttributionEvent.user_ref | keep | Sponsor billing analytics as recorded.
 support-inbox/schemas/support-member-note.schema.ts::SupportMemberNote.user_id | forward:C | Founder decision 4A (6 Nov 2026, #4273): a note addressed to the closed account lands on the kept account, and the kept account reads the closed one's older notes; the rows stay.
 support-inbox/schemas/support-thread.schema.ts::SupportThread.channel_user_id | keep | A chat channel's own user id, not a member id.

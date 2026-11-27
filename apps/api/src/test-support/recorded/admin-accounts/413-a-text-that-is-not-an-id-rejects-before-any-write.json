@@ -1,0 +1,27 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "updateOwnProfile",
+    "id": "not-an-id",
+    "username": "Renamed Admin",
+    "actor": {
+      "id": "14a001000000000000000002",
+      "label": "admin-2@example.invalid"
+    }
+  },
+  "output": {
+    "threw": "CastError",
+    "message": "Cast to ObjectId failed for value \"not-an-id\" (type string) at path \"_id\" for model \"UserAdmin\""
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}

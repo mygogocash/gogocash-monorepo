@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { LEASE_PORT_PROVIDER } from 'src/data-access/lease.mongo.adapter';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
@@ -17,6 +18,7 @@ import { UserDataModule } from 'src/user/user-data.module';
 
 import { QuestPrizeConfirmationService } from './quest-prize-confirmation.service';
 import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coordinator';
+import { QUEST_PROVISIONAL_SCORE_ENGINE_PROVIDER } from './quest-provisional-score.engine.mongo.adapter';
 import { QuestProvisionalScoreReadService } from './quest-provisional-score.read.service';
 import { QuestProvisionalScoreService } from './quest-provisional-score.service';
 import { QuestProvisionalScoreWorker } from './quest-provisional-score.worker';
@@ -81,6 +83,8 @@ import {
       useExisting: DefaultQuestFxRateProvider,
     },
     LEASE_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
+    QUEST_PROVISIONAL_SCORE_ENGINE_PROVIDER,
     QuestProvisionalScoreCoordinator,
     QuestProvisionalScoreService,
     QuestProvisionalScoreReadService,

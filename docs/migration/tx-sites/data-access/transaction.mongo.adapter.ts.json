@@ -1,0 +1,25 @@
+{
+  "file": "data-access/transaction.mongo.adapter.ts",
+  "wrappers": [
+    {
+      "name": "run",
+      "file": "data-access/transaction.mongo.adapter.ts",
+      "reach": "public"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper",
+      "file": "data-access/transaction.mongo.adapter.ts",
+      "enclosing": "MongoTransactionAdapter.run",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "MongoTransactionToken"
+      ],
+      "unresolved": true
+    }
+  ]
+}

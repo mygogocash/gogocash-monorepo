@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/activity?limit=1"
+  },
+  "response": {
+    "status": 429,
+    "headers": {
+      "content-length": "254",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"fe-KckZ4fN14v0YfeuD6JFXi6JT3SM\"",
+      "retry-after": "60",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 429,
+      "message": "You're making requests too quickly. Please wait a moment and try again.",
+      "code": "RATE_LIMITED",
+      "retry_after_seconds": 60,
+      "bucket": "webmcp-admin",
+      "timestamp": "2026-11-15T07:53:00.000Z",
+      "path": "/admin/activity?limit=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.warn",
+        "args": [
+          "webmcp budget hit /admin/activity (22/22)"
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/activity?limit=[redacted] -> 429: You're making requests too quickly. Please wait a moment and try again.",
+          "HttpException: You're making requests too quickly. Please wait a moment and try again."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

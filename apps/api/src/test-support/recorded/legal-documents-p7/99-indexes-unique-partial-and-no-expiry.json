@@ -1,0 +1,319 @@
+{
+  "call": {
+    "call": "listIndexes"
+  },
+  "output": [
+    {
+      "collection": "legal_documents",
+      "indexes": [
+        {
+          "name": "_id_",
+          "key": {
+            "_id": 1
+          },
+          "unique": false,
+          "sparse": false,
+          "partial": null,
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "uniq_legal_document_slug",
+          "key": {
+            "slug": 1
+          },
+          "unique": true,
+          "sparse": false,
+          "partial": null,
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "uniq_legal_document_singleton_market",
+          "key": {
+            "singleton_key": 1,
+            "market": 1
+          },
+          "unique": true,
+          "sparse": false,
+          "partial": {
+            "singleton_key": {
+              "$exists": true
+            }
+          },
+          "expireAfterSeconds": null
+        }
+      ]
+    },
+    {
+      "collection": "legal_document_revisions",
+      "indexes": [
+        {
+          "name": "_id_",
+          "key": {
+            "_id": 1
+          },
+          "unique": false,
+          "sparse": false,
+          "partial": null,
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "slug_1",
+          "key": {
+            "slug": 1
+          },
+          "unique": false,
+          "sparse": false,
+          "partial": null,
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "uniq_legal_document_version",
+          "key": {
+            "slug": 1,
+            "version": 1
+          },
+          "unique": true,
+          "sparse": false,
+          "partial": null,
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "uniq_legal_publish_request_key",
+          "key": {
+            "publish_request_key": 1
+          },
+          "unique": true,
+          "sparse": true,
+          "partial": null,
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "uniq_editable_legal_draft_per_slug",
+          "key": {
+            "slug": 1
+          },
+          "unique": true,
+          "sparse": false,
+          "partial": {
+            "publication_status": "draft"
+          },
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "slug_1_publication_status_1_effective_at_-1__id_-1",
+          "key": {
+            "slug": 1,
+            "publication_status": 1,
+            "effective_at": -1,
+            "_id": -1
+          },
+          "unique": false,
+          "sparse": false,
+          "partial": null,
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "type_1_publication_status_1_effective_at_-1__id_-1",
+          "key": {
+            "type": 1,
+            "publication_status": 1,
+            "effective_at": -1,
+            "_id": -1
+          },
+          "unique": false,
+          "sparse": false,
+          "partial": null,
+          "expireAfterSeconds": null
+        }
+      ]
+    },
+    {
+      "collection": "admin_activity_events",
+      "indexes": [
+        {
+          "name": "_id_",
+          "key": {
+            "_id": 1
+          },
+          "unique": false,
+          "sparse": false,
+          "partial": null,
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "occurred_at_1",
+          "key": {
+            "occurred_at": 1
+          },
+          "unique": false,
+          "sparse": false,
+          "partial": null,
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "actor_type_1",
+          "key": {
+            "actor_type": 1
+          },
+          "unique": false,
+          "sparse": false,
+          "partial": null,
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "actor_id_1",
+          "key": {
+            "actor_id": 1
+          },
+          "unique": false,
+          "sparse": false,
+          "partial": null,
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "action_1",
+          "key": {
+            "action": 1
+          },
+          "unique": false,
+          "sparse": false,
+          "partial": null,
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "entity_type_1",
+          "key": {
+            "entity_type": 1
+          },
+          "unique": false,
+          "sparse": false,
+          "partial": null,
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "entity_id_1",
+          "key": {
+            "entity_id": 1
+          },
+          "unique": false,
+          "sparse": false,
+          "partial": null,
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "occurred_at_-1",
+          "key": {
+            "occurred_at": -1
+          },
+          "unique": false,
+          "sparse": false,
+          "partial": null,
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "actor_id_1_occurred_at_-1",
+          "key": {
+            "actor_id": 1,
+            "occurred_at": -1
+          },
+          "unique": false,
+          "sparse": false,
+          "partial": null,
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "entity_type_1_entity_id_1_occurred_at_-1",
+          "key": {
+            "entity_type": 1,
+            "entity_id": 1,
+            "occurred_at": -1
+          },
+          "unique": false,
+          "sparse": false,
+          "partial": null,
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "action_1_occurred_at_-1",
+          "key": {
+            "action": 1,
+            "occurred_at": -1
+          },
+          "unique": false,
+          "sparse": false,
+          "partial": null,
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "access_kind_1_occurred_at_-1",
+          "key": {
+            "access_kind": 1,
+            "occurred_at": -1
+          },
+          "unique": false,
+          "sparse": false,
+          "partial": null,
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "metadata.subject_ids_1_occurred_at_-1",
+          "key": {
+            "metadata.subject_ids": 1,
+            "occurred_at": -1
+          },
+          "unique": false,
+          "sparse": false,
+          "partial": null,
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "metadata.brand_id_1_occurred_at_-1",
+          "key": {
+            "metadata.brand_id": 1,
+            "occurred_at": -1
+          },
+          "unique": false,
+          "sparse": false,
+          "partial": null,
+          "expireAfterSeconds": null
+        },
+        {
+          "name": "ttl_admin_activity_read_event",
+          "key": {
+            "expire_at": 1
+          },
+          "unique": false,
+          "sparse": true,
+          "partial": null,
+          "expireAfterSeconds": 0
+        }
+      ]
+    }
+  ],
+  "effects": {
+    "commands": [
+      {
+        "commandName": "listIndexes",
+        "listIndexes": "legal_documents",
+        "cursor": {}
+      },
+      {
+        "commandName": "listIndexes",
+        "listIndexes": "legal_document_revisions",
+        "cursor": {}
+      },
+      {
+        "commandName": "listIndexes",
+        "listIndexes": "admin_activity_events",
+        "cursor": {}
+      }
+    ],
+    "logs": [],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

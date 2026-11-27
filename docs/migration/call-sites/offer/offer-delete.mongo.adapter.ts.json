@@ -1,0 +1,50 @@
+{
+  "file": "offer/offer-delete.mongo.adapter.ts",
+  "module": "offer",
+  "calls": 12,
+  "inTransaction": 2,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 5,
+      "passingSession": 2
+    },
+    {
+      "model": "Conversion",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Deeplink",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "FavoriteOffer",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "MissionOrder",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "SearchBoostRule",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "TopBrandConfig",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "TrackingTap",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

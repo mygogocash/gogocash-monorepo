@@ -1,0 +1,52 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "publish missing"
+  },
+  "output": {
+    "status": 404,
+    "headers": {
+      "content-length": "191",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bf-PV11qjtCWDicVwY1s6IjAuquJIg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Legal document draft not found",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/legal-documents/programme-notes-ph/drafts/64b200000000000000000009/publish"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000009"
+          },
+          "slug": "programme-notes-ph"
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/programme-notes-ph/drafts/64b200000000000000000009/publish -> 404: Legal document draft not found",
+          "NotFoundException: Legal document draft not found"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

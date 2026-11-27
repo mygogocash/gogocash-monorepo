@@ -74,7 +74,7 @@ export const DATA_PROCESSORS: readonly DataProcessor[] = [
   {
     name: 'Salt Edge',
     aliases: ['SaltEdge'],
-    integration: 'apps/api/src/spend/salt-edge.client.ts',
+    integration: 'apps/api/src/user/salt-edge-customer.client.ts',
     receives: 'Bank account connection and transaction retrieval',
     disclosure: disclosed,
   },

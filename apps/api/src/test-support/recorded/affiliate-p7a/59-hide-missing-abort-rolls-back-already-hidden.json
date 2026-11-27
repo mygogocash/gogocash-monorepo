@@ -1,0 +1,166 @@
+{
+  "call": {
+    "fn": "hideProgrammesMissingFromFeed",
+    "abort": "write-3"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "row": {
+        "_id": "65e10000000000000000002a",
+        "offer_id": 9012,
+        "merchant_id": 90120,
+        "offer_name": "Involve Unavailable Abort",
+        "merchant_domains": [],
+        "is_require_approval": 0,
+        "tracking_period_mode": "auto",
+        "flow_type": "three_step",
+        "marketplace_store_offer": false,
+        "countries_iso": [],
+        "commissions": [],
+        "special_commissions": [],
+        "disabled": false,
+        "extra_point": 1,
+        "product_type": [],
+        "upsize_start_date": null,
+        "upsize_end_date": null,
+        "upsize_start_time": null,
+        "upsize_end_time": null,
+        "upsize_special_commission": null,
+        "upsize_max_cap": null,
+        "source": "involve",
+        "partner_availability": "unavailable",
+        "partner_last_sync_state": "never",
+        "partner_hidden_reason": "link_paused",
+        "partner_hidden_at": "2026-10-01T00:00:00.000Z",
+        "affiliate_network_id": null,
+        "deeplink_store_id": null,
+        "status": "approved",
+        "is_global": false,
+        "is_platform": false,
+        "competitor_rates": [],
+        "createdAt": "2026-11-17T05:59:00.000Z",
+        "updatedAt": "2026-11-17T05:59:00.000Z",
+        "__v": 0
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "involve",
+          "offer_id": {
+            "$nin": [
+              9001
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "source": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "status": 1,
+          "disabled": 1,
+          "cashback_allowed": 1
+        },
+        "inSession": true
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "source": "involve",
+          "offer_id": {
+            "$nin": [
+              9001
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_availability": "unavailable",
+            "partner_last_synced_at": {
+              "$date": "2026-11-17T05:59:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "updatedAt": {
+              "$date": "2026-11-17T05:59:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "inSession": true
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e10000000000000000002a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "activityCalls": [],
+    "alertCalls": [],
+    "offerChanges": [],
+    "baselineChanges": [],
+    "offerRows": [
+      {
+        "_id": "fixed:65e10000000000000000002a",
+        "offer_id": 9012,
+        "merchant_id": 90120,
+        "offer_name": "Involve Unavailable Abort",
+        "merchant_domains": [],
+        "is_require_approval": 0,
+        "tracking_period_mode": "auto",
+        "flow_type": "three_step",
+        "marketplace_store_offer": false,
+        "countries_iso": [],
+        "commissions": [],
+        "special_commissions": [],
+        "disabled": false,
+        "extra_point": 1,
+        "product_type": [],
+        "upsize_start_date": null,
+        "upsize_end_date": null,
+        "upsize_start_time": null,
+        "upsize_end_time": null,
+        "upsize_special_commission": null,
+        "upsize_max_cap": null,
+        "source": "involve",
+        "partner_availability": "unavailable",
+        "partner_last_sync_state": "never",
+        "partner_hidden_reason": "link_paused",
+        "partner_hidden_at": "2026-10-01T00:00:00.000Z",
+        "affiliate_network_id": null,
+        "deeplink_store_id": null,
+        "status": "approved",
+        "is_global": false,
+        "is_platform": false,
+        "competitor_rates": [],
+        "createdAt": "2026-11-17T05:59:00.000Z",
+        "updatedAt": "2026-11-17T05:59:00.000Z",
+        "__v": 0
+      }
+    ],
+    "baselineRows": []
+  }
+}

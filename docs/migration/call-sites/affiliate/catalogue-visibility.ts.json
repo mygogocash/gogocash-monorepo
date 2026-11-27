@@ -1,0 +1,20 @@
+{
+  "file": "affiliate/catalogue-visibility.ts",
+  "module": "affiliate",
+  "calls": 6,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "any",
+      "calls": 4,
+      "passingSession": 0
+    },
+    {
+      "model": "PartnerFeedBaseline",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

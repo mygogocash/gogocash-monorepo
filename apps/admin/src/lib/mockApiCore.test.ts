@@ -2070,3 +2070,67 @@ describe("admin fee rate (withdrawal processing time)", () => {
     });
   });
 });
+
+// #6834 step 3: the admin no longer sets who can use GoGoSpend, so mock mode
+// lists GoGoCompare only and refuses every write to the other product key,
+// which the API keeps for installed app builds until a later step.
+describe("mock product access after the GoGoSpend removal (#6834 step 3)", () => {
+  const MEMBER = "665f0c0ffee00000000000a1";
+
+  it("GET /admin/product-access > then it lists GoGoCompare only", async () => {
+    const res = await call("GET", ["admin", "product-access"]);
+    expect(res.status).toBe(200);
+    expect(Object.keys(res.body as Record<string, unknown>)).toEqual([
+      "compare",
+    ]);
+  });
+
+  it.each([
+    ["PATCH", ["admin", "product-access", "spend"], { mode: "everyone" }],
+    ["GET", ["admin", "product-access", "spend", "grants"], undefined],
+    [
+      "POST",
+      ["admin", "product-access", "spend", "grants"],
+      { user_id: MEMBER },
+    ],
+    [
+      "DELETE",
+      ["admin", "product-access", "spend", "grants", MEMBER],
+      undefined,
+    ],
+  ] as const)(
+    "%s a spend path > then it answers an unknown product, and writes nothing",
+    async (method, path, body) => {
+      const res = await call(method, [...path], { body });
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({ message: "Unknown product" });
+    },
+  );
+
+  it("PATCH /admin/product-access/compare > then the write still works, so only the retired product is refused", async () => {
+    const res = await call("PATCH", ["admin", "product-access", "compare"], {
+      body: { mode: "allowlist" },
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ product: "compare", mode: "allowlist" });
+  });
+
+  it("PATCH /admin/app-chrome > given a spend feature and badge > then neither is written, and GoGoCompare's is", async () => {
+    const res = await call("PATCH", ["admin", "app-chrome"], {
+      body: {
+        market: "TH",
+        features: { spend: "live", compare: "live" },
+        feature_badges: { spend: "beta", compare: "beta" },
+      },
+    });
+    expect(res.status).toBe(200);
+    const { recorded } = res.body as {
+      recorded: Array<{ market: string; slot: string }>;
+    };
+    const slots = recorded
+      .filter((row) => row.market === "TH")
+      .map((row) => row.slot);
+    expect(slots).toContain("feature.compare");
+    expect(slots).not.toContain("feature.spend");
+  });
+});

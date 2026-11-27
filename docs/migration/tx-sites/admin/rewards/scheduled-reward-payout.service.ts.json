@@ -1,0 +1,41 @@
+{
+  "file": "admin/rewards/scheduled-reward-payout.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/rewards/scheduled-reward-payout.service.ts",
+      "enclosing": "ScheduledRewardPayoutService.settle",
+      "via": "commitWalletAdjustmentWithOutcome",
+      "ordinal": 1,
+      "models": [
+        "conversionModel",
+        "rewardKeyReleaseModel",
+        "scheduledRewardModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "assertRewardKeyNotReleased",
+        "paidActivity (no session)",
+        "this.markPaid",
+        "this.refuseConversionKey"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/rewards/scheduled-reward-payout.service.ts",
+      "enclosing": "ScheduledRewardPayoutService.closeOut",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "scheduledRewardModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    }
+  ]
+}

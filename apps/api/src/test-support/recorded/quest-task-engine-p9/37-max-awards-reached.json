@@ -1,0 +1,628 @@
+{
+  "call": {
+    "call": "applyOutboxInSession",
+    "gate": "max-awards"
+  },
+  "output": {
+    "ok": {
+      "effects": [
+        {
+          "quest_id": "00000000000000000000000b",
+          "task_key": "task_partner_001",
+          "scope_key": "user:000000000000000000000001",
+          "current": 0,
+          "completed": false,
+          "award_epoch": 0,
+          "cap_reason": "max_awards_per_user",
+          "cap_reached": "max_awards_per_user"
+        }
+      ],
+      "effect_count": 1
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_event_ingestions",
+        "filter": {
+          "source_type": "partner_action",
+          "source_event_id": "partner:acme:evt-37"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "quest_event_ingestions",
+        "document": {
+          "source_type": "partner_action",
+          "source_event_id": "partner:acme:evt-37",
+          "status": "processing",
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$or": [
+            {
+              "start_date": {
+                "$lte": {
+                  "$date": "2026-07-17T05:00:00.000Z"
+                }
+              },
+              "end_date": {
+                "$gte": {
+                  "$date": "2026-07-17T05:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quests",
+        "filter": {
+          "$or": [
+            {
+              "task_v2_state_frozen_at": {
+                "$exists": false
+              }
+            },
+            {
+              "task_v2_state_frozen_at": null
+            },
+            {
+              "task_v2_state_frozen_revision": 1
+            }
+          ],
+          "_id": {
+            "$oid": "00000000000000000000000b"
+          },
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "config_revision": 1
+        },
+        "update": {
+          "$set": {
+            "task_v2_state_frozen_at": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            },
+            "task_v2_state_frozen_revision": 1,
+            "task_v2_state_frozen_reason": "outbox",
+            "updatedAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_progress",
+        "filter": {
+          "quest_id": {
+            "$oid": "00000000000000000000000b"
+          },
+          "task_key": "task_partner_001",
+          "progress_scope_key": "user:000000000000000000000001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "quest_task_contributions",
+        "document": {
+          "quest_id": {
+            "$oid": "00000000000000000000000b"
+          },
+          "task_key": "task_partner_001",
+          "progress_scope_key": "user:000000000000000000000001",
+          "source_type": "partner_action",
+          "source_aggregate_id": "partner:acme:evt-37",
+          "source_transition_version": 1,
+          "source_event_id": "partner:acme:evt-37",
+          "delta_value": 1,
+          "snapshot": {
+            "partner_event_accepted": true
+          },
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000001"
+          },
+          "merged_into_user_id": null
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "quest_task_award_lock_seq": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "aggregate",
+        "collection": "quest_task_progress",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "active_award": true
+                },
+                {
+                  "completed": true
+                },
+                {
+                  "award_epoch": {
+                    "$gt": 0
+                  }
+                }
+              ],
+              "quest_id": {
+                "$oid": "00000000000000000000000b"
+              },
+              "beneficiary_user_id": {
+                "$oid": "000000000000000000000001"
+              },
+              "task_type": {
+                "$ne": "brand_purchase"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quest_task_progress",
+        "filter": {
+          "quest_id": {
+            "$oid": "00000000000000000000000b"
+          },
+          "task_key": "task_partner_001",
+          "progress_scope_key": "user:000000000000000000000001"
+        },
+        "update": {
+          "$setOnInsert": {
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            },
+            "quest_id": {
+              "$oid": "00000000000000000000000b"
+            },
+            "task_key": "task_partner_001",
+            "progress_scope_key": "user:000000000000000000000001",
+            "beneficiary_user_id": {
+              "$oid": "000000000000000000000001"
+            },
+            "task_type": "partner_action",
+            "config_revision": 1
+          },
+          "$set": {
+            "current_value": 0,
+            "target_value": 1,
+            "completed": false,
+            "active_award": false,
+            "award_epoch": 0,
+            "active_awarded_points": 0,
+            "active_gogopass_bonus_points": 0,
+            "cap_reached": true,
+            "cap_reason": "max_awards_per_user",
+            "updatedAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quest_event_ingestions",
+        "filter": {
+          "source_type": "partner_action",
+          "source_event_id": "partner:acme:evt-37"
+        },
+        "update": {
+          "$set": {
+            "status": "completed",
+            "outcome": {
+              "effects": [
+                {
+                  "quest_id": "00000000000000000000000b",
+                  "task_key": "task_partner_001",
+                  "scope_key": "user:000000000000000000000001",
+                  "current": 0,
+                  "completed": false,
+                  "award_epoch": 0,
+                  "cap_reason": "max_awards_per_user",
+                  "cap_reached": "max_awards_per_user"
+                }
+              ],
+              "effect_count": 1
+            },
+            "completed_at": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "quests": [
+        {
+          "_id": {
+            "$oid": "00000000000000000000000b"
+          },
+          "audience": {
+            "kind": "all",
+            "tier_ids": []
+          },
+          "config_revision": 1,
+          "end_date": {
+            "$date": "2026-07-31T16:59:59.999Z"
+          },
+          "publication_status": "published",
+          "reward_caps": {
+            "max_awards_per_user": 1,
+            "max_referrals_per_user": null
+          },
+          "reward_model": "task_v2",
+          "start_date": {
+            "$date": "2026-07-01T00:00:00.000Z"
+          },
+          "status": "open",
+          "task_v2_state_frozen_at": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "task_v2_state_frozen_reason": "outbox",
+          "task_v2_state_frozen_revision": 1,
+          "tasks": [
+            {
+              "action_key": "signup",
+              "enabled": true,
+              "notes": "",
+              "partner_key": "acme",
+              "points": 25,
+              "sort_order": 0,
+              "task_key": "task_partner_001",
+              "task_type": "partner_action",
+              "wording_en": "Sign up",
+              "wording_th": "Sign up"
+            }
+          ],
+          "timezone": "Asia/Bangkok",
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          }
+        }
+      ],
+      "users": [
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "000000000000000000000001"
+          },
+          "address": "",
+          "anonymized_at": null,
+          "avatar_url": "",
+          "city": "",
+          "country": "TH",
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "credit_score": 0,
+          "credit_tier": "none",
+          "deletion_requested_at": null,
+          "deletion_scheduled_for": null,
+          "disabled": false,
+          "email": "firebase-cap-member@example.com",
+          "email_mcb": "",
+          "email_verified": false,
+          "id_crossmint": "",
+          "id_firebase": "firebase-cap-member",
+          "legal_address": "",
+          "locale": "en",
+          "market": "TH",
+          "mycashback_linked_ids": [],
+          "quest_task_award_lock_seq": 1,
+          "session_version": 0,
+          "state": "",
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "wallet_frozen": false,
+          "withdraw_lock_seq": 0,
+          "zip": ""
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "000000000000000000000002"
+          },
+          "address": "",
+          "anonymized_at": null,
+          "avatar_url": "",
+          "city": "",
+          "country": "TH",
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "credit_score": 0,
+          "credit_tier": "none",
+          "deletion_requested_at": null,
+          "deletion_scheduled_for": null,
+          "disabled": false,
+          "email": "firebase-cap-decoy@example.com",
+          "email_mcb": "",
+          "email_verified": false,
+          "id_crossmint": "",
+          "id_firebase": "firebase-cap-decoy",
+          "legal_address": "",
+          "locale": "en",
+          "market": "TH",
+          "mycashback_linked_ids": [],
+          "quest_task_award_lock_seq": 0,
+          "session_version": 0,
+          "state": "",
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "wallet_frozen": false,
+          "withdraw_lock_seq": 0,
+          "zip": ""
+        }
+      ],
+      "quest_event_ingestions": [
+        {
+          "__v": 0,
+          "completed_at": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "outcome": {
+            "effect_count": 1,
+            "effects": [
+              {
+                "award_epoch": 0,
+                "cap_reached": "max_awards_per_user",
+                "cap_reason": "max_awards_per_user",
+                "completed": false,
+                "current": 0,
+                "ledger_key": null,
+                "quest_id": "00000000000000000000000b",
+                "scope_key": "user:000000000000000000000001",
+                "task_key": "task_partner_001"
+              }
+            ]
+          },
+          "source_event_id": "partner:acme:evt-37",
+          "source_type": "partner_action",
+          "status": "completed",
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          }
+        }
+      ],
+      "quest_task_progress": [
+        {
+          "_id": {
+            "$oid": "00000000000000000000008f"
+          },
+          "active_award": true,
+          "active_awarded_points": 0,
+          "award_epoch": 0,
+          "beneficiary_user_id": {
+            "$oid": "000000000000000000000001"
+          },
+          "cap_reached": false,
+          "completed": true,
+          "current_value": 1,
+          "progress_scope_key": "user:000000000000000000000001",
+          "quest_id": {
+            "$oid": "00000000000000000000000b"
+          },
+          "referee_user_id": {
+            "$oid": "000000000000000000000003"
+          },
+          "target_value": 1,
+          "task_key": "task_partner_002",
+          "task_type": "partner_action"
+        },
+        {
+          "_id": {
+            "$oid": "000000000000000000000090"
+          },
+          "active_award": true,
+          "active_awarded_points": 0,
+          "award_epoch": 0,
+          "beneficiary_user_id": {
+            "$oid": "000000000000000000000002"
+          },
+          "cap_reached": false,
+          "completed": true,
+          "current_value": 1,
+          "progress_scope_key": "user:000000000000000000000002",
+          "quest_id": {
+            "$oid": "00000000000000000000000b"
+          },
+          "referee_user_id": {
+            "$oid": "000000000000000000000003"
+          },
+          "target_value": 1,
+          "task_key": "task_partner_001",
+          "task_type": "partner_action"
+        },
+        {
+          "_id": {
+            "$oid": "000000000000000000000091"
+          },
+          "active_award": true,
+          "active_awarded_points": 0,
+          "award_epoch": 0,
+          "beneficiary_user_id": {
+            "$oid": "000000000000000000000001"
+          },
+          "cap_reached": false,
+          "completed": true,
+          "current_value": 1,
+          "progress_scope_key": "user:000000000000000000000001",
+          "quest_id": {
+            "$oid": "00000000000000000000000b"
+          },
+          "referee_user_id": {
+            "$oid": "000000000000000000000003"
+          },
+          "target_value": 1,
+          "task_key": "task_brand_001",
+          "task_type": "brand_purchase"
+        },
+        {
+          "_id": {
+            "$oid": "000000000000000000000092"
+          },
+          "active_award": true,
+          "active_awarded_points": 0,
+          "award_epoch": 0,
+          "beneficiary_user_id": {
+            "$oid": "000000000000000000000001"
+          },
+          "cap_reached": false,
+          "completed": true,
+          "current_value": 1,
+          "progress_scope_key": "user:000000000000000000000001",
+          "quest_id": {
+            "$oid": "000000000000000000000010"
+          },
+          "referee_user_id": {
+            "$oid": "000000000000000000000003"
+          },
+          "target_value": 1,
+          "task_key": "task_partner_001",
+          "task_type": "partner_action"
+        },
+        {
+          "__v": 0,
+          "active_award": false,
+          "active_awarded_points": 0,
+          "active_gogopass_bonus_points": 0,
+          "award_epoch": 0,
+          "beneficiary_user_id": {
+            "$oid": "000000000000000000000001"
+          },
+          "cap_reached": true,
+          "cap_reason": "max_awards_per_user",
+          "completed": false,
+          "config_revision": 1,
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "current_value": 0,
+          "progress_scope_key": "user:000000000000000000000001",
+          "quest_id": {
+            "$oid": "00000000000000000000000b"
+          },
+          "target_value": 1,
+          "task_key": "task_partner_001",
+          "task_type": "partner_action",
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          }
+        }
+      ],
+      "quest_task_contributions": [
+        {
+          "__v": 0,
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "delta_value": 1,
+          "progress_scope_key": "user:000000000000000000000001",
+          "quest_id": {
+            "$oid": "00000000000000000000000b"
+          },
+          "snapshot": {
+            "partner_event_accepted": true
+          },
+          "source_aggregate_id": "partner:acme:evt-37",
+          "source_event_id": "partner:acme:evt-37",
+          "source_transition_version": 1,
+          "source_type": "partner_action",
+          "task_key": "task_partner_001",
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          }
+        }
+      ]
+    }
+  }
+}

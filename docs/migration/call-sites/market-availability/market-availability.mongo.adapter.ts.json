@@ -1,0 +1,15 @@
+{
+  "file": "market-availability/market-availability.mongo.adapter.ts",
+  "module": "market-availability",
+  "calls": 2,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "MarketAvailabilityEntry",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

@@ -1,0 +1,131 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/activity/export"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "191",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bf-ZDA9xP74Y+4dC44rQoBPVxfEQ34\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "More than 10000 events match this export. Narrow the dates or filters, then export again.",
+      "timestamp": "2026-11-15T08:41:00.000Z",
+      "path": "/admin/activity/export"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "admin_activity_events",
+        "pipeline": [
+          {
+            "$match": {
+              "access_kind": {
+                "$ne": "read"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {
+          "access_kind": {
+            "$ne": "read"
+          }
+        },
+        "limit": 10001,
+        "sort": [
+          [
+            "occurred_at",
+            -1
+          ]
+        ],
+        "projection": {
+          "occurred_at": 1,
+          "actor_type": 1,
+          "actor_id": 1,
+          "actor_label": 1,
+          "action": 1,
+          "entity_type": 1,
+          "entity_id": 1,
+          "summary": 1,
+          "metadata": 1,
+          "access_kind": 1,
+          "via": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "getMore",
+        "collection": "admin_activity_events",
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate admin_activity_events {\"aggregate\":\"admin_activity_events\",\"pipeline\":[{\"$match\":{\"access_kind\":{\"$ne\":\"read\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find admin_activity_events {\"find\":\"admin_activity_events\",\"filter\":{\"access_kind\":{\"$ne\":\"read\"}},\"sort\":{\"occurred_at\":-1},\"projection\":{\"occurred_at\":1,\"actor_type\":1,\"actor_id\":1,\"actor_label\":1,\"action\":1,\"entity_type\":1,\"entity_id\":1,\"summary\":1,\"metadata\":1,\"access_kind\":1,\"via\":1},\"limit\":10001}",
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+    ],
+    "rows": {
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "640202010000000000004e20"
+            },
+            "action": "offer.synced",
+            "actor_type": "system",
+            "entity_type": "offer",
+            "metadata": {},
+            "occurred_at": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "summary": "Synced"
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/activity/export -> 400: More than 10000 events match this export. Narrow the dates or filters, then export again.",
+          "BadRequestException: More than 10000 events match this export. Narrow the dates or filters, then export again."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

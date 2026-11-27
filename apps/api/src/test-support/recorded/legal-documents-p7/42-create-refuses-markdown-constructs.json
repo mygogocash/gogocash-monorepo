@@ -1,0 +1,326 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/admin/legal-documents"
+  },
+  "output": {
+    "empty": {
+      "status": 400,
+      "headers": {
+        "content-length": "122",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"7a-o3Okv4nCS6NpD7k5sOEaHq4j0q8\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "markdown is required",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents"
+      }
+    },
+    "control": {
+      "status": 400,
+      "headers": {
+        "content-length": "150",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"96-28a+wIwz2ctSb6W/DEw8E2qzuzc\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "markdown contains unsupported control characters",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents"
+      }
+    },
+    "html": {
+      "status": 400,
+      "headers": {
+        "content-length": "145",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"91-iLPwuMrWyC/lCAs8bSee1DOxLCs\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "raw HTML is not supported in legal markdown",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents"
+      }
+    },
+    "image": {
+      "status": 400,
+      "headers": {
+        "content-length": "134",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"86-ep4o8Xmw5eD7oWVeuSKz/BdhEu8\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "unsupported Markdown link syntax",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents"
+      }
+    },
+    "heading": {
+      "status": 400,
+      "headers": {
+        "content-length": "138",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"8a-hClf80iTPRm15U0FUYzKoDMhSEI\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "unsupported legal Markdown construct",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents"
+      }
+    },
+    "quote": {
+      "status": 400,
+      "headers": {
+        "content-length": "138",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"8a-hClf80iTPRm15U0FUYzKoDMhSEI\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "unsupported legal Markdown construct",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents"
+      }
+    },
+    "fence": {
+      "status": 400,
+      "headers": {
+        "content-length": "138",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"8a-hClf80iTPRm15U0FUYzKoDMhSEI\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "unsupported legal Markdown construct",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents"
+      }
+    },
+    "strike": {
+      "status": 400,
+      "headers": {
+        "content-length": "138",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"8a-hClf80iTPRm15U0FUYzKoDMhSEI\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "unsupported legal Markdown construct",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents"
+      }
+    },
+    "checkbox": {
+      "status": 400,
+      "headers": {
+        "content-length": "138",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"8a-hClf80iTPRm15U0FUYzKoDMhSEI\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "unsupported legal Markdown construct",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents"
+      }
+    },
+    "star": {
+      "status": 400,
+      "headers": {
+        "content-length": "138",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"8a-hClf80iTPRm15U0FUYzKoDMhSEI\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "unsupported legal Markdown construct",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents"
+      }
+    },
+    "credentialLink": {
+      "status": 400,
+      "headers": {
+        "content-length": "149",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"95-9sccfQwTVAqysds70kDaBp/BJhc\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "legal markdown links cannot contain credentials",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents"
+      }
+    },
+    "badProtocol": {
+      "status": 400,
+      "headers": {
+        "content-length": "142",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"8e-4HFBfUUu+u75TMKaCGDLPzRv9lE\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "unsupported legal markdown link protocol",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents"
+      }
+    },
+    "parity": {
+      "status": 400,
+      "headers": {
+        "content-length": "161",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"a1-d8oN8f5ayVPBdhzV0KJz0pTPyzg\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 400,
+        "message": "Legal document version metadata does not match its revision",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents"
+      }
+    },
+    "oversized": {
+      "status": 413,
+      "headers": {
+        "content-length": "127",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"7f-x5LZDoOoSAlkFyDHg+tY7e9qXVU\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "statusCode": 413,
+        "message": "Request body is too large",
+        "timestamp": "2026-11-15T05:00:00.000Z",
+        "path": "/admin/legal-documents"
+      }
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents -> 400: markdown is required",
+          "BadRequestException: markdown is required"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents -> 400: markdown contains unsupported control characters",
+          "BadRequestException: markdown contains unsupported control characters"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents -> 400: raw HTML is not supported in legal markdown",
+          "BadRequestException: raw HTML is not supported in legal markdown"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents -> 400: unsupported Markdown link syntax",
+          "BadRequestException: unsupported Markdown link syntax"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents -> 400: unsupported legal Markdown construct",
+          "BadRequestException: unsupported legal Markdown construct"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents -> 400: unsupported legal Markdown construct",
+          "BadRequestException: unsupported legal Markdown construct"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents -> 400: unsupported legal Markdown construct",
+          "BadRequestException: unsupported legal Markdown construct"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents -> 400: unsupported legal Markdown construct",
+          "BadRequestException: unsupported legal Markdown construct"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents -> 400: unsupported legal Markdown construct",
+          "BadRequestException: unsupported legal Markdown construct"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents -> 400: unsupported legal Markdown construct",
+          "BadRequestException: unsupported legal Markdown construct"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents -> 400: legal markdown links cannot contain credentials",
+          "BadRequestException: legal markdown links cannot contain credentials"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents -> 400: unsupported legal markdown link protocol",
+          "BadRequestException: unsupported legal markdown link protocol"
+        ]
+      },
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents -> 400: Legal document version metadata does not match its revision",
+          "BadRequestException: Legal document version metadata does not match its revision"
+        ]
+      },
+      {
+        "level": "warn",
+        "text": [
+          "POST /admin/legal-documents -> 413 entity.too.large"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

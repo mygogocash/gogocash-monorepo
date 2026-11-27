@@ -1,0 +1,20 @@
+{
+  "file": "pdpa/pdpa-export.mongo.adapter.ts",
+  "module": "pdpa",
+  "calls": 5,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "DataExportRequest",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "DataExportClaim",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

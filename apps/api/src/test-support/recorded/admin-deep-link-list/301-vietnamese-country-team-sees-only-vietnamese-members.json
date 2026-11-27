@@ -1,0 +1,206 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/get-deep-link-list"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "430",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1ae-MdwuFxp9DVg3n9KVI/DCT729SSc\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "686502000000000000000003",
+        "user_id": "686501000000000000000002",
+        "offer_id": 5002,
+        "source": "involve",
+        "merchant_id": 9003,
+        "deeplink": "https://example.invalid/d/3",
+        "createdAt": "2026-10-04T03:00:00.000Z",
+        "updatedAt": "2026-10-30T03:00:00.000Z",
+        "__v": 0,
+        "offer": {
+          "_id": "686503000000000000000004",
+          "offer_id": 5002,
+          "offer_name": "Synthetic Legacy 5002"
+        },
+        "user": {
+          "_id": "686501000000000000000002",
+          "email": "synthetic-2@example.invalid"
+        }
+      }
+    ]
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "deeplinks",
+        "pipeline": [
+          {
+            "$lookup": {
+              "from": "offers",
+              "let": {
+                "oid": "$offer_id",
+                "src": {
+                  "$ifNull": [
+                    "$source",
+                    "involve"
+                  ]
+                }
+              },
+              "pipeline": [
+                {
+                  "$match": {
+                    "$expr": {
+                      "$and": [
+                        {
+                          "$eq": [
+                            {
+                              "$ifNull": [
+                                "$source",
+                                "involve"
+                              ]
+                            },
+                            "$$src"
+                          ]
+                        },
+                        {
+                          "$eq": [
+                            "$offer_id",
+                            "$$oid"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "$limit": 1
+                }
+              ],
+              "as": "offer"
+            }
+          },
+          {
+            "$unwind": "$offer"
+          },
+          {
+            "$lookup": {
+              "from": "users",
+              "localField": "user_id",
+              "foreignField": "_id",
+              "pipeline": [
+                {
+                  "$match": {
+                    "market": {
+                      "$in": [
+                        "VN"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "$project": {
+                    "email": 1
+                  }
+                }
+              ],
+              "as": "user"
+            }
+          },
+          {
+            "$unwind": "$user"
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T10:01:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "tracking_link.list_viewed",
+          "entity_type": "tracking_link",
+          "summary": "Viewed member deep links",
+          "metadata": {
+            "result_count": 1,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": [
+              "686501000000000000000002"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T10:01:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate deeplinks {\"aggregate\":\"deeplinks\",\"pipeline\":[{\"$lookup\":{\"from\":\"offers\",\"let\":{\"oid\":\"$offer_id\",\"src\":{\"$ifNull\":[\"$source\",\"involve\"]}},\"pipeline\":[{\"$match\":{\"$expr\":{\"$and\":[{\"$eq\":[{\"$ifNull\":[\"$source\",\"involve\"]},\"$$src\"]},{\"$eq\":[\"$offer_id\",\"$$oid\"]}]}}},{\"$limit\":1}],\"as\":\"offer\"}},{\"$unwind\":\"$offer\"},{\"$lookup\":{\"from\":\"users\",\"localField\":\"user_id\",\"foreignField\":\"_id\",\"pipeline\":[{\"$match\":{\"market\":{\"$in\":[\"VN\"]}}},{\"$project\":{\"email\":1}}],\"as\":\"user\"}},{\"$unwind\":\"$user\"}],\"cursor\":{}}",
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T10:01:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"tracking_link.list_viewed\",\"entity_type\":\"tracking_link\",\"summary\":\"Viewed member deep links\",\"metadata\":{\"result_count\":1,\"query_kind\":\"empty\",\"query_len\":0,\"subject_ids\":[\"686501000000000000000002\"]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2027-11-15T10:01:00.000Z\"},\"_id\":{\"$oid\":\"6af982dc0608060502000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af982dc0608060502000001"
+            },
+            "access_kind": "read",
+            "action": "tracking_link.list_viewed",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_type": "tracking_link",
+            "expire_at": {
+              "$date": "2027-11-15T10:01:00.000Z"
+            },
+            "metadata": {
+              "query_kind": "empty",
+              "query_len": 0,
+              "result_count": 1,
+              "subject_ids": [
+                "686501000000000000000002"
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T10:01:00.000Z"
+            },
+            "summary": "Viewed member deep links"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": []
+  }
+}

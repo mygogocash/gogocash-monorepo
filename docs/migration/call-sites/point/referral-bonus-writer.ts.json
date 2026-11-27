@@ -1,0 +1,15 @@
+{
+  "file": "point/referral-bonus-writer.ts",
+  "module": "point",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": true,
+  "models": [
+    {
+      "model": "referralPayoutModel",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

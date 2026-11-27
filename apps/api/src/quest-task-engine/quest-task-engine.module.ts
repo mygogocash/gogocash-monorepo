@@ -32,6 +32,7 @@ import {
 } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
+import { ACCOUNT_REGISTRATION_PORT_PROVIDER } from './account-registration.mongo.adapter';
 import {
   AccountRegistrationService,
   REFERRAL_BONUS_SWITCH_PROVIDER,
@@ -53,6 +54,7 @@ import { QuestOutboxConsumerService } from './quest-outbox-consumer.service';
 import { QuestReconciliationService } from './quest-reconciliation.service';
 import { QuestRevisionFenceService } from './quest-revision-fence.service';
 import { QuestTaskProgressController } from './quest-task-progress.controller';
+import { QUEST_TASK_AWARDS_PORT_PROVIDER } from './quest-task-awards.mongo.adapter';
 import { QuestTaskProgressService } from './quest-task-progress.service';
 import { QuestReferralEarningsService } from './quest-referral-earnings.service';
 import { QuestTaskStateInspectorService } from './quest-task-state-inspector.service';
@@ -177,6 +179,7 @@ import { QuestOutboxDataModule } from './quest-outbox-data.module';
     QuestTaskTransactionService,
     FirebaseAuthGuard,
     QuestRevisionFenceService,
+    ACCOUNT_REGISTRATION_PORT_PROVIDER,
     AccountRegistrationService,
     QuestConversionLifecycleService,
     QuestEngineFailureInjectionHook,
@@ -185,6 +188,7 @@ import { QuestOutboxDataModule } from './quest-outbox-data.module';
       provide: QUEST_FX_RATE_PROVIDER,
       useExisting: DefaultQuestFxRateProvider,
     },
+    QUEST_TASK_AWARDS_PORT_PROVIDER,
     QuestTaskProgressService,
     QuestReferralEarningsService,
     QuestOutboxConsumerService,

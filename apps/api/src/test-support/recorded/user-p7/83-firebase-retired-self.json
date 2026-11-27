@@ -1,0 +1,118 @@
+{
+  "call": {
+    "service": "UserService",
+    "method": "firebaseLoginHeldByAnotherAccount",
+    "args": {
+      "userId": "639907a00000000000000001",
+      "uid": "uid-self-retired",
+      "ready": true
+    }
+  },
+  "output": {
+    "result": false
+  },
+  "effects": {
+    "warnings": [],
+    "users": [],
+    "visits": [],
+    "funnels": [],
+    "outbox": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "$or": [
+            {
+              "id_firebase": {
+                "$eq": "uid-self-retired",
+                "$type": "string"
+              }
+            },
+            {
+              "id_google": {
+                "$eq": "uid-self-retired",
+                "$type": "string"
+              }
+            },
+            {
+              "id_facebook": {
+                "$eq": "uid-self-retired",
+                "$type": "string"
+              }
+            },
+            {
+              "id_password": {
+                "$eq": "uid-self-retired",
+                "$type": "string"
+              }
+            }
+          ],
+          "_id": {
+            "$ne": {
+              "$oid": "639907a00000000000000001"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$ne": {
+              "$oid": "639907a00000000000000001"
+            }
+          },
+          "retired_password_uids": {
+            "$eq": "uid-self-retired",
+            "$type": "string"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "hint": "user_retired_password_uids_v1"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralfunneldays",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

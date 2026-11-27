@@ -1,0 +1,40 @@
+{
+  "file": "admin/dashboard/dashboard-members.mongo.adapter.ts",
+  "module": "admin/dashboard",
+  "calls": 20,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "User",
+      "calls": 10,
+      "passingSession": 0
+    },
+    {
+      "model": "UserMyCashback",
+      "calls": 4,
+      "passingSession": 0
+    },
+    {
+      "model": "Conversion",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "Deeplink",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "Point",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Withdraw",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

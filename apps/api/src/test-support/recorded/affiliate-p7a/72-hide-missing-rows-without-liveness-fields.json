@@ -1,0 +1,581 @@
+{
+  "call": {
+    "fn": "hideProgrammesMissingFromFeed",
+    "missing": [
+      "partner_availability",
+      "disabled",
+      "status",
+      "cashback_allowed"
+    ]
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "hidden": [
+        {
+          "_id": "65e10000000000000000002d",
+          "offer_id": 2101,
+          "source": "optimise",
+          "brand_id": null,
+          "name": "No Availability Live",
+          "live": true
+        },
+        {
+          "_id": "65e10000000000000000002e",
+          "offer_id": 2102,
+          "source": "optimise",
+          "brand_id": null,
+          "name": "No Availability Switched Off",
+          "live": false
+        },
+        {
+          "_id": "65e10000000000000000002f",
+          "offer_id": 2103,
+          "source": "optimise",
+          "brand_id": null,
+          "name": "No Disabled Field",
+          "live": true
+        },
+        {
+          "_id": "65e100000000000000000030",
+          "offer_id": 2104,
+          "source": "optimise",
+          "brand_id": null,
+          "name": "No Status Field",
+          "live": true
+        },
+        {
+          "_id": "65e100000000000000000031",
+          "offer_id": 2105,
+          "source": "optimise",
+          "brand_id": null,
+          "name": "No Cashback Answer",
+          "live": true
+        }
+      ],
+      "marks": {
+        "noAvailability": {
+          "reason": "partner_dropped",
+          "wasLive": true
+        },
+        "noAvailabilityOff": {
+          "reason": "partner_dropped",
+          "wasLive": false
+        },
+        "noDisabled": {
+          "reason": "partner_dropped",
+          "wasLive": true
+        },
+        "noStatus": {
+          "reason": "partner_dropped",
+          "wasLive": true
+        },
+        "noCashbackAnswer": {
+          "reason": "partner_dropped",
+          "wasLive": true
+        }
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "optimise",
+          "offer_id": {
+            "$nin": [
+              3001
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "source": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "status": 1,
+          "disabled": 1,
+          "cashback_allowed": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "65e10000000000000000002d"
+              },
+              {
+                "$oid": "65e10000000000000000002e"
+              },
+              {
+                "$oid": "65e10000000000000000002f"
+              },
+              {
+                "$oid": "65e100000000000000000030"
+              },
+              {
+                "$oid": "65e100000000000000000031"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_availability": "unavailable",
+            "partner_last_synced_at": {
+              "$date": "2026-11-17T06:12:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "partner_hidden_reason": "partner_dropped",
+            "partner_hidden_at": {
+              "$date": "2026-11-17T06:12:00.000Z"
+            },
+            "partner_hidden_by_type": "system",
+            "partner_hidden_by_id": "catalogue-sync:optimise:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+            "partner_hidden_by_label": "Optimise catalogue sync LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+            "partner_hidden_was_live": true,
+            "updatedAt": {
+              "$date": "2026-11-17T06:12:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "65e10000000000000000002d"
+              },
+              {
+                "$oid": "65e10000000000000000002e"
+              },
+              {
+                "$oid": "65e10000000000000000002f"
+              },
+              {
+                "$oid": "65e100000000000000000030"
+              },
+              {
+                "$oid": "65e100000000000000000031"
+              }
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_availability": "unavailable",
+            "partner_last_synced_at": {
+              "$date": "2026-11-17T06:12:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "partner_hidden_reason": "partner_dropped",
+            "partner_hidden_at": {
+              "$date": "2026-11-17T06:12:00.000Z"
+            },
+            "partner_hidden_by_type": "system",
+            "partner_hidden_by_id": "catalogue-sync:optimise:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+            "partner_hidden_by_label": "Optimise catalogue sync LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+            "partner_hidden_was_live": false,
+            "updatedAt": {
+              "$date": "2026-11-17T06:12:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "source": "optimise",
+          "offer_id": {
+            "$nin": [
+              3001
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_availability": "unavailable",
+            "partner_last_synced_at": {
+              "$date": "2026-11-17T06:12:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "updatedAt": {
+              "$date": "2026-11-17T06:12:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e10000000000000000002d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e10000000000000000002e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e10000000000000000002f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e100000000000000000030"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e100000000000000000031"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "activityCalls": [],
+    "alertCalls": [],
+    "offerChanges": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e10000000000000000002d"
+          },
+          "source": "optimise",
+          "offer_id": 2101,
+          "merchant_id": 21010,
+          "offer_name": "No Availability Live",
+          "status": "approved",
+          "disabled": false,
+          "cashback_allowed": true,
+          "partner_availability": "unavailable",
+          "partner_hidden_at": {
+            "$date": "2026-11-17T06:12:00.000Z"
+          },
+          "partner_hidden_by_id": "catalogue-sync:optimise:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+          "partner_hidden_by_label": "Optimise catalogue sync LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+          "partner_hidden_by_type": "system",
+          "partner_hidden_reason": "partner_dropped",
+          "partner_hidden_was_live": true,
+          "partner_last_sync_error": null,
+          "partner_last_sync_state": "succeeded",
+          "partner_last_synced_at": {
+            "$date": "2026-11-17T06:12:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T06:12:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e10000000000000000002e"
+          },
+          "source": "optimise",
+          "offer_id": 2102,
+          "merchant_id": 21020,
+          "offer_name": "No Availability Switched Off",
+          "status": "approved",
+          "disabled": true,
+          "cashback_allowed": true,
+          "partner_availability": "unavailable",
+          "partner_hidden_at": {
+            "$date": "2026-11-17T06:12:00.000Z"
+          },
+          "partner_hidden_by_id": "catalogue-sync:optimise:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+          "partner_hidden_by_label": "Optimise catalogue sync LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+          "partner_hidden_by_type": "system",
+          "partner_hidden_reason": "partner_dropped",
+          "partner_hidden_was_live": false,
+          "partner_last_sync_error": null,
+          "partner_last_sync_state": "succeeded",
+          "partner_last_synced_at": {
+            "$date": "2026-11-17T06:12:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T06:12:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e10000000000000000002f"
+          },
+          "source": "optimise",
+          "offer_id": 2103,
+          "merchant_id": 21030,
+          "offer_name": "No Disabled Field",
+          "status": "approved",
+          "partner_availability": "unavailable",
+          "cashback_allowed": true,
+          "partner_hidden_at": {
+            "$date": "2026-11-17T06:12:00.000Z"
+          },
+          "partner_hidden_by_id": "catalogue-sync:optimise:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+          "partner_hidden_by_label": "Optimise catalogue sync LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+          "partner_hidden_by_type": "system",
+          "partner_hidden_reason": "partner_dropped",
+          "partner_hidden_was_live": true,
+          "partner_last_sync_error": null,
+          "partner_last_sync_state": "succeeded",
+          "partner_last_synced_at": {
+            "$date": "2026-11-17T06:12:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T06:12:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e100000000000000000030"
+          },
+          "source": "optimise",
+          "offer_id": 2104,
+          "merchant_id": 21040,
+          "offer_name": "No Status Field",
+          "disabled": false,
+          "partner_availability": "unavailable",
+          "cashback_allowed": true,
+          "partner_hidden_at": {
+            "$date": "2026-11-17T06:12:00.000Z"
+          },
+          "partner_hidden_by_id": "catalogue-sync:optimise:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+          "partner_hidden_by_label": "Optimise catalogue sync LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+          "partner_hidden_by_type": "system",
+          "partner_hidden_reason": "partner_dropped",
+          "partner_hidden_was_live": true,
+          "partner_last_sync_error": null,
+          "partner_last_sync_state": "succeeded",
+          "partner_last_synced_at": {
+            "$date": "2026-11-17T06:12:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T06:12:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e100000000000000000031"
+          },
+          "source": "optimise",
+          "offer_id": 2105,
+          "merchant_id": 21050,
+          "offer_name": "No Cashback Answer",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "unavailable",
+          "partner_hidden_at": {
+            "$date": "2026-11-17T06:12:00.000Z"
+          },
+          "partner_hidden_by_id": "catalogue-sync:optimise:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+          "partner_hidden_by_label": "Optimise catalogue sync LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+          "partner_hidden_by_type": "system",
+          "partner_hidden_reason": "partner_dropped",
+          "partner_hidden_was_live": true,
+          "partner_last_sync_error": null,
+          "partner_last_sync_state": "succeeded",
+          "partner_last_synced_at": {
+            "$date": "2026-11-17T06:12:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T06:12:00.000Z"
+          }
+        }
+      }
+    ],
+    "baselineChanges": [],
+    "offerRows": [
+      {
+        "_id": "fixed:65e10000000000000000002d",
+        "source": "optimise",
+        "offer_id": 2101,
+        "merchant_id": 21010,
+        "offer_name": "No Availability Live",
+        "status": "approved",
+        "disabled": false,
+        "cashback_allowed": true,
+        "partner_availability": "unavailable",
+        "partner_hidden_at": "2026-11-17T06:12:00.000Z",
+        "partner_hidden_by_id": "catalogue-sync:optimise:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "partner_hidden_by_label": "Optimise catalogue sync LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+        "partner_hidden_by_type": "system",
+        "partner_hidden_reason": "partner_dropped",
+        "partner_hidden_was_live": true,
+        "partner_last_sync_error": null,
+        "partner_last_sync_state": "succeeded",
+        "partner_last_synced_at": "2026-11-17T06:12:00.000Z",
+        "updatedAt": "2026-11-17T06:12:00.000Z"
+      },
+      {
+        "_id": "fixed:65e10000000000000000002e",
+        "source": "optimise",
+        "offer_id": 2102,
+        "merchant_id": 21020,
+        "offer_name": "No Availability Switched Off",
+        "status": "approved",
+        "disabled": true,
+        "cashback_allowed": true,
+        "partner_availability": "unavailable",
+        "partner_hidden_at": "2026-11-17T06:12:00.000Z",
+        "partner_hidden_by_id": "catalogue-sync:optimise:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "partner_hidden_by_label": "Optimise catalogue sync LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+        "partner_hidden_by_type": "system",
+        "partner_hidden_reason": "partner_dropped",
+        "partner_hidden_was_live": false,
+        "partner_last_sync_error": null,
+        "partner_last_sync_state": "succeeded",
+        "partner_last_synced_at": "2026-11-17T06:12:00.000Z",
+        "updatedAt": "2026-11-17T06:12:00.000Z"
+      },
+      {
+        "_id": "fixed:65e10000000000000000002f",
+        "source": "optimise",
+        "offer_id": 2103,
+        "merchant_id": 21030,
+        "offer_name": "No Disabled Field",
+        "status": "approved",
+        "partner_availability": "unavailable",
+        "cashback_allowed": true,
+        "partner_hidden_at": "2026-11-17T06:12:00.000Z",
+        "partner_hidden_by_id": "catalogue-sync:optimise:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "partner_hidden_by_label": "Optimise catalogue sync LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+        "partner_hidden_by_type": "system",
+        "partner_hidden_reason": "partner_dropped",
+        "partner_hidden_was_live": true,
+        "partner_last_sync_error": null,
+        "partner_last_sync_state": "succeeded",
+        "partner_last_synced_at": "2026-11-17T06:12:00.000Z",
+        "updatedAt": "2026-11-17T06:12:00.000Z"
+      },
+      {
+        "_id": "fixed:65e100000000000000000030",
+        "source": "optimise",
+        "offer_id": 2104,
+        "merchant_id": 21040,
+        "offer_name": "No Status Field",
+        "disabled": false,
+        "partner_availability": "unavailable",
+        "cashback_allowed": true,
+        "partner_hidden_at": "2026-11-17T06:12:00.000Z",
+        "partner_hidden_by_id": "catalogue-sync:optimise:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "partner_hidden_by_label": "Optimise catalogue sync LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+        "partner_hidden_by_type": "system",
+        "partner_hidden_reason": "partner_dropped",
+        "partner_hidden_was_live": true,
+        "partner_last_sync_error": null,
+        "partner_last_sync_state": "succeeded",
+        "partner_last_synced_at": "2026-11-17T06:12:00.000Z",
+        "updatedAt": "2026-11-17T06:12:00.000Z"
+      },
+      {
+        "_id": "fixed:65e100000000000000000031",
+        "source": "optimise",
+        "offer_id": 2105,
+        "merchant_id": 21050,
+        "offer_name": "No Cashback Answer",
+        "status": "approved",
+        "disabled": false,
+        "partner_availability": "unavailable",
+        "partner_hidden_at": "2026-11-17T06:12:00.000Z",
+        "partner_hidden_by_id": "catalogue-sync:optimise:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "partner_hidden_by_label": "Optimise catalogue sync LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+        "partner_hidden_by_type": "system",
+        "partner_hidden_reason": "partner_dropped",
+        "partner_hidden_was_live": true,
+        "partner_last_sync_error": null,
+        "partner_last_sync_state": "succeeded",
+        "partner_last_synced_at": "2026-11-17T06:12:00.000Z",
+        "updatedAt": "2026-11-17T06:12:00.000Z"
+      }
+    ],
+    "baselineRows": []
+  }
+}

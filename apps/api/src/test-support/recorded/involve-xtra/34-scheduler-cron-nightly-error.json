@@ -1,0 +1,35 @@
+{
+  "call": {
+    "method": "nightlyShopeeXtra",
+    "CRON_ENABLED": "unset",
+    "partnerError": true
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "error",
+        "message": "nightly Shopee Xtra sync failed: partner down"
+      }
+    ],
+    "commands": [],
+    "shopRows": [],
+    "campaignRows": [],
+    "partnerCalls": [
+      {
+        "url": "https://api.involve.asia/api/shopeextra/all",
+        "body": {
+          "filters": {
+            "country": "Thailand",
+            "sort_type": "default"
+          },
+          "limit": 200,
+          "page": 1
+        }
+      }
+    ],
+    "analyticsCalls": []
+  }
+}

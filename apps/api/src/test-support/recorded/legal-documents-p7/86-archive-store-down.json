@@ -1,0 +1,55 @@
+{
+  "call": {
+    "call": "archiveDocument store down"
+  },
+  "output": {
+    "status": "error",
+    "error": {
+      "kind": "store",
+      "name": "MongoServerError",
+      "code": 166,
+      "codeName": "CommandNotSupportedOnView",
+      "message": "Namespace recorded_db.legal_documents_down is a view, not a collection"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "findAndModify",
+        "findAndModify": "legal_documents_down",
+        "query": {
+          "slug": "programme-notes-ph",
+          "type": "general",
+          "archived_at": null,
+          "revision": 0
+        },
+        "remove": false,
+        "new": true,
+        "upsert": false,
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "archived_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "archived_by": "recorder-admin",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "autocommit": false,
+        "startTransaction": true
+      }
+    ],
+    "logs": [],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

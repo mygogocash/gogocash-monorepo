@@ -1,0 +1,27 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "findAll"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": [
+      {
+        "failed": "UserAdmin.find",
+        "nth": 1,
+        "call": []
+      }
+    ]
+  }
+}

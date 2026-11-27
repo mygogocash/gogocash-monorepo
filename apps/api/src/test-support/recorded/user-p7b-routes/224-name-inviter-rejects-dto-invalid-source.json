@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/user/referral-inviter",
+    "body": {
+      "code": "W4R8PT",
+      "source": "bad_source"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "172",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ac-xEUPWidVQHs14yeJ4tIC/hIWnlQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "source must be one of the following values: post_signup, referral_page",
+      "timestamp": "2026-11-15T08:44:00.000Z",
+      "path": "/user/referral-inviter"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /user/referral-inviter -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

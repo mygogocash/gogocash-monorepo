@@ -5,6 +5,7 @@ import { MongoSupportChatAdapter } from './support-chat.mongo.adapter';
 import { SupportChatService } from './support-chat.service';
 import { SupportInboxService } from './support-inbox.service';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
+import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
 import { encodeSupportCursor } from './support-paging';
@@ -2066,6 +2067,10 @@ function makeFakes(options: { failIndexes?: boolean } = {}) {
       threadModel as never,
       messageModel as never,
       userModel as never,
+    ),
+    new MongoSupportInboxSendAdapter(
+      threadModel as never,
+      messageModel as never,
     ),
     wakePush as never,
   );

@@ -22,6 +22,15 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { scanText } from "./check-hidden-code.mjs";
+import { scrubGitEnv } from "./lib/scrub-git-env.mjs";
+
+function git(args, options = {}) {
+  return execFileSync(
+    "git",
+    args,
+    { ...options, env: scrubGitEnv() },
+  );
+}
 
 const script = fileURLToPath(
   new URL("./check-hidden-code.mjs", import.meta.url),
@@ -29,7 +38,7 @@ const script = fileURLToPath(
 
 function repo() {
   const root = mkdtempSync(join(tmpdir(), "hidden-code-"));
-  execFileSync("git", [
+  git( [
     "-c",
     "init.defaultBranch=main",
     "init",
@@ -47,18 +56,19 @@ function write(root, relative, contents) {
 }
 
 function track(root, ...paths) {
-  execFileSync("git", ["-C", root, "add", "--", ...paths]);
+  git( ["-C", root, "add", "--", ...paths]);
 }
 
 function runChecker(root, ...args) {
   return spawnSync(process.execPath, [script, ...args], {
     cwd: root,
     encoding: "utf8",
+    env: scrubGitEnv(),
   });
 }
 
 function commit(root, message) {
-  execFileSync("git", [
+  git( [
     "-C",
     root,
     "-c",
@@ -341,8 +351,8 @@ test("check-hidden-code > --each-ref > given one infected branch among clean one
     write(root, "postcss.config.js", CLEAN_POSTCSS);
     track(root, "postcss.config.js");
     commit(root, "clean");
-    execFileSync("git", ["-C", root, "branch", "also-clean"]);
-    execFileSync("git", ["-C", root, "checkout", "--quiet", "-b", "infected"]);
+    git( ["-C", root, "branch", "also-clean"]);
+    git( ["-C", root, "checkout", "--quiet", "-b", "infected"]);
     write(root, "postcss.config.js", CONCEALED_PAYLOAD);
     track(root, "postcss.config.js");
     commit(root, "infected");
@@ -366,13 +376,13 @@ test("check-hidden-code > --each-ref refs/tags/ > given an annotated tag on an i
     write(root, "postcss.config.js", CLEAN_POSTCSS);
     track(root, "postcss.config.js");
     commit(root, "clean");
-    execFileSync("git", ["-C", root, "tag", "v-clean"]);
+    git( ["-C", root, "tag", "v-clean"]);
     write(root, "postcss.config.js", CONCEALED_PAYLOAD);
     track(root, "postcss.config.js");
     commit(root, "infected");
     // An annotated tag records a tagger, so it needs the same fixture identity
     // as commit(); CI runners have no global git user.
-    execFileSync("git", [
+    git( [
       "-C",
       root,
       "-c",

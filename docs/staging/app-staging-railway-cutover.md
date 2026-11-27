@@ -1,5 +1,10 @@
 # Customer web staging cutover — `app-staging.gogocash.co` → Railway
 
+> **Retired.** `app-staging.gogocash.co` was retired on 25 Nov 2026, on Fronk's
+> word: staging is the preview environment, at `https://preview.gogocash.co`.
+> This runbook is kept for the record. The DNS record still exists; removing it
+> is a separate decision.
+
 **Symptom:** https://app-staging.gogocash.co shows Firebase App Hosting **“Backend Not Found”** (black page + Firebase logo).
 
 **Cause:** DNS still routes the hostname to **Google/Firebase**, while the Railway **`app-web`** service is stopped or not linked to the custom domain.

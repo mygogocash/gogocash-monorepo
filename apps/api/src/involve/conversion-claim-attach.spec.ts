@@ -98,6 +98,7 @@ function build(
       conversionModel as never,
       undefined as never,
       undefined as never,
+      userModel as never,
     ),
     userModel as never,
     options.lifecycle === false ? undefined : (lifecycle as never),
@@ -817,6 +818,7 @@ describe('Involve re-reads keep a claim-attach (#3103)', () => {
         ),
       ),
     };
+    const memberModel = { findById: jest.fn(() => queryReturning(null)) };
     const service = new ConversionIngestService(
       conversionModel as never,
       offerModel as never,
@@ -828,8 +830,9 @@ describe('Involve re-reads keep a claim-attach (#3103)', () => {
         conversionModel as never,
         undefined as never,
         undefined as never,
+        memberModel as never,
       ),
-      { findById: jest.fn(() => queryReturning(null)) } as never,
+      memberModel as never,
       lifecycle as never,
     );
     return { service, lifecycle };

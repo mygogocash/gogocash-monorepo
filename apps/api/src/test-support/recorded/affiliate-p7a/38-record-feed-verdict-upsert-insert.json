@@ -1,0 +1,90 @@
+{
+  "call": {
+    "fn": "recordFeedVerdict",
+    "upsert": "insert"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "_id": "involve",
+      "__v": 0,
+      "createdAt": "2026-11-17T05:38:00.000Z",
+      "last_good_at": "2026-11-17T05:38:00.000Z",
+      "last_good_count": 9,
+      "updatedAt": "2026-11-17T05:38:00.000Z"
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "involve"
+        },
+        "update": {
+          "$setOnInsert": {
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-17T05:38:00.000Z"
+            }
+          },
+          "$set": {
+            "last_good_count": 9,
+            "last_good_at": {
+              "$date": "2026-11-17T05:38:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-17T05:38:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "involve"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "activityCalls": [],
+    "alertCalls": [],
+    "offerChanges": [],
+    "baselineChanges": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": "involve",
+          "createdAt": {
+            "$date": "2026-11-17T05:38:00.000Z"
+          },
+          "last_good_at": {
+            "$date": "2026-11-17T05:38:00.000Z"
+          },
+          "last_good_count": 9,
+          "updatedAt": {
+            "$date": "2026-11-17T05:38:00.000Z"
+          }
+        }
+      }
+    ],
+    "offerRows": [],
+    "baselineRows": [
+      {
+        "_id": "involve",
+        "__v": 0,
+        "createdAt": "2026-11-17T05:38:00.000Z",
+        "last_good_at": "2026-11-17T05:38:00.000Z",
+        "last_good_count": 9,
+        "updatedAt": "2026-11-17T05:38:00.000Z"
+      }
+    ]
+  }
+}

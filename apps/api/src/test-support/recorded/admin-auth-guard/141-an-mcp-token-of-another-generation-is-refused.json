@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/guard-probe/mcp-read",
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a001000000000000000002\",\"typ\":\"admin_access\",\"session_channel\":\"mcp\",\"email\":\"admin-2@example.invalid\",\"username\":\"Synthetic Admin 2\",\"role\":\"superadmin\",\"session_version\":3,\"session_generation\":\"recorded-generation-0\",\"iat\":4098410460,\"exp\":4098411360}>"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "160",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a0-ECrXnWsS8wvW2A9NX734pv8oE8Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Admin MCP sessions are currently disabled or expired.",
+      "timestamp": "2099-11-15T07:21:00.000Z",
+      "path": "/admin/guard-probe/mcp-read"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/guard-probe/mcp-read -> 401: Admin MCP sessions are currently disabled or expired.",
+          "UnauthorizedException: Admin MCP sessions are currently disabled or expired."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

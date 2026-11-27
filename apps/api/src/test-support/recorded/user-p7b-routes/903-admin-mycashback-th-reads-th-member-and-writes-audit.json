@@ -1,0 +1,167 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/user/balance/me/mycashback/admin/63990100000000000000001d"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1226",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"4ca-8fT05tjY+YNOFlRzwrodyYOIV7M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "userMyCashback": [
+        {
+          "_id": "639902000000000000000002",
+          "buyerId": "synthetic-buyer-2",
+          "phoneNumber": "0800100002",
+          "email": "buyer.2@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer2",
+          "balance": [
+            {
+              "amount": 100,
+              "currency": "THB"
+            },
+            {
+              "amount": 5,
+              "currency": "USD"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-01T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "buyerTokenPreview": "…1234"
+        }
+      ],
+      "sumBalance": {
+        "THB": {
+          "amount": 100,
+          "currency": "THB"
+        },
+        "USD": {
+          "amount": 5,
+          "currency": "USD"
+        }
+      },
+      "user": {
+        "withdraw_lock_seq": 0,
+        "quest_task_award_lock_seq": 0,
+        "session_version": 0,
+        "id_crossmint": "",
+        "country": "TH",
+        "locale": "en",
+        "disabled": false,
+        "wallet_frozen": false,
+        "credit_score": 0,
+        "credit_tier": "none",
+        "email_verified": false,
+        "legal_address": "",
+        "state": "",
+        "city": "",
+        "zip": "",
+        "email_mcb": "",
+        "avatar_url": "",
+        "deletion_requested_at": null,
+        "deletion_scheduled_for": null,
+        "anonymized_at": null,
+        "_id": "63990100000000000000001d",
+        "id_firebase": "synthetic-firebase-29",
+        "username": "synthetic_member_29",
+        "email": "member.29@example.invalid",
+        "address": "0x000000000000000000000000000000000000001d",
+        "mobile": "0800000029",
+        "market": "TH",
+        "mycashback_linked_ids": [
+          "639902000000000000000002"
+        ],
+        "createdAt": "2026-11-01T05:00:00.000Z",
+        "updatedAt": "2026-11-01T05:00:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "usermycashbacks",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "639902000000000000000002"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "63990100000000000000001d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T20:03:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "user.balance_viewed",
+          "entity_type": "user",
+          "entity_id": "63990100000000000000001d",
+          "summary": "Viewed customer MyCashback balance",
+          "metadata": {
+            "result_count": 0,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": []
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T20:03:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "rows": {},
+    "activity": [
+      {
+        "access_kind": "read",
+        "action": "user.balance_viewed",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "actor_type": "admin",
+        "entity_id": "63990100000000000000001d",
+        "entity_type": "user",
+        "expire_at": "occurred_at + 365 days",
+        "metadata": {
+          "query_kind": "empty",
+          "query_len": 0,
+          "result_count": 0,
+          "subject_ids": []
+        },
+        "occurred_at": {},
+        "summary": "Viewed customer MyCashback balance"
+      }
+    ],
+    "standInCalls": [],
+    "logs": []
+  }
+}

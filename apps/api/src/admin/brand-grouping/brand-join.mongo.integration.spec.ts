@@ -4,6 +4,8 @@ import { HttpException, Logger } from '@nestjs/common';
 import mongoose, { type ClientSession, type Connection, Types } from 'mongoose';
 
 import { BrandService } from 'src/brand/brand.service';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import {
   BrandRoute,
@@ -12,8 +14,10 @@ import {
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import { MongoBrandGroupingAdapter } from './brand-grouping.mongo.adapter';
 import { BrandGrouping, BrandGroupingSchema } from './brand-grouping.schema';
 import { BrandGroupingService } from './brand-grouping.service';
+import { MongoBrandJoinAdapter } from './brand-join.mongo.adapter';
 import { BrandJoin, BrandJoinSchema } from './brand-join.schema';
 import { BrandJoinService } from './brand-join.service';
 
@@ -124,6 +128,12 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
         }
         return result as T;
       },
+      // Brand grouping (#6402 Part 37) and the brand join (Part 38) run in
+      // the token's transaction; the real BrandService below (Attach, the
+      // brand delete and switch-off) still runs in the session one above.
+      withIntegrityMutationWithTx: <T>(
+        fn: (tx: TransactionToken) => Promise<T>,
+      ): Promise<T> => new MongoTransactionAdapter(connection).run(fn),
     };
     const activity = {
       appendRequired: async (
@@ -141,10 +151,12 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
       },
     };
     joins = new BrandJoinService(
-      offerModel as never,
-      brandModel as never,
-      joinModel as never,
-      routeModel as never,
+      new MongoBrandJoinAdapter(
+        offerModel as never,
+        brandModel as never,
+        joinModel as never,
+        routeModel as never,
+      ),
       integrity as never,
       activity as never,
     );
@@ -180,28 +192,36 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
         };
       },
     });
+    // The adapter holds the raced offer model, so its campaign and program
+    // reads keep the hooks above.
     racedJoins = new BrandJoinService(
-      racedOfferModel as never,
-      brandModel as never,
-      joinModel as never,
-      routeModel as never,
+      new MongoBrandJoinAdapter(
+        racedOfferModel as never,
+        brandModel as never,
+        joinModel as never,
+        routeModel as never,
+      ),
       integrity as never,
       activity as never,
     );
     groupings = new BrandGroupingService(
-      offerModel as never,
-      brandModel as never,
-      groupingModel as never,
-      routeModel as never,
+      new MongoBrandGroupingAdapter(
+        offerModel as never,
+        brandModel as never,
+        groupingModel as never,
+        routeModel as never,
+      ),
       integrity as never,
       { touchAttachInSession: async () => ({ tracked: false }) } as never,
       activity as never,
     );
     legacyJoins = new BrandJoinService(
-      offerModel as never,
-      brandModel as never,
-      joinModel as never,
-      routeModel as never,
+      new MongoBrandJoinAdapter(
+        offerModel as never,
+        brandModel as never,
+        joinModel as never,
+        routeModel as never,
+      ),
       {
         withNormalWrite: ({ legacy }: { legacy: () => Promise<unknown> }) =>
           legacy(),
@@ -411,6 +431,91 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
       'brand.join.applied',
     ]);
     expect(result.join.countries).toEqual(['TH', 'SG', 'MY']);
+  }, 30_000);
+
+  it("given another campaign's join takes the request id between the read and the write > then the duplicate answers that winner (request id reused), and nothing of the loser is kept (#6402 Part 38)", async () => {
+    gate = async () => undefined;
+    const shopee = await brand('Shopee request taken');
+    const lazada = await brand('Lazada request taken');
+    const mine = await program(['TH']);
+    const theirs = await program(['TH']);
+    const requestId = `join-${randomUUID()}`;
+    const before = await offer(mine._id);
+    // After this join's own read of the request id and of its campaign, and
+    // before its write: the winner's record holds the id, so the record this
+    // join creates is a duplicate AND a winner is there to answer.
+    afterCampaignRead = async () => {
+      afterCampaignRead = async () => undefined;
+      await joins.join(
+        joinBody(theirs, lazada, ['TH'], requestId),
+        HQ_ACCESS,
+        ACTOR,
+      );
+    };
+
+    const refused = await racedJoins
+      .join(joinBody(mine, shopee, ['TH'], requestId), HQ_ACCESS, ACTOR)
+      .catch((error: unknown) => error);
+
+    expect(codeOf(refused)).toBe('BRAND_JOIN_REQUEST_REUSED');
+    expect(await offer(mine._id)).toEqual(before);
+    expect(await joinsOf(mine._id)).toEqual([]);
+    expect(await activityOf(mine._id)).toEqual([]);
+    expect(String((await offer(theirs._id))?.brand_id)).toBe(String(lazada));
+  }, 30_000);
+
+  it('given a program whose brand is null, not missing > then it is in no brand: it joins (#6402 Part 38)', async () => {
+    gate = async () => undefined;
+    const shopee = await brand('Shopee null brand');
+    const row = await program(['TH'], { brand_id: null });
+
+    const result = await joins.join(joinBody(row, shopee), HQ_ACCESS, ACTOR);
+
+    expect(result.replayed).toBe(false);
+    expect(String((await offer(row._id))?.brand_id)).toBe(String(shopee));
+    expect(await joinsOf(row._id)).toHaveLength(1);
+  }, 30_000);
+
+  it("given an Undo's activity row cannot be written > then the program keeps its brand, the record stays joined and no Undo row is left; given it can > then all three change (#6402 Part 38)", async () => {
+    gate = async () => undefined;
+    const shopee = await brand('Shopee undo rollback');
+    const row = await program(['TH', 'SG']);
+    const joined = await joins.join(
+      joinBody(row, shopee, ['TH', 'SG']),
+      HQ_ACCESS,
+      ACTOR,
+    );
+    const joinedProgram = await offer(row._id);
+    const [joinedRecord] = await joinsOf(row._id);
+    expect(String(joinedProgram?.brand_id)).toBe(String(shopee));
+
+    failActivity = true;
+    await expect(
+      joins.undo(joined.join.undo_id, HQ_ACCESS, ACTOR),
+    ).rejects.toThrow('audit down');
+    // The program write, the record's mark and the activity row were one
+    // transaction: none of them is left.
+    expect(await offer(row._id)).toEqual(joinedProgram);
+    const [kept] = await joinsOf(row._id);
+    expect(kept).toEqual(joinedRecord);
+    expect(kept.status).toBe('joined');
+    expect(kept.undone_at).toBeNull();
+    expect((await activityOf(row._id)).map((a) => a.action)).toEqual([
+      'brand.join.applied',
+    ]);
+
+    failActivity = false;
+    await expect(
+      joins.undo(joined.join.undo_id, HQ_ACCESS, ACTOR),
+    ).resolves.toMatchObject({ replayed: false, join: { status: 'undone' } });
+    expect(await offer(row._id)).not.toHaveProperty('brand_id');
+    const [undone] = await joinsOf(row._id);
+    expect(undone.status).toBe('undone');
+    expect(undone.undone_at).toBeInstanceOf(Date);
+    expect((await activityOf(row._id)).map((a) => a.action)).toEqual([
+      'brand.join.applied',
+      'brand.join.undone',
+    ]);
   }, 30_000);
 
   it('given two joins of one link at once > then exactly one wins and the link is in that brand only', async () => {
@@ -983,10 +1088,12 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
       const before = await offer(row._id);
       // Between the campaign read and the program write, as a delete would.
       const raced = new BrandJoinService(
-        connection.model(Offer.name) as never,
-        connection.model(Brand.name) as never,
-        connection.model(BrandJoin.name) as never,
-        connection.model(BrandRoute.name) as never,
+        new MongoBrandJoinAdapter(
+          connection.model(Offer.name) as never,
+          connection.model(Brand.name) as never,
+          connection.model(BrandJoin.name) as never,
+          connection.model(BrandRoute.name) as never,
+        ),
         {
           withNormalWrite: async ({
             legacy,
@@ -1091,10 +1198,12 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
     /** A legacy join service whose activity entry approves the program, then fails. */
     function approvingThenFailing(action: string, programId: Types.ObjectId) {
       return new BrandJoinService(
-        connection.model(Offer.name) as never,
-        connection.model(Brand.name) as never,
-        connection.model(BrandJoin.name) as never,
-        connection.model(BrandRoute.name) as never,
+        new MongoBrandJoinAdapter(
+          connection.model(Offer.name) as never,
+          connection.model(Brand.name) as never,
+          connection.model(BrandJoin.name) as never,
+          connection.model(BrandRoute.name) as never,
+        ),
         {
           withNormalWrite: ({ legacy }: { legacy: () => Promise<unknown> }) =>
             legacy(),
@@ -1189,10 +1298,12 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
         mode === 'in a transaction'
           ? groupings
           : new BrandGroupingService(
-              connection.model(Offer.name) as never,
-              connection.model(Brand.name) as never,
-              connection.model(BrandGrouping.name) as never,
-              connection.model(BrandRoute.name) as never,
+              new MongoBrandGroupingAdapter(
+                connection.model(Offer.name) as never,
+                connection.model(Brand.name) as never,
+                connection.model(BrandGrouping.name) as never,
+                connection.model(BrandRoute.name) as never,
+              ),
               {
                 withNormalWrite: ({
                   legacy,

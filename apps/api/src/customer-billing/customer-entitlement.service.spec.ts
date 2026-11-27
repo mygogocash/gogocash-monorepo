@@ -7,6 +7,7 @@ import {
 import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { MembershipService } from '../admin/membership/membership.service';
 import { MongoMembershipAdapter } from 'src/admin/membership/membership.mongo.adapter';
+import { MongoCustomerEntitlementAdapter } from './customer-entitlement.mongo.adapter';
 import { CustomerEntitlementService } from './customer-entitlement.service';
 import type {
   RevenueCatEntitlementProvider,
@@ -156,11 +157,15 @@ function makeService(
     questModel,
     questTransactions,
     service: new CustomerEntitlementService(
-      userModel as never,
-      tierModel as never,
-      membershipModel as never,
-      permitModel as never,
-      questModel as never,
+      // #6404 Part 6: the stand-ins behind the real adapter, so every
+      // expectation on a model call checks what the adapter sends.
+      new MongoCustomerEntitlementAdapter(
+        userModel as never,
+        tierModel as never,
+        membershipModel as never,
+        permitModel as never,
+        questModel as never,
+      ),
       questTransactions as never,
       provider,
       options,

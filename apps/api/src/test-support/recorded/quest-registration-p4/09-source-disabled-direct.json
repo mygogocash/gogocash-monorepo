@@ -1,0 +1,33 @@
+{
+  "call": {
+    "source": "direct_user_create",
+    "firebase": "firebase-new"
+  },
+  "output": {
+    "ok": false,
+    "name": "ForbiddenException",
+    "status": 403,
+    "response": {
+      "code": "REGISTRATION_SOURCE_DISABLED",
+      "source": "direct_user_create",
+      "message": "Unverified direct user creation is not an authentication source."
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [],
+    "rows": {
+      "users": [],
+      "terms_acceptances": [],
+      "terms_decisions": [],
+      "quest_account_transitions": [],
+      "quest_outbox": [],
+      "points": []
+    },
+    "hooks": {
+      "notify": [],
+      "analytics": [],
+      "fence": []
+    }
+  }
+}
