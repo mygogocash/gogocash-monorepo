@@ -356,6 +356,10 @@ test('.tsx, .js, .mts and .cts files are scanned; .d.ts and adapters in any of t
   }
 });
 
+test('legal-documents is behind the layer (#6396 Part 7)', () => {
+  assert.ok(MODULES_BEHIND_THE_LAYER.includes('legal-documents'));
+});
+
 test('a regular expression cannot hide a call (the legal-documents case)', () => {
   const root = fixture({
     'widget/a.service.ts': [
