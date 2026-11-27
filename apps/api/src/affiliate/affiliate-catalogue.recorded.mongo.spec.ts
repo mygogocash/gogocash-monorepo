@@ -73,7 +73,12 @@ import {
  * count guards, audit writers, upsize-only dry-run hold/alert, duplicate-program
  * deduplication, lost-claim skip, and empty-hide session path. Session steps
  * record `inSession: true` per driver command inside a transaction
- * (`autocommit === false`). Run one step alone with
+ * (`autocommit === false`). Steps 72 to 75 pin the missing-field class: each
+ * stores, with `collection.insertOne`, a row that lacks the one field a
+ * predicate or an update target names (the hide's four liveness fields, both
+ * caps of the compare-and-set, the held-record write's currency, and the
+ * upsert's `$setOnInsert` currency). `create` and `insertMany` fill the schema
+ * defaults, so a row they make never lacks one. Run one step alone with
  * `QA_LOCAL_MONGO_URI=... NODE_OPTIONS=--experimental-vm-modules npx jest --runTestsByPath src/affiliate/affiliate-catalogue.recorded.mongo.spec.ts -t '01-read-baseline-no-row$'`.
  */
 const BASE_CLOCK = new Date('2026-11-17T05:00:00.000Z');
@@ -124,6 +129,17 @@ const INVOLVE_DRAFT_ABORT = '65e100000000000000000029';
 const INVOLVE_UNAVAIL_ABORT = '65e10000000000000000002a';
 const MISMATCH_UPSIZE = '65e10000000000000000002b';
 const MISMATCH_BAD_ID = '65e10000000000000000002c';
+// Steps 72 to 75: rows stored without the field their name says is absent.
+const OPT_NO_AVAILABILITY = '65e10000000000000000002d';
+const OPT_NO_AVAILABILITY_OFF = '65e10000000000000000002e';
+const OPT_NO_DISABLED = '65e10000000000000000002f';
+const OPT_NO_STATUS = '65e100000000000000000030';
+const OPT_NO_CASHBACK = '65e100000000000000000031';
+const UNCAPPED_NO_CAPS = '65e100000000000000000032';
+const DECOY_CAS_NO_CAPS = '65e100000000000000000033';
+const CAPPED_NO_CURRENCY = '65e100000000000000000034';
+const DECOY_HELD_NO_CURRENCY = '65e100000000000000000035';
+const UPSERT_NO_CURRENCY = '65e100000000000000000036';
 const BRAND_LIVE = '65e200000000000000000099';
 const HISTORY_FROM = new Date('2026-01-01T00:00:00.000Z');
 const BOUGHT_IN_HISTORY = new Date('2026-11-04T03:00:00.000Z');
@@ -169,6 +185,16 @@ const FIXED_OFFERS = new Set([
   INVOLVE_UNAVAIL_ABORT,
   MISMATCH_UPSIZE,
   MISMATCH_BAD_ID,
+  OPT_NO_AVAILABILITY,
+  OPT_NO_AVAILABILITY_OFF,
+  OPT_NO_DISABLED,
+  OPT_NO_STATUS,
+  OPT_NO_CASHBACK,
+  UNCAPPED_NO_CAPS,
+  DECOY_CAS_NO_CAPS,
+  CAPPED_NO_CURRENCY,
+  DECOY_HELD_NO_CURRENCY,
+  UPSERT_NO_CURRENCY,
 ]);
 
 const ACTOR: CatalogueActor = {
@@ -581,6 +607,30 @@ describeLocalMongo(
     async function seedOffer(doc: Record<string, unknown>) {
       await offers.deleteMany({ _id: doc._id });
       await offers.create(doc as never);
+    }
+
+    /**
+     * A row stored exactly as written. `collection.insertOne` goes past the
+     * schema, so a field left out here is absent in MongoDB. `seedOffer` and
+     * `insertMany` fill the schema defaults (`status`, `partner_availability`,
+     * `upsize_max_cap`, `source`), so a row they make never lacks one, and a
+     * predicate that must match an absent field (`$ne`, `$nin`, `$not`, an
+     * equality on null) is then never asked to.
+     */
+    async function seedRawOffer(doc: Record<string, unknown>) {
+      await offers.collection.insertOne(doc as never);
+    }
+
+    /** What a hide saved on a row: its reason and the was-live marker. */
+    async function hiddenMark(id: string) {
+      const row = (await readOffer(id)) as unknown as Record<
+        string,
+        unknown
+      > | null;
+      return {
+        reason: row?.partner_hidden_reason ?? null,
+        wasLive: row?.partner_hidden_was_live ?? null,
+      };
     }
 
     function seedCasDecoy() {
@@ -3138,6 +3188,228 @@ describeLocalMongo(
           upsize_max_cap: 250,
         });
       },
+    );
+
+    // Steps 72 to 75 (review N1 at 9957544): the missing-field class. Every
+    // target row is stored with `seedRawOffer`, so the field it leaves out is
+    // absent in MongoDB, as on a program from before the field existed.
+
+    recordStep(
+      '72-hide-missing-rows-without-liveness-fields',
+      {
+        fn: 'hideProgrammesMissingFromFeed',
+        missing: [
+          'partner_availability',
+          'disabled',
+          'status',
+          'cashback_allowed',
+        ],
+      },
+      async () => {
+        const patch = unavailableAffiliateSyncPatch(new Date());
+        const hidden = await hideProgrammesMissingFromFeed({
+          offerModel: offers,
+          filter: { source: 'optimise', offer_id: { $nin: [3001] } },
+          patch,
+          actor: ACTOR,
+          now: new Date(),
+        });
+        return {
+          hidden: pinnedHiddenRows(hidden),
+          marks: {
+            noAvailability: await hiddenMark(OPT_NO_AVAILABILITY),
+            noAvailabilityOff: await hiddenMark(OPT_NO_AVAILABILITY_OFF),
+            noDisabled: await hiddenMark(OPT_NO_DISABLED),
+            noStatus: await hiddenMark(OPT_NO_STATUS),
+            noCashbackAnswer: await hiddenMark(OPT_NO_CASHBACK),
+          },
+        };
+      },
+      async () => {
+        // Each row lacks one field and is live on every field it has, so the
+        // predicate on its absent field alone decides which write takes it.
+        // The find and write 1 (`ACTIVE_OFFER_FILTER`) must each match the
+        // absent field, and write 1 then marks the row was-live.
+        await seedRawOffer({
+          _id: oid(OPT_NO_AVAILABILITY),
+          source: 'optimise',
+          offer_id: 2101,
+          merchant_id: 21010,
+          offer_name: 'No Availability Live',
+          status: 'approved',
+          disabled: false,
+          cashback_allowed: true,
+        });
+        // Write 1 makes a live row unavailable, so write 2 never sees one
+        // without `partner_availability`. This row is switched off: write 1
+        // leaves it, and write 2 must match its absent field.
+        await seedRawOffer({
+          _id: oid(OPT_NO_AVAILABILITY_OFF),
+          source: 'optimise',
+          offer_id: 2102,
+          merchant_id: 21020,
+          offer_name: 'No Availability Switched Off',
+          status: 'approved',
+          disabled: true,
+          cashback_allowed: true,
+        });
+        await seedRawOffer({
+          _id: oid(OPT_NO_DISABLED),
+          source: 'optimise',
+          offer_id: 2103,
+          merchant_id: 21030,
+          offer_name: 'No Disabled Field',
+          status: 'approved',
+          partner_availability: 'available',
+          cashback_allowed: true,
+        });
+        await seedRawOffer({
+          _id: oid(OPT_NO_STATUS),
+          source: 'optimise',
+          offer_id: 2104,
+          merchant_id: 21040,
+          offer_name: 'No Status Field',
+          disabled: false,
+          partner_availability: 'available',
+          cashback_allowed: true,
+        });
+        await seedRawOffer({
+          _id: oid(OPT_NO_CASHBACK),
+          source: 'optimise',
+          offer_id: 2105,
+          merchant_id: 21050,
+          offer_name: 'No Cashback Answer',
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'available',
+        });
+      },
+    );
+
+    recordStep(
+      '73-settle-uncapped-without-cap-fields',
+      {
+        fn: 'settleCapCurrency',
+        capped: false,
+        missing: ['max_cap', 'upsize_max_cap'],
+      },
+      async () => {
+        const held: HeldCapCurrency[] = [];
+        const before = (await offers
+          .findById(UNCAPPED_NO_CAPS)
+          .lean()) as unknown as Record<string, unknown>;
+        const patch = await settleCapCurrency(
+          offers,
+          planCapCurrencyWrite('on', before, { currency: 'SGD' }),
+          before,
+          held,
+        );
+        return {
+          patch,
+          held,
+          after: await readOffer(UNCAPPED_NO_CAPS),
+        };
+      },
+      async () => {
+        // The program with no cap at all: neither `max_cap` nor
+        // `upsize_max_cap` is stored, so both `$not: { $gt: 0 }` predicates of
+        // the compare-and-set must match an absent field. The decoy has the
+        // same shape and is stored first, so a compare-and-set that lost its
+        // `_id` writes the decoy.
+        await seedRawOffer({
+          _id: oid(DECOY_CAS_NO_CAPS),
+          source: 'optimise',
+          offer_id: 5906,
+          merchant_id: 59060,
+          offer_name: 'Decoy Uncapped No Cap Fields',
+          currency: 'USD',
+        });
+        await seedRawOffer({
+          _id: oid(UNCAPPED_NO_CAPS),
+          source: 'optimise',
+          offer_id: 5109,
+          merchant_id: 51090,
+          offer_name: 'Uncapped No Cap Fields',
+          currency: 'THB',
+        });
+      },
+    );
+
+    recordStep(
+      '74-settle-capped-without-currency-records-held',
+      { fn: 'settleCapCurrency', capped: true, missing: ['currency'] },
+      async () => {
+        const held: HeldCapCurrency[] = [];
+        const before = (await offers
+          .findById(CAPPED_NO_CURRENCY)
+          .lean()) as unknown as Record<string, unknown>;
+        await settleCapCurrency(
+          offers,
+          planCapCurrencyWrite('on', before, { currency: 'SGD' }),
+          before,
+          held,
+        );
+        return { held, after: await readOffer(CAPPED_NO_CURRENCY) };
+      },
+      async () => {
+        await seedCasDecoy();
+        await seedRecordCapDecoy();
+        // A capped program with no stored `currency` counts its caps in THB.
+        // The partner's SGD is kept out, and the held-record write filters on
+        // `currency: null` (`storedCurrencyFilter`), which must match the
+        // absent field. The decoy lacks `currency` too and is stored first,
+        // so a held-record write that lost its `_id` writes the decoy.
+        await seedRawOffer({
+          _id: oid(DECOY_HELD_NO_CURRENCY),
+          source: 'optimise',
+          offer_id: 5907,
+          merchant_id: 59070,
+          offer_name: 'Decoy Held Write No Currency',
+          max_cap: 500,
+          cap_currency: 'THB',
+        });
+        await seedRawOffer({
+          _id: oid(CAPPED_NO_CURRENCY),
+          source: 'optimise',
+          offer_id: 5110,
+          merchant_id: 51100,
+          offer_name: 'Capped No Currency',
+          max_cap: 500,
+        });
+      },
+    );
+
+    recordStep(
+      '75-upsert-with-cap-plan-matched-row-without-currency',
+      { fn: 'withCapCurrencyPlan', upsert: 'capped', missing: ['currency'] },
+      async () => {
+        const before = (await offers
+          .findById(UPSERT_NO_CURRENCY)
+          .lean()) as unknown as Record<string, unknown>;
+        const update = {
+          $set: { currency: 'SGD', commissions: [{ Commission: '7%' }] },
+          $setOnInsert: { merchant_id: 780, offer_name: 'Upsert No Currency' },
+        };
+        const plan = planCapCurrencyWrite('on', before, update.$set);
+        await offers.updateOne(
+          { source: 'optimise', offer_id: 5111 },
+          withCapCurrencyPlan(update, plan),
+          { upsert: true },
+        );
+        return { plan, after: await readOffer(UPSERT_NO_CURRENCY) };
+      },
+      // Step 24 with a matched row that stores no `currency`: the guarded
+      // currency sits in `$setOnInsert`, which a matched row never takes, so
+      // the row must still have no `currency` after the upsert.
+      () =>
+        seedRawOffer({
+          _id: oid(UPSERT_NO_CURRENCY),
+          source: 'optimise',
+          offer_id: 5111,
+          merchant_id: 51110,
+          offer_name: 'Upsert No Currency',
+          max_cap: 500,
+        }),
     );
   },
 );
