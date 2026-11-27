@@ -65,7 +65,7 @@ import {
  * (`scheduledPointGapScan`), the worker drain that reaches `prepare` and
  * `applyPreparedInSession`, and the refresh the cron calls. Each step pins
  * its ObjectId counter, freezes the clock, and keeps the lease owner token
- * fixed, so a replay matches the file byte for byte.
+ * fixed, so a re-record writes the same bytes as the file.
  *
  * There is no HTTP route on these two files. The cron and the worker are the
  * entry points. A second member's rows are seeded beside the member under
@@ -508,7 +508,11 @@ suite(
       jest.setSystemTime(NOW);
       pinObjectIds(stepNo);
       ownerToken = `00000000-0000-4000-8000-${String(stepNo).padStart(12, '0')}`;
-      const before = { ...process.env };
+      // Each key the step sets is put back on its own afterwards. The env
+      // object is never replaced, so it stays Node's own process.env.
+      const before = Object.keys(env ?? {}).map(
+        (key) => [key, process.env[key]] as const,
+      );
       if (env) {
         for (const [key, value] of Object.entries(env)) {
           if (value === null) delete process.env[key];
@@ -518,7 +522,10 @@ suite(
       try {
         await replay(name, call, settled(run));
       } finally {
-        process.env = before;
+        for (const [key, value] of before) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
       }
     }
 
@@ -3095,6 +3102,161 @@ suite(
         { entry: 'scheduledPointGapScan', branch: 'social-remove' },
         () => scanner.scheduledPointGapScan(),
         82,
+      );
+    });
+
+    /**
+     * The refresh judges grace twice: the candidate query's
+     * `arrival_grace_end_at` filter (`service.ts:730-732`), then
+     * `questRefreshAccepts` on the quest the transaction reads
+     * (`service.ts:763-771`). Both read the same row under the frozen clock,
+     * so only a quest that changes between the two reads shows either one
+     * alone. The transaction reads the quest through `findById`; the query
+     * does not.
+     */
+    function questInsideRefresh(
+      edit: (scoring: Record<string, unknown>) => void,
+    ): void {
+      const real = quests.findById.bind(quests);
+      jest.spyOn(quests, 'findById').mockImplementation(((
+        ...args: unknown[]
+      ) => {
+        const query = real(...(args as []));
+        const lean = query.lean.bind(query);
+        query.lean = (async () => {
+          const row = await lean();
+          if (row) {
+            edit(
+              (row as { provisional_scoring: Record<string, unknown> })
+                .provisional_scoring,
+            );
+          }
+          return row;
+        }) as never;
+        return query;
+      }) as never);
+    }
+
+    it('83 a grace that closes inside the refresh writes nothing', async () => {
+      await seedUsers();
+      await seedQuest();
+      await seedPoint({
+        _id: POINT,
+        user_id: MEMBER,
+        point: 20,
+        type: 'add',
+        action: 'referral',
+        createdAt: POINT_CREATED,
+        updatedAt: POINT_UPDATED,
+      });
+      // The stored grace is open, so the query keeps the quest. Inside the
+      // transaction it has closed (2026-11-14, before now), while the window
+      // still holds the point's time (2026-11-10): only the grace test of
+      // questRefreshAccepts turns it away.
+      questInsideRefresh((scoring) => {
+        scoring.window_end_exclusive_at = new Date('2026-11-12T00:00:00.000Z');
+        scoring.arrival_grace_end_at = new Date('2026-11-14T00:00:00.000Z');
+      });
+      await step(
+        '83-refresh-grace-closed-inside',
+        { entry: 'refreshPointDerivedProjection', gate: 'grace-closed-inside' },
+        () => service.refreshPointDerivedProjection(POINT, NOW),
+        83,
+      );
+    });
+
+    it('84 a grace closed at the query stays closed when the transaction reads it open', async () => {
+      await seedUsers();
+      await quests.collection.insertOne({
+        _id: QUEST,
+        provisional_scoring: {
+          ...scoring('shadow', new Date('2026-11-14T00:00:00.000Z')),
+          window_end_exclusive_at: new Date('2026-11-12T00:00:00.000Z'),
+        },
+      });
+      await seedPoint({
+        _id: POINT,
+        user_id: MEMBER,
+        point: 20,
+        type: 'add',
+        action: 'referral',
+        createdAt: POINT_CREATED,
+        updatedAt: POINT_UPDATED,
+      });
+      // The stored grace closed on 2026-11-14, so the query leaves the quest
+      // out. Read inside a transaction it would be open again, so only the
+      // query's grace filter turns it away.
+      questInsideRefresh((scoring) => {
+        scoring.arrival_grace_end_at = GRACE;
+      });
+      await step(
+        '84-refresh-grace-closed-at-query',
+        { entry: 'refreshPointDerivedProjection', gate: 'grace-closed-query' },
+        () => service.refreshPointDerivedProjection(POINT, NOW),
+        84,
+      );
+    });
+
+    it('85 the threshold bonus starts at exactly 300, and a 2-point offer counts', async () => {
+      await seedUsers();
+      await seedQuest();
+      // 298 + a 2-point offer is 300 for the member, and 297 + 2 is 299 for
+      // the other member, so `>= 300` and the offer's `extra_point > 1` are
+      // each pinned at their boundary by a projection row.
+      await states.collection.insertMany([
+        {
+          _id: DECOY_STATE,
+          quest_id: QUEST,
+          conversion_id: CONVERSION,
+          user_id: MEMBER,
+          projection_version: 1,
+          score_active: true,
+          frozen_score: 298,
+          merchant_id: 9,
+          source_payload_hash: 'a'.repeat(64),
+        },
+        {
+          _id: new Types.ObjectId('64b1000000000000000000f2'),
+          quest_id: QUEST,
+          conversion_id: DECOY_CONVERSION,
+          user_id: DECOY,
+          projection_version: 1,
+          score_active: true,
+          frozen_score: 297,
+          merchant_id: 9,
+          source_payload_hash: 'b'.repeat(64),
+        },
+      ]);
+      await offers.collection.insertOne({
+        _id: new Types.ObjectId('64b100000000000000000087'),
+        merchant_id: 9,
+        extra_point: 2,
+        disabled: false,
+        status: 'approved',
+      });
+      await seedPoint({
+        _id: POINT,
+        user_id: MEMBER,
+        point: 20,
+        type: 'add',
+        action: 'referral',
+        createdAt: POINT_CREATED,
+        updatedAt: POINT_UPDATED,
+      });
+      await seedPoint({
+        _id: DECOY_POINT,
+        user_id: DECOY,
+        point: 10,
+        type: 'add',
+        action: 'referral',
+        createdAt: POINT_CREATED,
+        updatedAt: new Date(POINT_UPDATED.getTime() - 1000),
+      });
+      await step(
+        '85-projection-threshold-boundary',
+        { entry: 'scheduledPointGapScan', gate: 'threshold-boundary' },
+        () => scanner.scheduledPointGapScan(),
+        85,
       );
     });
   },
