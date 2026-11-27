@@ -1,0 +1,20 @@
+{
+  "file": "notification-campaign/admin-emails.service.ts",
+  "module": "notification-campaign",
+  "calls": 2,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "UserAdmin",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

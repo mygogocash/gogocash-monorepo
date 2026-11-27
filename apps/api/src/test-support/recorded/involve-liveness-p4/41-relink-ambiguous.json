@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/tracking-liveness/64b100000000000000000002/relink"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "194",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c2-zOxN062JfFgqbqvd/O9Hf6K0dd4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Several Involve campaigns match this shop; relink refused.",
+      "timestamp": "2026-11-15T05:41:00.000Z",
+      "path": "/admin/tracking-liveness/64b100000000000000000002/relink"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/tracking-liveness/64b100000000000000000002/relink -> 409: Several Involve campaigns match this shop; relink refused.",
+          "HttpException: Several Involve campaigns match this shop; relink refused."
+        ]
+      }
+    ],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "audit": [],
+    "involve": [
+      [
+        "loadOfferIndex"
+      ]
+    ],
+    "alerts": []
+  }
+}

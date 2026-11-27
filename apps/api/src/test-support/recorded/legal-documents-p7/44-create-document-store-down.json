@@ -1,0 +1,52 @@
+{
+  "call": {
+    "call": "createDocument documents down"
+  },
+  "output": {
+    "status": "error",
+    "error": {
+      "kind": "store",
+      "name": "MongoServerError",
+      "code": 166,
+      "codeName": null,
+      "message": "Namespace recorded_db.legal_documents_down is a view, not a collection"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "insert",
+        "insert": "legal_documents_down",
+        "documents": [
+          {
+            "slug": "programme-notes-ph",
+            "type": "general",
+            "market": "PH",
+            "revision": 0,
+            "archived_at": null,
+            "_id": {
+              "$oid": "6af93c500903090903000033"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true,
+        "autocommit": false,
+        "startTransaction": true
+      }
+    ],
+    "logs": [],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

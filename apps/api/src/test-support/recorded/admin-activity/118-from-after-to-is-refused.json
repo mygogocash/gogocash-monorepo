@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/activity?from=2026-11-01T16%3A40%3A00.001Z&to=2026-11-01T16%3A40%3A00.000Z"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "159",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9f-cGOs69ZE4zDfw4w43AI+UwyDAlk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "from must be before or equal to to",
+      "timestamp": "2026-11-15T06:58:00.000Z",
+      "path": "/admin/activity?from=[redacted]&to=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/activity?from=[redacted]&to=[redacted] -> 400: from must be before or equal to to",
+          "BadRequestException: from must be before or equal to to"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

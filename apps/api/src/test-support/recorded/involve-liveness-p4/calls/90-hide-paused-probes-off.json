@@ -1,0 +1,15 @@
+{
+  "call": "hidePausedActiveCatalog",
+  "output": {
+    "hidden": 0
+  },
+  "effects": {
+    "commands": [],
+    "warnings": [],
+    "rows": {},
+    "audit": [],
+    "involve": [],
+    "alerts": [],
+    "logs": []
+  }
+}

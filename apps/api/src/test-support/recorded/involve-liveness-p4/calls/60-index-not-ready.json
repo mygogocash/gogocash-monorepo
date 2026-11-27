@@ -1,0 +1,22 @@
+{
+  "call": "ensureIndexReady",
+  "output": {
+    "code": "TRACKING_LIVENESS_INDEX_NOT_READY"
+  },
+  "effects": {
+    "commands": [],
+    "warnings": [],
+    "rows": {},
+    "audit": [],
+    "involve": [],
+    "alerts": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "Tracking liveness run index setup failed: mongo down"
+        ]
+      }
+    ]
+  }
+}

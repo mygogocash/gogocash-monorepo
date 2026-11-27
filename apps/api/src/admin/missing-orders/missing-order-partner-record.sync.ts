@@ -1,21 +1,21 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import type { MissingOrderTrackedStatus } from '@gogocash/contracts';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import {
-  TRACKED_ORDER_PROJECTION,
   combinedTrackedOrderStatus,
   normalizeClaimOrderNumber,
-  trackedOrderFilter,
   trackedOrderIdentity,
 } from 'src/offer/missing-order-tracked-order';
 import {
   claimReasonFromConversionTypes,
   type MissingOrderRejectionReason,
 } from 'src/offer/missing-order-rejection-reason';
-import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+
+import {
+  MissingOrdersPort,
+  type MissingOrderOpenClaimRow,
+} from './missing-orders.port';
 
 /**
  * #3115 — the partner record decides a missing-order claim (owner decision,
@@ -82,9 +82,6 @@ const CLAIM_READ_LIMIT = 1_000;
 /** One order is a handful of order lines; the identity keeps the real ones. */
 const RECORD_READ_LIMIT = 20;
 
-const CLAIM_FIELDS =
-  '_id user_id order_id orderId status partner_record_status partner_record_conversion_ids partner_record_linked_at';
-
 export type PartnerRecordDecision = {
   /** The partner's conversion ids for the order, sorted. */
   conversionIds: string[];
@@ -146,16 +143,7 @@ export type PartnerRecordSyncResult = {
   capped: boolean;
 };
 
-type ClaimRow = {
-  _id: Types.ObjectId;
-  user_id?: unknown;
-  order_id?: unknown;
-  orderId?: unknown;
-  status?: string;
-  partner_record_status?: string | null;
-  partner_record_conversion_ids?: string[] | null;
-  partner_record_linked_at?: Date | null;
-};
+type ClaimRow = MissingOrderOpenClaimRow;
 
 function sameIds(left: readonly string[] | null | undefined, right: string[]) {
   const stored = [...(left ?? [])].sort();
@@ -176,12 +164,7 @@ function toObjectId(value: unknown): Types.ObjectId | null {
 export class MissingOrderPartnerRecordSync {
   private readonly logger = new Logger(MissingOrderPartnerRecordSync.name);
 
-  constructor(
-    @InjectModel(MissionOrder.name)
-    private readonly claimModel: Model<MissionOrder>,
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
-  ) {}
+  constructor(private readonly store: MissingOrdersPort) {}
 
   async run(options: {
     apply: boolean;
@@ -198,14 +181,10 @@ export class MissingOrderPartnerRecordSync {
       failed: 0,
       capped: false,
     };
-    const claims = (await this.claimModel
-      // Legacy `investigating` is outside the schema enum, hence the cast.
-      .find({ status: { $in: [...OPEN_CLAIM_STATUSES] } } as never)
-      .select(CLAIM_FIELDS)
-      .sort({ createdAt: 1 })
-      .limit(CLAIM_READ_LIMIT + 1)
-      .lean()
-      .exec()) as unknown as ClaimRow[];
+    const claims = await this.store.listOpenClaims(
+      OPEN_CLAIM_STATUSES,
+      CLAIM_READ_LIMIT + 1,
+    );
     result.capped = claims.length > CLAIM_READ_LIMIT;
 
     for (const claim of claims.slice(0, CLAIM_READ_LIMIT)) {
@@ -251,12 +230,12 @@ export class MissingOrderPartnerRecordSync {
       if (!claim.partner_record_linked_at) set.partner_record_linked_at = now;
 
       if (options.apply) {
-        const write = await this.claimModel
-          .updateOne({ _id: claim._id, status: claim.status } as never, {
-            $set: set,
-          })
-          .exec();
-        if (write.matchedCount === 0) {
+        const matched = await this.store.applyPartnerRecord(
+          String(claim._id),
+          claim.status,
+          set,
+        );
+        if (!matched) {
           result.raced += 1;
           continue;
         }
@@ -277,14 +256,11 @@ export class MissingOrderPartnerRecordSync {
     );
     const userId = toObjectId(claim.user_id);
     if (!orderNumber || !userId) return null;
-    const candidates = (await this.conversionModel
-      .find(trackedOrderFilter(userId, orderNumber) as never)
-      // The rejected line's sorted reason travels to the claim (owner, 13 Nov 2026).
-      .select(`${TRACKED_ORDER_PROJECTION} rejection_reason_type`)
-      .sort({ datetime_conversion: -1 })
-      .limit(RECORD_READ_LIMIT)
-      .lean()
-      .exec()) as unknown as Record<string, unknown>[];
+    const candidates = await this.store.findPartnerRecordConversions(
+      userId.toHexString(),
+      orderNumber,
+      RECORD_READ_LIMIT,
+    );
     return decidePartnerRecord(
       candidates.filter((row) => trackedOrderIdentity(row, orderNumber)),
     );

@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/flash-sales",
+    "body": {
+      "market": "KH",
+      "title": "Provision down",
+      "subtitle": "Three hours only",
+      "startsAt": "2026-11-15T13:00:00+07:00",
+      "endsAt": "2026-11-15T16:00:00+07:00",
+      "enabled": true,
+      "items": [
+        {
+          "kind": "coupon",
+          "refId": "64c000000000000000000001"
+        },
+        {
+          "kind": "offer",
+          "refId": "64b000000000000000000001"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "119",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"77-2ldtWGAL9X5GlFnomq+FDvBYYQ4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/flash-sales"
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"op\":\"find\",\"command\":{\"find\":\"coupons\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c000000000000000000001\"}]},\"archived_at\":{\"$exists\":false}},\"projection\":{\"_id\":1,\"offer_id\":1}}}",
+      "{\"op\":\"find\",\"command\":{\"find\":\"offers\",\"filter\":{\"$and\":[{\"$or\":[{\"is_global\":true},{\"countries_iso\":{\"$in\":[\"KH\",\"INTERNATIONAL\",\"GLOBAL\"]}}]}],\"_id\":{\"$in\":[{\"$oid\":\"64b000000000000000000001\"}]}},\"projection\":{\"_id\":1,\"source\":1,\"offer_id\":1,\"merchant_id\":1}}}",
+      "{\"op\":\"update\",\"command\":{\"update\":\"flash_sale_market_locks\",\"updates\":[{\"q\":{\"_id\":\"KH\"},\"u\":{\"$setOnInsert\":{\"rev\":0}},\"upsert\":true}],\"ordered\":true}}"
+    ],
+    "warnings": [],
+    "tables": {
+      "campaigns": [],
+      "locks": [
+        {
+          "_id": "KH",
+          "rev": 7
+        }
+      ],
+      "activity": []
+    }
+  }
+}

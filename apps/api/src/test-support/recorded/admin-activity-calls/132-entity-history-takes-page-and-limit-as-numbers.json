@@ -1,0 +1,109 @@
+{
+  "call": {
+    "service": "AdminActivityService",
+    "method": "listEntityHistory",
+    "input": {
+      "entity_type": "user",
+      "entity_id": "6402020e0000000000000002",
+      "actions": [
+        "wallet.frozen",
+        "wallet.unfrozen"
+      ],
+      "page": 2,
+      "limit": 3
+    }
+  },
+  "output": {
+    "returned": {
+      "rows": [
+        {
+          "_id": "640202010000000000000006",
+          "actor_type": "admin",
+          "actor_id": "6402020a0000000000000001",
+          "actor_label": "Synthetic Admin 1",
+          "summary": "Synthetic change 6",
+          "occurred_at": "2026-11-01T06:40:00.000Z",
+          "action": "wallet.frozen",
+          "entity_type": "user",
+          "entity_id": "6402020e0000000000000002",
+          "metadata": {
+            "market": "VN",
+            "reason": "synthetic review"
+          }
+        }
+      ],
+      "total": 4,
+      "page": 2,
+      "limit": 3
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "admin_activity_events",
+        "pipeline": [
+          {
+            "$match": {
+              "entity_type": "user",
+              "entity_id": "6402020e0000000000000002",
+              "action": {
+                "$in": [
+                  "wallet.frozen",
+                  "wallet.unfrozen"
+                ]
+              },
+              "access_kind": {
+                "$ne": "read"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {
+          "entity_type": "user",
+          "entity_id": "6402020e0000000000000002",
+          "action": {
+            "$in": [
+              "wallet.frozen",
+              "wallet.unfrozen"
+            ]
+          },
+          "access_kind": {
+            "$ne": "read"
+          }
+        },
+        "limit": 3,
+        "sort": [
+          [
+            "occurred_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "skip": 3,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate admin_activity_events {\"aggregate\":\"admin_activity_events\",\"pipeline\":[{\"$match\":{\"entity_type\":\"user\",\"entity_id\":\"6402020e0000000000000002\",\"action\":{\"$in\":[\"wallet.frozen\",\"wallet.unfrozen\"]},\"access_kind\":{\"$ne\":\"read\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find admin_activity_events {\"find\":\"admin_activity_events\",\"filter\":{\"entity_type\":\"user\",\"entity_id\":\"6402020e0000000000000002\",\"action\":{\"$in\":[\"wallet.frozen\",\"wallet.unfrozen\"]},\"access_kind\":{\"$ne\":\"read\"}},\"sort\":{\"occurred_at\":-1},\"skip\":3,\"limit\":3}"
+    ],
+    "rows": {},
+    "heard": [],
+    "logs": [],
+    "failures": []
+  }
+}

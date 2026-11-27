@@ -1,0 +1,52 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "publish bad date"
+  },
+  "output": {
+    "status": 400,
+    "headers": {
+      "content-length": "198",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c6-Y9AhffaAKC2aZIOA65nYj1yAFd8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Invalid legal document effective date",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/legal-documents/programme-notes-ph/drafts/64b200000000000000000001/publish"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000001"
+          },
+          "slug": "programme-notes-ph"
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "POST /admin/legal-documents/programme-notes-ph/drafts/64b200000000000000000001/publish -> 400: Invalid legal document effective date",
+          "BadRequestException: Invalid legal document effective date"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

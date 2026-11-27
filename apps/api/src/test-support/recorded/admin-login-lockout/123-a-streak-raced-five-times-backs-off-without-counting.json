@@ -1,0 +1,231 @@
+{
+  "call": {
+    "service": "AdminLoginLockout",
+    "method": "reserveAttempt",
+    "email": "admin-1@example.invalid",
+    "client": "203.0.113.10"
+  },
+  "output": {
+    "threw": "AdminLoginLockedException",
+    "status": 429,
+    "response": {
+      "code": "ADMIN_LOGIN_LOCKED",
+      "message": "Too many sign-in attempts for this account. Please wait and try again.",
+      "retry_after_seconds": 60
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_login_failures",
+        "filter": {
+          "_id": "<account of admin-1@example.invalid>"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_login_failures",
+        "filter": {
+          "_id": "<account of admin-1@example.invalid>:<client 203.0.113.10>"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "admin_login_failures",
+        "filter": {
+          "_id": "<account of admin-1@example.invalid>:<client 203.0.113.10>",
+          "failures": 2
+        },
+        "update": {
+          "$set": {
+            "account": "<account of admin-1@example.invalid>",
+            "failures": 3,
+            "lockedUntil": null,
+            "expiresAt": {
+              "$date": "2099-11-16T07:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_login_failures",
+        "filter": {
+          "_id": "<account of admin-1@example.invalid>:<client 203.0.113.10>"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "admin_login_failures",
+        "filter": {
+          "_id": "<account of admin-1@example.invalid>:<client 203.0.113.10>",
+          "failures": 3
+        },
+        "update": {
+          "$set": {
+            "account": "<account of admin-1@example.invalid>",
+            "failures": 4,
+            "lockedUntil": null,
+            "expiresAt": {
+              "$date": "2099-11-16T07:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_login_failures",
+        "filter": {
+          "_id": "<account of admin-1@example.invalid>:<client 203.0.113.10>"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "admin_login_failures",
+        "filter": {
+          "_id": "<account of admin-1@example.invalid>:<client 203.0.113.10>",
+          "failures": 4
+        },
+        "update": {
+          "$set": {
+            "account": "<account of admin-1@example.invalid>",
+            "failures": 5,
+            "lockedUntil": {
+              "$date": "2099-11-15T07:04:00.000Z"
+            },
+            "expiresAt": {
+              "$date": "2099-11-16T07:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_login_failures",
+        "filter": {
+          "_id": "<account of admin-1@example.invalid>:<client 203.0.113.10>"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "admin_login_failures",
+        "filter": {
+          "_id": "<account of admin-1@example.invalid>:<client 203.0.113.10>",
+          "failures": 5
+        },
+        "update": {
+          "$set": {
+            "account": "<account of admin-1@example.invalid>",
+            "failures": 6,
+            "lockedUntil": {
+              "$date": "2099-11-15T07:05:00.000Z"
+            },
+            "expiresAt": {
+              "$date": "2099-11-16T07:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_login_failures",
+        "filter": {
+          "_id": "<account of admin-1@example.invalid>:<client 203.0.113.10>"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "admin_login_failures",
+        "filter": {
+          "_id": "<account of admin-1@example.invalid>:<client 203.0.113.10>",
+          "failures": 6
+        },
+        "update": {
+          "$set": {
+            "account": "<account of admin-1@example.invalid>",
+            "failures": 7,
+            "lockedUntil": {
+              "$date": "2099-11-15T07:07:00.000Z"
+            },
+            "expiresAt": {
+              "$date": "2099-11-16T07:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_login_failures {\"find\":\"admin_login_failures\",\"filter\":{\"_id\":\"<account of admin-1@example.invalid>\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_login_failures {\"find\":\"admin_login_failures\",\"filter\":{\"_id\":\"<account of admin-1@example.invalid>:<client 203.0.113.10>\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_login_failures {\"find\":\"admin_login_failures\",\"filter\":{\"_id\":\"<account of admin-1@example.invalid>:<client 203.0.113.10>\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_login_failures {\"find\":\"admin_login_failures\",\"filter\":{\"_id\":\"<account of admin-1@example.invalid>:<client 203.0.113.10>\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_login_failures {\"find\":\"admin_login_failures\",\"filter\":{\"_id\":\"<account of admin-1@example.invalid>:<client 203.0.113.10>\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_login_failures {\"find\":\"admin_login_failures\",\"filter\":{\"_id\":\"<account of admin-1@example.invalid>:<client 203.0.113.10>\"},\"limit\":1,\"singleBatch\":true}",
+      "update admin_login_failures {\"update\":\"admin_login_failures\",\"updates\":[{\"q\":{\"_id\":\"<account of admin-1@example.invalid>:<client 203.0.113.10>\",\"failures\":2},\"u\":{\"$set\":{\"account\":\"<account of admin-1@example.invalid>\",\"failures\":3,\"lockedUntil\":null,\"expiresAt\":{\"$date\":\"2099-11-16T07:03:00.000Z\"}}}}],\"ordered\":true}",
+      "update admin_login_failures {\"update\":\"admin_login_failures\",\"updates\":[{\"q\":{\"_id\":\"<account of admin-1@example.invalid>:<client 203.0.113.10>\",\"failures\":3},\"u\":{\"$set\":{\"account\":\"<account of admin-1@example.invalid>\",\"failures\":4,\"lockedUntil\":null,\"expiresAt\":{\"$date\":\"2099-11-16T07:03:00.000Z\"}}}}],\"ordered\":true}",
+      "update admin_login_failures {\"update\":\"admin_login_failures\",\"updates\":[{\"q\":{\"_id\":\"<account of admin-1@example.invalid>:<client 203.0.113.10>\",\"failures\":4},\"u\":{\"$set\":{\"account\":\"<account of admin-1@example.invalid>\",\"failures\":5,\"lockedUntil\":{\"$date\":\"2099-11-15T07:04:00.000Z\"},\"expiresAt\":{\"$date\":\"2099-11-16T07:03:00.000Z\"}}}}],\"ordered\":true}",
+      "update admin_login_failures {\"update\":\"admin_login_failures\",\"updates\":[{\"q\":{\"_id\":\"<account of admin-1@example.invalid>:<client 203.0.113.10>\",\"failures\":5},\"u\":{\"$set\":{\"account\":\"<account of admin-1@example.invalid>\",\"failures\":6,\"lockedUntil\":{\"$date\":\"2099-11-15T07:05:00.000Z\"},\"expiresAt\":{\"$date\":\"2099-11-16T07:03:00.000Z\"}}}}],\"ordered\":true}",
+      "update admin_login_failures {\"update\":\"admin_login_failures\",\"updates\":[{\"q\":{\"_id\":\"<account of admin-1@example.invalid>:<client 203.0.113.10>\",\"failures\":6},\"u\":{\"$set\":{\"account\":\"<account of admin-1@example.invalid>\",\"failures\":7,\"lockedUntil\":{\"$date\":\"2099-11-15T07:07:00.000Z\"},\"expiresAt\":{\"$date\":\"2099-11-16T07:03:00.000Z\"}}}}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_login_failures": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": "<account of admin-1@example.invalid>:<client 203.0.113.10>",
+            "account": "<account of admin-1@example.invalid>",
+            "expiresAt": {
+              "$date": "2099-11-16T06:53:00.000Z"
+            },
+            "failures": 7,
+            "lockedUntil": null
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

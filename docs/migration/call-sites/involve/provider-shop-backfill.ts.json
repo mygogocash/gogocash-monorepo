@@ -1,0 +1,15 @@
+{
+  "file": "involve/provider-shop-backfill.ts",
+  "module": "involve",
+  "calls": 2,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "conversionModel",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

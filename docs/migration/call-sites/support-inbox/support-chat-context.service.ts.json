@@ -1,0 +1,20 @@
+{
+  "file": "support-inbox/support-chat-context.service.ts",
+  "module": "support-inbox",
+  "calls": 2,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": false,
+  "models": [
+    {
+      "model": "MissionOrder",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Withdraw",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

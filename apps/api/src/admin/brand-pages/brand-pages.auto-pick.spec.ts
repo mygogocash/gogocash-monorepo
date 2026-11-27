@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import { MongoBrandPagesAdapter } from './brand-pages.mongo.adapter';
 import {
   BrandPagesService,
   MAIN_LINK_AUTO_PICK_ACTION,
@@ -197,19 +198,22 @@ describe('BrandPagesService auto-pick (#3883)', () => {
       ),
     };
     service = new BrandPagesService(
-      offerModel as never,
-      brandModel as never,
-      { find: jest.fn(() => lean([])) } as never,
-      {
-        findOne: jest.fn(() => ({
-          lean: () => ({ exec: jest.fn().mockResolvedValue({ system: 30 }) }),
-        })),
-      } as never,
+      new MongoBrandPagesAdapter(
+        offerModel as never,
+        brandModel as never,
+        { find: jest.fn(() => lean([])) } as never,
+        {
+          findOne: jest.fn(() => ({
+            lean: () => ({ exec: jest.fn().mockResolvedValue({ system: 30 }) }),
+          })),
+        } as never,
+      ),
       adminService as never,
       activity as never,
       {
         withNormalWrite: jest.fn(({ legacy }) => legacy()),
-        withIntegrityMutation: jest.fn((writer) => writer('session-1')),
+        // These cases never save Brand info, the one write in a transaction.
+        withIntegrityMutationWithTx: jest.fn(),
       } as never,
     );
   });

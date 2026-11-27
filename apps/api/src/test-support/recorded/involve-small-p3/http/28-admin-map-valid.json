@@ -1,0 +1,116 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rejection-reasons/map",
+    "body": {
+      "note": "Admin mapped note",
+      "type": "item_no_earn"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "87",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"57-eZUHZbuL4hRogxFP+HKu/B3IQVo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "note_key": "admin mapped note",
+      "type": "item_no_earn",
+      "previous_type": "shop_cant_find"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-22T05:28:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "action": "rejection_reason.note_mapped",
+        "entity_type": "rejection_reason_note",
+        "entity_id": "admin mapped note",
+        "summary": "Set the rejection reason type for a partner note to item_no_earn",
+        "metadata": {
+          "type": "item_no_earn",
+          "previous_type": "shop_cant_find"
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "rejection_reason_note_maps",
+        "filter": {
+          "note_key": "admin mapped note"
+        },
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2026-11-22T05:28:00.000Z"
+            },
+            "__v": 0
+          },
+          "$set": {
+            "type": "item_no_earn",
+            "mapped_by": "recorder-admin",
+            "mapped_at": {
+              "$date": "2026-11-22T05:28:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-22T05:28:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "note_key": "admin mapped note"
+        },
+        "update": {
+          "$set": {
+            "open": false,
+            "mapped_type": "item_no_earn",
+            "mapped_by": "recorder-admin",
+            "mapped_at": {
+              "$date": "2026-11-22T05:28:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-22T05:28:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "rejection_reason_note_maps": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6b027d600305060402000002"
+            },
+            "mapped_at": {
+              "$date": "2026-11-22T05:28:00.000Z"
+            },
+            "mapped_by": "recorder-admin",
+            "note_key": "admin mapped note",
+            "type": "item_no_earn",
+            "updatedAt": {
+              "$date": "2026-11-22T05:28:00.000Z"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

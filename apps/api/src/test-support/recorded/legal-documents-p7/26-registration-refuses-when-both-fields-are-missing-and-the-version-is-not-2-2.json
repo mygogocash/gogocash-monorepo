@@ -1,0 +1,77 @@
+{
+  "call": {
+    "call": "registrationTermsAcceptance"
+  },
+  "output": {
+    "status": "error",
+    "error": {
+      "kind": "http",
+      "name": "HttpException",
+      "status": 428,
+      "response": {
+        "statusCode": 428,
+        "code": "TERMS_REACCEPTANCE_REQUIRED",
+        "message": "Review the current Terms before creating an account.",
+        "current": {
+          "version": "9.9",
+          "contentSha256": "bb77a9a12f6f85444cac386b6d5124369c620c95f4df9dcd81b085a89d3e1409",
+          "effectiveAt": "2026-10-01T05:00:00.000Z"
+        }
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "type": "terms_of_service",
+          "slug": {
+            "$not": {
+              "$regex": "-(th|vn|ph|la)$",
+              "$options": ""
+            }
+          },
+          "publication_status": {
+            "$in": [
+              "published",
+              "scheduled"
+            ]
+          },
+          "effective_at": {
+            "$lte": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "sort": {
+          "$map": [
+            [
+              "effective_at",
+              -1
+            ],
+            [
+              "_id",
+              -1
+            ]
+          ]
+        },
+        "projection": {
+          "version": 1,
+          "content_sha256": 1,
+          "effective_at": 1
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ],
+    "logs": [],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

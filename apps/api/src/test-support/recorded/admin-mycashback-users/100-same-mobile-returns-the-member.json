@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/update-user/686501000000000000000001",
+    "body": {
+      "mobile": "0800000001"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "248",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f8-Y6XphCKH8oKUn0xUemBzsWF+c1E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "686501000000000000000001",
+      "id_firebase": "synthetic-firebase-uid-1",
+      "email": "alpha@example.invalid",
+      "mobile": "0800000001",
+      "market": "TH",
+      "mycashback_linked_ids": [],
+      "createdAt": "2026-11-01T05:00:00.000Z",
+      "updatedAt": "2026-11-01T05:00:00.000Z"
+    }
+  },
+  "effects": {
+    "wire": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"686501000000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "686501000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "userService": [],
+    "logs": [],
+    "failures": []
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/user/account-deletion/cancel"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "18",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"12-ltFc6Dm7GNqfyVumKS0xaDwxD7U\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "cancelled": true
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "63990100000000000000001a"
+          },
+          "anonymized_at": null
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:14:00.000Z"
+            },
+            "deletion_scheduled_for": null,
+            "deletion_requested_at": null
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "sort": null,
+        "fields": null
+      }
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "63990100000000000000001a"
+            },
+            "address": "0x000000000000000000000000000000000000001a",
+            "anonymized_at": null,
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "deletion_requested_at": null,
+            "deletion_scheduled_for": null,
+            "email": "member.26@example.invalid",
+            "id_firebase": "synthetic-firebase-26",
+            "market": "TH",
+            "mobile": "0800000026",
+            "mycashback_linked_ids": [],
+            "updatedAt": {
+              "$date": "2026-11-15T05:14:00.000Z"
+            },
+            "username": "synthetic_member_26"
+          }
+        }
+      ]
+    },
+    "activity": [],
+    "standInCalls": [],
+    "logs": []
+  }
+}

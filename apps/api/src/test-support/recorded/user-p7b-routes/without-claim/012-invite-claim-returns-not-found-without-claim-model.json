@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/user/referral-claim",
+    "body": {
+      "method": "email",
+      "value": "friend.one@example.invalid"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "36",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"24-pAM7DcJlRH9XPLhow+bd+PsdI9w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "filed": false,
+      "reason": "not_found"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "standInCalls": [],
+    "logs": []
+  }
+}

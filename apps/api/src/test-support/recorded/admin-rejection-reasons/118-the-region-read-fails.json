@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rejection-reasons/unmapped"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "134",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"86-87T/QyJ5GIItylKLFfU+l71t9tI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T06:58:00.000Z",
+      "path": "/admin/rejection-reasons/unmapped"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/rejection-reasons/unmapped -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "AdminRegion",
+        "method": "find",
+        "nth": 1,
+        "call": []
+      }
+    ],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

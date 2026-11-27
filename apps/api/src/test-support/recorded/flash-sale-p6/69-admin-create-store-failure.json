@@ -1,0 +1,62 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/flash-sales",
+    "body": {
+      "market": "KH",
+      "title": "Store down",
+      "subtitle": "Three hours only",
+      "startsAt": "2026-11-15T13:00:00+07:00",
+      "endsAt": "2026-11-15T16:00:00+07:00",
+      "enabled": true,
+      "items": [
+        {
+          "kind": "coupon",
+          "refId": "64c000000000000000000001"
+        },
+        {
+          "kind": "offer",
+          "refId": "64b000000000000000000001"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "119",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"77-2ldtWGAL9X5GlFnomq+FDvBYYQ4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/flash-sales"
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"op\":\"find\",\"command\":{\"find\":\"coupons\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c000000000000000000001\"}]},\"archived_at\":{\"$exists\":false}},\"projection\":{\"_id\":1,\"offer_id\":1}}}",
+      "{\"op\":\"find\",\"command\":{\"find\":\"offers\",\"filter\":{\"$and\":[{\"$or\":[{\"is_global\":true},{\"countries_iso\":{\"$in\":[\"KH\",\"INTERNATIONAL\",\"GLOBAL\"]}}]}],\"_id\":{\"$in\":[{\"$oid\":\"64b000000000000000000001\"}]}},\"projection\":{\"_id\":1,\"source\":1,\"offer_id\":1,\"merchant_id\":1}}}",
+      "{\"op\":\"update\",\"command\":{\"update\":\"flash_sale_market_locks\",\"updates\":[{\"q\":{\"_id\":\"KH\"},\"u\":{\"$setOnInsert\":{\"rev\":0}},\"upsert\":true}],\"ordered\":true}}",
+      "{\"op\":\"update\",\"command\":{\"update\":\"flash_sale_market_locks\",\"updates\":[{\"q\":{\"_id\":\"KH\"},\"u\":{\"$inc\":{\"rev\":1}},\"upsert\":true}],\"ordered\":true,\"autocommit\":false,\"startTransaction\":true}}",
+      "{\"op\":\"find\",\"command\":{\"find\":\"flash_sale_campaigns\",\"filter\":{\"market\":\"KH\",\"enabled\":true,\"starts_at\":{\"$lt\":{\"$date\":\"2026-11-15T09:00:00.000Z\"}},\"ends_at\":{\"$gt\":{\"$date\":\"2026-11-15T06:00:00.000Z\"}}},\"projection\":{\"_id\":1,\"title\":1,\"starts_at\":1,\"ends_at\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}}",
+      "{\"op\":\"insert\",\"command\":{\"insert\":\"flash_sale_campaigns\",\"documents\":[{\"market\":\"KH\",\"title\":\"Store down\",\"subtitle\":\"Three hours only\",\"starts_at\":{\"$date\":\"2026-11-15T06:00:00.000Z\"},\"ends_at\":{\"$date\":\"2026-11-15T09:00:00.000Z\"},\"enabled\":true,\"items\":[{\"kind\":\"coupon\",\"ref_id\":{\"$oid\":\"64c000000000000000000001\"},\"position\":0},{\"kind\":\"offer\",\"ref_id\":{\"$oid\":\"64b000000000000000000001\"},\"position\":1}],\"created_by\":\"recorder-admin\",\"updated_by\":\"recorder-admin\",\"_id\":{\"$oid\":\"6af93c504653500045000001\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}}",
+      "{\"op\":\"insert\",\"command\":{\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@gogocash.co\",\"action\":\"flash_sale.created\",\"entity_type\":\"flash_sale_campaign\",\"entity_id\":\"6af93c504653500045000001\",\"summary\":\"Created Flash Sale \\\"Store down\\\" for KH\",\"metadata\":{\"market\":\"KH\",\"starts_at\":\"2026-11-15T06:00:00.000Z\",\"ends_at\":\"2026-11-15T09:00:00.000Z\",\"enabled\":true,\"item_count\":2,\"scope_kind\":\"hq\"},\"_id\":{\"$oid\":\"6af93c504653500045000002\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}}",
+      "{\"op\":\"abortTransaction\",\"command\":{\"abortTransaction\":1,\"autocommit\":false}}"
+    ],
+    "warnings": [],
+    "tables": {
+      "campaigns": [],
+      "locks": [
+        {
+          "_id": "KH",
+          "rev": 7
+        }
+      ],
+      "activity": []
+    }
+  }
+}

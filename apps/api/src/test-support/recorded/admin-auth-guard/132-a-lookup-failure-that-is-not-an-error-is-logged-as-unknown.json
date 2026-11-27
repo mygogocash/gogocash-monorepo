@@ -1,0 +1,67 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/guard-probe/read",
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a001000000000000000002\",\"typ\":\"admin_access\",\"session_channel\":\"web\",\"email\":\"admin-2@example.invalid\",\"username\":\"Synthetic Admin 2\",\"role\":\"superadmin\",\"session_version\":3,\"iat\":4098409920,\"exp\":4098410820}>"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "157",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9d-GErm/4z4eVmW7qNr/VeL+kTLyJs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Admin session verification is temporarily unavailable.",
+      "timestamp": "2099-11-15T07:12:00.000Z",
+      "path": "/admin/guard-probe/read"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "Admin session lookup failed: unknown error"
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/guard-probe/read -> 503: Admin session verification is temporarily unavailable.",
+          "ServiceUnavailableException: Admin session verification is temporarily unavailable."
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [
+      {
+        "collection": "useradmins",
+        "method": "findOne",
+        "nth": 1,
+        "call": [
+          {
+            "_id": "13a001000000000000000002"
+          },
+          {
+            "projection": {
+              "email": 1,
+              "username": 1,
+              "role": 1,
+              "session_version": 1,
+              "scope": 1
+            }
+          }
+        ]
+      }
+    ],
+    "outbound": []
+  }
+}

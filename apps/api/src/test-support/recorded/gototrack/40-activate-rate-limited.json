@@ -1,0 +1,152 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/gototrack/activate",
+    "body": {
+      "merchantId": "merchant-shopee",
+      "source": "gototrack"
+    }
+  },
+  "response": {
+    "status": 429,
+    "headers": {
+      "content-length": "235",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"eb-jbbJkNGAdzC3wVu2puhf6IqehnU\"",
+      "retry-after": "60",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 429,
+      "message": "You're making requests too quickly. Please wait a moment and try again.",
+      "code": "RATE_LIMITED",
+      "retry_after_seconds": 60,
+      "bucket": "client",
+      "timestamp": "2099-11-15T05:00:00.000Z",
+      "path": "/gototrack/activate"
+    }
+  },
+  "effects": {
+    "warnings": [
+      [
+        "rate-limit hit gototrack:activate-mint::127.0.0.1 (10/10) bucket=client"
+      ]
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "gogosense_user_settings",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_detection_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_activation_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_screenshot_jobs",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "gototrack:activate-mint::127.0.0.1",
+          "$expr": {
+            "$lt": [
+              {
+                "$size": {
+                  "$filter": {
+                    "input": {
+                      "$ifNull": [
+                        "$hits",
+                        []
+                      ]
+                    },
+                    "as": "h",
+                    "cond": {
+                      "$gt": [
+                        "$$h",
+                        4098401940000
+                      ]
+                    }
+                  }
+                }
+              },
+              10
+            ]
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "hits": {
+                "$concatArrays": [
+                  {
+                    "$filter": {
+                      "input": {
+                        "$ifNull": [
+                          "$hits",
+                          []
+                        ]
+                      },
+                      "as": "h",
+                      "cond": {
+                        "$gt": [
+                          "$$h",
+                          4098401940000
+                        ]
+                      }
+                    }
+                  },
+                  [
+                    4098402000000
+                  ]
+                ]
+              },
+              "expiresAt": {
+                "$date": "2099-11-15T06:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "gototrack:activate-mint::127.0.0.1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "AnalyticsService.capture": [],
+    "TrackingTapService": [],
+    "rows:gogosense_user_settings": [],
+    "rows:gogosense_detection_events": [],
+    "rows:gogosense_activation_events": [],
+    "rows:gogosense_screenshot_jobs": []
+  }
+}

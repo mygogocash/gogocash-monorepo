@@ -1,0 +1,157 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/tracking-liveness/relink-scan"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "55",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"37-SHLeUDqB4t+9Eb6LzZUtVbbPJZM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "run_id": "6af953840401050902000001",
+      "status": "queued"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T06:39:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "tracking_liveness.relink_scan",
+        "entity_type": "tracking_liveness_run",
+        "entity_id": "6af953840401050902000001",
+        "summary": "Queued relink scan",
+        "metadata": {
+          "run_id": "6af953840401050902000001"
+        }
+      }
+    ],
+    "logs": [],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "status": "running",
+          "started_at": {
+            "$lt": {
+              "$date": "2026-11-15T06:19:00.000Z"
+            }
+          },
+          "kind": "relink_scan"
+        },
+        "update": {
+          "$set": {
+            "status": "failed",
+            "error_code": "JOB_STALE",
+            "finished_at": {
+              "$date": "2026-11-15T06:39:00.000Z"
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T06:39:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:39:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "involve_tracking_liveness_runs",
+        "document": {
+          "kind": "relink_scan",
+          "status": "queued",
+          "total": 0,
+          "completed": 0,
+          "error_code": null,
+          "started_at": null,
+          "finished_at": null,
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "country_set": [
+            "VN"
+          ],
+          "progressed_at": {
+            "$date": "2026-11-15T06:39:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T06:39:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T06:39:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "involve_tracking_liveness_runs": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af953840401050902000001"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "completed": 0,
+            "country_set": [
+              "VN"
+            ],
+            "createdAt": {
+              "$date": "2026-11-15T06:39:00.000Z"
+            },
+            "error_code": null,
+            "finished_at": null,
+            "kind": "relink_scan",
+            "progressed_at": {
+              "$date": "2026-11-15T06:39:00.000Z"
+            },
+            "started_at": null,
+            "status": "queued",
+            "total": 0,
+            "updatedAt": {
+              "$date": "2026-11-15T06:39:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "audit": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:39:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "tracking_liveness.relink_scan",
+          "entity_type": "tracking_liveness_run",
+          "entity_id": "6af953840401050902000001",
+          "summary": "Queued relink scan",
+          "metadata": {
+            "run_id": "6af953840401050902000001"
+          }
+        }
+      }
+    ],
+    "involve": [],
+    "alerts": []
+  }
+}

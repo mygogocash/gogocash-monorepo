@@ -4,6 +4,7 @@ import { Types } from 'mongoose';
 
 import { SupportInboxService } from './support-inbox.service';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
+import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
 import { LINE_PUSH_URL, LINE_REPLY_URL } from './support-provider-client';
@@ -2222,6 +2223,10 @@ function makeFakes(options?: {
       threadModel as never,
       messageModel as never,
       userModel as never,
+    ),
+    new MongoSupportInboxSendAdapter(
+      threadModel as never,
+      messageModel as never,
     ),
   );
 
