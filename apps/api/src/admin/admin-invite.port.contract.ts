@@ -38,7 +38,7 @@ export type ContractToken = {
   email: string;
   tokenHash: string;
   purpose: 'invite' | 'reset';
-  adminId?: string;
+  adminId?: string | null;
   sessionVersion?: number;
   role?: string | null;
   scope?: Row;
@@ -1014,6 +1014,19 @@ export function describeAdminInvitePortContract(
           sessionVersion: undefined,
           usedAt: used,
         });
+      });
+
+      it('answers the admin absent for a token stored with a null admin, never as text', async () => {
+        await h.store({
+          tokens: [
+            resetToken(2, EMAIL, 'hash-of-the-reset', { adminId: null }),
+          ],
+        });
+        const consumed = await h.run((tx) =>
+          h.port().consumeResetToken(consume(), tx),
+        );
+        expect(consumed).toMatchObject({ _id: contractId(2) });
+        expect(consumed?.adminId).toBeUndefined();
       });
 
       it('rolls back with its transaction, together with the account write', async () => {
