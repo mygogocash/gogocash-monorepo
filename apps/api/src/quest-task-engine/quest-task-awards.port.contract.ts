@@ -956,21 +956,27 @@ export function describeQuestTaskAwardsPortContract(
         type: 'add',
         action: 'quest_task_v2',
       });
+      // Fix round 4: the insert carries the whole effect the service sends
+      // (service :2014-2030), and each of its paths is read back as sent.
+      const referee = new Types.ObjectId();
+      const effect = (points: number) => ({
+        user_id: member,
+        referral_id: referee,
+        conversion_id: 0,
+        point: points,
+        type: 'add',
+        action: 'quest_task_v2',
+        idempotency_key: 'quest:key',
+      });
       const write = (points: number) => (tx: TransactionToken) =>
-        h.port().pointUpdateOne(
-          { idempotency_key: 'quest:key' },
-          {
-            $setOnInsert: {
-              idempotency_key: 'quest:key',
-              user_id: member,
-              point: points,
-              type: 'add',
-              action: 'quest_task_v2',
-            },
-          },
-          tx,
-          true,
-        );
+        h
+          .port()
+          .pointUpdateOne(
+            { idempotency_key: 'quest:key' },
+            { $setOnInsert: effect(points) },
+            tx,
+            true,
+          );
       const first = await run(write(25));
       expectPlainRow(first);
       expect(first).toMatchObject({ matchedCount: 0, upsertedCount: 1 });
@@ -986,16 +992,14 @@ export function describeQuestTaskAwardsPortContract(
       ).toMatchObject({ point: 5, user_id: other });
       expect(
         points.find((row) => row.idempotency_key === 'quest:key'),
-      ).toMatchObject({ point: 25, user_id: member });
+      ).toMatchObject(effect(25));
       const read = await run((tx) =>
         h.port().pointFindOne({ idempotency_key: 'quest:key' }, null, tx),
       );
       expectPlainRow(read);
-      expect(read).toMatchObject({
-        idempotency_key: 'quest:key',
-        point: 25,
-        type: 'add',
-      });
+      expect(read).toMatchObject(effect(25));
+      // The service's own ledger check accepts the row it inserted.
+      expect(assertSamePointLedgerEffect(read, effect(25))).toBe(read);
       expect(
         await h
           .port()
@@ -1116,6 +1120,160 @@ export function describeQuestTaskAwardsPortContract(
       expectPlainRow(inserted);
       expect(inserted).toMatchObject({ matchedCount: 0, upsertedCount: 1 });
       expect(await h.stored('progress')).toHaveLength(1);
+    });
+
+    it('stores every path a progress upsert sets when it inserts, the immutable ones included, so both caps count the row', async () => {
+      // Fix round 4 (M-new-2): the first progress write of a task inserts
+      // the row by its identity (service :2154-2180, upsert
+      // !previousProgress). Mongoose moves each immutable $set path to
+      // $setOnInsert, so only this insert writes beneficiary_user_id,
+      // referee_user_id, task_type and config_revision, the four the filter
+      // does not hold. The award cap counts rows by beneficiary_user_id and
+      // task_type (:1612-1620), and the referral cap counts distinct
+      // referee_user_id (:1669-1679). A store that dropped one on the insert
+      // would under-count a cap and let a later award pass it. Only a
+      // reversal sends compensated_at, and it follows a stored award, so no
+      // insert sends it.
+      const referee = new Types.ObjectId();
+      const identity = {
+        quest_id: new Types.ObjectId(),
+        task_key: 'invite',
+        progress_scope_key: `referral:${member.toHexString()}:${referee.toHexString()}:join`,
+      };
+      const sent = {
+        ...identity,
+        beneficiary_user_id: member,
+        referee_user_id: referee,
+        task_type: 'friend_referral',
+        current_value: 1,
+        target_value: 1,
+        completed: true,
+        active_award: true,
+        award_epoch: 0,
+        active_awarded_points: 30,
+        active_gogopass_bonus_points: 5,
+        cap_reached: false,
+        cap_reason: null,
+        config_revision: 2,
+        completed_at: new Date('2026-07-17T05:00:00.000Z'),
+      };
+      const inserted = await run((tx) =>
+        h.port().progressUpdateOne(identity, { $set: sent }, tx, true),
+      );
+      expectPlainRow(inserted);
+      expect(inserted).toMatchObject({ matchedCount: 0, upsertedCount: 1 });
+      const stored = await h.stored('progress');
+      expect(stored).toHaveLength(1);
+      expect(stored[0]).toMatchObject(sent);
+      // The two caps' own reads, as the service sends them, count the row.
+      const awards = await run((tx) =>
+        h.port().progressCount(
+          {
+            quest_id: identity.quest_id,
+            beneficiary_user_id: member,
+            task_type: { $ne: 'brand_purchase' },
+            ...everAwarded,
+          },
+          tx,
+        ),
+      );
+      expect(awards).toBe(1);
+      const referees = await run((tx) =>
+        h.port().progressDistinct(
+          'referee_user_id',
+          {
+            quest_id: identity.quest_id,
+            task_type: 'friend_referral',
+            beneficiary_user_id: member,
+            referee_user_id: { $exists: true },
+            ...everAwarded,
+          },
+          tx,
+        ),
+      );
+      expect(referees.map(String)).toEqual([String(referee)]);
+    });
+
+    it('keeps the immutable paths of a progress row an upsert matches, and writes its other targets', async () => {
+      // Fix round 4 (note 1 of the re-check at 33c40948e2): an upsert that
+      // matches writes no immutable path either, as Mongoose moves each one
+      // to $setOnInsert. The row keeps config_revision 1 and stays without
+      // referee_user_id when the write sends both through the identity
+      // filter the service upserts by. The service reads the row by that
+      // identity in the same transaction first, so it does not reach this
+      // case today; the two stores must still agree on it.
+      const referee = new Types.ObjectId();
+      const identity = {
+        quest_id: new Types.ObjectId(),
+        task_key: 'invite',
+        progress_scope_key: `referral:${member.toHexString()}:${referee.toHexString()}:join`,
+      };
+      const target = new Types.ObjectId();
+      const storedRow = {
+        ...identity,
+        beneficiary_user_id: member,
+        task_type: 'friend_referral',
+        current_value: 0,
+        target_value: 1,
+        completed: false,
+        active_award: false,
+        award_epoch: 0,
+        config_revision: 1,
+      };
+      await h.seed('progress', {
+        ...storedRow,
+        progress_scope_key: `referral:${member.toHexString()}:${other.toHexString()}:join`,
+      });
+      await h.seed('progress', { _id: target, ...storedRow });
+      const before = await h.stored('progress');
+      expect(before.find((row) => sameId(row._id, target))).not.toHaveProperty(
+        'referee_user_id',
+      );
+      const completedAt = new Date('2026-07-17T05:00:00.000Z');
+      const answer = await run((tx) =>
+        h.port().progressUpdateOne(
+          identity,
+          {
+            $set: {
+              ...identity,
+              beneficiary_user_id: member,
+              referee_user_id: referee,
+              task_type: 'friend_referral',
+              current_value: 1,
+              target_value: 1,
+              completed: true,
+              active_award: true,
+              award_epoch: 0,
+              active_awarded_points: 30,
+              active_gogopass_bonus_points: 5,
+              cap_reached: false,
+              cap_reason: null,
+              config_revision: 2,
+              completed_at: completedAt,
+            },
+          },
+          tx,
+          true,
+        ),
+      );
+      expectPlainRow(answer);
+      expect(answer).toMatchObject({ matchedCount: 1, upsertedCount: 0 });
+      const after = await h.stored('progress');
+      expect(after).toHaveLength(2);
+      const matched = after.find((row) => sameId(row._id, target));
+      expect(matched).toMatchObject({
+        ...storedRow,
+        current_value: 1,
+        completed: true,
+        active_award: true,
+        active_awarded_points: 30,
+        active_gogopass_bonus_points: 5,
+        completed_at: completedAt,
+      });
+      expect(matched).not.toHaveProperty('referee_user_id');
+      expect(after.filter((row) => !sameId(row._id, target))).toEqual(
+        before.filter((row) => !sameId(row._id, target)),
+      );
     });
 
     it('creates each $set target a matched progress row lacks, and keeps its immutable paths as stored', async () => {
@@ -1642,7 +1800,7 @@ export function describeQuestTaskAwardsPortContract(
     it('writes a conversion state once, then only through its version', async () => {
       const stateIdentity = {
         quest_id: new Types.ObjectId(),
-        task_key: 'shop',
+        task_key: 'spend',
         progress_scope_key: 'user:member',
         conversion_identity: 'conv-1',
       };
@@ -1652,25 +1810,29 @@ export function describeQuestTaskAwardsPortContract(
         high_water_version: 1,
         active_value: 0,
       });
+      // Fix round 4: the insert carries the whole $set the service sends
+      // for a first transition (service :1885-1897), and each of its paths
+      // is read back as sent.
+      const inserted = {
+        ...stateIdentity,
+        high_water_version: 1,
+        high_water_event_id: 'conversion:involve:default:C-1:transition:v1',
+        status: 'approved',
+        active_value: 2500,
+        ever_audience_qualified: true,
+        active_thb_minor: 2500,
+      };
       const first = await run((tx) =>
-        h.port().conversionUpdateOne(
-          stateIdentity,
-          {
-            $set: {
-              ...stateIdentity,
-              high_water_version: 1,
-              active_value: 1,
-            },
-          },
-          tx,
-          true,
-        ),
+        h
+          .port()
+          .conversionUpdateOne(stateIdentity, { $set: inserted }, tx, true),
       );
       expectPlainRow(first);
       expect(first).toMatchObject({ matchedCount: 0, upsertedCount: 1 });
       const created = (await h.stored('conversions')).find(
         (row) => row.conversion_identity === 'conv-1',
       ) as StoredRow;
+      expect(created).toMatchObject(inserted);
       const cas = (version: number) => ({
         _id: created._id,
         high_water_version: version,
@@ -1778,6 +1940,73 @@ export function describeQuestTaskAwardsPortContract(
       );
     });
 
+    it('keeps the immutable paths of a conversion state an upsert matches, and writes its other targets', async () => {
+      // Fix round 4 (note 1): the service upserts a state by its whole
+      // identity, which is the state's four immutable paths, so a matched
+      // upsert of its own could only send them with the values they hold.
+      // This $set names another conversion_identity, which the service never
+      // sends, so the rule can be seen: Mongoose moves an immutable $set path
+      // to $setOnInsert, and a matched upsert leaves the stored one as it is.
+      const stateIdentity = {
+        quest_id: new Types.ObjectId(),
+        task_key: 'spend',
+        progress_scope_key: `user:${member.toHexString()}`,
+        conversion_identity: 'conv-1',
+      };
+      const target = new Types.ObjectId();
+      const storedState = {
+        high_water_version: 1,
+        high_water_event_id: 'conversion:involve:default:C-1:transition:v1',
+        status: 'pending',
+        active_value: 0,
+        ever_audience_qualified: false,
+      };
+      await h.seed('conversions', {
+        ...stateIdentity,
+        ...storedState,
+        conversion_identity: 'conv-0-decoy',
+      });
+      await h.seed('conversions', {
+        _id: target,
+        ...stateIdentity,
+        ...storedState,
+      });
+      const before = await h.stored('conversions');
+      const written = {
+        high_water_version: 2,
+        high_water_event_id: 'conversion:involve:default:C-1:transition:v2',
+        status: 'approved',
+        active_value: 2500,
+        ever_audience_qualified: true,
+        active_thb_minor: 2500,
+      };
+      const answer = await run((tx) =>
+        h.port().conversionUpdateOne(
+          stateIdentity,
+          {
+            $set: {
+              ...stateIdentity,
+              conversion_identity: 'conv-renamed',
+              ...written,
+            },
+          },
+          tx,
+          true,
+        ),
+      );
+      expectPlainRow(answer);
+      expect(answer).toMatchObject({ matchedCount: 1, upsertedCount: 0 });
+      const after = await h.stored('conversions');
+      expect(after).toHaveLength(2);
+      expect(after.find((row) => sameId(row._id, target))).toMatchObject({
+        ...stateIdentity,
+        ...written,
+      });
+      expect(after.filter((row) => !sameId(row._id, target))).toEqual(
+        before.filter((row) => !sameId(row._id, target)),
+      );
+    });
+
     it('creates a contribution once and reads a positive one by _id only', async () => {
       // Decoys first, each failing one clause of the positive read and
       // sorting before the target in the unique index.
@@ -1794,14 +2023,24 @@ export function describeQuestTaskAwardsPortContract(
         'contributions',
         contribution({ progress_scope_key: 'user:0-decoy' }),
       );
-      await run((tx) =>
-        h
-          .port()
-          .contributionCreate(
-            contribution({ source_transition_version: 2, delta_value: 3 }),
-            tx,
-          ),
-      );
+      // Fix round 4: a spend contribution carries its snapshot's six FX
+      // paths at the top level too (service :1912-1924 and :392-399). The
+      // insert stores each path the schema holds as it was sent.
+      const fx = {
+        original_amount_minor: 2000,
+        original_currency: 'USD',
+        fx_rate_to_thb: 36.25,
+        fx_as_of: new Date('2026-07-16T00:00:00.000Z'),
+        fx_source: 'test:usd-thb',
+        normalized_thb_minor: 72500,
+      };
+      const sent = contribution({
+        source_transition_version: 2,
+        delta_value: 3,
+        ...fx,
+        snapshot: fx,
+      });
+      await run((tx) => h.port().contributionCreate(sent, tx));
       const duplicate = await run((tx) =>
         h
           .port()
@@ -1820,7 +2059,7 @@ export function describeQuestTaskAwardsPortContract(
       const created = (await h.stored('contributions')).filter(
         (row) => row.source_transition_version === 2,
       );
-      expect(created).toEqual([expect.objectContaining({ delta_value: 3 })]);
+      expect(created).toEqual([expect.objectContaining(sent)]);
       const found = await run((tx) =>
         h.port().contributionFindOne(
           {
@@ -1964,6 +2203,11 @@ export function describeQuestTaskAwardsPortContract(
         status: 'processing',
       };
       await run((tx) => h.port().ingestionCreate(doc, tx));
+      // Fix round 4: the claim stores each path it sends. The service reads
+      // status back to tell a finished event from one to retry (:867-872).
+      expect(await h.stored('ingestions')).toEqual([
+        expect.objectContaining(doc),
+      ]);
       const duplicate = await run((tx) =>
         h.port().ingestionCreate(doc, tx),
       ).then(
