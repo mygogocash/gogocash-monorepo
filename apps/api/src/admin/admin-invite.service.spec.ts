@@ -9,6 +9,8 @@ import {
   settleOnFakeClock,
   tokenInEmail,
 } from 'src/email/testing/fake-resend';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import { MongoAdminInviteAdapter } from './admin-invite.mongo.adapter';
 import { AdminInviteService } from './admin-invite.service';
 import { AdminController } from './admin.controller';
 import { ROLE_GRANT_FORBIDDEN_MESSAGE } from './admin-role-grant';
@@ -93,14 +95,14 @@ function makeService(over: {
     startSession: jest.fn().mockResolvedValue(session),
     ...over.connection,
   } as unknown as never;
+  // #6402 Part 17: the service reads and writes through its port; the real
+  // MongoDB adapter over these model stand-ins sends them the same calls.
   const service = new AdminInviteService(
-    userAdminModel,
-    tokenModel,
-    inviteStateModel,
+    new MongoAdminInviteAdapter(userAdminModel, tokenModel, inviteStateModel),
+    new MongoTransactionAdapter(connection),
     sendEmailService(sendEmail),
     config,
     { append, appendRequired } as never,
-    connection,
     new BrandedEmailRenderer({
       get: () => 'https://logo.test/gogocash-logo.png',
     } as never),
