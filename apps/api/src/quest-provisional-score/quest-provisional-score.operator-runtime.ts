@@ -23,6 +23,7 @@ import {
   Types,
 } from 'mongoose';
 import { LEASE_PORT_PROVIDER } from 'src/data-access/lease.mongo.adapter';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import {
@@ -53,6 +54,7 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { UserDataModule } from 'src/user/user-data.module';
 
 import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coordinator';
+import { QUEST_PROVISIONAL_SCORE_ENGINE_PROVIDER } from './quest-provisional-score.engine.mongo.adapter';
 import { canonicalQuestScoreProjectionEvidence } from './quest-provisional-score.evidence';
 import {
   QuestPointSourceRow,
@@ -2795,6 +2797,9 @@ export const QUEST_PROVISIONAL_SCORE_OPERATOR_MODELS = [
   },
 ];
 
+// The score service's ports, as QuestProvisionalScoreModule provides them
+// (#6929 review H1). The service needs the engine and the transaction port to
+// boot; without them this context built it from shifted positional arguments.
 const QUEST_PROVISIONAL_SCORE_OPERATOR_PROVIDERS: Provider[] = [
   DefaultQuestFxRateProvider,
   {
@@ -2802,6 +2807,8 @@ const QUEST_PROVISIONAL_SCORE_OPERATOR_PROVIDERS: Provider[] = [
     useExisting: DefaultQuestFxRateProvider,
   },
   LEASE_PORT_PROVIDER,
+  TRANSACTION_PORT_PROVIDER,
+  QUEST_PROVISIONAL_SCORE_ENGINE_PROVIDER,
   QuestProvisionalScoreCoordinator,
   QuestProvisionalScoreService,
   QuestProvisionalScoreOperatorRuntime,
