@@ -794,16 +794,6 @@ export class AccountRegistrationService {
     return { ...document, _id: String(document._id) };
   }
 
-  /** A stored row's terms date stays a Date when the port row stringifies it. */
-  private asDate(value: unknown): unknown {
-    if (value instanceof Date) return value;
-    if (typeof value === 'string') {
-      const parsed = new Date(value);
-      if (!Number.isNaN(parsed.getTime())) return parsed;
-    }
-    return value;
-  }
-
   private async deleteOwnedRegistrationAcceptance(
     userId: string,
     user: Record<string, unknown>,
@@ -826,7 +816,7 @@ export class AccountRegistrationService {
   ): Promise<void> {
     const version = user.terms_version_accepted;
     const contentSha256 = user.terms_content_sha256_accepted;
-    const acceptedAt = this.asDate(user.terms_accepted_at);
+    const acceptedAt = user.terms_accepted_at;
     if (
       typeof version !== 'string' ||
       typeof contentSha256 !== 'string' ||
@@ -854,7 +844,7 @@ export class AccountRegistrationService {
   ): Promise<void> {
     const version = user.terms_version_accepted as string;
     const contentSha256 = user.terms_content_sha256_accepted as string;
-    const acceptedAt = this.asDate(user.terms_accepted_at) as Date;
+    const acceptedAt = user.terms_accepted_at as Date;
     await this.registration.insertTermsDecision(
       { userId, version, contentSha256, acceptedAt },
       tx,

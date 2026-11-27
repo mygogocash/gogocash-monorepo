@@ -42,9 +42,22 @@ function duplicate(): Error {
   });
 }
 
-/** A clone in this realm. `structuredClone` can land on another prototype. */
+/**
+ * A clone in this realm that keeps Dates, as MongoDB answers them.
+ * `structuredClone` can land on another prototype, and a JSON round trip
+ * turns every Date into its ISO string.
+ */
 function copy<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
+  if (value instanceof Date) return new Date(value.getTime()) as T;
+  if (Array.isArray(value)) return value.map((item) => copy(item)) as T;
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, inner] of Object.entries(value)) {
+      if (inner !== undefined) out[key] = copy(inner);
+    }
+    return out as T;
+  }
+  return value;
 }
 
 class FakeAccountRegistrationStore extends AccountRegistrationPort {

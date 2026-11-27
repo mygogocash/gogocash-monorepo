@@ -60,7 +60,28 @@ function user(
   firebase: string,
   email: string,
 ): RegistrationUserWrite {
-  return { _id: id, id_firebase: firebase, email };
+  return {
+    _id: id,
+    id_firebase: firebase,
+    email,
+    terms_accepted_at: ACCEPTED,
+    sessions_revoked_at: LATER,
+  };
+}
+
+/**
+ * Callers get Dates, as before the move: a port row answers each stored
+ * date as a Date, never its ISO string (`firebaseLoginPredatesRevocation`
+ * and the terms evidence check read them).
+ */
+function expectDates(row: Record<string, unknown> | null | undefined): void {
+  expect(row?.terms_accepted_at).toBeInstanceOf(Date);
+  expect((row?.terms_accepted_at as Date).getTime()).toBe(ACCEPTED.getTime());
+  expect(row?.sessions_revoked_at).toBeInstanceOf(Date);
+  expect((row?.sessions_revoked_at as Date).getTime()).toBe(LATER.getTime());
+  for (const key of ['createdAt', 'updatedAt']) {
+    if (row && key in row) expect(row[key]).toBeInstanceOf(Date);
+  }
 }
 
 function transition(id: string, eventId: string): RegistrationTransitionWrite {
@@ -116,6 +137,7 @@ export function describeAccountRegistrationPortContract(
       expect(found?.email).toBe('member@example.com');
       expectPlainRow(found);
       expect(bsonPaths(found)).toEqual([]);
+      expectDates(found);
       expect(
         await port().findUserByFirebase('firebase-decoy', null),
       ).toMatchObject({
@@ -136,6 +158,7 @@ export function describeAccountRegistrationPortContract(
       expect(found?.id_firebase).toBe('firebase-member');
       expectPlainRow(found);
       expect(bsonPaths(found)).toEqual([]);
+      expectDates(found);
       expect(await port().findUserById(DECOY, null)).toMatchObject({
         id_firebase: 'firebase-decoy',
       });
@@ -153,6 +176,7 @@ export function describeAccountRegistrationPortContract(
       expect(created?._id).toBe(MEMBER);
       expectPlainRow(created);
       expect(bsonPaths(created)).toEqual([]);
+      expectDates(created);
       const rows = await stored();
       expect(firebaseIds(rows.users)).toEqual([
         'firebase-decoy',
@@ -205,6 +229,7 @@ export function describeAccountRegistrationPortContract(
       expect(saved?._id).toBe(MEMBER);
       expectPlainRow(saved);
       expect(bsonPaths(saved)).toEqual([]);
+      expectDates(saved);
       expect(firebaseIds((await stored()).users)).toEqual([
         'firebase-decoy',
         'firebase-member',
