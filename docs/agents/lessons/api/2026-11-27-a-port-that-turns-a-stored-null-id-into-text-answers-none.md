@@ -1,0 +1,5 @@
+# A port that turns a stored id into text answers none for a stored null, never "null"
+
+- Lesson: When an adapter answers an ObjectId field as text, map a stored null or missing value to none before `String()`: `row.adminId == null ? undefined : String(row.adminId)`. `String(null)` is the text `"null"`, which is truthy, so a service guard such as `if (!rec?.adminId)` that refused the hydrated row lets the text through, and the next write is sent with an id that is no id. Pin it in the contract with a row stored with a null id and with one stored without it, both answering none. This is the reading side of [the `new Types.ObjectId(null)` lesson](2026-11-25-new-types-objectid-null-mints-a-random-id.md), and a sibling of [the non-text id shapes lesson](2026-11-23-probe-subdocument-objectid-shapes-when-port-stringifies-ids.md).
+- Why: In #7093 `consumeResetToken` answers the reset token's admin as text. The mutant that wrote `String(rec.adminId)` failed two contract tests on MongoDB and on the stand-in, and the recorded step 406 (a token with no admin, refused with nothing committed) by an answer.
+- Source: #7093
