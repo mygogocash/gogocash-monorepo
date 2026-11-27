@@ -309,7 +309,13 @@ export function useRecordedApp(
       }),
     RECORDED_TEARDOWN_HOOK_TIMEOUT_MS,
   );
-  return { replay, connection, server };
+  return {
+    replay,
+    connection,
+    server,
+    /** The Nest app, for service-call steps a route does not reach. */
+    nestApp: () => started!.app,
+  };
 }
 
 function setEnv(key: string, value: string | undefined): void {

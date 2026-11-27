@@ -93,6 +93,10 @@ const at = (minute: number) => new Date(Date.UTC(2026, 10, 15, 5, minute));
 const LIST_FIELDS = BRAND_PAGE_OFFER_FIELDS.split(' ');
 const HEALTH_FIELDS = LINK_HEALTH_FIELDS.split(' ');
 const PAGE_FIELDS = BRAND_PAGE_BRAND_FIELDS.split(' ');
+const AUTO_PICK_CANDIDATE_FIELDS =
+  '_id brand_id source offer_name offer_name_display countries countries_iso is_global disabled status partner_availability cashback_allowed'.split(
+    ' ',
+  );
 
 /** The keys of a stored row that a projection names (`_id` always). */
 const namedKeys = (row: Row, fields: readonly string[]) =>
@@ -1071,6 +1075,439 @@ export function describeBrandPagesPortContract(
       });
     });
 
+    describe('brandsWithSavedProgramOrders', () => {
+      it('answers only brands with a saved order; a brand whose order list is empty or absent is left out', async () => {
+        await h.store(
+          'brands',
+          brand(2, { program_orders: [] }),
+          brand(4),
+          brand(1, {
+            program_orders: [storedOrder(order('TH', [offerId(1)], null, 1))],
+          }),
+          brand(3, {
+            program_orders: [storedOrder(order('SG', [offerId(2)], null, 2))],
+          }),
+        );
+
+        expect(await port.brandsWithSavedProgramOrders()).toEqual([
+          brandId(1),
+          brandId(3),
+        ]);
+      });
+    });
+
+    describe('brandForProgramTakeover', () => {
+      it('answers the named brand with its orders, cut to the fields the check names; its twin is left out', async () => {
+        const twin = brand(2);
+        const entry = order('TH', [offerId(1)], offerId(1), 1);
+        const target = brand(1, { program_orders: [storedOrder(entry)] });
+        await h.store('brands', twin, target);
+
+        expect(await port.brandForProgramTakeover(brandId(1))).toEqual({
+          _id: brandId(1),
+          brand_name: target.brand_name,
+          program_orders: [entry],
+        });
+        expect(
+          await port.brandForProgramTakeover(twinOf(brandId(1))),
+        ).toBeNull();
+      });
+
+      it('keeps a stored null in_use_offer_id apart from a missing one', async () => {
+        const withNull = order('TH', [offerId(1)], null, 1);
+        const withMissing = without(
+          order('SG', [offerId(2)], null, 2),
+          'in_use_offer_id',
+        );
+        await h.store(
+          'brands',
+          brand(1, {
+            program_orders: [
+              storedOrder(withNull),
+              {
+                country: 'SG',
+                offer_ids: [oid(offerId(2))],
+                set_by: withMissing.set_by,
+                set_at: withMissing.set_at,
+              },
+            ],
+          }),
+        );
+
+        const row = await port.brandForProgramTakeover(brandId(1));
+
+        expect(row?.program_orders).toHaveLength(2);
+        expect(row?.program_orders?.[0].in_use_offer_id).toBeNull();
+        expect(row?.program_orders?.[1].in_use_offer_id).toBeUndefined();
+      });
+    });
+
+    describe('offersForProgramTakeover', () => {
+      it('answers every link of the brand, including partner_hidden_reason; another brand is left out', async () => {
+        await h.store(
+          'offers',
+          offer(1, {
+            brand_id: oid(brandId(1)),
+            partner_hidden_reason: 'mint_failures',
+          }),
+          offer(2, { brand_id: oid(brandId(2)) }),
+        );
+
+        const rows = await port.offersForProgramTakeover(brandId(1));
+        expect(rows).toHaveLength(1);
+        expect(rows[0]._id).toBe(offerId(1));
+        expect(rows[0].partner_hidden_reason).toBe('mint_failures');
+      });
+    });
+
+    describe('multiLinkAutoPickCandidates', () => {
+      it('answers only live partner links with a brand id across every partner source, cut to the auto-pick fields; decoys are left out', async () => {
+        const wanted = [
+          offer(10, {
+            brand_id: oid(brandId(1)),
+            source: 'involve',
+            countries_iso: ['TH'],
+            disabled: false,
+            partner_availability: 'available',
+            cashback_allowed: true,
+            is_global: false,
+          }),
+          offer(11, {
+            brand_id: oid(brandId(1)),
+            source: 'optimise',
+            countries_iso: ['SG'],
+            disabled: false,
+            partner_availability: 'available',
+            cashback_allowed: true,
+            is_global: false,
+          }),
+          offer(12, {
+            brand_id: oid(brandId(2)),
+            source: 'accesstrade',
+            countries_iso: ['MY'],
+            disabled: false,
+            partner_availability: 'available',
+            cashback_allowed: true,
+            is_global: false,
+          }),
+        ];
+        await h.store(
+          'offers',
+          // Decoys stored before the targets, one per filter clause:
+          offer(1, { brand_id: null, source: 'involve' }),
+          without(offer(2, { source: 'involve' }), 'brand_id'),
+          offer(3, { brand_id: oid(brandId(1)), source: 'impact' }),
+          offer(4, {
+            brand_id: oid(brandId(1)),
+            source: 'involve',
+            disabled: true,
+          }),
+          offer(5, {
+            brand_id: oid(brandId(1)),
+            source: 'involve',
+            status: 'pending_review',
+          }),
+          offer(6, {
+            brand_id: oid(brandId(1)),
+            source: 'involve',
+            status: 'rejected',
+          }),
+          offer(7, {
+            brand_id: oid(brandId(1)),
+            source: 'involve',
+            partner_availability: 'unavailable',
+          }),
+          offer(8, {
+            brand_id: oid(brandId(1)),
+            source: 'involve',
+            cashback_allowed: false,
+          }),
+          ...wanted,
+        );
+
+        const rows = await port.multiLinkAutoPickCandidates();
+
+        expect(rows.map((row) => row._id)).toEqual([
+          offerId(10),
+          offerId(11),
+          offerId(12),
+        ]);
+        rows.forEach((row, i) =>
+          expectExactPortRow(
+            row,
+            namedKeys(wanted[i], AUTO_PICK_CANDIDATE_FIELDS),
+          ),
+        );
+        expect(rows.map((row) => row.countries_iso)).toEqual([
+          ['TH'],
+          ['SG'],
+          ['MY'],
+        ]);
+      });
+    });
+
+    describe('brandIdsOfOffers', () => {
+      it('answers the brand id of each offer named, as text; an offer not named is left out', async () => {
+        await h.store(
+          'offers',
+          offer(1, { brand_id: oid(brandId(1)) }),
+          offer(2, { brand_id: oid(brandId(2)) }),
+        );
+
+        expect(await port.brandIdsOfOffers([offerId(1)])).toEqual([brandId(1)]);
+      });
+    });
+
+    describe('brandIdOfOffer', () => {
+      it('answers one offer brand id as text; a twin id stored before it is not answered', async () => {
+        await h.store(
+          'offers',
+          offer(2),
+          offer(1, { brand_id: oid(brandId(1)) }),
+        );
+
+        expect(await port.brandIdOfOffer(offerId(1))).toBe(brandId(1));
+        expect(await port.brandIdOfOffer(twinOf(offerId(1)))).toBeNull();
+      });
+    });
+
+    describe('brandsWithOfferInProgramOrders', () => {
+      it('answers only brands whose saved orders name the offer; another brand is left out', async () => {
+        await h.store(
+          'brands',
+          brand(1, {
+            program_orders: [storedOrder(order('TH', [offerId(1)], null, 1))],
+          }),
+          brand(2, {
+            program_orders: [storedOrder(order('SG', [offerId(2)], null, 2))],
+          }),
+        );
+
+        expect(await port.brandsWithOfferInProgramOrders(offerId(1))).toEqual([
+          brandId(1),
+        ]);
+      });
+    });
+
+    describe('moveProgramInUseSnapshot', () => {
+      it('moves only the matching brand and country when the snapshot matches, leaving decoys and twins untouched', async () => {
+        const th = order('TH', [offerId(1), offerId(2)], offerId(1), 1);
+        const sg = order('SG', [offerId(1), offerId(2)], offerId(1), 1);
+        const twin = brand(8, {
+          _id: oid(twinOf(brandId(1))),
+          brand_slug: 'synthetic-twin',
+          program_orders: [storedOrder(th)],
+        });
+        const other = brand(2, { program_orders: [storedOrder(th)] });
+        await h.store(
+          'brands',
+          twin,
+          other,
+          brand(1, { program_orders: [storedOrder(sg), storedOrder(th)] }),
+        );
+
+        expect(
+          await port.moveProgramInUseSnapshot(brandId(1), {
+            country: 'TH',
+            setAt: th.set_at ?? null,
+            knownPrevious: true,
+            previousInUseOfferId: offerId(1),
+            nextInUseOfferId: offerId(2),
+          }),
+        ).toBe(true);
+
+        const rows = await port.brandForProgramTakeover(brandId(1));
+        expect(rows?.program_orders?.[0]?.in_use_offer_id).toBe(offerId(1));
+        expect(rows?.program_orders?.[1]?.in_use_offer_id).toBe(offerId(2));
+        expect(await storedById('brands', twinOf(brandId(1)))).toEqual(twin);
+        expect(await storedById('brands', brandId(2))).toEqual(other);
+      });
+
+      it('leaves the snapshot unchanged when set_at or in_use_offer_id no longer matches', async () => {
+        const saved = order('TH', [offerId(1), offerId(2)], offerId(1), 1);
+        await h.store(
+          'brands',
+          brand(1, { program_orders: [storedOrder(saved)] }),
+        );
+
+        await port.moveProgramInUseSnapshot(brandId(1), {
+          country: 'TH',
+          setAt: at(2),
+          knownPrevious: true,
+          previousInUseOfferId: offerId(1),
+          nextInUseOfferId: offerId(2),
+        });
+        await port.moveProgramInUseSnapshot(brandId(1), {
+          country: 'TH',
+          setAt: saved.set_at ?? null,
+          knownPrevious: true,
+          previousInUseOfferId: offerId(9),
+          nextInUseOfferId: offerId(2),
+        });
+
+        const rows = await port.brandForProgramTakeover(brandId(1));
+        expect(rows?.program_orders?.[0]?.in_use_offer_id).toBe(offerId(1));
+      });
+
+      it('matches missing in_use_offer_id when knownPrevious is false, and leaves a stored null untouched', async () => {
+        const missing = {
+          country: 'TH',
+          offer_ids: [oid(offerId(1)), oid(offerId(2))],
+          set_by: 'synthetic-admin-1@example.invalid',
+          set_at: at(1),
+        };
+        const storedNull = storedOrder(
+          order('TH', [offerId(1), offerId(2)], null, 1),
+        );
+        await h.store(
+          'brands',
+          brand(1, { program_orders: [missing] }),
+          brand(2, { program_orders: [storedNull] }),
+        );
+
+        await port.moveProgramInUseSnapshot(brandId(1), {
+          country: 'TH',
+          setAt: at(1),
+          knownPrevious: false,
+          previousInUseOfferId: null,
+          nextInUseOfferId: offerId(2),
+        });
+        await port.moveProgramInUseSnapshot(brandId(2), {
+          country: 'TH',
+          setAt: at(1),
+          knownPrevious: false,
+          previousInUseOfferId: null,
+          nextInUseOfferId: offerId(2),
+        });
+
+        expect(
+          (await port.brandForProgramTakeover(brandId(1)))?.program_orders?.[0]
+            ?.in_use_offer_id,
+        ).toBe(offerId(2));
+        expect(
+          (await port.brandForProgramTakeover(brandId(2)))?.program_orders?.[0]
+            ?.in_use_offer_id,
+        ).toBeNull();
+      });
+
+      it('matches a stored null when knownPrevious is true with null previousInUseOfferId', async () => {
+        const saved = order('TH', [offerId(1), offerId(2)], null, 1);
+        await h.store(
+          'brands',
+          brand(1, { program_orders: [storedOrder(saved)] }),
+        );
+
+        await port.moveProgramInUseSnapshot(brandId(1), {
+          country: 'TH',
+          setAt: at(1),
+          knownPrevious: true,
+          previousInUseOfferId: null,
+          nextInUseOfferId: offerId(2),
+        });
+
+        expect(
+          (await port.brandForProgramTakeover(brandId(1)))?.program_orders?.[0]
+            ?.in_use_offer_id,
+        ).toBe(offerId(2));
+      });
+
+      it('stores null (not an ObjectId) when nextInUseOfferId is null', async () => {
+        const saved = order('TH', [offerId(1), offerId(2)], offerId(1), 1);
+        await h.store(
+          'brands',
+          brand(1, { program_orders: [storedOrder(saved)] }),
+        );
+
+        await port.moveProgramInUseSnapshot(brandId(1), {
+          country: 'TH',
+          setAt: at(1),
+          knownPrevious: true,
+          previousInUseOfferId: offerId(1),
+          nextInUseOfferId: null,
+        });
+
+        const stored = await storedById('brands', brandId(1));
+        expect(
+          (stored?.program_orders as Array<{ in_use_offer_id?: unknown }>)?.[0]
+            ?.in_use_offer_id,
+        ).toBeNull();
+      });
+
+      it('matches missing or null set_at when setAt is null (step 19 shape)', async () => {
+        const missingSetAt = {
+          country: 'TH',
+          offer_ids: [oid(offerId(1)), oid(offerId(2))],
+          in_use_offer_id: oid(offerId(1)),
+          set_by: 'synthetic-admin-1@example.invalid',
+        };
+        const nullSetAt = {
+          country: 'SG',
+          offer_ids: [oid(offerId(1)), oid(offerId(2))],
+          in_use_offer_id: oid(offerId(1)),
+          set_by: 'synthetic-admin-1@example.invalid',
+          set_at: null,
+        };
+        const datedSetAt = storedOrder(
+          order('MY', [offerId(1), offerId(2)], offerId(1), 1),
+        );
+        await h.store(
+          'brands',
+          brand(1, { program_orders: [missingSetAt, nullSetAt, datedSetAt] }),
+        );
+
+        await expect(
+          port.moveProgramInUseSnapshot(brandId(1), {
+            country: 'TH',
+            setAt: null,
+            knownPrevious: true,
+            previousInUseOfferId: offerId(1),
+            nextInUseOfferId: offerId(2),
+          }),
+        ).resolves.toBe(true);
+        await expect(
+          port.moveProgramInUseSnapshot(brandId(1), {
+            country: 'SG',
+            setAt: null,
+            knownPrevious: true,
+            previousInUseOfferId: offerId(1),
+            nextInUseOfferId: offerId(2),
+          }),
+        ).resolves.toBe(true);
+        await port.moveProgramInUseSnapshot(brandId(1), {
+          country: 'MY',
+          setAt: null,
+          knownPrevious: true,
+          previousInUseOfferId: offerId(1),
+          nextInUseOfferId: offerId(2),
+        });
+
+        const row = await port.brandForProgramTakeover(brandId(1));
+        expect(row?.program_orders?.[0]?.in_use_offer_id).toBe(offerId(2));
+        expect(row?.program_orders?.[1]?.in_use_offer_id).toBe(offerId(2));
+        expect(row?.program_orders?.[2]?.in_use_offer_id).toBe(offerId(1));
+      });
+
+      it('answers false and writes nothing when no brand has the id', async () => {
+        const other = brand(2, {
+          program_orders: [
+            storedOrder(order('TH', [offerId(1), offerId(2)], offerId(1), 1)),
+          ],
+        });
+        await h.store('brands', other);
+
+        await expect(
+          port.moveProgramInUseSnapshot(brandId(1), {
+            country: 'TH',
+            setAt: at(1),
+            knownPrevious: true,
+            previousInUseOfferId: offerId(1),
+            nextInUseOfferId: offerId(2),
+          }),
+        ).resolves.toBe(false);
+        expect(await h.stored('brands')).toEqual([other]);
+      });
+    });
+
     // -----------------------------------------------------------------
     // A store that is down
     // -----------------------------------------------------------------
@@ -1184,5 +1621,26 @@ const EVERY_CALL: Array<[string, (p: BrandPagesPort) => Promise<unknown>]> = [
   [
     'takeBackSystemPick',
     (p) => p.takeBackSystemPick(brandId(1), systemPick('TH', offerId(1))),
+  ],
+  ['brandsWithSavedProgramOrders', (p) => p.brandsWithSavedProgramOrders()],
+  ['brandForProgramTakeover', (p) => p.brandForProgramTakeover(brandId(1))],
+  ['offersForProgramTakeover', (p) => p.offersForProgramTakeover(brandId(1))],
+  ['multiLinkAutoPickCandidates', (p) => p.multiLinkAutoPickCandidates()],
+  ['brandIdsOfOffers', (p) => p.brandIdsOfOffers([offerId(1)])],
+  ['brandIdOfOffer', (p) => p.brandIdOfOffer(offerId(1))],
+  [
+    'brandsWithOfferInProgramOrders',
+    (p) => p.brandsWithOfferInProgramOrders(offerId(1)),
+  ],
+  [
+    'moveProgramInUseSnapshot',
+    (p) =>
+      p.moveProgramInUseSnapshot(brandId(1), {
+        country: 'TH',
+        setAt: at(1),
+        knownPrevious: true,
+        previousInUseOfferId: offerId(1),
+        nextInUseOfferId: offerId(2),
+      }),
   ],
 ];

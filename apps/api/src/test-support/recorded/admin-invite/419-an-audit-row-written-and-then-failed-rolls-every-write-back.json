@@ -1,0 +1,109 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "resetPassword",
+    "token": "<reset token 64>",
+    "email": "reset.admin@example.invalid",
+    "password": "<password B>"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down after the write"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "admintokens",
+        "filter": {
+          "tokenHash": "<sha256 of reset token 64>",
+          "purpose": "reset",
+          "email": "reset.admin@example.invalid",
+          "usedAt": null,
+          "expiresAt": {
+            "$gt": {
+              "$date": "2099-11-15T11:59:00.000Z"
+            }
+          }
+        },
+        "update": {
+          "$set": {
+            "usedAt": {
+              "$date": "2099-11-15T11:59:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-11-15T11:59:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "update",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "17a001000000000000000004"
+          },
+          "session_version": 3
+        },
+        "update": {
+          "$inc": {
+            "session_version": 1
+          },
+          "$set": {
+            "password": "<bcrypt, cost 10, of password B>",
+            "updatedAt": {
+              "$date": "2099-11-15T11:59:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-15T11:59:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "17a001000000000000000004",
+          "actor_label": "reset.admin@example.invalid",
+          "action": "admin_user.password_reset",
+          "entity_type": "admin_user",
+          "entity_id": "17a001000000000000000004",
+          "summary": "Reset password for admin user reset.admin@example.invalid",
+          "metadata": {
+            "email": "reset.admin@example.invalid"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "wire": [
+      "findAndModify admintokens {\"findAndModify\":\"admintokens\",\"query\":{\"tokenHash\":\"<sha256 of reset token 64>\",\"purpose\":\"reset\",\"email\":\"reset.admin@example.invalid\",\"usedAt\":null,\"expiresAt\":{\"$gt\":{\"$date\":\"2099-11-15T11:59:00.000Z\"}}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"usedAt\":{\"$date\":\"2099-11-15T11:59:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T11:59:00.000Z\"}}},\"autocommit\":false,\"startTransaction\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T11:59:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"17a001000000000000000004\",\"actor_label\":\"reset.admin@example.invalid\",\"action\":\"admin_user.password_reset\",\"entity_type\":\"admin_user\",\"entity_id\":\"17a001000000000000000004\",\"summary\":\"Reset password for admin user reset.admin@example.invalid\",\"metadata\":{\"email\":\"reset.admin@example.invalid\"},\"_id\":{\"$oid\":\"f449090401030a0103000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "update useradmins {\"update\":\"useradmins\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"17a001000000000000000004\"},\"session_version\":3},\"u\":{\"$inc\":{\"session_version\":1},\"$set\":{\"password\":\"<bcrypt, cost 10, of password B>\",\"updatedAt\":{\"$date\":\"2099-11-15T11:59:00.000Z\"}}}}],\"ordered\":true,\"autocommit\":false}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": [
+      {
+        "threwAfterWrite": "AdminActivityEvent.create"
+      }
+    ]
+  }
+}

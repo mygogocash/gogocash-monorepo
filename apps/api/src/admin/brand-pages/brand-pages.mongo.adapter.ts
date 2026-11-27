@@ -2,11 +2,13 @@ import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types, type Model } from 'mongoose';
 
+import { MULTI_LINK_PARTNER_SOURCES } from 'src/affiliate/multi-link-brands';
 import { brandSlugTakenFilter } from 'src/brand/brand-slug';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { mongoSetUpdate } from 'src/common/mongo-query';
 import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
+import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { plainRows } from 'src/offer/offer-plain-rows';
 import { Coupon } from 'src/offer/schemas/coupon.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -22,13 +24,34 @@ import {
   type BrandPageRow,
   type MainLinkEntry,
   type MainLinksChange,
+  type ProgramInUseSnapshot,
   type ProgramOrderEntry,
   type SystemPick,
   type SystemPickGuard,
+  type TakeoverBrandRow,
 } from './brand-pages.port';
 import { LINK_HEALTH_FIELDS } from './link-suggestion.util';
 
 const oid = (value: string): Types.ObjectId => new Types.ObjectId(value);
+
+const TAKEOVER_OFFER_FIELDS = `${BRAND_PAGE_OFFER_FIELDS} partner_hidden_reason`;
+const AUTO_PICK_CANDIDATE_FIELDS =
+  '_id brand_id source offer_name offer_name_display countries countries_iso is_global disabled status partner_availability cashback_allowed';
+
+const orderEntryOf = (row: Record<string, unknown>): ProgramOrderEntry => {
+  const offerIds = Array.isArray(row.offer_ids)
+    ? (row.offer_ids as unknown[]).map((id) => String(id))
+    : undefined;
+  const inUse = row.in_use_offer_id;
+  return {
+    country: String(row.country),
+    ...(offerIds ? { offer_ids: offerIds } : {}),
+    in_use_offer_id:
+      inUse === undefined ? undefined : inUse === null ? null : String(inUse),
+    ...(typeof row.set_by === 'string' ? { set_by: row.set_by } : {}),
+    ...(row.set_at instanceof Date ? { set_at: row.set_at } : {}),
+  };
+};
 
 const rowOf = <T>(row: unknown): T => plainRows([row])[0] as T;
 const rowsOf = <T>(rows: readonly unknown[]): T[] => plainRows(rows) as T[];
@@ -75,9 +98,11 @@ function replaceCountryEntries(
 }
 
 /**
- * `BrandPagesPort` on MongoDB (#6402 Part 40a): the `offers`, `brands`,
+ * `BrandPagesPort` on MongoDB (#6402 Part 40a & 40b): the `offers`, `brands`,
  * `coupons` and `feerates` collections. Each method sends the call
- * `BrandPagesService` sent before the move, call for call: the same filter,
+ * `BrandPagesService` (Part 40a) or `ProgramTakeoverService` and
+ * `MainLinkAutoPickCron` (Part 40b, the 8 new methods) sent before the move,
+ * call for call: the same filter,
  * projection, update and options, the same chain (`.lean()`, `.exec()`, or
  * the query awaited as it is), and the same number of arguments (the Brand
  * info write passes `{ session }` only in a transaction, and no third
@@ -161,6 +186,81 @@ export class MongoBrandPagesAdapter extends BrandPagesPort {
   async firstFeeRate(): Promise<Readonly<Record<string, unknown>> | null> {
     const row = await this.feeRateModel.findOne().lean().exec();
     return row ? rowOf<Readonly<Record<string, unknown>>>(row) : null;
+  }
+
+  async brandsWithSavedProgramOrders(): Promise<readonly string[]> {
+    const rows = await this.brandModel
+      .find({ 'program_orders.0': { $exists: true } }, '_id')
+      .lean();
+    return rowsOf<BrandPageRow>(rows).map((row) => row._id);
+  }
+
+  async brandForProgramTakeover(
+    brandId: string,
+  ): Promise<TakeoverBrandRow | null> {
+    const row = await this.brandModel
+      .findById(brandId, '_id brand_name program_orders')
+      .lean();
+    if (!row) return null;
+    const plain = rowOf<Record<string, unknown>>(row);
+    const orders = Array.isArray(plain.program_orders)
+      ? (plain.program_orders as Record<string, unknown>[]).map(orderEntryOf)
+      : undefined;
+    return {
+      _id: String(plain._id),
+      ...(typeof plain.brand_name === 'string'
+        ? { brand_name: plain.brand_name }
+        : {}),
+      ...(orders ? { program_orders: orders } : {}),
+    };
+  }
+
+  async offersForProgramTakeover(brandId: string): Promise<BrandPageRow[]> {
+    const rows = await this.offerModel
+      .find({ brand_id: oid(brandId) }, TAKEOVER_OFFER_FIELDS)
+      .lean();
+    return rowsOf<BrandPageRow>(rows);
+  }
+
+  async multiLinkAutoPickCandidates(): Promise<BrandPageRow[]> {
+    const rows = await this.offerModel
+      .find(
+        {
+          ...ACTIVE_OFFER_FILTER,
+          source: { $in: [...MULTI_LINK_PARTNER_SOURCES] },
+          brand_id: { $ne: null },
+        },
+        AUTO_PICK_CANDIDATE_FIELDS,
+      )
+      .lean();
+    return rowsOf<BrandPageRow>(rows);
+  }
+
+  async brandIdsOfOffers(
+    offerIds: readonly string[],
+  ): Promise<readonly string[]> {
+    const rows = await this.offerModel
+      .find({ _id: { $in: offerIds.map(oid) } }, 'brand_id')
+      .lean();
+    return rowsOf<BrandPageRow>(rows)
+      .map((row) => row.brand_id)
+      .filter((id): id is string => typeof id === 'string' && !!id);
+  }
+
+  async brandIdOfOffer(offerId: string): Promise<string | null> {
+    const row = await this.offerModel.findById(offerId, 'brand_id').lean();
+    if (!row) return null;
+    const brandId = rowOf<BrandPageRow>(row).brand_id;
+    return typeof brandId === 'string' && brandId ? brandId : null;
+  }
+
+  async brandsWithOfferInProgramOrders(
+    offerId: string,
+  ): Promise<readonly string[]> {
+    const rows = await this.brandModel
+      .find({ 'program_orders.offer_ids': oid(offerId) }, '_id')
+      .lean();
+    return rowsOf<BrandPageRow>(rows).map((row) => row._id);
   }
 
   // -------------------------------------------------------------------
@@ -327,6 +427,42 @@ export class MongoBrandPagesAdapter extends BrandPagesPort {
       ],
       { updatePipeline: true },
     );
+  }
+
+  async moveProgramInUseSnapshot(
+    brandId: string,
+    snapshot: ProgramInUseSnapshot,
+  ): Promise<boolean> {
+    const {
+      country,
+      setAt,
+      knownPrevious,
+      previousInUseOfferId,
+      nextInUseOfferId,
+    } = snapshot;
+    const nextStored = nextInUseOfferId === null ? null : oid(nextInUseOfferId);
+    const result = await this.brandModel.updateOne(
+      { _id: oid(brandId) },
+      {
+        $set: {
+          'program_orders.$[o].in_use_offer_id': nextStored,
+        },
+      },
+      {
+        arrayFilters: [
+          {
+            'o.country': country,
+            'o.set_at': setAt ?? null,
+            'o.in_use_offer_id': knownPrevious
+              ? previousInUseOfferId
+                ? oid(previousInUseOfferId)
+                : null
+              : { $exists: false },
+          },
+        ],
+      },
+    );
+    return Number(result?.modifiedCount) > 0;
   }
 }
 

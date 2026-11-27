@@ -124,7 +124,7 @@
 
 {"module":"golink","calls":2,"inTransaction":0}
 
-{"module":"gototrack","calls":19,"inTransaction":0}
+{"module":"gototrack","calls":15,"inTransaction":0}
 
 {"module":"home-layout","calls":2,"inTransaction":0}
 
@@ -134,7 +134,7 @@
 
 {"module":"involve-xtra","calls":10,"inTransaction":0}
 
-{"module":"legal-documents","calls":21,"inTransaction":10}
+{"module":"legal-documents","calls":20,"inTransaction":9}
 
 {"module":"market-availability","calls":7,"inTransaction":0}
 
@@ -152,7 +152,7 @@
 
 {"module":"optimise","calls":5,"inTransaction":0}
 
-{"module":"partner","calls":22,"inTransaction":0}
+{"module":"partner","calls":18,"inTransaction":0}
 
 {"module":"partner/chain","calls":1,"inTransaction":0}
 
@@ -172,7 +172,7 @@
 
 {"module":"quest-provisional-score","calls":63,"inTransaction":23}
 
-{"module":"quest-task-engine","calls":110,"inTransaction":66}
+{"module":"quest-task-engine","calls":95,"inTransaction":51}
 
 {"module":"saved","calls":9,"inTransaction":0}
 
@@ -182,7 +182,7 @@
 
 {"module":"sponsor","calls":43,"inTransaction":0}
 
-{"module":"support-inbox","calls":106,"inTransaction":0}
+{"module":"support-inbox","calls":104,"inTransaction":0}
 
 {"module":"tasks","calls":18,"inTransaction":0}
 

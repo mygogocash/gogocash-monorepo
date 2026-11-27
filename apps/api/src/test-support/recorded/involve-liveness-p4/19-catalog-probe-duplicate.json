@@ -1,0 +1,116 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/tracking-liveness/catalog-probe"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "160",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a0-xc1LtnMjPjy0t8AocgKkSqFMmNs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "A catalog tracking job is already running.",
+      "timestamp": "2026-11-15T05:19:00.000Z",
+      "path": "/admin/tracking-liveness/catalog-probe"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/tracking-liveness/catalog-probe -> 409: A catalog tracking job is already running.",
+          "HttpException: A catalog tracking job is already running."
+        ]
+      }
+    ],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "status": "running",
+          "started_at": {
+            "$lt": {
+              "$date": "2026-11-15T04:59:00.000Z"
+            }
+          },
+          "kind": "catalog_probe"
+        },
+        "update": {
+          "$set": {
+            "status": "failed",
+            "error_code": "JOB_STALE",
+            "finished_at": {
+              "$date": "2026-11-15T05:19:00.000Z"
+            },
+            "progressed_at": {
+              "$date": "2026-11-15T05:19:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:19:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "involve_tracking_liveness_runs",
+        "document": {
+          "kind": "catalog_probe",
+          "status": "queued",
+          "total": 0,
+          "completed": 0,
+          "error_code": null,
+          "started_at": null,
+          "finished_at": null,
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "country_set": "all",
+          "progressed_at": {
+            "$date": "2026-11-15T05:19:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:19:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:19:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "involve_tracking_liveness_runs",
+        "filter": {
+          "kind": "catalog_probe",
+          "status": {
+            "$in": [
+              "queued",
+              "running"
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "audit": [],
+    "involve": [],
+    "alerts": []
+  }
+}

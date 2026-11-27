@@ -10,6 +10,7 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { GototrackAgentController } from './gototrack-agent.controller';
 import { GototrackAgentService } from './gototrack-agent.service';
 import { GototrackController } from './gototrack.controller';
+import { GOTOTRACK_PORT_PROVIDER } from './gototrack.mongo.adapter';
 import { GototrackService } from './gototrack.service';
 import {
   GototrackActivationEvent,
@@ -39,7 +40,8 @@ import {
     TrackingTapModule,
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
-      // The customer catalogue lists every live offer (listCatalogMerchants).
+      // The customer catalogue lists every live offer (listCatalogMerchants);
+      // injected by the port adapter (#6398 Part 6), not the service.
       { name: Offer.name, schema: OfferSchema },
       { name: GototrackMerchant.name, schema: GototrackMerchantSchema },
       {
@@ -59,6 +61,7 @@ import {
   ],
   controllers: [GototrackController, GototrackAgentController],
   providers: [
+    GOTOTRACK_PORT_PROVIDER,
     GototrackService,
     GototrackAgentService,
     JwtService,

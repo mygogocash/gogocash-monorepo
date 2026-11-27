@@ -9,7 +9,9 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { UserDataModule } from 'src/user/user-data.module';
+import { LEGAL_DOCUMENTS_PORT_PROVIDER } from './legal-documents.mongo.adapter';
 import { LegalDocumentAdminController } from './legal-document-admin.controller';
 import { LegalDocumentController } from './legal-document.controller';
 import { LegalDocumentService } from './legal-document.service';
@@ -49,6 +51,8 @@ import {
   ],
   controllers: [LegalDocumentController, LegalDocumentAdminController],
   providers: [
+    LEGAL_DOCUMENTS_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     LegalDocumentService,
     TermsAcceptanceGuard,
     FirebaseAuthGuard,

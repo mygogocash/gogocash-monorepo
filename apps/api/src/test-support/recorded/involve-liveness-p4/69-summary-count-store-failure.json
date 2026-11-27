@@ -1,0 +1,183 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/tracking-liveness?page=1&limit=10"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "158",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9e-oE0volnwvKb+e3qlJswh1j+9gMo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T06:09:00.000Z",
+      "path": "/admin/tracking-liveness?page=[redacted]&limit=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/tracking-liveness?page=[redacted]&limit=[redacted] -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "source": {
+                "$in": [
+                  "involve",
+                  "accesstrade",
+                  "optimise",
+                  "impact",
+                  null
+                ]
+              },
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "source": {
+                "$in": [
+                  "involve",
+                  "accesstrade",
+                  "optimise",
+                  "impact",
+                  null
+                ]
+              },
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              }
+            }
+          },
+          {
+            "$addFields": {
+              "_hop_rank": {
+                "$switch": {
+                  "branches": [
+                    {
+                      "case": {
+                        "$eq": [
+                          "$tracking_hop_class",
+                          "paused_interstitial"
+                        ]
+                      },
+                      "then": 0
+                    },
+                    {
+                      "case": {
+                        "$eq": [
+                          "$tracking_hop_class",
+                          "identity_remap"
+                        ]
+                      },
+                      "then": 1
+                    },
+                    {
+                      "case": {
+                        "$eq": [
+                          "$tracking_hop_class",
+                          "unknown"
+                        ]
+                      },
+                      "then": 2
+                    },
+                    {
+                      "case": {
+                        "$eq": [
+                          {
+                            "$ifNull": [
+                              "$tracking_hop_class",
+                              false
+                            ]
+                          },
+                          false
+                        ]
+                      },
+                      "then": 3
+                    },
+                    {
+                      "case": {
+                        "$eq": [
+                          "$tracking_hop_class",
+                          "merchant"
+                        ]
+                      },
+                      "then": 4
+                    }
+                  ],
+                  "default": 5
+                }
+              }
+            }
+          },
+          {
+            "$sort": {
+              "_hop_rank": 1,
+              "tracking_hop_probed_at": -1
+            }
+          },
+          {
+            "$skip": 0
+          },
+          {
+            "$limit": 10
+          }
+        ],
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "audit": [],
+    "involve": [
+      [
+        "loadOfferIndex"
+      ]
+    ],
+    "alerts": []
+  }
+}

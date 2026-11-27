@@ -1,0 +1,62 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "invite",
+    "email": "new.admin@example.invalid",
+    "role": "editor",
+    "actor": {
+      "id": "synthetic-approver-17",
+      "label": "approver@example.invalid",
+      "role": "approver"
+    },
+    "scope": "<none>",
+    "access": {
+      "scope": {
+        "kind": "region",
+        "regionIds": [
+          "sea"
+        ]
+      },
+      "countrySet": [
+        "TH",
+        "VN"
+      ]
+    }
+  },
+  "output": {
+    "threw": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "Invite scope is required",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "email": "new.admin@example.invalid"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "password": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"email\":\"new.admin@example.invalid\"},\"projection\":{\"password\":0},\"limit\":1,\"singleBatch\":true,\"collation\":{\"locale\":\"en\",\"strength\":2}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}

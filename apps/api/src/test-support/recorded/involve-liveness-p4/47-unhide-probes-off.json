@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/tracking-liveness/64b100000000000000000002/unhide",
+    "body": {}
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "203",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cb-so40FyCgXSRtwY5lold3HSmMFjg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Tracking hop probes are paused. Relink and catalog sync still work.",
+      "timestamp": "2026-11-15T05:47:00.000Z",
+      "path": "/admin/tracking-liveness/64b100000000000000000002/unhide"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/tracking-liveness/64b100000000000000000002/unhide -> 503: Tracking hop probes are paused. Relink and catalog sync still work.",
+          "HttpException: Tracking hop probes are paused. Relink and catalog sync still work."
+        ]
+      }
+    ],
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64b100000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "audit": [],
+    "involve": [],
+    "alerts": []
+  }
+}

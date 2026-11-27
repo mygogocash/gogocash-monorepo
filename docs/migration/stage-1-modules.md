@@ -29,17 +29,17 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2564 | 445 | - | - | - |
-| Moved, in adapter files | 1102 | 121 | - | - | - |
-| Remaining | 1462 | 324 | 251.9 | 259.6 | 560.1 |
+| All model calls | 2538 | 429 | - | - | - |
+| Moved, in adapter files | 1205 | 155 | - | - | - |
+| Remaining | 1333 | 274 | 227.5 | 234.5 | 505.8 |
 | Remaining, in locked files | 707 | 152 | 121.3 | 125.1 | 269.8 |
-| Remaining, not in locked files | 755 | 172 | 130.6 | 134.6 | 290.3 |
-| Remaining, in folders on the lint list | 81 | 1 | 12.2 | 12.6 | 27.2 |
-| Remaining, in folders not on the lint list | 1381 | 323 | 239.7 | 247.0 | 532.9 |
+| Remaining, not in locked files | 626 | 122 | 106.1 | 109.4 | 236.0 |
+| Remaining, in folders on the lint list | 78 | 4 | 12.1 | 12.5 | 26.9 |
+| Remaining, in folders not on the lint list | 1255 | 270 | 215.4 | 222.0 | 478.9 |
 
-Totals: 2564 model calls in 99 folders, 1102 moved (in adapter files), 1462 remaining, 324 of them passing a session, 707 remaining in locked files, 81 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 251.9, 259.6, 560.1.
+Totals: 2538 model calls in 99 folders, 1205 moved (in adapter files), 1333 remaining, 274 of them passing a session, 707 remaining in locked files, 78 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 227.5, 234.5, 505.8.
 
-Also: 211 distinct model names in 314 files.
+Also: 211 distinct model names in 309 files.
 
 ## Options
 
@@ -50,11 +50,11 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 1462 | 324 | 707 | 48.4 | 251.9 | 259.6 | 560.1 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 755 | 172 | 0 | 0.0 | 130.6 | 134.6 | 290.3 |
+| a. All remaining calls | Every call not yet in an adapter file | 1333 | 274 | 707 | 53.0 | 227.5 | 234.5 | 505.8 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 626 | 122 | 0 | 0.0 | 106.1 | 109.4 | 236.0 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 707 | 152 | 707 | 100.0 | 121.3 | 125.1 | 269.8 |
-| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 207 | 0 | 9 | 4.3 | 31.0 | 31.9 | 68.9 |
-| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1255 | 324 | 698 | 55.6 | 220.9 | 227.7 | 491.2 |
+| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 157 | 0 | 9 | 5.7 | 23.5 | 24.2 | 52.2 |
+| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1176 | 274 | 698 | 59.4 | 204.0 | 210.3 | 453.6 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
 
@@ -67,10 +67,10 @@ Per-unit alternatives for row a. A unit is a model, with its port, adapter and c
 
 | Unit | Units still to move | Parts without contract suites (low to high) | Parts with contract suites (low to high) |
 | --- | --- | --- | --- |
-| d1. One port per (folder, model) pair still to move, four plain modules | 268 | 95.8 to 162.8 | 224.4 to 368.5 |
-| d2. One port per model name across the API, four plain modules | 135 | 48.3 to 82.0 | 113.1 to 185.6 |
-| d3. One port per (folder, model) pair, money module in the band | 268 | 95.8 to 301.5 | 224.4 to 597.6 |
-| d4. One port per model name across the API, money module in the band | 135 | 48.3 to 151.9 | 113.1 to 301.1 |
+| d1. One port per (folder, model) pair still to move, four plain modules | 247 | 88.3 to 150.1 | 206.9 to 339.6 |
+| d2. One port per model name across the API, four plain modules | 121 | 43.3 to 73.5 | 101.3 to 166.4 |
+| d3. One port per (folder, model) pair, money module in the band | 247 | 88.3 to 277.9 | 206.9 to 550.8 |
+| d4. One port per model name across the API, money module in the band | 121 | 43.3 to 136.1 | 101.3 to 269.8 |
 
 Calls per model, the ten folders with the most remaining calls (remaining calls over distinct models still called outside an adapter file):
 
@@ -79,12 +79,12 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | withdraw | 199 | 20 | 9.9 |
 | point | 179 | 16 | 11.2 |
 | user | 119 | 26 | 4.6 |
-| quest-task-engine | 103 | 18 | 5.7 |
 | brand | 100 | 11 | 9.1 |
 | admin | 69 | 13 | 5.3 |
 | quest-provisional-score | 63 | 9 | 7.0 |
+| quest-task-engine | 62 | 14 | 4.4 |
 | catalog | 60 | 9 | 6.7 |
-| involve | 53 | 6 | 8.8 |
+| involve | 52 | 6 | 8.7 |
 | admin/referrals | 51 | 11 | 4.6 |
 
 ## By module folder
@@ -95,12 +95,12 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | point | 188 | 9 | 179 | 12 | 16 | 18 | yes | no | 28.0 | 28.9 | 62.3 |  |
 | user | 138 | 19 | 119 | 6 | 30 | 22 | partly (33) | no | 18.4 | 19.0 | 41.0 |  |
 | admin | 133 | 64 | 69 | 24 | 23 | 12 | no | no | 12.8 | 13.2 | 28.4 |  |
-| involve | 120 | 67 | 53 | 3 | 14 | 15 | no | no | 8.2 | 8.5 | 18.3 |  |
+| involve | 120 | 68 | 52 | 3 | 14 | 15 | no | no | 8.1 | 8.3 | 18.0 |  |
 | policy | 112 | 102 | 10 | 10 | 10 | 8 | no | no | 2.5 | 2.6 | 5.6 |  |
-| quest-task-engine | 110 | 7 | 103 | 66 | 18 | 10 | partly (4) | no | 22.2 | 22.8 | 49.3 |  |
-| support-inbox | 106 | 64 | 42 | 0 | 9 | 13 | no | partly (42 direct calls left) | 6.3 | 6.5 | 14.0 |  |
+| support-inbox | 104 | 71 | 33 | 0 | 9 | 14 | no | partly (33 direct calls left) | 4.9 | 5.1 | 11.0 |  |
 | brand | 100 | 0 | 100 | 22 | 11 | 4 | partly (91) | no | 17.2 | 17.7 | 38.3 |  |
 | offer | 99 | 86 | 13 | 1 | 21 | 15 | no | no | 2.0 | 2.1 | 4.6 |  |
+| quest-task-engine | 95 | 33 | 62 | 29 | 18 | 10 | partly (4) | no | 12.2 | 12.6 | 27.2 |  |
 | quest-provisional-score | 63 | 0 | 63 | 23 | 9 | 7 | no | no | 11.8 | 12.1 | 26.2 |  |
 | catalog | 60 | 0 | 60 | 2 | 9 | 2 | yes | no | 9.2 | 9.5 | 20.4 |  |
 | admin/brand-grouping | 53 | 49 | 4 | 3 | 6 | 3 | no | no | 0.9 | 0.9 | 2.0 |  |
@@ -120,20 +120,20 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | admin/money-operations | 23 | 0 | 23 | 0 | 6 | 1 | no | no | 3.4 | 3.5 | 7.7 |  |
 | admin/search | 23 | 23 | 0 | 0 | 4 | 2 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | auth | 23 | 0 | 23 | 1 | 6 | 4 | no | no | 3.5 | 3.7 | 7.9 |  |
-| partner | 22 | 0 | 22 | 0 | 4 | 5 | no | no | 3.3 | 3.4 | 7.3 |  |
-| admin/brand-pages | 21 | 13 | 8 | 0 | 4 | 3 | no | no | 1.2 | 1.2 | 2.7 |  |
+| admin/brand-pages | 21 | 21 | 0 | 0 | 4 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | affiliate | 21 | 0 | 21 | 0 | 4 | 6 | partly (2) | no | 3.1 | 3.2 | 7.0 |  |
-| legal-documents | 21 | 0 | 21 | 10 | 5 | 1 | no | no | 4.2 | 4.3 | 9.3 |  |
 | admin/membership | 20 | 16 | 4 | 0 | 5 | 3 | no | partly (4 direct calls left) | 0.6 | 0.6 | 1.3 |  |
 | ads | 20 | 11 | 9 | 1 | 2 | 3 | no | partly (9 direct calls left) | 1.4 | 1.5 | 3.2 |  |
+| legal-documents | 20 | 14 | 6 | 3 | 5 | 2 | no | partly (6 direct calls left) | 1.2 | 1.2 | 2.7 |  |
 | admin/member-merge | 19 | 0 | 19 | 8 | 9 | 2 | no | no | 3.7 | 3.8 | 8.1 |  |
-| gototrack | 19 | 0 | 19 | 0 | 6 | 1 | no | no | 2.8 | 2.9 | 6.3 |  |
+| partner | 18 | 18 | 0 | 0 | 4 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | tasks | 18 | 8 | 10 | 0 | 5 | 3 | no | partly (10 direct calls left) | 1.5 | 1.5 | 3.3 |  |
 | admin/payout-details-expiry | 16 | 0 | 16 | 3 | 2 | 1 | yes | no | 2.7 | 2.8 | 6.0 |  |
 | admin/transactions | 16 | 16 | 0 | 0 | 5 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
+| gototrack | 15 | 15 | 0 | 0 | 6 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | product-access | 15 | 10 | 5 | 0 | 3 | 3 | no | partly (5 direct calls left) | 0.7 | 0.8 | 1.7 |  |
 | admin/user-admin | 14 | 0 | 14 | 1 | 1 | 1 | no | no | 2.2 | 2.3 | 4.9 |  |
-| flash-sale | 14 | 0 | 14 | 6 | 5 | 2 | no | no | 2.7 | 2.8 | 6.0 |  |
+| flash-sale | 14 | 14 | 0 | 0 | 5 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | admin/shop-links | 13 | 13 | 0 | 0 | 4 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | admin/subscriptions | 13 | 13 | 0 | 0 | 2 | 2 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | admin/roles | 12 | 0 | 12 | 3 | 2 | 1 | no | no | 2.1 | 2.2 | 4.7 |  |
@@ -310,26 +310,8 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | policy | PolicyIntegrityState | 3 | 1 |
 | policy | Offer | 2 | 1 |
 | policy | Brand | 1 | 1 |
-| quest-task-engine | User | 19 | 13 |
-| quest-task-engine | Conversion | 14 | 5 |
-| quest-task-engine | QuestOutbox | 13 | 4 |
-| quest-task-engine | QuestTaskProgress | 12 | 9 |
-| quest-task-engine | Quest | 9 | 6 |
-| quest-task-engine | QuestEventIngestion | 8 | 4 |
-| quest-task-engine | Point | 6 | 6 |
-| quest-task-engine | QuestConversionQuarantine | 6 | 3 |
-| quest-task-engine | ReferralProgramme | 4 | 0 |
-| quest-task-engine | QuestAccountTransition | 3 | 2 |
-| quest-task-engine | QuestConversionState | 3 | 3 |
-| quest-task-engine | QuestConversionTransition | 3 | 2 |
-| quest-task-engine | Membership | 2 | 2 |
-| quest-task-engine | QuestContribution | 2 | 2 |
-| quest-task-engine | QuestSourceConfigFence | 2 | 2 |
-| quest-task-engine | TermsAcceptance | 2 | 1 |
-| quest-task-engine | ReferralClaim | 1 | 1 |
-| quest-task-engine | TermsDecision | 1 | 1 |
 | support-inbox | SupportThread | 46 | 0 |
-| support-inbox | SupportMessage | 32 | 0 |
+| support-inbox | SupportMessage | 30 | 0 |
 | support-inbox | User | 10 | 0 |
 | support-inbox | SupportSavedReply | 5 | 0 |
 | support-inbox | SupportMemberNote | 4 | 0 |
@@ -369,6 +351,24 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | offer | TrackingTap | 1 | 0 |
 | offer | allBrandBannerModel | 1 | 0 |
 | offer | specificPageBannerModel | 1 | 0 |
+| quest-task-engine | Conversion | 14 | 5 |
+| quest-task-engine | QuestOutbox | 13 | 4 |
+| quest-task-engine | User | 13 | 7 |
+| quest-task-engine | Quest | 9 | 6 |
+| quest-task-engine | QuestTaskProgress | 8 | 5 |
+| quest-task-engine | QuestEventIngestion | 7 | 3 |
+| quest-task-engine | QuestConversionQuarantine | 6 | 3 |
+| quest-task-engine | ReferralProgramme | 4 | 0 |
+| quest-task-engine | Point | 3 | 3 |
+| quest-task-engine | QuestAccountTransition | 3 | 2 |
+| quest-task-engine | QuestConversionState | 3 | 3 |
+| quest-task-engine | QuestConversionTransition | 3 | 2 |
+| quest-task-engine | QuestContribution | 2 | 2 |
+| quest-task-engine | QuestSourceConfigFence | 2 | 2 |
+| quest-task-engine | TermsAcceptance | 2 | 1 |
+| quest-task-engine | Membership | 1 | 1 |
+| quest-task-engine | ReferralClaim | 1 | 1 |
+| quest-task-engine | TermsDecision | 1 | 1 |
 | quest-provisional-score | QuestProvisionalScoreJob | 11 | 2 |
 | quest-provisional-score | Quest | 10 | 5 |
 | quest-provisional-score | QuestConversionScoreState | 10 | 5 |
@@ -519,10 +519,6 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | auth | MobileAuthHandoff | 2 | 1 |
 | auth | ReauthProof | 2 | 0 |
 | auth | TelegramAuthReplay | 1 | 0 |
-| partner | PartnerApp | 9 | 0 |
-| partner | PartnerCredential | 6 | 0 |
-| partner | PartnerEventReceipt | 6 | 0 |
-| partner | PartnerCircuitBreakerEvent | 1 | 0 |
 | admin/brand-pages | Brand | 12 | 0 |
 | admin/brand-pages | Offer | 7 | 1 |
 | admin/brand-pages | Coupon | 1 | 0 |
@@ -531,11 +527,6 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | affiliate | any | 4 | 0 |
 | affiliate | Brand | 2 | 0 |
 | affiliate | PartnerFeedBaseline | 2 | 0 |
-| legal-documents | LegalDocumentRevision | 12 | 5 |
-| legal-documents | LegalDocument | 5 | 2 |
-| legal-documents | TermsDecision | 2 | 1 |
-| legal-documents | TermsAcceptance | 1 | 1 |
-| legal-documents | User | 1 | 1 |
 | admin/membership | Membership | 7 | 2 |
 | admin/membership | MembershipTier | 6 | 5 |
 | admin/membership | membershipModel | 4 | 0 |
@@ -543,6 +534,11 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | admin/membership | GoGoPassBillingEvent | 1 | 0 |
 | ads | RewardedAdPermit | 11 | 0 |
 | ads | Point | 9 | 1 |
+| legal-documents | LegalDocumentRevision | 11 | 4 |
+| legal-documents | LegalDocument | 5 | 2 |
+| legal-documents | TermsDecision | 2 | 1 |
+| legal-documents | TermsAcceptance | 1 | 1 |
+| legal-documents | User | 1 | 1 |
 | admin/member-merge | User | 7 | 4 |
 | admin/member-merge | MemberMerge | 3 | 2 |
 | admin/member-merge | Membership | 2 | 1 |
@@ -552,12 +548,10 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | admin/member-merge | Point | 1 | 0 |
 | admin/member-merge | UserAdmin | 1 | 0 |
 | admin/member-merge | WithdrawMethod | 1 | 0 |
-| gototrack | GototrackActivationEvent | 6 | 0 |
-| gototrack | GototrackUserSettings | 5 | 0 |
-| gototrack | GototrackDetectionEvent | 3 | 0 |
-| gototrack | GototrackMerchant | 2 | 0 |
-| gototrack | GototrackScreenshotJob | 2 | 0 |
-| gototrack | Offer | 1 | 0 |
+| partner | PartnerCredential | 6 | 0 |
+| partner | PartnerEventReceipt | 6 | 0 |
+| partner | PartnerApp | 5 | 0 |
+| partner | PartnerCircuitBreakerEvent | 1 | 0 |
 | tasks | conversionModel | 9 | 0 |
 | tasks | Conversion | 5 | 0 |
 | tasks | Quest | 2 | 0 |
@@ -570,6 +564,12 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | admin/transactions | Withdraw | 4 | 0 |
 | admin/transactions | AdminActivityEvent | 2 | 0 |
 | admin/transactions | UserMyCashback | 1 | 0 |
+| gototrack | GototrackActivationEvent | 5 | 0 |
+| gototrack | GototrackDetectionEvent | 3 | 0 |
+| gototrack | GototrackMerchant | 2 | 0 |
+| gototrack | GototrackScreenshotJob | 2 | 0 |
+| gototrack | GototrackUserSettings | 2 | 0 |
+| gototrack | Offer | 1 | 0 |
 | product-access | ProductAccessGrant | 6 | 0 |
 | product-access | User | 5 | 0 |
 | product-access | ProductAccess | 4 | 0 |

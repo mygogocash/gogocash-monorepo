@@ -38,9 +38,7 @@
 
 {"file":"apps/api/src/admin/brand-match/brand-match.mongo.adapter.ts","countedUses":[{"kind":"pattern-match","enclosing":"read","count":1}]}
 
-{"file":"apps/api/src/admin/brand-pages/brand-pages.mongo.adapter.ts","countedUses":[{"kind":"array-match","enclosing":"MongoBrandPagesAdapter.saveSystemPick","count":1},{"kind":"find-and-update","enclosing":"MongoBrandPagesAdapter.writeBrandSlug","count":1}]}
-
-{"file":"apps/api/src/admin/brand-pages/program-takeover.ts","countedUses":[{"kind":"array-match","enclosing":"ProgramTakeoverService.check","count":1}]}
+{"file":"apps/api/src/admin/brand-pages/brand-pages.mongo.adapter.ts","countedUses":[{"kind":"array-match","enclosing":"MongoBrandPagesAdapter.moveProgramInUseSnapshot","count":1},{"kind":"array-match","enclosing":"MongoBrandPagesAdapter.saveSystemPick","count":1},{"kind":"find-and-update","enclosing":"MongoBrandPagesAdapter.writeBrandSlug","count":1}]}
 
 {"file":"apps/api/src/admin/category-order/category-order.mongo.adapter.ts","countedUses":[{"kind":"bulk-write","enclosing":"MongoCategoryOrderAdapter.setPositions","count":1}]}
 
@@ -256,7 +254,7 @@
 
 {"file":"apps/api/src/email/resend-webhook/schemas/resend-webhook-event.schema.ts","expiryIndexes":[{"enclosing":"(module)","ordinal":1,"on":"ResendWebhookEventSchema","fields":["createdAt"],"time":"RESEND_WEBHOOK_EVENT_TTL_SECONDS","resolvedTime":"35 * 24 * 60 * 60","partialFilter":""}]}
 
-{"file":"apps/api/src/flash-sale/flash-sale-admin.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"FlashSaleAdminService.update","count":1},{"kind":"increment","enclosing":"FlashSaleAdminService.assertNoOverlap","count":1},{"kind":"upsert","enclosing":"FlashSaleAdminService.assertNoOverlap","count":1},{"kind":"upsert","enclosing":"FlashSaleAdminService.provisionMarketLock","count":2}]}
+{"file":"apps/api/src/flash-sale/flash-sale.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoFlashSaleAdapter.replaceCampaign","count":1},{"kind":"increment","enclosing":"MongoFlashSaleAdapter.bumpMarketLock","count":1},{"kind":"upsert","enclosing":"MongoFlashSaleAdapter.bumpMarketLock","count":1},{"kind":"upsert","enclosing":"MongoFlashSaleAdapter.provisionMarketLock","count":2}]}
 
 {"file":"apps/api/src/flash-sale/schemas/flash-sale-campaign.schema.ts","countedUses":[{"kind":"free-form-field","enclosing":"FlashSaleCampaignRecord","count":1}]}
 
@@ -270,7 +268,7 @@
 
 {"file":"apps/api/src/golink/golink-offer-match.ts","countedUses":[{"kind":"pattern-match","enclosing":"findBrandTokenOffer","count":3}]}
 
-{"file":"apps/api/src/gototrack/gototrack.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"GototrackService.activateWithReservedDetectionEvent","count":1},{"kind":"find-and-update","enclosing":"GototrackService.updateSettings","count":1},{"kind":"upsert","enclosing":"GototrackService.updateSettings","count":1}]}
+{"file":"apps/api/src/gototrack/gototrack.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoGototrackAdapter.patchActivationDeeplink","count":1},{"kind":"find-and-update","enclosing":"MongoGototrackAdapter.upsertUserSettings","count":1},{"kind":"upsert","enclosing":"MongoGototrackAdapter.upsertUserSettings","count":1}]}
 
 {"file":"apps/api/src/gototrack/schemas/gototrack-activation-event.schema.ts","expiryIndexes":[{"enclosing":"(module)","ordinal":1,"on":"GototrackActivationEventSchema","fields":["expires_at"],"time":"0","resolvedTime":"0","partialFilter":"{ source: MANUAL_OFFER_ACTIVATION_SOURCE, }"}]}
 
@@ -286,7 +284,7 @@
 
 {"file":"apps/api/src/impact/impact.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoImpactAdapter.recordMintReceipt","count":1}]}
 
-{"file":"apps/api/src/involve/conversion-ingest.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"ConversionIngestService.storeConversion","count":1},{"kind":"upsert","enclosing":"ConversionIngestService.storeConversion","count":1}]}
+{"file":"apps/api/src/involve/conversion-ingest.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoConversionIngestAdapter.upsertLegacyConversion","count":1},{"kind":"upsert","enclosing":"MongoConversionIngestAdapter.upsertLegacyConversion","count":1}]}
 
 {"file":"apps/api/src/involve/deeplink-identity-index.migration.ts","rawDriverCalls":[{"enclosing":"migrateDeeplinkOwnerOfferMerchantIndex","ordinal":1,"via":"collection()","target":"DEEPLINK_OWNER_OFFER_MERCHANT_INDEX.collection"}]}
 
@@ -322,7 +320,9 @@
 
 {"file":"apps/api/src/involve-xtra/commissions-xtra-sync.service.ts","countedUses":[{"kind":"upsert","enclosing":"CommissionsXtraSyncService.syncCampaigns","count":1},{"kind":"upsert","enclosing":"CommissionsXtraSyncService.syncShopeeXtra","count":1}]}
 
-{"file":"apps/api/src/legal-documents/legal-document.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"LegalDocumentService.acceptTerms","count":1},{"kind":"find-and-update","enclosing":"LegalDocumentService.archiveDocument","count":1},{"kind":"find-and-update","enclosing":"LegalDocumentService.cancelScheduled","count":1},{"kind":"find-and-update","enclosing":"LegalDocumentService.publishDraft","count":1},{"kind":"find-and-update","enclosing":"LegalDocumentService.updateDraft","count":1},{"kind":"increment","enclosing":"LegalDocumentService.archiveDocument","count":1},{"kind":"increment","enclosing":"LegalDocumentService.cancelScheduled","count":1},{"kind":"increment","enclosing":"LegalDocumentService.publishDraft","count":1},{"kind":"increment","enclosing":"LegalDocumentService.updateDraft","count":1},{"kind":"upsert","enclosing":"LegalDocumentService.acceptTerms","count":2}]}
+{"file":"apps/api/src/legal-documents/legal-document.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"LegalDocumentService.acceptTerms","count":1},{"kind":"upsert","enclosing":"LegalDocumentService.acceptTerms","count":2}]}
+
+{"file":"apps/api/src/legal-documents/legal-documents.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoLegalDocumentsAdapter.archiveDocument","count":1},{"kind":"find-and-update","enclosing":"MongoLegalDocumentsAdapter.cancelScheduled","count":1},{"kind":"find-and-update","enclosing":"MongoLegalDocumentsAdapter.publishDraft","count":1},{"kind":"find-and-update","enclosing":"MongoLegalDocumentsAdapter.updateDraft","count":1},{"kind":"increment","enclosing":"MongoLegalDocumentsAdapter.archiveDocument","count":1},{"kind":"increment","enclosing":"MongoLegalDocumentsAdapter.cancelScheduled","count":1},{"kind":"increment","enclosing":"MongoLegalDocumentsAdapter.publishDraft","count":1},{"kind":"increment","enclosing":"MongoLegalDocumentsAdapter.updateDraft","count":1}]}
 
 {"file":"apps/api/src/market-availability/market-availability.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoMarketAvailabilityAdapter.writeRow","count":1}]}
 
@@ -426,11 +426,9 @@
 
 {"file":"apps/api/src/optimise/optimise.port.contract.ts","countedUses":[{"kind":"upsert","enclosing":"syncUpdate","count":1}]}
 
-{"file":"apps/api/src/partner/partner-identity-reattribution.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"PartnerIdentityReattributionService.promoteIdentityQuarantineReceipt","count":1}]}
-
 {"file":"apps/api/src/partner/partner-index.migration.ts","rawDriverCalls":[{"enclosing":"migratePartnerIndexes","ordinal":1,"via":"collection()","target":"definition.collection"}]}
 
-{"file":"apps/api/src/partner/partner-registry.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"PartnerRegistryService.seedMiniPayDraft","count":1}]}
+{"file":"apps/api/src/partner/partner.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoPartnerAdapter.promoteIdentityQuarantineReceipt","count":1},{"kind":"find-and-update","enclosing":"MongoPartnerAdapter.updatePartnerAppSeedOwnedFields","count":1}]}
 
 {"file":"apps/api/src/pdpa/pdpa-consent.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoPdpaConsentAdapter.upsertAccountLink","count":1},{"kind":"upsert","enclosing":"MongoPdpaConsentAdapter.upsertAccountLink","count":2}]}
 
@@ -542,9 +540,13 @@
 
 {"file":"apps/api/src/quest-task-engine/quest-revision-fence.service.ts","countedUses":[{"kind":"increment","enclosing":"QuestRevisionFenceService.touchSourceConfigFenceInSession","count":1}]}
 
+{"file":"apps/api/src/quest-task-engine/quest-task-awards.mongo.adapter.ts","countedUses":[{"kind":"distinct","enclosing":"MongoQuestTaskAwardsAdapter.progressDistinct","count":1},{"kind":"populate","enclosing":"MongoQuestTaskAwardsAdapter.customerQuests","count":1},{"kind":"upsert","enclosing":"MongoQuestTaskAwardsAdapter.conversionUpdateOne","count":1},{"kind":"upsert","enclosing":"MongoQuestTaskAwardsAdapter.pointUpdateOne","count":1},{"kind":"upsert","enclosing":"MongoQuestTaskAwardsAdapter.progressUpdateOne","count":1}]}
+
+{"file":"apps/api/src/quest-task-engine/quest-task-awards.port.contract.ts","countedUses":[{"kind":"increment","enclosing":"describeQuestTaskAwardsPortContract","count":6},{"kind":"increment","enclosing":"lock","count":1},{"kind":"upsert","enclosing":"claim","count":1},{"kind":"upsert","enclosing":"describeQuestTaskAwardsPortContract","count":4},{"kind":"upsert","enclosing":"write","count":1}]}
+
 {"file":"apps/api/src/quest-task-engine/quest-task-index.migration.ts","aggregations":[{"enclosing":"questTaskV2Preflight","ordinal":1,"stages":["$match","$group","$match","$limit"],"nestedStages":[],"pipeline":"followed"}],"rawDriverCalls":[{"enclosing":"indexes","ordinal":1,"via":"collection()","target":"collectionName"},{"enclosing":"canonicalFenceState","ordinal":1,"via":"collection()","target":"'quest_source_config_fence'"},{"enclosing":"migrateQuestTaskIndexes","ordinal":1,"via":"collection()","target":"required.collection"},{"enclosing":"migrateQuestTaskIndexes","ordinal":2,"via":"collection()","target":"'quest_source_config_fence'"},{"enclosing":"questTaskV2Preflight","ordinal":1,"via":"collection()","target":"required.collection"},{"enclosing":"migrateQuestTaskV2Preparation","ordinal":1,"via":"collection()","target":"'conversions'"}],"countedUses":[{"kind":"upsert","enclosing":"migrateQuestTaskIndexes","count":2}]}
 
-{"file":"apps/api/src/quest-task-engine/quest-task-progress.service.ts","countedUses":[{"kind":"distinct","enclosing":"QuestTaskProgressService.referralCapacity","count":1},{"kind":"increment","enclosing":"QuestTaskProgressService.acquireAwardCapacity","count":1},{"kind":"populate","enclosing":"QuestTaskProgressService.getCustomerProgress","count":1},{"kind":"upsert","enclosing":"QuestTaskProgressService.applyEffect","count":6}]}
+{"file":"apps/api/src/quest-task-engine/quest-task-progress.service.ts","countedUses":[{"kind":"increment","enclosing":"QuestTaskProgressService.acquireAwardCapacity","count":1},{"kind":"upsert","enclosing":"QuestTaskProgressService.applyEffect","count":2}]}
 
 {"file":"apps/api/src/quest-task-engine/quest-task-transaction.service.ts","rawDriverCalls":[{"enclosing":"QuestTaskTransactionService.inspectIdentityIndexes","ordinal":1,"via":"collection()","target":"collectionName"},{"enclosing":"QuestTaskTransactionService.readCanonicalSourceConfigFence","ordinal":1,"via":"collection()","target":"'quest_source_config_fence'"}]}
 
@@ -578,9 +580,11 @@
 
 {"file":"apps/api/src/support-inbox/support-inbox-notes.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoSupportInboxNotesAdapter","ordinal":1,"via":"collection kept","target":""}],"countedUses":[{"kind":"find-and-update","enclosing":"MongoSupportInboxNotesAdapter.updateSavedReply","count":1}]}
 
+{"file":"apps/api/src/support-inbox/support-inbox-send.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoSupportInboxSendAdapter.reclaimFailedClaim","count":1}]}
+
 {"file":"apps/api/src/support-inbox/support-inbox-thread.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoSupportInboxThreadAdapter.closeThread","count":1},{"kind":"find-and-update","enclosing":"MongoSupportInboxThreadAdapter.openMemberThread","count":1},{"kind":"upsert","enclosing":"MongoSupportInboxThreadAdapter.openMemberThread","count":2}]}
 
-{"file":"apps/api/src/support-inbox/support-inbox.service.ts","rawDriverCalls":[{"enclosing":"SupportInboxService","ordinal":1,"via":"collection kept","target":""},{"enclosing":"SupportInboxService","ordinal":2,"via":"collection kept","target":""}],"countedUses":[{"kind":"find-and-update","enclosing":"SupportInboxService.claimOutbound","count":1},{"kind":"find-and-update","enclosing":"SupportInboxService.storeInbound","count":2},{"kind":"pattern-match","enclosing":"SupportInboxService.deleteForUser","count":1},{"kind":"upsert","enclosing":"SupportInboxService.storeInbound","count":4}]}
+{"file":"apps/api/src/support-inbox/support-inbox.service.ts","rawDriverCalls":[{"enclosing":"SupportInboxService","ordinal":1,"via":"collection kept","target":""},{"enclosing":"SupportInboxService","ordinal":2,"via":"collection kept","target":""}],"countedUses":[{"kind":"find-and-update","enclosing":"SupportInboxService.storeInbound","count":2},{"kind":"pattern-match","enclosing":"SupportInboxService.deleteForUser","count":1},{"kind":"upsert","enclosing":"SupportInboxService.storeInbound","count":4}]}
 
 {"file":"apps/api/src/tasks/legacy-reward-manifest-resolution.mongo.ts","rawDriverCalls":[{"enclosing":"MongoLegacyManifestResolutionStore.readSnapshot","ordinal":1,"via":"collection()","target":"'quests'"},{"enclosing":"MongoLegacyManifestResolutionStore.readSnapshot","ordinal":2,"via":"collection()","target":"'legacyrewardmanifests'"},{"enclosing":"MongoLegacyManifestResolutionStore.ensureIndexes","ordinal":1,"via":"collection()","target":"'legacyrewardmanifests'"},{"enclosing":"MongoLegacyManifestResolutionStore.ensureIndexes","ordinal":2,"via":"collection()","target":"'legacyrewardresolutioncommands'"},{"enclosing":"MongoLegacyManifestResolutionStore.apply","ordinal":1,"via":"collection()","target":"'quests'"},{"enclosing":"MongoLegacyManifestResolutionStore.apply","ordinal":2,"via":"collection()","target":"'legacyrewardmanifests'"},{"enclosing":"MongoLegacyManifestResolutionStore.apply","ordinal":3,"via":"collection()","target":"'legacyrewardresolutioncommands'"}],"countedUses":[{"kind":"upsert","enclosing":"MongoLegacyManifestResolutionStore.apply","count":4}]}
 

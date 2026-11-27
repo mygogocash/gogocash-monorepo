@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/tracking-liveness/64b100000000000000000001/probe"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "156",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9c-dUleHKuoXQtqPkTwmeQjG5hM60s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:28:00.000Z",
+      "path": "/admin/tracking-liveness/64b100000000000000000001/probe"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/tracking-liveness/64b100000000000000000001/probe -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "warnings": [],
+    "commands": [],
+    "rows": {},
+    "audit": [],
+    "involve": [],
+    "alerts": []
+  }
+}

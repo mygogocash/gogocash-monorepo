@@ -1,0 +1,19 @@
+{
+  "call": {
+    "method": "heard",
+    "event": {
+      "action": "offer.updated",
+      "entity_type": "offer",
+      "entity_id": "not-an-id"
+    }
+  },
+  "output": {
+    "returned": null
+  },
+  "effects": {
+    "wire": [],
+    "rows": {},
+    "topBrands": [],
+    "logs": []
+  }
+}

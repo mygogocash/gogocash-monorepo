@@ -183,6 +183,11 @@ function build(initial: Doc[] = []) {
       }),
     ),
   };
+  const memberModel = {
+    findById: jest.fn(() =>
+      queryReturning({ _id: new Types.ObjectId(USER_ID), market: 'TH' }),
+    ),
+  };
   const service = new ConversionIngestService(
     store.model as never,
     offerModel as never,
@@ -192,12 +197,9 @@ function build(initial: Doc[] = []) {
       store.model as never,
       undefined as never,
       undefined as never,
+      memberModel as never,
     ),
-    {
-      findById: jest.fn(() =>
-        queryReturning({ _id: new Types.ObjectId(USER_ID), market: 'TH' }),
-      ),
-    } as never,
+    memberModel as never,
     lifecycle,
   );
   const rowFor = (providerConversionId: string) =>

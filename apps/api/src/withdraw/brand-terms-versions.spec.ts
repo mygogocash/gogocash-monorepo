@@ -345,20 +345,26 @@ describe('brand terms versions (#3106)', () => {
     expect(read('brand', 'brand.service.ts')).toContain(
       '@InjectModel(BrandTermsVersion.name)',
     );
-    expect(read('involve', 'conversion-ingest.service.ts')).toContain(
+    // #6466 Part 9: the ingest's purchase-terms stamp runs in its adapter,
+    // which injects the history model itself and hands it to the stamp.
+    expect(read('involve', 'conversion-ingest.mongo.adapter.ts')).toContain(
       'termsVersionModel: (this.brandTermsVersionModel ?? null)',
     );
-    // The ingest injects the history model itself, and logs a failed read.
-    expect(read('involve', 'conversion-ingest.service.ts')).toContain(
+    expect(read('involve', 'conversion-ingest.mongo.adapter.ts')).toContain(
       '@InjectModel(BrandTermsVersion.name)',
     );
+    // The ingest logs a failed read on its own logger.
     expect(read('involve', 'conversion-ingest.service.ts')).toContain(
-      'warn: (message: string) => this.logger.warn(message)',
+      '(message: string) => this.logger.warn(message)',
     );
     // The stamp reads BRAND_TERMS_HISTORY_FROM from the environment at each
-    // stamp: the ingest must not pass it, or the switch would silently do nothing.
-    expect(read('involve', 'conversion-ingest.service.ts')).not.toMatch(
-      /historyFrom\s*:/,
-    );
+    // stamp: neither the ingest nor its adapter may pass it, or the switch
+    // would silently do nothing.
+    for (const file of [
+      'conversion-ingest.service.ts',
+      'conversion-ingest.mongo.adapter.ts',
+    ]) {
+      expect(read('involve', file)).not.toMatch(/historyFrom\s*:/);
+    }
   });
 });
