@@ -159,6 +159,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6396 Part 6
   'flash-sale',
   'programme-rules',
+  // #6396 Part 7: draft and publish. acceptTerms and the two reads it shares
+  // (findCurrentRow, assertActiveDefinition) stay on the service until Part 8.
+  'legal-documents',
   // #6399 Part 3: consent and export. #6399 Part 4: the gather's 20 reads of
   // other modules' records, in its own adapter (option A, no exception).
   'pdpa',
@@ -507,6 +510,78 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(LegalDocument.name)',
     ticket: '#6396',
     why: 'Readiness loads legal documents that name a market, and those documents move in later parts of #6396.',
+  },
+  {
+    file: 'legal-documents/legal-document.service.ts',
+    call: '@InjectModel(LegalDocument.name)',
+    ticket: '#6396',
+    why: 'Part 8 still reads the active definition (assertActiveDefinition) on the model. Part 7 moved the draft and publish writes.',
+  },
+  {
+    file: 'legal-documents/legal-document.service.ts',
+    call: '@InjectModel(LegalDocumentRevision.name)',
+    ticket: '#6396',
+    why: 'Part 8 still reads the current public row (findCurrentRow) on the model. Part 7 moved the draft and publish writes.',
+  },
+  {
+    file: 'legal-documents/legal-document.service.ts',
+    call: '@InjectModel(TermsAcceptance.name)',
+    ticket: '#6396',
+    why: 'Part 8 acceptTerms still upserts TermsAcceptance. That write is not part of the draft and publish move.',
+  },
+  {
+    file: 'legal-documents/legal-document.service.ts',
+    call: '@InjectModel(TermsDecision.name)',
+    ticket: '#6396',
+    why: 'Part 8 acceptTerms and declineTerms still insert TermsDecision. Those writes are not part of the draft and publish move.',
+  },
+  {
+    file: 'legal-documents/legal-document.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6396',
+    why: 'Part 8 acceptTerms still updates the member terms fields on User. The user module moves in #6399.',
+  },
+  {
+    file: 'legal-documents/legal-document.service.ts',
+    call: '@InjectConnection()',
+    ticket: '#6396',
+    why: 'Part 8 acceptTerms still opens its own session. The draft and publish transactions use TransactionPort.',
+  },
+  {
+    file: 'legal-documents/legal-document.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
+  },
+  {
+    file: 'legal-documents/legal-document.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
+  },
+  {
+    file: 'legal-documents/legal-document.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
+  },
+  {
+    file: 'legal-documents/legal-document.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
+  },
+  {
+    file: 'legal-documents/legal-document.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
+  },
+  {
+    file: 'legal-documents/legal-document.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
   },
   {
     file: 'market-availability/markets-summary.service.ts',
