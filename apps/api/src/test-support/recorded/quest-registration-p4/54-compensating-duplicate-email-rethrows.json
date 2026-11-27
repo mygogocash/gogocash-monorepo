@@ -1,0 +1,158 @@
+{
+  "call": {
+    "path": "compensating",
+    "unique": "email"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "code": 11000,
+    "codeName": null,
+    "keyPattern": {
+      "email": 1
+    },
+    "keyValue": {
+      "email": "new@example.com"
+    },
+    "message": "E11000 duplicate key error collection: <database>.users index: email_1 dup key: { email: \"new@example.com\" }"
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "id_firebase": "firebase-new"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "terms_acceptances",
+        "filter": {
+          "user_id": {
+            "$oid": "6403000000000000000000a1"
+          },
+          "version": "2.2",
+          "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "update": {
+          "$setOnInsert": {
+            "accepted_at": {
+              "$date": "2026-08-02T00:00:00.000Z"
+            },
+            "source": "registration",
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "users",
+        "document": {
+          "withdraw_lock_seq": 0,
+          "quest_task_award_lock_seq": 0,
+          "session_version": 0,
+          "address": "",
+          "id_crossmint": "",
+          "id_firebase": "firebase-new",
+          "email": "new@example.com",
+          "country": "TH",
+          "market": "TH",
+          "locale": "en",
+          "mobile": "+66812345678",
+          "provider": "google.com",
+          "disabled": false,
+          "wallet_frozen": false,
+          "credit_score": 0,
+          "credit_tier": "none",
+          "email_verified": false,
+          "legal_address": "",
+          "state": "",
+          "city": "",
+          "zip": "",
+          "email_mcb": "",
+          "mycashback_linked_ids": [],
+          "avatar_url": "",
+          "terms_version_accepted": "2.2",
+          "terms_content_sha256_accepted": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "terms_accepted_at": {
+            "$date": "2026-08-02T00:00:00.000Z"
+          },
+          "deletion_requested_at": null,
+          "deletion_scheduled_for": null,
+          "anonymized_at": null,
+          "_id": {
+            "$oid": "6403000000000000000000a1"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:54:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-21T05:54:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6403000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "delete",
+        "collection": "terms_acceptances",
+        "filter": {
+          "user_id": {
+            "$oid": "6403000000000000000000a1"
+          },
+          "version": "2.2",
+          "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "source": "registration"
+        },
+        "limit": 1,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "id_firebase": "firebase-new"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "users": [],
+      "terms_acceptances": [],
+      "terms_decisions": [],
+      "quest_account_transitions": [],
+      "quest_outbox": [],
+      "points": []
+    },
+    "hooks": {
+      "notify": [],
+      "analytics": [],
+      "fence": []
+    }
+  }
+}

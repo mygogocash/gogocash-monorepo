@@ -1,0 +1,33 @@
+{
+  "call": {
+    "first": "source",
+    "second": "availability"
+  },
+  "output": {
+    "ok": false,
+    "name": "ForbiddenException",
+    "status": 403,
+    "response": {
+      "code": "REGISTRATION_SOURCE_DISABLED",
+      "source": "email_otp",
+      "message": "No deployed verified email-OTP route creates a customer account."
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [],
+    "rows": {
+      "users": [],
+      "terms_acceptances": [],
+      "terms_decisions": [],
+      "quest_account_transitions": [],
+      "quest_outbox": [],
+      "points": []
+    },
+    "hooks": {
+      "notify": [],
+      "analytics": [],
+      "fence": []
+    }
+  }
+}
