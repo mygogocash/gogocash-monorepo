@@ -25,6 +25,11 @@ import {
  * copy and is dropped when the transaction throws. A write that forgets
  * the session lands in the committed rows, which is what the rollback
  * cases reject.
+ *
+ * As on MongoDB (#6929 review L1): an inserted or seeded row without an
+ * `_id` gets one, `findOneAndUpdate` answers the row before the write
+ * unless asked for `returnDocument: 'after'` (and `null` on an insert),
+ * and a range on ObjectIds (the scanner's cursor) compares them in order.
  */
 
 type Row = Record<string, unknown>;
@@ -32,6 +37,8 @@ type FailOp = 'create' | 'updateOne' | 'findOneAndUpdate';
 
 class Tx {
   readonly overlays = new Map<string, Row[]>();
+  /** The collections this transaction wrote: only those commit. */
+  readonly written = new Set<string>();
 }
 
 class Store {
@@ -57,7 +64,7 @@ class Store {
 
   seed(collection: string, rows: Row[]): void {
     const table = this.table(collection);
-    for (const row of rows) table.push(copyRow(row));
+    for (const row of rows) table.push(withId(copyRow(row)));
   }
 
   bucket(collection: string, session?: Tx): Row[] {
@@ -71,9 +78,19 @@ class Store {
     return overlay;
   }
 
+  /** The bucket a write lands in, marked for commit. */
+  writeBucket(collection: string, session?: Tx): Row[] {
+    session?.written.add(collection);
+    return this.bucket(collection, session);
+  }
+
+  /**
+   * A read-only transaction commits nothing (#6929 review M1): replacing a
+   * table it only read would drop rows committed outside it meanwhile.
+   */
   commit(session: Tx): void {
     for (const [collection, rows] of session.overlays) {
-      this.tables.set(collection, rows);
+      if (session.written.has(collection)) this.tables.set(collection, rows);
     }
   }
 
@@ -99,6 +116,63 @@ function copyRow(row: Row): Row {
   const copy: Row = {};
   for (const [key, value] of Object.entries(row)) copy[key] = copyValue(value);
   return copy;
+}
+
+/** The driver gives a row it inserts without an `_id` a new ObjectId. */
+function withId(row: Row): Row {
+  return row._id === undefined ? { _id: new Types.ObjectId(), ...row } : row;
+}
+
+const RANGE_OPERATORS = new Set(['$gt', '$gte', '$lt', '$lte']);
+
+/**
+ * mongoFilterMatches, plus the one comparison it does not read: a range
+ * over ObjectIds (`_id: { $gt: cursorId }`). ObjectIds order as their
+ * bytes, so as their lower-case hex.
+ */
+function fakeMatches(row: Row, filter: Row): boolean {
+  return Object.entries(filter).every(([key, condition]) => {
+    if (key === '$or') {
+      return (condition as Row[]).some((branch) => fakeMatches(row, branch));
+    }
+    if (key === '$and') {
+      return (condition as Row[]).every((branch) => fakeMatches(row, branch));
+    }
+    if (isObjectIdRange(condition)) {
+      return objectIdInRange(row[key], condition as Row);
+    }
+    return mongoFilterMatches(row, { [key]: condition });
+  });
+}
+
+function isObjectIdRange(condition: unknown): boolean {
+  if (
+    !isRow(condition) ||
+    condition instanceof Types.ObjectId ||
+    condition instanceof Date
+  ) {
+    return false;
+  }
+  const entries = Object.entries(condition);
+  return (
+    entries.length > 0 &&
+    entries.every(
+      ([operator, operand]) =>
+        RANGE_OPERATORS.has(operator) && operand instanceof Types.ObjectId,
+    )
+  );
+}
+
+function objectIdInRange(value: unknown, condition: Row): boolean {
+  if (!(value instanceof Types.ObjectId)) return false;
+  const left = value.toHexString();
+  return Object.entries(condition).every(([operator, operand]) => {
+    const right = (operand as Types.ObjectId).toHexString();
+    if (operator === '$gt') return left > right;
+    if (operator === '$gte') return left >= right;
+    if (operator === '$lt') return left < right;
+    return left <= right;
+  });
 }
 
 function storeDown(): Error {
@@ -180,9 +254,7 @@ class MemoryModel {
 
   find(filter: Row = {}, _projection?: unknown, options?: { session?: Tx }) {
     const bucket = this.store.bucket(this.name, options?.session);
-    let rows = bucket
-      .filter((row) => mongoFilterMatches(row, filter))
-      .map(copyRow);
+    let rows = bucket.filter((row) => fakeMatches(row, filter)).map(copyRow);
     let fields: string | undefined;
     const chain = {
       select: (spec: string) => {
@@ -237,24 +309,30 @@ class MemoryModel {
   async findOneAndUpdate(
     filter: Row,
     update: Row,
-    options?: { upsert?: boolean; session?: Tx },
+    options?: {
+      upsert?: boolean;
+      returnDocument?: 'before' | 'after';
+      session?: Tx;
+    },
   ): Promise<Row | null> {
     if (this.store.armedOp(this.name, 'findOneAndUpdate')) throw storeDown();
     await Promise.resolve();
-    const bucket = this.store.bucket(this.name, options?.session);
-    const index = bucket.findIndex((row) => mongoFilterMatches(row, filter));
+    const after = options?.returnDocument === 'after';
+    const bucket = this.store.writeBucket(this.name, options?.session);
+    const index = bucket.findIndex((row) => fakeMatches(row, filter));
     if (index >= 0) {
       const current = bucket[index];
       if (!current) return null;
+      const before = copyRow(current);
       applyUpdate(current, update, false);
-      return copyRow(current);
+      return after ? copyRow(current) : before;
     }
     if (options?.upsert !== true) return null;
-    const created: Row = {};
+    const created: Row = { _id: new Types.ObjectId() };
     applyUpdate(created, update, true);
     this.assertUnique(created, bucket);
     bucket.push(created);
-    return copyRow(created);
+    return after ? copyRow(created) : null;
   }
 
   async updateOne(
@@ -263,8 +341,8 @@ class MemoryModel {
     options?: { session?: Tx },
   ): Promise<{ matchedCount: number }> {
     if (this.store.armedOp(this.name, 'updateOne')) throw storeDown();
-    const bucket = this.store.bucket(this.name, options?.session);
-    const index = bucket.findIndex((row) => mongoFilterMatches(row, filter));
+    const bucket = this.store.writeBucket(this.name, options?.session);
+    const index = bucket.findIndex((row) => fakeMatches(row, filter));
     const current = index >= 0 ? bucket[index] : undefined;
     if (!current) return { matchedCount: 0 };
     applyUpdate(current, update, false);
@@ -273,8 +351,8 @@ class MemoryModel {
 
   async create(docs: Row[], options?: { session?: Tx }): Promise<Row[]> {
     if (this.store.armedOp(this.name, 'create')) throw storeDown();
-    const bucket = this.store.bucket(this.name, options?.session);
-    const stored = docs.map(copyRow);
+    const bucket = this.store.writeBucket(this.name, options?.session);
+    const stored = docs.map((doc) => withId(copyRow(doc)));
     for (const doc of stored) this.assertUnique(doc, bucket);
     bucket.push(...stored);
     return stored;
@@ -286,7 +364,7 @@ class MemoryModel {
         const session = sessionFrom(options);
         return this.store
           .bucket(this.name, session)
-          .filter((row) => mongoFilterMatches(row, filter)).length;
+          .filter((row) => fakeMatches(row, filter)).length;
       },
     };
   }

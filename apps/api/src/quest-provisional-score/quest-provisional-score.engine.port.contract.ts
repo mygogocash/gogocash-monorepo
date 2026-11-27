@@ -1,9 +1,17 @@
 import { Types } from 'mongoose';
 
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import type { TransactionPort } from 'src/data-access/transaction.port';
+import type {
+  TransactionPort,
+  TransactionToken,
+} from 'src/data-access/transaction.port';
 
 import type { QuestProvisionalScoreEnginePort } from './quest-provisional-score.engine.port';
+import {
+  questReferralPointSourceFilter,
+  questRefreshCandidateFilter,
+} from './quest-provisional-score.point-source';
+import { TRACKED_PENDING_POLICY } from './quest-provisional-score.policy';
 
 /**
  * The contract every provisional-score engine store keeps (#6403 Part 6).
@@ -15,6 +23,14 @@ import type { QuestProvisionalScoreEnginePort } from './quest-provisional-score.
  * row past the limit. A lease write names the row it may change and a second
  * key it must leave alone. A write that throws inside a transaction leaves
  * every earlier write of that transaction uncommitted.
+ *
+ * Since #6929's review: each read sends the filter the service sends, with
+ * a decoy per predicate that a dropped predicate reaches first (in
+ * insertion order and in every index), and rows stored without the fields a
+ * predicate reads. Every id and date an answer carries is an ObjectId and a
+ * Date. Each read the service makes inside a transaction reads through it:
+ * a row committed outside after its first read stays unseen. Every score
+ * and lease write commits and reads back.
  */
 
 const UNBUILT_ENGINE = 'provisional-score store is not built';
@@ -322,6 +338,149 @@ function projectionRow(
   };
 }
 
+/** A fixed id for a case's own rows: `64b1`, sixteen zeros, four hex digits. */
+function oid(suffix: number): Types.ObjectId {
+  return new Types.ObjectId(
+    `64b10000000000000000${suffix.toString(16).padStart(4, '0')}`,
+  );
+}
+
+/** A row stored without the named fields (the driver inserts it as is). */
+function without(row: Row, ...names: string[]): Row {
+  const copy = { ...row };
+  for (const name of names) delete copy[name];
+  return copy;
+}
+
+/** A field by its dotted path. */
+function at(row: unknown, path: string): unknown {
+  return path
+    .split('.')
+    .reduce<unknown>(
+      (value, key) =>
+        value !== null && typeof value === 'object'
+          ? (value as Row)[key]
+          : undefined,
+      row,
+    );
+}
+
+/**
+ * Every id and date an answer carries keeps main's type, an ObjectId and a
+ * Date, never the string another store might return (#6929 review M2).
+ */
+function expectTyped(
+  row: unknown,
+  typed: { ids?: string[]; dates?: string[] },
+): void {
+  for (const path of typed.ids ?? []) {
+    expect([path, at(row, path)]).toEqual([path, expect.any(Types.ObjectId)]);
+  }
+  for (const path of typed.dates ?? []) {
+    expect([path, at(row, path)]).toEqual([path, expect.any(Date)]);
+  }
+}
+
+const LOW_CONVERSION = new Types.ObjectId('64b1000000000000000000c0');
+const WINDOW = {
+  window_start_at: new Date('2026-11-01T00:00:00.000Z'),
+  window_end_exclusive_at: new Date('2026-12-01T00:00:00.000Z'),
+};
+const IN_WINDOW = new Date('2026-11-10T00:00:00.000Z');
+const BEFORE_WINDOW = new Date('2026-10-31T23:59:59.000Z');
+
+/** The count applyPreparedInSession runs before it picks a replay key. */
+const compensationFilter = {
+  quest_id: QUEST,
+  conversion_id: CONVERSION,
+  projection_version: 1,
+  source_payload_hash: HASH_STORED,
+  event_kind: 'operator_compensation',
+};
+
+function compensationEvent(eventKey: string, extra: Row = {}): Row {
+  return {
+    ...eventDoc(eventKey),
+    event_kind: 'operator_compensation',
+    ...extra,
+  };
+}
+
+/** The filter merchantBonuses sends when no brand is hidden. */
+function offerFilter(merchantIds: number[]): Row {
+  return {
+    merchant_id: { $in: merchantIds },
+    extra_point: { $gt: 1 },
+    disabled: { $ne: true },
+    status: { $nin: ['pending_review', 'rejected'] },
+  };
+}
+
+/** The social filter pointSourcesInToken sends. */
+function socialFilter(userId: Types.ObjectId): Row {
+  return {
+    user_id: userId,
+    action: { $regex: '^reward_quest_social' },
+    type: 'add',
+    updatedAt: {
+      $gte: WINDOW.window_start_at,
+      $lt: WINDOW.window_end_exclusive_at,
+    },
+  };
+}
+
+/** The filter refreshPointDerivedProjection sends for its candidate quests. */
+function refreshQuestFilter(
+  allowlist: Types.ObjectId[],
+  sourceAt: Date,
+  awardQuestId: string | null,
+  graceAfter: Date,
+): Row {
+  return {
+    ...questRefreshCandidateFilter(allowlist, sourceAt, awardQuestId),
+    'provisional_scoring.policy': TRACKED_PENDING_POLICY,
+    'provisional_scoring.state': { $in: ['shadow', 'live'] },
+    'provisional_scoring.arrival_grace_end_at': { $gt: graceAfter },
+  };
+}
+
+/** The scanner's page filter after a page that stopped at `cursorId`. */
+function scanFilterAfter(from: Date, now: Date, cursorId: Types.ObjectId): Row {
+  return {
+    $and: [
+      {
+        $or: [
+          { action: 'referral', type: 'add' },
+          { action: { $regex: '^reward_quest_social' }, type: 'add' },
+          {
+            action: 'quest_task_v2',
+            type: { $in: ['add', 'remove'] },
+            idempotency_key: { $regex: ':referrer:' },
+          },
+        ],
+      },
+      {
+        $or: [
+          { updatedAt: { $gt: from, $lte: now } },
+          { updatedAt: from, _id: { $gt: cursorId } },
+        ],
+      },
+    ],
+  };
+}
+
+/**
+ * What an acquire answers: the lease as written, held by owner-a until
+ * RENEWED (the row after the write, never the one before).
+ */
+function expectWonLease(won: unknown): void {
+  expect(won).not.toBeNull();
+  const row = won as Row;
+  expect(row.owner_token).toBe('owner-a');
+  expect(when(row.expires_at)).toBe(RENEWED.getTime());
+  expectTyped(row, { ids: ['_id'], dates: ['expires_at'] });
+}
+
 /** The named fields of a row, in `canonical` form. */
 function fields(row: unknown, names: string[]): unknown {
   const value = (row ?? {}) as Row;
@@ -392,6 +551,7 @@ export function describeEnginePortContract(
       ]);
       const found = (await answered(h.port().findQuestById(QUEST))) as Row;
       expect(found.title).toBe('June');
+      expectTyped(found, { ids: ['_id'] });
       expect(await answered(h.port().findQuestById(QUEST_FROZEN))).toBeNull();
     });
 
@@ -433,6 +593,9 @@ export function describeEnginePortContract(
 
     it('purchase points keep every predicate and stop at two', async () => {
       await h.seed('points', [
+        // A purchase point stored without a conversion (the field is
+        // optional on Point).
+        point(oid(0x1081), NOW, { action: 'purchase' }),
         point(PURCHASE_REMOVE, NOW, {
           type: 'remove',
           conversion_id: 640301,
@@ -460,6 +623,7 @@ export function describeEnginePortContract(
       expect(rows.every((row) => row.action === undefined)).toBe(true);
       expect(rows.every((row) => row.note === undefined)).toBe(true);
       expect(rows.map((row) => row.point)).toEqual([1, 1]);
+      for (const row of rows) expectTyped(row, { ids: ['_id', 'user_id'] });
     });
 
     it('offer reads honour every predicate and omit the unselected fields', async () => {
@@ -486,6 +650,7 @@ export function describeEnginePortContract(
       ]);
       expect(rows[0]?.offer_name).toBeUndefined();
       expect(rows[0]?.extra_point).toBe(4);
+      expectTyped(rows[0], { ids: ['_id'] });
     });
 
     it('point reads keep the member and omit the unselected fields', async () => {
@@ -504,6 +669,10 @@ export function describeEnginePortContract(
       ]);
       expect(rows[0]?.note).toBeUndefined();
       expect(text(rows[0]?.user_id)).toBe(MEMBER.toHexString());
+      expectTyped(rows[0], {
+        ids: ['_id', 'user_id'],
+        dates: ['createdAt', 'updatedAt'],
+      });
     });
 
     it('quest reads keep the live window and omit the unselected fields', async () => {
@@ -529,6 +698,7 @@ export function describeEnginePortContract(
       ]);
       const live = rows[0];
       if (!live) throw new Error('missing live quest');
+      expectTyped(live, { ids: ['_id'] });
       expect(live.internal_note).toBeUndefined();
       expect((live.provisional_scoring as Row).state).toBe('live');
     });
@@ -591,6 +761,12 @@ export function describeEnginePortContract(
         POINT_MID.toHexString(),
         POINT_LATE.toHexString(),
       ]);
+      for (const row of ordered) {
+        expectTyped(row, {
+          ids: ['_id', 'user_id'],
+          dates: ['updatedAt', 'createdAt'],
+        });
+      }
     });
 
     it('an empty lease is taken, and another key stays put', async () => {
@@ -598,7 +774,7 @@ export function describeEnginePortContract(
       const won = await answered(
         h.port().acquirePointGapLease(LEASE_KEY, NOW, 'owner-a', RENEWED),
       );
-      expect(won).not.toBeNull();
+      expectWonLease(won);
       const stored = await h.rows('leases');
       const mine = stored.find((row) => row.lease_key === LEASE_KEY);
       const other = stored.find((row) => row.lease_key === OTHER_KEY);
@@ -634,7 +810,7 @@ export function describeEnginePortContract(
       const won = await answered(
         h.port().acquirePointGapLease(LEASE_KEY, NOW, 'owner-a', RENEWED),
       );
-      expect(won).not.toBeNull();
+      expectWonLease(won);
       const stored = await h.rows('leases');
       const mine = stored.find((row) => row.lease_key === LEASE_KEY);
       const other = stored.find((row) => row.lease_key === OTHER_KEY);
@@ -652,7 +828,7 @@ export function describeEnginePortContract(
       const won = await answered(
         h.port().acquirePointGapLease(LEASE_KEY, NOW, 'owner-a', RENEWED),
       );
-      expect(won).not.toBeNull();
+      expectWonLease(won);
       const stored = await h.rows('leases');
       expect(
         stored.find((row) => row.lease_key === LEASE_KEY)?.owner_token,
@@ -667,7 +843,7 @@ export function describeEnginePortContract(
       const won = await answered(
         h.port().acquirePointGapLease(LEASE_KEY, NOW, 'owner-a', RENEWED),
       );
-      expect(won).not.toBeNull();
+      expectWonLease(won);
       const mine = (await h.rows('leases')).find(
         (row) => row.lease_key === LEASE_KEY,
       );
@@ -1132,5 +1308,569 @@ export function describeEnginePortContract(
         otherVersion,
       );
     });
+
+    // Each read with the filter the service sends (#6929 review M1 and M2).
+    it('the conversion read returns the conversion asked for, typed', async () => {
+      await h.seed('conversions', [
+        {
+          _id: LOW_CONVERSION,
+          user_id: LOW_USER,
+          conversion_status: 'decoy',
+          datetime_conversion: PAST,
+        },
+        {
+          _id: CONVERSION,
+          user_id: MEMBER,
+          conversion_status: 'pending',
+          datetime_conversion: NOW,
+          sale_amount: 250,
+          currency: 'THB',
+        },
+      ]);
+      const found = (await answered(
+        h.port().findConversionById(CONVERSION),
+      )) as Row | null;
+      expect(found?.conversion_status).toBe('pending');
+      expect(found?.sale_amount).toBe(250);
+      expectTyped(found, {
+        ids: ['_id', 'user_id'],
+        dates: ['datetime_conversion'],
+      });
+      expect(
+        await answered(h.port().findConversionById(OTHER_CONVERSION)),
+      ).toBeNull();
+    });
+
+    it('the state read keeps every predicate of the service filter, typed', async () => {
+      const target = {
+        ...stateDoc('member'),
+        _id: STATE_ID,
+        projection_version: 2,
+        score_conversion_at: PAST,
+      };
+      await h.seed('states', [
+        {
+          ...target,
+          _id: oid(0x1001),
+          status: 'other-conversion',
+          conversion_id: LOW_CONVERSION,
+          user_id: LOW_USER,
+        },
+        {
+          ...target,
+          _id: oid(0x1002),
+          status: 'other-quest',
+          quest_id: QUEST_LIVE,
+        },
+        {
+          ...target,
+          _id: oid(0x1003),
+          status: 'other-version',
+          projection_version: 1,
+        },
+        target,
+      ]);
+      const ask = async (
+        questId: Types.ObjectId,
+        conversionId: Types.ObjectId,
+        version: number,
+      ) =>
+        (await answered(
+          h.port().findState({
+            quest_id: questId,
+            conversion_id: conversionId,
+            projection_version: version,
+          }),
+        )) as Row | null;
+      const found = await ask(QUEST, CONVERSION, 2);
+      expect(found?.status).toBe('member');
+      expectTyped(found, {
+        ids: ['_id', 'quest_id', 'conversion_id', 'user_id'],
+        dates: ['fx_as_of', 'last_observed_at', 'score_conversion_at'],
+      });
+      // Each decoy misses by one predicate, and answers when asked for.
+      expect([
+        (await ask(QUEST, LOW_CONVERSION, 2))?.status,
+        (await ask(QUEST_LIVE, CONVERSION, 2))?.status,
+        (await ask(QUEST, CONVERSION, 1))?.status,
+        await ask(QUEST, CONVERSION, 3),
+      ]).toEqual(['other-conversion', 'other-quest', 'other-version', null]);
+    });
+
+    it('the projection read keeps every predicate of the service filter, typed', async () => {
+      await h.seed('projections', [
+        projectionRow(oid(0x1011), LOW_USER, 2, 900),
+        { ...projectionRow(oid(0x1012), MEMBER, 2, 70), quest_id: QUEST_LIVE },
+        projectionRow(oid(0x1013), MEMBER, 1, 60),
+        projectionRow(PROJECTION_ID, MEMBER, 2, 15),
+      ]);
+      const ask = async (
+        questId: Types.ObjectId,
+        userId: Types.ObjectId,
+        version: number,
+      ) =>
+        (await answered(
+          h.port().findProjection({
+            quest_id: questId,
+            user_id: userId,
+            projection_version: version,
+          }),
+        )) as Row | null;
+      const found = await ask(QUEST, MEMBER, 2);
+      expect(text(found?._id)).toBe(PROJECTION_ID.toHexString());
+      expect(found?.score).toBe(15);
+      expectTyped(found, {
+        ids: ['_id', 'quest_id', 'user_id'],
+        dates: ['projected_at'],
+      });
+      expect([
+        (await ask(QUEST, LOW_USER, 2))?.score,
+        (await ask(QUEST_LIVE, MEMBER, 2))?.score,
+        (await ask(QUEST, MEMBER, 1))?.score,
+        await ask(QUEST, MEMBER, 3),
+      ]).toEqual([900, 70, 60, null]);
+    });
+
+    it('the event read keeps its key, and the compensation count keeps every predicate', async () => {
+      await h.seed('events', [
+        // A natural event carries no event_kind.
+        eventDoc('decoy-natural'),
+        {
+          ...eventDoc('decoy-replay'),
+          event_kind: 'score_transition_replay',
+          replay_generation: 1,
+        },
+        compensationEvent('decoy-quest', { quest_id: QUEST_LIVE }),
+        compensationEvent('decoy-conversion', {
+          conversion_id: OTHER_CONVERSION,
+        }),
+        compensationEvent('decoy-version', { projection_version: 2 }),
+        compensationEvent('decoy-hash', { source_payload_hash: HASH_OTHER }),
+        compensationEvent('compensation-1'),
+        compensationEvent('compensation-2'),
+        eventDoc('natural'),
+      ]);
+      const found = (await answered(
+        h.port().findEvent({ event_key: 'natural' }),
+      )) as Row | null;
+      expect(found?.event_key).toBe('natural');
+      expectTyped(found, {
+        ids: ['_id', 'quest_id', 'conversion_id', 'user_id'],
+        dates: ['fx_as_of', 'score_conversion_at', 'observed_at'],
+      });
+      expect(
+        await answered(h.port().findEvent({ event_key: 'missing' })),
+      ).toBeNull();
+      const count = (extra: Row) =>
+        answered(h.port().countEvents({ ...compensationFilter, ...extra }));
+      expect([
+        await count({}),
+        await count({ quest_id: QUEST_LIVE }),
+        await count({ conversion_id: OTHER_CONVERSION }),
+        await count({ projection_version: 2 }),
+        await count({ source_payload_hash: HASH_OTHER }),
+        await count({ event_kind: 'score_transition_replay' }),
+      ]).toEqual([2, 1, 1, 1, 1, 1]);
+    });
+
+    it('the active-state list keeps every predicate of the service filter, typed', async () => {
+      const state = (status: string, suffix: number, extra: Row = {}) => ({
+        ...stateDoc(status),
+        _id: oid(suffix),
+        conversion_id: oid(0x2000 + suffix),
+        projection_version: 2,
+        ...extra,
+      });
+      await h.seed('states', [
+        state('inactive', 0x1021, { score_active: false }),
+        without(state('no-flag', 0x1022), 'score_active'),
+        state('other-member', 0x1023, { user_id: LOW_USER }),
+        state('other-quest', 0x1024, { quest_id: QUEST_LIVE }),
+        state('other-version', 0x1025, { projection_version: 1 }),
+        state('active-a', 0x1026),
+        state('active-b', 0x1027, { frozen_score: 25 }),
+      ]);
+      const ask = async (extra: Row) =>
+        (await answered(
+          h.port().findStates({
+            quest_id: QUEST,
+            user_id: MEMBER,
+            projection_version: 2,
+            score_active: true,
+            ...extra,
+          }),
+        )) as Row[];
+      const rows = await ask({});
+      expect(rows.map((row) => row.status).sort()).toEqual([
+        'active-a',
+        'active-b',
+      ]);
+      for (const row of rows) {
+        expectTyped(row, {
+          ids: ['_id', 'quest_id', 'conversion_id', 'user_id'],
+          dates: ['fx_as_of', 'last_observed_at'],
+        });
+      }
+      const statuses = async (extra: Row) =>
+        (await ask(extra)).map((row) => row.status).sort();
+      expect([
+        await statuses({ score_active: false }),
+        await statuses({ user_id: LOW_USER }),
+        await statuses({ quest_id: QUEST_LIVE }),
+        await statuses({ projection_version: 1 }),
+      ]).toEqual([
+        ['inactive'],
+        ['other-member'],
+        ['other-quest'],
+        ['other-version'],
+      ]);
+    });
+
+    it('offer reads match an offer stored without disabled or status, for every merchant asked for', async () => {
+      await h.seed('offers', [
+        offer(oid(0x1031), { merchant_id: 10 }),
+        offer(oid(0x1032), { merchant_id: 9, disabled: true }),
+        offer(oid(0x1033), { merchant_id: 9, status: 'rejected' }),
+        without(offer(oid(0x1034), {}), 'disabled'),
+        without(offer(oid(0x1035), { merchant_id: 9 }), 'status'),
+      ]);
+      const rows = (await answered(
+        h.port().findOffers(offerFilter([8, 9])),
+      )) as Row[];
+      expect(rows.map((row) => text(row._id)).sort()).toEqual([
+        oid(0x1034).toHexString(),
+        oid(0x1035).toHexString(),
+      ]);
+      for (const row of rows) expectTyped(row, { ids: ['_id'] });
+    });
+
+    it('the point sources keep every predicate of the referral and social filters, typed', async () => {
+      const start = WINDOW.window_start_at;
+      const end = WINDOW.window_end_exclusive_at;
+      const referrer = (questId: Types.ObjectId, taskId: string) =>
+        `quest:${questId.toHexString()}:task:${taskId}:referrer:${LOW_USER.toHexString()}`;
+      const task = (suffix: number, key: string, extra: Row = {}) =>
+        point(oid(suffix), IN_WINDOW, {
+          action: 'quest_task_v2',
+          idempotency_key: key,
+          ...extra,
+        });
+      await h.seed('points', [
+        point(oid(0x1041), IN_WINDOW, { user_id: LOW_USER }),
+        point(oid(0x1042), IN_WINDOW, { type: 'remove' }),
+        point(oid(0x1043), BEFORE_WINDOW),
+        point(oid(0x1044), end),
+        without(point(oid(0x1045), IN_WINDOW), 'createdAt'),
+        task(0x1046, referrer(QUEST_LIVE, 't1')),
+        task(
+          0x1047,
+          `quest:${QUEST.toHexString()}:task:t1:referee:${LOW_USER.toHexString()}`,
+        ),
+        without(task(0x1048, 'none'), 'idempotency_key'),
+        point(oid(0x1049), IN_WINDOW, {
+          action: 'reward_quest_social_follow',
+          type: 'remove',
+        }),
+        point(oid(0x104a), IN_WINDOW, { action: 'x_reward_quest_social' }),
+        point(oid(0x104b), BEFORE_WINDOW, { action: 'reward_quest_social' }),
+        point(oid(0x104c), end, { action: 'reward_quest_social' }),
+        point(oid(0x104d), IN_WINDOW, {
+          action: 'reward_quest_social',
+          user_id: LOW_USER,
+        }),
+        without(
+          point(oid(0x104e), IN_WINDOW, { action: 'reward_quest_social' }),
+          'updatedAt',
+        ),
+        point(oid(0x1051), IN_WINDOW),
+        point(oid(0x1052), start),
+        task(0x1053, referrer(QUEST, 't1')),
+        task(0x1054, referrer(QUEST, 't2'), { type: 'remove' }),
+        point(oid(0x1055), IN_WINDOW, { action: 'reward_quest_social_follow' }),
+        point(oid(0x1056), start, { action: 'reward_quest_social' }),
+      ]);
+      const ids = (rows: Row[]) => rows.map((row) => text(row._id)).sort();
+      const referral = (await answered(
+        h
+          .port()
+          .findPoints(
+            questReferralPointSourceFilter(MEMBER, QUEST.toHexString(), WINDOW),
+          ),
+      )) as Row[];
+      expect(ids(referral)).toEqual(
+        [0x1051, 0x1052, 0x1053, 0x1054].map((n) => oid(n).toHexString()),
+      );
+      const social = (await answered(
+        h.port().findPoints(socialFilter(MEMBER)),
+      )) as Row[];
+      expect(ids(social)).toEqual(
+        [0x1055, 0x1056].map((n) => oid(n).toHexString()),
+      );
+      for (const row of [...referral, ...social]) {
+        expect(row.note).toBeUndefined();
+        expectTyped(row, {
+          ids: ['_id', 'user_id'],
+          dates: ['createdAt', 'updatedAt'],
+        });
+      }
+    });
+
+    it('the point read by id returns that point, typed', async () => {
+      await h.seed('points', [
+        point(POINT_EARLY, PAST),
+        point(POINT_LATE, NOW, { point: 7 }),
+      ]);
+      const found = (await answered(
+        h.port().findPointById(POINT_LATE),
+      )) as Row | null;
+      expect(found?.point).toBe(7);
+      expectTyped(found, {
+        ids: ['_id', 'user_id'],
+        dates: ['createdAt', 'updatedAt'],
+      });
+      expect(await answered(h.port().findPointById(POINT_MID))).toBeNull();
+    });
+
+    it('the refresh quest list keeps every predicate of the service filter, typed', async () => {
+      const scoring = (extra: Row = {}): Row => ({
+        policy: TRACKED_PENDING_POLICY,
+        state: 'live',
+        projection_version: 1,
+        window_start_at: WINDOW.window_start_at,
+        window_end_exclusive_at: WINDOW.window_end_exclusive_at,
+        arrival_grace_end_at: new Date('2026-12-15T00:00:00.000Z'),
+        frozen_at: null,
+        economics_epoch: 1,
+        ...extra,
+      });
+      const quest = (suffix: number, provisional?: Row): Row => ({
+        _id: oid(suffix),
+        internal_note: 'secret',
+        ...(provisional ? { provisional_scoring: provisional } : {}),
+      });
+      await h.seed('quests', [
+        quest(0x1061, scoring()),
+        quest(
+          0x1062,
+          scoring({ window_start_at: new Date('2026-11-11T00:00:00.000Z') }),
+        ),
+        quest(0x1063, scoring({ window_end_exclusive_at: IN_WINDOW })),
+        quest(0x1064, scoring({ policy: 'tracked_pending_v0' })),
+        quest(0x1065, scoring({ state: 'frozen', frozen_at: PAST })),
+        quest(0x1066, scoring({ arrival_grace_end_at: NOW })),
+        quest(0x1067),
+        quest(0x1068, without(scoring(), 'arrival_grace_end_at')),
+        quest(0x1069, scoring({ state: 'shadow' })),
+        quest(0x106a, scoring()),
+      ]);
+      // Every quest but the first is on the allowlist.
+      const allowlist = [
+        0x1062, 0x1063, 0x1064, 0x1065, 0x1066, 0x1067, 0x1068, 0x1069, 0x106a,
+      ].map(oid);
+      const rows = (await answered(
+        h
+          .port()
+          .findQuests(refreshQuestFilter(allowlist, IN_WINDOW, null, NOW)),
+      )) as Row[];
+      expect(rows.map((row) => text(row._id)).sort()).toEqual([
+        oid(0x1069).toHexString(),
+        oid(0x106a).toHexString(),
+      ]);
+      for (const row of rows) {
+        expect(row.internal_note).toBeUndefined();
+        expectTyped(row, {
+          ids: ['_id'],
+          dates: [
+            'provisional_scoring.window_start_at',
+            'provisional_scoring.window_end_exclusive_at',
+            'provisional_scoring.arrival_grace_end_at',
+          ],
+        });
+      }
+      // A quest task award names its quest: that quest only, by the same
+      // policy, state and grace.
+      const award = (await answered(
+        h
+          .port()
+          .findQuests(
+            refreshQuestFilter(
+              allowlist,
+              IN_WINDOW,
+              oid(0x106a).toHexString(),
+              NOW,
+            ),
+          ),
+      )) as Row[];
+      expect(award.map((row) => text(row._id))).toEqual([
+        oid(0x106a).toHexString(),
+      ]);
+    });
+
+    it('the scan keeps the cursor and every source branch of the scanner filter, typed', async () => {
+      const from = new Date('2026-11-15T04:58:00.000Z');
+      const mid = new Date('2026-11-15T04:59:00.000Z');
+      const late = new Date('2026-11-15T04:59:30.000Z');
+      const cursor = oid(0x1072);
+      // Points keep idempotency keys unique, so each award has its own.
+      const referrerKey = (taskId: string) =>
+        `quest:${QUEST.toHexString()}:task:${taskId}:referrer:${LOW_USER.toHexString()}`;
+      const task = (suffix: number, time: Date, key: string, extra = {}) =>
+        point(oid(suffix), time, {
+          action: 'quest_task_v2',
+          idempotency_key: key,
+          ...extra,
+        });
+      await h.seed('points', [
+        point(oid(0x1071), from),
+        point(cursor, from),
+        point(oid(0x1074), mid, {
+          action: 'reward_quest_social_follow',
+          type: 'remove',
+        }),
+        task(0x1075, mid, `quest:${QUEST.toHexString()}:task:t1:referee:x`),
+        without(task(0x1076, mid, 'none'), 'idempotency_key'),
+        without(point(oid(0x1077), mid), 'updatedAt'),
+        point(oid(0x1078), FUTURE),
+        point(oid(0x1079), PAST),
+        point(oid(0x107a), mid, { action: 'signup' }),
+        point(oid(0x1073), from),
+        point(oid(0x107b), mid, { action: 'reward_quest_social_follow' }),
+        task(0x107c, late, referrerKey('t1'), { type: 'remove' }),
+        task(0x107d, NOW, referrerKey('t2')),
+      ]);
+      const rows = (await answered(
+        h.port().scanPointGap(scanFilterAfter(from, NOW, cursor), 10),
+      )) as Row[];
+      expect(rows.map((row) => text(row._id))).toEqual(
+        [0x1073, 0x107b, 0x107c, 0x107d].map((n) => oid(n).toHexString()),
+      );
+      for (const row of rows) {
+        expectTyped(row, { ids: ['_id', 'user_id'], dates: ['updatedAt'] });
+      }
+    });
+
+    // Each read the service makes inside a transaction reads through it
+    // (#6929 review M1): the first read fixes what the transaction sees, so a
+    // row committed outside afterwards stays unseen. A read that left the
+    // transaction would see it.
+    const SNAPSHOT_READS: Array<{
+      method: string;
+      collection: EngineCollection;
+      row: () => Row;
+      read: (
+        port: QuestProvisionalScoreEnginePort,
+        tx?: TransactionToken,
+      ) => Promise<unknown>;
+      absent: unknown;
+    }> = [
+      {
+        method: 'findQuestById',
+        collection: 'quests',
+        row: () => ({ _id: QUEST, title: 'June' }),
+        read: (port, tx) => port.findQuestById(QUEST, tx),
+        absent: null,
+      },
+      {
+        method: 'findConversionById',
+        collection: 'conversions',
+        row: () => ({ _id: CONVERSION, user_id: MEMBER, sale_amount: 250 }),
+        read: (port, tx) => port.findConversionById(CONVERSION, tx),
+        absent: null,
+      },
+      {
+        method: 'findState',
+        collection: 'states',
+        row: () => ({ ...stateDoc('member'), _id: STATE_ID }),
+        read: (port, tx) =>
+          port.findState(
+            {
+              quest_id: QUEST,
+              conversion_id: CONVERSION,
+              projection_version: 1,
+            },
+            tx,
+          ),
+        absent: null,
+      },
+      {
+        method: 'findPointById',
+        collection: 'points',
+        row: () => point(POINT_LATE, NOW),
+        read: (port, tx) => port.findPointById(POINT_LATE, tx),
+        absent: null,
+      },
+      {
+        method: 'findProjection',
+        collection: 'projections',
+        row: () => projectionRow(PROJECTION_ID, MEMBER, 1, 15),
+        read: (port, tx) => port.findProjection({ ...memberProjection }, tx),
+        absent: null,
+      },
+      {
+        method: 'findEvent',
+        collection: 'events',
+        row: () => eventDoc('natural'),
+        read: (port, tx) => port.findEvent({ event_key: 'natural' }, tx),
+        absent: null,
+      },
+      {
+        method: 'countEvents',
+        collection: 'events',
+        row: () => compensationEvent('compensation'),
+        read: (port, tx) => port.countEvents({ ...compensationFilter }, tx),
+        absent: 0,
+      },
+      {
+        method: 'findStates',
+        collection: 'states',
+        row: () => ({ ...stateDoc('active'), _id: STATE_ID }),
+        read: (port, tx) =>
+          port.findStates(
+            {
+              quest_id: QUEST,
+              user_id: MEMBER,
+              projection_version: 1,
+              score_active: true,
+            },
+            tx,
+          ),
+        absent: [],
+      },
+      {
+        method: 'findOffers',
+        collection: 'offers',
+        row: () => offer(OFFER_MATCH, {}),
+        read: (port, tx) => port.findOffers(offerFilter([8]), tx),
+        absent: [],
+      },
+      {
+        method: 'findPoints',
+        collection: 'points',
+        row: () => point(POINT_LATE, NOW),
+        read: (port, tx) =>
+          port.findPoints(
+            { user_id: MEMBER, type: 'add', action: 'referral' },
+            tx,
+          ),
+        absent: [],
+      },
+    ];
+
+    for (const each of SNAPSHOT_READS) {
+      it(`${each.method} reads through the transaction: a row committed outside after its first read stays unseen`, async () => {
+        const answers: unknown[] = [];
+        await answered(
+          h.transactions().run(async (tx) => {
+            answers.push(await each.read(h.port(), tx));
+            await h.seed(each.collection, [each.row()]);
+            answers.push(await each.read(h.port(), tx));
+          }),
+        );
+        expect(answers).toEqual([each.absent, each.absent]);
+        // Outside the transaction the row answers, so the reads above missed
+        // it by the transaction, not by the filter.
+        expect(await answered(each.read(h.port()))).not.toEqual(each.absent);
+      });
+    }
   });
 }
