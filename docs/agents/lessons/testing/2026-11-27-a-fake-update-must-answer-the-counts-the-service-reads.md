@@ -1,0 +1,5 @@
+# A fake's update must answer the counts the service reads
+
+- Lesson: When a service reads an update's answer (`matchedCount`, `upsertedCount`), the fake must answer both, as MongoDB does, and the contract must assert them on each path: an insert by upsert, a match, and a stale compare-and-set that matches nothing and inserts nothing. Give the fake's stored rows an `_id` and the schemas' unique indexes, so an upsert whose filter names an existing `_id` fails as it does on MongoDB. Leave `modifiedCount` out unless the service reads it: Mongoose stamps `updatedAt` on a matched update of a schema with timestamps, so MongoDB answers 1 where a fake without timestamps answers 0.
+- Why: #6921's fake answered an upsert `{ matchedCount: 0 }` with no `upsertedCount`, so the service's conversion compare-and-set would throw "CAS lost" on every first conversion on the fake, while MongoDB pays. An adapter mutant that dropped `upsertedCount` from the answer, and one that forced `upsert: true` on the stale compare-and-set, passed the contract on both stores.
+- Source: #6921
