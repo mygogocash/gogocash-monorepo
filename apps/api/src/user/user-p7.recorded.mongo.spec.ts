@@ -61,7 +61,10 @@ import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
  * seeds are ObjectIds. `referred_by` is a string, so that seed is the
  * hex text. None of these calls sort, and none return a list: `countBy`
  * is capped, so a capped step seeds limit + 1 matching rows plus one row
- * that fails the filter. Every other predicate has its own decoy row.
+ * that fails the filter. Every other predicate has its own decoy row. The
+ * `$type: 'string'` beside each uid equality is the partial index's shape:
+ * no row matches the equality and fails it. A field that a filter or an
+ * update can find missing has a row lacking it (steps 97 to 106).
  */
 const RECORDED_AT = new Date('2026-11-16T05:00:00.000Z');
 const REVOKED_AT = new Date('2026-11-16T06:00:00.000Z');
@@ -636,7 +639,7 @@ describeLocalMongo(
       run: (step: number) => Promise<unknown>,
       prepare?: () => Promise<void>,
     ): void {
-      const step = Number(file.slice(0, 2));
+      const step = Number(file.split('-', 1)[0]);
       it(`${file} ${title}`, () =>
         replay(
           file,
@@ -1812,6 +1815,253 @@ describeLocalMongo(
           username: 'twin',
         });
       },
+    );
+
+    // Steps 97 to 106 store a row lacking a field that a filter or an update
+    // of these calls reads. The other member goes in first, as everywhere.
+    //
+    // The replace filter matches `email` and `email_verified`, and a member
+    // row can lack either: `email` has no default (phone and LINE accounts,
+    // or a blank email that `update` unset, step 50), and rows written before
+    // its default have no `email_verified`. Each step stores a member row
+    // lacking one of them, and the change matches nothing.
+    itStep(
+      '97-replace-email-legacy-no-verified-flag',
+      'a legacy row with the expected address and no email_verified matches nothing',
+      'replaceVerifiedEmail',
+      {
+        id: MEMBER.toHexString(),
+        expected: 'member@example.test',
+        next: 'next@example.test',
+        memberLacks: 'email_verified',
+      },
+      () =>
+        service.replaceVerifiedEmail(
+          MEMBER,
+          'member@example.test',
+          'next@example.test',
+        ),
+      async () => {
+        await users.create({
+          _id: OTHER,
+          id_firebase: 'firebase-other',
+          email: 'other@example.test',
+          username: 'other',
+          email_verified: true,
+        });
+        await connection.collection(USERS).insertOne({
+          _id: MEMBER,
+          id_firebase: 'firebase-member',
+          email: 'member@example.test',
+          username: 'member',
+        });
+      },
+    );
+
+    itStep(
+      '98-replace-email-verified-no-address',
+      'a verified row with no email matches nothing',
+      'replaceVerifiedEmail',
+      {
+        id: MEMBER.toHexString(),
+        expected: 'member@example.test',
+        next: 'next@example.test',
+        memberLacks: 'email',
+      },
+      () =>
+        service.replaceVerifiedEmail(
+          MEMBER,
+          'member@example.test',
+          'next@example.test',
+        ),
+      async () => {
+        await users.create({
+          _id: OTHER,
+          id_firebase: 'firebase-other',
+          email: 'other@example.test',
+          username: 'other',
+          email_verified: true,
+        });
+        await users.create({
+          _id: MEMBER,
+          id_firebase: 'firebase-member',
+          username: 'member',
+          email_verified: true,
+        });
+      },
+    );
+
+    // With the index ready, the retired list is asked for this uid. The other
+    // member retired a DIFFERENT uid, so only the uid keeps that row out, and
+    // both lookups answer that the asked uid is free.
+    itStep(
+      '99-firebase-retired-on-other-uid',
+      'with the index ready, another member who retired a different uid does not count',
+      'firebaseLoginHeldByAnotherAccount',
+      { userId: MEMBER.toHexString(), uid: 'uid-free', ready: true },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: 'true' }, () =>
+          service.firebaseLoginHeldByAnotherAccount(MEMBER, 'uid-free'),
+        ),
+      () => seedUsers({}, { retired_password_uids: ['uid-retired-other'] }),
+    );
+
+    itStep(
+      '100-firebase-any-retired-on-free',
+      'with the index ready, a uid no account retired is free for registration',
+      'firebaseLoginHeldByAnyAccount',
+      { uid: 'uid-free', ready: true },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: 'true' }, () =>
+          service.firebaseLoginHeldByAnyAccount('uid-free'),
+        ),
+      () => seedUsers({}, { retired_password_uids: ['uid-retired-other'] }),
+    );
+
+    // Mongoose sends the schema defaults as `$setOnInsert`, which a matched
+    // row does not take, so a legacy row keeps lacking them.
+    itStep(
+      '101-create-upsert-legacy-row',
+      'the upsert of a legacy row adds none of the insert defaults to it',
+      'createFromFirebase',
+      { id_firebase: 'firebase-legacy', username: 'legacy-renamed' },
+      () =>
+        service.createFromFirebase({
+          id_firebase: 'firebase-legacy',
+          username: 'legacy-renamed',
+        } as never),
+      async () => {
+        await users.create({
+          _id: OTHER,
+          id_firebase: 'firebase-other',
+          email: 'other@example.test',
+          username: 'other',
+        });
+        await connection.collection(USERS).insertOne({
+          _id: MEMBER,
+          id_firebase: 'firebase-legacy',
+          email: 'legacy@example.test',
+          username: 'legacy',
+        });
+      },
+    );
+
+    // `$inc` on a missing session_version sets it to 1, as step 49 shows for
+    // incrementSessionVersion.
+    itStep(
+      '102-replace-email-revoke-legacy-no-version',
+      'ending sessions on a legacy row with no session_version sets it to 1',
+      'replaceVerifiedEmail',
+      {
+        id: MEMBER.toHexString(),
+        expected: 'member@example.test',
+        next: 'moved@example.test',
+        endSessionsAt: REVOKED_AT.toISOString(),
+        memberLacks: 'session_version',
+      },
+      () =>
+        service.replaceVerifiedEmail(
+          MEMBER,
+          'member@example.test',
+          'moved@example.test',
+          undefined,
+          undefined,
+          REVOKED_AT,
+        ),
+      async () => {
+        await users.create({
+          _id: OTHER,
+          id_firebase: 'firebase-other',
+          email: 'other@example.test',
+          username: 'other',
+          email_verified: true,
+          session_version: 9,
+        });
+        await connection.collection(USERS).insertOne({
+          _id: MEMBER,
+          id_firebase: 'firebase-member',
+          email: 'member@example.test',
+          username: 'member',
+          email_verified: true,
+        });
+      },
+    );
+
+    // `$unset` of a field the member does not hold is a no-op, and the write
+    // still lands. The clock moves on first, so the update stamp shows it.
+    itStep(
+      '103-release-telegram-not-held',
+      'releasing a Telegram login the member does not hold still writes the member',
+      'releaseSocialIdentity',
+      { id: MEMBER.toHexString(), field: 'id_telegram' },
+      () => {
+        jest.setSystemTime(REVOKED_AT);
+        return service.releaseSocialIdentity(MEMBER, 'id_telegram');
+      },
+      () => seedUsers({}, { id_telegram: 'tg-other' }),
+    );
+
+    itStep(
+      '104-update-blank-email-not-held',
+      'a blank email for a member with no email still writes the username',
+      'update',
+      {
+        id: MEMBER.toHexString(),
+        username: 'member-handle',
+        email: '',
+        memberLacks: 'email',
+      },
+      () =>
+        service.update(MEMBER, {
+          username: 'member-handle',
+          email: '',
+        } as never),
+      async () => {
+        await users.create({
+          _id: OTHER,
+          id_firebase: 'firebase-other',
+          email: 'other@example.test',
+          username: 'other',
+        });
+        await users.create({
+          _id: MEMBER,
+          id_firebase: 'firebase-member',
+          username: 'member',
+        });
+      },
+    );
+
+    // findOne and countBy pass the caller's filter through. Callers send
+    // optional fields such as `email` and `id_telegram`, so the row lacking
+    // the field goes in first and must not match.
+    itStep(
+      '105-find-one-by-email-skips-row-without-email',
+      'a lookup by email skips the earlier row that has no email',
+      'findOne',
+      { email: 'member@example.test' },
+      () => service.findOne({ email: 'member@example.test' }),
+      async () => {
+        await users.create({
+          _id: OTHER,
+          id_firebase: 'firebase-other',
+          username: 'other',
+        });
+        await users.create({
+          _id: MEMBER,
+          id_firebase: 'firebase-member',
+          email: 'member@example.test',
+          username: 'member',
+        });
+      },
+    );
+
+    itStep(
+      '106-count-by-telegram-skips-row-without-it',
+      'a count by Telegram id leaves out the row that has none',
+      'countBy',
+      { id_telegram: 'tg-member' },
+      () => service.countBy({ id_telegram: 'tg-member' }),
+      () => seedUsers({ id_telegram: 'tg-member' }),
     );
   },
 );
