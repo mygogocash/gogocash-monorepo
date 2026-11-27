@@ -1,0 +1,29 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "acceptInvite",
+    "token": "\"   \"",
+    "email": "accept.admin@example.invalid",
+    "password": "<password A>"
+  },
+  "output": {
+    "threw": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "Invalid or expired invitation",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}

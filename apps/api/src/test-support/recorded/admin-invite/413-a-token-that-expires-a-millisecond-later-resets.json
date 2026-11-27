@@ -1,0 +1,189 @@
+{
+  "call": {
+    "service": "AdminInviteService",
+    "method": "resetPassword",
+    "token": "<reset token 59>",
+    "email": "reset.admin@example.invalid",
+    "password": "<password B>"
+  },
+  "output": {
+    "answered": {
+      "message": "Password updated. You can now sign in."
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "admintokens",
+        "filter": {
+          "tokenHash": "<sha256 of reset token 59>",
+          "purpose": "reset",
+          "email": "reset.admin@example.invalid",
+          "usedAt": null,
+          "expiresAt": {
+            "$gt": {
+              "$date": "2099-11-15T11:53:00.000Z"
+            }
+          }
+        },
+        "update": {
+          "$set": {
+            "usedAt": {
+              "$date": "2099-11-15T11:53:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2099-11-15T11:53:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "update",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "17a001000000000000000004"
+          },
+          "session_version": 3
+        },
+        "update": {
+          "$inc": {
+            "session_version": 1
+          },
+          "$set": {
+            "password": "<bcrypt, cost 10, of password B>",
+            "updatedAt": {
+              "$date": "2099-11-15T11:53:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-15T11:53:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "17a001000000000000000004",
+          "actor_label": "reset.admin@example.invalid",
+          "action": "admin_user.password_reset",
+          "entity_type": "admin_user",
+          "entity_id": "17a001000000000000000004",
+          "summary": "Reset password for admin user reset.admin@example.invalid",
+          "metadata": {
+            "email": "reset.admin@example.invalid"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "wire": [
+      "findAndModify admintokens {\"findAndModify\":\"admintokens\",\"query\":{\"tokenHash\":\"<sha256 of reset token 59>\",\"purpose\":\"reset\",\"email\":\"reset.admin@example.invalid\",\"usedAt\":null,\"expiresAt\":{\"$gt\":{\"$date\":\"2099-11-15T11:53:00.000Z\"}}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"usedAt\":{\"$date\":\"2099-11-15T11:53:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T11:53:00.000Z\"}}},\"autocommit\":false,\"startTransaction\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T11:53:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"17a001000000000000000004\",\"actor_label\":\"reset.admin@example.invalid\",\"action\":\"admin_user.password_reset\",\"entity_type\":\"admin_user\",\"entity_id\":\"17a001000000000000000004\",\"summary\":\"Reset password for admin user reset.admin@example.invalid\",\"metadata\":{\"email\":\"reset.admin@example.invalid\"},\"_id\":{\"$oid\":\"f449079c01030a0103000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "update useradmins {\"update\":\"useradmins\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"17a001000000000000000004\"},\"session_version\":3},\"u\":{\"$inc\":{\"session_version\":1},\"$set\":{\"password\":\"<bcrypt, cost 10, of password B>\",\"updatedAt\":{\"$date\":\"2099-11-15T11:53:00.000Z\"}}}}],\"ordered\":true,\"autocommit\":false}"
+    ],
+    "rows": {
+      "useradmins": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "17a001000000000000000004"
+            },
+            "createdAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "email": "reset.admin@example.invalid",
+            "password": "<bcrypt, cost 10, of password B>",
+            "role": "superadmin",
+            "scope": {
+              "kind": "hq"
+            },
+            "session_version": 4,
+            "updatedAt": {
+              "$date": "2099-11-15T11:53:00.000Z"
+            },
+            "username": "Synthetic Admin 4"
+          }
+        }
+      ],
+      "admintokens": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "17a00200000000000000003b"
+            },
+            "adminId": {
+              "$oid": "17a001000000000000000004"
+            },
+            "createdAt": {
+              "$date": "2099-11-01T05:00:00.000Z"
+            },
+            "email": "reset.admin@example.invalid",
+            "expiresAt": {
+              "$date": "2099-11-15T11:53:00.001Z"
+            },
+            "purpose": "reset",
+            "role": null,
+            "sessionVersion": 3,
+            "tokenHash": "<sha256 of reset token 59>",
+            "updatedAt": {
+              "$date": "2099-11-15T11:53:00.000Z"
+            },
+            "usedAt": {
+              "$date": "2099-11-15T11:53:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f449079c01030a0103000001"
+            },
+            "action": "admin_user.password_reset",
+            "actor_id": "17a001000000000000000004",
+            "actor_label": "reset.admin@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "17a001000000000000000004",
+            "entity_type": "admin_user",
+            "metadata": {
+              "email": "reset.admin@example.invalid"
+            },
+            "occurred_at": {
+              "$date": "2099-11-15T11:53:00.000Z"
+            },
+            "summary": "Reset password for admin user reset.admin@example.invalid"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [
+      {
+        "standIn": "AdminLoginLockout.clearAccount",
+        "email": "reset.admin@example.invalid"
+      }
+    ],
+    "injected": []
+  }
+}
