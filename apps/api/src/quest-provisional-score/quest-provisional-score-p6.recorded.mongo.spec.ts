@@ -131,6 +131,13 @@ const LATE_ARRIVAL = new Date('2026-11-13T00:00:00.000Z');
 const APPLIED_AT = new Date('2026-11-15T02:00:00.000Z');
 const ROLLED_BACK_AT = new Date('2026-11-15T03:00:00.000Z');
 const REPLAYED_AT = new Date('2026-11-15T04:00:00.000Z');
+/**
+ * Round 4 (#6905 N7): a second operator run re-applied the transition as
+ * the generation-1 replay, its rollback compensated that replay, and a third
+ * run wrote the generation-2 replay.
+ */
+const ROLLED_BACK_AGAIN_AT = new Date('2026-11-15T04:20:00.000Z');
+const REPLAYED_AGAIN_AT = new Date('2026-11-15T04:40:00.000Z');
 
 /** What `prepare` returns for a job it will apply. */
 type AppliedJob = Extract<
@@ -811,13 +818,15 @@ suite(
      * event without `_id`, the timestamps and `__v`, then the restored
      * state's values (the defaults when no state came before), the delta
      * reversed, `event_kind: 'operator_compensation'` and the run ids. The
-     * runtime inserts it through the driver, so it has no `__v`.
+     * runtime inserts it through the driver, so it has no `__v`. `run` names
+     * the operator run whose rollback wrote it, and `at` is when.
      */
     function compensationEvent(
       id: string,
       eventKey: string,
       source: Record<string, unknown>,
       restored: Record<string, unknown> | null,
+      { run, at }: { run: number; at: Date } = { run: 1, at: ROLLED_BACK_AT },
     ): Record<string, unknown> {
       return {
         _id: new Types.ObjectId(id),
@@ -829,7 +838,7 @@ suite(
         event_key: eventKey,
         status: String(restored?.status ?? 'rolled_back'),
         classification: String(restored?.classification ?? 'operator_rollback'),
-        reason: 'operator_compensation:p6-run-1',
+        reason: `operator_compensation:p6-run-${run}`,
         frozen_score: Number(restored?.frozen_score ?? 0),
         delta: -Number(source.delta ?? 0),
         epoch: Number(restored?.epoch ?? source.epoch ?? 0),
@@ -840,13 +849,13 @@ suite(
         fx_source: String(restored?.fx_source ?? source.fx_source),
         fx_as_of: restored?.fx_as_of ?? source.fx_as_of,
         source_payload_hash: String(source.source_payload_hash),
-        observed_at: ROLLED_BACK_AT,
+        observed_at: at,
         event_kind: 'operator_compensation',
-        operation_run_id: 'p6-rollback-1',
-        source_operation_run_id: 'p6-run-1',
+        operation_run_id: `p6-rollback-${run}`,
+        source_operation_run_id: `p6-run-${run}`,
         compensates_event_key: source.event_key,
-        createdAt: ROLLED_BACK_AT,
-        updatedAt: ROLLED_BACK_AT,
+        createdAt: at,
+        updatedAt: at,
       };
     }
 
@@ -4226,6 +4235,101 @@ suite(
             { source_transition_version: 2 },
           ),
         98,
+      );
+    });
+
+    /**
+     * Round 4 (#6905 N7): the events after a second rollback, in their
+     * writers' shapes. Run 1 applied the transition (the natural event) and
+     * its rollback compensated it. Run 2 re-applied it as the generation-1
+     * replay, and its rollback compensated that replay: the newest event for
+     * the four keys, so the second compensation keeps `replay_generation: 1`
+     * and names the replay's key. The count is 2, so the next replay is
+     * generation 2. `withGeneration2` adds the replay run 3 wrote.
+     */
+    async function seedSecondRollback(
+      hash: string,
+      withGeneration2: boolean,
+    ): Promise<void> {
+      const prepared = await service.prepare(job(hash));
+      if (prepared.outcome !== 'apply') {
+        throw new Error(`prepare returned ${prepared.outcome}`);
+      }
+      const transition = deriveQuestScoreTransition(
+        null,
+        prepared.score_active,
+        prepared.score,
+      );
+      const natural = appliedEvent(
+        '64b1000000000000000000e2',
+        prepared,
+        transition,
+        APPLIED_AT,
+      );
+      const firstReplay = appliedEvent(
+        '64b1000000000000000000e4',
+        prepared,
+        transition,
+        REPLAYED_AT,
+        1,
+      );
+      await events.collection.insertMany([
+        natural,
+        compensationEvent(
+          '64b1000000000000000000e3',
+          'compensation-1',
+          natural,
+          null,
+        ),
+        firstReplay,
+        compensationEvent(
+          '64b1000000000000000000e5',
+          'compensation-2',
+          firstReplay,
+          null,
+          { run: 2, at: ROLLED_BACK_AGAIN_AT },
+        ),
+        ...(withGeneration2
+          ? [
+              appliedEvent(
+                '64b1000000000000000000e6',
+                prepared,
+                transition,
+                REPLAYED_AGAIN_AT,
+                2,
+              ),
+            ]
+          : []),
+      ]);
+    }
+
+    it('99 apply writes the generation-2 replay after a second rollback', async () => {
+      await seedUsers();
+      await seedQuest();
+      const hash = await seedConversion();
+      // The count is 2 and no generation-2 replay exists, so apply commits
+      // and writes it. A count that stops at one, or a generation capped at
+      // one, refuses here or collides with the generation-1 key.
+      await step(
+        '99-apply-second-replay-generation',
+        { entry: 'applyPreparedInSession', gate: 'replay-generation-2' },
+        () => applyAfter(hash, () => seedSecondRollback(hash, false)),
+        99,
+      );
+    });
+
+    it('100 apply refuses a generation-2 replay event that already exists', async () => {
+      await seedUsers();
+      await seedQuest();
+      const hash = await seedConversion();
+      // The same events plus the generation-2 replay: the existence probe at
+      // generation 2 finds it, so apply refuses. A probe that skips
+      // generation 2 collides with its key instead.
+      await step(
+        '100-apply-second-replay-event-already-exists',
+        { entry: 'applyPreparedInSession', gate: 'replay-generation-2-exists' },
+        () => applyAfter(hash, () => seedSecondRollback(hash, true)),
+        100,
       );
     });
   },
