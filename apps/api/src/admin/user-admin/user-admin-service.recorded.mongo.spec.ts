@@ -6,6 +6,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import * as bcrypt from 'bcrypt';
 import { Document, Types } from 'mongoose';
 
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { optionalLocalMongoUri } from 'src/test-support/local-mongo-uri';
 import type { EffectSource } from 'src/test-support/recorded-response';
 
@@ -32,6 +33,7 @@ import {
   withInstalled,
   type Install,
 } from '../testing/admin-identity-recording';
+import { ADMIN_ACCOUNTS_PORT_PROVIDER } from './admin-accounts.mongo.adapter';
 import { AdminLoginLockout } from './admin-login-lockout';
 import { UserAdmin, UserAdminSchema } from './schemas/user-admin.schema';
 import { UserAdminService } from './user-admin-service';
@@ -355,6 +357,9 @@ const rolesStandIn = {
   ],
   providers: [
     UserAdminService,
+    // #6402 Part 14 PR B: the service's admin accounts port and transaction port.
+    ADMIN_ACCOUNTS_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     AdminActivityService,
     { provide: AdminLoginLockout, useValue: lockoutStandIn },
     { provide: AdminScopeService, useValue: scopeStandIn },

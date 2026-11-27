@@ -12,6 +12,7 @@ import { PERMISSIONS_KEY } from 'src/admin/permissions.decorator';
 import { ROLES_KEY } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { RejectionReasonsAdminController } from 'src/admin/rejection-reasons/rejection-reasons-admin.controller';
+import { ADMIN_ACCOUNTS_PORT_PROVIDER } from 'src/admin/user-admin/admin-accounts.mongo.adapter';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import {
   USER_ADMIN_COLLECTION,
@@ -357,6 +358,8 @@ const opsAlertStub = {
     },
     { provide: OpsAlertService, useValue: opsAlertStub },
     RolesGuard,
+    // #6402 Part 14: the rejection-reason controller's admin accounts port.
+    ADMIN_ACCOUNTS_PORT_PROVIDER,
   ],
 })
 class InvolveSmallP3AdminRecordedModule {}

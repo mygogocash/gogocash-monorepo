@@ -93,13 +93,14 @@ describe("the sign-in lockout port's wiring (#6402 Part 16)", () => {
   });
 
   /**
-   * The lockout's file is on the data-access layer's lint list (the folder
-   * is not, until #6402 Part 14 moves `user-admin-service.ts` and lists it
-   * instead of this entry), so a connection injected into the lockout again
-   * fails `lint:ci`. Read as the stage-1 audit reads the list
+   * The lockout's folder is on the data-access layer's lint list (#6402
+   * Part 14 moved `user-admin-service.ts` and listed the folder in place of
+   * this file's own entry, which is gone: a folder listed with an entry inside
+   * it is a finding), so a connection injected into the lockout again fails
+   * `lint:ci`. Read as the stage-1 audit reads the list
    * (`audit/stage-1-modules.ts`).
    */
-  it("lists the lockout's file on the data-access layer's lint list", () => {
+  it("lists the lockout's folder on the data-access layer's lint list", () => {
     const lint = readFileSync(
       path.join(__dirname, '../../../../../scripts/lint-model-injection.mjs'),
       'utf8',
@@ -111,6 +112,7 @@ describe("the sign-in lockout port's wiring (#6402 Part 16)", () => {
     const entries = [
       ...list.replace(/\/\/.*$/gm, '').matchAll(/'([^']+)'/g),
     ].map((match) => match[1]);
-    expect(entries).toContain('admin/user-admin/admin-login-lockout.ts');
+    expect(entries).toContain('admin/user-admin');
+    expect(entries).not.toContain('admin/user-admin/admin-login-lockout.ts');
   });
 });

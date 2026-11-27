@@ -4,14 +4,14 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { JwtService } from '@nestjs/jwt';
 import {
   CreateAdminDto,
   LoginAdminDto,
   RegisterAdminDto,
 } from '../dto/create-admin.dto';
-import { Connection, Model } from 'mongoose';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { TransactionPort } from 'src/data-access/transaction.port';
 import { UserAdmin } from './schemas/user-admin.schema';
 import { UpdateAdminDto } from '../dto/update-admin.dto';
 import * as bcrypt from 'bcrypt';
@@ -34,14 +34,21 @@ import { AdminRoleService } from '../roles/admin-role.service';
 import { permissionsForAdminRole } from '../roles/built-in-admin-roles';
 import { isWithinBcryptPasswordBytes } from '../dto/admin-auth.dto';
 import { AdminLoginLockout } from './admin-login-lockout';
+import {
+  AdminAccountsPort,
+  type AdminAccountDelete,
+  type AdminAccountRow,
+} from './admin-accounts.port';
 
 @Injectable()
 export class UserAdminService {
   constructor(
-    @InjectModel('UserAdmin') private readonly userAdmin: Model<UserAdmin>,
+    // #6402 Part 14: the admin accounts store, behind the data-access layer.
+    private readonly accounts: AdminAccountsPort,
     private readonly jwtService: JwtService,
     private readonly adminActivity: AdminActivityService,
-    @InjectConnection() private readonly connection?: Connection,
+    // Runs `changeOwnPassword`'s writes in one transaction.
+    private readonly transactions?: TransactionPort,
     private readonly adminScope?: AdminScopeService,
     private readonly adminRoles?: AdminRoleService,
     // Provided by AdminModule, so Nest refuses to boot without it; optional
@@ -71,10 +78,9 @@ export class UserAdminService {
     // them from email local-parts), so a username lookup can resolve to the
     // wrong account (#374). $eq + String() pin the filter to literal string
     // equality so a crafted object payload can never become a Mongo operator.
-    const user = await this.userAdmin
-      .findOne({ email: { $eq: String(createUserAdminDto.email) } })
-      .select('+password')
-      .exec();
+    const user = await this.accounts.findAdminForSignIn(
+      String(createUserAdminDto.email),
+    );
 
     if (!user) {
       // Use the same generic message to avoid leaking which emails exist.
@@ -83,7 +89,7 @@ export class UserAdminService {
 
     const isPasswordValid = await bcrypt.compare(
       createUserAdminDto.password,
-      user.password,
+      user.password as string,
     );
 
     if (!isPasswordValid) {
@@ -137,7 +143,7 @@ export class UserAdminService {
       createUserAdminDto.password,
       saltRounds,
     );
-    const created = await this.userAdmin.create({
+    const created = await this.accounts.createAdmin({
       ...createUserAdminDto,
       password: hashedPassword,
       scope: HQ_SCOPE,
@@ -161,7 +167,7 @@ export class UserAdminService {
     createUserAdminDto: CreateAdminDto,
     actor: AdminActor,
   ): Promise<Omit<UserAdmin, 'password'>> {
-    const created = await this.userAdmin.create(createUserAdminDto);
+    const created = await this.accounts.createAdmin(createUserAdminDto);
     await this.adminActivity.append({
       actor_type: 'admin',
       actor_id: actor.id,
@@ -178,20 +184,20 @@ export class UserAdminService {
     });
     return this.withoutPassword(created);
   }
-  async findAll(): Promise<UserAdmin[]> {
-    return this.userAdmin.find().exec();
+  async findAll(): Promise<AdminAccountRow[]> {
+    return this.accounts.listAdmins();
   }
 
-  async findOne(id: number): Promise<UserAdmin | null> {
-    return this.userAdmin.findById(id).exec();
+  async findOne(id: number): Promise<AdminAccountRow | null> {
+    return this.accounts.findAdminById(id);
   }
 
   async update(
     id: number,
     updateUserAdminDto: UpdateAdminDto,
     actor: AdminActor,
-  ): Promise<UserAdmin | null> {
-    const previous = await this.userAdmin.findById(id).exec();
+  ): Promise<AdminAccountRow | null> {
+    const previous = await this.accounts.findAdminById(id);
     // #5650: each region id is lower-cased and must name a region that exists.
     const patch =
       updateUserAdminDto.scope !== undefined
@@ -203,9 +209,7 @@ export class UserAdminService {
             ),
           }
         : updateUserAdminDto;
-    const updated = await this.userAdmin
-      .findByIdAndUpdate(id, patch, { returnDocument: 'after' })
-      .exec();
+    const updated = await this.accounts.updateAdmin(id, patch);
     if (updated) {
       await this.adminActivity.append({
         actor_type: 'admin',
@@ -225,8 +229,8 @@ export class UserAdminService {
     return updated;
   }
 
-  async remove(id: number): Promise<any> {
-    return this.userAdmin.deleteOne({ _id: id }).exec();
+  async remove(id: number): Promise<AdminAccountDelete> {
+    return this.accounts.deleteAdmin(id);
   }
 
   /**
@@ -234,7 +238,7 @@ export class UserAdminService {
    * and a spread Mongoose document nests every field under `_doc` (#5112).
    */
   async findById(id: string): Promise<Omit<UserAdmin, 'password'> | null> {
-    const user = await this.userAdmin.findById(id).select('-password').exec();
+    const user = await this.accounts.findAdminById(id);
     return user ? this.withoutPassword(user) : null;
   }
 
@@ -246,10 +250,7 @@ export class UserAdminService {
   async findByEmail(
     email: string,
   ): Promise<(Omit<UserAdmin, 'password'> & { _id: unknown }) | null> {
-    const user = await this.userAdmin
-      .findOne({ email: { $eq: String(email) } })
-      .select('-password')
-      .exec();
+    const user = await this.accounts.findAdminByEmail(String(email));
     if (!user) return null;
     const safe = this.withoutPassword(user);
     return { ...safe, _id: user._id };
@@ -266,17 +267,11 @@ export class UserAdminService {
         'Display name must be between 2 and 80 characters',
       );
     }
-    const previous = await this.userAdmin.findById(id).exec();
+    const previous = await this.accounts.findAdminById(id);
     if (!previous) {
       throw new NotFoundException('Admin profile not found');
     }
-    const updated = await this.userAdmin
-      .findByIdAndUpdate(
-        id,
-        { $set: { username: trimmed } },
-        { returnDocument: 'after' },
-      )
-      .exec();
+    const updated = await this.accounts.renameAdmin(id, trimmed);
     if (!updated) {
       throw new NotFoundException('Admin profile not found');
     }
@@ -314,19 +309,18 @@ export class UserAdminService {
     ) {
       throw new BadRequestException('Password must be at most 72 bytes');
     }
-    const user = await this.userAdmin.findById(id).select('+password').exec();
+    const user = await this.accounts.findAdminWithPasswordById(id);
     if (!user) {
       throw new NotFoundException('Admin profile not found');
     }
     const isPasswordValid = await bcrypt.compare(
       currentPassword,
-      user.password,
+      user.password as string,
     );
     if (!isPasswordValid) {
       throw new BadRequestException('Current password is incorrect');
     }
-    const mongo = this.connection;
-    if (!mongo) {
+    if (!this.transactions) {
       throw new Error(
         'Mongo connection is required to change an admin password',
       );
@@ -338,59 +332,38 @@ export class UserAdminService {
       user.session_version >= 0
         ? user.session_version
         : 0;
-    const versionFilter =
-      sessionVersion === 0
-        ? {
-            $or: [
-              { session_version: 0 },
-              { session_version: { $exists: false } },
-            ],
-          }
-        : { session_version: sessionVersion };
-    const session = await mongo.startSession();
-    try {
-      await session.withTransaction(async () => {
-        const result = await this.userAdmin
-          .updateOne(
-            { _id: id, ...versionFilter },
-            {
-              $set: { password: hashedPassword },
-              $inc: { session_version: 1 },
-            },
-            { session },
-          )
-          .exec();
-        if (result.matchedCount !== 1) {
-          throw new NotFoundException('Admin profile not found');
-        }
-        await this.adminActivity.appendRequired(
-          {
-            actor_type: 'admin',
-            actor_id: actor.id,
-            actor_label: actor.label,
-            action: 'admin_user.password_changed',
-            entity_type: 'admin_user',
-            entity_id: id,
-            summary: `Changed password for admin user ${user.email || actor.label}`,
-            metadata: { email: user.email },
-          },
-          session,
-        );
-      });
-    } finally {
-      await session.endSession();
-    }
+    await this.transactions.run(async (tx) => {
+      const result = await this.accounts.changeAdminPassword(
+        { id, sessionVersion, passwordHash: hashedPassword },
+        tx,
+      );
+      if (result.matchedCount !== 1) {
+        throw new NotFoundException('Admin profile not found');
+      }
+      // `appendRequired` still takes a MongoDB session, so the run's token
+      // hands its session over until the admin activity module moves behind
+      // the data-access layer (#6402 Part 3): the named exception the lint
+      // lists for this file.
+      await this.adminActivity.appendRequired(
+        {
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'admin_user.password_changed',
+          entity_type: 'admin_user',
+          entity_id: id,
+          summary: `Changed password for admin user ${user.email || actor.label}`,
+          metadata: { email: user.email },
+        },
+        mongoSessionOf(tx),
+      );
+    });
     return { message: 'Password updated. Please sign in again.' };
   }
 
-  private withoutPassword(
-    user: UserAdmin & { toObject?: () => Record<string, unknown> },
-  ): Omit<UserAdmin, 'password'> {
-    const value =
-      typeof user.toObject === 'function'
-        ? user.toObject()
-        : ({ ...user } as Record<string, unknown>);
-    const { password: _password, ...safe } = value;
-    return safe as Omit<UserAdmin, 'password'>;
+  /** The port's plain row as callers get it: without the password hash. */
+  private withoutPassword(user: AdminAccountRow): Omit<UserAdmin, 'password'> {
+    const { password: _password, ...safe } = user as Record<string, unknown>;
+    return safe as unknown as Omit<UserAdmin, 'password'>;
   }
 }
