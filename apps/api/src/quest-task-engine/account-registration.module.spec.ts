@@ -21,8 +21,9 @@ import { QuestOutbox } from './schemas/quest-outbox.schema';
 
 /**
  * #6403 Part 4. AccountRegistrationService takes the registration port.
- * The adapter injects five models. One distinct stub per model, so a token
- * crossed with another fails the test named for that model.
+ * The adapter injects five models. One distinct stub per model, and the
+ * test reads each one back from the adapter's own field, so an
+ * `@InjectModel` token crossed with another fails it.
  */
 describe('AccountRegistrationPort wiring (#6403 Part 4)', () => {
   const metadata = (key: string): unknown[] =>
@@ -78,16 +79,13 @@ describe('AccountRegistrationPort wiring (#6403 Part 4)', () => {
     const port = moduleRef.get(AccountRegistrationPort);
     expect(service).toBeInstanceOf(AccountRegistrationService);
     expect(port).toBeInstanceOf(MongoAccountRegistrationAdapter);
-    expect(moduleRef.get(getModelToken(User.name))).toBe(model.users);
-    expect(moduleRef.get(getModelToken(TermsAcceptance.name))).toBe(
-      model.terms,
-    );
-    expect(moduleRef.get(getModelToken(TermsDecision.name))).toBe(
-      model.decisions,
-    );
-    expect(moduleRef.get(getModelToken(QuestAccountTransition.name))).toBe(
-      model.transitions,
-    );
-    expect(moduleRef.get(getModelToken(QuestOutbox.name))).toBe(model.outbox);
+    // The adapter's own fields: the testing module answers the stub
+    // registered for a token whatever the adapter's decorators ask for.
+    const adapter = port as unknown as Record<string, unknown>;
+    expect(adapter.userModel).toBe(model.users);
+    expect(adapter.termsAcceptanceModel).toBe(model.terms);
+    expect(adapter.termsDecisionModel).toBe(model.decisions);
+    expect(adapter.accountTransitionModel).toBe(model.transitions);
+    expect(adapter.outboxModel).toBe(model.outbox);
   });
 });
