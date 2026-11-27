@@ -1,0 +1,32 @@
+{
+  "call": {
+    "path": "transaction",
+    "gate": "other code"
+  },
+  "output": {
+    "ok": false,
+    "name": "Error",
+    "code": 263,
+    "codeName": "IllegalOperation",
+    "keyPattern": null,
+    "keyValue": null,
+    "message": "Transaction numbers are only allowed on a replica set member or mongos"
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [],
+    "rows": {
+      "users": [],
+      "terms_acceptances": [],
+      "terms_decisions": [],
+      "quest_account_transitions": [],
+      "quest_outbox": [],
+      "points": []
+    },
+    "hooks": {
+      "notify": [],
+      "analytics": [],
+      "fence": []
+    }
+  }
+}
