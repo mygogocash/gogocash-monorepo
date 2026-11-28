@@ -50,6 +50,10 @@ const REAL_TABLES = [
   'market_home_layout',
   // 0009 (#6410 Part 2a): one popup set per key, and one per market when set.
   'app_open_popup_sets',
+  // 0010 (#6417 Part 4a): the admin test-order log. No unique key besides id.
+  'tracking_test_orders',
+  // 0011 (#6416 Part 1a): the ops alert delivery ledger.
+  'ops_alert_deliveries',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',

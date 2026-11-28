@@ -1,41 +1,27 @@
 import {
   BadRequestException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
-import {
-  Quest,
-  QuestDocument,
-  QuestProvisionalScoring,
-} from 'src/point/schemas/quest.schema';
+import { Types } from 'mongoose';
+import { Quest, QuestProvisionalScoring } from 'src/point/schemas/quest.schema';
 
+import { MongoQuestProvisionalScoreBoardAdapter } from './quest-provisional-score.board.mongo.adapter';
+import {
+  isBoardPort,
+  QuestProvisionalScoreBoardPort,
+  type BoardQuery,
+} from './quest-provisional-score.board.port';
 import {
   provisionalScoreMode,
   provisionalScoreQuestIds,
   TRACKED_PENDING_POLICY,
 } from './quest-provisional-score.policy';
-import {
-  canonicalQuestScoreProjectionEvidence,
-  QuestScoreProjectionEvidenceRow,
-} from './quest-provisional-score.evidence';
-import {
-  QUEST_POINT_GAP_SCAN_LEASE_KEY,
-  QUEST_POINT_GAP_SCAN_MAX_AGE_MS,
-} from './quest-provisional-score.point-refresh';
-import {
-  QuestProvisionalScoreJob,
-  QuestProvisionalScoreJobDocument,
-} from './schemas/quest-provisional-score-job.schema';
-import {
-  QuestProvisionalScoreLease,
-  QuestProvisionalScoreLeaseDocument,
-} from './schemas/quest-provisional-score-lease.schema';
-import {
-  QuestUserScoreProjection,
-  QuestUserScoreProjectionDocument,
-} from './schemas/quest-user-score-projection.schema';
+import { canonicalQuestScoreProjectionEvidence } from './quest-provisional-score.evidence';
+import { QUEST_POINT_GAP_SCAN_MAX_AGE_MS } from './quest-provisional-score.point-refresh';
+import { QUEST_PROVISIONAL_SCORE_LEGACY_ARG } from './quest-provisional-score.service';
 
 export type PublicQuestScoringMetadata = {
   policy: 'tracked_pending_v1';
@@ -49,16 +35,38 @@ export type PublicQuestScoringMetadata = {
 
 @Injectable()
 export class QuestProvisionalScoreReadService {
+  private readonly board: QuestProvisionalScoreBoardPort;
+
+  /**
+   * Nest injects the board port (#6403 Part 5). It is not optional: a
+   * context that does not provide it fails at boot, so Nest never reaches
+   * the hand-built branch. A hand-built `new QuestProvisionalScoreReadService(quest, projection, job, lease)`
+   * (the founder-locked `point/quest-referral-leaderboard.mongo.spec.ts`)
+   * passes its four models, which the MongoDB adapter wraps; a missing one
+   * refuses to build.
+   */
   constructor(
-    @InjectModel(Quest.name)
-    private readonly questModel: Model<QuestDocument>,
-    @InjectModel(QuestUserScoreProjection.name)
-    private readonly projectionModel: Model<QuestUserScoreProjectionDocument>,
-    @InjectModel(QuestProvisionalScoreJob.name)
-    private readonly jobModel: Model<QuestProvisionalScoreJobDocument>,
-    @InjectModel(QuestProvisionalScoreLease.name)
-    private readonly leaseModel: Model<QuestProvisionalScoreLeaseDocument>,
-  ) {}
+    @Inject(QuestProvisionalScoreBoardPort)
+    board?: unknown,
+    @Optional()
+    @Inject(QUEST_PROVISIONAL_SCORE_LEGACY_ARG)
+    projection?: unknown,
+    @Optional()
+    @Inject(QUEST_PROVISIONAL_SCORE_LEGACY_ARG)
+    job?: unknown,
+    @Optional()
+    @Inject(QUEST_PROVISIONAL_SCORE_LEGACY_ARG)
+    lease?: unknown,
+  ) {
+    this.board = isBoardPort(board)
+      ? board
+      : MongoQuestProvisionalScoreBoardAdapter.fromModels({
+          quest: board,
+          projection,
+          job,
+          lease,
+        });
+  }
 
   publicMetadata(
     quest: Partial<Quest> & { _id?: unknown },
@@ -94,43 +102,17 @@ export class QuestProvisionalScoreReadService {
       throw new Error('Quest provisional score projection is not readable.');
     }
     const config = quest.provisional_scoring!;
-    const match: Record<string, unknown> = {
-      quest_id: new Types.ObjectId(String(quest._id)),
-      projection_version: config.projection_version,
-      score: { $gt: 0 },
+    const query: BoardQuery = {
+      questId: String(quest._id),
+      projectionVersion: config.projection_version,
     };
     if (userId) {
       if (!Types.ObjectId.isValid(userId)) {
         throw new BadRequestException('Invalid user id');
       }
-      match.user_id = new Types.ObjectId(userId);
+      query.userId = userId;
     }
-    return this.projectionModel.aggregate([
-      { $match: match },
-      { $sort: { score: -1, user_id: 1 } },
-      {
-        $lookup: {
-          from: 'users',
-          localField: 'user_id',
-          foreignField: '_id',
-          as: 'user',
-        },
-      },
-      { $unwind: '$user' },
-      {
-        $project: {
-          _id: '$user_id',
-          user_id: '$user_id',
-          username: { $ifNull: ['$user.username', ''] },
-          point: '$score',
-          extra_point_received: '$merchant_bonus_points',
-          extra_point_referral: '$referral_points',
-          point_social_reward: '$social_points',
-          bonus_over_300_received: '$threshold_bonus_points',
-          conversion: { $literal: [] },
-        },
-      },
-    ]);
+    return this.board.boardRows(query);
   }
 
   /**
@@ -146,7 +128,7 @@ export class QuestProvisionalScoreReadService {
     if (!Types.ObjectId.isValid(questId)) {
       throw new BadRequestException('Invalid quest id');
     }
-    const quest = await this.questModel.findById(questId).lean();
+    const quest = await this.board.findQuestById(questId);
     if (!quest) throw new NotFoundException('Quest not found');
     const configured = Boolean(this.configuredMetadata(quest));
     const mode = provisionalScoreMode();
@@ -162,7 +144,7 @@ export class QuestProvisionalScoreReadService {
     if (!Types.ObjectId.isValid(questId)) {
       throw new BadRequestException('Invalid quest id');
     }
-    const quest = await this.questModel.findById(questId).lean();
+    const quest = await this.board.findQuestById(questId);
     if (!quest) throw new NotFoundException('Quest not found');
     // The protected status endpoint must remain useful while the master switch
     // is off. Public metadata is intentionally suppressed in that state so a
@@ -175,7 +157,6 @@ export class QuestProvisionalScoreReadService {
         mode: provisionalScoreMode(),
       };
     }
-    const questObjectId = new Types.ObjectId(questId);
     const [
       jobCounts,
       oldestQueued,
@@ -185,76 +166,13 @@ export class QuestProvisionalScoreReadService {
       reconciliationLease,
       lastCompleted,
     ] = await Promise.all([
-      this.jobModel.aggregate([
-        { $match: { quest_id: questObjectId } },
-        { $group: { _id: '$status', count: { $sum: 1 } } },
-      ]),
-      this.jobModel
-        .findOne({
-          quest_id: questObjectId,
-          status: { $in: ['pending', 'leased', 'retryable'] },
-        })
-        .sort({ createdAt: 1 })
-        .select('createdAt')
-        .lean(),
-      this.projectionModel.aggregate<
-        QuestScoreProjectionEvidenceRow & { projected_at: Date }
-      >([
-        {
-          $match: {
-            quest_id: questObjectId,
-            projection_version: metadata.projection_version,
-            score: { $gt: 0 },
-          },
-        },
-        {
-          $lookup: {
-            from: 'users',
-            localField: 'user_id',
-            foreignField: '_id',
-            as: '_admin_user',
-          },
-        },
-        { $match: { '_admin_user.0': { $exists: true } } },
-        { $sort: { score: -1, user_id: 1 } },
-        {
-          $project: {
-            _id: 0,
-            user_id: 1,
-            conversion_points: 1,
-            merchant_bonus_points: 1,
-            threshold_bonus_points: 1,
-            referral_points: 1,
-            social_points: 1,
-            score: 1,
-            source_high_water: 1,
-            projected_at: 1,
-          },
-        },
-      ]),
-      this.leaseModel
-        .findOne({ lease_key: 'quest-provisional-score:gap-scan:v1' })
-        .select('last_completed_at')
-        .lean(),
-      this.leaseModel
-        .findOne({ lease_key: QUEST_POINT_GAP_SCAN_LEASE_KEY })
-        .select(
-          'expires_at point_scan_completed_at last_completed_at last_completed_id last_error_code',
-        )
-        .lean(),
-      this.leaseModel
-        .findOne({
-          lease_key: 'quest-provisional-score:authoritative-reconciliation:v1',
-        })
-        .select(
-          'reconciliation_high_water_id last_reconciliation_at backoff_until backoff_attempts last_error_code',
-        )
-        .lean(),
-      this.jobModel
-        .findOne({ quest_id: questObjectId, status: 'completed' })
-        .sort({ completed_at: -1 })
-        .select('completed_at')
-        .lean(),
+      this.board.countJobsByStatus(questId),
+      this.board.findOldestQueuedJob(questId),
+      this.board.adminProjectionRows(questId, metadata.projection_version),
+      this.board.findGapScanLeaseStatus(),
+      this.board.findPointGapScanLeaseStatus(),
+      this.board.findReconciliationLeaseStatus(),
+      this.board.findLastCompletedJob(questId),
     ]);
     const counts = Object.fromEntries(
       jobCounts.map((row) => [String(row._id), Number(row.count)]),
