@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand/000000000000000000000003/integrations/000000000000000000000067/sync"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "237",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ed-UTMsZRDNCB/xldCOcvftlKN+aMQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/000000000000000000000003/integrations/000000000000000000000067/sync"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

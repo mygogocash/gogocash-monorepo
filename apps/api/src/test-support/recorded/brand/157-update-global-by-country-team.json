@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/brand/000000000000000000000005",
+    "body": {
+      "description": "Nope"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "156",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9c-ZoVmtBXe6mz6Dr04JJ27Tf2hDjw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/000000000000000000000005"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

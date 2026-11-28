@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/brand/000000000000000000000003/countries",
+    "body": {
+      "countries": [
+        "TH"
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "70",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"46-otkdYFMfV8LMw/wJNsUDeLiLAq8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "000000000000000000000003",
+      "countries": [
+        "TH"
+      ],
+      "worldwide": false
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

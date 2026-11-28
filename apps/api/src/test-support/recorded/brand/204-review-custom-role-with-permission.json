@@ -1,0 +1,99 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand/00000000000000000000000d/product-imports/00000000000000000000012f/review",
+    "body": {
+      "action": "reject",
+      "rejection_reason": "Clerk rejected"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "506",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1fa-aXOJkaJCiRXE9R+XmaJfyaI/veI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "00000000000000000000012f",
+      "brand_id": "00000000000000000000000d",
+      "integration_id": "00000000000000000000006f",
+      "external_product_id": "sku-older",
+      "partner_title": "20 Older",
+      "status": "rejected",
+      "partner_availability": "unknown",
+      "partner_last_synced_at": "2026-11-15T05:10:00.000Z",
+      "partner_last_sync_state": "succeeded",
+      "createdAt": "2026-11-15T05:10:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "rejection_reason": "Clerk rejected",
+      "reviewed_at": "2026-11-15T05:00:00.000Z",
+      "reviewed_by": "recorder-admin"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "00000000000000000000012f"
+          },
+          "brand_id": {
+            "$oid": "00000000000000000000000d"
+          },
+          "integration_id": {
+            "$oid": "00000000000000000000006f"
+          },
+          "external_product_id": "sku-older",
+          "partner_title": "20 Older",
+          "status": "rejected",
+          "partner_availability": "unknown",
+          "partner_last_synced_at": {
+            "$date": "2026-11-15T05:10:00.000Z"
+          },
+          "partner_last_sync_state": "succeeded",
+          "createdAt": {
+            "$date": "2026-11-15T05:10:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "rejection_reason": "Clerk rejected",
+          "reviewed_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "reviewed_by": "recorder-admin"
+        }
+      }
+    ],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000001"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "brand.product_import.rejectd",
+          "entity_type": "affiliate_integration",
+          "entity_id": "00000000000000000000012f",
+          "summary": "Rejected affiliate product import",
+          "metadata": {
+            "brand_id": "00000000000000000000000d",
+            "import_id": "00000000000000000000012f"
+          }
+        }
+      }
+    ]
+  }
+}
