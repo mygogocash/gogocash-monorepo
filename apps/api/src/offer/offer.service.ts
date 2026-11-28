@@ -101,6 +101,7 @@ import {
   OfferPublicCmsReadPort,
   type CuratedListRow,
 } from './offer-public-cms-read.port';
+import { OfferSearchCatalogueReadPort } from './offer-search-catalogue-read.port';
 import { OfferStoragePort } from './offer-storage.port';
 import { Coupon } from './schemas/coupon.schema';
 import { UpdateCouponDto } from './dto/update-offer.dto';
@@ -236,7 +237,6 @@ import {
 } from './customer-offer-names';
 import { BrandNameLookupPort } from './brand-name-lookup.port';
 import {
-  MARKET_DEDUPE_BRAND_SELECT,
   type MarketDedupeBrand,
   type MarketDedupeCandidate,
   selectMarketDuplicateLosers,
@@ -1023,6 +1023,15 @@ export class OfferService implements OnApplicationBootstrap {
   @Inject(OfferPublicCmsReadPort)
   private readonly publicCms!: OfferPublicCmsReadPort;
 
+  /**
+   * The search ranking's rule reads (blacklist, boost rules, featured terms),
+   * the featured-terms list and the market dedupe's brand read (#6463).
+   * Property-injected like `categoryRead`. OfferModule provides the port, so a
+   * missing one fails boot.
+   */
+  @Inject(OfferSearchCatalogueReadPort)
+  private readonly searchCatalogue!: OfferSearchCatalogueReadPort;
+
   private async registeredCmsCodes(): Promise<readonly string[]> {
     if (!this.countries) {
       return SEEDED_COUNTRY_CODES;
@@ -1218,13 +1227,10 @@ export class OfferService implements OnApplicationBootstrap {
       ),
     ];
     const brands = brandIds.length
-      ? ((await this.brandModel
-          .find({ _id: { $in: brandIds }, disabled: { $ne: true } } as any)
-          .select(MARKET_DEDUPE_BRAND_SELECT)
-          .lean()) as unknown as Array<MarketDedupeBrand & { _id: unknown }>)
+      ? await this.searchCatalogue.findMarketDedupeBrands(brandIds)
       : [];
     const brandById = new Map<string, MarketDedupeBrand>(
-      (brands ?? []).map((brand) => [String(brand._id), brand]),
+      brands.map((brand) => [String(brand._id), brand]),
     );
     return selectMarketDuplicateLosers(rows, country, brandById);
   }
@@ -1240,14 +1246,8 @@ export class OfferService implements OnApplicationBootstrap {
       return offers;
     }
 
-    const [blacklist, boosts, featured] = await Promise.all([
-      this.searchBlacklistModel.find().lean(),
-      this.searchBoostModel.find({ is_active: { $ne: false } }).lean(),
-      this.featuredSearchModel
-        .find({ is_active: { $ne: false } })
-        .sort({ sort_order: 1 })
-        .lean(),
-    ]);
+    const { blacklist, boosts, featured } =
+      await this.searchCatalogue.findSearchRankingRules();
 
     if (
       blacklist.some((entry) =>
@@ -1371,10 +1371,7 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   async getFeaturedSearchTerms() {
-    const data = await this.featuredSearchModel
-      .find({ is_active: { $ne: false } })
-      .sort({ sort_order: 1 })
-      .lean();
+    const data = await this.searchCatalogue.findActiveFeaturedTerms();
     return { data };
   }
 
@@ -2558,12 +2555,7 @@ export class OfferService implements OnApplicationBootstrap {
       ),
     ];
     const brands = brandIds.length
-      ? await this.brandModel
-          .find({ _id: { $in: brandIds }, disabled: { $ne: true } } as any)
-          .select(
-            'brand_name logo logo_asset logo_circle logo_circle_asset banner banner_asset',
-          )
-          .lean()
+      ? await this.publicCms.findCardBrands(brandIds)
       : [];
     const brandById = new Map(
       brands.map((brand) => [String((brand as { _id: unknown })._id), brand]),
@@ -2571,7 +2563,7 @@ export class OfferService implements OnApplicationBootstrap {
     return rows.map((row) => {
       const brandId = row.brand_id;
       const brand = brandId
-        ? (brandById.get(String(brandId)) as Brand | undefined)
+        ? (brandById.get(String(brandId)) as unknown as Brand | undefined)
         : undefined;
       const candidateRow =
         options.preserveAdminPartnerFallback && !brandId
