@@ -290,6 +290,67 @@ table market_home_layout
   constraint uniq_market_home_layout UNIQUE (market)
   index market_home_layout_pkey CREATE UNIQUE INDEX market_home_layout_pkey ON <schema>.market_home_layout USING btree (id)
   index uniq_market_home_layout CREATE UNIQUE INDEX uniq_market_home_layout ON <schema>.market_home_layout USING btree (market)
+table membership_tiers
+  column id text COLLATE "C" NOT NULL
+  column name text COLLATE "C" NOT NULL
+  column price exact_decimal
+  column currency text COLLATE "C"
+  column benefits text[]
+  column cashback_bonus_percent exact_decimal
+  column is_active boolean
+  column sort_order integer
+  column assignment_fence integer
+  column extra jsonb
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint membership_tiers_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
+  constraint membership_tiers_id_not_null NOT NULL id
+  constraint membership_tiers_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint membership_tiers_name_not_null NOT NULL name
+  constraint membership_tiers_pkey PRIMARY KEY (id)
+  index membership_tiers_pkey CREATE UNIQUE INDEX membership_tiers_pkey ON <schema>.membership_tiers USING btree (id)
+table memberships
+  column id text COLLATE "C" NOT NULL
+  column user_id text COLLATE "C" NOT NULL
+  column tier_id text COLLATE "C"
+  column tier_assignment_started_at timestamp with time zone
+  column status text COLLATE "C"
+  column start_date timestamp with time zone
+  column end_date timestamp with time zone
+  column cancelled_at timestamp with time zone
+  column cancellation_reason text COLLATE "C"
+  column source text COLLATE "C"
+  column provider_app_user_id text COLLATE "C"
+  column provider_entitlement_id text COLLATE "C"
+  column provider_product_id text COLLATE "C"
+  column provider_store text COLLATE "C"
+  column provider_management_url text COLLATE "C"
+  column provider_environment text COLLATE "C"
+  column provider_status text COLLATE "C"
+  column will_renew boolean
+  column original_purchase_at timestamp with time zone
+  column last_verified_at timestamp with time zone
+  column provider_observed_at timestamp with time zone
+  column benefits_terminated_at timestamp with time zone
+  column provider_entitlement_periods jsonb
+  column provider_snapshot_sha256 text COLLATE "C"
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint memberships_id_not_null NOT NULL id
+  constraint memberships_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint memberships_periods_array CHECK (provider_entitlement_periods IS NULL OR jsonb_typeof(provider_entitlement_periods) = 'array'::text)
+  constraint memberships_periods_elements CHECK (provider_entitlement_periods IS NULL OR jsonb_typeof(provider_entitlement_periods) <> 'array'::text OR NOT jsonb_path_exists(provider_entitlement_periods, '$[*]?((@.type() != "object" || ((exists (@."environment") && @."environment".type() != "null") && @."environment" != "production") && @."environment" != "sandbox") || (exists (@."tier_id") && @."tier_id".type() != "null") && (@."tier_id".type() != "string" || !(@."tier_id" like_regex "^[a-f0-9]{24}$")))'::jsonpath))
+  constraint memberships_pkey PRIMARY KEY (id)
+  constraint memberships_provider_environment_known CHECK (provider_environment IS NULL OR (provider_environment = ANY (ARRAY['production'::text, 'sandbox'::text])))
+  constraint memberships_provider_management_url_https CHECK (provider_management_url IS NULL OR provider_management_url ~ '^https://'::text)
+  constraint memberships_provider_snapshot_sha256_hex CHECK (provider_snapshot_sha256 IS NULL OR provider_snapshot_sha256 ~ '^[a-f0-9]{64}$'::text)
+  constraint memberships_source_known CHECK (source IS NULL OR (source = ANY (ARRAY['admin'::text, 'revenuecat'::text])))
+  constraint memberships_tier_id_objectid CHECK (tier_id IS NULL OR tier_id ~ '^[0-9a-f]{24}$'::text)
+  constraint memberships_user_id_not_null NOT NULL user_id
+  constraint memberships_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  index gogopass_revenuecat_refresh CREATE INDEX gogopass_revenuecat_refresh ON <schema>.memberships USING btree (source, provider_environment, provider_entitlement_id, provider_product_id, last_verified_at, id) WHERE ((source = 'revenuecat'::text) AND (provider_app_user_id IS NOT NULL))
+  index memberships_pkey CREATE UNIQUE INDEX memberships_pkey ON <schema>.memberships USING btree (id)
+  index uniq_membership_user_id CREATE UNIQUE INDEX uniq_membership_user_id ON <schema>.memberships USING btree (user_id)
 table ops_alert_deliveries
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column event_key text COLLATE "C" NOT NULL
