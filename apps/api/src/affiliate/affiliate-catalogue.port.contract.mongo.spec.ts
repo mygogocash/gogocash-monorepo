@@ -1,6 +1,5 @@
 import mongoose, { type Connection, type Model } from 'mongoose';
 
-import { unavailableAffiliateSyncPatch } from 'src/affiliate/affiliate-commercial-sync';
 import {
   PartnerFeedBaseline,
   PartnerFeedBaselineSchema,
@@ -21,6 +20,15 @@ import {
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
+const ROLLBACK = 'contract rollback';
+
+/**
+ * #6398 Part 7a: the catalogue port contract on MongoDB. Rows are stored
+ * with `collection.insertOne`, so the Offer schema's defaults
+ * (`partner_availability`, `status`) never fill a field a case leaves out,
+ * and read back with the driver, as stored. The broken port reads and writes
+ * views whose every row fails.
+ */
 describeLocalMongo(
   'MongoAffiliateCatalogueAdapter contract (#6398 Part 7a)',
   () => {
@@ -29,6 +37,7 @@ describeLocalMongo(
     let connection: Connection;
     let offers: Model<Offer>;
     let baselines: Model<PartnerFeedBaseline>;
+    let brokenOffers: Model<Offer>;
     let brokenBaselines: Model<PartnerFeedBaseline>;
     let transactions = false;
 
@@ -50,8 +59,18 @@ describeLocalMongo(
       await baselines.createCollection();
       await createFailingView(
         connection,
+        offers.collection.name,
+        'offers_contract_failing',
+      );
+      await createFailingView(
+        connection,
         baselines.collection.name,
         'partner_feed_baselines_fail',
+      );
+      brokenOffers = connection.model(
+        `${Offer.name}Failing`,
+        OfferSchema,
+        'offers_contract_failing',
       );
       brokenBaselines = connection.model(
         `${PartnerFeedBaseline.name}Failing`,
@@ -67,71 +86,43 @@ describeLocalMongo(
 
     const harness = (): AffiliateCatalogueContractHarness => ({
       port: () => new MongoAffiliateCatalogueAdapter(offers, baselines),
+      broken: () =>
+        new MongoAffiliateCatalogueAdapter(brokenOffers, brokenBaselines),
       reset: async () => {
-        await offers.deleteMany({});
-        await baselines.deleteMany({});
-      },
-      seedBaseline: async (doc) => {
-        await baselines.create(doc);
+        await offers.collection.deleteMany({});
+        await baselines.collection.deleteMany({});
       },
       seedOffer: async (doc) => {
-        await offers.create(doc);
+        await offers.collection.insertOne({ ...doc });
+      },
+      seedBaseline: async (doc) => {
+        await baselines.collection.insertOne({ ...doc } as never);
       },
       offers: async () =>
-        (await offers.find({}).lean()) as unknown as Record<string, unknown>[],
+        (await offers.collection.find().toArray()) as Record<string, unknown>[],
       baselines: async () =>
-        (await baselines.find({}).lean()) as unknown as Record<
+        (await baselines.collection.find().toArray()) as Record<
           string,
           unknown
         >[],
-      session: () => connection.startSession(),
-      brokenRead: () =>
-        new MongoAffiliateCatalogueAdapter(
-          offers,
-          brokenBaselines as Model<PartnerFeedBaseline>,
-        ),
+      transactions: () => transactions,
+      abortedTransaction: async (work) => {
+        const session = await connection.startSession();
+        try {
+          await session.withTransaction(async () => {
+            await work(session);
+            throw new Error(ROLLBACK);
+          });
+        } catch (error) {
+          if (!(error instanceof Error) || error.message !== ROLLBACK) {
+            throw error;
+          }
+        } finally {
+          await session.endSession();
+        }
+      },
     });
 
     describeAffiliateCataloguePortContract('mongo', harness);
-
-    it('passes the hide session to update commands', async () => {
-      if (!transactions) return;
-      const h = harness();
-      await h.reset();
-      const oid = new mongoose.Types.ObjectId('65e100000000000000000099');
-      await h.seedOffer({
-        _id: oid,
-        source: 'involve',
-        offer_id: 9901,
-        merchant_id: 99010,
-        offer_name: 'Session hide row',
-        partner_availability: 'available',
-        status: 'approved',
-        disabled: false,
-      });
-      const session = await h.session();
-      try {
-        await session.withTransaction(async () => {
-          await new MongoAffiliateCatalogueAdapter(
-            offers,
-            baselines,
-          ).hideProgrammesMissingFromFeed({
-            filter: { _id: oid, source: 'involve' },
-            patch: unavailableAffiliateSyncPatch(),
-            actor: {
-              type: 'system',
-              id: 'catalogue-sync:involve',
-              label: 'Involve',
-            },
-            now: new Date('2026-11-22T05:00:00.000Z'),
-            session,
-          });
-        });
-      } finally {
-        await session.endSession();
-      }
-      const row = await offers.findById(oid).lean();
-      expect(row?.partner_availability).toBe('unavailable');
-    });
   },
 );
