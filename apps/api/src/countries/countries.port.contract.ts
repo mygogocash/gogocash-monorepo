@@ -18,6 +18,21 @@ export interface CountriesContractHarness {
   stored(): Promise<Array<Record<string, unknown>>>;
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): CountriesPort;
+  /** Empties the admin regions and stores these, outside the port. */
+  resetRegions(
+    regions: ReadonlyArray<{
+      slug: string;
+      label: string;
+      countryCodes: string[];
+    }>,
+  ): Promise<void>;
+  /**
+   * Every stored admin region, read outside the port: its slug, label and
+   * country codes only (no store-only fields, no timestamps).
+   */
+  storedRegions(): Promise<
+    Array<{ slug: string; label: string; countryCodes: string[] }>
+  >;
 }
 
 const T0 = new Date('2026-11-01T01:02:03.004Z');
@@ -127,12 +142,60 @@ export function describeCountriesPortContract(
       expect(stored).toEqual(expect.arrayContaining(seed));
     });
 
+    it('adds a code to the named region after the codes already there, and only once', async () => {
+      await h.resetRegions([
+        { slug: 'sea', label: 'Southeast Asia', countryCodes: ['TH', 'VN'] },
+        { slug: 'other', label: 'Other', countryCodes: ['US'] },
+      ]);
+      const port = h.port();
+      await port.addCountryToRegion('sea', 'BN');
+      await port.addCountryToRegion('sea', 'BN');
+      await port.addCountryToRegion('sea', 'TH');
+      expect(await h.storedRegions()).toEqual(
+        expect.arrayContaining([
+          {
+            slug: 'sea',
+            label: 'Southeast Asia',
+            countryCodes: ['TH', 'VN', 'BN'],
+          },
+        ]),
+      );
+    });
+
+    it('changes only the region with that slug', async () => {
+      await h.resetRegions([
+        { slug: 'sea', label: 'Southeast Asia', countryCodes: ['TH'] },
+        { slug: 'other', label: 'Other', countryCodes: ['US'] },
+      ]);
+      await h.port().addCountryToRegion('sea', 'BN');
+      const regions = await h.storedRegions();
+      expect(regions).toHaveLength(2);
+      expect(regions).toEqual(
+        expect.arrayContaining([
+          { slug: 'other', label: 'Other', countryCodes: ['US'] },
+        ]),
+      );
+    });
+
+    it('answers quietly and creates nothing for a region it does not hold', async () => {
+      await h.resetRegions([
+        { slug: 'sea', label: 'Southeast Asia', countryCodes: ['TH'] },
+      ]);
+      await expect(
+        h.port().addCountryToRegion('nowhere', 'BN'),
+      ).resolves.toBeUndefined();
+      expect(await h.storedRegions()).toEqual([
+        { slug: 'sea', label: 'Southeast Asia', countryCodes: ['TH'] },
+      ]);
+    });
+
     it('throws from every method when the database fails, never an empty answer or a duplicate', async () => {
       const port = h.brokenPort();
       await expect(port.listByIso2()).rejects.toThrow();
       await expect(port.findByIso2('TH')).rejects.toThrow();
       await expect(port.insert(country('TH'))).rejects.toThrow();
       await expect(port.insertMissing([country('TH')])).rejects.toThrow();
+      await expect(port.addCountryToRegion('sea', 'BN')).rejects.toThrow();
     });
   });
 }

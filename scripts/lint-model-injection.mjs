@@ -400,12 +400,6 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
  */
 export const EXCEPTIONS = Object.freeze([
   {
-    file: 'countries/countries.service.ts',
-    call: '@InjectModel(AdminRegion.name)',
-    ticket: '#6402',
-    why: 'A new country joins the Southeast Asia admin region. AdminRegion belongs to the admin scope module, which moves behind the layer in #6402.',
-  },
-  {
     file: 'floating-widget/floating-widget.service.ts',
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
