@@ -1,0 +1,159 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/brand/000000000000000000000003"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "2789",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ae5-U5OZKuDhk4xTneF5JrYzS8ZLPXg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "000000000000000000000003",
+      "brand_name": "10 Alpha",
+      "brand_slug": "alpha-shop",
+      "default_country": "Thailand",
+      "is_global": false,
+      "disabled": false,
+      "route_mode": "legacy",
+      "categories": [],
+      "description": "",
+      "createdAt": "2026-11-15T05:01:00.000Z",
+      "updatedAt": "2026-11-15T05:01:00.000Z",
+      "former_slugs": [
+        "alpha-old"
+      ],
+      "countries": [
+        "TH"
+      ],
+      "logo": "",
+      "logo_circle": "",
+      "banner": "",
+      "variants": [
+        {
+          "_id": "000000000000000000000065",
+          "brand_id": "000000000000000000000003",
+          "offer_id": 101,
+          "merchant_id": 700101,
+          "offer_name": "00 Decoy Variant",
+          "offer_name_display": "00 Decoy Variant",
+          "source": "manual",
+          "status": "approved",
+          "disabled": true,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "currency": "THB",
+          "tracking_link": "https://shop.example/tracked",
+          "sync_mode": "manual",
+          "createdAt": "2026-11-15T05:02:00.000Z",
+          "updatedAt": "2026-11-15T05:02:00.000Z",
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": ""
+        },
+        {
+          "_id": "000000000000000000000066",
+          "brand_id": "000000000000000000000003",
+          "offer_id": 102,
+          "merchant_id": 700102,
+          "offer_name": "90 Alpha Vietnam",
+          "offer_name_display": "90 Alpha Vietnam",
+          "source": "manual",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Vietnam",
+          "countries_iso": [
+            "VN"
+          ],
+          "currency": "THB",
+          "tracking_link": "https://shop.example/tracked",
+          "sync_mode": "manual",
+          "createdAt": "2026-11-15T05:02:00.000Z",
+          "updatedAt": "2026-11-15T05:02:00.000Z",
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": ""
+        },
+        {
+          "_id": "000000000000000000000067",
+          "brand_id": "000000000000000000000003",
+          "offer_id": 103,
+          "merchant_id": 700103,
+          "offer_name": "10 Alpha Thailand",
+          "offer_name_display": "10 Alpha Thailand",
+          "source": "manual",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "currency": "THB",
+          "tracking_link": "https://shop.example/tracked",
+          "sync_mode": "manual",
+          "createdAt": "2026-11-15T05:02:00.000Z",
+          "updatedAt": "2026-11-15T05:02:00.000Z",
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": ""
+        },
+        {
+          "_id": "000000000000000000000072",
+          "offer_id": 114,
+          "merchant_id": 700114,
+          "offer_name": "000 Linked Decoy",
+          "offer_name_display": "000 Linked Decoy",
+          "source": "involve",
+          "status": "pending_review",
+          "disabled": false,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "currency": "THB",
+          "tracking_link": "https://shop.example/tracked",
+          "sync_mode": "managed",
+          "createdAt": "2026-11-15T05:02:00.000Z",
+          "updatedAt": "2026-11-15T05:02:00.000Z",
+          "brand_id": "000000000000000000000003",
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": ""
+        }
+      ],
+      "routes": []
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

@@ -100,6 +100,10 @@ const specs = [
   // home-layout.recorded.postgres.spec.ts also need MongoDB (run them through
   // `npm run test:mongo` with POSTGRES_TEST_BIN set).
   "src/home-layout/home-layout.port.contract.postgres.spec.ts",
+  // #6410 Part 2a. Not on this list: app-open-popup.parity.spec.ts and
+  // app-open-popup.recorded.postgres.spec.ts also need MongoDB (run them
+  // through `npm run test:mongo` with POSTGRES_TEST_BIN set).
+  "src/app-open-popup/app-open-popup.port.contract.postgres.spec.ts",
   "src/daily-checkin/daily-checkin.port.contract.postgres.spec.ts",
   "src/point/point.port.contract.postgres.spec.ts",
 ];

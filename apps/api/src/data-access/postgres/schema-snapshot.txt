@@ -4,8 +4,28 @@
 # the migration that changed it.
 domain exact_decimal numeric
   constraint exact_decimal_finite CHECK (VALUE > '-Infinity'::numeric AND VALUE < 'Infinity'::numeric)
+relation app_open_popup_sets_id_seq kind S
 relation market_app_chrome_id_seq kind S
 relation market_home_layout_id_seq kind S
+table app_open_popup_sets
+  column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column key text COLLATE "C" NOT NULL
+  column market text COLLATE "C"
+  column popups jsonb NOT NULL
+  column created_at timestamp with time zone NOT NULL
+  column updated_at timestamp with time zone NOT NULL
+  constraint app_open_popup_sets_created_at_not_null NOT NULL created_at
+  constraint app_open_popup_sets_id_not_null NOT NULL id
+  constraint app_open_popup_sets_key_not_null NOT NULL key
+  constraint app_open_popup_sets_key_present CHECK (key <> ''::text)
+  constraint app_open_popup_sets_pkey PRIMARY KEY (id)
+  constraint app_open_popup_sets_popups_array CHECK (jsonb_typeof(popups) = 'array'::text)
+  constraint app_open_popup_sets_popups_not_null NOT NULL popups
+  constraint app_open_popup_sets_updated_at_not_null NOT NULL updated_at
+  constraint uniq_app_open_popup_set_key UNIQUE (key)
+  index app_open_popup_sets_pkey CREATE UNIQUE INDEX app_open_popup_sets_pkey ON <schema>.app_open_popup_sets USING btree (id)
+  index uniq_app_open_popup_set_key CREATE UNIQUE INDEX uniq_app_open_popup_set_key ON <schema>.app_open_popup_sets USING btree (key)
+  index uniq_app_open_popup_set_market CREATE UNIQUE INDEX uniq_app_open_popup_set_market ON <schema>.app_open_popup_sets USING btree (market) WHERE (market IS NOT NULL)
 table conversions
   column id text COLLATE "C" NOT NULL
   column conversion_id bigint NOT NULL

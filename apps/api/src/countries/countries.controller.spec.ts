@@ -65,8 +65,7 @@ describe('CountriesController', () => {
       }),
     };
     const service = new CountriesService(
-      new MongoCountriesAdapter(entryModel as never),
-      {} as never,
+      new MongoCountriesAdapter(entryModel as never, {} as never),
       {} as never,
     );
     const controller = new CountriesController(service);

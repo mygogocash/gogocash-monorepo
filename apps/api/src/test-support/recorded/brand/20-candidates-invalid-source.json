@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/brand/integration-candidates?source=not-a-network"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "160",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a0-smzZY8LMpEYkqOCcKJhDu76HCK4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Unknown managed affiliate source.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/integration-candidates?source=[redacted]"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}
