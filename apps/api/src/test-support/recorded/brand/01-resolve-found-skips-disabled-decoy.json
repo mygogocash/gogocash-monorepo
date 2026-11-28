@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/brand/resolve/alpha-shop?country=Thailand"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "477",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1dd-5Wwuf/xzJETvgtOjlbS8Y9xZMp4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "brand": {
+        "_id": "000000000000000000000003",
+        "brand_name": "10 Alpha",
+        "brand_slug": "alpha-shop",
+        "logo": "",
+        "logo_circle": "",
+        "banner": ""
+      },
+      "variant": {
+        "_id": "000000000000000000000067",
+        "offer_id": 103,
+        "merchant_id": 700103,
+        "offer_name": "10 Alpha Thailand",
+        "currency": "THB",
+        "logo": "",
+        "countries": "Thailand",
+        "logo_desktop": "",
+        "logo_mobile": "",
+        "offer_name_display": "10 Alpha Thailand",
+        "banner": "",
+        "logo_circle": "",
+        "banner_mobile": "",
+        "source": "manual",
+        "brand_id": "000000000000000000000003"
+      }
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}
