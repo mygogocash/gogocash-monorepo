@@ -56,15 +56,12 @@ describeLocalMongo(
   () => {
     jest.setTimeout(120_000);
     let connection: Connection;
-    let offers: Model<unknown>;
-    const replay = recordedServiceCalls(
-      `${__dirname}/recorded/offer-reads`,
-      {
-        effects: {
-          commands: watchedCommands(() => connection, new Set(['offers'])),
-        },
+    let offers: Model<Offer>;
+    const replay = recordedServiceCalls(`${__dirname}/recorded/offer-reads`, {
+      effects: {
+        commands: watchedCommands(() => connection, new Set(['offers'])),
       },
-    );
+    });
 
     let service: ProgrammeRulesService;
 
@@ -165,7 +162,7 @@ function live(seed: Seed): Record<string, unknown> {
   return document;
 }
 
-async function seed(offers: Model<unknown>, step: StepName): Promise<void> {
+async function seed(offers: Model<Offer>, step: StepName): Promise<void> {
   const rows = seedsFor(step);
   if (rows.length === 0) return;
   await offers.collection.insertMany(rows);
