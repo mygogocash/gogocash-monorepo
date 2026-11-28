@@ -441,10 +441,16 @@ const LEGACY_UPDATE_ATTEMPTS = 3;
 const LEGACY_UPDATE_RACED = Symbol('legacy_update_raced');
 
 /**
- * #6358 Part 2 (A1): the fields the guarded legacy write must still find on
- * the row as the read saw it. `updatedAt` moves on every write through the
- * model; status and payout are compared as well, because some bookkeeping
- * writers pass `timestamps: false`.
+ * #6358 Part 2 (A1): the fields the guarded legacy write must always still
+ * find on the row as the read saw it. `updatedAt` moves on a write through
+ * the model in a later millisecond; status and payout are compared as well,
+ * because some bookkeeping writers pass `timestamps: false`.
+ *
+ * #7121: Mongoose stamps `updatedAt` from the clock, to the millisecond, so
+ * a rival write in the same millisecond keeps it. The guard therefore also
+ * compares every field the write itself sets (`legacyReadState`), so a
+ * rival change to one of those fields is never written over, whatever the
+ * clock reads.
  */
 const LEGACY_READ_STATE_FIELDS = [
   'updatedAt',
@@ -467,13 +473,22 @@ const LEGACY_READ_STATE_FIELDS = [
  * and a value the read did not see is null, so missing and null match each
  * other as before. `$literal` keeps a stored text that starts with `$` from
  * reading as a field path.
+ *
+ * `writtenFields` are the fields the guarded write sets (#7121). The
+ * first-attribution backfill is not one of them: its own `$exists: false`
+ * fence guards it, with its own answer.
  */
 function legacyReadState(
   storedRow: Record<string, unknown>,
+  writtenFields: readonly string[],
 ): Record<string, unknown> {
+  const fields = new Set<string>([
+    ...LEGACY_READ_STATE_FIELDS,
+    ...writtenFields,
+  ]);
   return {
     $expr: {
-      $and: LEGACY_READ_STATE_FIELDS.map((field) => ({
+      $and: [...fields].map((field) => ({
         $eq: [
           { $ifNull: [`$${field}`, null] },
           { $literal: storedRow[field] ?? null },
@@ -667,14 +682,13 @@ export class QuestConversionLifecycleService {
     // the judgement below reads the same row through the model, as before.
     // Off, the read is main's.
     let existing: Record<string, unknown> | null;
-    let readState: Record<string, unknown> | undefined;
+    let storedRow: Record<string, unknown> | null = null;
     if (guardUpdate) {
-      const storedRow = (await this.conversionModel.findOne(
+      storedRow = (await this.conversionModel.findOne(
         legacyCompatibleFilter,
         null,
         { lean: true },
       )) as unknown as Record<string, unknown> | null;
-      readState = storedRow ? legacyReadState(storedRow) : undefined;
       existing = storedRow
         ? (this.conversionModel.hydrate(storedRow) as unknown as Record<
             string,
@@ -785,6 +799,9 @@ export class QuestConversionLifecycleService {
       // #6358 Part 2 (A1): with the update guard on, so is the row as it
       // was read (`readState`, from the stored types), so a writer that
       // landed since is never overwritten.
+      const readState = storedRow
+        ? legacyReadState(storedRow, Object.keys(mutableProjection))
+        : undefined;
       const writeConditions = [
         ...backfillFields.map((field) => ({
           [field]: { $exists: false },
