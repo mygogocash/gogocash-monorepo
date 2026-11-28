@@ -32,9 +32,15 @@ against the forked preview environment so they do **not** appear in production.
 | production | `mongo-backup`                   | `production`                                                                          | (cron)                                          |
 | production | `MongoDB`                        | —                                                                                     | Railway `rs0`                                   |
 | preview    | `gogocash-api-preview` **NEW**   | `preview`                                                                             | `api-preview.gogocash.co` (+ `api-staging`)     |
-| preview    | `gogocash-admin-preview` **NEW** | `preview`                                                                             | `admin-preview.gogocash.co` (+ `admin-staging`) |
-| preview    | `gogocash-app-preview` **NEW**   | exact scanned `ghcr.io/mygogocash/gogocash-app-web@sha256:…` image; no GitHub trigger | `preview.gogocash.co` (+ `app-staging`)         |
+| preview    | `gogocash-admin-preview` **NEW** | `preview`                                                                             | `admin-preview.gogocash.co`                     |
+| preview    | `gogocash-app-preview` **NEW**   | exact scanned `ghcr.io/mygogocash/gogocash-app-web@sha256:…` image; no GitHub trigger | `preview.gogocash.co`                           |
 | preview    | `mongo-preview`                  | —                                                                                     | already dedicated                               |
+
+`admin-staging.gogocash.co` and `app-staging.gogocash.co` were retired on
+25 Nov 2026, on Fronk's word: there is no separate staging, and the Staging
+smoke tests the preview environment through the addresses above.
+`api-staging.gogocash.co` is still a custom domain on `gogocash-api-preview`.
+The DNS records of all three still exist; removing one is a separate decision.
 
 Database/volume identities stay environment-specific. Do not point preview
 services at the production Mongo volume.
@@ -66,9 +72,10 @@ For `gogocash-api-preview` and `gogocash-admin-preview`:
 4. Copy non-secret config from the existing preview instances of the shared
    services (Railway variables UI → duplicate into the new service). Secrets
    stay in the dashboard — never in chat, issues, or commits.
-5. Attach the existing custom domains
-   (`api-preview.gogocash.co`, `admin-preview.gogocash.co`,
-   `preview.gogocash.co` and their `*-staging` aliases) to the **new** services.
+5. Attach the existing custom domains (`api-preview.gogocash.co` and its
+   `api-staging` alias, `admin-preview.gogocash.co` and `preview.gogocash.co`)
+   to the **new** services. `app-staging` and `admin-staging` were retired on
+   25 Nov 2026 (see above), so `api-staging` is the only `*-staging` alias left.
 6. Confirm the new services reach `SUCCESS` on a `preview` branch SHA.
 7. Remove or disconnect the preview-environment instances of the shared
    production services (so a production push can no longer mutate preview).

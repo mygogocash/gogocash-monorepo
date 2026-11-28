@@ -2,6 +2,9 @@
 
 import { spawnSync } from 'node:child_process';
 
+import { isAcceptedApp, loadCheckRunApps, otherApps } from './ci/check-run-apps.mjs';
+import { scrubGitEnv } from './lib/scrub-git-env.mjs';
+
 const REQUIRED_CHECKS = ['CI gate', 'Release readiness · DevSecOps'];
 const CANONICAL_REPOSITORY = 'mygogocash/gogocash-monorepo';
 
@@ -17,7 +20,9 @@ Optional:
   -h, --help                     show this message
 
 GitHub checks and admin PR approval are resolved from GitHub for the
-exact commit. Trusted approval is an APPROVED review on the PR final head
+exact commit. Only check runs from the apps in .depot/check-run-apps.json
+count, and every one of a required name must have passed; a list that is
+missing, empty or unreadable is not ready. Trusted approval is an APPROVED review on the PR final head
 from a collaborator with admin/maintain permission (author allowed).
 If none exists and the PR author is admin/maintain, author attestation
 passes (GitHub blocks self-approve). Failed/missing CI gate or DevSecOps
@@ -65,6 +70,7 @@ function isNonEmptyString(value) {
 function repositoryFromRemote(remote) {
   const result = spawnSync('git', ['remote', 'get-url', remote], {
     encoding: 'utf8',
+    env: scrubGitEnv(),
   });
   if (result.error || result.status !== 0) return undefined;
   const url = result.stdout.trim();
@@ -136,13 +142,24 @@ function loadGitHubJson(endpoint, label, { paginate = false } = {}) {
   }
 }
 
+// filter=all and every page: a newer run of a name cannot hide an older one.
 function loadGithubChecks(repository, commit) {
-  const endpoint = `repos/${repository}/commits/${commit}/check-runs?filter=latest&per_page=100`;
-  const payload = loadGitHubJson(endpoint, 'GitHub check evidence');
-  if (!Array.isArray(payload.check_runs)) {
+  const endpoint = `repos/${repository}/commits/${commit}/check-runs?filter=all&per_page=100`;
+  const pages = loadGitHubJson(endpoint, 'GitHub check evidence', { paginate: true });
+  if (
+    !Array.isArray(pages) ||
+    pages.length === 0 ||
+    !pages.every((page) => Array.isArray(page?.check_runs) && Number.isSafeInteger(page?.total_count))
+  ) {
     throw new Error('GitHub check evidence did not contain check_runs');
   }
-  return payload.check_runs;
+  const checkRuns = pages.flatMap((page) => page.check_runs);
+  if (checkRuns.length !== pages[0].total_count) {
+    throw new Error(
+      `GitHub check evidence held ${checkRuns.length} of the ${pages[0].total_count} check runs it counted`,
+    );
+  }
+  return checkRuns;
 }
 
 function loadPullRequest(repository, commit) {
@@ -304,13 +321,16 @@ function checkMatchesRequired(checkName, requiredName) {
   );
 }
 
-function evaluateChecks(checkRuns) {
+// Only runs from `apps` count: a run from any other app reads as missing. Of
+// those, the newest that did not pass is reported, else the newest.
+function evaluateChecks(checkRuns, apps) {
   const failures = [];
   const selected = [];
   for (const requiredName of REQUIRED_CHECKS) {
-    const matchingChecks = checkRuns.filter(({ name }) =>
+    const named = checkRuns.filter(({ name }) =>
       checkMatchesRequired(name, requiredName),
     );
+    const matchingChecks = named.filter((run) => isAcceptedApp(run, apps));
     matchingChecks.sort((left, right) => {
       const leftTime = Date.parse(left.completed_at || left.started_at || '') || 0;
       const rightTime = Date.parse(right.completed_at || right.started_at || '') || 0;
@@ -325,9 +345,12 @@ function evaluateChecks(checkRuns) {
         return 0;
       }
     });
-    const [check] = matchingChecks;
+    const check =
+      matchingChecks.find((run) => run.status !== 'completed' || run.conclusion !== 'success') ??
+      matchingChecks[0];
     if (!check) {
-      failures.push(`${requiredName}: missing`);
+      const others = named.length > 0 ? ` (${otherApps(named)})` : '';
+      failures.push(`${requiredName}: missing${others}`);
       continue;
     }
     const state =
@@ -348,8 +371,10 @@ function main() {
   console.log(`commit: ${options.commit}`);
   console.log(`repository: ${repository}`);
 
+  // This checkout's list; one that cannot be read or used is not ready.
+  const apps = loadCheckRunApps();
   const checkRuns = loadGithubChecks(repository, options.commit);
-  const checkResult = evaluateChecks(checkRuns);
+  const checkResult = evaluateChecks(checkRuns, apps);
   for (const check of checkResult.selected) {
     console.log(`required check: ${check.name} -> ${check.state}`);
   }

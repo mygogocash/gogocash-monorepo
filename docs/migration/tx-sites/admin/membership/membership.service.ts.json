@@ -1,0 +1,77 @@
+{
+  "file": "admin/membership/membership.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "admin/membership/membership.service.ts",
+      "enclosing": "MembershipService.createTier",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "tierModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "MembershipPort.createTier",
+        "this.appendTierActivity"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/membership/membership.service.ts",
+      "enclosing": "MembershipService.updateTier",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "membership",
+        "tierModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "MembershipPort.findByIdAndUpdate",
+        "MembershipPort.findTierById",
+        "this.appendTierActivity"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/membership/membership.service.ts",
+      "enclosing": "MembershipService.deleteTier",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "membership",
+        "membershipModel",
+        "tierModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "MembershipPort.countDocuments",
+        "MembershipPort.deleteTierById",
+        "MembershipPort.findTierById",
+        "this.appendTierActivity"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/membership/membership.service.ts",
+      "enclosing": "MembershipService.changeTier",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "membershipModel",
+        "tierModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "MembershipPort.assignTier",
+        "MembershipPort.bumpAssignmentFence"
+      ],
+      "unresolved": false
+    }
+  ]
+}

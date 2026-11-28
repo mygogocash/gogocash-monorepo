@@ -1,0 +1,32 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "updateOwnProfile",
+    "id": "14a001000000000000000002",
+    "username": "  a  ",
+    "actor": {
+      "id": "14a001000000000000000002",
+      "label": "admin-2@example.invalid"
+    }
+  },
+  "output": {
+    "threw": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "Display name must be between 2 and 80 characters",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}

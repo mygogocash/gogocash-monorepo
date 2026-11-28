@@ -1,0 +1,61 @@
+{
+  "call": {
+    "method": "GET",
+    "path": "/legal-documents/readiness"
+  },
+  "output": {
+    "status": 503,
+    "headers": {
+      "content-length": "120",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"78-Vjrog6FAofuBk577JF0Zw7B30Ok\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Http Exception",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/legal-documents/readiness"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "type": {
+            "$in": [
+              "terms_of_service",
+              "privacy_notice"
+            ]
+          }
+        },
+        "projection": {
+          "_id": 0,
+          "slug": 1,
+          "type": 1,
+          "version": 1,
+          "publication_status": 1,
+          "effective_at": 1,
+          "content_sha256": 1
+        }
+      }
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "GET /legal-documents/readiness -> 503: Http Exception",
+          "HttpException: Http Exception"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

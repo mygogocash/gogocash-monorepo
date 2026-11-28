@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/flash-sales",
+    "body": {
+      "market": "BN",
+      "title": "Brunei",
+      "subtitle": "Three hours only",
+      "startsAt": "2026-11-15T13:00:00+07:00",
+      "endsAt": "2026-11-15T16:00:00+07:00",
+      "enabled": false,
+      "items": [
+        {
+          "kind": "coupon",
+          "refId": "64c000000000000000000001"
+        },
+        {
+          "kind": "offer",
+          "refId": "64b000000000000000000001"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "143",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8f-ajgmmPNMKA24mF1tpHDqq5TT/hA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/flash-sales"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "warnings": [],
+    "tables": {
+      "campaigns": [],
+      "locks": [],
+      "activity": []
+    }
+  }
+}

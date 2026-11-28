@@ -1,0 +1,149 @@
+{
+  "call": {
+    "service": "UserService",
+    "method": "createFromFirebase",
+    "args": {
+      "id_firebase": "firebase-legacy",
+      "username": "legacy-renamed"
+    }
+  },
+  "output": {
+    "result": {
+      "withdraw_lock_seq": 0,
+      "quest_task_award_lock_seq": 0,
+      "session_version": 0,
+      "address": "",
+      "id_crossmint": "",
+      "country": "TH",
+      "market": "TH",
+      "locale": "en",
+      "disabled": false,
+      "wallet_frozen": false,
+      "credit_score": 0,
+      "credit_tier": "none",
+      "email_verified": false,
+      "legal_address": "",
+      "state": "",
+      "city": "",
+      "zip": "",
+      "email_mcb": "",
+      "mycashback_linked_ids": [],
+      "avatar_url": "",
+      "deletion_requested_at": null,
+      "deletion_scheduled_for": null,
+      "anonymized_at": null,
+      "_id": {
+        "$oid": "639907a00000000000000001"
+      },
+      "id_firebase": "firebase-legacy",
+      "email": "legacy@example.test",
+      "username": "legacy-renamed",
+      "updatedAt": {
+        "$date": "2026-11-16T05:00:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "users": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "639907a00000000000000001"
+          },
+          "id_firebase": "firebase-legacy",
+          "email": "legacy@example.test",
+          "username": "legacy-renamed",
+          "updatedAt": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "visits": [],
+    "funnels": [],
+    "outbox": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "users",
+        "filter": {
+          "id_firebase": "firebase-legacy"
+        },
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2026-11-16T05:00:00.000Z"
+            },
+            "__v": 0,
+            "withdraw_lock_seq": 0,
+            "quest_task_award_lock_seq": 0,
+            "session_version": 0,
+            "address": "",
+            "id_crossmint": "",
+            "country": "TH",
+            "market": "TH",
+            "locale": "en",
+            "disabled": false,
+            "wallet_frozen": false,
+            "credit_score": 0,
+            "credit_tier": "none",
+            "email_verified": false,
+            "legal_address": "",
+            "state": "",
+            "city": "",
+            "zip": "",
+            "email_mcb": "",
+            "mycashback_linked_ids": [],
+            "avatar_url": "",
+            "deletion_requested_at": null,
+            "deletion_scheduled_for": null,
+            "anonymized_at": null
+          },
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-16T05:00:00.000Z"
+            },
+            "username": "legacy-renamed",
+            "id_firebase": "firebase-legacy"
+          }
+        },
+        "upsert": true,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralvisits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralfunneldays",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/gototrack/settings",
+    "body": {
+      "usageStatsEnabled": false
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "120",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"78-8BG4z45CfdT7Ql6iwFaObgSz2Ig\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T05:00:00.000Z",
+      "path": "/gototrack/settings"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "gogosense_user_settings",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_detection_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_activation_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_screenshot_jobs",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "AnalyticsService.capture": [],
+    "TrackingTapService": [],
+    "rows:gogosense_user_settings": [],
+    "rows:gogosense_detection_events": [],
+    "rows:gogosense_activation_events": [],
+    "rows:gogosense_screenshot_jobs": []
+  }
+}

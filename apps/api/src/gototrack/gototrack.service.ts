@@ -5,12 +5,10 @@ import {
   Injectable,
   Optional,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import {
   requireObjectId,
   requireObjectIdHex,
-  mongoFilter,
   requireFiniteNumber,
   requireTrimmedString,
 } from 'src/common/mongo-query';
@@ -27,38 +25,18 @@ import { ActivationRequestDto } from './dto/activation-request.dto';
 import { DetectionRequestDto } from './dto/detection-request.dto';
 import { GototrackSettingsDto } from './dto/gototrack-settings.dto';
 import { assertGototrackEnabled, isGototrackEnabled } from './gototrack-gate';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import { customerLiveOfferFilter } from 'src/offer/customer-live-offer-filter';
 import { assertInvolveCardAllowsCashback } from 'src/offer/cashback-allowed';
+import { GototrackActivationDuplicateError } from './gototrack-activation-duplicate.error';
+import { GototrackPort, type LeanMerchant } from './gototrack.port';
 import {
-  LiveCatalogOffer,
   PublicMerchant,
   catalogOfferKey,
   toOfferCatalogMerchant,
   toPublicMerchant,
 } from './public-merchant';
-import {
-  GototrackActivationEvent,
-  GototrackActivationEventDocument,
-} from './schemas/gototrack-activation-event.schema';
-import {
-  GOTOTRACK_DETECTION_EVENT_RETENTION_DAYS,
-  GototrackDetectionEvent,
-  GototrackDetectionEventDocument,
-} from './schemas/gototrack-detection-event.schema';
-import {
-  GototrackMerchant,
-  GototrackMerchantDocument,
-} from './schemas/gototrack-merchant.schema';
-import {
-  GOTOTRACK_SCREENSHOT_JOB_RETENTION_HOURS,
-  GototrackScreenshotJob,
-  GototrackScreenshotJobDocument,
-} from './schemas/gototrack-screenshot-job.schema';
-import {
-  GototrackUserSettings,
-  GototrackUserSettingsDocument,
-} from './schemas/gototrack-user-settings.schema';
+import { GOTOTRACK_DETECTION_EVENT_RETENTION_DAYS } from './schemas/gototrack-detection-event.schema';
+import { GOTOTRACK_SCREENSHOT_JOB_RETENTION_HOURS } from './schemas/gototrack-screenshot-job.schema';
 
 /** ISO-2 market for the GoGoTrack catalogue; Thailand when absent or malformed. */
 function normalizeCatalogCountry(country: string | undefined): string {
@@ -66,21 +44,7 @@ function normalizeCatalogCountry(country: string | undefined): string {
   return /^[A-Za-z]{2}$/.test(value) ? value.toUpperCase() : 'TH';
 }
 
-export type LeanMerchant = {
-  merchant_id: string;
-  brand_id?: string;
-  brand_slug: string;
-  merchant_name: string;
-  android_packages?: string[];
-  domains?: string[];
-  offer_id: number;
-  network_merchant_id: number;
-  cashback_rate?: string;
-  affiliate_network?: string;
-  supported_platforms?: string[];
-  enabled?: boolean;
-  confidence_threshold?: number;
-};
+export type { LeanMerchant } from './gototrack.port';
 
 export type DetectionResponse = {
   detectionEventId?: string;
@@ -263,38 +227,18 @@ function getAffiliateNetworkStatusCode(error: unknown): number | undefined {
   return response?.data?.status_code ?? response?.status;
 }
 
-function isMongoDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code: number }).code === 11000
-  );
-}
-
 @Injectable()
 export class GototrackService {
   constructor(
-    @InjectModel(GototrackMerchant.name)
-    private readonly merchantModel: Model<GototrackMerchantDocument>,
-    @InjectModel(GototrackDetectionEvent.name)
-    private readonly detectionEventModel: Model<GototrackDetectionEventDocument>,
-    @InjectModel(GototrackActivationEvent.name)
-    private readonly activationEventModel: Model<GototrackActivationEventDocument>,
-    @InjectModel(GototrackScreenshotJob.name)
-    private readonly screenshotJobModel: Model<GototrackScreenshotJobDocument>,
-    @InjectModel(GototrackUserSettings.name)
-    private readonly userSettingsModel: Model<GototrackUserSettingsDocument>,
+    private readonly port: GototrackPort,
     private readonly involveService: InvolveService,
     private readonly analytics: AnalyticsService,
-    @InjectModel(Offer.name)
-    private readonly offerModel: Model<Offer>,
     // #2873 — optional: unwired means "not recorded", never a failed activate.
     @Optional() private readonly trackingTaps?: TrackingTapService,
   ) {}
 
   async listMerchants() {
-    return this.merchantModel.find({ enabled: true }).lean();
+    return this.port.listEnabledMerchants();
   }
 
   async searchMerchants(query?: string) {
@@ -334,12 +278,7 @@ export class GototrackService {
     );
     const [merchants, offers] = await Promise.all([
       this.listMerchants() as Promise<LeanMerchant[]>,
-      this.offerModel
-        .find(liveFilter)
-        .select(
-          'offer_id offer_name offer_name_display source preview_url commission_store product_type',
-        )
-        .lean() as Promise<LiveCatalogOffer[]>,
+      this.port.readLiveCatalogOffers(liveFilter),
     ]);
     const mapped = new Set(
       merchants
@@ -497,9 +436,7 @@ export class GototrackService {
     // (missing doc / missing field behave the same). Do not use getSettings()
     // here: that materializes UI defaults and would falsely disable detect.
     // Query the canonical hex user id — same key activate()/updateSettings use.
-    const settings = await this.userSettingsModel
-      .findOne({ user_id: validatedUserId })
-      .lean();
+    const settings = await this.port.readUserSettings(validatedUserId);
     if (settings?.enabled !== true) {
       throw new BadRequestException('GoGoTrack tracking is disabled');
     }
@@ -559,7 +496,7 @@ export class GototrackService {
           notification_text: detectionRequest.notificationText,
         }
       : {};
-    const event = await this.detectionEventModel.create({
+    const event = await this.port.insertDetectionEvent({
       user_id: validatedUserId,
       detection_method: request.method,
       merchant_id: match.merchantId,
@@ -662,9 +599,7 @@ export class GototrackService {
     // gated the gototrack* sources and read `settings?.enabled === false`,
     // which fails open when the user has no settings row at all. Removing
     // the bypass sources plus this gate closes the mint bypass.
-    const settings = await this.userSettingsModel
-      .findOne({ user_id: validatedUserId })
-      .lean();
+    const settings = await this.port.readUserSettings(validatedUserId);
     if (settings?.enabled !== true) {
       throw new BadRequestException('GoGoTrack tracking is disabled');
     }
@@ -681,22 +616,16 @@ export class GototrackService {
     // stored-activation lookup, which would otherwise hand back a link made
     // before the flag.
     await assertInvolveCardAllowsCashback(
-      this.offerModel,
+      this.port.offerCashbackAllowedReads(),
       mintIdentity.offer_id,
     );
 
     if (request.detectionEventId) {
-      const existingActivation = await this.activationEventModel
-        .findOne(
-          mongoFilter({
-            user_id: validatedUserId,
-            detection_event_id: requireObjectIdHex(
-              request.detectionEventId,
-              'detection event id',
-            ),
-          }),
-        )
-        .lean();
+      const existingActivation =
+        await this.port.findActivationByUserAndDetection(
+          validatedUserId,
+          requireObjectIdHex(request.detectionEventId, 'detection event id'),
+        );
 
       if (existingActivation) {
         // F8 — activation is idempotent on (user, detection_event). Retries
@@ -720,7 +649,7 @@ export class GototrackService {
             storedOfferId !== mintIdentity.offer_id
           ) {
             await assertInvolveCardAllowsCashback(
-              this.offerModel,
+              this.port.offerCashbackAllowedReads(),
               storedOfferId,
             );
           }
@@ -781,7 +710,7 @@ export class GototrackService {
       activationId.toHexString(),
     );
 
-    const activation = await this.activationEventModel.create({
+    const activation = await this.port.insertActivationEvent({
       _id: activationId,
       user_id: validatedUserId,
       detection_event_id: request.detectionEventId,
@@ -823,9 +752,9 @@ export class GototrackService {
     // and the reservation-INSERT is what claims the (user, detection_event)
     // unique row, so the id has to be known before that insert.
     const activationId = new Types.ObjectId();
-    let activation: GototrackActivationEventDocument;
+    let activation: Record<string, unknown>;
     try {
-      activation = await this.activationEventModel.create({
+      activation = await this.port.insertActivationEvent({
         _id: activationId,
         user_id: validatedUserId,
         detection_event_id: request.detectionEventId,
@@ -836,7 +765,7 @@ export class GototrackService {
         deeplink: '',
       });
     } catch (error) {
-      if (isMongoDuplicateKeyError(error)) {
+      if (error instanceof GototrackActivationDuplicateError) {
         // F8 — a duplicate-key on the reserved insert means a concurrent
         // caller already claimed the (user, detection_event) slot and its
         // mint is in flight. 409 so the client retries — the retry then
@@ -865,12 +794,10 @@ export class GototrackService {
         this.resolveAffiliateDeeplink(deeplinkDoc),
         activationId.toHexString(),
       );
-      const updatedActivation =
-        await this.activationEventModel.findByIdAndUpdate(
-          activation._id,
-          { deeplink },
-          { returnDocument: 'after' },
-        );
+      const updatedActivation = await this.port.patchActivationDeeplink(
+        activation._id as Types.ObjectId,
+        deeplink,
+      );
       if (!updatedActivation) {
         throw new BadRequestException(
           'GoGoTrack activation could not be saved',
@@ -897,7 +824,7 @@ export class GototrackService {
         deeplink,
       };
     } catch (error) {
-      await this.activationEventModel.deleteOne({ _id: activation._id });
+      await this.port.deleteActivationById(activation._id as Types.ObjectId);
       throw error;
     }
   }
@@ -916,14 +843,7 @@ export class GototrackService {
    * call the provider with zeros.
    */
   private async resolveMintIdentity(merchantId: string): Promise<MintIdentity> {
-    const merchant = (await this.merchantModel
-      .findOne(
-        mongoFilter({
-          merchant_id: requireTrimmedString(merchantId, 128, 'merchant id'),
-          enabled: true,
-        }),
-      )
-      .lean()) as LeanMerchant | null;
+    const merchant = await this.port.findEnabledMerchant(merchantId);
 
     if (!merchant) {
       throw new BadRequestException('Unknown or disabled GoGoTrack merchant');
@@ -1017,24 +937,16 @@ export class GototrackService {
       'detection event id',
     );
 
-    const detectionEvent = await this.detectionEventModel
-      .findOne(
-        mongoFilter({
-          _id: detectionEventId,
-          user_id: userId,
-          merchant_id: requireTrimmedString(
-            request.merchantId,
-            128,
-            'merchant id',
-          ),
-          network_merchant_id: requireFiniteNumber(
-            networkMerchantId,
-            'network merchant id',
-          ),
-          matched: true,
-        }),
-      )
-      .lean();
+    const detectionEvent = await this.port.findMatchedDetection({
+      _id: detectionEventId,
+      user_id: userId,
+      merchant_id: requireTrimmedString(request.merchantId, 128, 'merchant id'),
+      network_merchant_id: requireFiniteNumber(
+        networkMerchantId,
+        'network merchant id',
+      ),
+      matched: true,
+    });
 
     if (!detectionEvent) {
       throw new BadRequestException(
@@ -1046,16 +958,8 @@ export class GototrackService {
   async getTimeline(userId: string) {
     const validatedUserId = this.validatedUserId(userId);
     const [detections, activations] = await Promise.all([
-      this.detectionEventModel
-        .find({ user_id: validatedUserId })
-        .sort({ observed_at: -1 })
-        .limit(50)
-        .lean(),
-      this.activationEventModel
-        .find({ user_id: validatedUserId })
-        .sort({ createdAt: -1 })
-        .limit(50)
-        .lean(),
+      this.port.listMemberDetections(validatedUserId),
+      this.port.listMemberActivations(validatedUserId),
     ]);
 
     return { detections, activations };
@@ -1079,9 +983,7 @@ export class GototrackService {
 
   async createScreenshotJob(userId: string) {
     const validatedUserId = this.validatedUserId(userId);
-    const settings = await this.userSettingsModel
-      .findOne({ user_id: validatedUserId })
-      .lean();
+    const settings = await this.port.readUserSettings(validatedUserId);
     // #953 — fail-closed: missing row / missing field / explicit false all
     // refuse. Pre-fix `settings && (...)` let null skip the gate entirely.
     if (
@@ -1090,7 +992,7 @@ export class GototrackService {
     ) {
       throw new BadRequestException('Screenshot recovery is disabled');
     }
-    return this.screenshotJobModel.create({
+    return this.port.insertScreenshotJob({
       user_id: validatedUserId,
       status: 'pending',
       expires_at: new Date(Date.now() + SCREENSHOT_JOB_TTL_MS),
@@ -1100,20 +1002,16 @@ export class GototrackService {
   async getScreenshotJob(userId: string, jobId: string) {
     const validatedUserId = this.validatedUserId(userId);
     const validatedJobId = requireObjectId(jobId, 'screenshot job id');
-    return this.screenshotJobModel
-      .findOne({
-        _id: validatedJobId,
-        user_id: validatedUserId,
-        expires_at: { $gt: new Date() },
-      })
-      .lean();
+    return this.port.findActiveScreenshotJob(
+      validatedJobId,
+      validatedUserId,
+      new Date(),
+    );
   }
 
   async getSettings(userId: string) {
     const validatedUserId = this.validatedUserId(userId);
-    const settings = await this.userSettingsModel
-      .findOne({ user_id: validatedUserId })
-      .lean();
+    const settings = await this.port.readUserSettings(validatedUserId);
     // #A1 — `feature_enabled` mirrors the server kill-switch so the
     // mobile client can render a "paused" surface without needing to
     // decode a 503 body. This is the L2 half of the kill-switch stack:
@@ -1175,15 +1073,7 @@ export class GototrackService {
       update.usage_stats_enabled = true;
     }
 
-    return this.userSettingsModel
-      .findOneAndUpdate(
-        { user_id: validatedUserId },
-        {
-          $set: update,
-        },
-        { returnDocument: 'after', upsert: true },
-      )
-      .lean();
+    return this.port.upsertUserSettings(validatedUserId, update);
   }
 
   private validatedUserId(userId: string): string {

@@ -1,0 +1,166 @@
+{
+  "call": {
+    "call": "applyOutboxInSession",
+    "gate": "fx-missing"
+  },
+  "output": {
+    "threw": {
+      "name": "Error",
+      "code": null,
+      "codeName": null,
+      "message": "No immutable THB FX quote is available for USD."
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_event_ingestions",
+        "filter": {
+          "source_type": "affiliate_conversion",
+          "source_event_id": "conversion:involve:default:C-33b:transition:v1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "quest_event_ingestions",
+        "document": {
+          "source_type": "affiliate_conversion",
+          "source_event_id": "conversion:involve:default:C-33b:transition:v1",
+          "status": "processing",
+          "createdAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-07-17T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000009"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$or": [
+            {
+              "start_date": {
+                "$lte": {
+                  "$date": "2026-07-17T05:00:00.000Z"
+                }
+              },
+              "end_date": {
+                "$gte": {
+                  "$date": "2026-07-17T05:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quests",
+        "filter": {
+          "$or": [
+            {
+              "task_v2_state_frozen_at": {
+                "$exists": false
+              }
+            },
+            {
+              "task_v2_state_frozen_at": null
+            },
+            {
+              "task_v2_state_frozen_revision": 1
+            }
+          ],
+          "_id": {
+            "$oid": "00000000000000000000001e"
+          },
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "config_revision": 1
+        },
+        "update": {
+          "$set": {
+            "task_v2_state_frozen_at": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            },
+            "task_v2_state_frozen_revision": 1,
+            "task_v2_state_frozen_reason": "outbox",
+            "updatedAt": {
+              "$date": "2026-07-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_progress",
+        "filter": {
+          "quest_id": {
+            "$oid": "00000000000000000000001e"
+          },
+          "task_key": "task_spend_001",
+          "progress_scope_key": "user:000000000000000000000009"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_conversion_state",
+        "filter": {
+          "quest_id": {
+            "$oid": "00000000000000000000001e"
+          },
+          "task_key": "task_spend_001",
+          "progress_scope_key": "user:000000000000000000000009",
+          "conversion_identity": "involve:default:C-33b"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {}
+  }
+}

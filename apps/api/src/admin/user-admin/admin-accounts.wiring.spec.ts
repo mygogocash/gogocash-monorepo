@@ -1,0 +1,185 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+import {
+  MODULE_METADATA,
+  SELF_DECLARED_DEPS_METADATA,
+} from '@nestjs/common/constants';
+import { JwtService } from '@nestjs/jwt';
+import { getModelToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
+import { Types } from 'mongoose';
+
+import { TransactionPort } from 'src/data-access/transaction.port';
+import { RejectionReasonService } from 'src/involve/rejection-reason.service';
+
+import { AdminActivityService } from '../activity/admin-activity.service';
+import { AdminActivityEvent } from '../activity/schemas/admin-activity-event.schema';
+import { AdminModule } from '../admin.module';
+import { RejectionReasonsAdminController } from '../rejection-reasons/rejection-reasons-admin.controller';
+import { AdminRoleService } from '../roles/admin-role.service';
+import { AdminScopeService } from '../scope/admin-scope.service';
+import { AdminInviteState } from '../schemas/admin-invite-state.schema';
+import { AdminToken } from '../schemas/admin-token.schema';
+import { AdminRefreshChain } from '../session/schemas/admin-refresh-chain.schema';
+import {
+  ADMIN_ACCOUNTS_PORT_PROVIDER,
+  MongoAdminAccountsAdapter,
+} from './admin-accounts.mongo.adapter';
+import { AdminAccountsPort } from './admin-accounts.port';
+import { AdminLoginLockout } from './admin-login-lockout';
+import { UserAdmin } from './schemas/user-admin.schema';
+import { fakeAdminAccountsStore } from './testing/fake-admin-accounts-store';
+import { UserAdminService } from './user-admin-service';
+
+/**
+ * #6402 Part 14: the admin accounts port is wired as production wires it.
+ * `AdminModule` lists the port's provider beside the service and the
+ * controller; the service and the controller take the port and inject no
+ * model or connection; and the adapter holds the model of its own token:
+ * every admin model has its own stand-in here, so an `@InjectModel` naming
+ * another one gives the adapter the wrong stand-in, which the field check
+ * below reads (#6925 M1: assert the adapter's own field, not the module's).
+ */
+const ADMIN = '14ac00000000000000000002';
+
+const declaredDeps = (target: object) =>
+  (
+    (Reflect.getMetadata(SELF_DECLARED_DEPS_METADATA, target) ?? []) as Array<{
+      index: number;
+      param: unknown;
+    }>
+  )
+    .map((entry) => [entry.index, entry.param])
+    .sort(([a], [b]) => (a as number) - (b as number));
+
+describe("the admin accounts port's wiring (#6402 Part 14)", () => {
+  it('lists the port beside the service and the controller in AdminModule', () => {
+    const providers = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      AdminModule,
+    ) as unknown[];
+    expect(providers).toContain(UserAdminService);
+    expect(providers).toContain(ADMIN_ACCOUNTS_PORT_PROVIDER);
+    expect(
+      Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, AdminModule),
+    ).toContain(RejectionReasonsAdminController);
+  });
+
+  it('gives the service the port and the transaction port, and no model or connection', () => {
+    expect(Reflect.getMetadata('design:paramtypes', UserAdminService)).toEqual([
+      AdminAccountsPort,
+      JwtService,
+      AdminActivityService,
+      TransactionPort,
+      AdminScopeService,
+      AdminRoleService,
+      AdminLoginLockout,
+    ]);
+    expect(declaredDeps(UserAdminService)).toEqual([]);
+  });
+
+  it('gives the controller the port, and no model', () => {
+    expect(
+      Reflect.getMetadata('design:paramtypes', RejectionReasonsAdminController),
+    ).toEqual([
+      RejectionReasonService,
+      AdminScopeService,
+      AdminActivityService,
+      AdminAccountsPort,
+    ]);
+    expect(declaredDeps(RejectionReasonsAdminController)).toEqual([]);
+  });
+
+  it('refuses to boot the service or the controller without the port', async () => {
+    const mocker = (token: unknown) =>
+      token === AdminAccountsPort ? undefined : {};
+    await expect(
+      Test.createTestingModule({ providers: [UserAdminService] })
+        .useMocker(mocker)
+        .compile(),
+    ).rejects.toThrow(AdminAccountsPort.name);
+    await expect(
+      Test.createTestingModule({
+        controllers: [RejectionReasonsAdminController],
+      })
+        .useMocker(mocker)
+        .compile(),
+    ).rejects.toThrow(AdminAccountsPort.name);
+  });
+
+  it('injects the admin model by its own token', () => {
+    expect(declaredDeps(MongoAdminAccountsAdapter)).toEqual([
+      [0, getModelToken(UserAdmin.name)],
+    ]);
+  });
+
+  it('provides the port by its MongoDB adapter, which holds the admin model and reads through it', async () => {
+    const store = fakeAdminAccountsStore();
+    const others = [
+      AdminToken,
+      AdminInviteState,
+      AdminRefreshChain,
+      AdminActivityEvent,
+    ].map((model) => ({
+      provide: getModelToken(model.name),
+      useValue: { standInFor: model.name },
+    }));
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        ADMIN_ACCOUNTS_PORT_PROVIDER,
+        { provide: getModelToken(UserAdmin.name), useValue: store.model },
+        ...others,
+      ],
+    }).compile();
+    const adapter = moduleRef.get(AdminAccountsPort);
+    expect(adapter).toBeInstanceOf(MongoAdminAccountsAdapter);
+    expect((adapter as unknown as { userAdmin: unknown }).userAdmin).toBe(
+      store.model,
+    );
+    store.insert([
+      {
+        _id: new Types.ObjectId(ADMIN),
+        username: 'Wired Synthetic Admin',
+        email: 'wired@example.invalid',
+        password: 'synthetic-hash-wired',
+      },
+    ]);
+    const service = new UserAdminService(
+      adapter,
+      new JwtService({}),
+      {} as AdminActivityService,
+    );
+    await expect(service.findById(ADMIN)).resolves.toMatchObject({
+      email: 'wired@example.invalid',
+    });
+    expect(store.calls.map((call) => call.method)).toEqual(['findById']);
+  });
+
+  /**
+   * The two folders are on the data-access layer's lint list, so a model
+   * injected into either again fails `lint:ci`; the file entry the lockout
+   * took until this Part is gone (a folder listed with an entry inside it is
+   * a finding), and the service's one session hand-over is the named
+   * exception. Read as the stage-1 audit reads the list.
+   */
+  it("lists admin/user-admin and admin/rejection-reasons on the data-access layer's lint list", () => {
+    const lint = readFileSync(
+      path.join(__dirname, '../../../../../scripts/lint-model-injection.mjs'),
+      'utf8',
+    );
+    const list =
+      /MODULES_BEHIND_THE_LAYER\s*=\s*Object\.freeze\(\[([^\]]*)\]/.exec(
+        lint,
+      )?.[1] ?? '';
+    const entries = [
+      ...list.replace(/\/\/.*$/gm, '').matchAll(/'([^']+)'/g),
+    ].map((match) => match[1]);
+    expect(entries).toContain('admin/user-admin');
+    expect(entries).toContain('admin/rejection-reasons');
+    expect(entries).not.toContain('admin/user-admin/admin-login-lockout.ts');
+    expect(lint).toContain(
+      "file: 'admin/user-admin/user-admin-service.ts',\n    call: 'mongoSessionOf(tx)',",
+    );
+  });
+});

@@ -1,0 +1,63 @@
+{
+  "call": {
+    "call": "createNextDraft revision write refused"
+  },
+  "output": {
+    "status": "error",
+    "error": {
+      "kind": "store",
+      "name": "Error",
+      "code": 11600,
+      "codeName": "InterruptedAtPrimary",
+      "message": "recorded store refused the write"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_documents",
+        "filter": {
+          "slug": "programme-notes-ph",
+          "archived_at": null
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "slug": "programme-notes-ph",
+          "publication_status": {
+            "$in": [
+              "published",
+              "scheduled"
+            ]
+          }
+        },
+        "sort": {
+          "$map": [
+            [
+              "effective_at",
+              -1
+            ],
+            [
+              "_id",
+              -1
+            ]
+          ]
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ],
+    "logs": [],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

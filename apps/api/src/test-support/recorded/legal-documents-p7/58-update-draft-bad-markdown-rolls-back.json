@@ -1,0 +1,69 @@
+{
+  "call": {
+    "method": "PATCH"
+  },
+  "output": {
+    "status": 400,
+    "headers": {
+      "content-length": "212",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d4-XfYe4zz96g9dwutZSPi43d9Qksc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Legal document version metadata does not match its revision",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/legal-documents/programme-notes-ph/drafts/64b200000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "findAndModify",
+        "findAndModify": "legal_document_revisions",
+        "query": {
+          "_id": {
+            "$oid": "64b200000000000000000001"
+          },
+          "slug": "programme-notes-ph",
+          "publication_status": "draft",
+          "revision": 0
+        },
+        "remove": false,
+        "new": true,
+        "upsert": false,
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "updated_by": "recorder-admin",
+            "markdown": "English only",
+            "content_sha256": "eda32f2849958d759095ce4509f925dc7fd2712b493b6d1b654d50031a52acaa",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "autocommit": false,
+        "startTransaction": true
+      }
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "text": [
+          "PATCH /admin/legal-documents/programme-notes-ph/drafts/64b200000000000000000001 -> 400: Legal document version metadata does not match its revision",
+          "BadRequestException: Legal document version metadata does not match its revision"
+        ]
+      }
+    ],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

@@ -4,9 +4,11 @@ import { Types } from 'mongoose';
 import { findForbiddenEngagementFields } from '@gogocash/contracts';
 
 import { Brand } from 'src/brand/schemas/brand.schema';
+import { FlashSaleMarketLock } from './schemas/flash-sale-market-lock.schema';
 import { Coupon } from 'src/offer/schemas/coupon.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 
+import { FLASH_SALE_PORT_PROVIDER } from './flash-sale.mongo.adapter';
 import { FlashSaleService } from './flash-sale.service';
 import { FlashSaleCampaignRecord } from './schemas/flash-sale-campaign.schema';
 
@@ -113,6 +115,7 @@ describe('FlashSaleService.getCurrent', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         FlashSaleService,
+        FLASH_SALE_PORT_PROVIDER,
         {
           provide: getModelToken(FlashSaleCampaignRecord.name),
           useValue: { findOne: campaignFindOne },
@@ -120,6 +123,10 @@ describe('FlashSaleService.getCurrent', () => {
         { provide: getModelToken(Coupon.name), useValue: { find: couponFind } },
         { provide: getModelToken(Offer.name), useValue: { find: offerFind } },
         { provide: getModelToken(Brand.name), useValue: { find: brandFind } },
+        {
+          provide: getModelToken(FlashSaleMarketLock.name),
+          useValue: { updateOne: jest.fn() },
+        },
       ],
     }).compile();
     return moduleRef.get(FlashSaleService);

@@ -1,0 +1,34 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "findByEmail",
+    "email": "admin-2@example.invalid"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": [
+      {
+        "failed": "UserAdmin.findOne",
+        "nth": 1,
+        "call": [
+          {
+            "email": {
+              "$eq": "admin-2@example.invalid"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

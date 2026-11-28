@@ -1,0 +1,367 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "publish snapshot boundaries"
+  },
+  "output": {
+    "minOrder": {
+      "status": 201,
+      "headers": {
+        "content-length": "1026",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"402-gc0ELfkk4/pTHyzzOgQe+Yb4atc\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "id": "64b200000000000000000001",
+        "slug": "programme-notes-ph",
+        "type": "general",
+        "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "version": "1.0",
+        "effectiveAt": "2026-10-01T05:00:00.000Z",
+        "publishedAt": "2026-11-15T05:00:00.000Z",
+        "contentSha256": "742e6e4dc012d0fb1c5e18708d2b3a136dd015d24f61e061e69bc85c2d6d63df",
+        "markdown": "# Programme notes\n\nSynthetic English paragraph for a recorded legal document.\n\n**Version:** 1.0\n\n**Bersyon:** 1.0",
+        "navigation": {
+          "profile": true,
+          "footer": false,
+          "labelEn": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "labelTh": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "order": 0
+        },
+        "status": "published",
+        "revision": 1,
+        "updatedAt": "2026-11-15T05:00:00.000Z",
+        "updatedBy": "recorder-admin"
+      }
+    },
+    "maxOrder": {
+      "status": 201,
+      "headers": {
+        "content-length": "620",
+        "content-type": "application/json; charset=utf-8",
+        "etag": "W/\"26c-Mx4gjPGSei47DECLkhoR2NGHzoI\"",
+        "x-powered-by": "Express"
+      },
+      "body": {
+        "id": "64b200000000000000000002",
+        "slug": "other-programme-ph",
+        "type": "general",
+        "title": "Recorded document",
+        "version": "1.0",
+        "effectiveAt": "2026-10-01T05:00:00.000Z",
+        "publishedAt": "2026-11-15T05:00:00.000Z",
+        "contentSha256": "742e6e4dc012d0fb1c5e18708d2b3a136dd015d24f61e061e69bc85c2d6d63df",
+        "markdown": "# Programme notes\n\nSynthetic English paragraph for a recorded legal document.\n\n**Version:** 1.0\n\n**Bersyon:** 1.0",
+        "navigation": {
+          "profile": true,
+          "footer": false,
+          "labelEn": "Notes",
+          "labelTh": "Mga Tala",
+          "order": 10000
+        },
+        "status": "published",
+        "revision": 1,
+        "updatedAt": "2026-11-15T05:00:00.000Z",
+        "updatedBy": "recorder-admin"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000001"
+          },
+          "slug": "programme-notes-ph"
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "findAndModify",
+        "findAndModify": "legal_document_revisions",
+        "query": {
+          "_id": {
+            "$oid": "64b200000000000000000001"
+          },
+          "slug": "programme-notes-ph",
+          "publication_status": "draft",
+          "revision": 0
+        },
+        "remove": false,
+        "new": true,
+        "upsert": false,
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "publication_status": "published",
+            "published_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "published_by": "recorder-admin",
+            "publish_request_key": "publish-key-min-bounds",
+            "publish_payload_hash": "e51e54fc6d234dc7e4a1cb8ad39be252a062f19a9cf1984bde5eb7ef62124e2d",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "autocommit": false,
+        "startTransaction": true
+      },
+      {
+        "commandName": "insert",
+        "insert": "admin_activity_events",
+        "documents": [
+          {
+            "occurred_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "actor_type": "admin",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@gogocash.co",
+            "action": "legal_document.published",
+            "entity_type": "legal_document_revision",
+            "entity_id": "64b200000000000000000001",
+            "summary": "Published programme-notes-ph 1.0",
+            "metadata": {
+              "slug": "programme-notes-ph",
+              "version": "1.0",
+              "content_sha256": "742e6e4dc012d0fb1c5e18708d2b3a136dd015d24f61e061e69bc85c2d6d63df",
+              "effective_at": "2026-10-01T05:00:00.000Z",
+              "status": "published"
+            },
+            "_id": {
+              "$oid": "6af93c50090309090300012d"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true,
+        "autocommit": false
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000002"
+          },
+          "slug": "other-programme-ph"
+        },
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "findAndModify",
+        "findAndModify": "legal_document_revisions",
+        "query": {
+          "_id": {
+            "$oid": "64b200000000000000000002"
+          },
+          "slug": "other-programme-ph",
+          "publication_status": "draft",
+          "revision": 0
+        },
+        "remove": false,
+        "new": true,
+        "upsert": false,
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "publication_status": "published",
+            "published_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "published_by": "recorder-admin",
+            "publish_request_key": "publish-key-max-bounds",
+            "publish_payload_hash": "b6f9ec23fb9921acd387d9cdad137657efb4327775bdefd46e3421c9be8269f9",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "autocommit": false,
+        "startTransaction": true
+      },
+      {
+        "commandName": "insert",
+        "insert": "admin_activity_events",
+        "documents": [
+          {
+            "occurred_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "actor_type": "admin",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@gogocash.co",
+            "action": "legal_document.published",
+            "entity_type": "legal_document_revision",
+            "entity_id": "64b200000000000000000002",
+            "summary": "Published other-programme-ph 1.0",
+            "metadata": {
+              "slug": "other-programme-ph",
+              "version": "1.0",
+              "content_sha256": "742e6e4dc012d0fb1c5e18708d2b3a136dd015d24f61e061e69bc85c2d6d63df",
+              "effective_at": "2026-10-01T05:00:00.000Z",
+              "status": "published"
+            },
+            "_id": {
+              "$oid": "6af93c50090309090300012e"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true,
+        "autocommit": false
+      }
+    ],
+    "logs": [],
+    "legal_documents": [],
+    "legal_document_revisions": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64b200000000000000000001"
+          },
+          "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "markdown": "# Programme notes\n\nSynthetic English paragraph for a recorded legal document.\n\n**Version:** 1.0\n\n**Bersyon:** 1.0",
+          "content_sha256": "742e6e4dc012d0fb1c5e18708d2b3a136dd015d24f61e061e69bc85c2d6d63df",
+          "publication_status": "published",
+          "revision": 1,
+          "navigation": {
+            "profile": true,
+            "footer": false,
+            "label_en": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "label_th": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "order": 0
+          },
+          "created_by": "recorder-admin",
+          "updated_by": "recorder-admin",
+          "published_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "effective_at": {
+            "$date": "2026-10-01T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-10-01T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "slug": "programme-notes-ph",
+          "type": "general",
+          "version": "1.0",
+          "publish_payload_hash": "e51e54fc6d234dc7e4a1cb8ad39be252a062f19a9cf1984bde5eb7ef62124e2d",
+          "publish_request_key": "publish-key-min-bounds",
+          "published_by": "recorder-admin"
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64b200000000000000000002"
+          },
+          "title": "Recorded document",
+          "markdown": "# Programme notes\n\nSynthetic English paragraph for a recorded legal document.\n\n**Version:** 1.0\n\n**Bersyon:** 1.0",
+          "content_sha256": "742e6e4dc012d0fb1c5e18708d2b3a136dd015d24f61e061e69bc85c2d6d63df",
+          "publication_status": "published",
+          "revision": 1,
+          "navigation": {
+            "profile": true,
+            "footer": false,
+            "label_en": "Notes",
+            "label_th": "Mga Tala",
+            "order": 10000
+          },
+          "created_by": "recorder-admin",
+          "updated_by": "recorder-admin",
+          "published_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "effective_at": {
+            "$date": "2026-10-01T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-10-01T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "slug": "other-programme-ph",
+          "type": "general",
+          "version": "1.0",
+          "publish_payload_hash": "b6f9ec23fb9921acd387d9cdad137657efb4327775bdefd46e3421c9be8269f9",
+          "publish_request_key": "publish-key-max-bounds",
+          "published_by": "recorder-admin"
+        }
+      }
+    ],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c50090309090300012d"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "legal_document.published",
+          "entity_type": "legal_document_revision",
+          "entity_id": "64b200000000000000000001",
+          "summary": "Published programme-notes-ph 1.0",
+          "metadata": {
+            "slug": "programme-notes-ph",
+            "version": "1.0",
+            "content_sha256": "742e6e4dc012d0fb1c5e18708d2b3a136dd015d24f61e061e69bc85c2d6d63df",
+            "effective_at": "2026-10-01T05:00:00.000Z",
+            "status": "published"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c50090309090300012e"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "legal_document.published",
+          "entity_type": "legal_document_revision",
+          "entity_id": "64b200000000000000000002",
+          "summary": "Published other-programme-ph 1.0",
+          "metadata": {
+            "slug": "other-programme-ph",
+            "version": "1.0",
+            "content_sha256": "742e6e4dc012d0fb1c5e18708d2b3a136dd015d24f61e061e69bc85c2d6d63df",
+            "effective_at": "2026-10-01T05:00:00.000Z",
+            "status": "published"
+          }
+        }
+      }
+    ],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

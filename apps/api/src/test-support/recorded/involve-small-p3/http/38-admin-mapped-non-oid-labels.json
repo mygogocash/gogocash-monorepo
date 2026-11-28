@@ -1,0 +1,106 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rejection-reasons/mapped"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "414",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"19e-J6IHJoWpQx+owvnl0S6w0NI9erk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "note_key": "non-oid email",
+          "sample_note": null,
+          "source": null,
+          "type": "other",
+          "mapped_by": "by-email@gogocash.co",
+          "mapped_by_label": "by-email@gogocash.co",
+          "mapped_at": "2026-11-21T05:00:00.000Z",
+          "sightings": 0
+        },
+        {
+          "note_key": "non-oid username",
+          "sample_note": null,
+          "source": null,
+          "type": "other",
+          "mapped_by": "by-username",
+          "mapped_by_label": "user2@gogocash.co",
+          "mapped_at": "2026-11-20T05:00:00.000Z",
+          "sightings": 0
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "rejection_reason_note_maps",
+        "filter": {},
+        "limit": 100,
+        "sort": [
+          [
+            "mapped_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "unmapped_rejection_notes",
+        "filter": {
+          "note_key": {
+            "$in": [
+              "non-oid email",
+              "non-oid username"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "$or": [
+            {
+              "email": {
+                "$in": [
+                  "by-email@gogocash.co",
+                  "by-username"
+                ]
+              }
+            },
+            {
+              "username": {
+                "$in": [
+                  "by-email@gogocash.co",
+                  "by-username"
+                ]
+              }
+            }
+          ]
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {}
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "call": {
+    "service": "RejectionReasonService",
+    "method": "mapNote",
+    "note": "Valid note",
+    "type": "bogus_type"
+  },
+  "output": {
+    "result": {
+      "error": "type_invalid"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "warnings": [],
+    "unmapped_rejection_notes": [],
+    "rejection_reason_note_maps": [],
+    "affiliate_mint_reservations": [],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
+    "opsAlertCalls": []
+  }
+}

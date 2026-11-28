@@ -1,0 +1,30 @@
+{
+  "file": "offer/home-feed.mongo.adapter.ts",
+  "module": "offer",
+  "calls": 4,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Brand",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Coupon",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "InvolveCampaign",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Offer",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

@@ -57,6 +57,7 @@
  */
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { scrubGitEnv } from "../../../scripts/lib/scrub-git-env.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -190,9 +191,7 @@ function isBaseline(json) {
  * is read as itself (same rule as the token audit).
  */
 function committedText(checkoutRoot, file) {
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
-  );
+  const env = scrubGitEnv();
   const git = (...args) =>
     execFileSync("git", ["-C", checkoutRoot, ...args], {
       encoding: "utf8",

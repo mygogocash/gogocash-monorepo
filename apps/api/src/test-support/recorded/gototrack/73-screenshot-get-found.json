@@ -1,0 +1,84 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/gototrack/screenshot/64b000000000000000000604"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "186",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ba-9dLZb9z+28R5/bxv2++LJ6EY6R0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "64b000000000000000000604",
+      "user_id": "64b000000000000000000001",
+      "status": "matched",
+      "merchant_id": "merchant-shopee",
+      "confidence_score": 0.95,
+      "expires_at": "2100-06-01T00:00:00.000Z"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "gogosense_user_settings",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_detection_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_activation_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_screenshot_jobs",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_screenshot_jobs",
+        "filter": {
+          "_id": {
+            "$oid": "64b000000000000000000604"
+          },
+          "user_id": "64b000000000000000000001",
+          "expires_at": {
+            "$gt": {
+              "$date": "2099-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "AnalyticsService.capture": [],
+    "TrackingTapService": [],
+    "rows:gogosense_user_settings": [],
+    "rows:gogosense_detection_events": [],
+    "rows:gogosense_activation_events": [],
+    "rows:gogosense_screenshot_jobs": []
+  }
+}

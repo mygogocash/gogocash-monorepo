@@ -1,0 +1,38 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "remove",
+    "id": "000000000000000000000e14"
+  },
+  "output": {
+    "answered": {
+      "acknowledged": true,
+      "deletedCount": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "delete",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000e14"
+          }
+        },
+        "limit": 1,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "delete useradmins {\"delete\":\"useradmins\",\"deletes\":[{\"q\":{\"_id\":{\"$oid\":\"000000000000000000000e14\"}},\"limit\":1}],\"ordered\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": []
+  }
+}

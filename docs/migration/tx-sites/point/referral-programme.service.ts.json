@@ -1,0 +1,21 @@
+{
+  "file": "point/referral-programme.service.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "point/referral-programme.service.ts",
+      "enclosing": "ReferralProgrammeService.writeWithAudit",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "programmeModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity!.appendRequired"
+      ],
+      "unresolved": false
+    }
+  ]
+}

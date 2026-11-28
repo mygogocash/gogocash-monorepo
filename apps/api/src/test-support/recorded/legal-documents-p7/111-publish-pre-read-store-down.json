@@ -1,0 +1,38 @@
+{
+  "call": {
+    "call": "publishDraft pre-read down"
+  },
+  "output": {
+    "status": "error",
+    "error": {
+      "kind": "store",
+      "name": "MongoServerError",
+      "code": 2,
+      "codeName": "BadValue",
+      "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions_down",
+        "filter": {
+          "_id": {
+            "$oid": "64b200000000000000000001"
+          },
+          "slug": "programme-notes-ph"
+        },
+        "limit": 1,
+        "singleBatch": true
+      }
+    ],
+    "logs": [],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

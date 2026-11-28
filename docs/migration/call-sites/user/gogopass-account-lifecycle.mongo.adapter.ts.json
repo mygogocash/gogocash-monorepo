@@ -1,0 +1,25 @@
+{
+  "file": "user/gogopass-account-lifecycle.mongo.adapter.ts",
+  "module": "user",
+  "calls": 5,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "GoGoPassEnrollmentPermit",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "GoGoPassBillingEvent",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "Membership",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

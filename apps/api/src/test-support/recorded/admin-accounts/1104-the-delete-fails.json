@@ -1,0 +1,32 @@
+{
+  "call": {
+    "service": "UserAdminService",
+    "method": "remove",
+    "id": "14a001000000000000000002"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": [],
+    "standIns": [],
+    "injected": [
+      {
+        "failed": "UserAdmin.deleteOne",
+        "nth": 1,
+        "call": [
+          {
+            "_id": "14a001000000000000000002"
+          }
+        ]
+      }
+    ]
+  }
+}

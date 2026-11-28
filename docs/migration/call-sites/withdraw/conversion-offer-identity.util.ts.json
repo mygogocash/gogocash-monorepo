@@ -1,0 +1,15 @@
+{
+  "file": "withdraw/conversion-offer-identity.util.ts",
+  "module": "withdraw",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": false,
+  "locked": true,
+  "models": [
+    {
+      "model": "offerModel",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/update-user/686501000000000000000001",
+    "body": {
+      "mobile": "0800000001"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "144",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"90-Q9RkXWPy6Vwx8dNsucWBvjMc3CI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T07:49:00.000Z",
+      "path": "/admin/update-user/686501000000000000000001"
+    }
+  },
+  "effects": {
+    "wire": [],
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "userService": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/update-user/686501000000000000000001 -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "User",
+        "method": "findById",
+        "nth": 1,
+        "call": [
+          "686501000000000000000001"
+        ]
+      }
+    ]
+  }
+}

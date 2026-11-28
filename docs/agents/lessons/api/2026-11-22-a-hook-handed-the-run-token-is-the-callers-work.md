@@ -1,0 +1,5 @@
+# A hook handed the run's token is the caller's work in tx-sites
+
+- Lesson: When a service moves from a session-form wrapper to its token form, regenerate `tx-sites` and count the moved sites: the transaction scan found a wrapper's hook only when a member of a parameter was called with an argument named `session` (`input.commit(assets, session)`), so a token-form wrapper that hands the hook its token (`input.commit(assets, tx)`, as `PolicyMediaWriteService.executeWithTx` does) was no wrapper, and its callers left the inventory. The hook rule now reads `session`, `tx` and `trx`, the names the scan already reads as the run's session when it describes work.
+- Why: #6402 Part 43 moved the offer save's image branch from `execute` to `executeWithTx`, and `AdminService.updateOfferWithIntegrity`'s fourth transaction site silently dropped out of `docs/migration/tx-sites.md` (wrapper callers 92 to 91) while every check stayed green. With the rule widened the site is back, `executeWithTx` is listed as a wrapper beside `execute`, and no other row changes.
+- Source: #6402 Part 43 (`apps/api/src/audit/transaction-inventory.ts`, `HOOK_SESSION_NAMES`)

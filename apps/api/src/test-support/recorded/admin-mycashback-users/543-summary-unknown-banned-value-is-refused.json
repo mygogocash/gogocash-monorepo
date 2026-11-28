@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/list-mycashback-users/summary?banned=yes"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "194",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c2-FvO3as7TTaiV9xQ+TQoHWj2boQw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "banned must be one of the following values: active, banned, ",
+      "timestamp": "2026-11-15T14:03:00.000Z",
+      "path": "/admin/list-mycashback-users/summary?banned=[redacted]"
+    }
+  },
+  "effects": {
+    "wire": [],
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "userService": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/list-mycashback-users/summary?banned=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

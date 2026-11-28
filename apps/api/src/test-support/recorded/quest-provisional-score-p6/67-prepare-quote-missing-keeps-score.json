@@ -1,0 +1,101 @@
+{
+  "call": {
+    "entry": "prepare",
+    "gate": "quote-missing-previous-score"
+  },
+  "output": {
+    "status": "resolved",
+    "value": {
+      "outcome": "apply",
+      "quest_id": "64b1000000000000000000a1",
+      "conversion_id": "64b1000000000000000000c1",
+      "user_id": "64b1000000000000000000b1",
+      "projection_version": 1,
+      "quest_config_hash": "f5ade23c71ddd709fba4871d59eca9d7ddd6acf5b392fb1d6dea98de142a7918",
+      "source_payload_hash": "132f7e24cfa3eb81908b50364c57333189bdf5028ce2b87028ebb841b03123e6",
+      "score_input_hash": "091fc8c59acfcf523a361df7798d5293f88d2c14c52ad1b1fafe9cf15136b6c6",
+      "score_conversion_at": "2026-07-10T04:00:00.000Z",
+      "canonical_provider_identity": "involve:default:640301",
+      "observed_at": "2026-07-15T04:00:00.000Z",
+      "status": "pending",
+      "classification": "quarantined",
+      "reason": "unsupported_or_unavailable_fx",
+      "score_active": false,
+      "score": 40,
+      "merchant_id": 9,
+      "fx": {
+        "currency": "THB",
+        "rate": 1,
+        "source": "identity:THB",
+        "as_of": "2026-07-10T04:00:00.000Z"
+      },
+      "source_authoritative": false,
+      "source_transition_version": 2
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_score_states",
+        "filter": {
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "conversion_id": {
+            "$oid": "64b1000000000000000000c1"
+          },
+          "projection_version": 1
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000b1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "rows:quest_provisional_score_leases": [],
+    "rows:quest_user_score_projections": [],
+    "rows:quest_conversion_score_events": [],
+    "rows:quest_conversion_score_states": [],
+    "rows:quest_provisional_score_jobs": [],
+    "rows:points": []
+  }
+}

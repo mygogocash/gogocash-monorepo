@@ -32,7 +32,7 @@ const MODES: ReadonlyArray<{ value: ProductAccessMode; label: string }> = [
   { value: "everyone", label: "Everyone" },
 ];
 
-/** Above both products, for an admin outside head office (#5367). */
+/** Above the product, for an admin outside head office (#5367). */
 const HEAD_OFFICE_NOTE =
   "Who can use each product is set by head office for every country, so it is read only here. You can still add and remove members on a product's list.";
 
@@ -94,16 +94,6 @@ export default function ProductAccessPanel() {
           {HEAD_OFFICE_NOTE}
         </p>
       ) : null}
-      <ProductCard
-        title="GoGoSpend"
-        product="spend"
-        mode={view.spend.mode}
-        grantCount={view.spend.grant_count}
-        chrome={chrome}
-        modeOff={!ready || !canChangeGlobalSetting}
-        modeNoteId={headOfficeOnly ? headOfficeNoteId : undefined}
-        onChanged={load}
-      />
       <ProductCard
         title="GoGoCompare"
         product="compare"
@@ -313,7 +303,7 @@ function ProductCard({
       <ConfirmDialog
         isOpen={removeId != null}
         title="Remove this grant?"
-        description="They lose Spend/Compare access until you add them again."
+        description="They lose Compare access until you add them again."
         confirmLabel="Remove"
         tone="danger"
         busy={busy}

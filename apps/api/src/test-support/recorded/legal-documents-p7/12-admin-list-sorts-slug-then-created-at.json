@@ -1,0 +1,155 @@
+{
+  "call": {
+    "method": "GET",
+    "path": "/admin/legal-documents"
+  },
+  "output": {
+    "status": 200,
+    "headers": {
+      "content-length": "2225",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8b1-B6iBukIyvw1LnnM5mA6BAebJq+0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "documents": [
+        {
+          "id": "64b100000000000000000001",
+          "slug": "a-programme-ph",
+          "type": "general",
+          "revision": 0,
+          "archivedAt": null,
+          "updatedAt": "2026-11-15T05:00:00.000Z",
+          "market": "PH"
+        },
+        {
+          "id": "64b100000000000000000002",
+          "slug": "m-programme-ph",
+          "type": "general",
+          "revision": 0,
+          "archivedAt": null,
+          "updatedAt": "2026-11-15T05:00:00.000Z",
+          "market": "PH"
+        },
+        {
+          "id": "64b100000000000000000003",
+          "slug": "z-programme-ph",
+          "type": "general",
+          "revision": 0,
+          "archivedAt": null,
+          "updatedAt": "2026-11-15T05:00:00.000Z",
+          "market": "PH"
+        }
+      ],
+      "revisions": [
+        {
+          "id": "64b200000000000000000002",
+          "slug": "a-programme-ph",
+          "type": "general",
+          "title": "Recorded document",
+          "version": "2.0",
+          "effectiveAt": "2026-10-01T05:00:00.000Z",
+          "publishedAt": "2026-10-01T05:00:00.000Z",
+          "contentSha256": "bb77a9a12f6f85444cac386b6d5124369c620c95f4df9dcd81b085a89d3e1409",
+          "markdown": "# Programme notes\n\nSynthetic English paragraph for a recorded legal document.",
+          "navigation": {
+            "profile": true,
+            "footer": false,
+            "labelEn": "Notes",
+            "labelTh": "Mga Tala",
+            "order": 1
+          },
+          "status": "published",
+          "revision": 0,
+          "updatedAt": "2026-06-01T05:00:00.000Z",
+          "updatedBy": "recorder-admin"
+        },
+        {
+          "id": "64b200000000000000000001",
+          "slug": "a-programme-ph",
+          "type": "general",
+          "title": "Recorded document",
+          "version": "1.0",
+          "effectiveAt": "2026-10-01T05:00:00.000Z",
+          "publishedAt": "2026-10-01T05:00:00.000Z",
+          "contentSha256": "bb77a9a12f6f85444cac386b6d5124369c620c95f4df9dcd81b085a89d3e1409",
+          "markdown": "# Programme notes\n\nSynthetic English paragraph for a recorded legal document.",
+          "navigation": {
+            "profile": true,
+            "footer": false,
+            "labelEn": "Notes",
+            "labelTh": "Mga Tala",
+            "order": 1
+          },
+          "status": "published",
+          "revision": 0,
+          "updatedAt": "2026-01-01T05:00:00.000Z",
+          "updatedBy": "recorder-admin"
+        },
+        {
+          "id": "64b200000000000000000003",
+          "slug": "z-programme-ph",
+          "type": "general",
+          "title": "Recorded document",
+          "version": "1.0",
+          "effectiveAt": "2026-10-01T05:00:00.000Z",
+          "publishedAt": "2026-10-01T05:00:00.000Z",
+          "contentSha256": "bb77a9a12f6f85444cac386b6d5124369c620c95f4df9dcd81b085a89d3e1409",
+          "markdown": "# Programme notes\n\nSynthetic English paragraph for a recorded legal document.",
+          "navigation": {
+            "profile": true,
+            "footer": false,
+            "labelEn": "Notes",
+            "labelTh": "Mga Tala",
+            "order": 1
+          },
+          "status": "published",
+          "revision": 0,
+          "updatedAt": "2026-11-15T05:00:00.000Z",
+          "updatedBy": "recorder-admin"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "find": "legal_documents",
+        "filter": {},
+        "sort": {
+          "$map": [
+            [
+              "slug",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "find",
+        "find": "legal_document_revisions",
+        "filter": {},
+        "sort": {
+          "$map": [
+            [
+              "slug",
+              1
+            ],
+            [
+              "createdAt",
+              -1
+            ]
+          ]
+        }
+      }
+    ],
+    "logs": [],
+    "legal_documents": [],
+    "legal_document_revisions": [],
+    "admin_activity_events": [],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}

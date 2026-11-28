@@ -1,0 +1,5 @@
+# A leading @Optional() port with a positional fallback builds the service from shifted arguments
+
+- Lesson: When a move puts a service on ports and keeps a positional constructor for old specs, leave each port parameter required to Nest (no `@Optional()`; a TypeScript `?` still lets the positional specs compile). Grep every providers list that names the service, dynamic modules outside `*.module.ts` included (`operatorModule()` in `quest-provisional-score.operator-runtime.ts`), give each the new providers, and in each list's DI spec read through the Nest-built service's port and check the answer: a spec that only checks the module resolves stays green.
+- Why: #6929 made the provisional-score service's engine and TransactionPort `@Optional()`, with a positional branch for `new Service(models...)`. The operator CLI's context provided neither, so Nest passed `undefined` first and the branch took the FX provider as the Point model and the coordinator as the Offer model. Rebuild and apply reached no store, and the operator DI spec, which checked only that the runtime resolves, passed.
+- Source: #6929 (fix round 1, H1)

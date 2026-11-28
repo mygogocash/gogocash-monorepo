@@ -1,0 +1,25 @@
+{
+  "file": "quest-provisional-score/quest-provisional-score.engine.mongo.adapter.ts",
+  "wrappers": [
+    {
+      "name": "run",
+      "file": "quest-provisional-score/quest-provisional-score.engine.mongo.adapter.ts",
+      "reach": "public"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper",
+      "file": "quest-provisional-score/quest-provisional-score.engine.mongo.adapter.ts",
+      "enclosing": "ProjectionDbTransactions.run",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "fn"
+      ],
+      "unresolved": true
+    }
+  ]
+}

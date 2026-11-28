@@ -1,0 +1,150 @@
+{
+  "call": {
+    "method": "GET",
+    "path": "/explore/deals?country=VN&limit=5"
+  },
+  "output": {
+    "status": 200,
+    "body": {
+      "page": 1,
+      "limit": 5,
+      "total": 4,
+      "totalPages": 1,
+      "data": [
+        {
+          "_id": "65e000000000000000000011",
+          "campaignBannerId": 902,
+          "offerName": "Shopee Thailand",
+          "campaignName": "VN Voucher",
+          "voucherCode": "VNSAVE",
+          "country": "Vietnam",
+          "categoryKey": "fashion",
+          "dateEnd": "2026-12-31T23:59:59.000Z",
+          "offerId": "65c000000000000000000002"
+        },
+        {
+          "_id": "65e000000000000000000017",
+          "campaignBannerId": 908,
+          "offerName": "Shopee Thailand",
+          "campaignName": "VN Electronics Voucher",
+          "voucherCode": "VN-ELEC",
+          "country": "Vietnam",
+          "categoryKey": "electronics",
+          "dateEnd": "2026-12-31T23:59:59.000Z",
+          "offerId": "65c000000000000000000002"
+        },
+        {
+          "_id": "65e000000000000000000022",
+          "campaignBannerId": 913,
+          "offerName": "Shopee Thailand",
+          "campaignName": "VN Cat Null",
+          "voucherCode": "VN-CAT-NULL",
+          "country": "Vietnam",
+          "categoryKey": null,
+          "dateEnd": "2026-12-31T23:59:59.000Z",
+          "offerId": "65c000000000000000000002"
+        },
+        {
+          "_id": "65e000000000000000000023",
+          "campaignBannerId": 914,
+          "offerName": "Shopee Thailand",
+          "campaignName": "VN Cat Missing",
+          "voucherCode": "VN-CAT-MISSING",
+          "country": "Vietnam",
+          "dateEnd": "2026-12-31T23:59:59.000Z",
+          "offerId": "65c000000000000000000002"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "involve_campaigns",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "dateEnd": null
+                },
+                {
+                  "dateEnd": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "dateEnd": {
+                    "$gte": {
+                      "$date": "2026-11-15T05:41:00.000Z"
+                    }
+                  }
+                }
+              ],
+              "source": "involve_campaigns",
+              "country": "Vietnam",
+              "active": true
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "involve_campaigns",
+        "filter": {
+          "$or": [
+            {
+              "dateEnd": null
+            },
+            {
+              "dateEnd": {
+                "$exists": false
+              }
+            },
+            {
+              "dateEnd": {
+                "$gte": {
+                  "$date": "2026-11-15T05:41:00.000Z"
+                }
+              }
+            }
+          ],
+          "source": "involve_campaigns",
+          "country": "Vietnam",
+          "active": true
+        },
+        "limit": 5,
+        "sort": {
+          "dateEnd": -1
+        },
+        "projection": {
+          "campaignBannerId": 1,
+          "offerName": 1,
+          "campaignName": 1,
+          "description": 1,
+          "voucherCode": 1,
+          "bannerImageUrl": 1,
+          "categoryKey": 1,
+          "withBanner": 1,
+          "dateEnd": 1,
+          "offerId": 1,
+          "country": 1
+        }
+      }
+    ],
+    "shopRows": [],
+    "campaignRows": [],
+    "partnerCalls": [],
+    "analyticsCalls": []
+  }
+}

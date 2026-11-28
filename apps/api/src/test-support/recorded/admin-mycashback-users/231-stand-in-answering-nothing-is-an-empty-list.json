@@ -1,0 +1,102 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/get-mycashback-user/68650100000000000000000c"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "2",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2-l9Fw4VUO7kr8CvBlt4zaMCqXZ0w\"",
+      "x-powered-by": "Express"
+    },
+    "body": []
+  },
+  "effects": {
+    "wire": [
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$oid\":\"68650100000000000000000c\"}},\"projection\":{\"withdrawalPassword\":0},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T08:51:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"usermycashback.detail_viewed\",\"entity_type\":\"usermycashback\",\"entity_id\":\"68650100000000000000000c\",\"summary\":\"Viewed MyCashback profile\",\"metadata\":{\"result_count\":0,\"query_kind\":\"empty\",\"query_len\":0,\"subject_ids\":[]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2027-11-15T08:51:00.000Z\"},\"_id\":{\"$oid\":\"6af972740305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "usermycashbacks",
+        "filter": {
+          "_id": {
+            "$oid": "68650100000000000000000c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "withdrawalPassword": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T08:51:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "usermycashback.detail_viewed",
+          "entity_type": "usermycashback",
+          "entity_id": "68650100000000000000000c",
+          "summary": "Viewed MyCashback profile",
+          "metadata": {
+            "result_count": 0,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": []
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T08:51:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T08:51:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "usermycashback.detail_viewed",
+        "entity_type": "usermycashback",
+        "entity_id": "68650100000000000000000c",
+        "summary": "Viewed MyCashback profile",
+        "metadata": {
+          "result_count": 0,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "userService": [
+      [
+        "getBalanceMyCashback",
+        "68650100000000000000000c",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        }
+      ]
+    ],
+    "logs": [],
+    "failures": []
+  }
+}

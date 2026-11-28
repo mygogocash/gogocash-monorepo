@@ -1,0 +1,116 @@
+{
+  "call": {
+    "method": "ingestBatch",
+    "outcome": "quarantined"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "outcomes": [
+        {
+          "event_id": "evt-unlinked",
+          "outcome": "quarantined",
+          "quarantine_reason": "PARTNER_IDENTITY_UNLINKED"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "flushAsync": null,
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_apps",
+        "filter": {
+          "partner_key": "minipay"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "partner_event_receipts",
+        "filter": {
+          "partner_key": "minipay",
+          "event_id": "evt-unlinked"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "partner_event_receipts",
+        "document": {
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-unlinked",
+          "action_key": "signup",
+          "outcome": "quarantined",
+          "quarantine_reason": "PARTNER_IDENTITY_UNLINKED",
+          "rejection_code": null,
+          "rejection_message": null,
+          "user_id": null,
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000098",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": null,
+          "log_index": null,
+          "chain_id": null,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T05:27:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T05:27:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "partnerApps": [],
+    "partnerCredentials": [],
+    "partnerReceipts": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6b027d240908070605000a92"
+          },
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-unlinked",
+          "action_key": "signup",
+          "outcome": "quarantined",
+          "quarantine_reason": "PARTNER_IDENTITY_UNLINKED",
+          "rejection_code": null,
+          "rejection_message": null,
+          "user_id": null,
+          "identity_provider": "minipay",
+          "external_user_id": "0xfake0000000000000000000000000000000098",
+          "occurred_at": {
+            "$date": "2026-11-22T05:30:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": null,
+          "log_index": null,
+          "chain_id": null,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-22T05:27:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-22T05:27:00.000Z"
+          }
+        }
+      }
+    ],
+    "breakerEvents": [],
+    "questOutbox": []
+  }
+}

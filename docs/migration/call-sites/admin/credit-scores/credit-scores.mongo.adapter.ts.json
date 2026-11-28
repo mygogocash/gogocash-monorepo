@@ -1,0 +1,35 @@
+{
+  "file": "admin/credit-scores/credit-scores.mongo.adapter.ts",
+  "module": "admin/credit-scores",
+  "calls": 26,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "User",
+      "calls": 14,
+      "passingSession": 0
+    },
+    {
+      "model": "CreditScoreAudit",
+      "calls": 5,
+      "passingSession": 0
+    },
+    {
+      "model": "Conversion",
+      "calls": 4,
+      "passingSession": 0
+    },
+    {
+      "model": "CreditScoreConfig",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "Membership",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

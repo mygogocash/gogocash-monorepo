@@ -25,7 +25,6 @@ import { usePermissions } from "@/hooks/usePermissions";
 import apiClient, {
   type AppChromeView,
   type ProductAccessMode,
-  type ProductAccessProduct,
   type ProductAccessView,
 } from "@/lib/api";
 import { gatedFeatureCustomerCopy } from "@/lib/customerFeatureVisibility";
@@ -42,7 +41,6 @@ type Draft = {
   referral: HiddenLiveFeatureState;
   credit_score: HiddenLiveFeatureState;
   missing_order: HiddenLiveFeatureState;
-  spend: HiddenLiveFeatureState;
   compare: HiddenLiveFeatureState;
   onboarding: HiddenLiveFeatureState;
   chat: HiddenLiveFeatureState;
@@ -61,7 +59,6 @@ function chromeToDraft(chrome: ResolvedAppChrome): Draft {
     referral: chrome.features.referral,
     credit_score: chrome.features.credit_score,
     missing_order: chrome.features.missing_order,
-    spend: chrome.features.spend,
     compare: chrome.features.compare,
     onboarding: chrome.features.onboarding,
     chat: chrome.features.chat,
@@ -420,9 +417,9 @@ export default function AppMenuPanel({
   const [saving, setSaving] = useState(false);
   const [access, setAccess] = useState<ProductAccessView | null>(null);
   const [whoBusy, setWhoBusy] = useState(false);
-  // #5326 and #5367: who can use GoGoSpend and GoGoCompare is one setting for
-  // every country, so only head office changes it, and the API refuses anyone
-  // else (403 GLOBAL_SETTING_COUNTRY_SCOPED). Who stays off until the admin's
+  // #5326 and #5367: who can use GoGoCompare is one setting for every
+  // country, so only head office changes it, and the API refuses anyone else
+  // (403 GLOBAL_SETTING_COUNTRY_SCOPED). Who stays off until the admin's
   // access is known. The country's own On and Off stay this market's.
   const { canChangeGlobalSetting, ready } = usePermissions();
   const whoHeadOfficeOnly = ready && !canChangeGlobalSetting;
@@ -475,22 +472,18 @@ export default function AppMenuPanel({
     };
   }, [applyFailure]);
 
-  const setWho = useCallback(
-    async (product: ProductAccessProduct, mode: ProductAccessMode) => {
-      setWhoBusy(true);
-      try {
-        await apiClient.updateProductAccessMode(product, mode);
-        const label = product === "spend" ? "GoGoSpend" : "GoGoCompare";
-        toast.success(`${label} is now ${mode}.`);
-        setAccess(await apiClient.getProductAccess());
-      } catch (error) {
-        toast.error(getApiErrorMessage(error));
-      } finally {
-        setWhoBusy(false);
-      }
-    },
-    [],
-  );
+  const setWho = useCallback(async (mode: ProductAccessMode) => {
+    setWhoBusy(true);
+    try {
+      await apiClient.updateProductAccessMode("compare", mode);
+      toast.success(`GoGoCompare is now ${mode}.`);
+      setAccess(await apiClient.getProductAccess());
+    } catch (error) {
+      toast.error(getApiErrorMessage(error));
+    } finally {
+      setWhoBusy(false);
+    }
+  }, []);
 
   const saved = view?.chrome[selected];
   const dirty =
@@ -504,7 +497,6 @@ export default function AppMenuPanel({
       draft.referral !== saved.features.referral ||
       draft.credit_score !== saved.features.credit_score ||
       draft.missing_order !== saved.features.missing_order ||
-      draft.spend !== saved.features.spend ||
       draft.compare !== saved.features.compare ||
       draft.onboarding !== saved.features.onboarding ||
       draft.chat !== saved.features.chat ||
@@ -516,7 +508,6 @@ export default function AppMenuPanel({
       draft.badges.referral !== saved.feature_badges.referral ||
       draft.badges.credit_score !== saved.feature_badges.credit_score ||
       draft.badges.missing_order !== saved.feature_badges.missing_order ||
-      draft.badges.spend !== saved.feature_badges.spend ||
       draft.badges.compare !== saved.feature_badges.compare ||
       draft.badges.onboarding !== saved.feature_badges.onboarding ||
       draft.density !== saved.mobile.density);
@@ -554,7 +545,6 @@ export default function AppMenuPanel({
           referral: draft.referral,
           credit_score: draft.credit_score,
           missing_order: draft.missing_order,
-          spend: draft.spend,
           compare: draft.compare,
           onboarding: draft.onboarding,
           chat: draft.chat,
@@ -573,7 +563,6 @@ export default function AppMenuPanel({
             draft.missing_order === "live"
               ? draft.badges.missing_order
               : "none",
-          spend: draft.spend === "live" ? draft.badges.spend : "none",
           compare: draft.compare === "live" ? draft.badges.compare : "none",
           onboarding:
             draft.onboarding === "live" ? draft.badges.onboarding : "none",
@@ -678,8 +667,8 @@ export default function AppMenuPanel({
         </h3>
         <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">
           These radios decide what the customer app shows in this country. Home,
-          Wallet, and Profile never move. GoGoSpend and GoGoCompare also need
-          Who below — country On plus who Off is nobody.
+          Wallet, and Profile never move. GoGoCompare also needs Who below:
+          country On plus who Off is nobody.
         </p>
         <fieldset className="mb-4">
           <legend className="mb-2 text-sm text-gray-700 dark:text-gray-300">
@@ -897,30 +886,6 @@ export default function AppMenuPanel({
           tour has no Profile row to put one on.
         </p>
         <GatedFeatureBlock
-          name="spend"
-          legend="GoGoSpend"
-          value={draft.spend}
-          onChange={(spend) => setDraft((current) => ({ ...current, spend }))}
-          whoMode={access?.spend.mode ?? "off"}
-          grantCount={access?.spend.grant_count ?? 0}
-          whoBusy={whoBusy || !ready}
-          whoHeadOfficeOnly={whoHeadOfficeOnly}
-          onWho={(mode) => {
-            void setWho("spend", mode);
-          }}
-        />
-        <BetaBadgeCheckbox
-          checked={draft.badges.spend === "beta"}
-          disabled={draft.spend !== "live"}
-          legend="GoGoSpend"
-          onChange={(spend) =>
-            setDraft((current) => ({
-              ...current,
-              badges: { ...current.badges, spend },
-            }))
-          }
-        />
-        <GatedFeatureBlock
           name="compare"
           legend="GoGoCompare"
           value={draft.compare}
@@ -933,7 +898,7 @@ export default function AppMenuPanel({
           whoBusy={whoBusy || !ready}
           whoHeadOfficeOnly={whoHeadOfficeOnly}
           onWho={(mode) => {
-            void setWho("compare", mode);
+            void setWho(mode);
           }}
         />
         <BetaBadgeCheckbox

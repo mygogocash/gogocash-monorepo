@@ -1,0 +1,346 @@
+{
+  "call": {
+    "fn": "settleCapCurrency",
+    "gate": "B11"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "held": [],
+      "after": {
+        "_id": "65e100000000000000000007",
+        "offer_id": 5102,
+        "merchant_id": 51020,
+        "offer_name": "Capped Currency Changed",
+        "merchant_domains": [],
+        "is_require_approval": 0,
+        "currency": "USD",
+        "cap_currency": "THB",
+        "tracking_period_mode": "auto",
+        "flow_type": "three_step",
+        "marketplace_store_offer": false,
+        "countries_iso": [],
+        "commissions": [],
+        "special_commissions": [],
+        "extra_point": 1,
+        "product_type": [],
+        "upsize_start_date": null,
+        "upsize_end_date": null,
+        "upsize_start_time": null,
+        "upsize_end_time": null,
+        "upsize_special_commission": null,
+        "upsize_max_cap": 250,
+        "source": "optimise",
+        "partner_availability": "unknown",
+        "partner_last_sync_state": "never",
+        "affiliate_network_id": null,
+        "deeplink_store_id": null,
+        "status": "approved",
+        "is_global": false,
+        "is_platform": false,
+        "competitor_rates": [],
+        "createdAt": "2026-11-17T06:09:00.000Z",
+        "updatedAt": "2026-11-17T06:09:00.000Z",
+        "__v": 0
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e100000000000000000007"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e100000000000000000007"
+          }
+        },
+        "update": {
+          "$set": {
+            "currency": "USD",
+            "updatedAt": {
+              "$date": "2026-11-17T06:09:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e100000000000000000007"
+          },
+          "max_cap": {
+            "$not": {
+              "$gt": 0
+            }
+          },
+          "upsize_max_cap": {
+            "$not": {
+              "$gt": 0
+            }
+          }
+        },
+        "update": {
+          "$unset": {
+            "cap_currency": 1,
+            "partner_currency_held": 1
+          },
+          "$set": {
+            "currency": "SGD",
+            "updatedAt": {
+              "$date": "2026-11-17T06:09:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e100000000000000000007"
+          },
+          "cap_currency": {
+            "$in": [
+              null
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "cap_currency": "THB",
+            "updatedAt": {
+              "$date": "2026-11-17T06:09:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e100000000000000000007"
+          },
+          "currency": "THB",
+          "$nor": [
+            {
+              "partner_currency_held.currency": "SGD",
+              "partner_currency_held.kept": "THB"
+            }
+          ]
+        },
+        "update": {
+          "$set": {
+            "partner_currency_held": {
+              "currency": "SGD",
+              "kept": "THB",
+              "since": {
+                "$date": "2026-11-17T06:09:00.000Z"
+              }
+            },
+            "updatedAt": {
+              "$date": "2026-11-17T06:09:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e100000000000000000007"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "activityCalls": [],
+    "alertCalls": [],
+    "offerChanges": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e100000000000000000007"
+          },
+          "offer_id": 5102,
+          "merchant_id": 51020,
+          "offer_name": "Capped Currency Changed",
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "currency": "USD",
+          "cap_currency": "THB",
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "countries_iso": [],
+          "commissions": [],
+          "special_commissions": [],
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": 250,
+          "source": "optimise",
+          "partner_availability": "unknown",
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "status": "approved",
+          "is_global": false,
+          "is_platform": false,
+          "competitor_rates": [],
+          "createdAt": {
+            "$date": "2026-11-17T06:09:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T06:09:00.000Z"
+          }
+        }
+      }
+    ],
+    "baselineChanges": [],
+    "offerRows": [
+      {
+        "_id": "fixed:65e100000000000000000007",
+        "offer_id": 5102,
+        "merchant_id": 51020,
+        "offer_name": "Capped Currency Changed",
+        "merchant_domains": [],
+        "is_require_approval": 0,
+        "currency": "USD",
+        "cap_currency": "THB",
+        "tracking_period_mode": "auto",
+        "flow_type": "three_step",
+        "marketplace_store_offer": false,
+        "countries_iso": [],
+        "commissions": [],
+        "special_commissions": [],
+        "extra_point": 1,
+        "product_type": [],
+        "upsize_start_date": null,
+        "upsize_end_date": null,
+        "upsize_start_time": null,
+        "upsize_end_time": null,
+        "upsize_special_commission": null,
+        "upsize_max_cap": 250,
+        "source": "optimise",
+        "partner_availability": "unknown",
+        "partner_last_sync_state": "never",
+        "affiliate_network_id": null,
+        "deeplink_store_id": null,
+        "status": "approved",
+        "is_global": false,
+        "is_platform": false,
+        "competitor_rates": [],
+        "createdAt": "2026-11-17T06:09:00.000Z",
+        "updatedAt": "2026-11-17T06:09:00.000Z",
+        "__v": 0
+      },
+      {
+        "_id": "fixed:65e100000000000000000023",
+        "offer_id": 5901,
+        "merchant_id": 59010,
+        "offer_name": "Decoy Uncapped CAS",
+        "merchant_domains": [],
+        "is_require_approval": 0,
+        "currency": "USD",
+        "cap_currency": "USD",
+        "tracking_period_mode": "auto",
+        "flow_type": "three_step",
+        "marketplace_store_offer": false,
+        "countries_iso": [],
+        "commissions": [],
+        "special_commissions": [],
+        "max_cap": 0,
+        "extra_point": 1,
+        "product_type": [],
+        "upsize_start_date": null,
+        "upsize_end_date": null,
+        "upsize_start_time": null,
+        "upsize_end_time": null,
+        "upsize_special_commission": null,
+        "upsize_max_cap": null,
+        "source": "optimise",
+        "partner_availability": "unknown",
+        "partner_last_sync_state": "never",
+        "affiliate_network_id": null,
+        "deeplink_store_id": null,
+        "status": "approved",
+        "is_global": false,
+        "is_platform": false,
+        "competitor_rates": [],
+        "createdAt": "2026-11-17T06:09:00.000Z",
+        "updatedAt": "2026-11-17T06:09:00.000Z",
+        "__v": 0
+      },
+      {
+        "_id": "fixed:65e100000000000000000024",
+        "offer_id": 5902,
+        "merchant_id": 59020,
+        "offer_name": "Decoy Empty Cap Currency",
+        "merchant_domains": [],
+        "is_require_approval": 0,
+        "currency": "USD",
+        "tracking_period_mode": "auto",
+        "flow_type": "three_step",
+        "marketplace_store_offer": false,
+        "countries_iso": [],
+        "commissions": [],
+        "special_commissions": [],
+        "max_cap": 500,
+        "extra_point": 1,
+        "product_type": [],
+        "upsize_start_date": null,
+        "upsize_end_date": null,
+        "upsize_start_time": null,
+        "upsize_end_time": null,
+        "upsize_special_commission": null,
+        "upsize_max_cap": null,
+        "source": "optimise",
+        "partner_availability": "unknown",
+        "partner_last_sync_state": "never",
+        "affiliate_network_id": null,
+        "deeplink_store_id": null,
+        "status": "approved",
+        "is_global": false,
+        "is_platform": false,
+        "competitor_rates": [],
+        "createdAt": "2026-11-17T06:09:00.000Z",
+        "updatedAt": "2026-11-17T06:09:00.000Z",
+        "__v": 0
+      }
+    ],
+    "baselineRows": []
+  }
+}

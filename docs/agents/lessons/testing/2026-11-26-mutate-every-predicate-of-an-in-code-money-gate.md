@@ -1,0 +1,5 @@
+# Mutate every predicate of an in-code money gate
+
+- Lesson: List every predicate of a gate that decides whether money moves, including the ones checked in code after the query (`isEarningEligible` requires an approved status, a sale above 0 and a payout above 0), and give each one a step whose event breaks that predicate alone. Then prove each step with the mutant that drops its predicate. A step file that only sends approved conversions never asks whether a pending one pays, though the conversion lifecycle sends a pending event for every new conversion that is not approved yet.
+- Why: On #6901 all 82 steps sent approved conversions, or rejected ones on reversal, and only 34b varied a predicate (payout 0). Dropping the status check (O5) or the sale check (O6) changed no answer, command or row, while a probe paid a pending purchased half 50 and a pending spend 80 under O5. Steps 51, 51b and 51c send a pending spend, a pending purchased half and an approved zero-sale purchased half; O5 changes the answers of 51 and 51b, and O6 the answer of 51c.
+- Source: #6901

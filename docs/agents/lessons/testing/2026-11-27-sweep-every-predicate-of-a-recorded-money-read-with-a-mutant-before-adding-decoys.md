@@ -1,0 +1,5 @@
+# Sweep every predicate of a recorded money read with a mutant before adding decoys
+
+- Lesson: Before writing decoys for a recording, run one answer-only mutant for each predicate and value of every money read and write the recording reaches: each `findById` and `findOne` key, each count and compare-and-swap filter, each `$in` value, each date bound and its boundary (`$gte` against `$gt`), and each query check that the transaction makes again. Give each survivor a decoy that every order the read may use returns first, or a step, or a written reason it is equivalent. A review names the survivors it sampled; a fix round that answers only those leaves the rest of the class open.
+- Why: On #6905 the binding review named 21 survivors and the re-check 11 more. A sweep of 119 mutants at the merge of main then found 66 that changed no answer: the re-check's 11, 4 equivalents, and 51 more, among them the prepare and apply state reads, the compensation count, the state compare-and-swap, the refresh query's allow-list, policy and window bounds, and the referral award key's regex. Fix round 2 gave each of the 62 that are not equivalent a decoy or a step.
+- Source: #6905

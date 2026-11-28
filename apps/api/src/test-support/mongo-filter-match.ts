@@ -10,8 +10,9 @@ import { Types } from 'mongoose';
  * - `{ f: null }` matches a document where `f` is missing or null;
  * - `$ne` and `$nin` match a missing field, unless null is the value or in
  *   the list;
- * - `$type: 'string'` and `$regex` match strings only, and `$type: 'date'`
- *   matches a `Date` only;
+ * - `$type: 'string'` and `$regex` match strings only, `$type: 'number'`
+ *   matches a JavaScript number only (NaN and the infinities too, as BSON
+ *   doubles do), and `$type: 'date'` matches a `Date` only;
  * - `$gt`, `$gte`, `$lt` and `$lte` compare two dates or two numbers, and
  *   never match a missing field or a value of another type;
  * - an array field matches an equality or `$in` when one of its elements does.
@@ -133,6 +134,7 @@ function fieldMatches(value: unknown, condition: unknown): boolean {
         return (value !== undefined) === Boolean(operand);
       case '$type':
         if (operand === 'string') return typeof value === 'string';
+        if (operand === 'number') return typeof value === 'number';
         if (operand === 'date') return value instanceof Date;
         throw new Error(`mongoFilterMatches does not read $type ${operand}`);
       case '$regex': {

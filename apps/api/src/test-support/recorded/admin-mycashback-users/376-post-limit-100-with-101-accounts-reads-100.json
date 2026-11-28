@@ -1,0 +1,2446 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/list-mycashback-users",
+    "body": {
+      "limit": 100
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "34068",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8514-KygfEAxL7mmZ80etTfRo1Bdckmg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "status": "success",
+      "data": [
+        {
+          "_id": "686502000000000000000065",
+          "buyerId": "synthetic-buyer-101",
+          "phoneNumber": "0800100101",
+          "email": "buyer101@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer101",
+          "balance": [
+            {
+              "amount": 10100,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-05T10:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000064",
+          "buyerId": "synthetic-buyer-100",
+          "phoneNumber": "0800100100",
+          "email": "buyer100@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer100",
+          "balance": [
+            {
+              "amount": 10000,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-05T09:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000063",
+          "buyerId": "synthetic-buyer-99",
+          "phoneNumber": "0800100099",
+          "email": "buyer99@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer99",
+          "balance": [
+            {
+              "amount": 9900,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-05T08:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000062",
+          "buyerId": "synthetic-buyer-98",
+          "phoneNumber": "0800100098",
+          "email": "buyer98@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer98",
+          "balance": [
+            {
+              "amount": 9800,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-05T07:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000061",
+          "buyerId": "synthetic-buyer-97",
+          "phoneNumber": "0800100097",
+          "email": "buyer97@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer97",
+          "balance": [
+            {
+              "amount": 9700,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-05T06:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000060",
+          "buyerId": "synthetic-buyer-96",
+          "phoneNumber": "0800100096",
+          "email": "buyer96@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer96",
+          "balance": [
+            {
+              "amount": 9600,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-05T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000005f",
+          "buyerId": "synthetic-buyer-95",
+          "phoneNumber": "0800100095",
+          "email": "buyer95@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer95",
+          "balance": [
+            {
+              "amount": 9500,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-05T04:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000005e",
+          "buyerId": "synthetic-buyer-94",
+          "phoneNumber": "0800100094",
+          "email": "buyer94@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer94",
+          "balance": [
+            {
+              "amount": 9400,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-05T03:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000005d",
+          "buyerId": "synthetic-buyer-93",
+          "phoneNumber": "0800100093",
+          "email": "buyer93@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer93",
+          "balance": [
+            {
+              "amount": 9300,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-05T02:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000005c",
+          "buyerId": "synthetic-buyer-92",
+          "phoneNumber": "0800100092",
+          "email": "buyer92@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer92",
+          "balance": [
+            {
+              "amount": 9200,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-05T01:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000005b",
+          "buyerId": "synthetic-buyer-91",
+          "phoneNumber": "0800100091",
+          "email": "buyer91@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer91",
+          "balance": [
+            {
+              "amount": 9100,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-05T00:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000005a",
+          "buyerId": "synthetic-buyer-90",
+          "phoneNumber": "0800100090",
+          "email": "buyer90@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer90",
+          "balance": [
+            {
+              "amount": 9000,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T23:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000059",
+          "buyerId": "synthetic-buyer-89",
+          "phoneNumber": "0800100089",
+          "email": "buyer89@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer89",
+          "balance": [
+            {
+              "amount": 8900,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T22:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000058",
+          "buyerId": "synthetic-buyer-88",
+          "phoneNumber": "0800100088",
+          "email": "buyer88@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer88",
+          "balance": [
+            {
+              "amount": 8800,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T21:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000057",
+          "buyerId": "synthetic-buyer-87",
+          "phoneNumber": "0800100087",
+          "email": "buyer87@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer87",
+          "balance": [
+            {
+              "amount": 8700,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T20:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000056",
+          "buyerId": "synthetic-buyer-86",
+          "phoneNumber": "0800100086",
+          "email": "buyer86@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer86",
+          "balance": [
+            {
+              "amount": 8600,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T19:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000055",
+          "buyerId": "synthetic-buyer-85",
+          "phoneNumber": "0800100085",
+          "email": "buyer85@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer85",
+          "balance": [
+            {
+              "amount": 8500,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T18:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000054",
+          "buyerId": "synthetic-buyer-84",
+          "phoneNumber": "0800100084",
+          "email": "buyer84@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer84",
+          "balance": [
+            {
+              "amount": 8400,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T17:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000053",
+          "buyerId": "synthetic-buyer-83",
+          "phoneNumber": "0800100083",
+          "email": "buyer83@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer83",
+          "balance": [
+            {
+              "amount": 8300,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T16:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000052",
+          "buyerId": "synthetic-buyer-82",
+          "phoneNumber": "0800100082",
+          "email": "buyer82@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer82",
+          "balance": [
+            {
+              "amount": 8200,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T15:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000051",
+          "buyerId": "synthetic-buyer-81",
+          "phoneNumber": "0800100081",
+          "email": "buyer81@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer81",
+          "balance": [
+            {
+              "amount": 8100,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T14:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000050",
+          "buyerId": "synthetic-buyer-80",
+          "phoneNumber": "0800100080",
+          "email": "buyer80@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer80",
+          "balance": [
+            {
+              "amount": 8000,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T13:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000004f",
+          "buyerId": "synthetic-buyer-79",
+          "phoneNumber": "0800100079",
+          "email": "buyer79@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer79",
+          "balance": [
+            {
+              "amount": 7900,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T12:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000004e",
+          "buyerId": "synthetic-buyer-78",
+          "phoneNumber": "0800100078",
+          "email": "buyer78@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer78",
+          "balance": [
+            {
+              "amount": 7800,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T11:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000004d",
+          "buyerId": "synthetic-buyer-77",
+          "phoneNumber": "0800100077",
+          "email": "buyer77@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer77",
+          "balance": [
+            {
+              "amount": 7700,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T10:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000004c",
+          "buyerId": "synthetic-buyer-76",
+          "phoneNumber": "0800100076",
+          "email": "buyer76@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer76",
+          "balance": [
+            {
+              "amount": 7600,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T09:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000004b",
+          "buyerId": "synthetic-buyer-75",
+          "phoneNumber": "0800100075",
+          "email": "buyer75@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer75",
+          "balance": [
+            {
+              "amount": 7500,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T08:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000004a",
+          "buyerId": "synthetic-buyer-74",
+          "phoneNumber": "0800100074",
+          "email": "buyer74@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer74",
+          "balance": [
+            {
+              "amount": 7400,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T07:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000049",
+          "buyerId": "synthetic-buyer-73",
+          "phoneNumber": "0800100073",
+          "email": "buyer73@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer73",
+          "balance": [
+            {
+              "amount": 7300,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T06:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000048",
+          "buyerId": "synthetic-buyer-72",
+          "phoneNumber": "0800100072",
+          "email": "buyer72@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer72",
+          "balance": [
+            {
+              "amount": 7200,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000047",
+          "buyerId": "synthetic-buyer-71",
+          "phoneNumber": "0800100071",
+          "email": "buyer71@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer71",
+          "balance": [
+            {
+              "amount": 7100,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T04:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000046",
+          "buyerId": "synthetic-buyer-70",
+          "phoneNumber": "0800100070",
+          "email": "buyer70@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer70",
+          "balance": [
+            {
+              "amount": 7000,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T03:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000045",
+          "buyerId": "synthetic-buyer-69",
+          "phoneNumber": "0800100069",
+          "email": "buyer69@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer69",
+          "balance": [
+            {
+              "amount": 6900,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T02:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000044",
+          "buyerId": "synthetic-buyer-68",
+          "phoneNumber": "0800100068",
+          "email": "buyer68@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer68",
+          "balance": [
+            {
+              "amount": 6800,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T01:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000043",
+          "buyerId": "synthetic-buyer-67",
+          "phoneNumber": "0800100067",
+          "email": "buyer67@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer67",
+          "balance": [
+            {
+              "amount": 6700,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-04T00:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000042",
+          "buyerId": "synthetic-buyer-66",
+          "phoneNumber": "0800100066",
+          "email": "buyer66@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer66",
+          "balance": [
+            {
+              "amount": 6600,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T23:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000041",
+          "buyerId": "synthetic-buyer-65",
+          "phoneNumber": "0800100065",
+          "email": "buyer65@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer65",
+          "balance": [
+            {
+              "amount": 6500,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T22:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000040",
+          "buyerId": "synthetic-buyer-64",
+          "phoneNumber": "0800100064",
+          "email": "buyer64@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer64",
+          "balance": [
+            {
+              "amount": 6400,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T21:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000003f",
+          "buyerId": "synthetic-buyer-63",
+          "phoneNumber": "0800100063",
+          "email": "buyer63@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer63",
+          "balance": [
+            {
+              "amount": 6300,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T20:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000003e",
+          "buyerId": "synthetic-buyer-62",
+          "phoneNumber": "0800100062",
+          "email": "buyer62@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer62",
+          "balance": [
+            {
+              "amount": 6200,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T19:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000003d",
+          "buyerId": "synthetic-buyer-61",
+          "phoneNumber": "0800100061",
+          "email": "buyer61@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer61",
+          "balance": [
+            {
+              "amount": 6100,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T18:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000003c",
+          "buyerId": "synthetic-buyer-60",
+          "phoneNumber": "0800100060",
+          "email": "buyer60@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer60",
+          "balance": [
+            {
+              "amount": 6000,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T17:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000003b",
+          "buyerId": "synthetic-buyer-59",
+          "phoneNumber": "0800100059",
+          "email": "buyer59@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer59",
+          "balance": [
+            {
+              "amount": 5900,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T16:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000003a",
+          "buyerId": "synthetic-buyer-58",
+          "phoneNumber": "0800100058",
+          "email": "buyer58@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer58",
+          "balance": [
+            {
+              "amount": 5800,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T15:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000039",
+          "buyerId": "synthetic-buyer-57",
+          "phoneNumber": "0800100057",
+          "email": "buyer57@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer57",
+          "balance": [
+            {
+              "amount": 5700,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T14:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000038",
+          "buyerId": "synthetic-buyer-56",
+          "phoneNumber": "0800100056",
+          "email": "buyer56@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer56",
+          "balance": [
+            {
+              "amount": 5600,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T13:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000037",
+          "buyerId": "synthetic-buyer-55",
+          "phoneNumber": "0800100055",
+          "email": "buyer55@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer55",
+          "balance": [
+            {
+              "amount": 5500,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T12:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000036",
+          "buyerId": "synthetic-buyer-54",
+          "phoneNumber": "0800100054",
+          "email": "buyer54@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer54",
+          "balance": [
+            {
+              "amount": 5400,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T11:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000035",
+          "buyerId": "synthetic-buyer-53",
+          "phoneNumber": "0800100053",
+          "email": "buyer53@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer53",
+          "balance": [
+            {
+              "amount": 5300,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T10:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000034",
+          "buyerId": "synthetic-buyer-52",
+          "phoneNumber": "0800100052",
+          "email": "buyer52@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer52",
+          "balance": [
+            {
+              "amount": 5200,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T09:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000033",
+          "buyerId": "synthetic-buyer-51",
+          "phoneNumber": "0800100051",
+          "email": "buyer51@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer51",
+          "balance": [
+            {
+              "amount": 5100,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T08:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000032",
+          "buyerId": "synthetic-buyer-50",
+          "phoneNumber": "0800100050",
+          "email": "buyer50@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer50",
+          "balance": [
+            {
+              "amount": 5000,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T07:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000031",
+          "buyerId": "synthetic-buyer-49",
+          "phoneNumber": "0800100049",
+          "email": "buyer49@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer49",
+          "balance": [
+            {
+              "amount": 4900,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T06:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000030",
+          "buyerId": "synthetic-buyer-48",
+          "phoneNumber": "0800100048",
+          "email": "buyer48@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer48",
+          "balance": [
+            {
+              "amount": 4800,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000002f",
+          "buyerId": "synthetic-buyer-47",
+          "phoneNumber": "0800100047",
+          "email": "buyer47@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer47",
+          "balance": [
+            {
+              "amount": 4700,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T04:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000002e",
+          "buyerId": "synthetic-buyer-46",
+          "phoneNumber": "0800100046",
+          "email": "buyer46@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer46",
+          "balance": [
+            {
+              "amount": 4600,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000002d",
+          "buyerId": "synthetic-buyer-45",
+          "phoneNumber": "0800100045",
+          "email": "buyer45@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer45",
+          "balance": [
+            {
+              "amount": 4500,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T02:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000002c",
+          "buyerId": "synthetic-buyer-44",
+          "phoneNumber": "0800100044",
+          "email": "buyer44@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer44",
+          "balance": [
+            {
+              "amount": 4400,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T01:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000002b",
+          "buyerId": "synthetic-buyer-43",
+          "phoneNumber": "0800100043",
+          "email": "buyer43@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer43",
+          "balance": [
+            {
+              "amount": 4300,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-03T00:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000002a",
+          "buyerId": "synthetic-buyer-42",
+          "phoneNumber": "0800100042",
+          "email": "buyer42@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer42",
+          "balance": [
+            {
+              "amount": 4200,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T23:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000029",
+          "buyerId": "synthetic-buyer-41",
+          "phoneNumber": "0800100041",
+          "email": "buyer41@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer41",
+          "balance": [
+            {
+              "amount": 4100,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T22:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000028",
+          "buyerId": "synthetic-buyer-40",
+          "phoneNumber": "0800100040",
+          "email": "buyer40@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer40",
+          "balance": [
+            {
+              "amount": 4000,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T21:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000027",
+          "buyerId": "synthetic-buyer-39",
+          "phoneNumber": "0800100039",
+          "email": "buyer39@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer39",
+          "balance": [
+            {
+              "amount": 3900,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T20:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000026",
+          "buyerId": "synthetic-buyer-38",
+          "phoneNumber": "0800100038",
+          "email": "buyer38@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer38",
+          "balance": [
+            {
+              "amount": 3800,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T19:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000025",
+          "buyerId": "synthetic-buyer-37",
+          "phoneNumber": "0800100037",
+          "email": "buyer37@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer37",
+          "balance": [
+            {
+              "amount": 3700,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T18:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000024",
+          "buyerId": "synthetic-buyer-36",
+          "phoneNumber": "0800100036",
+          "email": "buyer36@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer36",
+          "balance": [
+            {
+              "amount": 3600,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T17:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000023",
+          "buyerId": "synthetic-buyer-35",
+          "phoneNumber": "0800100035",
+          "email": "buyer35@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer35",
+          "balance": [
+            {
+              "amount": 3500,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T16:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000022",
+          "buyerId": "synthetic-buyer-34",
+          "phoneNumber": "0800100034",
+          "email": "buyer34@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer34",
+          "balance": [
+            {
+              "amount": 3400,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T15:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000021",
+          "buyerId": "synthetic-buyer-33",
+          "phoneNumber": "0800100033",
+          "email": "buyer33@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer33",
+          "balance": [
+            {
+              "amount": 3300,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T14:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000020",
+          "buyerId": "synthetic-buyer-32",
+          "phoneNumber": "0800100032",
+          "email": "buyer32@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer32",
+          "balance": [
+            {
+              "amount": 3200,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T13:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000001f",
+          "buyerId": "synthetic-buyer-31",
+          "phoneNumber": "0800100031",
+          "email": "buyer31@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer31",
+          "balance": [
+            {
+              "amount": 3100,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T12:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000001e",
+          "buyerId": "synthetic-buyer-30",
+          "phoneNumber": "0800100030",
+          "email": "buyer30@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer30",
+          "balance": [
+            {
+              "amount": 3000,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T11:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000001d",
+          "buyerId": "synthetic-buyer-29",
+          "phoneNumber": "0800100029",
+          "email": "buyer29@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer29",
+          "balance": [
+            {
+              "amount": 2900,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T10:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000001c",
+          "buyerId": "synthetic-buyer-28",
+          "phoneNumber": "0800100028",
+          "email": "buyer28@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer28",
+          "balance": [
+            {
+              "amount": 2800,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T09:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000001b",
+          "buyerId": "synthetic-buyer-27",
+          "phoneNumber": "0800100027",
+          "email": "buyer27@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer27",
+          "balance": [
+            {
+              "amount": 2700,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T08:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000001a",
+          "buyerId": "synthetic-buyer-26",
+          "phoneNumber": "0800100026",
+          "email": "buyer26@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer26",
+          "balance": [
+            {
+              "amount": 2600,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T07:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000019",
+          "buyerId": "synthetic-buyer-25",
+          "phoneNumber": "0800100025",
+          "email": "buyer25@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer25",
+          "balance": [
+            {
+              "amount": 2500,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T06:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000018",
+          "buyerId": "synthetic-buyer-24",
+          "phoneNumber": "0800100024",
+          "email": "buyer24@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer24",
+          "balance": [
+            {
+              "amount": 2400,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000017",
+          "buyerId": "synthetic-buyer-23",
+          "phoneNumber": "0800100023",
+          "email": "buyer23@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer23",
+          "balance": [
+            {
+              "amount": 2300,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T04:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000016",
+          "buyerId": "synthetic-buyer-22",
+          "phoneNumber": "0800100022",
+          "email": "buyer22@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer22",
+          "balance": [
+            {
+              "amount": 2200,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T03:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000015",
+          "buyerId": "synthetic-buyer-21",
+          "phoneNumber": "0800100021",
+          "email": "buyer21@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer21",
+          "balance": [
+            {
+              "amount": 2100,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T02:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000014",
+          "buyerId": "synthetic-buyer-20",
+          "phoneNumber": "0800100020",
+          "email": "buyer20@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer20",
+          "balance": [
+            {
+              "amount": 2000,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T01:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000013",
+          "buyerId": "synthetic-buyer-19",
+          "phoneNumber": "0800100019",
+          "email": "buyer19@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer19",
+          "balance": [
+            {
+              "amount": 1900,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-02T00:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000012",
+          "buyerId": "synthetic-buyer-18",
+          "phoneNumber": "0800100018",
+          "email": "buyer18@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer18",
+          "balance": [
+            {
+              "amount": 1800,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-01T23:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000011",
+          "buyerId": "synthetic-buyer-17",
+          "phoneNumber": "0800100017",
+          "email": "buyer17@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer17",
+          "balance": [
+            {
+              "amount": 1700,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-01T22:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000010",
+          "buyerId": "synthetic-buyer-16",
+          "phoneNumber": "0800100016",
+          "email": "buyer16@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer16",
+          "balance": [
+            {
+              "amount": 1600,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-01T21:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000000f",
+          "buyerId": "synthetic-buyer-15",
+          "phoneNumber": "0800100015",
+          "email": "buyer15@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer15",
+          "balance": [
+            {
+              "amount": 1500,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-01T20:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000000e",
+          "buyerId": "synthetic-buyer-14",
+          "phoneNumber": "0800100014",
+          "email": "buyer14@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer14",
+          "balance": [
+            {
+              "amount": 1400,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-01T19:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000000d",
+          "buyerId": "synthetic-buyer-13",
+          "phoneNumber": "0800100013",
+          "email": "buyer13@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer13",
+          "balance": [
+            {
+              "amount": 1300,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-01T18:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000000c",
+          "buyerId": "synthetic-buyer-12",
+          "phoneNumber": "0800100012",
+          "email": "buyer12@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer12",
+          "balance": [
+            {
+              "amount": 1200,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-01T17:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000000b",
+          "buyerId": "synthetic-buyer-11",
+          "phoneNumber": "0800100011",
+          "email": "buyer11@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer11",
+          "balance": [
+            {
+              "amount": 1100,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-01T16:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "68650200000000000000000a",
+          "buyerId": "synthetic-buyer-10",
+          "phoneNumber": "0800100010",
+          "email": "buyer10@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer10",
+          "balance": [
+            {
+              "amount": 1000,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-01T15:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000009",
+          "buyerId": "synthetic-buyer-9",
+          "phoneNumber": "0800100009",
+          "email": "buyer9@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer9",
+          "balance": [
+            {
+              "amount": 900,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-01T14:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000008",
+          "buyerId": "synthetic-buyer-8",
+          "phoneNumber": "0800100008",
+          "email": "buyer8@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer8",
+          "balance": [
+            {
+              "amount": 800,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-01T13:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000007",
+          "buyerId": "synthetic-buyer-7",
+          "phoneNumber": "0800100007",
+          "email": "buyer7@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer7",
+          "balance": [
+            {
+              "amount": 700,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-01T12:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000006",
+          "buyerId": "synthetic-buyer-6",
+          "phoneNumber": "0800100006",
+          "email": "buyer6@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer6",
+          "balance": [
+            {
+              "amount": 600,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-01T11:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000005",
+          "buyerId": "synthetic-buyer-5",
+          "phoneNumber": "0800100005",
+          "email": "buyer5@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer5",
+          "balance": [
+            {
+              "amount": 500,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-01T10:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000004",
+          "buyerId": "synthetic-buyer-4",
+          "phoneNumber": "0800100004",
+          "email": "buyer4@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer4",
+          "balance": [
+            {
+              "amount": 400,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-01T09:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000003",
+          "buyerId": "synthetic-buyer-3",
+          "phoneNumber": "0800100003",
+          "email": "buyer3@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer3",
+          "balance": [
+            {
+              "amount": 300,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-01T08:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        },
+        {
+          "_id": "686502000000000000000002",
+          "buyerId": "synthetic-buyer-2",
+          "phoneNumber": "0800100002",
+          "email": "buyer2@example.invalid",
+          "firstName": "Synthetic",
+          "lastName": "Buyer2",
+          "balance": [
+            {
+              "amount": 200,
+              "currency": "THB"
+            }
+          ],
+          "banned": false,
+          "createdAt": "2026-11-01T07:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "hasLinkedGoGoCashUser": false
+        }
+      ],
+      "pagination": {
+        "page": 1,
+        "limit": 100,
+        "total": 101,
+        "totalPages": 2
+      }
+    }
+  },
+  "effects": {
+    "wire": [
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$match\":{}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{},\"sort\":{\"createdAt\":-1},\"projection\":{\"withdrawalPassword\":0,\"buyerToken\":0},\"skip\":0,\"limit\":100}",
+      "find users {\"find\":\"users\",\"filter\":{\"mycashback_linked_ids\":{\"$in\":[{\"$oid\":\"686502000000000000000065\"},{\"$oid\":\"686502000000000000000064\"},{\"$oid\":\"686502000000000000000063\"},{\"$oid\":\"686502000000000000000062\"},{\"$oid\":\"686502000000000000000061\"},{\"$oid\":\"686502000000000000000060\"},{\"$oid\":\"68650200000000000000005f\"},{\"$oid\":\"68650200000000000000005e\"},{\"$oid\":\"68650200000000000000005d\"},{\"$oid\":\"68650200000000000000005c\"},{\"$oid\":\"68650200000000000000005b\"},{\"$oid\":\"68650200000000000000005a\"},{\"$oid\":\"686502000000000000000059\"},{\"$oid\":\"686502000000000000000058\"},{\"$oid\":\"686502000000000000000057\"},{\"$oid\":\"686502000000000000000056\"},{\"$oid\":\"686502000000000000000055\"},{\"$oid\":\"686502000000000000000054\"},{\"$oid\":\"686502000000000000000053\"},{\"$oid\":\"686502000000000000000052\"},{\"$oid\":\"686502000000000000000051\"},{\"$oid\":\"686502000000000000000050\"},{\"$oid\":\"68650200000000000000004f\"},{\"$oid\":\"68650200000000000000004e\"},{\"$oid\":\"68650200000000000000004d\"},{\"$oid\":\"68650200000000000000004c\"},{\"$oid\":\"68650200000000000000004b\"},{\"$oid\":\"68650200000000000000004a\"},{\"$oid\":\"686502000000000000000049\"},{\"$oid\":\"686502000000000000000048\"},{\"$oid\":\"686502000000000000000047\"},{\"$oid\":\"686502000000000000000046\"},{\"$oid\":\"686502000000000000000045\"},{\"$oid\":\"686502000000000000000044\"},{\"$oid\":\"686502000000000000000043\"},{\"$oid\":\"686502000000000000000042\"},{\"$oid\":\"686502000000000000000041\"},{\"$oid\":\"686502000000000000000040\"},{\"$oid\":\"68650200000000000000003f\"},{\"$oid\":\"68650200000000000000003e\"},{\"$oid\":\"68650200000000000000003d\"},{\"$oid\":\"68650200000000000000003c\"},{\"$oid\":\"68650200000000000000003b\"},{\"$oid\":\"68650200000000000000003a\"},{\"$oid\":\"686502000000000000000039\"},{\"$oid\":\"686502000000000000000038\"},{\"$oid\":\"686502000000000000000037\"},{\"$oid\":\"686502000000000000000036\"},{\"$oid\":\"686502000000000000000035\"},{\"$oid\":\"686502000000000000000034\"},{\"$oid\":\"686502000000000000000033\"},{\"$oid\":\"686502000000000000000032\"},{\"$oid\":\"686502000000000000000031\"},{\"$oid\":\"686502000000000000000030\"},{\"$oid\":\"68650200000000000000002f\"},{\"$oid\":\"68650200000000000000002e\"},{\"$oid\":\"68650200000000000000002d\"},{\"$oid\":\"68650200000000000000002c\"},{\"$oid\":\"68650200000000000000002b\"},{\"$oid\":\"68650200000000000000002a\"},{\"$oid\":\"686502000000000000000029\"},{\"$oid\":\"686502000000000000000028\"},{\"$oid\":\"686502000000000000000027\"},{\"$oid\":\"686502000000000000000026\"},{\"$oid\":\"686502000000000000000025\"},{\"$oid\":\"686502000000000000000024\"},{\"$oid\":\"686502000000000000000023\"},{\"$oid\":\"686502000000000000000022\"},{\"$oid\":\"686502000000000000000021\"},{\"$oid\":\"686502000000000000000020\"},{\"$oid\":\"68650200000000000000001f\"},{\"$oid\":\"68650200000000000000001e\"},{\"$oid\":\"68650200000000000000001d\"},{\"$oid\":\"68650200000000000000001c\"},{\"$oid\":\"68650200000000000000001b\"},{\"$oid\":\"68650200000000000000001a\"},{\"$oid\":\"686502000000000000000019\"},{\"$oid\":\"686502000000000000000018\"},{\"$oid\":\"686502000000000000000017\"},{\"$oid\":\"686502000000000000000016\"},{\"$oid\":\"686502000000000000000015\"},{\"$oid\":\"686502000000000000000014\"},{\"$oid\":\"686502000000000000000013\"},{\"$oid\":\"686502000000000000000012\"},{\"$oid\":\"686502000000000000000011\"},{\"$oid\":\"686502000000000000000010\"},{\"$oid\":\"68650200000000000000000f\"},{\"$oid\":\"68650200000000000000000e\"},{\"$oid\":\"68650200000000000000000d\"},{\"$oid\":\"68650200000000000000000c\"},{\"$oid\":\"68650200000000000000000b\"},{\"$oid\":\"68650200000000000000000a\"},{\"$oid\":\"686502000000000000000009\"},{\"$oid\":\"686502000000000000000008\"},{\"$oid\":\"686502000000000000000007\"},{\"$oid\":\"686502000000000000000006\"},{\"$oid\":\"686502000000000000000005\"},{\"$oid\":\"686502000000000000000004\"},{\"$oid\":\"686502000000000000000003\"},{\"$oid\":\"686502000000000000000002\"}]}},\"projection\":{\"mycashback_linked_ids\":1}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T11:16:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"usermycashback.list_viewed\",\"entity_type\":\"usermycashback\",\"summary\":\"Viewed MyCashback user list\",\"metadata\":{\"result_count\":101,\"page\":1,\"limit\":100,\"query_kind\":\"empty\",\"query_len\":0,\"subject_ids\":[\"686502000000000000000065\",\"686502000000000000000064\",\"686502000000000000000063\",\"686502000000000000000062\",\"686502000000000000000061\",\"686502000000000000000060\",\"68650200000000000000005f\",\"68650200000000000000005e\",\"68650200000000000000005d\",\"68650200000000000000005c\",\"68650200000000000000005b\",\"68650200000000000000005a\",\"686502000000000000000059\",\"686502000000000000000058\",\"686502000000000000000057\",\"686502000000000000000056\",\"686502000000000000000055\",\"686502000000000000000054\",\"686502000000000000000053\",\"686502000000000000000052\",\"686502000000000000000051\",\"686502000000000000000050\",\"68650200000000000000004f\",\"68650200000000000000004e\",\"68650200000000000000004d\",\"68650200000000000000004c\",\"68650200000000000000004b\",\"68650200000000000000004a\",\"686502000000000000000049\",\"686502000000000000000048\",\"686502000000000000000047\",\"686502000000000000000046\",\"686502000000000000000045\",\"686502000000000000000044\",\"686502000000000000000043\",\"686502000000000000000042\",\"686502000000000000000041\",\"686502000000000000000040\",\"68650200000000000000003f\",\"68650200000000000000003e\",\"68650200000000000000003d\",\"68650200000000000000003c\",\"68650200000000000000003b\",\"68650200000000000000003a\",\"686502000000000000000039\",\"686502000000000000000038\",\"686502000000000000000037\",\"686502000000000000000036\",\"686502000000000000000035\",\"686502000000000000000034\",\"686502000000000000000033\",\"686502000000000000000032\",\"686502000000000000000031\",\"686502000000000000000030\",\"68650200000000000000002f\",\"68650200000000000000002e\",\"68650200000000000000002d\",\"68650200000000000000002c\",\"68650200000000000000002b\",\"68650200000000000000002a\",\"686502000000000000000029\",\"686502000000000000000028\",\"686502000000000000000027\",\"686502000000000000000026\",\"686502000000000000000025\",\"686502000000000000000024\",\"686502000000000000000023\",\"686502000000000000000022\",\"686502000000000000000021\",\"686502000000000000000020\",\"68650200000000000000001f\",\"68650200000000000000001e\",\"68650200000000000000001d\",\"68650200000000000000001c\",\"68650200000000000000001b\",\"68650200000000000000001a\",\"686502000000000000000019\",\"686502000000000000000018\",\"686502000000000000000017\",\"686502000000000000000016\",\"686502000000000000000015\",\"686502000000000000000014\",\"686502000000000000000013\",\"686502000000000000000012\",\"686502000000000000000011\",\"686502000000000000000010\",\"68650200000000000000000f\",\"68650200000000000000000e\",\"68650200000000000000000d\",\"68650200000000000000000c\",\"68650200000000000000000b\",\"68650200000000000000000a\",\"686502000000000000000009\",\"686502000000000000000008\",\"686502000000000000000007\",\"686502000000000000000006\",\"686502000000000000000005\",\"686502000000000000000004\",\"686502000000000000000003\",\"686502000000000000000002\"]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2027-11-15T11:16:00.000Z\"},\"_id\":{\"$oid\":\"6af994700305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "usermycashbacks",
+        "pipeline": [
+          {
+            "$match": {}
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "usermycashbacks",
+        "filter": {},
+        "limit": 100,
+        "sort": [
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "projection": {
+          "withdrawalPassword": 0,
+          "buyerToken": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "mycashback_linked_ids": {
+            "$in": [
+              {
+                "$oid": "686502000000000000000065"
+              },
+              {
+                "$oid": "686502000000000000000064"
+              },
+              {
+                "$oid": "686502000000000000000063"
+              },
+              {
+                "$oid": "686502000000000000000062"
+              },
+              {
+                "$oid": "686502000000000000000061"
+              },
+              {
+                "$oid": "686502000000000000000060"
+              },
+              {
+                "$oid": "68650200000000000000005f"
+              },
+              {
+                "$oid": "68650200000000000000005e"
+              },
+              {
+                "$oid": "68650200000000000000005d"
+              },
+              {
+                "$oid": "68650200000000000000005c"
+              },
+              {
+                "$oid": "68650200000000000000005b"
+              },
+              {
+                "$oid": "68650200000000000000005a"
+              },
+              {
+                "$oid": "686502000000000000000059"
+              },
+              {
+                "$oid": "686502000000000000000058"
+              },
+              {
+                "$oid": "686502000000000000000057"
+              },
+              {
+                "$oid": "686502000000000000000056"
+              },
+              {
+                "$oid": "686502000000000000000055"
+              },
+              {
+                "$oid": "686502000000000000000054"
+              },
+              {
+                "$oid": "686502000000000000000053"
+              },
+              {
+                "$oid": "686502000000000000000052"
+              },
+              {
+                "$oid": "686502000000000000000051"
+              },
+              {
+                "$oid": "686502000000000000000050"
+              },
+              {
+                "$oid": "68650200000000000000004f"
+              },
+              {
+                "$oid": "68650200000000000000004e"
+              },
+              {
+                "$oid": "68650200000000000000004d"
+              },
+              {
+                "$oid": "68650200000000000000004c"
+              },
+              {
+                "$oid": "68650200000000000000004b"
+              },
+              {
+                "$oid": "68650200000000000000004a"
+              },
+              {
+                "$oid": "686502000000000000000049"
+              },
+              {
+                "$oid": "686502000000000000000048"
+              },
+              {
+                "$oid": "686502000000000000000047"
+              },
+              {
+                "$oid": "686502000000000000000046"
+              },
+              {
+                "$oid": "686502000000000000000045"
+              },
+              {
+                "$oid": "686502000000000000000044"
+              },
+              {
+                "$oid": "686502000000000000000043"
+              },
+              {
+                "$oid": "686502000000000000000042"
+              },
+              {
+                "$oid": "686502000000000000000041"
+              },
+              {
+                "$oid": "686502000000000000000040"
+              },
+              {
+                "$oid": "68650200000000000000003f"
+              },
+              {
+                "$oid": "68650200000000000000003e"
+              },
+              {
+                "$oid": "68650200000000000000003d"
+              },
+              {
+                "$oid": "68650200000000000000003c"
+              },
+              {
+                "$oid": "68650200000000000000003b"
+              },
+              {
+                "$oid": "68650200000000000000003a"
+              },
+              {
+                "$oid": "686502000000000000000039"
+              },
+              {
+                "$oid": "686502000000000000000038"
+              },
+              {
+                "$oid": "686502000000000000000037"
+              },
+              {
+                "$oid": "686502000000000000000036"
+              },
+              {
+                "$oid": "686502000000000000000035"
+              },
+              {
+                "$oid": "686502000000000000000034"
+              },
+              {
+                "$oid": "686502000000000000000033"
+              },
+              {
+                "$oid": "686502000000000000000032"
+              },
+              {
+                "$oid": "686502000000000000000031"
+              },
+              {
+                "$oid": "686502000000000000000030"
+              },
+              {
+                "$oid": "68650200000000000000002f"
+              },
+              {
+                "$oid": "68650200000000000000002e"
+              },
+              {
+                "$oid": "68650200000000000000002d"
+              },
+              {
+                "$oid": "68650200000000000000002c"
+              },
+              {
+                "$oid": "68650200000000000000002b"
+              },
+              {
+                "$oid": "68650200000000000000002a"
+              },
+              {
+                "$oid": "686502000000000000000029"
+              },
+              {
+                "$oid": "686502000000000000000028"
+              },
+              {
+                "$oid": "686502000000000000000027"
+              },
+              {
+                "$oid": "686502000000000000000026"
+              },
+              {
+                "$oid": "686502000000000000000025"
+              },
+              {
+                "$oid": "686502000000000000000024"
+              },
+              {
+                "$oid": "686502000000000000000023"
+              },
+              {
+                "$oid": "686502000000000000000022"
+              },
+              {
+                "$oid": "686502000000000000000021"
+              },
+              {
+                "$oid": "686502000000000000000020"
+              },
+              {
+                "$oid": "68650200000000000000001f"
+              },
+              {
+                "$oid": "68650200000000000000001e"
+              },
+              {
+                "$oid": "68650200000000000000001d"
+              },
+              {
+                "$oid": "68650200000000000000001c"
+              },
+              {
+                "$oid": "68650200000000000000001b"
+              },
+              {
+                "$oid": "68650200000000000000001a"
+              },
+              {
+                "$oid": "686502000000000000000019"
+              },
+              {
+                "$oid": "686502000000000000000018"
+              },
+              {
+                "$oid": "686502000000000000000017"
+              },
+              {
+                "$oid": "686502000000000000000016"
+              },
+              {
+                "$oid": "686502000000000000000015"
+              },
+              {
+                "$oid": "686502000000000000000014"
+              },
+              {
+                "$oid": "686502000000000000000013"
+              },
+              {
+                "$oid": "686502000000000000000012"
+              },
+              {
+                "$oid": "686502000000000000000011"
+              },
+              {
+                "$oid": "686502000000000000000010"
+              },
+              {
+                "$oid": "68650200000000000000000f"
+              },
+              {
+                "$oid": "68650200000000000000000e"
+              },
+              {
+                "$oid": "68650200000000000000000d"
+              },
+              {
+                "$oid": "68650200000000000000000c"
+              },
+              {
+                "$oid": "68650200000000000000000b"
+              },
+              {
+                "$oid": "68650200000000000000000a"
+              },
+              {
+                "$oid": "686502000000000000000009"
+              },
+              {
+                "$oid": "686502000000000000000008"
+              },
+              {
+                "$oid": "686502000000000000000007"
+              },
+              {
+                "$oid": "686502000000000000000006"
+              },
+              {
+                "$oid": "686502000000000000000005"
+              },
+              {
+                "$oid": "686502000000000000000004"
+              },
+              {
+                "$oid": "686502000000000000000003"
+              },
+              {
+                "$oid": "686502000000000000000002"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "mycashback_linked_ids": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T11:16:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "usermycashback.list_viewed",
+          "entity_type": "usermycashback",
+          "summary": "Viewed MyCashback user list",
+          "metadata": {
+            "result_count": 101,
+            "page": 1,
+            "limit": 100,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": [
+              "686502000000000000000065",
+              "686502000000000000000064",
+              "686502000000000000000063",
+              "686502000000000000000062",
+              "686502000000000000000061",
+              "686502000000000000000060",
+              "68650200000000000000005f",
+              "68650200000000000000005e",
+              "68650200000000000000005d",
+              "68650200000000000000005c",
+              "68650200000000000000005b",
+              "68650200000000000000005a",
+              "686502000000000000000059",
+              "686502000000000000000058",
+              "686502000000000000000057",
+              "686502000000000000000056",
+              "686502000000000000000055",
+              "686502000000000000000054",
+              "686502000000000000000053",
+              "686502000000000000000052",
+              "686502000000000000000051",
+              "686502000000000000000050",
+              "68650200000000000000004f",
+              "68650200000000000000004e",
+              "68650200000000000000004d",
+              "68650200000000000000004c",
+              "68650200000000000000004b",
+              "68650200000000000000004a",
+              "686502000000000000000049",
+              "686502000000000000000048",
+              "686502000000000000000047",
+              "686502000000000000000046",
+              "686502000000000000000045",
+              "686502000000000000000044",
+              "686502000000000000000043",
+              "686502000000000000000042",
+              "686502000000000000000041",
+              "686502000000000000000040",
+              "68650200000000000000003f",
+              "68650200000000000000003e",
+              "68650200000000000000003d",
+              "68650200000000000000003c",
+              "68650200000000000000003b",
+              "68650200000000000000003a",
+              "686502000000000000000039",
+              "686502000000000000000038",
+              "686502000000000000000037",
+              "686502000000000000000036",
+              "686502000000000000000035",
+              "686502000000000000000034",
+              "686502000000000000000033",
+              "686502000000000000000032",
+              "686502000000000000000031",
+              "686502000000000000000030",
+              "68650200000000000000002f",
+              "68650200000000000000002e",
+              "68650200000000000000002d",
+              "68650200000000000000002c",
+              "68650200000000000000002b",
+              "68650200000000000000002a",
+              "686502000000000000000029",
+              "686502000000000000000028",
+              "686502000000000000000027",
+              "686502000000000000000026",
+              "686502000000000000000025",
+              "686502000000000000000024",
+              "686502000000000000000023",
+              "686502000000000000000022",
+              "686502000000000000000021",
+              "686502000000000000000020",
+              "68650200000000000000001f",
+              "68650200000000000000001e",
+              "68650200000000000000001d",
+              "68650200000000000000001c",
+              "68650200000000000000001b",
+              "68650200000000000000001a",
+              "686502000000000000000019",
+              "686502000000000000000018",
+              "686502000000000000000017",
+              "686502000000000000000016",
+              "686502000000000000000015",
+              "686502000000000000000014",
+              "686502000000000000000013",
+              "686502000000000000000012",
+              "686502000000000000000011",
+              "686502000000000000000010",
+              "68650200000000000000000f",
+              "68650200000000000000000e",
+              "68650200000000000000000d",
+              "68650200000000000000000c",
+              "68650200000000000000000b",
+              "68650200000000000000000a",
+              "686502000000000000000009",
+              "686502000000000000000008",
+              "686502000000000000000007",
+              "686502000000000000000006",
+              "686502000000000000000005",
+              "686502000000000000000004",
+              "686502000000000000000003",
+              "686502000000000000000002"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T11:16:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T11:16:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "usermycashback.list_viewed",
+        "entity_type": "usermycashback",
+        "summary": "Viewed MyCashback user list",
+        "metadata": {
+          "result_count": 101,
+          "page": 1,
+          "limit": 100,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": [
+            "686502000000000000000065",
+            "686502000000000000000064",
+            "686502000000000000000063",
+            "686502000000000000000062",
+            "686502000000000000000061",
+            "686502000000000000000060",
+            "68650200000000000000005f",
+            "68650200000000000000005e",
+            "68650200000000000000005d",
+            "68650200000000000000005c",
+            "68650200000000000000005b",
+            "68650200000000000000005a",
+            "686502000000000000000059",
+            "686502000000000000000058",
+            "686502000000000000000057",
+            "686502000000000000000056",
+            "686502000000000000000055",
+            "686502000000000000000054",
+            "686502000000000000000053",
+            "686502000000000000000052",
+            "686502000000000000000051",
+            "686502000000000000000050",
+            "68650200000000000000004f",
+            "68650200000000000000004e",
+            "68650200000000000000004d",
+            "68650200000000000000004c",
+            "68650200000000000000004b",
+            "68650200000000000000004a",
+            "686502000000000000000049",
+            "686502000000000000000048",
+            "686502000000000000000047",
+            "686502000000000000000046",
+            "686502000000000000000045",
+            "686502000000000000000044",
+            "686502000000000000000043",
+            "686502000000000000000042",
+            "686502000000000000000041",
+            "686502000000000000000040",
+            "68650200000000000000003f",
+            "68650200000000000000003e",
+            "68650200000000000000003d",
+            "68650200000000000000003c",
+            "68650200000000000000003b",
+            "68650200000000000000003a",
+            "686502000000000000000039",
+            "686502000000000000000038",
+            "686502000000000000000037",
+            "686502000000000000000036",
+            "686502000000000000000035",
+            "686502000000000000000034",
+            "686502000000000000000033",
+            "686502000000000000000032",
+            "686502000000000000000031",
+            "686502000000000000000030",
+            "68650200000000000000002f",
+            "68650200000000000000002e",
+            "68650200000000000000002d",
+            "68650200000000000000002c",
+            "68650200000000000000002b",
+            "68650200000000000000002a",
+            "686502000000000000000029",
+            "686502000000000000000028",
+            "686502000000000000000027",
+            "686502000000000000000026",
+            "686502000000000000000025",
+            "686502000000000000000024",
+            "686502000000000000000023",
+            "686502000000000000000022",
+            "686502000000000000000021",
+            "686502000000000000000020",
+            "68650200000000000000001f",
+            "68650200000000000000001e",
+            "68650200000000000000001d",
+            "68650200000000000000001c",
+            "68650200000000000000001b",
+            "68650200000000000000001a",
+            "686502000000000000000019",
+            "686502000000000000000018",
+            "686502000000000000000017",
+            "686502000000000000000016",
+            "686502000000000000000015",
+            "686502000000000000000014",
+            "686502000000000000000013",
+            "686502000000000000000012",
+            "686502000000000000000011",
+            "686502000000000000000010",
+            "68650200000000000000000f",
+            "68650200000000000000000e",
+            "68650200000000000000000d",
+            "68650200000000000000000c",
+            "68650200000000000000000b",
+            "68650200000000000000000a",
+            "686502000000000000000009",
+            "686502000000000000000008",
+            "686502000000000000000007",
+            "686502000000000000000006",
+            "686502000000000000000005",
+            "686502000000000000000004",
+            "686502000000000000000003",
+            "686502000000000000000002"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "userService": [],
+    "logs": [],
+    "failures": []
+  }
+}

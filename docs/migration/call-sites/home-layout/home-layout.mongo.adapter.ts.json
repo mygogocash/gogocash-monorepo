@@ -1,0 +1,15 @@
+{
+  "file": "home-layout/home-layout.mongo.adapter.ts",
+  "module": "home-layout",
+  "calls": 2,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "HomeLayoutEntry",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

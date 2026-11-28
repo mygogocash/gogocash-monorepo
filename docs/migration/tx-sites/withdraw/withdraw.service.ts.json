@@ -1,0 +1,213 @@
+{
+  "file": "withdraw/withdraw.service.ts",
+  "wrappers": [
+    {
+      "name": "runSerializedWithdraw",
+      "file": "withdraw/withdraw.service.ts",
+      "reach": "private"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.getSign",
+      "via": "runSerializedWithdraw",
+      "ordinal": 1,
+      "models": [
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.reconcileExpiredSignatureReservations",
+      "via": "runSerializedWithdraw",
+      "ordinal": 1,
+      "models": [
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.create",
+      "via": "runSerializedWithdraw",
+      "ordinal": 1,
+      "models": [
+        "feeRateModel",
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.createGatedMyCashbackCompanion"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.throwDefinitiveChainFailure",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "gogopassBenefitRedemptionModel",
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.createManualWithdrawRequest",
+      "via": "runSerializedWithdraw",
+      "ordinal": 1,
+      "models": [
+        "feeRateModel",
+        "gogopassBenefitRedemptionModel",
+        "membershipModel",
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.resolveGoGoPassWithdrawalBenefit"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.markWithdrawPaid",
+      "via": "runSerializedWithdraw",
+      "ordinal": 1,
+      "models": [
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.assertAndSettleCompanions",
+        "this.assertDualPayoutReady"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.approveWithdrawRequest",
+      "via": "runSerializedWithdraw",
+      "ordinal": 1,
+      "models": [
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.assertAndSettleCompanions",
+        "this.assertDualPayoutReady"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.runSerializedWithdraw",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "refuseIfMerged",
+        "work"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.createBankTransfer",
+      "via": "runSerializedWithdraw",
+      "ordinal": 1,
+      "models": [
+        "feeRateModel",
+        "gogopassBenefitRedemptionModel",
+        "membershipModel",
+        "userModel",
+        "withdrawFeeCouponModel",
+        "withdrawFeeCouponRedemptionModel",
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.closureDeletionStillPending",
+        "this.createGatedMyCashbackCompanion",
+        "this.resolveGoGoPassWithdrawalBenefit"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.correctPayoutDetails",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "withdrawMethodModel",
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.writeConversionReward",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "conversionModel",
+        "rewardKeyRefusalModel",
+        "rewardKeyReleaseModel",
+        "userModel",
+        "walletAdjustmentModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "assertRewardKeyOpen",
+        "recordPayoutSource",
+        "refuseIfMerged",
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.grantRewardRecord",
+      "via": "commitWalletAdjustment",
+      "ordinal": 1,
+      "models": [
+        "conversionModel",
+        "rewardKeyRefusalModel",
+        "rewardKeyReleaseModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "assertRewardKeyOpen"
+      ],
+      "unresolved": false
+    }
+  ]
+}
