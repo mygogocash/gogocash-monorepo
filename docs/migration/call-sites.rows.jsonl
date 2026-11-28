@@ -144,7 +144,7 @@
 
 {"module":"notification-campaign","calls":47,"inTransaction":0}
 
-{"module":"offer","calls":99,"inTransaction":9}
+{"module":"offer","calls":98,"inTransaction":9}
 
 {"module":"ops-alert","calls":41,"inTransaction":0}
 
