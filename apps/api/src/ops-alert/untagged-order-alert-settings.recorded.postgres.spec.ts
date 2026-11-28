@@ -341,7 +341,7 @@ function useSettingsOnPostgres(mongoUri: string) {
     prisma = await prismaOnPool(pool);
     await applyMigrationFile(
       pool,
-      '0010_untagged_order_alert_settings.sql',
+      '0015_untagged_order_alert_settings.sql',
       schema,
     );
     adapter = new PostgresUntaggedOrderAlertSettingsAdapter(prisma, schema);

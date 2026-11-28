@@ -41,7 +41,7 @@ interface SettingsRow {
 /**
  * `UntaggedOrderAlertSettingsPort` on PostgreSQL through Prisma's raw client
  * (#6416 Part 1e), from
- * `data-access/postgres/migrations/0010_untagged_order_alert_settings.sql`.
+ * `data-access/postgres/migrations/0015_untagged_order_alert_settings.sql`.
  * It does the same as `MongoUntaggedOrderAlertSettingsAdapter`: one read of
  * the singleton, and one upsert that sets the three fields. Today only tests
  * build it: no module provides it.

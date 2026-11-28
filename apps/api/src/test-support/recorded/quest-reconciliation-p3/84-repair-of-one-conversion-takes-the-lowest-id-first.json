@@ -1,0 +1,201 @@
+{
+  "call": {
+    "method": "reconcileMissingOutbox",
+    "limit": 1
+  },
+  "output": {
+    "ok": 1
+  },
+  "effects": {
+    "readiness": [
+      [
+        "assertReady"
+      ]
+    ],
+    "lifecycle": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_account_transitions",
+        "filter": {},
+        "limit": 1,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_transitions",
+        "filter": {
+          "quarantined": {
+            "$ne": true
+          }
+        },
+        "limit": 1,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "affiliate_conversion",
+          "source_event_id": {
+            "$in": [
+              "conversion:involve:default:order-1:transition:v1"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "source_event_id": 1,
+          "_id": 0
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "affiliate_conversion",
+          "source_event_id": "conversion:involve:default:order-1:transition:v1"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-07-17T06:24:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "source_type": "affiliate_conversion",
+            "source_event_id": "conversion:involve:default:order-1:transition:v1",
+            "aggregate_id": "involve:default:order-1",
+            "event_type": "pending",
+            "transition_version": 1,
+            "occurred_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payload": {
+              "_id": {
+                "$oid": "6a59a8c0000000000000c001"
+              },
+              "transition_id": "conversion:involve:default:order-1:transition:v1",
+              "source": "involve",
+              "provider_account": "default",
+              "provider_conversion_id": "order-1",
+              "conversion_id": {
+                "$oid": "64030000000000000000f001"
+              },
+              "transition_version": 1,
+              "to_status": "pending",
+              "event_type": "pending",
+              "occurred_at": {
+                "$date": "2026-07-10T03:00:00.000Z"
+              },
+              "ordering_key": "ordering-1",
+              "payload_hash": "hash-c1",
+              "current": {
+                "conversion_status": "pending",
+                "payout": 40,
+                "datetime_conversion": {
+                  "$date": "2026-07-10T03:00:00.000Z"
+                }
+              },
+              "quarantined": false,
+              "createdAt": {
+                "$date": "2026-07-17T04:00:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-07-17T04:00:00.000Z"
+              },
+              "__v": 0
+            },
+            "status": "pending",
+            "attempts": 0,
+            "available_at": {
+              "$date": "2026-07-17T06:24:00.000Z"
+            },
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-07-17T06:24:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "inTransaction": false
+      }
+    ],
+    "rows": {
+      "quest_outbox": [
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "<minted by the server>"
+          },
+          "aggregate_id": "involve:default:order-1",
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-07-17T06:24:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T06:24:00.000Z"
+          },
+          "event_type": "pending",
+          "occurred_at": {
+            "$date": "2026-07-10T03:00:00.000Z"
+          },
+          "payload": {
+            "__v": 0,
+            "_id": {
+              "$oid": "6a59a8c0000000000000c001"
+            },
+            "conversion_id": {
+              "$oid": "64030000000000000000f001"
+            },
+            "createdAt": {
+              "$date": "2026-07-17T04:00:00.000Z"
+            },
+            "current": {
+              "conversion_status": "pending",
+              "datetime_conversion": {
+                "$date": "2026-07-10T03:00:00.000Z"
+              },
+              "payout": 40
+            },
+            "event_type": "pending",
+            "occurred_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "ordering_key": "ordering-1",
+            "payload_hash": "hash-c1",
+            "provider_account": "default",
+            "provider_conversion_id": "order-1",
+            "quarantined": false,
+            "source": "involve",
+            "to_status": "pending",
+            "transition_id": "conversion:involve:default:order-1:transition:v1",
+            "transition_version": 1,
+            "updatedAt": {
+              "$date": "2026-07-17T04:00:00.000Z"
+            }
+          },
+          "source_event_id": "conversion:involve:default:order-1:transition:v1",
+          "source_type": "affiliate_conversion",
+          "status": "pending",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T06:24:00.000Z"
+          }
+        }
+      ]
+    }
+  }
+}

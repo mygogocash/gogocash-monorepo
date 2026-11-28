@@ -182,7 +182,7 @@ describePostgres(
       prisma = await prismaOnPool(pool);
       await applyMigrationFile(
         pool,
-        '0010_untagged_order_alert_settings.sql',
+        '0015_untagged_order_alert_settings.sql',
         schema,
       );
       await pool.query(
@@ -235,7 +235,7 @@ describePostgres(
       const fence = await server.createSchema('fence');
       await applyMigrationFile(
         pool,
-        '0010_untagged_order_alert_settings.sql',
+        '0015_untagged_order_alert_settings.sql',
         fence,
       );
       const error = await pool
