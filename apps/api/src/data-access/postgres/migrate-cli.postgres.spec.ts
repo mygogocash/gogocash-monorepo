@@ -59,6 +59,8 @@ const REAL_TABLES = [
   // 0013 (#6416 Part 1c): one heartbeat per service, one health row per flow.
   'scheduler_heartbeats',
   'scheduled_flow_health',
+  // 0014 (#6418 Part 8a): one row per quest document. No port writes it yet.
+  'quests',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
