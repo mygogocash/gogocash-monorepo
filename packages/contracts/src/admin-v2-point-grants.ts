@@ -29,6 +29,8 @@
  * the API loads this file at Node runtime.
  */
 
+import type { ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_CODE } from "./admin-v2-members-quest.ts";
+
 export const ADMIN_V2_POINT_GRANTS_PATH = "/point/admin-point-grants";
 
 export function adminV2PointGrantApprovePath(id: string): string {
@@ -132,17 +134,13 @@ export function adminV2PointGrantLedgerKey(grantId: string): string | null {
     : null;
 }
 
-/** Off unless the API's environment holds exactly `1`; off on every lane today. */
-export const ADMIN_V2_POINT_GRANTS_SCHEDULE_SWITCH_ENV =
-  "ADMIN_POINT_GRANT_SCHEDULE_ENABLED";
+/**
+ * The switch (`ADMIN_V2_POINT_GRANT_SCHEDULE_SWITCH`) and its 503 code and
+ * message (`ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_CODE` and `_OFF_MESSAGE`) are
+ * defined once in `admin-v2-members-quest.ts` (#4970 S2).
+ */
 /** The `GET /admin/feature-status` key for the switch (typed there in a later slice). */
 export const ADMIN_V2_POINT_GRANTS_FEATURE_KEY = "point_grant_schedule";
-
-/** 503 on create and approve while the switch is off. */
-export const ADMIN_V2_POINT_GRANTS_SCHEDULE_DISABLED_CODE =
-  "POINT_GRANT_SCHEDULE_DISABLED";
-export const ADMIN_V2_POINT_GRANTS_SCHEDULE_DISABLED_MESSAGE =
-  "Giving points later or after approval is switched off. Nothing was given.";
 
 /** 403: the approver must differ from `asked_by`. */
 export const ADMIN_V2_POINT_GRANTS_SELF_APPROVAL_CODE =
@@ -167,7 +165,7 @@ export interface AdminV2PointGrantsErrorBody {
   statusCode: number;
   message: string;
   code?:
-    | typeof ADMIN_V2_POINT_GRANTS_SCHEDULE_DISABLED_CODE
+    | typeof ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_CODE
     | typeof ADMIN_V2_POINT_GRANTS_SELF_APPROVAL_CODE
     | typeof ADMIN_V2_POINT_GRANTS_NOT_OPEN_CODE
     | typeof ADMIN_V2_POINT_GRANTS_KEY_REUSED_CODE

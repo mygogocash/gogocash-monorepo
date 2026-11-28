@@ -22,9 +22,9 @@ import {
   ADMIN_V2_POINT_GRANTS_NOT_OPEN_CODE,
   ADMIN_V2_POINT_GRANTS_PATH,
   ADMIN_V2_POINT_GRANTS_KEY_REUSED_CODE,
-  ADMIN_V2_POINT_GRANTS_SCHEDULE_DISABLED_CODE,
-  ADMIN_V2_POINT_GRANTS_SCHEDULE_DISABLED_MESSAGE,
-  ADMIN_V2_POINT_GRANTS_SCHEDULE_SWITCH_ENV,
+  ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_CODE,
+  ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_MESSAGE,
+  ADMIN_V2_POINT_GRANT_SCHEDULE_SWITCH,
   ADMIN_V2_POINT_GRANTS_SELF_APPROVAL_CODE,
   ADMIN_V2_POINT_GRANTS_SELF_APPROVAL_MESSAGE,
   ADMIN_V2_POINT_GRANTS_STATUSES,
@@ -207,10 +207,10 @@ describe("Give later contract is typed in full (#6151 S0)", () => {
   });
 
   it("carries the switch words and the error codes exactly", () => {
-    expect(ADMIN_V2_POINT_GRANTS_SCHEDULE_DISABLED_CODE).toBe(
+    expect(ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_CODE).toBe(
       "POINT_GRANT_SCHEDULE_DISABLED",
     );
-    expect(ADMIN_V2_POINT_GRANTS_SCHEDULE_DISABLED_MESSAGE).toBe(
+    expect(ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_MESSAGE).toBe(
       "Giving points later or after approval is switched off. Nothing was given.",
     );
     expect(ADMIN_V2_POINT_GRANTS_SELF_APPROVAL_CODE).toBe(
@@ -226,7 +226,7 @@ describe("Give later contract is typed in full (#6151 S0)", () => {
     expect(ADMIN_V2_POINT_GRANTS_TIME_OUT_OF_RANGE_CODE).toBe(
       "POINT_GRANT_TIME_OUT_OF_RANGE",
     );
-    expect(ADMIN_V2_POINT_GRANTS_SCHEDULE_SWITCH_ENV).toBe(
+    expect(ADMIN_V2_POINT_GRANT_SCHEDULE_SWITCH).toBe(
       "ADMIN_POINT_GRANT_SCHEDULE_ENABLED",
     );
     expect(ADMIN_V2_POINT_GRANTS_FEATURE_KEY).toBe("point_grant_schedule");
@@ -370,8 +370,8 @@ describe("the admin mock answers Give later with the switch off (#6151 S0)", () 
       expect(status).toBe(503);
       expect(out).toEqual({
         statusCode: 503,
-        message: ADMIN_V2_POINT_GRANTS_SCHEDULE_DISABLED_MESSAGE,
-        code: ADMIN_V2_POINT_GRANTS_SCHEDULE_DISABLED_CODE,
+        message: ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_MESSAGE,
+        code: ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_CODE,
         timestamp: expect.any(String),
         path: `/${LIST_PATH}`,
       });
@@ -389,7 +389,7 @@ describe("the admin mock answers Give later with the switch off (#6151 S0)", () 
       const { status, body: out } = await call("POST", LIST_PATH, body);
       expect(status).toBe(503);
       expect((out as { code: string }).code).toBe(
-        ADMIN_V2_POINT_GRANTS_SCHEDULE_DISABLED_CODE,
+        ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_CODE,
       );
     }
   });
@@ -404,8 +404,8 @@ describe("the admin mock answers Give later with the switch off (#6151 S0)", () 
     expect(status).toBe(503);
     expect(body).toEqual({
       statusCode: 503,
-      message: ADMIN_V2_POINT_GRANTS_SCHEDULE_DISABLED_MESSAGE,
-      code: ADMIN_V2_POINT_GRANTS_SCHEDULE_DISABLED_CODE,
+      message: ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_MESSAGE,
+      code: ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_CODE,
       timestamp: expect.any(String),
       path: `/${LIST_PATH}/${waiting.id}/approve`,
     });
