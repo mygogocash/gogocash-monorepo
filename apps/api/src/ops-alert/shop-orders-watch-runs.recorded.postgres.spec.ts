@@ -336,7 +336,7 @@ describeBoth(
       schema = await pg.createSchema('recorded');
       pool = pg.newPool(4);
       prisma = await prismaOnPool(pool);
-      await applyMigrationFile(pool, '0010_shop_orders_watch_runs.sql', schema);
+      await applyMigrationFile(pool, '0014_shop_orders_watch_runs.sql', schema);
       adapter = new PostgresShopOrdersWatchRunsAdapter(prisma, schema);
     }, 60_000);
 

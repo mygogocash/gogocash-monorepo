@@ -43,7 +43,7 @@ if (skipReason !== null) {
 }
 
 const TABLE = 'shop_orders_watch_runs';
-const MIGRATION = '0010_shop_orders_watch_runs.sql';
+const MIGRATION = '0014_shop_orders_watch_runs.sql';
 const SLOW_ROWS = 20;
 const SLOW_MS_PER_ROW = 200;
 const SHOP_CAP = 100;

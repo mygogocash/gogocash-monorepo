@@ -1,13 +1,18 @@
 {
-  "file": "quest-provisional-score/quest-provisional-score.read.service.ts",
+  "file": "quest-provisional-score/quest-provisional-score.queue.mongo.adapter.ts",
   "module": "quest-provisional-score",
-  "calls": 10,
-  "inTransaction": 0,
-  "moved": false,
+  "calls": 17,
+  "inTransaction": 2,
+  "moved": true,
   "locked": false,
   "models": [
     {
       "model": "QuestProvisionalScoreJob",
+      "calls": 8,
+      "passingSession": 2
+    },
+    {
+      "model": "Conversion",
       "calls": 3,
       "passingSession": 0
     },
@@ -17,13 +22,13 @@
       "passingSession": 0
     },
     {
-      "model": "Quest",
+      "model": "QuestConversionScoreState",
       "calls": 2,
       "passingSession": 0
     },
     {
-      "model": "QuestUserScoreProjection",
-      "calls": 2,
+      "model": "Quest",
+      "calls": 1,
       "passingSession": 0
     }
   ]

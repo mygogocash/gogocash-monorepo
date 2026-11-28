@@ -77,7 +77,7 @@ interface RunRow {
 /**
  * `ShopOrdersWatchRunsPort` on PostgreSQL through Prisma's raw client
  * (#6416 Part 1d), from
- * `data-access/postgres/migrations/0010_shop_orders_watch_runs.sql`. It does
+ * `data-access/postgres/migrations/0014_shop_orders_watch_runs.sql`. It does
  * the same as `MongoShopOrdersWatchRunsAdapter`: replace one day, delete
  * strictly older day keys, the newest 30 without shops, and one day in full.
  * Today only tests build it: no module provides it.
