@@ -15,10 +15,17 @@ import type { QuestProvisionalScoreQueuePort } from './quest-provisional-score.q
  * that predicate alone and is stored BEFORE its target, so a call that lost
  * the predicate reads or writes the decoy. Every predicate a missing field
  * changes meets a row stored without the field, and every update target
- * meets a row that lacks it. Every write is committed and read back, with
- * its miss case (another token, owner or status: nothing changes), and the
- * transaction writes are undone with their run. The clock is frozen, so the
- * timestamps a store writes are known.
+ * meets a row that lacks it. Where a stored null and a missing field can be
+ * answered apart (`$exists: false` takes only the missing one; `{ f: null }`
+ * and `$not` take both), the predicate also meets the field stored as null,
+ * as its own row: the claim's availability and lease expiry, the window
+ * end, the legacy source and id, and the gap scan's cursor time. A lease
+ * key is unique (a missing key and a null one are the same key), so an
+ * owner decoy is stored alone under the scan's key, while one keyless decoy
+ * can be stored before the target. Every write is committed and read back,
+ * with its miss case (another token, owner or status: nothing changes), and
+ * the transaction writes are undone with their run. The clock is frozen, so
+ * the timestamps a store writes are known.
  */
 
 export type QueueCollection =
@@ -331,7 +338,21 @@ export function describeQueuePortContract(
         expect(row).toStrictEqual(conversion(10));
       });
 
-      it('answers an Involve conversion with the legacy id stored as involve, after one of another source and one of another id', async () => {
+      /** The legacy branch's null twins: a source stored as null (only a missing one reads as Involve), and an id missing or null. */
+      const nullSource = conversion(24, {
+        conversion_id: 9100,
+        source: null,
+        provider_conversion_id: 'x-24',
+      });
+      const withoutId = conversion(25, { provider_conversion_id: 'x-25' }, [
+        'conversion_id',
+      ]);
+      const nullId = conversion(26, {
+        conversion_id: null,
+        provider_conversion_id: 'x-26',
+      });
+
+      it('answers an Involve conversion with the legacy id stored as involve, after one of another source, one of another id, one without an id and one with a null id', async () => {
         await harness.seed('conversions', [
           conversion(20, {
             conversion_id: 9100,
@@ -342,6 +363,8 @@ export function describeQueuePortContract(
             conversion_id: 9101,
             provider_conversion_id: 'x-21',
           }),
+          withoutId,
+          nullId,
           conversion(22, {
             conversion_id: 9100,
             provider_conversion_id: 'x-22',
@@ -357,13 +380,14 @@ export function describeQueuePortContract(
         );
       });
 
-      it('answers a conversion with the legacy id stored without a source', async () => {
+      it('answers a conversion with the legacy id stored without a source, after one stored with a null source', async () => {
         await harness.seed('conversions', [
           conversion(20, {
             conversion_id: 9100,
             source: 'accesstrade',
             provider_conversion_id: 'x-20',
           }),
+          nullSource,
           conversion(
             23,
             { conversion_id: 9100, provider_conversion_id: 'x-23' },
@@ -380,6 +404,20 @@ export function describeQueuePortContract(
           ),
         );
       });
+
+      it.each([
+        ['one of the legacy id stored with a null source', nullSource],
+        ['an Involve one stored without an id', withoutId],
+        ['an Involve one stored with a null id', nullId],
+      ])(
+        'answers null for the legacy id when the only conversion is %s',
+        async (_case, row) => {
+          await harness.seed('conversions', [row]);
+          expect(
+            await port().findPersistedConversion(address, 9100),
+          ).toBeNull();
+        },
+      );
 
       it('does not read the legacy id when none is given', async () => {
         await harness.seed('conversions', [
@@ -452,7 +490,7 @@ export function describeQueuePortContract(
     describe('findEnqueueQuests', () => {
       const conversionAt = at(-24 * 60);
       const observedAt = at(-10);
-      const listed = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) =>
+      const listed = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((n) =>
         hex(quest(n)),
       );
       const enqueue = (
@@ -468,9 +506,9 @@ export function describeQueuePortContract(
           scoredQuestIds: [],
           ...more,
         });
-      const answered = (n: number, scoring: Row = {}) => ({
+      const answered = (n: number, scoring: Row = {}, drop: string[] = []) => ({
         _id: quest(n),
-        provisional_scoring: { ...SCORING, ...scoring },
+        provisional_scoring: without({ ...SCORING, ...scoring }, drop),
       });
 
       it('answers the listed quests on the policy, in shadow or live, with grace after the observation and a window holding the conversion, after a decoy for each', async () => {
@@ -485,6 +523,8 @@ export function describeQueuePortContract(
           questRow(7, {}, ['state']),
           questRow(8, {}, ['arrival_grace_end_at']),
           questRow(9, {}, ['window_start_at']),
+          questRow(13, {}, ['window_end_exclusive_at']),
+          questRow(14, { window_end_exclusive_at: null }),
           questRow(10),
           questRow(11, { state: 'live' }),
           questRow(12, {
@@ -535,6 +575,28 @@ export function describeQueuePortContract(
           answered(2),
         ]);
       });
+
+      it.each([
+        [
+          'without a window end',
+          questRow(4, {}, ['window_end_exclusive_at']),
+          answered(4, {}, ['window_end_exclusive_at']),
+        ],
+        [
+          'with a null window end',
+          questRow(4, { window_end_exclusive_at: null }),
+          answered(4, { window_end_exclusive_at: null }),
+        ],
+      ])(
+        'answers a quest %s through the quests already scored alone: the window never holds the conversion',
+        async (_case, row, answer) => {
+          await harness.seed('quests', [row]);
+          expect(await enqueue()).toStrictEqual([]);
+          expect(await enqueue({ scoredQuestIds: [quest(4)] })).toStrictEqual([
+            answer,
+          ]);
+        },
+      );
 
       it('answers no quest outside the list', async () => {
         await harness.seed('quests', [questRow(20), questRow(21)]);
@@ -631,34 +693,38 @@ export function describeQueuePortContract(
     });
 
     describe('findHeldGapScanLease', () => {
-      it("answers the scan's lease while this owner holds it, after another lease the owner holds", async () => {
+      // A hydrated read: the lease whole, as stored, and the schema default
+      // a lease without a backoff count gets (`backoff_attempts: 0`).
+      const held = (row: Row) => ({ backoff_attempts: 0, ...row });
+
+      it("answers the scan's lease while this owner holds it, whole, after another lease the owner holds and one without a key", async () => {
+        const target = lease(2, {
+          last_completed_at: at(-2),
+          last_completed_id: order(7),
+          backoff_attempts: 2,
+        });
         await harness.seed('leases', [
           lease(1, {
             lease_key: 'quest-provisional-score:point-gap-scan:v1',
             last_completed_at: at(-90),
             last_completed_id: order(90),
           }),
-          lease(2, { last_completed_at: at(-2), last_completed_id: order(7) }),
+          lease(3, { last_completed_at: at(-80) }, ['lease_key']),
+          target,
         ]);
-        const held = await port().findHeldGapScanLease(GAP_SCAN_KEY, OWNER);
-        expectPlainRow(held);
-        expect(held).toMatchObject({
-          _id: leaseId(2),
-          lease_key: GAP_SCAN_KEY,
-          owner_token: OWNER,
-          last_completed_at: at(-2),
-          last_completed_id: order(7),
-        });
-        expect(held!.last_completed_id).toBeInstanceOf(Types.ObjectId);
-        expect(held!.last_completed_at).toBeInstanceOf(Date);
+        const row = await port().findHeldGapScanLease(GAP_SCAN_KEY, OWNER);
+        expectPlainRow(row);
+        expect(row).toStrictEqual(held(target));
+        expect(row!.last_completed_id).toBeInstanceOf(Types.ObjectId);
+        expect(row!.last_completed_at).toBeInstanceOf(Date);
       });
 
-      it('answers a held lease without a checkpoint without one', async () => {
+      it('answers a held lease without a checkpoint without one, and with the default backoff count', async () => {
         await harness.seed('leases', [lease(2)]);
-        const held = await port().findHeldGapScanLease(GAP_SCAN_KEY, OWNER);
-        expect(held).toMatchObject({ _id: leaseId(2), owner_token: OWNER });
-        expect(held).not.toHaveProperty('last_completed_at');
-        expect(held).not.toHaveProperty('last_completed_id');
+        const row = await port().findHeldGapScanLease(GAP_SCAN_KEY, OWNER);
+        expect(row).toStrictEqual(held(lease(2)));
+        expect(row).not.toHaveProperty('last_completed_at');
+        expect(row).not.toHaveProperty('last_completed_id');
       });
 
       it('answers null while another owner holds it, and for a lease without an owner', async () => {
@@ -705,11 +771,14 @@ export function describeQueuePortContract(
         ]);
       });
 
-      it('from a cursor, also answers the conversions updated exactly at the start with a greater id', async () => {
+      it('from a cursor, also answers the conversions updated exactly at the start with a greater id, skipping a greater id updated before the start, at no time or at a null one', async () => {
         await harness.seed('conversions', [
           conversion(4, { updatedAt: from }),
           conversion(5, { updatedAt: from }),
           conversion(2, { updatedAt: at(1) }),
+          conversion(8, { updatedAt: at(-20) }),
+          conversion(9, {}, ['updatedAt']),
+          conversion(10, { updatedAt: null }),
           conversion(6, { updatedAt: from }),
           conversion(7, { updatedAt: at(-5) }),
         ]);
@@ -746,10 +815,16 @@ export function describeQueuePortContract(
         last_error_code: 'other_error',
         last_completed_id: order(90),
       });
+      const keyless = lease(
+        3,
+        { last_error_code: 'other_error', last_completed_id: order(80) },
+        ['lease_key'],
+      );
 
-      it('with more to scan, moves the checkpoint and the cursor and clears the error, after a lease of another key this owner holds', async () => {
+      it('with more to scan, moves the checkpoint and the cursor and clears the error, after a lease of another key this owner holds and one without a key', async () => {
         await harness.seed('leases', [
           otherKey,
+          keyless,
           lease(2, { last_error_code: 'conversion_gap_scan_failed' }),
         ]);
         await expect(
@@ -763,6 +838,7 @@ export function describeQueuePortContract(
         ).resolves.toBe(true);
         expect(await harness.rows('leases')).toStrictEqual([
           otherKey,
+          keyless,
           lease(2, {
             last_completed_at: at(-3),
             last_completed_id: order(7),
@@ -829,11 +905,12 @@ export function describeQueuePortContract(
     });
 
     describe('markGapScanFailed', () => {
-      it("stamps the code on the scan's lease this owner holds, after a lease of another key the owner holds", async () => {
+      it("stamps the code on the scan's lease this owner holds, after a lease of another key the owner holds and one without a key", async () => {
         const other = lease(1, {
           lease_key: 'quest-provisional-score:point-gap-scan:v1',
         });
-        await harness.seed('leases', [other, lease(2)]);
+        const keyless = lease(3, {}, ['lease_key']);
+        await harness.seed('leases', [other, keyless, lease(2)]);
         await port().markGapScanFailed(
           GAP_SCAN_KEY,
           OWNER,
@@ -841,6 +918,7 @@ export function describeQueuePortContract(
         );
         expect(await harness.rows('leases')).toStrictEqual([
           other,
+          keyless,
           lease(2, {
             last_error_code: 'conversion_gap_scan_failed',
             updatedAt: NOW,
@@ -848,7 +926,7 @@ export function describeQueuePortContract(
         ]);
       });
 
-      it('changes nothing while another owner holds the lease', async () => {
+      it('changes nothing while another owner holds the lease, or it has no owner', async () => {
         const rows = [lease(2, { owner_token: RIVAL })];
         await harness.seed('leases', rows);
         await port().markGapScanFailed(
@@ -857,6 +935,15 @@ export function describeQueuePortContract(
           'conversion_gap_scan_failed',
         );
         expect(await harness.rows('leases')).toStrictEqual(rows);
+        await harness.reset();
+        const ownerless = [lease(2, {}, ['owner_token'])];
+        await harness.seed('leases', ownerless);
+        await port().markGapScanFailed(
+          GAP_SCAN_KEY,
+          OWNER,
+          'conversion_gap_scan_failed',
+        );
+        expect(await harness.rows('leases')).toStrictEqual(ownerless);
       });
 
       it('throws when the store fails', async () => {
@@ -889,7 +976,11 @@ export function describeQueuePortContract(
         attempts,
         updatedAt: NOW,
       });
-      /** Jobs no claim takes, each created before every due job. */
+      /**
+       * Jobs no claim takes, each created before every due job. A stored
+       * null availability is not a missing one (9, 10), and a null lease
+       * expiry has not expired (11).
+       */
       const notDue = [
         job(1, { status: 'pending', available_at: at(1), createdAt: at(-300) }),
         job(2, {
@@ -907,6 +998,17 @@ export function describeQueuePortContract(
         job(6, { status: 'superseded', createdAt: at(-295) }),
         job(7, { createdAt: at(-294) }, ['status']),
         job(8, { status: 'leased', createdAt: at(-293) }),
+        job(9, { status: 'pending', available_at: null, createdAt: at(-292) }),
+        job(10, {
+          status: 'retryable',
+          available_at: null,
+          createdAt: at(-291),
+        }),
+        job(11, {
+          status: 'leased',
+          lease_expires_at: null,
+          createdAt: at(-290),
+        }),
       ];
 
       it('claims the due job created first, the lower id on a tie, and answers it as stored after the claim', async () => {
@@ -958,6 +1060,34 @@ export function describeQueuePortContract(
       ])('claims %s', async (_case, row) => {
         await harness.seed('jobs', [...notDue, row]);
         expect(await claim()).toStrictEqual(claimed(row, 1));
+        expect(await stored('jobs', jobId(30))).toStrictEqual(claimed(row, 1));
+      });
+
+      it.each([
+        [
+          'a pending job with a null availability',
+          job(30, { available_at: null }),
+        ],
+        [
+          'a retryable job with a null availability',
+          job(30, { status: 'retryable', available_at: null }),
+        ],
+        [
+          'a leased job without a lease expiry',
+          job(30, { status: 'leased', lease_token: OTHER_TOKEN }),
+        ],
+        [
+          'a leased job with a null lease expiry',
+          job(30, {
+            status: 'leased',
+            lease_token: OTHER_TOKEN,
+            lease_expires_at: null,
+          }),
+        ],
+      ])('does not claim %s, and leaves it as stored', async (_case, row) => {
+        await harness.seed('jobs', [row]);
+        expect(await claim()).toBeNull();
+        expect(await harness.rows('jobs')).toStrictEqual([row]);
       });
 
       it('counts the first attempt of a job stored without attempts', async () => {
