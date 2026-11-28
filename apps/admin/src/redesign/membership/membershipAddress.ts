@@ -2,10 +2,10 @@
  * The Membership members list in the address (#5707 S13, 1B).
  *
  * The route is `/membership`. Status is one of three fixed words. Show writes
- * `size` only for 10 or 50. `page` belongs to `useAddressView`. A search (a
- * name or an email) and the open member stay in the page: the list shows
- * usernames, and the open member is not written until the founder says it may
- * be. No `open` key is named here.
+ * `size` only for 10 or 50. `page` and the open member's id (`open`) belong to
+ * `useAddressView`, which the founder allowed on 28 Nov 2026. A search (a name
+ * or an email) stays in the page: the list shows usernames. No `open` key is
+ * named here, so a filter change never closes the panel.
  */
 import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS } from "../ui/Pager";
 

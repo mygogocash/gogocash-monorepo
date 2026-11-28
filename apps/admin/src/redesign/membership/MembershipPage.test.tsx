@@ -2770,7 +2770,7 @@ describe("Membership keeps its members list view in the address (#5707 S13, 1B)"
     expect(window.history.length).toBe(before);
   });
 
-  it("a search is never written to the address, and never an open member", async () => {
+  it("a search is never written to the address", async () => {
     startAt("/membership?status=active&kept=1");
     const user = userEvent.setup();
     renderPage();
@@ -2787,7 +2787,73 @@ describe("Membership keeps its members list view in the address (#5707 S13, 1B)"
       within(await membersTable()).getAllByRole("button", { name: /view/i })[0],
     );
     await screen.findByRole("dialog");
-    expect(address()).toBe("/membership?status=active&kept=1");
+    expect(address()).not.toContain("ploy");
+    expect(address()).toContain("status=active");
+    expect(address()).toContain("kept=1");
+  });
+
+  it("View puts the open member id in the address as a new entry, and Escape closes it", async () => {
+    startAt("/membership?status=active");
+    const user = userEvent.setup();
+    renderPage();
+    const members = await membersTable();
+    const before = window.history.length;
+    await user.click(
+      within(members).getByRole("button", { name: "View somchai.j" }),
+    );
+    await screen.findByRole("dialog", { name: "somchai.j" });
+    expect(address()).toBe(`/membership?status=active&open=${SOMCHAI}`);
+    expect(window.history.length).toBe(before + 1);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "somchai.j" })).toBeNull();
+    await waitFor(() => expect(address()).toBe("/membership?status=active"));
+  });
+
+  it("a deep link opens the member from the rows on screen", async () => {
+    startAt(`/membership?open=${SOMCHAI}`);
+    renderPage();
+    expect(
+      await screen.findByRole("dialog", { name: "somchai.j" }),
+    ).toBeTruthy();
+    expect(address()).toBe(`/membership?open=${SOMCHAI}`);
+  });
+
+  it("drops an open id that is not in the rows, and a malformed one, and fetches nobody", async () => {
+    startAt("/membership?open=64a8d27f1b9c03e5d6a7ffff&kept=1");
+    renderPage();
+    await membersTable();
+    await waitFor(() => expect(address()).toBe("/membership?kept=1"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(h.get.mock.calls.some(([url]) => /ffff/.test(String(url)))).toBe(
+      false,
+    );
+    startAt("/membership?open=somchai@example.com");
+    renderPage();
+    await waitFor(() => expect(address()).toBe("/membership"));
+  });
+
+  it("an open member who leaves the list under a new filter stays open until closed", async () => {
+    startAt(`/membership?open=${SOMCHAI}`);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("dialog", { name: "somchai.j" });
+    routes.members = ok(membersPage([PLOY_ROW], 1));
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Status" }),
+      "cancelled",
+    );
+    await waitFor(() =>
+      expect(address()).toBe(`/membership?open=${SOMCHAI}&status=cancelled`),
+    );
+    await waitFor(() =>
+      expect(
+        within(
+          screen.getByRole("table", { name: "Members on a paid tier" }),
+        ).queryByRole("button", { name: "View somchai.j" }),
+      ).toBeNull(),
+    );
+    expect(screen.getByRole("dialog", { name: "somchai.j" })).toBeTruthy();
+    expect(address()).toContain(`open=${SOMCHAI}`);
   });
 
   it("a search typed on page 2 reads page 1 on its first read, not an empty page 2", async () => {

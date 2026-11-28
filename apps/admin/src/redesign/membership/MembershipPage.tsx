@@ -144,11 +144,12 @@ export default function MembershipPage() {
     staleTime: 0,
   });
 
-  // The search and the open member stay in this component, never in the URL:
-  // the list shows usernames. Status, page and Show are in the address
-  // (#5707 S13, 1B): fixed words and numbers only.
+  // The search stays in this component, never in the URL: the list shows
+  // usernames. Status, page, Show and the open member's id are in the address
+  // (#5707 S13, 1B and the founder's ruling of 28 Nov 2026): fixed words,
+  // numbers and an id, never a name or an email.
   const address = useAddressView();
-  const { replace } = address;
+  const { replace, openRecord, closeRecord, dropRecord } = address;
   const status = parseMembersStatus(address.params);
   const pageSize = parseMembersPageSize(address.params);
   const [searchInput, setSearchInput] = useState("");
@@ -204,7 +205,36 @@ export default function MembershipPage() {
     placeholderData: keepPreviousData,
   });
 
-  const [openMember, setOpenMember] = useState<UserMembership | null>(null);
+  // The member the panel shows. The address names the member; this row is
+  // the one the admin opened or changed, so a re-read that no longer lists
+  // them (a new filter, a tier move, a cancel) cannot close the panel under
+  // the admin.
+  const [heldMember, setHeldMember] = useState<UserMembership | null>(null);
+  const openId = address.openId;
+  const listed =
+    openId === null
+      ? null
+      : (membersQ.data?.data.find((row) => row.userId === openId) ?? null);
+  const [seenOpenId, setSeenOpenId] = useState(openId);
+  if (seenOpenId !== openId) {
+    setSeenOpenId(openId);
+    if (openId === null) setHeldMember(null);
+  }
+  if (listed !== null && heldMember?.userId !== openId) {
+    setHeldMember(listed);
+  }
+  const openMember =
+    openId === null
+      ? null
+      : heldMember?.userId === openId
+        ? heldMember
+        : listed;
+  const answered = membersQ.isSuccess && !membersQ.isPlaceholderData;
+  const missingOpen =
+    answered && openId !== null && openMember === null ? openId : null;
+  useEffect(() => {
+    if (missingOpen !== null) dropRecord(missingOpen);
+  }, [missingOpen, dropRecord]);
   const [tierEdit, setTierEdit] = useState<TierEdit | null>(null);
   const pendingEdit = useRef<TierEdit | null>(null);
   const [deleting, setDeleting] = useState<TierRow | null>(null);
@@ -351,14 +381,14 @@ export default function MembershipPage() {
   function onMemberChanged(change: MemberChange) {
     const name = memberName(change.member) ?? change.member.userId;
     if (change.kind === "tier") {
-      setOpenMember({
+      setHeldMember({
         ...change.member,
         tierId: change.tier.id,
         tierName: change.tier.name,
       });
       say(`You moved ${name} to ${change.tier.name}.`, { focus: false });
     } else {
-      setOpenMember({
+      setHeldMember({
         ...change.member,
         status: "cancelled",
         autoRenew: false,
@@ -493,7 +523,10 @@ export default function MembershipPage() {
               <MembersTable
                 rows={membersQ.data.data}
                 selectedId={openMember?.userId ?? null}
-                onView={setOpenMember}
+                onView={(row) => {
+                  setHeldMember(row);
+                  openRecord(row.userId);
+                }}
                 pager={{
                   page,
                   pageSize: pageSize,
@@ -531,7 +564,7 @@ export default function MembershipPage() {
           member={openMember}
           tiers={tiers}
           canChange={canChange}
-          onClose={() => setOpenMember(null)}
+          onClose={() => closeRecord()}
           onChanged={onMemberChanged}
         />
       </DetailPanelDock>
