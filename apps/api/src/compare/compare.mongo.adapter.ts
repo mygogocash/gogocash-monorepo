@@ -2,7 +2,7 @@ import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
 
-import { findBrandTokenOffer } from 'src/golink/golink-offer-match';
+import { findBrandTokenOffer } from 'src/golink/golink.mongo.adapter';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';

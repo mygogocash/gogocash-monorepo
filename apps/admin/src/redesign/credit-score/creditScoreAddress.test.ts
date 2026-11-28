@@ -1,49 +1,23 @@
 /**
  * Credit score in the address (#5707 S13).
  *
- * Tier is a short frame word. Show writes `size` only for 10 or 50. A member
- * id is the kit's id shape. Search and the score boxes are not this module's.
+ * The address holds `page`, `size` and the open member id. The tier filter
+ * stays in page state (founder decision 28 Nov 2026, 1B), so an old `tier`
+ * is stripped. Search and the score boxes are not this module's.
  */
 import { describe, expect, it } from "vitest";
 
+import * as addressModule from "./creditScoreAddress";
 import {
   creditPagePatch,
   creditScoreCorrection,
   creditSizePatch,
-  creditTierPatch,
   parseCreditPageSize,
-  parseCreditTier,
 } from "./creditScoreAddress";
 
 const ID = "64a8d27f1b9c03e5d6a7f812";
-const TIERS = ["Bronze", "Silver", "Gold", "Platinum"];
 
 describe("credit score view in the address", () => {
-  it("reads a tier word exactly, and strips one the set-up does not have", () => {
-    expect(parseCreditTier(new URLSearchParams("tier=Gold"), null)).toBe(
-      "Gold",
-    );
-    expect(parseCreditTier(new URLSearchParams("tier=Gold"), TIERS)).toBe(
-      "Gold",
-    );
-    expect(parseCreditTier(new URLSearchParams(), TIERS)).toBe("");
-    for (const raw of [
-      "gold",
-      "Gold ",
-      "Gold members",
-      "nattaya@example.com",
-      "",
-    ]) {
-      expect(parseCreditTier(new URLSearchParams(`tier=${raw}`), null)).toBe(
-        "",
-      );
-    }
-    expect(parseCreditTier(new URLSearchParams("tier=Nope"), TIERS)).toBe("");
-    expect(parseCreditTier(new URLSearchParams("tier=Nope"), null)).toBe(
-      "Nope",
-    );
-  });
-
   it("reads Show as 10, 25 or 50 exactly, and anything else as 25", () => {
     expect(parseCreditPageSize(new URLSearchParams("size=10"))).toBe(10);
     expect(parseCreditPageSize(new URLSearchParams("size=25"))).toBe(25);
@@ -54,13 +28,7 @@ describe("credit score view in the address", () => {
     }
   });
 
-  it("writes a tier, a page and Show without the open member, and resets the page", () => {
-    expect(creditTierPatch("Gold")).toEqual({ tier: "Gold", page: null });
-    expect(creditTierPatch("")).toEqual({ tier: null, page: null });
-    expect(creditTierPatch("nattaya@example.com")).toEqual({
-      tier: null,
-      page: null,
-    });
+  it("writes a page and Show without the open member, and resets the page", () => {
     expect(creditPagePatch(2)).toEqual({ page: 2 });
     expect(creditPagePatch(1)).toEqual({ page: null });
     expect(creditSizePatch(50)).toEqual({ size: 50, page: null });
@@ -68,12 +36,11 @@ describe("credit score view in the address", () => {
     expect(creditSizePatch(15)).toEqual({ size: null, page: null });
   });
 
-  it("strips a tier, size or id this page would not write, and leaves other keys", () => {
+  it("strips a tier always, and a size or id this page would not write, and leaves other keys", () => {
     const patch = creditScoreCorrection(
       new URLSearchParams(
         "tier=Gold%20members&size=25&from=1e3&to=010&open=not%20an%20id&search=nattaya%40example.com",
       ),
-      TIERS,
     );
     expect(patch).toEqual({
       tier: null,
@@ -85,15 +52,28 @@ describe("credit score view in the address", () => {
     expect(patch).not.toHaveProperty("search");
     expect(
       creditScoreCorrection(
-        new URLSearchParams(`tier=Gold&size=50&from=100&to=800&open=${ID}`),
-        TIERS,
+        new URLSearchParams(`size=50&from=100&to=800&open=${ID}`),
       ),
     ).toEqual({});
+  });
+
+  it("strips a well-formed tier too: the tier is page state, not address", () => {
+    expect(creditScoreCorrection(new URLSearchParams("tier=Gold"))).toEqual({
+      tier: null,
+    });
     expect(
-      creditScoreCorrection(new URLSearchParams("tier=Nope"), null),
-    ).toEqual({});
-    expect(
-      creditScoreCorrection(new URLSearchParams("tier=Nope"), TIERS),
+      creditScoreCorrection(
+        new URLSearchParams(`tier=Gold&size=50&open=${ID}`),
+      ),
     ).toEqual({ tier: null });
+  });
+
+  it("does not export a tier reader or writer", () => {
+    expect(Object.keys(addressModule).sort()).toEqual([
+      "creditPagePatch",
+      "creditScoreCorrection",
+      "creditSizePatch",
+      "parseCreditPageSize",
+    ]);
   });
 });

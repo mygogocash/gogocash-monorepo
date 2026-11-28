@@ -20,6 +20,8 @@ import {
   MongoDailyPointsAdapter,
 } from './daily-points.mongo.adapter';
 import { DailyPointsPort } from './daily-points.port';
+import { AdminPointGrantController } from './admin-point-grant.controller';
+import { AdminPointGrantScheduleCron } from './admin-point-grant-schedule.cron';
 import { PointModule } from './point.module';
 import { TasksService } from './tasksService';
 
@@ -66,6 +68,23 @@ describe('PointModule wiring', () => {
       (entry?.providers ?? []).map((provider) => provider?.provide),
     );
     expect(tokens).toContain(getModelToken(WalletAdjustment.name));
+  });
+
+  /**
+   * #4970 S2: the point-grant routes and the cron are registered here, off
+   * (503 and no writes) until ADMIN_POINT_GRANT_SCHEDULE_ENABLED is `1`. A
+   * dropped entry would leave the routes at the router's 404 and the cron
+   * unscheduled, with no red anywhere else.
+   */
+  it('registers the point-grant controller and the schedule cron (#4970 S2)', () => {
+    const controllers =
+      (Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, PointModule) as
+        unknown[] | undefined) ?? [];
+    const providers =
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, PointModule) as
+        unknown[] | undefined) ?? [];
+    expect(controllers).toContain(AdminPointGrantController);
+    expect(providers).toContain(AdminPointGrantScheduleCron);
   });
 
   /**

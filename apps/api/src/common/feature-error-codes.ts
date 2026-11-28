@@ -119,6 +119,9 @@ export const FEATURE_ERROR_CODES = [
   // later payouts are not built (#3504 S1, src/admin/rewards/reward-list.service.ts).
   'REWARD_BATCH_DISABLED',
   'REWARD_SCHEDULE_DISABLED',
+  // Give later and approve routes while the Give later switch is off (#4970 S2,
+  // src/point/admin-point-grant-schedule.guard.ts).
+  'POINT_GRANT_SCHEDULE_DISABLED',
   // Cancelling a later payout that already paid, or that is no longer
   // scheduled (cancelled, not given or failed) (#3504 S2b,
   // src/admin/rewards/scheduled-reward-cancel.service.ts).

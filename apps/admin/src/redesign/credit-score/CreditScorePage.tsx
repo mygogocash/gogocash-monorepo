@@ -39,9 +39,7 @@ import {
   creditPagePatch,
   creditScoreCorrection,
   creditSizePatch,
-  creditTierPatch,
   parseCreditPageSize,
-  parseCreditTier,
 } from "./creditScoreAddress";
 import { getCreditScorePage, getScoringConfig } from "./creditScoreApi";
 import {
@@ -115,14 +113,12 @@ export default function CreditScorePage() {
   const config = configQ.data ?? null;
   const maxScore = config?.maxScore ?? DEFAULT_MAX_SCORE;
 
-  // Names, emails and the score boxes stay in this component. Tier, page,
-  // Show and the open member are in the address (#5707 S13).
+  // Names, emails, the score boxes and the tier filter stay in this
+  // component. Page, Show and the open member id are in the address (#5707
+  // S13; the tier is kept out by the founder's decision of 28 Nov 2026, 1B).
   const address = useAddressView();
   const { replace, openRecord, closeRecord, dropRecord } = address;
-  const tier = parseCreditTier(
-    address.params,
-    config ? config.tiers.map((item) => item.name) : null,
-  );
+  const [tier, setTier] = useState("");
   const pageSize = parseCreditPageSize(address.params);
   const [searchInput, setSearchInput] = useState("");
   const [search, settleSearch] = useDebouncedState(searchInput.trim());
@@ -135,14 +131,22 @@ export default function CreditScorePage() {
   const range = scoreRange(fromText, toText, maxScore);
   // The boxes say what is wrong at once; the list waits for the pause.
   const typed = scoreRange(fromInput, toInput, maxScore);
-  // A search or a score range moves the list back to page 1 on this render,
-  // before the address write, so page 2 of the new filter is never requested.
-  // The first render matches, so a deep link's page stays.
-  const filterStamp = `${search}\u0001${rangeText}`;
+  // A search, a score range or a tier moves the list back to page 1 on this
+  // render, before the address write, so page 2 of the new filter is never
+  // requested. The page the address held then is read as 1 until the address
+  // changes its page, which the write below does. The first render matches,
+  // so a deep link's page stays.
+  const filterStamp = `${search}\u0001${rangeText}\u0001${tier}`;
   const [appliedStamp, setAppliedStamp] = useState(filterStamp);
-  const filtersMoved = appliedStamp !== filterStamp;
-  if (filtersMoved) setAppliedStamp(filterStamp);
-  const page = filtersMoved ? 1 : address.page;
+  const [resetFrom, setResetFrom] = useState<number | null>(null);
+  if (appliedStamp !== filterStamp) {
+    setAppliedStamp(filterStamp);
+    setResetFrom(address.page);
+  } else if (resetFrom !== null && address.page !== resetFrom) {
+    setResetFrom(null);
+  }
+  const page =
+    resetFrom !== null && address.page === resetFrom ? 1 : address.page;
   const filters: CreditFilters = {
     search,
     tier,
@@ -176,29 +180,26 @@ export default function CreditScorePage() {
     setFromInput("");
     setToInput("");
     settleRange(RANGE_JOIN);
-    replace({ tier: null, page: null });
+    setTier("");
+    replace({ page: null });
   }
 
   useEffect(() => {
-    const patch = creditScoreCorrection(
-      address.params,
-      config ? config.tiers.map((item) => item.name) : null,
-    );
+    const patch = creditScoreCorrection(address.params);
     if (Object.keys(patch).length > 0) replace(patch);
-  }, [address.params, config, replace]);
+  }, [address.params, replace]);
 
   // The first run is the address the page opened on, so a deep link's page
-  // stays. A later search or score range only drops the page. Names, emails
-  // and the score boxes are not written.
+  // stays. A later search, score range or tier only drops the page. Names,
+  // emails, the score boxes and the tier are not written.
   const filtersSeen = useRef<string | null>(null);
   useEffect(() => {
-    const stamp = `${search}\u0001${rangeText}`;
-    if (filtersSeen.current === stamp) return;
+    if (filtersSeen.current === filterStamp) return;
     const first = filtersSeen.current === null;
-    filtersSeen.current = stamp;
+    filtersSeen.current = filterStamp;
     if (first) return;
     replace({ page: null });
-  }, [search, rangeText, replace]);
+  }, [filterStamp, replace]);
 
   const answered = listQ.isSuccess && !listQ.isPlaceholderData;
   const openMember =
@@ -313,7 +314,7 @@ export default function CreditScorePage() {
         configQ={configQ}
         frames={frames}
         pressed={tier}
-        onToggle={(key) => replace(creditTierPatch(tier === key ? "" : key))}
+        onToggle={(key) => setTier(tier === key ? "" : key)}
       />
 
       <ScoringSection

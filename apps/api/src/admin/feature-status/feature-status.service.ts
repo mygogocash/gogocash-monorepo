@@ -8,6 +8,7 @@ import { isFloatingWidgetEnabled } from 'src/floating-widget/floating-widget-ena
 import { areNotificationCampaignsEnabled } from 'src/notification-campaign/notification-campaign-enabled';
 import { isAutoBrandCardTagsEnabled } from 'src/offer/auto-brand-card-tags.enabled';
 import { isMissingOrderEvidenceEnabled } from 'src/offer/missing-order-evidence.constraints';
+import { isAdminPointGrantScheduleEnabled } from 'src/point/admin-point-grant-schedule-switch';
 import { isQuestRevisionWorkflowEnabled } from 'src/point/quest-revision-readiness';
 import { isQuestTaskV2Enabled } from 'src/quest-task-engine/quest-task-v2-enabled';
 import { isSupportChatEnabled } from 'src/support-inbox/support-chat-enabled';
@@ -26,7 +27,8 @@ export type AdminFeatureKey =
   | 'mycashback_adjudication'
   | 'auto_brand_card_tags'
   | 'reward_list'
-  | 'reward_schedule';
+  | 'reward_schedule'
+  | 'point_grant_schedule';
 
 export type AdminFeatureStatus = {
   key: AdminFeatureKey;
@@ -143,6 +145,13 @@ const FEATURES: readonly FeatureDefinition[] = [
     when_off:
       'Every reward in a list pays when it is given; a row with a later time is refused. Engineering turns later payouts on after a check on preview.',
     isEnabled: () => isRewardScheduleEnabled(),
+  },
+  {
+    key: 'point_grant_schedule',
+    label: 'Give points later or after approval',
+    when_off:
+      'Give now still works. Giving points at a later time, or after a second person approves, is refused and nothing is given. Engineering turns it on after a check on preview.',
+    isEnabled: () => isAdminPointGrantScheduleEnabled(),
   },
 ];
 
