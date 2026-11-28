@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand/000000000000000000000003/integrations",
+    "body": {
+      "source": "manual",
+      "sync_mode": "manual",
+      "tracking_link": "https://shop.example/manual",
+      "countries": [
+        "Thailand"
+      ],
+      "priority": 10
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "207",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cf-GgPo9WCE50G38N/DkpWwN+KmrlY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/000000000000000000000003/integrations"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

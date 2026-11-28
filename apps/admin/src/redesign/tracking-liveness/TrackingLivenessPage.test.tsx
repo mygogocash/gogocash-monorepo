@@ -77,6 +77,7 @@ import {
 } from "./livenessFixtures";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import { httpFailure, kitActions } from "@/redesign/testing/errorKit";
 import {
   chooseShow,
   findPagerNav,
@@ -283,9 +284,9 @@ describe("TrackingLivenessPage: the classic page's three actions (#5474)", () =>
 
   it("a refused scan shows the server's words", async () => {
     const user = userEvent.setup();
-    api.postTrackingLivenessRelinkScan.mockRejectedValue({
-      data: { message: "A scan is already running." },
-    });
+    api.postTrackingLivenessRelinkScan.mockImplementation(() =>
+      Promise.reject(httpFailure(409, "A scan is already running.")),
+    );
     renderPage();
     await user.click(
       await screen.findByRole("button", { name: "Scan unique relinks" }),
@@ -328,9 +329,9 @@ describe("TrackingLivenessPage: the classic page's three actions (#5474)", () =>
 
   it("a refused override stays in its dialog in the server's words", async () => {
     const user = userEvent.setup();
-    api.postTrackingLivenessUnhide.mockRejectedValue({
-      data: { message: "Only a Super Admin can override." },
-    });
+    api.postTrackingLivenessUnhide.mockImplementation(() =>
+      Promise.reject(httpFailure(403, "Only a Super Admin can override.")),
+    );
     renderPage();
     await user.click(
       await screen.findByRole("button", { name: "Override unhide Double A" }),
@@ -710,5 +711,285 @@ describe("TrackingLivenessPage: the list keeps its controls while the next read 
       await screen.findByRole("table", { name: "Tracking liveness" }),
     ).toBeTruthy();
     expect(screen.queryByText("No brands yet")).toBeNull();
+  });
+});
+
+const REF = "0b0f6c5e-3c0a-4d49-9f6a-2d1f4f7a9b10";
+
+describe("TrackingLivenessPage: the admin error kit (#5710 E5)", () => {
+  it("a refused Test every link reads as the server's refusal, with no Try again and no old Could not finish line", async () => {
+    const user = userEvent.setup();
+    api.postTrackingLivenessCatalogProbe.mockImplementation(() =>
+      Promise.reject(httpFailure(403, "Only an Admin can test every link.")),
+    );
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Test every link" }),
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Only an Admin can test every link.");
+    expect(screen.queryByText(/Could not finish\./)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("a Test every link that got no clear answer says it may have been saved, and Try again sends it again", async () => {
+    const user = userEvent.setup();
+    api.postTrackingLivenessCatalogProbe
+      .mockImplementationOnce(() =>
+        Promise.reject(
+          httpFailure(500, "Internal server error", { "x-request-id": REF }),
+        ),
+      )
+      .mockResolvedValue({ run_id: "run-1" });
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Test every link" }),
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/It may have been saved\./);
+    expect(alert).toHaveTextContent("HTTP 500");
+    expect(screen.getByText(`Ref: ${REF}`)).toBeTruthy();
+    await user.click(
+      kitActions(alert).getByRole("button", { name: "Try again" }),
+    );
+    await waitFor(() =>
+      expect(api.postTrackingLivenessCatalogProbe).toHaveBeenCalledTimes(2),
+    );
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("a failed row test reads through the kit and Try again tests that same brand", async () => {
+    const user = userEvent.setup();
+    api.postTrackingLivenessProbe
+      .mockImplementationOnce(() =>
+        Promise.reject(httpFailure(500, "Internal server error")),
+      )
+      .mockResolvedValue(FIXTURE_LIST.data[0]);
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Test again Double A" }),
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/It may have been saved\./);
+    await user.click(
+      kitActions(alert).getByRole("button", { name: "Try again" }),
+    );
+    await waitFor(() =>
+      expect(api.postTrackingLivenessProbe).toHaveBeenCalledTimes(2),
+    );
+    expect(api.postTrackingLivenessProbe.mock.calls.map(([id]) => id)).toEqual([
+      "tl-paused-involve",
+      "tl-paused-involve",
+    ]);
+  });
+
+  it("a failed Sync stays in its dialog once, in the kit's words, and not again on the page", async () => {
+    const user = userEvent.setup();
+    api.postTrackingLivenessCatalogSync.mockImplementation(() =>
+      Promise.reject(httpFailure(500, "Internal server error")),
+    );
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Sync the Involve catalog" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Sync the Involve catalog?",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Sync the Involve catalog" }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      /It may have been saved\./,
+    );
+    expect(screen.getAllByText(/It may have been saved\./)).toHaveLength(1);
+    expect(screen.queryByText(/Could not finish\./)).toBeNull();
+  });
+
+  it("a failed Sync does not come back when the dialog is opened again", async () => {
+    const user = userEvent.setup();
+    api.postTrackingLivenessCatalogSync.mockImplementation(() =>
+      Promise.reject(httpFailure(500, "Internal server error")),
+    );
+    renderPage();
+    const open = await screen.findByRole("button", {
+      name: "Sync the Involve catalog",
+    });
+    await user.click(open);
+    const dialog = screen.getByRole("dialog", {
+      name: "Sync the Involve catalog?",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Sync the Involve catalog" }),
+    );
+    await within(dialog).findByRole("alert");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Sync the Involve catalog" }),
+    );
+    expect(
+      within(
+        screen.getByRole("dialog", { name: "Sync the Involve catalog?" }),
+      ).queryByRole("alert"),
+    ).toBeNull();
+  });
+
+  it("a failed Re-link shows the kit's conflict under the compare, with Reload", async () => {
+    const user = userEvent.setup();
+    api.postTrackingLivenessRelink.mockImplementation(() =>
+      Promise.reject(
+        httpFailure(409, "The offer was changed by someone else."),
+      ),
+    );
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: /Re-link Lazada TH/i }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Re-link this brand" }),
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The offer was changed by someone else.");
+    expect(alert).toHaveTextContent("Someone changed it since you opened it.");
+    expect(screen.queryByText(/Could not re-link\./)).toBeNull();
+    expect(screen.queryByText(/Could not finish\./)).toBeNull();
+    expect(
+      kitActions(alert).getByRole("button", { name: "Reload" }),
+    ).toBeTruthy();
+  });
+
+  it("a failed Show again stays in its dialog in the kit's words", async () => {
+    const user = userEvent.setup();
+    api.postTrackingLivenessUnhide.mockImplementation(() =>
+      Promise.reject(httpFailure(403, "Only an Admin can show a brand again.")),
+    );
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: /Show again Agoda/i }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Show Agoda again?" });
+    await user.click(
+      within(dialog).getByRole("checkbox", {
+        name: /I opened this link myself/i,
+      }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Show again" }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Only an Admin can show a brand again.",
+    );
+    expect(screen.queryByText(/Could not finish\./)).toBeNull();
+  });
+
+  it("a failed Clear override stays in its dialog in the kit's words", async () => {
+    const user = userEvent.setup();
+    api.getTrackingLivenessList.mockResolvedValue(WITH_OVERRIDE);
+    api.postTrackingLivenessClearOverride.mockImplementation(() =>
+      Promise.reject(httpFailure(403, "Only a Super Admin can clear it.")),
+    );
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Clear override Double A" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Clear the override on Double A?",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Clear override" }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Only a Super Admin can clear it.",
+    );
+  });
+
+  it("a failed Override unhide shows the kit's no-answer words in its dialog", async () => {
+    const user = userEvent.setup();
+    api.postTrackingLivenessUnhide.mockImplementation(() =>
+      Promise.reject(httpFailure(500, "Internal server error")),
+    );
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Override unhide Double A" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Keep serving Double A?",
+    });
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Reason" }),
+      "Partner confirmed the link is live again",
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Override unhide" }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      /It may have been saved\./,
+    );
+  });
+
+  it("a tracking job that ends failed still names its error code, as before", async () => {
+    const user = userEvent.setup();
+    api.getTrackingLivenessRun.mockResolvedValue({
+      _id: "run-1",
+      kind: "catalog_probe",
+      status: "failed",
+      total: 1,
+      completed: 0,
+      counts: {},
+      error_code: "PARTNER_TIMEOUT",
+      started_at: null,
+      finished_at: null,
+      progressed_at: null,
+      actor_type: "admin",
+      actor_label: "admin",
+    });
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Test every link" }),
+    );
+    expect(
+      await screen.findByText(/Could not finish\. PARTNER_TIMEOUT/),
+    ).toBeTruthy();
+  });
+
+  it("a list that cannot load says so in the kit's read words, and Try again reads it again", async () => {
+    const user = userEvent.setup();
+    api.getTrackingLivenessList
+      .mockImplementationOnce(() =>
+        Promise.reject(httpFailure(503, "Service unavailable")),
+      )
+      .mockResolvedValue(FIXTURE_LIST);
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load tracking liveness.");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert).not.toHaveTextContent(/saved/i);
+    await user.click(
+      kitActions(alert).getByRole("button", { name: "Try again" }),
+    );
+    expect(
+      await screen.findByRole("table", { name: "Tracking liveness" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a read that fails after the list loaded keeps the brands on the page under the line", async () => {
+    const user = userEvent.setup();
+    api.getTrackingLivenessList
+      .mockResolvedValueOnce(FIXTURE_LIST)
+      .mockImplementation(() =>
+        Promise.reject(httpFailure(503, "Service unavailable")),
+      );
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Test again Double A" }),
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load tracking liveness.");
+    expect(
+      screen.getByRole("table", { name: "Tracking liveness" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Double A")).toBeTruthy();
   });
 });

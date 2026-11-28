@@ -1,0 +1,22 @@
+{
+  "call": {
+    "method": "deleteForUser",
+    "userId": "64a1000000000000000000a1",
+    "notes": "not wired"
+  },
+  "output": {
+    "ok": false,
+    "error": {
+      "name": "Error",
+      "code": null,
+      "message": "Support member notes are not wired; the PDPA erasure needs them."
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "notes": [],
+    "commands": []
+  }
+}

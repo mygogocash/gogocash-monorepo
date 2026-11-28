@@ -33,6 +33,9 @@
  * `reward_schedule` (#3504 S2) is the later-payout switch together with the
  * reward record switch, read the same way; to pay, the worker also needs
  * `legacy_crons=on` and the idempotency index.
+ * `point_grant_schedule` (#4970 S2) is the switch for giving points later or
+ * after approval, read the same way (literal `1` only; any other set value
+ * shows `(invalid)`); the worker job also needs `legacy_crons=on`.
  *
  * The six money switches (#6356) are `legacy_crons`, `quest_v2`, `telegram`
  * (its poller variable), `withdrawals`, `withdrawal_requests` and
@@ -62,6 +65,10 @@ import {
   REWARD_SCHEDULE_ENABLED_ENV,
   isRewardScheduleEnabled,
 } from '../admin/rewards/reward-schedule-switch';
+import {
+  ADMIN_POINT_GRANT_SCHEDULE_ENABLED_ENV,
+  isAdminPointGrantScheduleEnabled,
+} from '../point/admin-point-grant-schedule-switch';
 import { resolvePaidOnlyWithdrawFrom } from './confirmed-conversion';
 import {
   isLegacyCronConfigured,
@@ -91,6 +98,8 @@ const REWARD_LIST_SPELLINGS = ['1', '0'];
 const SCHEDULER_LOCK_SPELLINGS = ['1', '0'];
 /** `REWARD_SCHEDULE_ENABLED` spellings the gate names, compared exactly like `BOT_FX_SPELLINGS`. */
 const REWARD_SCHEDULE_SPELLINGS = ['1', '0'];
+/** `ADMIN_POINT_GRANT_SCHEDULE_ENABLED` spellings the gate names, compared exactly like `BOT_FX_SPELLINGS`. */
+const POINT_GRANT_SCHEDULE_SPELLINGS = ['1', '0'];
 
 /**
  * The six money switches and the variable behind each, in the order the keys
@@ -240,6 +249,15 @@ export function describeSchedulerOwnership(
     REWARD_SCHEDULE_SPELLINGS.includes(rewardScheduleRaw)
       ? rewardScheduleState
       : `${rewardScheduleState}(invalid)`;
+
+  const pointGrantScheduleRaw = env[ADMIN_POINT_GRANT_SCHEDULE_ENABLED_ENV];
+  const pointGrantScheduleState = onOff(isAdminPointGrantScheduleEnabled(env));
+  const pointGrantSchedule =
+    pointGrantScheduleRaw === undefined ||
+    pointGrantScheduleRaw === '' ||
+    POINT_GRANT_SCHEDULE_SPELLINGS.includes(pointGrantScheduleRaw)
+      ? pointGrantScheduleState
+      : `${pointGrantScheduleState}(invalid)`;
   // Names only, never a value. Absent means not in the env at all; a blank
   // value is set, and shows as (invalid) on its own key instead.
   const unsetNames = MONEY_SWITCH_VARIABLES.filter(
@@ -278,6 +296,7 @@ export function describeSchedulerOwnership(
     `bot_fx_key=${botFxKey} ` +
     `reward_list=${rewardList} ` +
     `reward_schedule=${rewardSchedule} ` +
+    `point_grant_schedule=${pointGrantSchedule} ` +
     `maintenance_writes=${maintenanceWritesState(env.MAINTENANCE_WRITES_FROZEN_ENABLED)} ` +
     `unset=${unsetSwitches} ` +
     `scheduler_lock=${schedulerLock}`

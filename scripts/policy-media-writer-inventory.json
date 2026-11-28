@@ -59,6 +59,13 @@
       "evidence": ["registerCommandOwnedInSession", "touchAttachInSession"]
     },
     {
+      "id": "category-aggregate-media-write",
+      "path": "apps/api/src/policy/policy-aggregate.mongo.adapter.ts",
+      "domains": ["Category"],
+      "classification": "durable-command-registry-fenced",
+      "evidence": ["createCategory(", "editCategory(", "commitCommand("]
+    },
+    {
       "id": "shared-durable-media-writer",
       "path": "apps/api/src/policy/policy-media-write.service.ts",
       "domains": ["Category", "Offer"],

@@ -50,6 +50,7 @@ import { OFFER_COUPON_WRITE_PORT_PROVIDER } from './offer-coupon-write.mongo.ada
 import { OFFER_DELETE_PORT_PROVIDER } from './offer-delete.mongo.adapter';
 import { OFFER_FAVORITE_PORT_PROVIDER } from './offer-favorite.mongo.adapter';
 import { OFFER_PUBLIC_CMS_READ_PORT_PROVIDER } from './offer-public-cms-read.mongo.adapter';
+import { OFFER_SEARCH_CATALOGUE_READ_PORT_PROVIDER } from './offer-search-catalogue-read.mongo.adapter';
 import { OFFER_STORAGE_PORT_PROVIDER } from './offer-storage.mongo.adapter';
 import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-market-index.reporter';
 import { AffiliateModule } from 'src/affiliate/affiliate.module';
@@ -205,6 +206,9 @@ import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.ada
     // The public home CMS: the banners, the curated top brands and landing
     // rails with their cards, and the conversion ranking (#6463 Part 8).
     OFFER_PUBLIC_CMS_READ_PORT_PROVIDER,
+    // The search ranking's blacklist, boost-rule and featured-term reads and
+    // the market dedupe's brand read (#6463).
+    OFFER_SEARCH_CATALOGUE_READ_PORT_PROVIDER,
     TRANSACTION_PORT_PROVIDER,
     LandingRailMarketIndexReporter,
     SpecificPageBannerMarketIndexReporter,

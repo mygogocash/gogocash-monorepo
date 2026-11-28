@@ -9,7 +9,7 @@ const mongoSearchSources = [
   // line's reason) moved from the service to its adapter.
   'src/admin/member-activity/member-activity.mongo.adapter.ts',
   'src/admin/transactions/transactions.service.ts',
-  'src/golink/golink-offer-match.ts',
+  'src/golink/golink.mongo.adapter.ts',
   // #6463 Part 13: the coupon search moved from the service to its adapter.
   'src/offer/offer-coupon-read.mongo.adapter.ts',
   'src/user/user.service.ts',

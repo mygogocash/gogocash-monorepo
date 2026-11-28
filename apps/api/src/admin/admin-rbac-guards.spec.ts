@@ -12,6 +12,7 @@ import { AuthAdminGuard } from './jwt-auth-admin.guard';
 import { RolesGuard } from './roles.guard';
 import { WalletsController } from './wallets/wallets.controller';
 import { WithdrawController } from 'src/withdraw/withdraw.controller';
+import { AdminPointGrantController } from 'src/point/admin-point-grant.controller';
 import { PointController } from 'src/point/point.controller';
 import { OfferController } from 'src/offer/offer.controller';
 import { AdminProductAccessController } from 'src/product-access/admin-product-access.controller';
@@ -184,6 +185,12 @@ describe('#3113 accountant-only money approval', () => {
       'distributeQuestRank',
     ],
     ['POST /point/admin-create-point', PointController, 'adminCreatePoint'],
+    ['POST /point/admin-point-grants', AdminPointGrantController, 'create'],
+    [
+      'POST /point/admin-point-grants/:id/approve',
+      AdminPointGrantController,
+      'approve',
+    ],
     ['POST /admin/wallets/:userId/adjust', WalletsController, 'adjust'],
     ['POST /admin/rewards/give', RewardGiveController, 'give'],
     [

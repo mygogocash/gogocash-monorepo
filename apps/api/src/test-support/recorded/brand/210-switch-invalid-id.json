@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/brand/not-an-id/switch",
+    "body": {
+      "on": false,
+      "reason": "Bad"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "142",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8e-zDMxVEjRLf+cYBnhsJN66QAD5Vg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The brand id you provided is not valid.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/not-an-id/switch"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

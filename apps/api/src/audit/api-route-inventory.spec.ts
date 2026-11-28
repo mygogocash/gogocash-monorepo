@@ -1193,12 +1193,20 @@ describe('API route inventory', () => {
       //   POST /spend/bank-link/callbacks (the Salt Edge callback) are gone;
       //   each path now gets the router's 404. GET /product-access/me and the
       //   admin product-access routes are unchanged.
-      total: 722,
-      controllers: 126,
-      paths: 627,
+      // +1 controller / +2 paths / +2 total / +2 role_gated 2026-11-28
+      //   (#4970 S2, BE-13): AdminPointGrantController with
+      //   POST /point/admin-point-grants and
+      //   POST /point/admin-point-grants/{id}/approve. `superadmin` on the
+      //   handler, behind AdminPointGrantScheduleGuard (head office, then 503
+      //   POINT_GRANT_SCHEDULE_DISABLED while ADMIN_POINT_GRANT_SCHEDULE_ENABLED
+      //   is not `1`). Not MCP-allowlisted. Stubs: 501 while on, nothing is
+      //   stored or given until a later slice.
+      total: 724,
+      controllers: 127,
+      paths: 629,
       public: 97,
       authenticated: 136,
-      role_gated: 476,
+      role_gated: 478,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1236,6 +1244,28 @@ describe('API route inventory', () => {
       guards: ['AuthAdminGuard', 'RolesGuard', 'MemberMergeSwitchGuard'],
       roles: ['superadmin'],
     });
+  });
+
+  // #4970 S2: both point-grant routes are Super Admin only on the handler and
+  // sit behind the schedule switch guard. Give now has no such guard.
+  it('classifies the point-grant create and approve as Super Admin routes behind the switch guard (#4970)', () => {
+    for (const path of [
+      '/point/admin-point-grants',
+      '/point/admin-point-grants/{id}/approve',
+    ]) {
+      expect(findRoute(inventory, 'POST', path)).toMatchObject({
+        classification: 'role-gated',
+        guards: [
+          'AuthAdminGuard',
+          'RolesGuard',
+          'AdminPointGrantScheduleGuard',
+        ],
+        roles: ['superadmin'],
+      });
+    }
+    expect(
+      findRoute(inventory, 'POST', '/point/admin-create-point').guards,
+    ).not.toContain('AdminPointGrantScheduleGuard');
   });
 
   // #3133 F2: the saved shop-orders-watch runs are a viewer read, HQ only in

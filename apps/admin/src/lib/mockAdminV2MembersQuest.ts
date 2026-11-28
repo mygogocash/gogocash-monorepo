@@ -14,6 +14,13 @@
  *   GET    /admin/gogopass                        key gogopass-summary
  *   GET    /admin/gogopass/members                key gogopass-members
  *   GET    /admin/gogopass/members/:userId        key gogopass-member
+ *   GET    /point/admin-point-grants              key point-grants-list
+ *   POST   /point/admin-point-grants              key point-grants-ask
+ *   POST   /point/admin-point-grants/:id/approve  key point-grants-approve
+ *   POST   /point/admin-point-grants/:id/cancel   key point-grants-cancel
+ * (the last four are #6151 BE-13 "Give later", typed in
+ * `packages/contracts/src/admin-v2-point-grants.ts`; their fixture state is
+ * `mockAdminV2PointGrants.ts`).
  * The tier delete reads and changes the classic tier list only through
  * `tryMockAdminFeaturesRequest`, the classic module's own entry, so the
  * classic Membership page and this route see the same tiers and members.
@@ -73,6 +80,18 @@
  * and a viewer are refused here. mockApiCore skips its withdraw:manage check
  * for that write too.
  *
+ * Give later (#6151 S0) models the switch-off state only:
+ * `ADMIN_POINT_GRANT_SCHEDULE_ENABLED` is never on, so asking and approving
+ * answer the 503 `POINT_GRANT_SCHEDULE_DISABLED` right after the role check
+ * and before the body is read, and write nothing. The list reads six fixed
+ * grants, one of each status and both kinds of give, and a cancel works on
+ * the two open ones, as the API's cancel does with the switch off. The
+ * mock sees no headers, so it cannot refuse a bad `Idempotency-Key`; it has
+ * no second admin, so four-eyes is never shown; and the API's own words for
+ * the 404 and the 409 `POINT_GRANT_NOT_OPEN` are not in the ticket, so those
+ * two are the mock's. All four routes carry Give now's role floor, the list
+ * included.
+ *
  * Fixture-only differences from the API:
  * - Member ids are the mock members' `u<n>` and tier ids the classic
  *   `tier_<name>`; the API answers 400 for both.
@@ -129,6 +148,13 @@ import {
   ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
   ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
   ADMIN_V2_MEMBER_DELETION_GRACE_DAYS,
+  ADMIN_V2_POINT_GRANTS_CANCEL_REASON_MAX_LENGTH,
+  ADMIN_V2_POINT_GRANTS_DEFAULT_LIMIT,
+  ADMIN_V2_POINT_GRANTS_MAX_LIMIT,
+  ADMIN_V2_POINT_GRANTS_NOT_OPEN_CODE,
+  ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_CODE,
+  ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_MESSAGE,
+  ADMIN_V2_POINT_GRANTS_STATUSES,
   ADMIN_V2_POINT_GRANT_AMBIGUOUS_MESSAGE,
   ADMIN_V2_POINT_GRANT_CONTROL_MESSAGE,
   ADMIN_V2_POINT_GRANT_DISABLED_CODE,
@@ -186,7 +212,11 @@ import {
   type AdminV2MembershipTierDeleteErrorBody,
   type AdminV2MembershipTierDeleteResponse,
   type AdminV2PointGrantErrorBody,
+  type AdminV2PointGrantOutcomeResponse,
   type AdminV2PointGrantResponse,
+  type AdminV2PointGrantsErrorBody,
+  type AdminV2PointGrantsResponse,
+  type AdminV2PointGrantStatus,
   type AdminV2QuestPrizeResponse,
   type AdminV2ScoreHistoryPoint,
   type AdminV2ScoreHistoryResponse,
@@ -201,6 +231,13 @@ import {
   isMockLookupMemberDisabled,
   isMockLookupMemberId,
 } from "@/lib/mockAdminV2Shared";
+import {
+  cancelMockPointGrant,
+  findMockPointGrant,
+  isOpenPointGrant,
+  queryMockPointGrants,
+  resetMockPointGrants,
+} from "@/lib/mockAdminV2PointGrants";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 // Structural copies of mockApiCore's MockApiInput and MockApiResult. A type
@@ -269,11 +306,19 @@ const WRITE_KEYS: ReadonlySet<string> = new Set([
   "point-grant",
   "member-deletion",
   "quest-prize",
+  "point-grants-list",
+  "point-grants-ask",
+  "point-grants-approve",
+  "point-grants-cancel",
 ]);
-/** `@MoneyApproval()` writes: the API also admits the Accountant. */
+/** `@MoneyApproval()` routes: the API also admits the Accountant. */
 const MONEY_APPROVAL_KEYS: ReadonlySet<string> = new Set([
   "point-grant",
   "quest-prize",
+  "point-grants-list",
+  "point-grants-ask",
+  "point-grants-approve",
+  "point-grants-cancel",
 ]);
 const DELETION_FIELDS: readonly string[] = ["userId"];
 const QUEST_PRIZE_FIELDS: readonly string[] = [
@@ -465,6 +510,7 @@ export function __resetMockAdminV2MembersQuestForTest(): void {
   grantKeys = new Set<string>();
   grantCount = 0;
   deletions = seededDeletions();
+  resetMockPointGrants();
 }
 
 /**
@@ -487,10 +533,13 @@ function apiError(
   status: number,
   message: string | string[],
   path: string,
+  code?: AdminV2PointGrantsErrorBody["code"],
 ): MockApiResult {
-  const body: AdminV2MembersQuestErrorBody = {
+  const body: AdminV2MembersQuestErrorBody &
+    Pick<AdminV2PointGrantsErrorBody, "code"> = {
     statusCode: status,
     message: Array.isArray(message) ? message.join(", ") : message,
+    ...(code === undefined ? {} : { code }),
     timestamp: new Date().toISOString(),
     path,
   };
@@ -1479,6 +1528,109 @@ function goGoPassMember(
   return ok(answer);
 }
 
+/* ---------- Give later (#6151 S0) ---------- */
+
+const POINT_GRANT_STATUS_MESSAGE = `status must be one of the following values: ${ADMIN_V2_POINT_GRANTS_STATUSES.join(", ")}`;
+const POINT_GRANT_ID = /^[0-9a-f]{24}$/;
+const POINT_GRANT_CANCEL_FIELDS: readonly string[] = ["reason"];
+
+function isPointGrantStatus(value: string): value is AdminV2PointGrantStatus {
+  return ADMIN_V2_POINT_GRANTS_STATUSES.some((status) => status === value);
+}
+
+/** Create and approve, with the switch off: refused before the body is read, nothing written. */
+function pointGrantsSwitchedOff(path: string): MockApiResult {
+  return apiError(
+    503,
+    ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_MESSAGE,
+    path,
+    ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_CODE,
+  );
+}
+
+function listPointGrants(
+  searchParams: URLSearchParams,
+  path: string,
+): MockApiResult {
+  const status = searchParams.get("status");
+  const date = searchParams.get("date");
+  const messages = [
+    ...(status !== null && !isPointGrantStatus(status)
+      ? [POINT_GRANT_STATUS_MESSAGE]
+      : []),
+    ...dayMessages("date", date),
+    ...intMessages(
+      "page",
+      searchParams.get("page"),
+      1,
+      ADMIN_V2_SIGN_INS_MAX_PAGE,
+    ),
+    ...intMessages(
+      "limit",
+      searchParams.get("limit"),
+      1,
+      ADMIN_V2_POINT_GRANTS_MAX_LIMIT,
+    ),
+  ];
+  if (messages.length > 0) return apiError(400, messages, path);
+  if (date !== null && !isCalendarDay(date))
+    return apiError(400, NOT_A_DAY_MESSAGE, path);
+  const page = Number(searchParams.get("page") ?? 1);
+  const limit = Number(
+    searchParams.get("limit") ?? ADMIN_V2_POINT_GRANTS_DEFAULT_LIMIT,
+  );
+  const rows = queryMockPointGrants({
+    status: status !== null && isPointGrantStatus(status) ? status : null,
+    date,
+  });
+  const answer: AdminV2PointGrantsResponse = {
+    data: rows.slice((page - 1) * limit, page * limit),
+    meta: {
+      total: rows.length,
+      page,
+      limit,
+      totalPages: Math.ceil(rows.length / limit),
+    },
+  };
+  return ok(answer);
+}
+
+function cancelPointGrant(
+  id: string,
+  body: unknown,
+  path: string,
+): MockApiResult {
+  const fields = bodyObject(body);
+  const messages = [
+    ...Object.keys(fields)
+      .filter((key) => !POINT_GRANT_CANCEL_FIELDS.includes(key))
+      .map((key) => `property ${key} should not exist`),
+    ...stringMessages(
+      "reason",
+      fields.reason,
+      ADMIN_V2_POINT_GRANTS_CANCEL_REASON_MAX_LENGTH,
+    ),
+  ];
+  if (messages.length > 0) return apiError(400, messages, path);
+  const grant = POINT_GRANT_ID.test(id) ? findMockPointGrant(id) : null;
+  if (!grant) return apiError(404, "Point grant not found", path);
+  if (!isOpenPointGrant(grant))
+    return apiError(
+      409,
+      `This grant is ${grant.status.replace(/_/g, " ")}, so it can no longer be cancelled.`,
+      path,
+      ADMIN_V2_POINT_GRANTS_NOT_OPEN_CODE,
+    );
+  const cancelled = cancelMockPointGrant(
+    id,
+    String(fields.reason).trim(),
+    new Date(),
+  );
+  if (!cancelled) return apiError(404, "Point grant not found", path);
+  const answer: AdminV2PointGrantOutcomeResponse = { grant: cancelled };
+  return ok(answer);
+}
+
 /* ---------- dispatch ---------- */
 
 type RouteKey =
@@ -1490,7 +1642,11 @@ type RouteKey =
   | "quest-prize"
   | "gogopass-summary"
   | "gogopass-members"
-  | "gogopass-member";
+  | "gogopass-member"
+  | "point-grants-list"
+  | "point-grants-ask"
+  | "point-grants-approve"
+  | "point-grants-cancel";
 
 /** The mock key of a route this module owns, or null for every other route. */
 function routeKey(method: string, path: string[]): RouteKey | null {
@@ -1517,6 +1673,17 @@ function routeKey(method: string, path: string[]): RouteKey | null {
     path.length === 2
   ) {
     return method === "POST" ? "point-grant" : null;
+  }
+  if (root === "point" && section === "admin-point-grants") {
+    if (path.length === 2) {
+      if (method === "GET") return "point-grants-list";
+      return method === "POST" ? "point-grants-ask" : null;
+    }
+    if (path.length === 4 && method === "POST") {
+      if (action === "approve") return "point-grants-approve";
+      if (action === "cancel") return "point-grants-cancel";
+    }
+    return null;
   }
   if (root === "withdraw" && path.length === 2) {
     if (section === "delete-user-data")
@@ -1575,6 +1742,13 @@ export function tryMockAdminV2MembersQuestRequest(
       return goGoPassMembers(input.searchParams, state, path, new Date());
     case "gogopass-member":
       return goGoPassMember(action, state, path, new Date());
+    case "point-grants-list":
+      return listPointGrants(input.searchParams, path);
+    case "point-grants-ask":
+    case "point-grants-approve":
+      return pointGrantsSwitchedOff(path);
+    case "point-grants-cancel":
+      return cancelPointGrant(id, input.body, path);
     default: {
       const unreachable: never = key;
       return unreachable;

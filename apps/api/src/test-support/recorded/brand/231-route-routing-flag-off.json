@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/brand/000000000000000000000003/routes",
+    "body": {
+      "integration_id": "000000000000000000000067",
+      "country": "Thailand",
+      "priority": 4,
+      "enabled": true
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "230",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e6-SiY4JUs5g9bTnL+9kgOT0t3N8YE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Brand affiliate routing is not enabled. Complete the index migration and set BRAND_AFFILIATE_INDEXES_READY=true.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/000000000000000000000003/routes"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

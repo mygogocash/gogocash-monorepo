@@ -1,0 +1,100 @@
+{
+  "call": {
+    "method": "sendReply",
+    "threadId": "64c000000000000000000076",
+    "clientRequestId": "made-up-request"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "ok": true,
+      "providerMessageId": "out:64c000000000000000000076:made-up-request",
+      "messageId": "6af93c500102030405000001",
+      "deliveryState": "sent",
+      "duplicate": false
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "log",
+        "support.outbound channel=in_app delivery_kind=in_app"
+      ]
+    ],
+    "threads": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64c000000000000000000076"
+          },
+          "channel": "in_app",
+          "channel_user_id": "64a1000000000000000000a1",
+          "gogocash_user_id": {
+            "$oid": "64a1000000000000000000a1"
+          },
+          "linked_how": "app_session",
+          "status": "open",
+          "last_inbound_at": "2026-11-15T02:00:00.000Z",
+          "messaging_window_ends_at": null,
+          "last_message_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "retain_until": {
+            "$date": "2028-11-14T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-12T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "messages": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000001"
+          },
+          "thread_id": {
+            "$oid": "64c000000000000000000076"
+          },
+          "channel": "in_app",
+          "provider_message_id": "out:64c000000000000000000076:made-up-request",
+          "provider_retry_key": "00000000-0000-4000-8000-000000000001",
+          "direction": "outbound",
+          "body": "made up staff reply",
+          "sent_by_admin_id": "admin-made-up",
+          "kind": "text",
+          "system_code": null,
+          "system_vars": null,
+          "topic": null,
+          "context": null,
+          "outcome": null,
+          "sender_display_name": null,
+          "delivery_kind": "in_app",
+          "delivery_state": "sent",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "notes": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64c000000000000000000076\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"channel\":\"in_app\",\"provider_message_id\":\"out:64c000000000000000000076:made-up-request\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64c000000000000000000076\"}},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$max\":{\"retain_until\":{\"$date\":\"2028-11-14T05:00:00.000Z\"}}}}],\"ordered\":true}",
+      "{\"insert\":\"support_messages\",\"documents\":[{\"thread_id\":{\"$oid\":\"64c000000000000000000076\"},\"channel\":\"in_app\",\"provider_message_id\":\"out:64c000000000000000000076:made-up-request\",\"provider_retry_key\":\"00000000-0000-4000-8000-000000000001\",\"direction\":\"outbound\",\"body\":\"made up staff reply\",\"sent_by_admin_id\":\"admin-made-up\",\"kind\":\"text\",\"system_code\":null,\"system_vars\":null,\"topic\":null,\"context\":null,\"outcome\":null,\"sender_display_name\":null,\"delivery_kind\":\"in_app\",\"delivery_state\":\"pending\",\"_id\":{\"$oid\":\"6af93c500102030405000001\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "{\"update\":\"support_messages\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"6af93c500102030405000001\"}},\"u\":{\"$set\":{\"delivery_state\":\"sent\",\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64c000000000000000000076\"}},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$max\":{\"last_message_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"retain_until\":{\"$date\":\"2028-11-14T05:00:00.000Z\"}}}}],\"ordered\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64c000000000000000000076\"},\"status\":\"open\",\"last_inbound_at\":{\"$date\":\"2026-11-15T02:00:00.000Z\"}},\"u\":{\"$set\":{\"status\":\"waiting_customer\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}"
+    ]
+  }
+}
