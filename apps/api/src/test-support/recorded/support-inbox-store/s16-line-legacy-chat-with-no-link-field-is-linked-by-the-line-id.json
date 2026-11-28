@@ -1,0 +1,92 @@
+{
+  "call": {
+    "method": "ingestLineWebhook",
+    "userId": "U-made-up-line-member",
+    "id": "made-up-line-7"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "accepted": 1
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "log",
+        "support.inbound channel=line_oa"
+      ]
+    ],
+    "threads": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64c000000000000000000052"
+          },
+          "channel": "line_oa",
+          "channel_user_id": "U-made-up-line-member",
+          "status": "open",
+          "last_inbound_at": {
+            "$date": "2026-11-15T04:59:00.000Z"
+          },
+          "retain_until": {
+            "$date": "2028-11-14T04:59:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "last_message_at": {
+            "$date": "2026-11-15T04:59:00.000Z"
+          },
+          "messaging_window_ends_at": null,
+          "gogocash_user_id": {
+            "$oid": "64a1000000000000000000c3"
+          },
+          "linked_how": "id_line"
+        }
+      }
+    ],
+    "messages": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000001"
+          },
+          "thread_id": {
+            "$oid": "64c000000000000000000052"
+          },
+          "channel": "line_oa",
+          "provider_message_id": "made-up-line-7",
+          "direction": "inbound",
+          "body": "made up old chat",
+          "sent_by_admin_id": null,
+          "kind": "text",
+          "system_code": null,
+          "system_vars": null,
+          "topic": null,
+          "context": null,
+          "outcome": null,
+          "sender_display_name": null,
+          "delivery_kind": null,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "notes": [],
+    "commands": [
+      "{\"find\":\"support_messages\",\"filter\":{\"channel\":\"line_oa\",\"provider_message_id\":\"made-up-line-7\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"findAndModify\":\"support_threads\",\"query\":{\"channel\":\"line_oa\",\"channel_user_id\":\"U-made-up-line-member\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$max\":{\"retain_until\":{\"$date\":\"2028-11-14T04:59:00.000Z\"}},\"$setOnInsert\":{\"channel\":\"line_oa\",\"channel_user_id\":\"U-made-up-line-member\",\"gogocash_user_id\":null,\"linked_how\":null,\"status\":\"open\",\"last_inbound_at\":{\"$date\":\"2026-11-15T04:59:00.000Z\"},\"messaging_window_ends_at\":null,\"last_message_at\":{\"$date\":\"2026-11-15T04:59:00.000Z\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0,\"member_last_read_at\":null,\"member_last_read_id\":null,\"staff_last_read_at\":null,\"last_member_push_at\":null,\"last_auto_ack_at\":null,\"closed_at\":null,\"closed_by_admin_id\":null,\"resolved_via\":null,\"csat\":null,\"support_blocked_until\":null,\"support_block\":null,\"staff_marked_unread\":null,\"staff_following\":null,\"staff_alerts_muted\":null,\"assigned_admin_id\":null}}}",
+      "{\"insert\":\"support_messages\",\"documents\":[{\"thread_id\":{\"$oid\":\"64c000000000000000000052\"},\"channel\":\"line_oa\",\"provider_message_id\":\"made-up-line-7\",\"direction\":\"inbound\",\"body\":\"made up old chat\",\"sent_by_admin_id\":null,\"kind\":\"text\",\"system_code\":null,\"system_vars\":null,\"topic\":null,\"context\":null,\"outcome\":null,\"sender_display_name\":null,\"delivery_kind\":null,\"_id\":{\"$oid\":\"6af93c500102030405000001\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "{\"findAndModify\":\"support_threads\",\"query\":{\"channel\":\"line_oa\",\"channel_user_id\":\"U-made-up-line-member\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$setOnInsert\":{\"_id\":{\"$oid\":\"64c000000000000000000052\"},\"gogocash_user_id\":null,\"linked_how\":null,\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0,\"member_last_read_at\":null,\"member_last_read_id\":null,\"staff_last_read_at\":null,\"last_member_push_at\":null,\"last_auto_ack_at\":null,\"closed_at\":null,\"closed_by_admin_id\":null,\"resolved_via\":null,\"csat\":null,\"support_blocked_until\":null,\"support_block\":null,\"staff_marked_unread\":null,\"staff_following\":null,\"staff_alerts_muted\":null,\"assigned_admin_id\":null},\"$max\":{\"last_message_at\":{\"$date\":\"2026-11-15T04:59:00.000Z\"},\"retain_until\":{\"$date\":\"2028-11-14T04:59:00.000Z\"}},\"$set\":{\"last_inbound_at\":{\"$date\":\"2026-11-15T04:59:00.000Z\"},\"messaging_window_ends_at\":null,\"status\":\"open\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}",
+      "{\"find\":\"users\",\"filter\":{\"id_line\":\"U-made-up-line-member\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64c000000000000000000052\"}},\"u\":{\"$set\":{\"gogocash_user_id\":{\"$oid\":\"64a1000000000000000000c3\"},\"linked_how\":\"id_line\"}}}],\"ordered\":true}"
+    ]
+  }
+}
