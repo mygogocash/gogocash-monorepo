@@ -29,17 +29,17 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2517 | 427 | - | - | - |
-| Moved, in adapter files | 1287 | 180 | - | - | - |
-| Remaining | 1230 | 247 | 209.3 | 215.7 | 465.4 |
+| All model calls | 2503 | 427 | - | - | - |
+| Moved, in adapter files | 1293 | 180 | - | - | - |
+| Remaining | 1210 | 247 | 206.3 | 212.7 | 458.7 |
 | Remaining, in locked files | 707 | 152 | 121.3 | 125.1 | 269.8 |
-| Remaining, not in locked files | 523 | 95 | 88.0 | 90.7 | 195.6 |
+| Remaining, not in locked files | 503 | 95 | 85.0 | 87.6 | 189.0 |
 | Remaining, in folders on the lint list | 78 | 4 | 12.1 | 12.5 | 26.9 |
-| Remaining, in folders not on the lint list | 1152 | 243 | 197.2 | 203.3 | 438.5 |
+| Remaining, in folders not on the lint list | 1132 | 243 | 194.2 | 200.2 | 431.9 |
 
-Totals: 2517 model calls in 98 folders, 1287 moved (in adapter files), 1230 remaining, 247 of them passing a session, 707 remaining in locked files, 78 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 209.3, 215.7, 465.4.
+Totals: 2503 model calls in 98 folders, 1293 moved (in adapter files), 1210 remaining, 247 of them passing a session, 707 remaining in locked files, 78 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 206.3, 212.7, 458.7.
 
-Also: 211 distinct model names in 306 files.
+Also: 211 distinct model names in 307 files.
 
 ## Options
 
@@ -50,11 +50,11 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 1230 | 247 | 707 | 57.5 | 209.3 | 215.7 | 465.4 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 523 | 95 | 0 | 0.0 | 88.0 | 90.7 | 195.6 |
+| a. All remaining calls | Every call not yet in an adapter file | 1210 | 247 | 707 | 58.4 | 206.3 | 212.7 | 458.7 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 503 | 95 | 0 | 0.0 | 85.0 | 87.6 | 189.0 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 707 | 152 | 707 | 100.0 | 121.3 | 125.1 | 269.8 |
 | c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 156 | 0 | 9 | 5.8 | 23.3 | 24.1 | 51.9 |
-| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1074 | 247 | 698 | 65.0 | 186.0 | 191.7 | 413.5 |
+| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1054 | 247 | 698 | 66.2 | 183.0 | 188.6 | 406.8 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
 
@@ -78,8 +78,8 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | --- | --- | --- | --- |
 | withdraw | 199 | 20 | 9.9 |
 | point | 179 | 16 | 11.2 |
-| user | 119 | 26 | 4.6 |
 | brand | 100 | 11 | 9.1 |
+| user | 99 | 26 | 3.8 |
 | catalog | 60 | 9 | 6.7 |
 | admin | 52 | 11 | 4.7 |
 | admin/referrals | 51 | 11 | 4.6 |
@@ -93,8 +93,8 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | withdraw | 199 | 0 | 199 | 66 | 20 | 13 | yes | no | 36.5 | 37.6 | 81.2 |  |
 | point | 188 | 9 | 179 | 12 | 16 | 18 | yes | no | 28.0 | 28.9 | 62.3 |  |
-| user | 138 | 19 | 119 | 6 | 30 | 22 | partly (33) | no | 18.4 | 19.0 | 41.0 |  |
 | admin | 131 | 79 | 52 | 22 | 23 | 12 | no | no | 10.0 | 10.3 | 22.3 |  |
+| user | 124 | 25 | 99 | 6 | 30 | 23 | partly (33) | no | 15.4 | 15.9 | 34.3 |  |
 | policy | 112 | 102 | 10 | 10 | 10 | 8 | no | no | 2.5 | 2.6 | 5.6 |  |
 | involve | 108 | 87 | 21 | 3 | 14 | 14 | no | no | 3.4 | 3.6 | 7.7 |  |
 | support-inbox | 104 | 71 | 33 | 0 | 9 | 14 | no | partly (33 direct calls left) | 4.9 | 5.1 | 11.0 |  |
@@ -232,7 +232,30 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | point | Deeplink | 1 | 0 |
 | point | MembershipTier | 1 | 1 |
 | point | referralPayoutModel | 1 | 0 |
-| user | User | 71 | 6 |
+| admin | Offer | 29 | 4 |
+| admin | User | 12 | 4 |
+| admin | Withdraw | 12 | 5 |
+| admin | Conversion | 11 | 0 |
+| admin | UserAdmin | 11 | 6 |
+| admin | AdminToken | 8 | 1 |
+| admin | FeeRate | 7 | 2 |
+| admin | Category | 6 | 2 |
+| admin | UserMyCashback | 6 | 0 |
+| admin | AdminInviteState | 4 | 0 |
+| admin | BrandTermsVersion | 4 | 2 |
+| admin | LandingRailConfig | 4 | 0 |
+| admin | TopBrandConfig | 3 | 0 |
+| admin | Banner | 2 | 0 |
+| admin | Brand | 2 | 0 |
+| admin | WithdrawMethod | 2 | 2 |
+| admin | pageModel | 2 | 0 |
+| admin | Deeplink | 1 | 0 |
+| admin | GoGoPassBenefitRedemption | 1 | 1 |
+| admin | InvolveShop | 1 | 0 |
+| admin | WithdrawFeeCoupon | 1 | 1 |
+| admin | WithdrawFeeCouponRedemption | 1 | 1 |
+| admin | legacyModel | 1 | 0 |
+| user | User | 57 | 6 |
 | user | visitModel | 11 | 0 |
 | user | userModel | 6 | 0 |
 | user | ReferralClaim | 5 | 0 |
@@ -262,29 +285,6 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | user | WithdrawMethod | 1 | 0 |
 | user | entryModel | 1 | 0 |
 | user | questOutboxModel | 1 | 0 |
-| admin | Offer | 29 | 4 |
-| admin | User | 12 | 4 |
-| admin | Withdraw | 12 | 5 |
-| admin | Conversion | 11 | 0 |
-| admin | UserAdmin | 11 | 6 |
-| admin | AdminToken | 8 | 1 |
-| admin | FeeRate | 7 | 2 |
-| admin | Category | 6 | 2 |
-| admin | UserMyCashback | 6 | 0 |
-| admin | AdminInviteState | 4 | 0 |
-| admin | BrandTermsVersion | 4 | 2 |
-| admin | LandingRailConfig | 4 | 0 |
-| admin | TopBrandConfig | 3 | 0 |
-| admin | Banner | 2 | 0 |
-| admin | Brand | 2 | 0 |
-| admin | WithdrawMethod | 2 | 2 |
-| admin | pageModel | 2 | 0 |
-| admin | Deeplink | 1 | 0 |
-| admin | GoGoPassBenefitRedemption | 1 | 1 |
-| admin | InvolveShop | 1 | 0 |
-| admin | WithdrawFeeCoupon | 1 | 1 |
-| admin | WithdrawFeeCouponRedemption | 1 | 1 |
-| admin | legacyModel | 1 | 0 |
 | policy | Category | 27 | 20 |
 | policy | PolicyCategorySource | 19 | 16 |
 | policy | PolicyLifecycleCommand | 19 | 16 |

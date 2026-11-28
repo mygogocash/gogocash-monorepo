@@ -8,38 +8,38 @@
     "locked calls": "Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder."
   },
   "counts": {
-    "model calls": 2517,
+    "model calls": 2503,
     "model calls that pass a session": 427,
     "module folders": 98,
     "distinct models": 211,
-    "files with a model call": 306
+    "files with a model call": 307
   },
   "options": {
     "rows": [
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 1230,
+        "calls": 1210,
         "passingSession": 247,
         "lockedCalls": 707,
-        "lockedPercent": "57.5",
+        "lockedPercent": "58.4",
         "parts": [
-          "209.3",
-          "215.7",
-          "465.4"
+          "206.3",
+          "212.7",
+          "458.7"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 523,
+        "calls": 503,
         "passingSession": 95,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "88.0",
-          "90.7",
-          "195.6"
+          "85.0",
+          "87.6",
+          "189.0"
         ]
       },
       {
@@ -71,14 +71,14 @@
       {
         "option": "c2. Remaining, in folders with a session call",
         "scope": "Folders with at least one call that passes a session",
-        "calls": 1074,
+        "calls": 1054,
         "passingSession": 247,
         "lockedCalls": 698,
-        "lockedPercent": "65.0",
+        "lockedPercent": "66.2",
         "parts": [
-          "186.0",
-          "191.7",
-          "413.5"
+          "183.0",
+          "188.6",
+          "406.8"
         ]
       }
     ],
@@ -150,16 +150,16 @@
         "ratio": "11.2"
       },
       {
-        "folder": "user",
-        "calls": 119,
-        "models": 26,
-        "ratio": "4.6"
-      },
-      {
         "folder": "brand",
         "calls": 100,
         "models": 11,
         "ratio": "9.1"
+      },
+      {
+        "folder": "user",
+        "calls": 99,
+        "models": 26,
+        "ratio": "3.8"
       },
       {
         "folder": "catalog",
