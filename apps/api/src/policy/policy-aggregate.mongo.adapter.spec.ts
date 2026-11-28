@@ -799,4 +799,409 @@ describe('MongoPolicyAggregateAdapter: the calls it sends (#6462 Part 12)', () =
       'Category.find[name_normalized,_id,$or]',
     ]);
   });
+
+  describe('the save commit (#6462 Part 12B)', () => {
+    const id = new Types.ObjectId(CATEGORY_HEX);
+    const ASSET = { url: 'https://media.example/b.png', object_key: 'k/b.png' };
+    const writeOptions = (extra: Record<string, unknown> = {}) => ({
+      ...extra,
+      session,
+    });
+    const upsert = (
+      model: string,
+      filter: Record<string, unknown>,
+      change: Record<string, unknown>,
+      options: Record<string, unknown>,
+    ) => ({
+      model,
+      method: 'findOneAndUpdate',
+      args: [filter, change, options],
+      chain: lean,
+    });
+
+    it('ownedCommand sends the fenced processing filter, with no media without an upload and the confirmed object key with one, in the session', async () => {
+      const { adapter, calls } = harness({
+        'PolicyLifecycleCommand.findOne': { _id: ROW_ID },
+      });
+
+      expect(await adapter.ownedCommand(FENCE, null, tx)).toEqual({
+        _id: ROW_ID.toHexString(),
+      });
+      await adapter.ownedCommand(FENCE, { object_key: 'k/b.png' }, tx);
+
+      expect(wire(calls)).toBe(
+        wire([
+          {
+            model: 'PolicyLifecycleCommand',
+            method: 'findOne',
+            args: [
+              {
+                ...FENCE,
+                status: 'processing',
+                'planned_asset.object_key': { $exists: false },
+                upload_state: { $exists: false },
+              },
+            ],
+            chain: inSession,
+          },
+          {
+            model: 'PolicyLifecycleCommand',
+            method: 'findOne',
+            args: [
+              {
+                ...FENCE,
+                status: 'processing',
+                upload_state: 'confirmed',
+                'planned_asset.object_key': 'k/b.png',
+              },
+            ],
+            chain: inSession,
+          },
+        ]),
+      );
+      expect((calls[0].chain[0].args[0] as unknown) === session).toBe(true);
+    });
+
+    it('activeCategoryInRun and categoryPolicyInRun send their findOne by the category ObjectId, in the session, and answer plain rows', async () => {
+      const { adapter, calls } = harness({
+        'Category.findOne': { _id: ROW_ID },
+        'Policy.findOne': { _id: ROW_ID, category_id: ROW_ID },
+      });
+
+      expect(await adapter.activeCategoryInRun(CATEGORY_HEX, tx)).toEqual({
+        _id: ROW_ID.toHexString(),
+      });
+      expect(await adapter.categoryPolicyInRun(CATEGORY_HEX, tx)).toEqual({
+        _id: ROW_ID.toHexString(),
+        category_id: ROW_ID.toHexString(),
+      });
+
+      expect(wire(calls)).toBe(
+        wire([
+          {
+            model: 'Category',
+            method: 'findOne',
+            args: [{ _id: id, ...activeLifecycle }],
+            chain: inSession,
+          },
+          {
+            model: 'Policy',
+            method: 'findOne',
+            args: [{ category_id: id }],
+            chain: inSession,
+          },
+        ]),
+      );
+    });
+
+    it('createCategory sends create([category, the id an ObjectId, active at revision 1, the banner and its asset only when given], { session }) and answers the plain row', async () => {
+      const { adapter, calls } = harness();
+
+      const withBanner = await adapter.createCategory(
+        {
+          category_id: CATEGORY_HEX,
+          name: 'Travel',
+          name_normalized: 'travel',
+          icon_key: 'travel',
+          banner: { url: ASSET.url, asset: ASSET },
+        },
+        tx,
+      );
+      await adapter.createCategory(
+        {
+          category_id: CATEGORY_HEX,
+          name: 'Travel',
+          name_normalized: 'travel',
+          icon_key: 'travel',
+          banner: null,
+        },
+        tx,
+      );
+
+      const base = {
+        _id: id,
+        name: 'Travel',
+        name_normalized: 'travel',
+        icon_key: 'travel',
+        lifecycle_status: 'active',
+        revision: 1,
+      };
+      expect(wire(calls)).toBe(
+        wire([
+          {
+            model: 'Category',
+            method: 'create',
+            args: [
+              [{ ...base, banner: ASSET.url, banner_asset: ASSET }],
+              { session },
+            ],
+            chain: [],
+          },
+          {
+            model: 'Category',
+            method: 'create',
+            args: [[base], { session }],
+            chain: [],
+          },
+        ]),
+      );
+      expect(withBanner._id).toBe(CATEGORY_HEX);
+      expect(withBanner.banner_asset).toEqual(ASSET);
+    });
+
+    it('editCategory sends the active-category filter, $set in the built order with the banner last and only when given, $inc revision, after, in the session', async () => {
+      const { adapter, calls } = harness({
+        'Category.findOneAndUpdate': { _id: ROW_ID },
+      });
+      const edit = {
+        name: 'Travel',
+        name_normalized: 'travel',
+        icon_key: 'travel',
+      };
+
+      expect(
+        await adapter.editCategory(
+          CATEGORY_HEX,
+          { ...edit, banner: { url: ASSET.url, asset: ASSET } },
+          tx,
+        ),
+      ).toEqual({ _id: ROW_ID.toHexString() });
+      await adapter.editCategory(CATEGORY_HEX, { ...edit, banner: null }, tx);
+
+      const set = { ...edit, lifecycle_status: 'active' };
+      const filter = { _id: id, ...activeLifecycle };
+      expect(wire(calls)).toBe(
+        wire([
+          upsert(
+            'Category',
+            filter,
+            {
+              $set: { ...set, banner: ASSET.url, banner_asset: ASSET },
+              $inc: { revision: 1 },
+            },
+            { returnDocument: 'after', session },
+          ),
+          upsert(
+            'Category',
+            filter,
+            { $set: set, $inc: { revision: 1 } },
+            { returnDocument: 'after', session },
+          ),
+        ]),
+      );
+    });
+
+    it('savePolicy sends the category filter, the change as given, and upsert, after, setDefaultsOnInsert, session in that order', async () => {
+      const { adapter, calls } = harness({
+        'Policy.findOneAndUpdate': { _id: ROW_ID, category_id: id },
+      });
+      const change = {
+        $set: { terms: { a: 1 } },
+        $unset: { banner: 1 as const },
+      };
+
+      expect(await adapter.savePolicy(CATEGORY_HEX, change, tx)).toEqual({
+        _id: ROW_ID.toHexString(),
+        category_id: CATEGORY_HEX,
+      });
+
+      expect(wire(calls)).toBe(
+        wire([
+          upsert('Policy', { category_id: id }, change, {
+            upsert: true,
+            returnDocument: 'after',
+            setDefaultsOnInsert: true,
+            session,
+          }),
+        ]),
+      );
+      expect(calls[0].args[1]).toBe(change);
+    });
+
+    it('savePolicy answers an empty row when the store answers none, as the service read it', async () => {
+      const { adapter } = harness();
+
+      expect(await adapter.savePolicy(CATEGORY_HEX, { $set: {} }, tx)).toEqual(
+        {},
+      );
+    });
+
+    it('saveSource sends the policy-admin identity filter, $set the request key and active, $setOnInsert the identity, upsert, after, session', async () => {
+      const { adapter, calls } = harness();
+
+      expect(
+        await adapter.saveSource(CATEGORY_HEX, 'travel', 'req-1', tx),
+      ).toBeUndefined();
+
+      expect(wire(calls)).toBe(
+        wire([
+          upsert(
+            'PolicyCategorySource',
+            { category_id: id, source: 'policy-admin', source_key: 'travel' },
+            {
+              $set: { request_key: 'req-1', active: true },
+              $setOnInsert: {
+                category_id: id,
+                source: 'policy-admin',
+                source_key: 'travel',
+                tombstoned: false,
+                revision: 1,
+              },
+            },
+            { upsert: true, returnDocument: 'after', session },
+          ),
+        ]),
+      );
+    });
+
+    it('commitCommand sends the fenced processing filter, with the confirmed object key only with an upload, $set committed and the response, $unset four, after, in the session', async () => {
+      const { adapter, calls } = harness({
+        'PolicyLifecycleCommand.findOneAndUpdate': { _id: ROW_ID },
+      });
+      const response = { category: { name: 'Travel' } };
+
+      expect(await adapter.commitCommand(FENCE, null, response, tx)).toEqual({
+        _id: ROW_ID.toHexString(),
+      });
+      await adapter.commitCommand(
+        FENCE,
+        { object_key: 'k/b.png' },
+        response,
+        tx,
+      );
+
+      const change = {
+        $set: { status: 'committed', response },
+        $unset: {
+          lease_expires_at: 1,
+          compensation_token: 1,
+          compensation_claimed_at: 1,
+          last_error: 1,
+        },
+      };
+      expect(wire(calls)).toBe(
+        wire([
+          update(
+            { ...FENCE, status: 'processing' },
+            change,
+            writeOptions({ returnDocument: 'after' }),
+          ),
+          update(
+            {
+              ...FENCE,
+              status: 'processing',
+              upload_state: 'confirmed',
+              'planned_asset.object_key': 'k/b.png',
+            },
+            change,
+            writeOptions({ returnDocument: 'after' }),
+          ),
+        ]),
+      );
+      expect(calls[0].args[1]).toEqual(change);
+    });
+
+    it('each write that can meet a unique key turns a duplicate into DuplicateKeyError and poisons the token; any other error leaves as it is and the token lives', async () => {
+      const duplicate = Object.assign(new Error('E11000 duplicate key'), {
+        code: 11000,
+      });
+      const other = Object.assign(new Error('operation exceeded time limit'), {
+        code: 50,
+      });
+      const edit = {
+        name: 'Travel',
+        name_normalized: 'travel',
+        icon_key: 'travel',
+        banner: null,
+      };
+      const writes: Array<
+        [
+          string,
+          (
+            adapter: MongoPolicyAggregateAdapter,
+            t: TransactionToken,
+          ) => Promise<unknown>,
+        ]
+      > = [
+        [
+          'Category.create',
+          (adapter, t) =>
+            adapter.createCategory({ ...edit, category_id: CATEGORY_HEX }, t),
+        ],
+        [
+          'Category.findOneAndUpdate',
+          (adapter, t) => adapter.editCategory(CATEGORY_HEX, edit, t),
+        ],
+        [
+          'Policy.findOneAndUpdate',
+          (adapter, t) => adapter.savePolicy(CATEGORY_HEX, { $set: {} }, t),
+        ],
+        [
+          'PolicyCategorySource.findOneAndUpdate',
+          (adapter, t) => adapter.saveSource(CATEGORY_HEX, 'travel', 'r', t),
+        ],
+      ];
+
+      for (const [key, write] of writes) {
+        const poisoned = client.startSession();
+        poisoned.startTransaction();
+        const token = mongoTokenFor(poisoned);
+        const error = await write(
+          harness({ [key]: duplicate }).adapter,
+          token,
+        ).then(
+          () => undefined,
+          (reason: unknown) => reason,
+        );
+        expect(error).toBeInstanceOf(DuplicateKeyError);
+        expect((error as DuplicateKeyError).cause).toBe(duplicate);
+        expect(() => mongoSessionOf(token)).toThrow(error as Error);
+        await poisoned.endSession();
+
+        const live = client.startSession();
+        live.startTransaction();
+        const liveToken = mongoTokenFor(live);
+        await expect(
+          write(harness({ [key]: other }).adapter, liveToken),
+        ).rejects.toBe(other);
+        expect(mongoSessionOf(liveToken)).toBe(live);
+        await live.endSession();
+      }
+    });
+
+    it('every read and write of the commit leaves a store failure as the store threw it', async () => {
+      const down = Object.assign(new Error('store down'), { code: 6 });
+      const { adapter } = harness({
+        'PolicyLifecycleCommand.findOne': down,
+        'PolicyLifecycleCommand.findOneAndUpdate': down,
+        'Category.findOne': down,
+        'Category.findOneAndUpdate': down,
+        'Category.create': down,
+        'Policy.findOne': down,
+        'Policy.findOneAndUpdate': down,
+        'PolicyCategorySource.findOneAndUpdate': down,
+      });
+      const edit = {
+        name: 'n',
+        name_normalized: 'n',
+        icon_key: 'travel',
+        banner: null,
+      };
+
+      for (const call of [
+        () => adapter.ownedCommand(FENCE, null, tx),
+        () => adapter.activeCategoryInRun(CATEGORY_HEX, tx),
+        () => adapter.categoryPolicyInRun(CATEGORY_HEX, tx),
+        () =>
+          adapter.createCategory({ ...edit, category_id: CATEGORY_HEX }, tx),
+        () => adapter.editCategory(CATEGORY_HEX, edit, tx),
+        () => adapter.savePolicy(CATEGORY_HEX, { $set: {} }, tx),
+        () => adapter.saveSource(CATEGORY_HEX, 'n', 'r', tx),
+        () => adapter.commitCommand(FENCE, null, {}, tx),
+      ]) {
+        await expect(call()).rejects.toBe(down);
+      }
+      expect(mongoSessionOf(tx)).toBe(session);
+    });
+  });
 });
