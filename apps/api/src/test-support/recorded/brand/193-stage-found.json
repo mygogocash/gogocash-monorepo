@@ -1,0 +1,70 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand/00000000000000000000000d/product-imports",
+    "body": {
+      "integration_id": "00000000000000000000006f",
+      "external_product_id": "sku-staged",
+      "partner_title": "Staged Title"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "417",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1a1-sTQClMPr5OYFksvmcFFJ48+AkJI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "__v": 0,
+      "_id": "6af93c500604060401000001",
+      "brand_id": "00000000000000000000000d",
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "external_product_id": "sku-staged",
+      "integration_id": "00000000000000000000006f",
+      "partner_availability": "unknown",
+      "partner_last_sync_state": "succeeded",
+      "partner_last_synced_at": "2026-11-15T05:00:00.000Z",
+      "partner_title": "Staged Title",
+      "status": "pending_review",
+      "updatedAt": "2026-11-15T05:00:00.000Z"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000001"
+          },
+          "external_product_id": "sku-staged",
+          "brand_id": {
+            "$oid": "00000000000000000000000d"
+          },
+          "integration_id": {
+            "$oid": "00000000000000000000006f"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "partner_availability": "unknown",
+          "partner_last_sync_state": "succeeded",
+          "partner_last_synced_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "partner_title": "Staged Title",
+          "status": "pending_review",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "admin_activity_events": []
+  }
+}

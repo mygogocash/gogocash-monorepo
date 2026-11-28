@@ -1,0 +1,36 @@
+{
+  "call": {
+    "method": "adminStatus",
+    "questId": "6403a5010000000000000001",
+    "policy": "not_tracked"
+  },
+  "output": {
+    "answered": {
+      "quest_id": "6403a5010000000000000001",
+      "configured": false,
+      "mode": "live"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "quests",
+        "command": {
+          "find": "quests",
+          "filter": {
+            "_id": {
+              "$oid": "6403a5010000000000000001"
+            }
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      }
+    ],
+    "logs": [],
+    "jobs": [],
+    "states": [],
+    "events": [],
+    "projections": []
+  }
+}

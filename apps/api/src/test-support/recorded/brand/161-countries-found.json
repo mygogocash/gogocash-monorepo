@@ -1,0 +1,89 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/brand/00000000000000000000000a/countries",
+    "body": {
+      "countries": [
+        "TH"
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "70",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"46-BXcXNPI+QuOxaWKG2JiLoucjYbA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "00000000000000000000000a",
+      "countries": [
+        "TH"
+      ],
+      "worldwide": false
+    }
+  },
+  "effects": {
+    "brands": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "00000000000000000000000a"
+          },
+          "brand_name": "80 Clean",
+          "brand_slug": "clean-shop",
+          "default_country": "Thailand",
+          "is_global": false,
+          "disabled": false,
+          "route_mode": "legacy",
+          "categories": [],
+          "description": "",
+          "createdAt": {
+            "$date": "2026-11-15T05:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "countries": [
+            "TH"
+          ]
+        }
+      }
+    ],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000001"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "brand.countries.updated",
+          "entity_type": "brand",
+          "entity_id": "00000000000000000000000a",
+          "summary": "Set the brand countries to TH (was not set)",
+          "metadata": {
+            "market": "TH",
+            "scope_kind": "hq",
+            "brand_name": "80 Clean",
+            "countries_before": null,
+            "countries": [
+              "TH"
+            ],
+            "worldwide": false
+          }
+        }
+      }
+    ]
+  }
+}

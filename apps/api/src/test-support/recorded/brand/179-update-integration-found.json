@@ -1,0 +1,136 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/brand/000000000000000000000003/integrations/000000000000000000000067",
+    "body": {
+      "commission_store": 4
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1126",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"466-VBwIKT/iU2IIxcpNk76i9vw6zw8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "merchant_domains": [],
+      "is_require_approval": 0,
+      "tracking_period_mode": "auto",
+      "flow_type": "three_step",
+      "marketplace_store_offer": false,
+      "commissions": [],
+      "special_commissions": [],
+      "extra_point": 1,
+      "product_type": [],
+      "upsize_start_date": null,
+      "upsize_end_date": null,
+      "upsize_start_time": null,
+      "upsize_end_time": null,
+      "upsize_special_commission": null,
+      "upsize_max_cap": null,
+      "partner_last_sync_state": "never",
+      "affiliate_network_id": null,
+      "deeplink_store_id": null,
+      "is_global": false,
+      "is_platform": false,
+      "_id": "000000000000000000000067",
+      "brand_id": "000000000000000000000003",
+      "offer_id": 103,
+      "merchant_id": 700103,
+      "offer_name": "10 Alpha Thailand",
+      "offer_name_display": "10 Alpha Thailand",
+      "source": "manual",
+      "status": "approved",
+      "disabled": false,
+      "partner_availability": "available",
+      "cashback_allowed": true,
+      "countries": "Thailand",
+      "countries_iso": [
+        "TH"
+      ],
+      "currency": "THB",
+      "tracking_link": "https://shop.example/tracked",
+      "sync_mode": "manual",
+      "createdAt": "2026-11-15T05:02:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "commission_store": 4,
+      "competitor_rates": [],
+      "logo": "",
+      "logo_desktop": "",
+      "logo_mobile": "",
+      "logo_circle": "",
+      "banner": "",
+      "banner_mobile": ""
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000000067"
+          },
+          "brand_id": {
+            "$oid": "000000000000000000000003"
+          },
+          "offer_id": 103,
+          "merchant_id": 700103,
+          "offer_name": "10 Alpha Thailand",
+          "offer_name_display": "10 Alpha Thailand",
+          "partner_display_name": "10 Alpha Thailand",
+          "source": "manual",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "currency": "THB",
+          "tracking_link": "https://shop.example/tracked",
+          "sync_mode": "manual",
+          "createdAt": {
+            "$date": "2026-11-15T05:02:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "commission_store": 4
+        }
+      }
+    ],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000002"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "brand.integration.updated",
+          "entity_type": "affiliate_integration",
+          "entity_id": "000000000000000000000067",
+          "summary": "Updated affiliate integration commercial state",
+          "metadata": {
+            "brand_id": "000000000000000000000003",
+            "fields": [
+              "commission_store"
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

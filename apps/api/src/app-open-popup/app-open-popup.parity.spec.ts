@@ -66,6 +66,24 @@ const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     decision:
       'None while the service writes popup fields it has already validated. Decide whether the port must refuse it on both stores if a later caller can send one.',
   },
+  {
+    id: 'write-time-casting',
+    reason:
+      'P1. A popup written with a padded popup_id, an extra key and no platforms is trimmed, stripped and given the platforms default by Mongoose. PostgreSQL stores that JSON as given.',
+    decision: 'the service never sends this',
+  },
+  {
+    id: 'key-without-market',
+    reason:
+      'P2. A stored set keyed VN with no market makes replaceMarketSet(VN) throw E11000 on MongoDB. PostgreSQL overwrites that row and sets market VN.',
+    decision: 'the service never sends this',
+  },
+  {
+    id: 'default-key-beside-legacy',
+    reason:
+      "P3. replaceMarketSet('default') beside the legacy singleton throws E11000 on MongoDB. PostgreSQL turns that singleton into market default with the new popups, and findThSet then answers it.",
+    decision: 'the service never sends this',
+  },
 ];
 
 // First, before any reason to skip: an empty or unusable POSTGRES_TEST_URL
@@ -119,6 +137,11 @@ const CUSTOM = popup({
   popup_id: 'pop-custom',
   order: 2,
   platforms: ['android', 'ios'],
+});
+const WITH_DEFAULT = popup({
+  popup_id: 'pop-default',
+  link: 'default-platforms',
+  platforms: ['web', 'ios', 'android'],
 });
 
 type StoredRow = { key: string; market?: string; popups: AppOpenPopupRow[] };
@@ -216,11 +239,15 @@ const SCENARIOS: Scenario[] = [
   {
     name: 'platforms keeps its default and its array through a round trip',
     run: async (port) => {
-      await port.replaceMarketSet('VN', [VN, CUSTOM]);
+      await port.replaceMarketSet('VN', [WITH_DEFAULT, VN, CUSTOM]);
     },
-    rows: [row('VN', [VN, CUSTOM], 'VN')],
+    rows: [row('VN', [WITH_DEFAULT, VN, CUSTOM], 'VN')],
     answers: answers({
-      marketVN: { key: 'VN', market: 'VN', popups: [VN, CUSTOM] },
+      marketVN: {
+        key: 'VN',
+        market: 'VN',
+        popups: [WITH_DEFAULT, VN, CUSTOM],
+      },
     }),
   },
   {
@@ -428,6 +455,9 @@ describeBoth('AppOpenPopupPort parity: MongoDB and PostgreSQL (#6410)', () => {
       expect(KNOWN_DIFFERENCES.map((item) => item.id)).toEqual([
         'mongo-store-fields',
         'nul-character',
+        'write-time-casting',
+        'key-without-market',
+        'default-key-beside-legacy',
       ]);
       for (const difference of KNOWN_DIFFERENCES) {
         expect(difference.reason).not.toBe('');
@@ -476,6 +506,71 @@ describeBoth('AppOpenPopupPort parity: MongoDB and PostgreSQL (#6410)', () => {
       expect(sqlStateOf(failure)).toBe('22P05');
       expect(await postgresStored()).toEqual([]);
       await expect(postgresPort.findMarketSet('VN')).resolves.toBeNull();
+    });
+
+    it('write-time-casting: Mongoose trims, drops an extra key and fills platforms; PostgreSQL stores the JSON', async () => {
+      const written = popup({ popup_id: ' pop-a ' }) as AppOpenPopupRow & {
+        extra?: string;
+        platforms?: AppOpenPopupRow['platforms'];
+      };
+      written.extra = 'kept-by-postgres';
+      delete written.platforms;
+      await mongoPort.replaceMarketSet('VN', [written]);
+      await postgresPort.replaceMarketSet('VN', [written]);
+      const mongoPopup = (await mongoStored())[0]?.popups[0] as Record<
+        string,
+        unknown
+      >;
+      const postgresPopup = (await postgresStored())[0]?.popups[0] as Record<
+        string,
+        unknown
+      >;
+      expect(mongoPopup.popup_id).toBe('pop-a');
+      expect(mongoPopup.platforms).toEqual(['web', 'ios', 'android']);
+      expect(mongoPopup).not.toHaveProperty('extra');
+      expect(postgresPopup.popup_id).toBe(' pop-a ');
+      expect(postgresPopup).not.toHaveProperty('platforms');
+      expect(postgresPopup.extra).toBe('kept-by-postgres');
+    });
+
+    it('key-without-market: replaceMarketSet(VN) throws E11000 on MongoDB and overwrites on PostgreSQL', async () => {
+      const oldPopups = [popup({ popup_id: 'pop-old' })];
+      const next = [popup({ popup_id: 'pop-new' })];
+      await sets.collection.insertOne({ key: 'VN', popups: oldPopups });
+      await pool.query(
+        `INSERT INTO "${schema}".${TABLE}
+           (key, popups, created_at, updated_at)
+         VALUES ('VN', $1::jsonb, now(), now())`,
+        [JSON.stringify(oldPopups)],
+      );
+      const failure = await mongoPort.replaceMarketSet('VN', next).then(
+        () => undefined,
+        (caught: unknown) => caught,
+      );
+      expect((failure as { code?: unknown }).code).toBe(11000);
+      await postgresPort.replaceMarketSet('VN', next);
+      expect(await postgresStored()).toEqual([row('VN', next, 'VN')]);
+      expect(await mongoStored()).toEqual([{ key: 'VN', popups: oldPopups }]);
+    });
+
+    it("default-key-beside-legacy: replaceMarketSet('default') throws E11000 on MongoDB and findThSet answers the rewritten row on PostgreSQL", async () => {
+      const legacy = [popup({ popup_id: 'pop-legacy' })];
+      const next = [popup({ popup_id: 'pop-named' })];
+      await mongoPort.replaceThSet(legacy);
+      await postgresPort.replaceThSet(legacy);
+      const failure = await mongoPort.replaceMarketSet('default', next).then(
+        () => undefined,
+        (caught: unknown) => caught,
+      );
+      expect((failure as { code?: unknown }).code).toBe(11000);
+      await postgresPort.replaceMarketSet('default', next);
+      expect(await postgresStored()).toEqual([row('default', next, 'default')]);
+      await expect(postgresPort.findThSet()).resolves.toEqual({
+        key: 'default',
+        market: 'default',
+        popups: next,
+      });
+      expect(await mongoStored()).toEqual([row('default', legacy)]);
     });
   });
 });

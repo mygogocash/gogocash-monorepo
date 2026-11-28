@@ -1,0 +1,64 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand/bulk-attach-tracking/preview",
+    "body": {
+      "rows": [
+        {
+          "brand_name": "87 Bulk Shop",
+          "tracking_link": "https://shop.example/c/6999675/1/16372",
+          "campaign_id": 16372
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "577",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"241-2P40LFhqkPHwcS6oVJOq3olIKXo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "matched": [
+        {
+          "row_index": 0,
+          "brand_name": "87 Bulk Shop",
+          "campaign_id": 16372,
+          "tracking_link": "https://shop.example/c/6999675/1/16372",
+          "status": "matched",
+          "will_attach_tracking": true,
+          "will_update_slug": false,
+          "will_update_commission": false,
+          "brand_id": "00000000000000000000000c",
+          "shop_visible": false
+        }
+      ],
+      "unmatched": [],
+      "already_has_link": [],
+      "commission_update": [],
+      "invalid": [],
+      "slug_blocked_visible": [],
+      "slug_conflict": [],
+      "summary": {
+        "total": 1,
+        "matched": 1,
+        "unmatched": 0,
+        "already_has_link": 0,
+        "commission_update": 0,
+        "invalid": 0,
+        "slug_blocked_visible": 0,
+        "slug_conflict": 0,
+        "slug_updates": 0
+      }
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}
