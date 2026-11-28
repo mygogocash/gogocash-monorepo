@@ -392,6 +392,104 @@ describeBoth(
       );
     });
 
+    it('distinct counts and a tap reason match, and a later write clears the reason', async () => {
+      const day = '2026-10-29';
+      const counts = {
+        programmes: 12,
+        judged: 7,
+        flagged: 3,
+        near_misses: 2,
+        shops_left_out: 5,
+        status: 'taps_unreadable' as const,
+      };
+      const stored = {
+        _id: day,
+        ...counts,
+        tap_read_reason: 'timeout' as const,
+      };
+      await both((port) =>
+        port.replaceDay(run({ ...counts, tap_read_reason: 'timeout' })),
+      );
+      await expectStored(1);
+      for (const port of [mongoPort, postgresPort]) {
+        await expect(port.findDay(day)).resolves.toEqual(
+          expect.objectContaining(stored),
+        );
+        const listed = await port.listNewest();
+        expect(listed).toEqual([expect.objectContaining(stored)]);
+      }
+      await sameDay(day);
+      expect((await postgresPort.listNewest()).map(canonRow)).toEqual(
+        (await mongoPort.listNewest()).map(canonRow),
+      );
+
+      await both((port) => port.replaceDay(run(counts)));
+      await expectStored(1);
+      for (const port of [mongoPort, postgresPort]) {
+        const found = await port.findDay(day);
+        expect(found).toEqual(expect.objectContaining(counts));
+        expect(found).not.toHaveProperty('tap_read_reason');
+        const listed = await port.listNewest();
+        expect(listed[0]).toEqual(expect.objectContaining(counts));
+        expect(listed[0]).not.toHaveProperty('tap_read_reason');
+      }
+      await sameDay(day);
+    });
+
+    it('deleteOlderThan leaves the cutoff and a later byte, and drops C and a', async () => {
+      await both(async (port) => {
+        for (const day of ['C', 'a', 'b', 'e']) {
+          await port.replaceDay(run({ _id: day, status: 'noop' }));
+        }
+        await port.deleteOlderThan('b');
+      });
+      for (const port of [mongoPort, postgresPort]) {
+        expect(await port.findDay('C')).toBeNull();
+        expect(await port.findDay('a')).toBeNull();
+        expect((await port.findDay('b'))?._id).toBe('b');
+        expect((await port.findDay('e'))?._id).toBe('e');
+        expect((await port.listNewest()).map((row) => row._id)).toEqual([
+          'e',
+          'b',
+        ]);
+      }
+      await expectStored(2);
+    });
+
+    it('listNewest orders a, B, then 2026-01-01 by bytes', async () => {
+      await both(async (port) => {
+        await port.replaceDay(run({ _id: 'a', status: 'noop' }));
+        await port.replaceDay(run({ _id: 'B', status: 'sent' }));
+        await port.replaceDay(run({ _id: '2026-01-01', status: 'failed' }));
+      });
+      await expectStored(3);
+      const order = ['a', 'B', '2026-01-01'];
+      expect((await mongoPort.listNewest()).map((row) => row._id)).toEqual(
+        order,
+      );
+      expect((await postgresPort.listNewest()).map((row) => row._id)).toEqual(
+        order,
+      );
+    });
+
+    it('drops a shop key the schema does not store', async () => {
+      const withExtra = {
+        ...shop(1),
+        not_a_column: 'drop-me',
+      } as ShopOrdersWatchRunShopWrite;
+      await both((port) => port.replaceDay(run({ shops: [withExtra] })));
+      await expectStored(1);
+      for (const port of [mongoPort, postgresPort]) {
+        const found = await port.findDay('2026-10-29');
+        const shops = found?.shops as Array<Record<string, unknown>>;
+        expect(shops).toHaveLength(1);
+        expect(shops[0]).not.toHaveProperty('not_a_column');
+        expect(shops[0]?.shop).toBe('Shop 1');
+        expect(shops[0]?.source).toBe('involve');
+      }
+      await sameDay('2026-10-29');
+    });
+
     describe('KNOWN_DIFFERENCES, pinned as each store behaves', () => {
       it('lists the differences with a reason and a decision each', () => {
         expect(KNOWN_DIFFERENCES.map((item) => item.id)).toEqual([

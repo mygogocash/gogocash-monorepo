@@ -65,7 +65,6 @@ import { SchedulerHeartbeatWatchdogService } from './scheduler-heartbeat-watchdo
 import { SchedulerHeartbeatWriter } from './scheduler-heartbeat.writer';
 import { PARTNER_ORDER_NOTICE_COLLECTION } from './schemas/partner-order-notice.schema';
 import { SCHEDULED_FLOW_HEALTH_COLLECTION } from './schemas/scheduled-flow-health.schema';
-import { SHOP_ORDERS_WATCH_RUN_COLLECTION } from './schemas/shop-orders-watch-run.schema';
 import { UNTAGGED_ORDER_ALERT_SETTINGS_COLLECTION } from './schemas/untagged-order-alert-settings.schema';
 import { ShopOrdersWatchService } from './shop-orders-watch.service';
 import { StuckMintReservationAlertService } from './stuck-mint-reservation-alert.service';
@@ -745,23 +744,23 @@ describeBoth(
     ])('%s', (name, req) => replay(name, req));
 
     it('seed a shop-orders-watch run older than retention', async () => {
-      await connection()
-        .collection(SHOP_ORDERS_WATCH_RUN_COLLECTION)
-        .insertOne({
-          _id: '2026-01-01' as unknown as Types.ObjectId,
-          ran_at: new Date('2026-01-01T05:00:00.000Z'),
-          mode: 'apply',
-          status: 'not_enough_history',
-          baseline_start: new Date('2025-12-01T17:00:00.000Z'),
-          recent_start: new Date('2025-12-15T17:00:00.000Z'),
-          recent_end: new Date('2025-12-22T17:00:00.000Z'),
-          programmes: 0,
-          judged: 0,
-          flagged: 0,
-          near_misses: 0,
-          shops: [],
-          shops_left_out: 0,
-        });
+      // The replay reads PostgreSQL. A MongoDB insert never reaches
+      // deleteOlderThan, so the prune in the next job would be vacuous.
+      await adapter!.replaceDay({
+        _id: '2026-01-01',
+        ran_at: new Date('2026-01-01T05:00:00.000Z'),
+        mode: 'apply',
+        status: 'not_enough_history',
+        baseline_start: new Date('2025-12-01T17:00:00.000Z'),
+        recent_start: new Date('2025-12-15T17:00:00.000Z'),
+        recent_end: new Date('2025-12-22T17:00:00.000Z'),
+        programmes: 0,
+        judged: 0,
+        flagged: 0,
+        near_misses: 0,
+        shops: [],
+        shops_left_out: 0,
+      });
     });
 
     it.each<[string, RecordedRequest]>([
@@ -882,5 +881,20 @@ describeBoth(
 
     it('47-heartbeat-watchdog-conflict', () =>
       replay('47-heartbeat-watchdog-conflict', job('heartbeat-watchdog')));
+
+    // The byte comparison above would also pass if the service never reached
+    // PostgreSQL and answered from somewhere else. This proves the accepted
+    // writes landed in the PostgreSQL table and not in MongoDB.
+    it('the replay wrote its rows to PostgreSQL and none to MongoDB', async () => {
+      const result = await pool.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM "${schema}".shop_orders_watch_runs`,
+      );
+      expect(Number(result.rows[0]?.count)).toBeGreaterThanOrEqual(1);
+      expect(
+        await connection()
+          .collection('shop_orders_watch_runs')
+          .countDocuments({}),
+      ).toBe(0);
+    });
   },
 );

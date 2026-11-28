@@ -635,6 +635,48 @@ describePostgres(
       });
     });
 
+    describe('distinct counts and a tap reason a later write clears', () => {
+      const port = () => new PostgresShopOrdersWatchRunsAdapter(prisma, schema);
+      const day = '2026-10-29';
+      const counts = {
+        programmes: 12,
+        judged: 7,
+        flagged: 3,
+        near_misses: 2,
+        shops_left_out: 5,
+        status: 'taps_unreadable' as const,
+      };
+
+      beforeEach(async () => {
+        await pool.query(`TRUNCATE "${schema}".${TABLE}`);
+      });
+
+      it('reads each count and tap_read_reason back, then clears the reason', async () => {
+        await port().replaceDay(
+          write({ ...counts, tap_read_reason: 'timeout' }),
+        );
+        const stored = {
+          _id: day,
+          ...counts,
+          tap_read_reason: 'timeout',
+        };
+        await expect(port().findDay(day)).resolves.toEqual(
+          expect.objectContaining(stored),
+        );
+        const listed = await port().listNewest();
+        expect(listed).toEqual([expect.objectContaining(stored)]);
+        expect(listed[0]).not.toHaveProperty('shops');
+
+        await port().replaceDay(write(counts));
+        const cleared = await port().findDay(day);
+        expect(cleared).toEqual(expect.objectContaining(counts));
+        expect(cleared).not.toHaveProperty('tap_read_reason');
+        const listedAgain = await port().listNewest();
+        expect(listedAgain[0]).toEqual(expect.objectContaining(counts));
+        expect(listedAgain[0]).not.toHaveProperty('tap_read_reason');
+      });
+    });
+
     describe('a read that fails does not answer empty', () => {
       it('listNewest throws when the second read rejects', async () => {
         let reads = 0;
@@ -692,6 +734,64 @@ describePostgres(
           );
         expect(error).toBeInstanceOf(Error);
         expect((error as Error).message).toBe('select failed');
+      });
+
+      it('listNewest throws when the first read rejects', async () => {
+        let reads = 0;
+        const tx = {
+          $queryRaw: async () => {
+            reads += 1;
+            if (reads === 1) throw new Error('set_config failed');
+            return [];
+          },
+          $executeRaw: async () => 0,
+        };
+        const client = {
+          $transaction: async (fn: (inner: typeof tx) => Promise<unknown>) =>
+            fn(tx),
+          $queryRaw: async () => [],
+          $executeRaw: async () => 0,
+        } as unknown as SpecPrismaClient;
+        const error = await new PostgresShopOrdersWatchRunsAdapter(
+          client,
+          'main',
+        )
+          .listNewest()
+          .then(
+            (rows) => rows,
+            (caught: unknown) => caught,
+          );
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toBe('set_config failed');
+      });
+
+      it('findDay throws when the first read rejects', async () => {
+        let reads = 0;
+        const tx = {
+          $queryRaw: async () => {
+            reads += 1;
+            if (reads === 1) throw new Error('set_config failed');
+            return [];
+          },
+          $executeRaw: async () => 0,
+        };
+        const client = {
+          $transaction: async (fn: (inner: typeof tx) => Promise<unknown>) =>
+            fn(tx),
+          $queryRaw: async () => [],
+          $executeRaw: async () => 0,
+        } as unknown as SpecPrismaClient;
+        const error = await new PostgresShopOrdersWatchRunsAdapter(
+          client,
+          'main',
+        )
+          .findDay('2026-10-29')
+          .then(
+            (row) => row,
+            (caught: unknown) => caught,
+          );
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toBe('set_config failed');
       });
     });
 
