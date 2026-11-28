@@ -728,6 +728,44 @@ describeLive('the deeplinks table on PostgreSQL (#6413 Part 5a)', () => {
     expect(await count()).toBe(0);
   });
 
+  it('refuses a stored value whose kind was left absent', async () => {
+    await expect(
+      insert({ id: hex(1), source: 'involve' }),
+    ).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'deeplinks_source_kind_agrees',
+    });
+    await expect(
+      insert({ id: hex(2), user_id: hex(11) }),
+    ).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'deeplinks_user_id_kind_agrees',
+    });
+    await expect(insert({ id: hex(3), offer_id: 501 })).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'deeplinks_offer_id_kind_agrees',
+    });
+    await expect(
+      insert({ id: hex(4), click_date: ['2026-11-18T17:00:00.000Z'] }),
+    ).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'deeplinks_click_date_kind_agrees',
+    });
+    await expect(
+      insert({ id: hex(5), destination_url: 'https://shop.example.invalid/x' }),
+    ).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'deeplinks_destination_url_kind_agrees',
+    });
+    await expect(
+      insert({ id: hex(6), destination_hash: 'abc' }),
+    ).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'deeplinks_destination_hash_kind_agrees',
+    });
+    expect(await count()).toBe(0);
+  });
+
   it('refuses a user id kind and an offer id kind that disagree', async () => {
     await expect(
       insert({ id: hex(1), user_id_kind: 'objectid' }),

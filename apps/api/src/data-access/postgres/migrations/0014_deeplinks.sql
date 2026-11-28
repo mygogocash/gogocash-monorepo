@@ -92,66 +92,45 @@ CREATE TABLE deeplinks (
   CONSTRAINT deeplinks_user_id_hex CHECK (
     user_id IS NULL OR user_id ~ '^[0-9a-f]{24}$'
   ),
+  -- CASE, not OR. A comparison with a null kind is null, and a CHECK
+  -- treats null as success, so `kind = 'string' OR ...` would store a value
+  -- whose kind was absent.
   CONSTRAINT deeplinks_user_id_kind_agrees CHECK (
-    (user_id_kind IS NULL AND user_id IS NULL)
-    OR (user_id_kind = 'null' AND user_id IS NULL)
-    OR (user_id_kind = 'objectid' AND user_id IS NOT NULL)
-    OR (user_id_kind = 'string' AND user_id IS NOT NULL)
+    CASE
+      WHEN user_id_kind IS NULL THEN user_id IS NULL
+      WHEN user_id_kind = 'null' THEN user_id IS NULL
+      WHEN user_id_kind = 'objectid' THEN user_id IS NOT NULL
+      WHEN user_id_kind = 'string' THEN user_id IS NOT NULL
+      ELSE FALSE
+    END
   ),
   CONSTRAINT deeplinks_offer_id_kind_agrees CHECK (
-    (offer_id_kind IS NULL AND offer_id IS NULL AND offer_id_text IS NULL)
-    OR (offer_id_kind = 'null' AND offer_id IS NULL AND offer_id_text IS NULL)
-    OR (
-      offer_id_kind = 'number'
-      AND offer_id IS NOT NULL
-      AND offer_id_text IS NULL
-    )
-    OR (
-      offer_id_kind = 'string'
-      AND offer_id IS NULL
-      AND offer_id_text IS NOT NULL
-    )
+    CASE
+      WHEN offer_id_kind IS NULL THEN offer_id IS NULL AND offer_id_text IS NULL
+      WHEN offer_id_kind = 'null' THEN offer_id IS NULL AND offer_id_text IS NULL
+      WHEN offer_id_kind = 'number' THEN offer_id IS NOT NULL AND offer_id_text IS NULL
+      WHEN offer_id_kind = 'string' THEN offer_id IS NULL AND offer_id_text IS NOT NULL
+      ELSE FALSE
+    END
   ),
   CONSTRAINT deeplinks_click_date_kind_agrees CHECK (
-    (
-      click_date_kind IS NULL
-      AND click_date IS NULL
-      AND click_date_scalar IS NULL
-    )
-    OR (
-      click_date_kind = 'array'
-      AND click_date IS NOT NULL
-      AND click_date_scalar IS NULL
-    )
-    OR (
-      click_date_kind = 'null'
-      AND click_date IS NULL
-      AND click_date_scalar IS NULL
-    )
-    OR (
-      click_date_kind = 'date'
-      AND click_date IS NULL
-      AND click_date_scalar IS NOT NULL
-    )
-    OR (
-      click_date_kind = 'text'
-      AND click_date IS NULL
-      AND click_date_scalar IS NOT NULL
-    )
+    CASE
+      WHEN click_date_kind IS NULL THEN click_date IS NULL AND click_date_scalar IS NULL
+      WHEN click_date_kind = 'array' THEN click_date IS NOT NULL AND click_date_scalar IS NULL
+      WHEN click_date_kind = 'null' THEN click_date IS NULL AND click_date_scalar IS NULL
+      WHEN click_date_kind = 'date' THEN click_date IS NULL AND click_date_scalar IS NOT NULL
+      WHEN click_date_kind = 'text' THEN click_date IS NULL AND click_date_scalar IS NOT NULL
+      ELSE FALSE
+    END
   ),
   CONSTRAINT deeplinks_source_kind_agrees CHECK (
-    (source_kind IS NULL AND source IS NULL AND source_number IS NULL)
-    OR (
-      source_kind = 'string'
-      AND source IS NOT NULL
-      AND source_number IS NULL
-    )
-    OR (source_kind = 'null' AND source IS NULL AND source_number IS NULL)
-    OR (
-      source_kind = 'number'
-      AND source IS NULL
-      AND source_number IS NOT NULL
-    )
+    CASE
+      WHEN source_kind IS NULL THEN source IS NULL AND source_number IS NULL
+      WHEN source_kind = 'string' THEN source IS NOT NULL AND source_number IS NULL
+      WHEN source_kind = 'null' THEN source IS NULL AND source_number IS NULL
+      WHEN source_kind = 'number' THEN source IS NULL AND source_number IS NOT NULL
+      ELSE FALSE
+    END
   ),
   -- A JS number can be NaN. PostgreSQL float8 treats NaN as equal to NaN, so
   -- this refuses it. Infinity is a number and is kept.
@@ -159,31 +138,25 @@ CREATE TABLE deeplinks (
     source_number IS NULL OR source_number <> 'NaN'::double precision
   ),
   CONSTRAINT deeplinks_destination_url_kind_agrees CHECK (
-    (destination_url_kind IS NULL AND destination_url IS NULL)
-    OR (destination_url_kind = 'null' AND destination_url IS NULL)
-    OR (destination_url_kind = 'string' AND destination_url IS NOT NULL)
+    CASE
+      WHEN destination_url_kind IS NULL THEN destination_url IS NULL
+      WHEN destination_url_kind = 'null' THEN destination_url IS NULL
+      WHEN destination_url_kind = 'string' THEN destination_url IS NOT NULL
+      ELSE FALSE
+    END
   ),
   CONSTRAINT deeplinks_destination_hash_kind_agrees CHECK (
-    (
-      destination_hash_kind IS NULL
-      AND destination_hash IS NULL
-      AND destination_hash_number IS NULL
-    )
-    OR (
-      destination_hash_kind = 'string'
-      AND destination_hash IS NOT NULL
-      AND destination_hash_number IS NULL
-    )
-    OR (
-      destination_hash_kind = 'null'
-      AND destination_hash IS NULL
-      AND destination_hash_number IS NULL
-    )
-    OR (
-      destination_hash_kind = 'number'
-      AND destination_hash IS NULL
-      AND destination_hash_number IS NOT NULL
-    )
+    CASE
+      WHEN destination_hash_kind IS NULL THEN
+        destination_hash IS NULL AND destination_hash_number IS NULL
+      WHEN destination_hash_kind = 'string' THEN
+        destination_hash IS NOT NULL AND destination_hash_number IS NULL
+      WHEN destination_hash_kind = 'null' THEN
+        destination_hash IS NULL AND destination_hash_number IS NULL
+      WHEN destination_hash_kind = 'number' THEN
+        destination_hash IS NULL AND destination_hash_number IS NOT NULL
+      ELSE FALSE
+    END
   ),
   CONSTRAINT deeplinks_destination_hash_number_finite CHECK (
     destination_hash_number IS NULL
