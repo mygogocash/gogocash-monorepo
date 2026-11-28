@@ -175,6 +175,7 @@ const READ_METADATA_KEYS = new Set([
   'query_kind',
   'query_len',
   'subject_ids',
+  'thread_ids',
   'market',
 ]);
 
@@ -272,6 +273,11 @@ export function sanitizeReadMetadata(
       clean.subject_ids = sanitizeSubjectIds(value);
       continue;
     }
+    if (key === 'thread_ids') {
+      const threadIds = sanitizeSubjectIds(value);
+      if (threadIds.length > 0) clean.thread_ids = threadIds;
+      continue;
+    }
     if (key === 'query_kind') {
       if (
         typeof value === 'string' &&
@@ -303,6 +309,7 @@ export function buildReadMetadata(input: {
   search?: string;
   result?: unknown;
   subjectField?: '_id' | 'user_id';
+  threadIds?: readonly string[];
   market?: string;
 }): Record<string, unknown> {
   const query = classifyAdminSearch(input.search);
@@ -325,6 +332,7 @@ export function buildReadMetadata(input: {
     query_kind: query.query_kind,
     query_len: query.query_len,
     subject_ids: subjectIdsFrom(input.result, input.subjectField ?? '_id'),
+    ...(input.threadIds ? { thread_ids: input.threadIds } : {}),
     market: input.market,
   });
 }
@@ -340,6 +348,7 @@ export async function recordAdminRead(
     search?: string;
     result?: unknown;
     subjectField?: '_id' | 'user_id';
+    threadIds?: readonly string[];
     market?: string;
   },
 ): Promise<void> {
@@ -356,6 +365,7 @@ export async function recordAdminRead(
       search: details.search,
       result: details.result,
       subjectField: details.subjectField,
+      threadIds: details.threadIds,
       market: details.market,
     }),
     ...(via ? { via } : {}),

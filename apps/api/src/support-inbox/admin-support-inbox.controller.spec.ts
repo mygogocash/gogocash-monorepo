@@ -851,6 +851,74 @@ describe('AdminSupportInboxController (S4)', () => {
         ).toEqual(['empty', 'text']);
       });
 
+      describe('an unlinked chat found by search (#4273 call 5A)', () => {
+        const unlinkedA = '65f0000000000000000000d1';
+        const unlinkedB = '65f0000000000000000000d2';
+        const lineId = 'U1234567890abcdef1234567890abcdef';
+
+        function withPage(items: Array<Record<string, unknown>>) {
+          const made = makeController();
+          made.inbox.listThreadsPaged.mockResolvedValue({
+            items,
+            next_cursor: null,
+          } as never);
+          return made;
+        }
+
+        it('logs the matched chat ids, and never the LINE id searched for', async () => {
+          const { controller, activity } = withPage([
+            { id: unlinkedA, gogocashUserId: null, channelUserId: lineId },
+            { id: unlinkedB, gogocashUserId: null, channelUserId: 'm-psid' },
+          ]);
+          await controller.list({ paged: '1', search: lineId }, req as never);
+          expect(activity.appendRead.mock.calls[0]?.[0]).toMatchObject({
+            metadata: {
+              query_len: lineId.length,
+              thread_ids: [unlinkedA, unlinkedB],
+            },
+          });
+          const logged = JSON.stringify(activity.appendRead.mock.calls);
+          expect(logged).not.toContain(lineId);
+          expect(logged).not.toContain('m-psid');
+        });
+
+        it('names only the unlinked chats; a linked chat is logged as its member', async () => {
+          const { controller, activity } = withPage([
+            { id: '65f0000000000000000000e1', gogocashUserId: memberA },
+            { id: unlinkedA, gogocashUserId: null },
+          ]);
+          await controller.list({ paged: '1', search: 'ploy' }, req as never);
+          expect(activity.appendRead.mock.calls[0]?.[0]).toMatchObject({
+            metadata: { subject_ids: [memberA], thread_ids: [unlinkedA] },
+          });
+        });
+
+        it('adds no chat ids to a view that is not a search', async () => {
+          const { controller, activity } = withPage([
+            { id: unlinkedA, gogocashUserId: null },
+          ]);
+          await controller.list({ paged: '1' }, req as never);
+          expect(activity.appendRead.mock.calls[0]?.[0]).not.toMatchObject({
+            metadata: { thread_ids: expect.anything() },
+          });
+        });
+
+        it('logs again when the same search matches other unlinked chats', async () => {
+          const { controller, inbox, activity } = withPage([
+            { id: unlinkedA, gogocashUserId: null },
+          ]);
+          await controller.list({ paged: '1', search: 'ploy' }, req as never);
+          await controller.list({ paged: '1', search: 'ploy' }, req as never);
+          expect(activity.appendRead).toHaveBeenCalledTimes(1);
+          inbox.listThreadsPaged.mockResolvedValue({
+            items: [{ id: unlinkedB, gogocashUserId: null }],
+            next_cursor: null,
+          } as never);
+          await controller.list({ paged: '1', search: 'ploy' }, req as never);
+          expect(activity.appendRead).toHaveBeenCalledTimes(2);
+        });
+      });
+
       it('passes the search to the side-menu counts, inside the scope this request resolves to', async () => {
         const { controller, inbox, scope } = makeController();
         scope.resolveFromRequest.mockImplementation(async (asked: unknown) =>
@@ -1100,7 +1168,7 @@ describe('AdminSupportInboxController (S4)', () => {
         threadId,
         'secret member-facing text',
         expect.objectContaining({ id: 'admin-1' }),
-        { clientRequestId: key },
+        { clientRequestId: key, access: HQ_ACCESS },
       );
       expect(activity.append).toHaveBeenCalledTimes(1);
       const audit = JSON.stringify(activity.append.mock.calls[0]);
@@ -1118,6 +1186,33 @@ describe('AdminSupportInboxController (S4)', () => {
           delivery_state: 'sent',
         },
       });
+    });
+
+    it('audits the chat a late Messenger reply went to, by kind only (#4273 call 1A)', async () => {
+      const { controller, inbox, activity } = makeController();
+      inbox.sendReply.mockResolvedValueOnce({
+        ok: true as const,
+        providerMessageId: 'out:t:k',
+        messageId: '65f000000000000000000001',
+        deliveryState: 'sent' as const,
+        duplicate: false,
+        deliveredVia: 'in_app',
+      } as never);
+      await controller.send(threadId, { body: 'late hello' }, req as never);
+      expect(activity.append.mock.calls[0]?.[0]).toMatchObject({
+        metadata: { delivered_via: 'in_app' },
+      });
+      expect(JSON.stringify(activity.append.mock.calls)).not.toContain(
+        'late hello',
+      );
+    });
+
+    it('adds no delivered_via to an ordinary reply audit', async () => {
+      const { controller, activity } = makeController();
+      await controller.send(threadId, { body: 'hello' }, req as never);
+      expect(activity.append.mock.calls[0]?.[0]).not.toHaveProperty(
+        'metadata.delivered_via',
+      );
     });
 
     it('audits a link with ids only', async () => {
