@@ -536,16 +536,17 @@ function idempotencyKeyReused(): ConflictException {
 }
 
 /**
- * A retry of a failed reply whose route has changed since its claim (#4273):
- * the same code as a reused key, which the admin page reads as "an earlier
- * try may have been saved; reload, then send again".
+ * A retry of a failed reply whose route has changed since its claim (#4273).
+ * No `code`, on purpose. The old inbox panel shows a reused key
+ * (`IDEMPOTENCY_KEY_REUSED`) as "submitted with different text ... Edit the
+ * reply to send it as a new message", and an edit sends under a new key: the
+ * second send this refusal prevents. Without a code, both inbox pages show
+ * these words, as they do the window-closed 403.
  */
 function replyRouteChanged(): ConflictException {
-  return new ConflictException({
-    statusCode: 409,
-    code: 'IDEMPOTENCY_KEY_REUSED',
-    message: 'This request id was already used for a reply sent another way.',
-  });
+  return new ConflictException(
+    'Not sent again: an earlier try of this reply went by another route, and it may already have reached the member. Send it as a new reply only if they still need it.',
+  );
 }
 
 export type SupportInboxEnv = {
@@ -1176,8 +1177,8 @@ export class SupportInboxService {
    * recorded on the Messenger chat too, which leaves Waiting. Anything else
    * keeps today's 403. A failed reply is retried only on the channel it was
    * claimed for: when the route has changed since (in-app chat switched on or
-   * off, the window opened or closed), the retry answers 409
-   * `IDEMPOTENCY_KEY_REUSED` and the claim stays failed.
+   * off, the window opened or closed), the retry answers a 409 with no code
+   * whose words say so, and the claim stays failed.
    */
   async sendReply(
     threadId: string,
@@ -2132,7 +2133,9 @@ export class SupportInboxService {
       // chat switched on or off, or a window that opened or closed since,
       // can point the retry elsewhere: the member could get the reply twice
       // (the LINE retry key fences a LINE retry only), and the record would
-      // name the old route. Refused before the reclaim, so nothing changes.
+      // name the old route. A failed in-app try never reached the member,
+      // but its record would still name in-app, so it is refused the same
+      // way. Refused before the reclaim, so nothing changes.
       if (retryChangesChannel(current.deliveryKind, input.deliveryKind)) {
         throw replyRouteChanged();
       }

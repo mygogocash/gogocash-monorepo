@@ -2069,11 +2069,18 @@ describe('late Messenger reply (#4273 slice 3, calls 1A 2B 3A 4A)', () => {
   describe('a retry of a failed reply goes out only the way it was claimed', () => {
     const KEY = 'd7e8f9a0-7a0d-4e0e-b1a4-6d3f3f6f1c55';
     const DAY = 24 * 60 * 60 * 1000;
-    // The admin page reads this code as "an earlier try may have been saved".
     const ROUTE_CHANGED = {
       status: 409,
-      response: { code: 'IDEMPOTENCY_KEY_REUSED' },
+      message:
+        'Not sent again: an earlier try of this reply went by another route, and it may already have reached the member. Send it as a new reply only if they still need it.',
     };
+    // Both inbox pages show a refusal with no code by its words. With
+    // IDEMPOTENCY_KEY_REUSED the old panel would say "submitted with
+    // different text ... Edit the reply", and an edit sends it again.
+    async function expectRouteChanged(attempt: Promise<unknown>) {
+      await expect(attempt).rejects.toMatchObject(ROUTE_CHANGED);
+      await expect(attempt).rejects.not.toHaveProperty('response.code');
+    }
     const lineRetryKeys = (calls: unknown[][]) =>
       calls.map((call) => (call[0] as { retryKey?: string }).retryKey);
 
@@ -2090,9 +2097,7 @@ describe('late Messenger reply (#4273 slice 3, calls 1A 2B 3A 4A)', () => {
       );
 
       process.env.SUPPORT_CHAT_ENABLED = '1';
-      await expect(send({ clientRequestId: KEY })).rejects.toMatchObject(
-        ROUTE_CHANGED,
-      );
+      await expectRouteChanged(send({ clientRequestId: KEY }));
 
       expect(fake.threads.filter((row) => row.channel === 'in_app')).toEqual(
         [],
@@ -2129,6 +2134,50 @@ describe('late Messenger reply (#4273 slice 3, calls 1A 2B 3A 4A)', () => {
         delivery_kind: 'line_push',
         delivery_state: 'sent',
       });
+
+      // A sent reply answers from its record, whatever route a send would
+      // take now: in-app chat on again is no refusal and no second send.
+      process.env.SUPPORT_CHAT_ENABLED = '1';
+      await expect(send({ clientRequestId: KEY })).resolves.toMatchObject({
+        duplicate: true,
+        deliveredVia: 'line_oa',
+        messageId: retry.messageId,
+      });
+      expect(fake.threads.filter((row) => row.channel === 'in_app')).toEqual(
+        [],
+      );
+      expect(providers.pushLineText).toHaveBeenCalledTimes(2);
+    });
+
+    it('refuses the same way when another request claimed the reply first and its failed claim is read back', async () => {
+      const { fake, member, providers, send, outbound } = lateFixture();
+      fake.seedThread({
+        channel_user_id: 'U-line-1',
+        gogocash_user_id: member,
+      });
+      providers.pushLineText.mockRejectedValueOnce(new Error('line timeout'));
+      await expect(send({ clientRequestId: KEY })).rejects.toThrow(
+        'line timeout',
+      );
+
+      process.env.SUPPORT_CHAT_ENABLED = '1';
+      // The first read misses the claim, as when another request's insert
+      // lands just after it: the insert then collides, and the claim is read
+      // back.
+      jest
+        .spyOn(MongoSupportInboxSendAdapter.prototype, 'findClaim')
+        .mockResolvedValueOnce(null);
+      await expectRouteChanged(send({ clientRequestId: KEY }));
+
+      expect(fake.threads.filter((row) => row.channel === 'in_app')).toEqual(
+        [],
+      );
+      expect(outbound()).toHaveLength(1);
+      expect(outbound()[0]).toMatchObject({
+        delivery_kind: 'line_push',
+        delivery_state: 'failed',
+      });
+      expect(providers.pushLineText).toHaveBeenCalledTimes(1);
     });
 
     it('refuses a failed LINE push retried after the member wrote on Messenger again, and sends nothing there', async () => {
@@ -2144,9 +2193,7 @@ describe('late Messenger reply (#4273 slice 3, calls 1A 2B 3A 4A)', () => {
 
       // The member writes on Messenger: the 24-hour window is open again.
       thread.last_inbound_at = new Date();
-      await expect(send({ clientRequestId: KEY })).rejects.toMatchObject(
-        ROUTE_CHANGED,
-      );
+      await expectRouteChanged(send({ clientRequestId: KEY }));
 
       expect(providers.sendMessengerText).not.toHaveBeenCalled();
       expect(providers.pushLineText).toHaveBeenCalledTimes(1);
@@ -2174,9 +2221,9 @@ describe('late Messenger reply (#4273 slice 3, calls 1A 2B 3A 4A)', () => {
       });
 
       // Two days on, the 24-hour window has closed.
-      await expect(
+      await expectRouteChanged(
         send({ clientRequestId: KEY, now: new Date(Date.now() + 2 * DAY) }),
-      ).rejects.toMatchObject(ROUTE_CHANGED);
+      );
 
       expect(fake.threads.filter((row) => row.channel === 'in_app')).toEqual(
         [],
@@ -2192,6 +2239,7 @@ describe('late Messenger reply (#4273 slice 3, calls 1A 2B 3A 4A)', () => {
 
     it.each([
       ['a kind the router no longer picks (line_reply)', 'line_reply'],
+      ['a kind this module does not know', 'sms_send'],
       ['no stored kind', undefined],
     ])(
       'still retries a failed claim on the chat own channel when it carries %s',
