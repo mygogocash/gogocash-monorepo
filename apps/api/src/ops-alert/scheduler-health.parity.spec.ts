@@ -208,7 +208,7 @@ describeBoth(
       schema = await server.createSchema('parity');
       pool = server.newPool(4);
       prisma = await prismaOnPool(pool);
-      await applyMigrationFile(pool, '0010_scheduler_health.sql', schema);
+      await applyMigrationFile(pool, '0013_scheduler_health.sql', schema);
       postgresPort = new PostgresSchedulerHealthAdapter(prisma, schema);
     });
 

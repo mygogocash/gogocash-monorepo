@@ -47,7 +47,7 @@ interface FlowRow {
 
 /**
  * `SchedulerHealthPort` on PostgreSQL through Prisma's raw client (#6416
- * Part 1c), from `data-access/postgres/migrations/0010_scheduler_health.sql`.
+ * Part 1c), from `data-access/postgres/migrations/0013_scheduler_health.sql`.
  * It does the same as `MongoSchedulerHealthAdapter`: one statement for each
  * call, every value a bound parameter. Today only tests build it: no module
  * provides it.

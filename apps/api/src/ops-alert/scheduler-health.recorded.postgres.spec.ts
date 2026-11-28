@@ -313,7 +313,7 @@ describeBoth(
       schema = await server.createSchema('recorded');
       pool = server.newPool(4);
       prisma = await prismaOnPool(pool);
-      await applyMigrationFile(pool, '0010_scheduler_health.sql', schema);
+      await applyMigrationFile(pool, '0013_scheduler_health.sql', schema);
       adapter = new PostgresSchedulerHealthAdapter(prisma, schema);
     }, 120_000);
 

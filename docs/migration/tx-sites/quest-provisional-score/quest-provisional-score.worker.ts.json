@@ -6,13 +6,15 @@
       "kind": "opening",
       "file": "quest-provisional-score/quest-provisional-score.worker.ts",
       "enclosing": "QuestProvisionalScoreWorker.drainOne",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "jobModel"
       ],
       "collections": [],
       "sessionPassedTo": [
+        "QuestProvisionalScoreQueuePort.completeJobInTransaction",
+        "QuestProvisionalScoreQueuePort.findOwnedJob",
         "this.scoreService.applyPreparedInSession"
       ],
       "unresolved": false

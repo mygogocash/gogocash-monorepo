@@ -195,7 +195,7 @@ describePostgres('PostgresSchedulerHealthAdapter on PostgreSQL (#6416)', () => {
     brokenSchema = await server.createSchema('broken');
     pool = server.newPool();
     prisma = await prismaOnPool(pool);
-    await applyMigrationFile(pool, '0010_scheduler_health.sql', schema);
+    await applyMigrationFile(pool, '0013_scheduler_health.sql', schema);
     // A view every read of which fails (division by zero) and which takes
     // no write (a view like this is not updatable). Each method reads or
     // writes one statement, so one failing view covers that statement.
