@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import {
+  duplicateHeldElsewhereOf,
   holdInvolveDuplicates,
   involveDuplicateFilter,
   rowsSplitFromDuplicate,
@@ -88,5 +89,40 @@ describe("Involve's legacy duplicate row (#5549)", () => {
     await expect(
       holdInvolveDuplicates(offerModel as never, [row], LAZADA),
     ).resolves.toBe(false);
+  });
+
+  it('names the duplicate held by another brand, and none when it is in no brand or in this one', () => {
+    const row = { _id: P, source: 'involve', offer_id: 7208 };
+    expect(
+      duplicateHeldElsewhereOf(
+        [row],
+        [{ _id: D, offer_id: 7208, brand_id: SHOPEE }],
+        LAZADA,
+      ),
+    ).toEqual({ row: String(P), duplicate: String(D), brand: String(SHOPEE) });
+    expect(
+      duplicateHeldElsewhereOf(
+        [row],
+        [{ _id: D, offer_id: 7208, brand_id: SHOPEE }],
+        SHOPEE,
+      ),
+    ).toBeNull();
+    expect(
+      duplicateHeldElsewhereOf([row], [{ _id: D, offer_id: 7208 }], LAZADA),
+    ).toBeNull();
+    expect(
+      duplicateHeldElsewhereOf(
+        [row],
+        [{ _id: D, offer_id: 7208, brand_id: null }],
+        LAZADA,
+      ),
+    ).toBeNull();
+    expect(
+      duplicateHeldElsewhereOf(
+        [row],
+        [{ _id: D, offer_id: 9999, brand_id: SHOPEE }],
+        LAZADA,
+      ),
+    ).toBeNull();
   });
 });

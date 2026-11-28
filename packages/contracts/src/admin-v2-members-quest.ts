@@ -24,8 +24,8 @@
  *   Whether GoGoPass is switched on stays `GET /admin/feature-status` key
  *   `gogopass` (#4362). This slice does not type that switch again.
  *
- * Held, not typed here: BE-13's "Give later" (#4246) and BE-09 merge. Slice
- * 4 of #4379.
+ * Held, not typed here: BE-09 merge. Slice 4 of #4379. BE-13's "Give later"
+ * is typed in `admin-v2-point-grants.ts` (#6151).
  *
  * Field case follows the API module a route lives in (points and membership
  * answer in snake_case); brand-new shapes use camelCase. Erasable TypeScript
@@ -302,10 +302,9 @@ export interface AdminV2MembershipTierDeleteErrorBody {
  * `MEMBER_ACCOUNT_CLOSED`. A retry with the same Idempotency-Key of a grant
  * that landed before the refusal still replays it.
  *
- * Held, not in these types: "Give later" (a date and time) and the status the
- * system sets ("Could not give"). The API grants at once and keeps no status;
- * a later grant needs a list the page reads, failure rules and a switch,
- * which #4246 has not agreed.
+ * Not in these types: "Give later" (a date and time) and the status the
+ * system sets ("Could not give"). The API still grants at once and keeps no
+ * status; the later-grant contract is `admin-v2-point-grants.ts` (#6151).
  */
 export const ADMIN_V2_POINT_GRANT_PATH = "/point/admin-create-point";
 export const ADMIN_V2_POINT_GRANT_MAX_POINTS = 10_000_000;
@@ -325,6 +324,18 @@ export const ADMIN_V2_POINT_GRANT_CONTROL_MESSAGE =
 export const ADMIN_V2_POINT_GRANT_DISABLED_CODE = "MEMBER_ACCOUNT_DISABLED";
 export const ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE =
   "This member's account is disabled, so they cannot sign in. No points were given.";
+/**
+ * #4970 S2 (BE-13): the switch for giving points later or after approval.
+ * Unset or anything but the literal `1`: both routes answer 503
+ * `ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_CODE` with this message and nothing is
+ * stored. "Give now" does not read it.
+ */
+export const ADMIN_V2_POINT_GRANT_SCHEDULE_SWITCH =
+  "ADMIN_POINT_GRANT_SCHEDULE_ENABLED";
+export const ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_CODE =
+  "POINT_GRANT_SCHEDULE_DISABLED";
+export const ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_MESSAGE =
+  "Giving points later or after approval is switched off. Nothing was given.";
 
 /**
  * This route's error body: the shared envelope, plus `code` on the member

@@ -27,6 +27,7 @@ import { CommissionsXtraSyncController } from './commissions-xtra-sync.controlle
 import { CommissionsXtraSyncService } from './commissions-xtra-sync.service';
 import { ExploreController } from './explore.controller';
 import { ExploreService } from './explore.service';
+import { MongoInvolveXtraAdapter } from './involve-xtra.mongo.adapter';
 import {
   INVOLVE_CAMPAIGN_SOURCE,
   InvolveCampaign,
@@ -203,7 +204,7 @@ type PartnerMode =
   | 'error';
 
 describeLocalMongo(
-  'involve-xtra, recorded before the port (#6398 Part 8)',
+  'involve-xtra, recorded behind the port (#6398 Part 8)',
   () => {
     jest.setTimeout(180_000);
     let connection: Connection;
@@ -344,13 +345,18 @@ describeLocalMongo(
     // model. Callers that want the absent-model fallback pass this symbol.
     const NO_FEE_MODEL = Symbol('absent-fee-model');
 
-    function buildExplore(feeModel: unknown = feeRates) {
+    function buildStore(feeModel: unknown = feeRates) {
       const model = feeModel === NO_FEE_MODEL ? undefined : feeModel;
-      return new ExploreService(
+      return new MongoInvolveXtraAdapter(
         shops as never,
         campaigns as never,
+        offers as never,
         model as never,
       );
+    }
+
+    function buildExplore(feeModel: unknown = feeRates) {
+      return new ExploreService(buildStore(feeModel));
     }
 
     function buildSync() {
@@ -368,9 +374,7 @@ describeLocalMongo(
         },
       };
       return new CommissionsXtraSyncService(
-        shops as never,
-        campaigns as never,
-        offers as never,
+        buildStore(),
         involve as never,
         analytics as never,
       );

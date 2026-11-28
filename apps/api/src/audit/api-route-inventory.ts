@@ -34,6 +34,7 @@ import { OptimisePostbackTokenGuard } from '../optimise/optimise-postback-token.
 import { PartnerCredentialGuard } from '../partner/partner-credential.guard';
 import { MyCashbackLinkingClosedGuard } from '../user/mycashback-linking-closed.guard';
 import { MemberMergeSwitchGuard } from '../admin/member-merge/member-merge-switch';
+import { AdminPointGrantScheduleGuard } from '../point/admin-point-grant-schedule.guard';
 import { CategoryIntegrityReadinessGuard } from '../policy/category-integrity-readiness.guard';
 import { PolicyQaFailureInjectionGuard } from '../policy/policy-qa-failure-injection.guard';
 import { PolicyTransactionCapabilityGuard } from '../policy/policy-transaction-capability.guard';
@@ -96,6 +97,7 @@ type GuardConstructor = Type<unknown>;
 const GUARD_NAMES = new Map<GuardConstructor, string>([
   [AccesstradePostbackTokenGuard, 'AccesstradePostbackTokenGuard'],
   [AdminForwarderGuard, 'AdminForwarderGuard'],
+  [AdminPointGrantScheduleGuard, 'AdminPointGrantScheduleGuard'],
   [ApiKeyGuard, 'ApiKeyGuard'],
   [AuthAdminGuard, 'AuthAdminGuard'],
   [CategoryIntegrityReadinessGuard, 'CategoryIntegrityReadinessGuard'],
@@ -150,6 +152,10 @@ const SUPPLEMENTAL_GUARDS = new Set<GuardConstructor>([
   // #4336: refuses the member merge write while MEMBER_MERGE_ENABLED is off.
   // It authorizes nobody; AuthAdminGuard and RolesGuard do.
   MemberMergeSwitchGuard,
+  // #4970 S2: refuses giving points later or after approval while
+  // ADMIN_POINT_GRANT_SCHEDULE_ENABLED is off. It checks HQ minting itself and
+  // authorizes nobody; AuthAdminGuard and RolesGuard do.
+  AdminPointGrantScheduleGuard,
   MyCashbackLinkingClosedGuard,
   PlayIntegrityGuard,
   PolicyQaFailureInjectionGuard,

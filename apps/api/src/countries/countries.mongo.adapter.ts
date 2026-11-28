@@ -7,6 +7,7 @@ import {
   type CountryRow,
   type StoredCountryRow,
 } from './countries.port';
+import { AdminRegion } from '../admin/scope/admin-region.schema';
 import { CountryEntry, type CountryDocument } from './schemas/country.schema';
 
 /** MongoDB's duplicate key error: the unique iso2 index refused the row. */
@@ -21,6 +22,10 @@ export class MongoCountriesAdapter extends CountriesPort {
   constructor(
     @InjectModel(CountryEntry.name)
     private readonly entryModel: Model<CountryDocument>,
+    // The admin scope module owns AdminRegion. A module ports the records it
+    // reads in its own adapter (#6402 question 2, option A).
+    @InjectModel(AdminRegion.name)
+    private readonly regionModel: Model<AdminRegion>,
   ) {
     super();
   }
@@ -72,6 +77,12 @@ export class MongoCountriesAdapter extends CountriesPort {
       })),
       { ordered: false },
     );
+  }
+
+  async addCountryToRegion(slug: string, iso2: string): Promise<void> {
+    await this.regionModel
+      .updateOne({ slug }, { $addToSet: { countryCodes: iso2 } })
+      .exec();
   }
 }
 

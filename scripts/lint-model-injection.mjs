@@ -202,6 +202,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'gototrack',
   // #6398 Part 7: partner registry, credentials, ingest receipts, breaker
   'partner',
+  // #6398 Part 8. Explore and commission-xtra sync read and write only through
+  // InvolveXtraPort; Offer and FeeRate are injected only inside the adapter.
+  'involve-xtra',
   // #6397 Part 5, the last Part of the catalogue modules for sponsor. Every
   // sponsor service reads through a port, and the models are injected only
   // inside the sponsor adapters, so no named exception is needed.
@@ -399,12 +402,6 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
  * parenthesis, such as '@InjectModel(Point.name)', ticket: '#N', why }.
  */
 export const EXCEPTIONS = Object.freeze([
-  {
-    file: 'countries/countries.service.ts',
-    call: '@InjectModel(AdminRegion.name)',
-    ticket: '#6402',
-    why: 'A new country joins the Southeast Asia admin region. AdminRegion belongs to the admin scope module, which moves behind the layer in #6402.',
-  },
   {
     file: 'floating-widget/floating-widget.service.ts',
     call: 'mongoSessionOf(tx)',

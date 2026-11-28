@@ -8,6 +8,10 @@ import {
   createFailingView,
   storedRows,
 } from 'src/test-support/mongo-port-contract';
+import {
+  AdminRegion,
+  AdminRegionSchema,
+} from '../admin/scope/admin-region.schema';
 import { MongoCountriesAdapter } from './countries.mongo.adapter';
 import { describeCountriesPortContract } from './countries.port.contract';
 import {
@@ -29,6 +33,8 @@ describeLocalMongo('MongoCountriesAdapter on a real MongoDB (#6395)', () => {
   let connection: Connection;
   let entries: Model<CountryDocument>;
   let broken: Model<CountryDocument>;
+  let regions: Model<AdminRegion>;
+  let brokenRegions: Model<AdminRegion>;
 
   beforeAll(async () => {
     connection = await mongoose
@@ -51,6 +57,19 @@ describeLocalMongo('MongoCountriesAdapter on a real MongoDB (#6395)', () => {
       CountryEntrySchema,
       'countries_failing',
     ) as never;
+    regions = connection.model(AdminRegion.name, AdminRegionSchema) as never;
+    await regions.createCollection();
+    await regions.createIndexes();
+    await createFailingView(
+      connection,
+      regions.collection.name,
+      'admin_regions_failing',
+    );
+    brokenRegions = connection.model(
+      `${AdminRegion.name}Failing`,
+      AdminRegionSchema,
+      'admin_regions_failing',
+    ) as never;
   });
 
   afterAll(async () => {
@@ -59,13 +78,33 @@ describeLocalMongo('MongoCountriesAdapter on a real MongoDB (#6395)', () => {
   });
 
   describeCountriesPortContract('MongoDB', () => ({
-    port: () => new MongoCountriesAdapter(entries),
+    port: () => new MongoCountriesAdapter(entries, regions),
     reset: async () => {
       await entries.deleteMany({});
     },
     stored: () => storedRows(connection, entries.collection.name),
-    brokenPort: () => new MongoCountriesAdapter(broken),
+    brokenPort: () => new MongoCountriesAdapter(broken, brokenRegions),
+    resetRegions: async (rows) => {
+      await regions.deleteMany({});
+      await regions.insertMany(rows.map((row) => ({ ...row })));
+    },
+    storedRegions: async () =>
+      (await storedRows(connection, regions.collection.name)).map((row) => ({
+        slug: String(row.slug),
+        label: String(row.label),
+        countryCodes: row.countryCodes as string[],
+      })),
   }));
+
+  it('keeps the admin regions collection and its unique slug index', async () => {
+    expect(regions.collection.name).toBe('admin_regions');
+    const indexes = await regions.collection.indexes();
+    expect(indexes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: { slug: 1 }, unique: true }),
+      ]),
+    );
+  });
 
   it('keeps the registry collection and its unique iso2 index', async () => {
     expect(entries.collection.name).toBe('countries');

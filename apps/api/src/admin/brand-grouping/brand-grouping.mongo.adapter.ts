@@ -40,8 +40,10 @@ import {
   type BrandGroupingUndoResult,
 } from './brand-grouping.schema';
 import {
-  duplicateHeldElsewhere,
+  duplicateHeldElsewhereOf,
   holdInvolveDuplicates,
+  type InvolveDuplicateRead,
+  involveDuplicateFilter,
   rowsSplitFromDuplicate,
 } from './involve-duplicate';
 
@@ -142,8 +144,10 @@ function refusedCreate(error: unknown, tx: TransactionToken | null): never {
  *   service read only 11000 before the move; the other two forms come from
  *   old servers and bulk writes, and no write here sends them.
  *
- * The involve duplicate helpers (`involve-duplicate.ts`, moved in Part 39)
- * are called with this adapter's own offer model, as the service called them.
+ * The involve duplicate helpers (`involve-duplicate.ts`) are called with this
+ * adapter's own offer model, as the service called them, except
+ * `duplicateHeldElsewhere`: its read is this adapter's own offer-model call
+ * and `involve-duplicate.ts` keeps the decision (`duplicateHeldElsewhereOf`).
  * The brand a copy holds is read whole and put back with the raw driver
  * (`collection.insertOne`), as Undo did, so the row comes back exactly as it
  * was.
@@ -347,12 +351,16 @@ export class MongoBrandGroupingAdapter extends BrandGroupingPort {
     brandId: string,
     tx: TransactionToken | null,
   ): Promise<{ row: string; duplicate: string; brand: string } | null> {
-    return duplicateHeldElsewhere(
-      this.offerModel,
-      withObjectIds(rows),
-      oid(brandId),
-      tx ? mongoSessionOf(tx) : undefined,
-    );
+    const offerRows = withObjectIds(rows);
+    const filter = involveDuplicateFilter(offerRows);
+    if (!filter) return null;
+    const duplicates = (await this.offerModel
+      .find(filter as never)
+      .select('offer_id brand_id')
+      .session(sessionOrNull(tx))
+      .lean()
+      .exec()) as unknown as InvolveDuplicateRead[];
+    return duplicateHeldElsewhereOf(offerRows, duplicates, oid(brandId));
   }
 
   // -------------------------------------------------------------------

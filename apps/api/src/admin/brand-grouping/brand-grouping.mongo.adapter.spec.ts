@@ -91,6 +91,26 @@ describe('MongoBrandGroupingAdapter: the calls it sends (#6402 Part 37)', () => 
     },
   );
 
+  describe('duplicateHeldElsewhere with no Involve campaign among the rows', () => {
+    it.each([
+      ['no rows', []],
+      [
+        'a row of another source',
+        [{ _id: 'a'.repeat(24), source: 'accesstrade' }],
+      ],
+    ])('sends no call for %s', async (_name, rows) => {
+      const store = FakeBrandGroupingStore.working();
+      const port = adapterOn(store);
+      store.clear();
+
+      await expect(
+        port.duplicateHeldElsewhere(rows, 'b'.repeat(24), null),
+      ).resolves.toBeNull();
+
+      expect(store.calls).toEqual([]);
+    });
+  });
+
   describe('a duplicate key', () => {
     const NEW_BRAND = {
       _id: '6437b2000000000000000002',

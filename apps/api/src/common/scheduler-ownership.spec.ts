@@ -14,7 +14,7 @@ function field(env: NodeJS.ProcessEnv, key: string): string | undefined {
 describe('describeSchedulerOwnership', () => {
   it('given an empty env > then reports the fail-open defaults (legacy crons + withdrawals on, quest-v2 + telegram + person_profile_sync off)', () => {
     expect(describeSchedulerOwnership({})).toBe(
-      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=admin referral_view_tracking=on referral_reconcile=dry purchase_payout_repair=off paid_only_withdraw_from=off bot_fx=off bot_fx_key=missing reward_list=off reward_schedule=off maintenance_writes=off unset=CRON_ENABLED,QUEST_TASK_V2_ENABLED,TELEGRAM_POLLER_ENABLED,WITHDRAWALS_ENABLED,WITHDRAWAL_REQUESTS_ENABLED,WITHDRAWAL_SETTLEMENTS_ENABLED scheduler_lock=off',
+      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=admin referral_view_tracking=on referral_reconcile=dry purchase_payout_repair=off paid_only_withdraw_from=off bot_fx=off bot_fx_key=missing reward_list=off reward_schedule=off point_grant_schedule=off maintenance_writes=off unset=CRON_ENABLED,QUEST_TASK_V2_ENABLED,TELEGRAM_POLLER_ENABLED,WITHDRAWALS_ENABLED,WITHDRAWAL_REQUESTS_ENABLED,WITHDRAWAL_SETTLEMENTS_ENABLED scheduler_lock=off',
     );
   });
 
@@ -29,7 +29,7 @@ describe('describeSchedulerOwnership', () => {
         PAID_ONLY_WITHDRAW_FROM: '2026-11-10T00:00:00+07:00',
       }),
     ).toBe(
-      'scheduler-ownership legacy_crons=on quest_v2=on quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=admin referral_view_tracking=on referral_reconcile=apply purchase_payout_repair=apply paid_only_withdraw_from=2026-11-09T17:00:00.000Z bot_fx=off bot_fx_key=missing reward_list=off reward_schedule=off maintenance_writes=off unset=CRON_ENABLED,TELEGRAM_POLLER_ENABLED,WITHDRAWALS_ENABLED,WITHDRAWAL_REQUESTS_ENABLED,WITHDRAWAL_SETTLEMENTS_ENABLED scheduler_lock=off',
+      'scheduler-ownership legacy_crons=on quest_v2=on quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=admin referral_view_tracking=on referral_reconcile=apply purchase_payout_repair=apply paid_only_withdraw_from=2026-11-09T17:00:00.000Z bot_fx=off bot_fx_key=missing reward_list=off reward_schedule=off point_grant_schedule=off maintenance_writes=off unset=CRON_ENABLED,TELEGRAM_POLLER_ENABLED,WITHDRAWALS_ENABLED,WITHDRAWAL_REQUESTS_ENABLED,WITHDRAWAL_SETTLEMENTS_ENABLED scheduler_lock=off',
     );
   });
 
@@ -304,6 +304,26 @@ describe('describeSchedulerOwnership', () => {
     });
   });
 
+  describe('ADMIN_POINT_GRANT_SCHEDULE_ENABLED (#4970 S2)', () => {
+    it.each([
+      [{}, 'off'],
+      [{ ADMIN_POINT_GRANT_SCHEDULE_ENABLED: '' }, 'off'],
+      [{ ADMIN_POINT_GRANT_SCHEDULE_ENABLED: '1' }, 'on'],
+      [{ ADMIN_POINT_GRANT_SCHEDULE_ENABLED: '0' }, 'off'],
+      [{ ADMIN_POINT_GRANT_SCHEDULE_ENABLED: 'true' }, 'off(invalid)'],
+      [{ ADMIN_POINT_GRANT_SCHEDULE_ENABLED: ' 1' }, 'off(invalid)'],
+      [{ ADMIN_POINT_GRANT_SCHEDULE_ENABLED: '1 ' }, 'off(invalid)'],
+    ])('given %j > then point_grant_schedule=%s', (env, expected) => {
+      expect(field(env, 'point_grant_schedule')).toBe(expected);
+    });
+
+    it('prints right after reward_schedule and before maintenance_writes', () => {
+      expect(describeSchedulerOwnership({})).toContain(
+        'reward_schedule=off point_grant_schedule=off maintenance_writes=',
+      );
+    });
+  });
+
   describe('given the ambient process env disagrees with the injected env', () => {
     const names = [
       'CRON_ENABLED',
@@ -317,6 +337,7 @@ describe('describeSchedulerOwnership', () => {
       'REWARD_BATCH_ENABLED',
       'REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED',
       'REWARD_SCHEDULE_ENABLED',
+      'ADMIN_POINT_GRANT_SCHEDULE_ENABLED',
     ] as const;
     const saved: Partial<Record<(typeof names)[number], string>> = {};
 
@@ -333,6 +354,7 @@ describe('describeSchedulerOwnership', () => {
       process.env.REWARD_BATCH_ENABLED = '1';
       process.env.REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED = '1';
       process.env.REWARD_SCHEDULE_ENABLED = '1';
+      process.env.ADMIN_POINT_GRANT_SCHEDULE_ENABLED = '1';
     });
 
     afterEach(() => {
@@ -369,6 +391,10 @@ describe('describeSchedulerOwnership', () => {
 
     it('then the later payout switch is read from the injected env (#3504 S2)', () => {
       expect(field({}, 'reward_schedule')).toBe('off');
+    });
+
+    it('then the Give later switch is read from the injected env (#4970 S2)', () => {
+      expect(field({}, 'point_grant_schedule')).toBe('off');
     });
   });
 

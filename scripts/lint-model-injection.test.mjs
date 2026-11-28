@@ -360,6 +360,14 @@ test('legal-documents is behind the layer (#6396 Part 7)', () => {
   assert.ok(MODULES_BEHIND_THE_LAYER.includes('legal-documents'));
 });
 
+test('countries is behind the layer and holds no named exception (#6395)', () => {
+  assert.ok(MODULES_BEHIND_THE_LAYER.includes('countries'));
+  assert.deepEqual(
+    EXCEPTIONS.filter((e) => e.file.startsWith('countries/')),
+    [],
+  );
+});
+
 test('a regular expression cannot hide a call (the legal-documents case)', () => {
   const root = fixture({
     'widget/a.service.ts': [
