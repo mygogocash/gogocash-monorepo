@@ -50,6 +50,9 @@ const REAL_TABLES = [
   'market_home_layout',
   // 0009 (#6410 Part 2a): one popup set per key, and one per market when set.
   'app_open_popup_sets',
+  // 0010 (#6416 Part 1c): one heartbeat per service, one health row per flow.
+  'scheduler_heartbeats',
+  'scheduled_flow_health',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
