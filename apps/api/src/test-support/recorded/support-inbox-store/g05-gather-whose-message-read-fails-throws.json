@@ -1,0 +1,25 @@
+{
+  "call": {
+    "method": "gatherForUser",
+    "userId": "64a1000000000000000000a1",
+    "messages": "failing"
+  },
+  "output": {
+    "ok": false,
+    "error": {
+      "name": "MongoServerError",
+      "code": 2,
+      "codeName": "BadValue"
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "notes": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"$or\":[{\"gogocash_user_id\":{\"$oid\":\"64a1000000000000000000a1\"}},{\"channel\":\"in_app\",\"channel_user_id\":\"64a1000000000000000000a1\"}]}}",
+      "{\"find\":\"support_messages_failing\",\"filter\":{\"thread_id\":{\"$in\":[{\"$oid\":\"64c000000000000000000005\"},{\"$oid\":\"64c000000000000000000007\"},{\"$oid\":\"64c000000000000000000006\"}]}},\"sort\":{\"createdAt\":1,\"_id\":1}}"
+    ]
+  }
+}

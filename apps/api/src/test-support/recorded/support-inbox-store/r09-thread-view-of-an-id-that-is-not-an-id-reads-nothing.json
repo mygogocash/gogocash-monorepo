@@ -1,0 +1,25 @@
+{
+  "call": {
+    "method": "getThread",
+    "threadId": "not-a-chat-id"
+  },
+  "output": {
+    "ok": false,
+    "error": {
+      "name": "NotFoundException",
+      "status": 404,
+      "response": {
+        "message": "Support thread not found.",
+        "error": "Not Found",
+        "statusCode": 404
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "notes": [],
+    "commands": []
+  }
+}
