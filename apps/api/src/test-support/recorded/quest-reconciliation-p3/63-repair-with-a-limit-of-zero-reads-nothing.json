@@ -1,0 +1,20 @@
+{
+  "call": {
+    "method": "reconcileMissingOutbox",
+    "limit": 0
+  },
+  "output": {
+    "ok": 0
+  },
+  "effects": {
+    "readiness": [
+      [
+        "assertReady"
+      ]
+    ],
+    "lifecycle": [],
+    "logs": [],
+    "commands": [],
+    "rows": {}
+  }
+}
