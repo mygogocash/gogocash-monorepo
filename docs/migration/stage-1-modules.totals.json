@@ -8,38 +8,38 @@
     "locked calls": "Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder."
   },
   "counts": {
-    "model calls": 2516,
+    "model calls": 2515,
     "model calls that pass a session": 426,
     "module folders": 98,
     "distinct models": 210,
-    "files with a model call": 306
+    "files with a model call": 304
   },
   "options": {
     "rows": [
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 1182,
-        "passingSession": 238,
+        "calls": 1155,
+        "passingSession": 236,
         "lockedCalls": 707,
-        "lockedPercent": "59.8",
+        "lockedPercent": "61.2",
         "parts": [
-          "201.2",
-          "207.4",
-          "447.4"
+          "197.0",
+          "203.0",
+          "437.9"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 475,
-        "passingSession": 86,
+        "calls": 448,
+        "passingSession": 84,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "79.9",
-          "82.3",
-          "177.6"
+          "75.6",
+          "77.9",
+          "168.2"
         ]
       },
       {
@@ -71,67 +71,67 @@
       {
         "option": "c2. Remaining, in folders with a session call",
         "scope": "Folders with at least one call that passes a session",
-        "calls": 1057,
-        "passingSession": 238,
+        "calls": 1030,
+        "passingSession": 236,
         "lockedCalls": 698,
-        "lockedPercent": "66.0",
+        "lockedPercent": "67.8",
         "parts": [
-          "182.5",
-          "188.1",
-          "405.8"
+          "178.3",
+          "183.7",
+          "396.3"
         ]
       }
     ],
     "units": [
       {
         "unit": "d1. One port per (folder, model) pair still to move, four plain modules",
-        "units": 220,
+        "units": 218,
         "partsWithout": [
-          "78.7",
-          "133.7"
+          "77.9",
+          "132.4"
         ],
         "partsWith": [
-          "184.3",
-          "302.5"
+          "182.6",
+          "299.8"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d2. One port per model name across the API, four plain modules",
-        "units": 107,
+        "units": 106,
         "partsWithout": [
-          "38.3",
-          "65.0"
+          "37.9",
+          "64.4"
         ],
         "partsWith": [
-          "89.6",
-          "147.1"
+          "88.8",
+          "145.8"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d3. One port per (folder, model) pair, money module in the band",
-        "units": 220,
+        "units": 218,
         "partsWithout": [
-          "78.7",
-          "247.5"
+          "77.9",
+          "245.3"
         ],
         "partsWith": [
-          "184.3",
-          "490.6"
+          "182.6",
+          "486.1"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d4. One port per model name across the API, money module in the band",
-        "units": 107,
+        "units": 106,
         "partsWithout": [
-          "38.3",
-          "120.4"
+          "37.9",
+          "119.3"
         ],
         "partsWith": [
-          "89.6",
-          "238.6"
+          "88.8",
+          "236.4"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       }
@@ -192,10 +192,10 @@
         "ratio": "5.1"
       },
       {
-        "folder": "quest-provisional-score",
-        "calls": 36,
-        "models": 7,
-        "ratio": "5.1"
+        "folder": "admin/wallets",
+        "calls": 24,
+        "models": 4,
+        "ratio": "6.0"
       }
     ]
   }
