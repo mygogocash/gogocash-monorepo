@@ -61,6 +61,12 @@ const REAL_TABLES = [
   'scheduled_flow_health',
   // 0014 (#6416 Part 1d): one shop-orders watch run per Bangkok day.
   'shop_orders_watch_runs',
+  // 0015 (#6418 Part 6a): the five quest provisional-score tables.
+  'quest_conversion_score_events',
+  'quest_conversion_score_states',
+  'quest_provisional_score_jobs',
+  'quest_provisional_score_leases',
+  'quest_user_score_projections',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
