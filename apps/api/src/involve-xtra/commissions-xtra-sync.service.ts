@@ -58,6 +58,59 @@ export function resolveXtraMarketCountries(
   return countries.length > 0 ? countries : ['Thailand'];
 }
 
+/** Upsert key filter for a synced Involve shop row. */
+export function buildXtraShopUpsertFilter(
+  source: string,
+  shopId: number,
+): Record<string, unknown> {
+  return { source, shopId };
+}
+
+/** Upsert key filter for a synced Involve campaign row. */
+export function buildXtraCampaignUpsertFilter(
+  source: string,
+  campaignBannerId: number,
+): Record<string, unknown> {
+  return { source, campaignBannerId };
+}
+
+/** Soft-delete sweep filter for active Xtra shops absent from the feed. */
+export function buildXtraShopSweepFilter(
+  seenShopIds: number[],
+): Record<string, unknown> {
+  return {
+    source: INVOLVE_SHOP_SOURCE,
+    shopId: { $nin: seenShopIds },
+    active: true,
+  };
+}
+
+/** Soft-delete sweep filter for active Xtra campaigns absent from the feed. */
+export function buildXtraCampaignSweepFilter(
+  seenIds: number[],
+): Record<string, unknown> {
+  return {
+    source: INVOLVE_CAMPAIGN_SOURCE,
+    campaignBannerId: { $nin: seenIds },
+    active: true,
+  };
+}
+
+/** Parent Offer lookup filter by canonical or display name (+ optional country). */
+export function buildXtraOfferResolveFilter(
+  parentOfferName: string,
+  country: string | undefined,
+): Record<string, unknown> {
+  const filter: Record<string, unknown> = {
+    $or: [
+      { offer_name: parentOfferName },
+      { offer_name_display: parentOfferName },
+    ],
+  };
+  if (country) filter.countries = new RegExp(country, 'i');
+  return filter;
+}
+
 interface InvolveEnvelope<T> {
   data?: {
     page?: number;
@@ -114,7 +167,7 @@ export class CommissionsXtraSyncService {
           mapped.country,
         );
         await this.store.upsertShop(
-          { source: mapped.source, shopId: mapped.shopId },
+          buildXtraShopUpsertFilter(mapped.source, mapped.shopId),
           { $set: { ...mapped, offerId, active: true, syncedAt: now } },
           true,
         );
@@ -169,7 +222,7 @@ export class CommissionsXtraSyncService {
         }
         const offerId = await this.resolveOfferId(mapped.offerName, undefined);
         await this.store.upsertCampaign(
-          { source: mapped.source, campaignBannerId: mapped.campaignBannerId },
+          buildXtraCampaignUpsertFilter(mapped.source, mapped.campaignBannerId),
           { $set: { ...mapped, offerId, active: true, syncedAt: now } },
           true,
         );
@@ -204,11 +257,7 @@ export class CommissionsXtraSyncService {
       return 0;
     }
     return this.store.softDeleteShops(
-      {
-        source: INVOLVE_SHOP_SOURCE,
-        shopId: { $nin: seenShopIds },
-        active: true,
-      },
+      buildXtraShopSweepFilter(seenShopIds),
       { $set: { active: false, syncedAt: now } },
     );
   }
@@ -224,11 +273,7 @@ export class CommissionsXtraSyncService {
       return 0;
     }
     return this.store.softDeleteCampaigns(
-      {
-        source: INVOLVE_CAMPAIGN_SOURCE,
-        campaignBannerId: { $nin: seenIds },
-        active: true,
-      },
+      buildXtraCampaignSweepFilter(seenIds),
       { $set: { active: false, syncedAt: now } },
     );
   }
@@ -240,14 +285,9 @@ export class CommissionsXtraSyncService {
     country: string | undefined,
   ): Promise<Types.ObjectId | null> {
     if (!parentOfferName) return null;
-    const filter: Record<string, unknown> = {
-      $or: [
-        { offer_name: parentOfferName },
-        { offer_name_display: parentOfferName },
-      ],
-    };
-    if (country) filter.countries = new RegExp(country, 'i');
-    const hex = await this.store.resolveOfferObjectId(filter);
+    const hex = await this.store.resolveOfferObjectId(
+      buildXtraOfferResolveFilter(parentOfferName, country),
+    );
     return hex ? new Types.ObjectId(hex) : null;
   }
 

@@ -36,18 +36,18 @@ const DEFAULT_LIMIT = 20;
 // would be credited. Shop Now goes through `POST /involve/xtra-click`, which
 // reads the link from the database and adds the member tag. The same fields
 // serve `/explore/shops` and saved shops (`GET /saved/shops`).
-const PUBLIC_SHOP_FIELDS =
+export const PUBLIC_SHOP_FIELDS =
   'shopId shopName shopType shopLink shopImage shopBanner cashbackRate ' +
   'categoryKey country periodEnd offerId parentOfferName';
 // #3130 — no `trackingLink` here either: a deal opens through its parent
 // offer's shop page, never the raw partner link.
-const PUBLIC_CAMPAIGN_FIELDS =
+export const PUBLIC_CAMPAIGN_FIELDS =
   'campaignBannerId offerName campaignName description voucherCode ' +
   'bannerImageUrl categoryKey withBanner dateEnd offerId country';
 // Internal only (GoGoLink coverage, #2587 / #3130): a shop row is coverage only
 // when it has a link to open, so this read checks that `trackingLink` exists.
 // Never return a row read with this projection to a client.
-const XTRA_SHOP_COVERAGE_FIELDS =
+export const XTRA_SHOP_COVERAGE_FIELDS =
   'shopId shopName cashbackRate trackingLink offerId parentOfferName';
 
 /** One Xtra shop row as the GoGoLink coverage check reads it. Internal only. */
@@ -112,6 +112,92 @@ function emptyEnvelope(
   };
 }
 
+/** Servable-shop filter shared by `listShops`, `findShopCoverage`, and `listShopsByIds`. */
+export function buildXtraShopFilter(
+  query: ExploreShopsQueryDto,
+  now: Date,
+  feePercent: number = DEFAULT_SYSTEM_FEE_PERCENT,
+): QueryFilter {
+  const country = query.country?.trim() || DEFAULT_COUNTRY;
+  // M2 — match every known spelling of the country, whole-string anchored:
+  // the app sends ISO-2 ("VN") while Involve rows store full names
+  // ("Vietnam"). The old `^<input>$` exact regex could never match across
+  // that spelling gap (same bug class as the 2026-07-10 offer-browse fix).
+  const countryRegexSource =
+    countryExactMatchRegex(country) ?? `^${escapeRegex(DEFAULT_COUNTRY)}$`;
+  const filter: QueryFilter = {
+    source: INVOLVE_SHOP_SOURCE,
+    marketplace: INVOLVE_SHOP_MARKETPLACE,
+    country: new RegExp(countryRegexSource, 'i'),
+    ...activeWindowClause('periodEnd', now),
+  };
+  if (query.shopType) filter.shopType = query.shopType;
+  if (query.cashbackMin != null) {
+    // `cashbackMin` is a member fraction. The stored field is the partner
+    // fraction, so the bound is the lowest partner rate that still shows
+    // at least that member rate.
+    filter.cashbackRate = {
+      $gte: xtraPartnerFractionFloor(query.cashbackMin, feePercent),
+    };
+  }
+  if (query.search?.trim()) {
+    filter.shopName = new RegExp(escapeRegex(query.search.trim()), 'i');
+  }
+  // #503 — scope to one platform brand's shops (brand-detail "Explore more Shops").
+  if (query.platformOfferId) {
+    filter.offerId = new Types.ObjectId(query.platformOfferId);
+  }
+  // GoGoLink Option A — exact Shopee shopId from `i.{shopId}.{itemId}` URLs.
+  if (query.shopId != null) {
+    filter.shopId = query.shopId;
+  }
+  return filter;
+}
+
+/** MongoDB sort spec for `/explore/shops`. */
+export function buildXtraShopSort(
+  sort?: ExploreShopsQueryDto['sort'],
+): Record<string, 1 | -1> {
+  if (sort === 'latest') return { syncedAt: -1, _id: 1 };
+  if (sort === 'lowest_cashback') return { cashbackRate: 1, _id: 1 };
+  return { cashbackRate: -1, _id: 1 };
+}
+
+/** Servable-shop filter scoped to the member's saved shop ids. */
+export function buildXtraShopByIdsFilter(
+  shopIds: readonly number[],
+  country: string | undefined,
+  now: Date,
+  feePercent: number = DEFAULT_SYSTEM_FEE_PERCENT,
+): QueryFilter {
+  return {
+    ...buildXtraShopFilter({ country }, now, feePercent),
+    shopId: { $in: [...shopIds] },
+  };
+}
+
+/** Servable-deal filter for `/explore/deals`, or `null` for unsupported markets. */
+export function buildXtraDealFilter(
+  query: ExploreDealsQueryDto,
+  now: Date,
+): QueryFilter | null {
+  const market = resolveXtraMarketCountry(
+    query.country?.trim() || DEFAULT_COUNTRY,
+  );
+  if (!market) return null;
+  const filter: QueryFilter = {
+    source: INVOLVE_CAMPAIGN_SOURCE,
+    country: market,
+    ...activeWindowClause('dateEnd', now),
+  };
+  if (query.category?.trim()) filter.categoryKey = query.category.trim();
+  // #503 — scope to one platform brand's deals (brand-detail "Explore more Deals").
+  if (query.platformOfferId) {
+    filter.offerId = new Types.ObjectId(query.platformOfferId);
+  }
+  return filter;
+}
+
 @Injectable()
 export class ExploreService {
   constructor(private readonly store: InvolveXtraPort) {}
@@ -131,18 +217,13 @@ export class ExploreService {
     now: Date = new Date(),
   ): Promise<Envelope<Record<string, unknown>>> {
     const feePercent = await this.memberRateFeePercent();
-    const filter = this.shopFilter(query, now, feePercent);
+    const filter = buildXtraShopFilter(query, now, feePercent);
 
     // The stored fraction and the member rate rise together, so this sort
     // picks the right page. `_id` breaks ties. The page is then ordered by
     // the member rate itself (`orderXtraShopsByMemberRate`), and each row's
     // `cashbackRate` is that rate. The stored fraction is not written.
-    const sort =
-      query.sort === 'latest'
-        ? ({ syncedAt: -1, _id: 1 } as const)
-        : query.sort === 'lowest_cashback'
-          ? ({ cashbackRate: 1, _id: 1 } as const)
-          : ({ cashbackRate: -1, _id: 1 } as const);
+    const sort = buildXtraShopSort(query.sort);
 
     const page = await this.paginateShops(
       filter,
@@ -169,55 +250,13 @@ export class ExploreService {
     now: Date = new Date(),
   ): Promise<XtraShopCoverageRow | null> {
     const rows = (await this.store.findShops(
-      this.shopFilter({ shopId, country: DEFAULT_COUNTRY }, now),
+      buildXtraShopFilter({ shopId, country: DEFAULT_COUNTRY }, now),
       XTRA_SHOP_COVERAGE_FIELDS,
       { cashbackRate: -1, _id: 1 },
       undefined,
       1,
     )) as unknown as XtraShopCoverageRow[];
     return rows[0] ?? null;
-  }
-
-  /** The servable-shop filter shared by `listShops` and `listShopsByIds`. */
-  private shopFilter(
-    query: ExploreShopsQueryDto,
-    now: Date,
-    feePercent: number = DEFAULT_SYSTEM_FEE_PERCENT,
-  ): QueryFilter {
-    const country = query.country?.trim() || DEFAULT_COUNTRY;
-    // M2 — match every known spelling of the country, whole-string anchored:
-    // the app sends ISO-2 ("VN") while Involve rows store full names
-    // ("Vietnam"). The old `^<input>$` exact regex could never match across
-    // that spelling gap (same bug class as the 2026-07-10 offer-browse fix).
-    const countryRegexSource =
-      countryExactMatchRegex(country) ?? `^${escapeRegex(DEFAULT_COUNTRY)}$`;
-    const filter: QueryFilter = {
-      source: INVOLVE_SHOP_SOURCE,
-      marketplace: INVOLVE_SHOP_MARKETPLACE,
-      country: new RegExp(countryRegexSource, 'i'),
-      ...activeWindowClause('periodEnd', now),
-    };
-    if (query.shopType) filter.shopType = query.shopType;
-    if (query.cashbackMin != null) {
-      // `cashbackMin` is a member fraction. The stored field is the partner
-      // fraction, so the bound is the lowest partner rate that still shows
-      // at least that member rate.
-      filter.cashbackRate = {
-        $gte: xtraPartnerFractionFloor(query.cashbackMin, feePercent),
-      };
-    }
-    if (query.search?.trim()) {
-      filter.shopName = new RegExp(escapeRegex(query.search.trim()), 'i');
-    }
-    // #503 — scope to one platform brand's shops (brand-detail "Explore more Shops").
-    if (query.platformOfferId) {
-      filter.offerId = new Types.ObjectId(query.platformOfferId);
-    }
-    // GoGoLink Option A — exact Shopee shopId from `i.{shopId}.{itemId}` URLs.
-    if (query.shopId != null) {
-      filter.shopId = query.shopId;
-    }
-    return filter;
   }
 
   /**
@@ -234,10 +273,7 @@ export class ExploreService {
   ): Promise<Record<string, unknown>[]> {
     if (shopIds.length === 0) return [];
     const feePercent = await this.memberRateFeePercent();
-    const filter: QueryFilter = {
-      ...this.shopFilter({ country }, now, feePercent),
-      shopId: { $in: [...shopIds] },
-    };
+    const filter = buildXtraShopByIdsFilter(shopIds, country, now, feePercent);
     const rows = (await this.store.findShopsUnpaged(
       filter,
       PUBLIC_SHOP_FIELDS,
@@ -286,21 +322,9 @@ export class ExploreService {
     // (and that sweep is skipped entirely on a zero-row feed, so they may stay
     // unstamped indefinitely — still unservable either way). `POST
     // /admin/involve-xtra/sync-campaigns` (superadmin) forces a pass now.
-    const market = resolveXtraMarketCountry(
-      query.country?.trim() || DEFAULT_COUNTRY,
-    );
-    if (!market) {
+    const filter = buildXtraDealFilter(query, now);
+    if (!filter) {
       return emptyEnvelope(query.page, query.limit);
-    }
-    const filter: QueryFilter = {
-      source: INVOLVE_CAMPAIGN_SOURCE,
-      country: market,
-      ...activeWindowClause('dateEnd', now),
-    };
-    if (query.category?.trim()) filter.categoryKey = query.category.trim();
-    // #503 — scope to one platform brand's deals (brand-detail "Explore more Deals").
-    if (query.platformOfferId) {
-      filter.offerId = new Types.ObjectId(query.platformOfferId);
     }
 
     return this.paginateCampaigns(

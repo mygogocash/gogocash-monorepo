@@ -10,6 +10,76 @@ import {
 type Doc = Record<string, unknown>;
 type Fail = 'count' | 'find' | 'findOne' | 'updateOne' | 'updateMany' | null;
 
+class MemDocument {
+  constructor(data: Doc) {
+    Object.assign(this, data);
+  }
+}
+
+function withObjectId(doc: Doc, keys: string[]): Doc {
+  const out: Doc = { ...doc };
+  for (const key of keys) {
+    if (typeof out[key] === 'string') out[key] = new Types.ObjectId(out[key]);
+  }
+  return out;
+}
+
+function valuesEqual(a: unknown, b: unknown): boolean {
+  if (a == null && b == null) return true;
+  if (a == null || b == null) return false;
+  if (a instanceof Date && b instanceof Date) {
+    return a.getTime() === b.getTime();
+  }
+  if (a instanceof Types.ObjectId && b instanceof Types.ObjectId) {
+    return a.equals(b);
+  }
+  return a === b;
+}
+
+function compareRange(
+  actual: unknown,
+  operand: unknown,
+  op: '$gte' | '$gt' | '$lte' | '$lt',
+): boolean {
+  if (operand instanceof Date) {
+    if (!(actual instanceof Date)) return false;
+    const diff = actual.getTime() - operand.getTime();
+    if (op === '$gte') return diff >= 0;
+    if (op === '$gt') return diff > 0;
+    if (op === '$lte') return diff <= 0;
+    return diff < 0;
+  }
+  if (typeof operand === 'number') {
+    if (typeof actual !== 'number' || Number.isNaN(actual)) return false;
+    if (op === '$gte') return actual >= operand;
+    if (op === '$gt') return actual > operand;
+    if (op === '$lte') return actual <= operand;
+    return actual < operand;
+  }
+  throw new Error(`Mem: unsupported range operand for ${op}`);
+}
+
+function compareValues(left: unknown, right: unknown): number {
+  if (left instanceof Date && right instanceof Date) {
+    return left.getTime() - right.getTime();
+  }
+  if (left instanceof Types.ObjectId && right instanceof Types.ObjectId) {
+    const a = left.toHexString();
+    const b = right.toHexString();
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+  if (typeof left === 'number' && typeof right === 'number') {
+    return left - right;
+  }
+  if (typeof left === 'string' && typeof right === 'string') {
+    return left < right ? -1 : left > right ? 1 : 0;
+  }
+  if (typeof left === 'boolean' && typeof right === 'boolean') {
+    return (left ? 1 : 0) - (right ? 1 : 0);
+  }
+  throw new Error('Mem: unsupported sort comparison across types');
+}
+
 class Mem {
   constructor(
     private docs: Doc[],
@@ -29,6 +99,7 @@ class Mem {
     let sort: Record<string, 1 | -1> = {};
     let skip = 0;
     let limit = Number.POSITIVE_INFINITY;
+    let isLean = false;
     const chain = {
       select: (fields: string) => {
         projection = fields;
@@ -46,14 +117,22 @@ class Mem {
         limit = value;
         return chain;
       },
-      lean: () => chain,
+      lean: () => {
+        isLean = true;
+        return chain;
+      },
       exec: async () => {
         if (this.fail === 'find') throw new Error('find down');
         const rows = this.docs
           .filter((doc) => matches(doc, filter))
           .sort((a, b) => compareSort(a, b, sort))
           .slice(skip, skip + limit)
-          .map((doc) => project(doc, projection));
+          .map((doc) => {
+            const projected = project(doc, projection);
+            return isLean
+              ? projected
+              : (new MemDocument(projected) as unknown as Doc);
+          });
         return rows;
       },
     };
@@ -65,10 +144,10 @@ class Mem {
       if (this.fail === 'updateOne') throw new Error('updateOne down');
       const index = this.docs.findIndex((doc) => matches(doc, filter));
       if (index >= 0) {
-        applyUpdate(this.docs[index], update);
-        return;
+        const changed = applyUpdate(this.docs[index], update);
+        return { matchedCount: 1, modifiedCount: changed ? 1 : 0 };
       }
-      if (!options?.upsert) return;
+      if (!options?.upsert) return { matchedCount: 0, modifiedCount: 0 };
       const created: Doc = {};
       for (const [key, value] of Object.entries(filter)) {
         if (!key.startsWith('$')) created[key] = clone(value);
@@ -76,36 +155,55 @@ class Mem {
       if (!created._id) created._id = new Types.ObjectId();
       applyUpdate(created, update);
       this.docs.push(created);
+      return { matchedCount: 0, modifiedCount: 0 };
     };
     return { exec };
   }
 
-  updateMany(filter: Doc, update: Doc) {
+  updateMany(filter: Doc, update: Doc, options?: { upsert?: boolean }) {
     const exec = async () => {
       if (this.fail === 'updateMany') throw new Error('updateMany down');
-      let modified = 0;
+      let matchedCount = 0;
+      let modifiedCount = 0;
       for (const doc of this.docs) {
         if (!matches(doc, filter)) continue;
-        applyUpdate(doc, update);
-        modified += 1;
+        matchedCount += 1;
+        if (applyUpdate(doc, update)) modifiedCount += 1;
       }
-      return { modifiedCount: modified };
+      if (matchedCount === 0 && options?.upsert) {
+        const created: Doc = {};
+        for (const [key, value] of Object.entries(filter)) {
+          if (!key.startsWith('$')) created[key] = clone(value);
+        }
+        if (!created._id) created._id = new Types.ObjectId();
+        applyUpdate(created, update);
+        this.docs.push(created);
+      }
+      return { matchedCount, modifiedCount };
     };
     return { exec };
   }
 
   findOne(filter: Doc = {}) {
     let projection = '';
+    let isLean = false;
     const chain = {
       select: (fields: string) => {
         projection = fields;
         return chain;
       },
-      lean: () => chain,
+      lean: () => {
+        isLean = true;
+        return chain;
+      },
       exec: async () => {
         if (this.fail === 'findOne') throw new Error('findOne down');
         const row = this.docs.find((doc) => matches(doc, filter));
-        return row ? project(row, projection) : null;
+        if (!row) return null;
+        const projected = project(row, projection);
+        return isLean
+          ? projected
+          : (new MemDocument(projected) as unknown as Doc);
       },
     };
     return chain;
@@ -115,45 +213,82 @@ class Mem {
 function matches(doc: Doc, filter: Doc): boolean {
   for (const [key, expected] of Object.entries(filter)) {
     if (expected === undefined) continue;
-    if (key === '$or' && Array.isArray(expected)) {
+    if (key === '$or') {
+      if (!Array.isArray(expected)) {
+        throw new Error('Mem: $or expects an array');
+      }
       if (!expected.some((clause) => matches(doc, clause as Doc))) return false;
       continue;
     }
-    if (key.startsWith('$')) continue;
+    if (key.startsWith('$')) {
+      throw new Error(`Mem: unsupported top-level filter operator ${key}`);
+    }
+    const hasOwn =
+      Object.prototype.hasOwnProperty.call(doc, key) && doc[key] !== undefined;
     const actual = doc[key];
+    if (expected === null) {
+      if (actual != null) return false;
+      continue;
+    }
     if (expected instanceof RegExp) {
+      expected.lastIndex = 0;
       if (typeof actual !== 'string' || !expected.test(actual)) return false;
       continue;
     }
-    if (
-      expected !== null &&
-      typeof expected === 'object' &&
-      !Array.isArray(expected) &&
-      !('$in' in (expected as Doc)) &&
-      !('$nin' in (expected as Doc))
-    ) {
-      if (!matches(actual as Doc, expected as Doc)) return false;
+    if (expected instanceof Date || expected instanceof Types.ObjectId) {
+      if (!valuesEqual(actual, expected)) return false;
       continue;
     }
-    if (
-      expected !== null &&
-      typeof expected === 'object' &&
-      '$in' in (expected as Doc)
-    ) {
-      const values = (expected as Doc).$in as unknown[];
-      if (!values.some((item) => item === actual)) return false;
+    if (typeof expected === 'object' && !Array.isArray(expected)) {
+      const entries = Object.entries(expected as Doc);
+      if (!entries.some(([op]) => op.startsWith('$'))) {
+        throw new Error(`Mem: unsupported nested object filter for ${key}`);
+      }
+      for (const [op, operand] of entries) {
+        switch (op) {
+          case '$in': {
+            if (!Array.isArray(operand)) {
+              throw new Error('Mem: $in expects an array');
+            }
+            if (!operand.some((item) => valuesEqual(actual, item))) return false;
+            break;
+          }
+          case '$nin': {
+            if (!Array.isArray(operand)) {
+              throw new Error('Mem: $nin expects an array');
+            }
+            if (operand.some((item) => valuesEqual(actual, item))) return false;
+            break;
+          }
+          case '$eq': {
+            if (!valuesEqual(actual, operand)) return false;
+            break;
+          }
+          case '$ne': {
+            if (valuesEqual(actual, operand)) return false;
+            break;
+          }
+          case '$exists': {
+            if (Boolean(operand) !== hasOwn) return false;
+            break;
+          }
+          case '$gte':
+          case '$gt':
+          case '$lte':
+          case '$lt': {
+            if (!compareRange(actual, operand, op)) return false;
+            break;
+          }
+          default:
+            throw new Error(`Mem: unsupported operator ${op}`);
+        }
+      }
       continue;
     }
-    if (
-      expected !== null &&
-      typeof expected === 'object' &&
-      '$nin' in expected
-    ) {
-      const values = (expected as Doc).$nin as unknown[];
-      if (values.some((item) => item === actual)) return false;
-      continue;
+    if (typeof expected === 'object') {
+      throw new Error(`Mem: unsupported array filter for ${key}`);
     }
-    if (actual !== expected) return false;
+    if (!valuesEqual(actual, expected)) return false;
   }
   return true;
 }
@@ -162,32 +297,70 @@ function compareSort(a: Doc, b: Doc, sort: Record<string, 1 | -1>): number {
   for (const [key, dir] of Object.entries(sort)) {
     const left = a[key];
     const right = b[key];
-    if (left === right) continue;
-    if (left == null) return dir;
-    if (right == null) return -dir;
-    if (left < right) return -dir;
-    if (left > right) return dir;
+    const leftNull = left == null;
+    const rightNull = right == null;
+    if (leftNull && rightNull) continue;
+    // MongoDB BSON order puts missing/null lowest (first on +1, last on -1).
+    if (leftNull) return -dir;
+    if (rightNull) return dir;
+    const cmp = compareValues(left, right);
+    if (cmp !== 0) return cmp * dir;
   }
   return 0;
 }
 
 function project(doc: Doc, fields: string): Doc {
-  if (!fields) return { ...doc };
+  const tokens = fields.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) {
+    const out: Doc = {};
+    for (const [key, value] of Object.entries(doc)) {
+      if (value !== undefined) out[key] = clone(value);
+    }
+    return out;
+  }
+  if (tokens.every((token) => token.startsWith('-'))) {
+    const excluded = new Set(tokens.map((token) => token.slice(1)));
+    const out: Doc = {};
+    for (const [key, value] of Object.entries(doc)) {
+      if (!excluded.has(key) && value !== undefined) out[key] = clone(value);
+    }
+    return out;
+  }
+  const excluded = new Set(
+    tokens.filter((t) => t.startsWith('-')).map((t) => t.slice(1)),
+  );
+  const included = tokens.filter((t) => !t.startsWith('-'));
+  const keys = excluded.has('_id') ? included : ['_id', ...included];
   const out: Doc = {};
-  for (const key of fields.split(/\s+/)) {
-    if (key && key in doc) out[key] = clone(doc[key]);
+  for (const key of keys) {
+    if (key in doc && doc[key] !== undefined && !excluded.has(key)) {
+      out[key] = clone(doc[key]);
+    }
   }
   return out;
 }
 
-function applyUpdate(doc: Doc, update: Doc): void {
+function applyUpdate(doc: Doc, update: Doc): boolean {
+  for (const op of Object.keys(update)) {
+    if (op !== '$set') {
+      throw new Error(`Mem: unsupported update operator ${op}`);
+    }
+  }
   const set = update.$set as Doc | undefined;
-  if (!set) return;
-  for (const [key, value] of Object.entries(set)) doc[key] = clone(value);
+  if (!set) return false;
+  let changed = false;
+  for (const [key, value] of Object.entries(set)) {
+    if (!valuesEqual(doc[key], value)) changed = true;
+    doc[key] = clone(value);
+  }
+  return changed;
 }
 
 function clone(value: unknown): unknown {
   if (value instanceof Date) return new Date(value.getTime());
+  if (value instanceof Types.ObjectId) {
+    return new Types.ObjectId(value.toHexString());
+  }
   if (Array.isArray(value)) return value.map((item) => clone(item));
   return value;
 }
@@ -296,28 +469,16 @@ function harness(): InvolveXtraContractHarness {
       feeDocs.length = 0;
     },
     seedShop: async (doc) => {
-      shopDocs.push({
-        ...doc,
-        _id:
-          typeof doc._id === 'string' ? new Types.ObjectId(doc._id) : doc._id,
-      });
+      shopDocs.push(withObjectId(doc, ['_id', 'offerId']));
     },
     seedCampaign: async (doc) => {
-      campaignDocs.push({
-        ...doc,
-        _id:
-          typeof doc._id === 'string' ? new Types.ObjectId(doc._id) : doc._id,
-      });
+      campaignDocs.push(withObjectId(doc, ['_id', 'offerId']));
     },
     seedOffer: async (doc) => {
-      offerDocs.push({
-        ...doc,
-        _id:
-          typeof doc._id === 'string' ? new Types.ObjectId(doc._id) : doc._id,
-      });
+      offerDocs.push(withObjectId(doc, ['_id']));
     },
     seedFee: async (doc) => {
-      feeDocs.push({ ...doc });
+      feeDocs.push(withObjectId(doc, ['_id']));
     },
     shops: async () => shopDocs.map((doc) => ({ ...doc })),
     campaigns: async () => campaignDocs.map((doc) => ({ ...doc })),

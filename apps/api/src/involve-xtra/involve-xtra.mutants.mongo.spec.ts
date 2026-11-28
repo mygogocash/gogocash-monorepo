@@ -107,6 +107,7 @@ describeLocalMongo('Involve Xtra formal mutants (#6398 Part 8)', () => {
     restore: () => void,
     guard: () => Promise<void>,
   ) {
+    await guard();
     apply();
     try {
       let failed = false;
@@ -130,15 +131,16 @@ describeLocalMongo('Involve Xtra formal mutants (#6398 Part 8)', () => {
 
   it('mutant: projection widened — fails guard public shop projection', async () => {
     const original = MongoInvolveXtraAdapter.prototype.findShopsUnpaged;
-    MongoInvolveXtraAdapter.prototype.findShopsUnpaged = async function (
-      filter,
-      projection,
-    ) {
-      return original.call(this, filter, `${projection} trackingLink`);
-    };
     await runMutant(
       'projection widened',
-      () => undefined,
+      () => {
+        MongoInvolveXtraAdapter.prototype.findShopsUnpaged = async function (
+          filter,
+          projection,
+        ) {
+          return original.call(this, filter, `${projection} trackingLink`);
+        };
+      },
       () => {
         MongoInvolveXtraAdapter.prototype.findShopsUnpaged = original;
       },
@@ -162,25 +164,26 @@ describeLocalMongo('Involve Xtra formal mutants (#6398 Part 8)', () => {
 
   it('mutant: sort changed — fails guard shop list sort', async () => {
     const original = MongoInvolveXtraAdapter.prototype.findShops;
-    MongoInvolveXtraAdapter.prototype.findShops = async function (
-      filter,
-      projection,
-      sort,
-      skip,
-      limit,
-    ) {
-      return original.call(
-        this,
-        filter,
-        projection,
-        { shopId: 1 },
-        skip,
-        limit,
-      );
-    };
     await runMutant(
       'sort changed',
-      () => undefined,
+      () => {
+        MongoInvolveXtraAdapter.prototype.findShops = async function (
+          filter,
+          projection,
+          sort,
+          skip,
+          limit,
+        ) {
+          return original.call(
+            this,
+            filter,
+            projection,
+            { shopId: 1 },
+            skip,
+            limit,
+          );
+        };
+      },
       () => {
         MongoInvolveXtraAdapter.prototype.findShops = original;
       },
@@ -192,7 +195,7 @@ describeLocalMongo('Involve Xtra formal mutants (#6398 Part 8)', () => {
           0,
           5,
         );
-        expect(rows.map((r) => r.shopId)).toEqual([1]);
+        expect(rows.map((r) => r.shopId)).toEqual([2, 1]);
       },
     );
   });
@@ -212,16 +215,17 @@ describeLocalMongo('Involve Xtra formal mutants (#6398 Part 8)', () => {
 
   it('mutant: filter predicate dropped ($nin) — fails guard soft-delete sweep', async () => {
     const original = MongoInvolveXtraAdapter.prototype.softDeleteShops;
-    MongoInvolveXtraAdapter.prototype.softDeleteShops = async function (
-      filter,
-      update,
-    ) {
-      const { shopId: _drop, ...mutant } = filter;
-      return original.call(this, mutant, update);
-    };
     await runMutant(
       'predicate dropped',
-      () => undefined,
+      () => {
+        MongoInvolveXtraAdapter.prototype.softDeleteShops = async function (
+          filter,
+          update,
+        ) {
+          const { shopId: _drop, ...mutant } = filter;
+          return original.call(this, mutant, update);
+        };
+      },
       () => {
         MongoInvolveXtraAdapter.prototype.softDeleteShops = original;
       },
@@ -272,15 +276,16 @@ describeLocalMongo('Involve Xtra formal mutants (#6398 Part 8)', () => {
       offer_id: 639802,
     });
     const original = MongoInvolveXtraAdapter.prototype.resolveOfferObjectId;
-    MongoInvolveXtraAdapter.prototype.resolveOfferObjectId = async function (
-      filter,
-    ) {
-      void filter;
-      return original.call(this, { offer_name: 'Shopee Thailand' });
-    };
     await runMutant(
       'offer $or dropped',
-      () => undefined,
+      () => {
+        MongoInvolveXtraAdapter.prototype.resolveOfferObjectId = async function (
+          filter,
+        ) {
+          void filter;
+          return original.call(this, { offer_name: 'Shopee Thailand' });
+        };
+      },
       () => {
         MongoInvolveXtraAdapter.prototype.resolveOfferObjectId = original;
       },
@@ -312,16 +317,17 @@ describeLocalMongo('Involve Xtra formal mutants (#6398 Part 8)', () => {
 
   it('mutant: store error swallowed — fails guard store read error', async () => {
     const original = MongoInvolveXtraAdapter.prototype.countShops;
-    MongoInvolveXtraAdapter.prototype.countShops = async function () {
-      try {
-        return await original.call(this, {});
-      } catch {
-        return 0;
-      }
-    };
     await runMutant(
       'store error swallowed',
-      () => undefined,
+      () => {
+        MongoInvolveXtraAdapter.prototype.countShops = async function () {
+          try {
+            return await original.call(this, {});
+          } catch {
+            return 0;
+          }
+        };
+      },
       () => {
         MongoInvolveXtraAdapter.prototype.countShops = original;
       },
@@ -362,17 +368,18 @@ describeLocalMongo('Involve Xtra formal mutants (#6398 Part 8)', () => {
     const shops = connection.model(InvolveShop.name, InvolveShopSchema);
     const original = MongoInvolveXtraAdapter.prototype.upsertShop;
     const proto = MongoInvolveXtraAdapter.prototype;
-    proto.upsertShop = async function (filter) {
-      await (shops as unknown as Model<unknown>).insertOne({
-        source: filter.source,
-        shopId: filter.shopId,
-        shopName: 'Dup',
-        active: true,
-      });
-    };
     await runMutant(
       'duplicate non-upsert',
-      () => undefined,
+      () => {
+        proto.upsertShop = async function (filter) {
+          await (shops as unknown as Model<unknown>).insertOne({
+            source: filter.source,
+            shopId: filter.shopId,
+            shopName: 'Dup',
+            active: true,
+          });
+        };
+      },
       () => {
         proto.upsertShop = original;
       },
@@ -406,12 +413,13 @@ describeLocalMongo('Involve Xtra formal mutants (#6398 Part 8)', () => {
 
   it('mutant: non-duplicate rethrow swallowed — fails guard non-duplicate', async () => {
     const original = MongoInvolveXtraAdapter.prototype.upsertShop;
-    MongoInvolveXtraAdapter.prototype.upsertShop = async function () {
-      return undefined;
-    };
     await runMutant(
       'non-duplicate swallowed',
-      () => undefined,
+      () => {
+        MongoInvolveXtraAdapter.prototype.upsertShop = async function () {
+          return undefined;
+        };
+      },
       () => {
         MongoInvolveXtraAdapter.prototype.upsertShop = original;
       },

@@ -180,7 +180,13 @@ describeLocalMongo(
       offers: () =>
         offers.find({}).lean().exec() as Promise<Record<string, unknown>[]>,
       broken: (fault) => brokenAdapter(fault),
-      absentFeePort: () => adapter(shops, campaigns, offers, undefined),
+      absentFeePort: () =>
+        new MongoInvolveXtraAdapter(
+          shops as never,
+          campaigns as never,
+          offers as never,
+          undefined,
+        ),
     }));
   },
 );

@@ -4,16 +4,24 @@
  * `MongoInvolveXtraAdapter` is the MongoDB side; every adapter runs the shared
  * contract in `involve-xtra.port.contract.ts`.
  *
- * Involve HTTP and analytics stay in their services. A store read or write that
- * fails throws; the fee percent read answers `undefined` when FeeRate is
- * absent or the row cannot be read.
+ * Involve HTTP and analytics stay in their services. Every read and write
+ * rejects on store failure, except `readSystemFeePercent`, which answers
+ * `undefined` when FeeRate is absent or the row lacks `system`.
  */
 export abstract class InvolveXtraPort {
   /** Fee Structure's `system` percent, or `undefined` when unavailable. */
   abstract readSystemFeePercent(): Promise<number | undefined>;
 
+  /** Count shops matching `filter`. */
   abstract countShops(filter: Record<string, unknown>): Promise<number>;
 
+  /**
+   * Read matching shops as plain objects with only `projection` fields (plus
+   * `_id` unless excluded). Orders by `sort` with `null` and missing values
+   * comparing equal and sorting lowest (last on `-1`, first on `1`), ties
+   * broken by later keys in `sort`. Skips `skip` rows when defined (omits skip
+   * when `undefined`, e.g. coverage lookup), and returns at most `limit` rows.
+   */
   abstract findShops(
     filter: Record<string, unknown>,
     projection: string,
@@ -22,13 +30,24 @@ export abstract class InvolveXtraPort {
     limit: number,
   ): Promise<Record<string, unknown>[]>;
 
+  /**
+   * Read all matching shops without paging or ordering, returning plain objects
+   * with only `projection` fields (plus `_id` unless excluded).
+   */
   abstract findShopsUnpaged(
     filter: Record<string, unknown>,
     projection: string,
   ): Promise<Record<string, unknown>[]>;
 
+  /** Count campaigns matching `filter`. */
   abstract countCampaigns(filter: Record<string, unknown>): Promise<number>;
 
+  /**
+   * Read matching campaigns as plain objects with only `projection` fields
+   * (plus `_id` unless excluded). Orders by `sort` with `null` and missing
+   * values comparing equal and sorting lowest, skips `skip` rows, and returns
+   * at most `limit` rows.
+   */
   abstract findCampaigns(
     filter: Record<string, unknown>,
     projection: string,
@@ -37,23 +56,27 @@ export abstract class InvolveXtraPort {
     limit: number,
   ): Promise<Record<string, unknown>[]>;
 
+  /** Update the matched shop row in place, or insert when `upsert` is true. */
   abstract upsertShop(
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
     upsert: boolean,
   ): Promise<void>;
 
+  /** Apply `update` to every shop matching `filter`; returns modified count. */
   abstract softDeleteShops(
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
   ): Promise<number>;
 
+  /** Update the matched campaign row in place, or insert when `upsert` is true. */
   abstract upsertCampaign(
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
     upsert: boolean,
   ): Promise<void>;
 
+  /** Apply `update` to every campaign matching `filter`; returns modified count. */
   abstract softDeleteCampaigns(
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
