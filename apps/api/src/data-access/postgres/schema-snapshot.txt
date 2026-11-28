@@ -289,6 +289,92 @@ table market_home_layout
   constraint uniq_market_home_layout UNIQUE (market)
   index market_home_layout_pkey CREATE UNIQUE INDEX market_home_layout_pkey ON <schema>.market_home_layout USING btree (id)
   index uniq_market_home_layout CREATE UNIQUE INDEX uniq_market_home_layout ON <schema>.market_home_layout USING btree (market)
+table mission_orders
+  column id text COLLATE "C" NOT NULL
+  column user_id text COLLATE "C"
+  column user_id_kind text COLLATE "C"
+  column offer_id text COLLATE "C"
+  column offer_id_kind text COLLATE "C"
+  column customer_snapshot jsonb
+  column offer_snapshot jsonb
+  column order_id text COLLATE "C"
+  column purchase_date timestamp with time zone
+  column order_amount text COLLATE "C"
+  column currency text COLLATE "C" DEFAULT 'THB'::text
+  column remarks text COLLATE "C" DEFAULT ''::text
+  column evidence_refs text[] COLLATE "C" DEFAULT '{}'::text[]
+  column notes jsonb DEFAULT '[]'::jsonb
+  column assigned_to text COLLATE "C"
+  column resolution_note text COLLATE "C"
+  column rejection_reason text COLLATE "C"
+  column rejection_reason_type text COLLATE "C"
+  column resolved_at timestamp with time zone
+  column schema_version integer DEFAULT 2
+  column legacy_collection text COLLATE "C"
+  column legacy_id text COLLATE "C"
+  column dedupe_key text COLLATE "C"
+  column migration_checksum text COLLATE "C"
+  column source_updated_at timestamp with time zone
+  column migrated_at timestamp with time zone
+  column seed_marker text COLLATE "C"
+  column seed_record_key text COLLATE "C"
+  column attachments text[] COLLATE "C"
+  column order_id_legacy text COLLATE "C"
+  column purchase_date_legacy text COLLATE "C"
+  column note text COLLATE "C"
+  column tap_id text COLLATE "C"
+  column tap_id_kind text COLLATE "C"
+  column tap_occurred_at timestamp with time zone
+  column tap_partner text COLLATE "C"
+  column tap_flow text COLLATE "C"
+  column tap_client_platform text COLLATE "C"
+  column tap_client_version text COLLATE "C"
+  column status text COLLATE "C" DEFAULT 'pending'::text
+  column amount text COLLATE "C"
+  column partner_submitted_at timestamp with time zone
+  column partner_submitted_by text COLLATE "C"
+  column partner_submitted_by_name text COLLATE "C"
+  column partner_submitted_to text COLLATE "C"
+  column partner_record_conversion_ids text[] COLLATE "C"
+  column partner_record_status text COLLATE "C"
+  column partner_record_linked_at timestamp with time zone
+  column resolved_by text COLLATE "C"
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint mission_orders_customer_snapshot_object CHECK (customer_snapshot IS NULL OR jsonb_typeof(customer_snapshot) = 'object'::text AND (customer_snapshot - 'name'::text - 'email'::text - 'phone'::text) = '{}'::jsonb AND (NOT jsonb_exists(customer_snapshot, 'name'::text) OR (jsonb_typeof(customer_snapshot -> 'name'::text) = ANY (ARRAY['string'::text, 'null'::text]))) AND (NOT jsonb_exists(customer_snapshot, 'email'::text) OR (jsonb_typeof(customer_snapshot -> 'email'::text) = ANY (ARRAY['string'::text, 'null'::text]))) AND (NOT jsonb_exists(customer_snapshot, 'phone'::text) OR (jsonb_typeof(customer_snapshot -> 'phone'::text) = ANY (ARRAY['string'::text, 'null'::text]))))
+  constraint mission_orders_id_not_null NOT NULL id
+  constraint mission_orders_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint mission_orders_notes_array CHECK (notes IS NULL OR jsonb_typeof(notes) = 'array'::text)
+  constraint mission_orders_offer_id_shape CHECK (
+CASE offer_id_kind
+    WHEN 'objectid'::text THEN offer_id IS NOT NULL AND offer_id ~ '^[0-9a-f]{24}$'::text
+    WHEN 'string'::text THEN offer_id IS NOT NULL
+    WHEN 'null'::text THEN offer_id IS NULL
+    ELSE offer_id_kind IS NULL AND offer_id IS NULL
+END)
+  constraint mission_orders_offer_snapshot_object CHECK (offer_snapshot IS NULL OR jsonb_typeof(offer_snapshot) = 'object'::text AND (offer_snapshot - 'source'::text - 'provider_offer_id'::text - 'name'::text) = '{}'::jsonb AND (NOT jsonb_exists(offer_snapshot, 'source'::text) OR jsonb_typeof(offer_snapshot -> 'source'::text) = 'string'::text) AND (NOT jsonb_exists(offer_snapshot, 'provider_offer_id'::text) OR jsonb_typeof(offer_snapshot -> 'provider_offer_id'::text) = 'number'::text) AND (NOT jsonb_exists(offer_snapshot, 'name'::text) OR jsonb_typeof(offer_snapshot -> 'name'::text) = 'string'::text))
+  constraint mission_orders_order_amount_text CHECK (order_amount IS NULL OR order_amount ~ '^-?([0-9]+(\.[0-9]*)?|\.[0-9]+)$'::text)
+  constraint mission_orders_partner_record_status_known CHECK (partner_record_status IS NULL OR (partner_record_status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text])))
+  constraint mission_orders_pkey PRIMARY KEY (id)
+  constraint mission_orders_status_known CHECK (status IS NULL OR (status = ANY (ARRAY['pending'::text, 'under_review'::text, 'approved'::text, 'rejected'::text])))
+  constraint mission_orders_tap_id_shape CHECK (
+CASE tap_id_kind
+    WHEN 'objectid'::text THEN tap_id IS NOT NULL AND tap_id ~ '^[0-9a-f]{24}$'::text
+    WHEN 'string'::text THEN tap_id IS NOT NULL
+    WHEN 'null'::text THEN tap_id IS NULL
+    ELSE tap_id_kind IS NULL AND tap_id IS NULL
+END)
+  constraint mission_orders_user_id_shape CHECK (
+CASE user_id_kind
+    WHEN 'objectid'::text THEN user_id IS NOT NULL AND user_id ~ '^[0-9a-f]{24}$'::text
+    WHEN 'string'::text THEN user_id IS NOT NULL
+    WHEN 'null'::text THEN user_id IS NULL
+    ELSE user_id_kind IS NULL AND user_id IS NULL
+END)
+  index mission_orders_pkey CREATE UNIQUE INDEX mission_orders_pkey ON <schema>.mission_orders USING btree (id)
+  index missionorder_dedupe_key_unique CREATE UNIQUE INDEX missionorder_dedupe_key_unique ON <schema>.mission_orders USING btree (dedupe_key) NULLS NOT DISTINCT WHERE (dedupe_key IS NOT NULL)
+  index missionorder_migration_provenance_unique CREATE UNIQUE INDEX missionorder_migration_provenance_unique ON <schema>.mission_orders USING btree (legacy_collection, legacy_id) NULLS NOT DISTINCT WHERE ((legacy_collection IS NOT NULL) AND (legacy_id IS NOT NULL))
+  index missionorder_seed_record_key_unique CREATE UNIQUE INDEX missionorder_seed_record_key_unique ON <schema>.mission_orders USING btree (seed_record_key) NULLS NOT DISTINCT WHERE (seed_record_key IS NOT NULL)
 table ops_alert_deliveries
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column event_key text COLLATE "C" NOT NULL
