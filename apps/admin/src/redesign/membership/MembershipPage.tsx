@@ -62,14 +62,21 @@ import {
   tierChanges,
   tierDraftFrom,
   tierUnchangedWords,
-  type MemberStatusFilter,
   type TierDraft,
   type TierDraftField,
   type TierRow,
 } from "./membershipModel";
 import TierDialog from "./TierDialog";
 import TiersTable from "./TiersTable";
-import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import { useAddressView } from "../ui/useAddressView";
+import {
+  membersPagePatch,
+  membersSizePatch,
+  membersStatusPatch,
+  membersViewCorrection,
+  parseMembersPageSize,
+  parseMembersStatus,
+} from "./membershipAddress";
 
 const SUBTITLE =
   "Paid membership tiers, what each one gives, and who is on them.";
@@ -137,20 +144,42 @@ export default function MembershipPage() {
     staleTime: 0,
   });
 
-  // Search, status, page and the open member stay in this component, never
-  // in the URL: the list shows usernames.
+  // The search and the open member stay in this component, never in the URL:
+  // the list shows usernames. Status, page and Show are in the address
+  // (#5707 S13, 1B): fixed words and numbers only.
+  const address = useAddressView();
+  const { replace } = address;
+  const status = parseMembersStatus(address.params);
+  const pageSize = parseMembersPageSize(address.params);
   const [searchInput, setSearchInput] = useState("");
   const [search, settleSearch] = useDebouncedState(searchInput.trim());
-  const [status, setStatus] = useState<MemberStatusFilter>("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
-  // Any new search or status starts at page 1 (render-time adjust, no effect).
-  const filterKey = `${status}|${search}`;
-  const [pagedFor, setPagedFor] = useState(filterKey);
-  if (pagedFor !== filterKey) {
-    setPagedFor(filterKey);
-    setPage(1);
+  // The address page was chosen under one search. The render after a new
+  // search still has the old address page, so it reads page 1 (a flag set
+  // during that render never reaches the committed one). The old page stays
+  // ignored until the address page changes. A deep link's page stays.
+  const [pageSearch, setPageSearch] = useState(search);
+  const [seenPage, setSeenPage] = useState(address.page);
+  if (address.page !== seenPage) {
+    setSeenPage(address.page);
+    setPageSearch(search);
   }
+  const page = pageSearch === search ? address.page : 1;
+
+  useEffect(() => {
+    const patch = membersViewCorrection(address.params);
+    if (Object.keys(patch).length > 0) replace(patch);
+  }, [address.params, replace]);
+
+  // The first run is the address the page opened on. A later search only
+  // drops the page. The typed words are not written.
+  const searchSeen = useRef<string | null>(null);
+  useEffect(() => {
+    if (searchSeen.current === search) return;
+    const first = searchSeen.current === null;
+    searchSeen.current = search;
+    if (first) return;
+    replace(membersPagePatch(1));
+  }, [search, replace]);
 
   const listQuery = membersQuery({ search, status, page, pageSize });
   const membersQ = useQuery({
@@ -158,6 +187,16 @@ export default function MembershipPage() {
     queryFn: () => getMembershipUsers(listQuery),
     placeholderData: keepPreviousData,
   });
+  // A deep link or Back to a page the list no longer fills steps back to
+  // page 1 once the read has settled.
+  const stalePage =
+    membersQ.isSuccess &&
+    !membersQ.isPlaceholderData &&
+    page > 1 &&
+    membersQ.data.data.length === 0;
+  useEffect(() => {
+    if (stalePage) replace(membersPagePatch(1));
+  }, [stalePage, replace]);
   const countsQuery = summaryQuery({ search, status });
   const summaryQ = useQuery({
     queryKey: [...ROOT, "v2", "summary", countsQuery],
@@ -406,7 +445,8 @@ export default function MembershipPage() {
                 label: "Status",
                 value: status,
                 options: MEMBER_STATUS_OPTIONS,
-                onChange: (value) => setStatus(parseMemberStatus(value)),
+                onChange: (value) =>
+                  replace(membersStatusPatch(parseMemberStatus(value))),
               },
             ]}
           />
@@ -439,7 +479,7 @@ export default function MembershipPage() {
                   onClearFilters={() => {
                     setSearchInput("");
                     settleSearch("");
-                    setStatus("");
+                    replace(membersStatusPatch(""));
                   }}
                 />
               ) : (
@@ -458,11 +498,10 @@ export default function MembershipPage() {
                   page,
                   pageSize: pageSize,
                   total: membersQ.data.total,
-                  onPageChange: setPage,
-                  onPageSizeChange: (size: number) => {
-                    setPageSize(size);
-                    setPage(1);
-                  },
+                  onPageChange: (next: number) =>
+                    replace(membersPagePatch(next)),
+                  onPageSizeChange: (size: number) =>
+                    replace(membersSizePatch(size)),
                 }}
               />
             )}
