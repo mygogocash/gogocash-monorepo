@@ -632,6 +632,33 @@ table tracking_test_orders
   constraint tracking_test_orders_shop_name_not_null NOT NULL shop_name
   constraint tracking_test_orders_tested_at_not_null NOT NULL tested_at
   index tracking_test_orders_pkey CREATE UNIQUE INDEX tracking_test_orders_pkey ON <schema>.tracking_test_orders USING btree (id)
+table user_admins
+  column id text COLLATE "C" NOT NULL
+  column username text COLLATE "C"
+  column password text COLLATE "C"
+  column email text COLLATE "C"
+  column session_version bigint
+  column session_version_stored_null boolean
+  column role text COLLATE "C"
+  column role_stored_null boolean
+  column scope_kind text COLLATE "C"
+  column scope_region_ids text[] COLLATE "C"
+  column scope_country_codes text[] COLLATE "C"
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint user_admins_email_present CHECK (email <> ''::text)
+  constraint user_admins_id_not_null NOT NULL id
+  constraint user_admins_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint user_admins_password_present CHECK (password <> ''::text)
+  constraint user_admins_pkey PRIMARY KEY (id)
+  constraint user_admins_role_stored_null CHECK (role_stored_null IS NULL OR role_stored_null AND role IS NULL)
+  constraint user_admins_scope_kind CHECK (scope_kind = ANY (ARRAY['hq'::text, 'region'::text, 'country'::text]))
+  constraint user_admins_session_version_min CHECK (session_version >= 0)
+  constraint user_admins_session_version_stored_null CHECK (session_version_stored_null IS NULL OR session_version_stored_null AND session_version IS NULL)
+  constraint user_admins_username_present CHECK (username <> ''::text)
+  index user_admins_email_1 CREATE UNIQUE INDEX user_admins_email_1 ON <schema>.user_admins USING btree (email) NULLS NOT DISTINCT
+  index user_admins_email_lower CREATE INDEX user_admins_email_lower ON <schema>.user_admins USING btree (lower(email))
+  index user_admins_pkey CREATE UNIQUE INDEX user_admins_pkey ON <schema>.user_admins USING btree (id)
 table user_mycashback_links
   column user_id text COLLATE "C" NOT NULL
   column array_index integer NOT NULL
