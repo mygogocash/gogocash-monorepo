@@ -5,6 +5,7 @@ import { Types } from 'mongoose';
 import { SupportInboxService } from './support-inbox.service';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
 import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
+import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
 import { LINE_PUSH_URL, LINE_REPLY_URL } from './support-provider-client';
@@ -1237,11 +1238,11 @@ describe('SupportInboxService hardening (S4)', () => {
       const fake = makeFakes();
       fake.seedThread({ channel: 'line_oa', status: 'open' });
       const seen: Row[][] = [];
-      const model = (
-        fake.service as unknown as {
-          threads: { aggregate: (p: Row[]) => Promise<Row[]> };
-        }
-      ).threads;
+      // The list adapter's own chat model (#6468 Part 9b: the service holds
+      // no chat model).
+      const model = fake.threadModel as unknown as {
+        aggregate: (p: Row[]) => Promise<Row[]>;
+      };
       const original = model.aggregate;
       model.aggregate = async (pipeline: Row[]) => {
         seen.push(pipeline);
@@ -2208,8 +2209,6 @@ function makeFakes(options?: {
   const missingOrderModel = { countDocuments: async () => 0 };
 
   const service = new SupportInboxService(
-    threadModel as never,
-    messageModel as never,
     userModel as never,
     conversionModel as never,
     missingOrderModel as never,
@@ -2225,6 +2224,10 @@ function makeFakes(options?: {
       userModel as never,
     ),
     new MongoSupportInboxSendAdapter(
+      threadModel as never,
+      messageModel as never,
+    ),
+    new MongoSupportInboxStoreAdapter(
       threadModel as never,
       messageModel as never,
     ),
@@ -2278,6 +2281,7 @@ function makeFakes(options?: {
 
   return {
     service,
+    threadModel,
     threads,
     messages,
     hooks,
