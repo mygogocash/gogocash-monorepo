@@ -50,6 +50,9 @@ const REAL_TABLES = [
   'market_home_layout',
   // 0009 (#6410 Part 2a): one popup set per key, and one per market when set.
   'app_open_popup_sets',
+  // 0010 (#6417 Part 4b): featured terms, and the case-sensitive blacklist.
+  'featured_search_terms',
+  'search_blacklists',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',

@@ -217,6 +217,19 @@ table daily_checkins
   constraint uniq_daily_checkin_user_day UNIQUE (user_id, day_key)
   index daily_checkins_pkey CREATE UNIQUE INDEX daily_checkins_pkey ON <schema>.daily_checkins USING btree (id)
   index uniq_daily_checkin_user_day CREATE UNIQUE INDEX uniq_daily_checkin_user_day ON <schema>.daily_checkins USING btree (user_id, day_key)
+table featured_search_terms
+  column id text COLLATE "C" NOT NULL
+  column term text COLLATE "C"
+  column sort_order double precision
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  column doc json NOT NULL
+  constraint featured_search_terms_doc_not_null NOT NULL doc
+  constraint featured_search_terms_doc_object CHECK (json_typeof(doc) = 'object'::text)
+  constraint featured_search_terms_id_hex CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint featured_search_terms_id_not_null NOT NULL id
+  constraint featured_search_terms_pkey PRIMARY KEY (id)
+  index featured_search_terms_pkey CREATE UNIQUE INDEX featured_search_terms_pkey ON <schema>.featured_search_terms USING btree (id)
 table gogopass_benefit_redemptions
   column id text COLLATE "C" NOT NULL
   column user_id text COLLATE "C" NOT NULL
@@ -456,6 +469,20 @@ table schema_migrations
   constraint schema_migrations_pkey PRIMARY KEY (name)
   constraint schema_migrations_sha256_not_null NOT NULL sha256
   index schema_migrations_pkey CREATE UNIQUE INDEX schema_migrations_pkey ON <schema>.schema_migrations USING btree (name)
+table search_blacklists
+  column id text COLLATE "C" NOT NULL
+  column term text COLLATE "C"
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  column doc json NOT NULL
+  constraint search_blacklists_doc_not_null NOT NULL doc
+  constraint search_blacklists_doc_object CHECK (json_typeof(doc) = 'object'::text)
+  constraint search_blacklists_id_hex CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint search_blacklists_id_not_null NOT NULL id
+  constraint search_blacklists_pkey PRIMARY KEY (id)
+  constraint uniq_search_blacklists_term UNIQUE (term)
+  index search_blacklists_pkey CREATE UNIQUE INDEX search_blacklists_pkey ON <schema>.search_blacklists USING btree (id)
+  index uniq_search_blacklists_term CREATE UNIQUE INDEX uniq_search_blacklists_term ON <schema>.search_blacklists USING btree (term)
 table user_mycashback_links
   column user_id text COLLATE "C" NOT NULL
   column array_index integer NOT NULL
