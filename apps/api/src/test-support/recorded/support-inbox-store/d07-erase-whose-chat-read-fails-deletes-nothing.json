@@ -1,0 +1,21 @@
+{
+  "call": {
+    "method": "deleteForUser",
+    "userId": "64a1000000000000000000a1"
+  },
+  "output": {
+    "ok": false,
+    "error": {
+      "name": "MongoNetworkError",
+      "code": 89,
+      "message": "made up store failure"
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "notes": [],
+    "commands": []
+  }
+}

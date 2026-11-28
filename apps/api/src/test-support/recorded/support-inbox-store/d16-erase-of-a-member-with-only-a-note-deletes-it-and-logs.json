@@ -1,0 +1,49 @@
+{
+  "call": {
+    "method": "deleteForUser",
+    "userId": "64a1000000000000000000a1"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "$undefined": true
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "log",
+        "support.member_data_deleted threads=0 messages=0 notes=1"
+      ]
+    ],
+    "threads": [],
+    "messages": [],
+    "notes": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64e000000000000000000002"
+          },
+          "user_id": {
+            "$oid": "64a1000000000000000000a1"
+          },
+          "text": "made up note 2",
+          "author_id": "admin-made-up",
+          "author_label": "made-up label",
+          "createdAt": {
+            "$date": "2026-11-14T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-14T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"$or\":[{\"gogocash_user_id\":{\"$oid\":\"64a1000000000000000000a1\"}},{\"channel\":\"in_app\",\"channel_user_id\":\"64a1000000000000000000a1\"}]},\"projection\":{\"_id\":1}}",
+      "{\"delete\":\"support_messages\",\"deletes\":[{\"q\":{\"channel\":\"in_app\",\"provider_message_id\":{\"$regex\":\"^in_app:64a1000000000000000000a1:\"}},\"limit\":0}],\"ordered\":true}",
+      "{\"delete\":\"support_member_notes\",\"deletes\":[{\"q\":{\"user_id\":{\"$oid\":\"64a1000000000000000000a1\"}},\"limit\":0}],\"ordered\":true}"
+    ]
+  }
+}

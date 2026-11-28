@@ -1,0 +1,23 @@
+{
+  "call": {
+    "method": "closeThread",
+    "threadId": "64c000000000000000000072"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "ok": true,
+      "alreadyClosed": true,
+      "closedAt": null
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "notes": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64c000000000000000000072\"}},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}
