@@ -380,6 +380,22 @@ function reroutedVia(
   return via ? { deliveredVia: via } : {};
 }
 
+/**
+ * True when a failed claim would now go out on another channel than the one
+ * it was claimed for (#4273). A stored kind this module does not know, or
+ * none, is never a change, so such a row is retried as before.
+ */
+function retryChangesChannel(
+  stored: string | null,
+  planned: SupportDeliveryKind,
+): boolean {
+  if (!stored || !Object.prototype.hasOwnProperty.call(DELIVERED_VIA, stored))
+    return false;
+  return (
+    DELIVERED_VIA[stored as SupportDeliveryKind] !== DELIVERED_VIA[planned]
+  );
+}
+
 /** How a Messenger reply past the 24-hour window is carried (#4273). */
 type LateMessengerRoute =
   | { via: 'in_app'; memberId: string; deliveryKind: 'in_app' }
@@ -516,6 +532,19 @@ function idempotencyKeyReused(): ConflictException {
     statusCode: 409,
     code: 'IDEMPOTENCY_KEY_REUSED',
     message: 'This request id was already used for a different reply.',
+  });
+}
+
+/**
+ * A retry of a failed reply whose route has changed since its claim (#4273):
+ * the same code as a reused key, which the admin page reads as "an earlier
+ * try may have been saved; reload, then send again".
+ */
+function replyRouteChanged(): ConflictException {
+  return new ConflictException({
+    statusCode: 409,
+    code: 'IDEMPOTENCY_KEY_REUSED',
+    message: 'This request id was already used for a reply sent another way.',
   });
 }
 
@@ -1145,7 +1174,10 @@ export class SupportInboxService {
    * says): it goes to the member's in-app chat (made on the spot) while
    * in-app chat is on, else to their newest LINE chat (one push). The reply is
    * recorded on the Messenger chat too, which leaves Waiting. Anything else
-   * keeps today's 403.
+   * keeps today's 403. A failed reply is retried only on the channel it was
+   * claimed for: when the route has changed since (in-app chat switched on or
+   * off, the window opened or closed), the retry answers 409
+   * `IDEMPOTENCY_KEY_REUSED` and the claim stays failed.
    */
   async sendReply(
     threadId: string,
@@ -2095,6 +2127,15 @@ export class SupportInboxService {
       throw idempotencyKeyReused();
     }
     if (current.deliveryState === 'failed') {
+      // A failed reply is retried only on the channel it was claimed for. A
+      // late Messenger reply plans its route on every attempt, and in-app
+      // chat switched on or off, or a window that opened or closed since,
+      // can point the retry elsewhere: the member could get the reply twice
+      // (the LINE retry key fences a LINE retry only), and the record would
+      // name the old route. Refused before the reclaim, so nothing changes.
+      if (retryChangesChannel(current.deliveryKind, input.deliveryKind)) {
+        throw replyRouteChanged();
+      }
       const reclaimed = await this.sendPort.reclaimFailedClaim({
         messageId: current.id,
         actorId: input.actorId,

@@ -1737,6 +1737,7 @@ describe('late Messenger reply (#4273 slice 3, calls 1A 2B 3A 4A)', () => {
         access?: AdminGeoAccess | null;
         clientRequestId?: string;
         threadId?: string;
+        now?: Date;
       } = {},
     ) =>
       fake.inbox.sendReply(
@@ -1746,6 +1747,7 @@ describe('late Messenger reply (#4273 slice 3, calls 1A 2B 3A 4A)', () => {
         {
           providers,
           clientRequestId: options.clientRequestId,
+          ...(options.now ? { now: options.now } : {}),
           ...(options.access === null
             ? {}
             : { access: options.access ?? HQ_ACCESS }),
@@ -2062,6 +2064,177 @@ describe('late Messenger reply (#4273 slice 3, calls 1A 2B 3A 4A)', () => {
       expect(outbound()).toHaveLength(1);
       expect(outbound()[0].delivery_state).toBe('sent');
     });
+  });
+
+  describe('a retry of a failed reply goes out only the way it was claimed', () => {
+    const KEY = 'd7e8f9a0-7a0d-4e0e-b1a4-6d3f3f6f1c55';
+    const DAY = 24 * 60 * 60 * 1000;
+    // The admin page reads this code as "an earlier try may have been saved".
+    const ROUTE_CHANGED = {
+      status: 409,
+      response: { code: 'IDEMPOTENCY_KEY_REUSED' },
+    };
+    const lineRetryKeys = (calls: unknown[][]) =>
+      calls.map((call) => (call[0] as { retryKey?: string }).retryKey);
+
+    it('refuses a failed LINE push retried after in-app chat was switched on, then pushes it again under its own retry key once it is off', async () => {
+      const { fake, member, thread, providers, send, outbound } = lateFixture();
+      fake.seedThread({
+        channel_user_id: 'U-line-1',
+        gogocash_user_id: member,
+      });
+      // A timeout after LINE accepted the push fails the same way.
+      providers.pushLineText.mockRejectedValueOnce(new Error('line timeout'));
+      await expect(send({ clientRequestId: KEY })).rejects.toThrow(
+        'line timeout',
+      );
+
+      process.env.SUPPORT_CHAT_ENABLED = '1';
+      await expect(send({ clientRequestId: KEY })).rejects.toMatchObject(
+        ROUTE_CHANGED,
+      );
+
+      expect(fake.threads.filter((row) => row.channel === 'in_app')).toEqual(
+        [],
+      );
+      expect(outbound()).toHaveLength(1);
+      expect(outbound()[0]).toMatchObject({
+        channel: 'messenger',
+        delivery_kind: 'line_push',
+        delivery_state: 'failed',
+      });
+      expect(providers.pushLineText).toHaveBeenCalledTimes(1);
+      expect(fake.wakePush.notifyStaffReply).not.toHaveBeenCalled();
+      expect(thread.status).toBe('open');
+
+      delete process.env.SUPPORT_CHAT_ENABLED;
+      const retry = await send({ clientRequestId: KEY });
+      const again = await send({ clientRequestId: KEY });
+
+      expect(retry).toMatchObject({
+        duplicate: false,
+        deliveredVia: 'line_oa',
+      });
+      expect(again).toMatchObject({
+        duplicate: true,
+        deliveredVia: 'line_oa',
+        messageId: retry.messageId,
+      });
+      expect(providers.pushLineText).toHaveBeenCalledTimes(2);
+      const [first, second] = lineRetryKeys(providers.pushLineText.mock.calls);
+      expect(first).toEqual(expect.any(String));
+      expect(second).toBe(first);
+      expect(outbound()).toHaveLength(1);
+      expect(outbound()[0]).toMatchObject({
+        delivery_kind: 'line_push',
+        delivery_state: 'sent',
+      });
+    });
+
+    it('refuses a failed LINE push retried after the member wrote on Messenger again, and sends nothing there', async () => {
+      const { fake, member, thread, providers, send, outbound } = lateFixture();
+      fake.seedThread({
+        channel_user_id: 'U-line-1',
+        gogocash_user_id: member,
+      });
+      providers.pushLineText.mockRejectedValueOnce(new Error('line timeout'));
+      await expect(send({ clientRequestId: KEY })).rejects.toThrow(
+        'line timeout',
+      );
+
+      // The member writes on Messenger: the 24-hour window is open again.
+      thread.last_inbound_at = new Date();
+      await expect(send({ clientRequestId: KEY })).rejects.toMatchObject(
+        ROUTE_CHANGED,
+      );
+
+      expect(providers.sendMessengerText).not.toHaveBeenCalled();
+      expect(providers.pushLineText).toHaveBeenCalledTimes(1);
+      expect(outbound()).toHaveLength(1);
+      expect(outbound()[0]).toMatchObject({
+        delivery_kind: 'line_push',
+        delivery_state: 'failed',
+      });
+    });
+
+    it('refuses a failed Messenger send retried after the window closed, instead of rerouting it in-app', async () => {
+      process.env.SUPPORT_CHAT_ENABLED = '1';
+      const { fake, providers, send, outbound } = lateFixture({
+        thread: { last_inbound_at: new Date() },
+      });
+      providers.sendMessengerText.mockRejectedValueOnce(
+        new Error('meta timeout'),
+      );
+      await expect(send({ clientRequestId: KEY })).rejects.toThrow(
+        'meta timeout',
+      );
+      expect(outbound()[0]).toMatchObject({
+        delivery_kind: 'messenger_send',
+        delivery_state: 'failed',
+      });
+
+      // Two days on, the 24-hour window has closed.
+      await expect(
+        send({ clientRequestId: KEY, now: new Date(Date.now() + 2 * DAY) }),
+      ).rejects.toMatchObject(ROUTE_CHANGED);
+
+      expect(fake.threads.filter((row) => row.channel === 'in_app')).toEqual(
+        [],
+      );
+      expect(outbound()).toHaveLength(1);
+      expect(outbound()[0]).toMatchObject({
+        delivery_kind: 'messenger_send',
+        delivery_state: 'failed',
+      });
+      expect(providers.sendMessengerText).toHaveBeenCalledTimes(1);
+      expect(fake.wakePush.notifyStaffReply).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a kind the router no longer picks (line_reply)', 'line_reply'],
+      ['no stored kind', undefined],
+    ])(
+      'still retries a failed claim on the chat own channel when it carries %s',
+      async (_name, kind) => {
+        const fake = makeFakes();
+        const providers = {
+          pushLineText: jest.fn(async () => undefined),
+          sendMessengerText: jest.fn(async () => undefined),
+        };
+        const line = fake.seedThread({ channel_user_id: 'U-line-retry' });
+        fake.seedMessage({
+          thread_id: line._id,
+          channel: 'line_oa',
+          provider_message_id: `out:${String(line._id)}:${KEY}`,
+          provider_retry_key: 'retry-key-1',
+          direction: 'outbound',
+          body: TEXT,
+          kind: 'text',
+          ...(kind ? { delivery_kind: kind } : {}),
+          delivery_state: 'failed',
+        });
+
+        const result = await fake.inbox.sendReply(
+          String(line._id),
+          TEXT,
+          { id: 'admin-1' },
+          { providers, clientRequestId: KEY, access: HQ_ACCESS },
+        );
+
+        expect(result).toMatchObject({
+          duplicate: false,
+          deliveryState: 'sent',
+        });
+        expect(result.deliveredVia).toBeUndefined();
+        expect(providers.pushLineText).toHaveBeenCalledTimes(1);
+        expect(providers.pushLineText).toHaveBeenCalledWith(
+          expect.objectContaining({
+            to: 'U-line-retry',
+            retryKey: 'retry-key-1',
+          }),
+        );
+      },
+    );
   });
 
   it('keeps the window 403 for a Messenger chat with a closed window when nothing can carry the reply, flag on or off', async () => {
