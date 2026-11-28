@@ -385,7 +385,9 @@ export function describeProgrammeRulesPortContract(
         await h.storeOffer(
           liveOffer(5, 'Z cashback refused', { cashback_allowed: false }),
         );
-        await h.storeOffer(liveOffer(11, 'A missing disabled', {}, ['disabled']));
+        await h.storeOffer(
+          liveOffer(11, 'A missing disabled', {}, ['disabled']),
+        );
         await h.storeOffer(
           liveOffer(12, 'A null disabled', { disabled: null }),
         );

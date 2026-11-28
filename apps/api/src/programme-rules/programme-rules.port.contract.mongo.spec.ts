@@ -33,9 +33,9 @@ describeLocalMongo(
     const database = `data_access_programme_rules_${process.pid}_${Date.now()}`;
     let connection: Connection;
     let records: Model<ProgrammeRulesRecord>;
-    let offers: Model<unknown>;
+    let offers: Model<Offer>;
     let broken: Model<ProgrammeRulesRecord>;
-    let brokenOffers: Model<unknown>;
+    let brokenOffers: Model<Offer>;
 
     beforeAll(async () => {
       connection = await mongoose
@@ -57,7 +57,11 @@ describeLocalMongo(
         records.collection.name,
         'programme_rules_failing',
       );
-      await createFailingView(connection, offers.collection.name, 'offers_failing');
+      await createFailingView(
+        connection,
+        offers.collection.name,
+        'offers_failing',
+      );
       broken = connection.model(
         `${ProgrammeRulesRecord.name}Failing`,
         ProgrammeRulesRecordSchema,
@@ -95,7 +99,9 @@ describeLocalMongo(
           .insertOne({ ...row });
       },
       storeOffer: async (row) => {
-        await connection.collection(offers.collection.name).insertOne({ ...row });
+        await connection
+          .collection(offers.collection.name)
+          .insertOne({ ...row });
       },
       brokenPort: () =>
         new MongoProgrammeRulesAdapter(broken, brokenOffers as never),

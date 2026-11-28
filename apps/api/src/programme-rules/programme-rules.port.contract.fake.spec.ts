@@ -307,8 +307,7 @@ describe('MongoProgrammeRulesAdapter on the fake store (CI)', () => {
   let offers: FakeProgrammeModel;
 
   describeProgrammeRulesPortContract('fake store', () => ({
-    port: () =>
-      new MongoProgrammeRulesAdapter(model as never, offers as never),
+    port: () => new MongoProgrammeRulesAdapter(model as never, offers as never),
     reset: async () => {
       model = new FakeProgrammeModel();
       offers = new FakeProgrammeModel();

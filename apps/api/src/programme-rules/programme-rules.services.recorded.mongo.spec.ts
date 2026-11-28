@@ -161,7 +161,10 @@ describeLocalMongo(
         activity as never,
       );
       clash = new ProgrammeRulesService(
-        new MongoProgrammeRulesAdapter(clashRecords() as never, offers as never),
+        new MongoProgrammeRulesAdapter(
+          clashRecords() as never,
+          offers as never,
+        ),
         alerts as never,
         activity as never,
       );
