@@ -59,6 +59,9 @@ const REAL_TABLES = [
   // 0013 (#6416 Part 1c): one heartbeat per service, one health row per flow.
   'scheduler_heartbeats',
   'scheduled_flow_health',
+  // 0014 (#6412 Part 4a): one brand, and its country routes.
+  'brands',
+  'brand_routes',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',

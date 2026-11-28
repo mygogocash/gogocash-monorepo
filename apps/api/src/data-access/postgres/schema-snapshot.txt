@@ -30,6 +30,75 @@ table app_open_popup_sets
   index app_open_popup_sets_pkey CREATE UNIQUE INDEX app_open_popup_sets_pkey ON <schema>.app_open_popup_sets USING btree (id)
   index uniq_app_open_popup_set_key CREATE UNIQUE INDEX uniq_app_open_popup_set_key ON <schema>.app_open_popup_sets USING btree (key)
   index uniq_app_open_popup_set_market CREATE UNIQUE INDEX uniq_app_open_popup_set_market ON <schema>.app_open_popup_sets USING btree (market) WHERE (market IS NOT NULL)
+table brand_routes
+  column id text COLLATE "C" NOT NULL
+  column brand_id text COLLATE "C" NOT NULL
+  column integration_id text COLLATE "C" NOT NULL
+  column country text COLLATE "C" NOT NULL
+  column priority integer NOT NULL DEFAULT 100
+  column enabled boolean NOT NULL DEFAULT true
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint brand_routes_brand_id_not_null NOT NULL brand_id
+  constraint brand_routes_brand_id_objectid CHECK (brand_id ~ '^[0-9a-f]{24}$'::text)
+  constraint brand_routes_country_length CHECK (char_length(country) >= 1 AND char_length(country) <= 120)
+  constraint brand_routes_country_not_null NOT NULL country
+  constraint brand_routes_enabled_not_null NOT NULL enabled
+  constraint brand_routes_id_not_null NOT NULL id
+  constraint brand_routes_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint brand_routes_integration_id_not_null NOT NULL integration_id
+  constraint brand_routes_integration_id_objectid CHECK (integration_id ~ '^[0-9a-f]{24}$'::text)
+  constraint brand_routes_pkey PRIMARY KEY (id)
+  constraint brand_routes_priority_min CHECK (priority >= 0)
+  constraint brand_routes_priority_not_null NOT NULL priority
+  index brand_route_country_integration_unique CREATE UNIQUE INDEX brand_route_country_integration_unique ON <schema>.brand_routes USING btree (brand_id, country, integration_id)
+  index brand_route_resolver_priority CREATE INDEX brand_route_resolver_priority ON <schema>.brand_routes USING btree (brand_id, country, enabled, priority, created_at)
+  index brand_routes_pkey CREATE UNIQUE INDEX brand_routes_pkey ON <schema>.brand_routes USING btree (id)
+table brands
+  column id text COLLATE "C" NOT NULL
+  column brand_name text COLLATE "C"
+  column brand_slug text COLLATE "C"
+  column former_slugs text[] COLLATE "C"
+  column default_country text COLLATE "C"
+  column is_global boolean DEFAULT false
+  column countries text[] COLLATE "C"
+  column logo text COLLATE "C"
+  column logo_asset jsonb
+  column logo_circle text COLLATE "C"
+  column logo_circle_asset jsonb
+  column banner text COLLATE "C"
+  column banner_asset jsonb
+  column description text COLLATE "C"
+  column categories text[] COLLATE "C" DEFAULT '{}'::text[]
+  column shop_slug text COLLATE "C"
+  column shop_status text COLLATE "C" DEFAULT 'draft'::text
+  column shop_visible boolean DEFAULT false
+  column fulfillment_owner text COLLATE "C" DEFAULT 'gogocash'::text
+  column support_email text COLLATE "C"
+  column support_url text COLLATE "C"
+  column return_policy text COLLATE "C"
+  column shipping_policy text COLLATE "C"
+  column disabled boolean DEFAULT false
+  column route_mode text COLLATE "C" DEFAULT 'legacy'::text
+  column main_links jsonb
+  column program_orders jsonb
+  column switched_off jsonb
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint brands_banner_asset_object CHECK (banner_asset IS NULL OR jsonb_typeof(banner_asset) = 'object'::text)
+  constraint brands_fulfillment_owner CHECK (fulfillment_owner IS NULL OR fulfillment_owner = 'gogocash'::text)
+  constraint brands_id_not_null NOT NULL id
+  constraint brands_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint brands_logo_asset_object CHECK (logo_asset IS NULL OR jsonb_typeof(logo_asset) = 'object'::text)
+  constraint brands_logo_circle_asset_object CHECK (logo_circle_asset IS NULL OR jsonb_typeof(logo_circle_asset) = 'object'::text)
+  constraint brands_main_links_shape CHECK (brands_main_links_ok(main_links))
+  constraint brands_pkey PRIMARY KEY (id)
+  constraint brands_program_orders_shape CHECK (brands_program_orders_ok(program_orders))
+  constraint brands_route_mode CHECK (route_mode IS NULL OR (route_mode = ANY (ARRAY['legacy'::text, 'route-priority'::text])))
+  constraint brands_shop_status CHECK (shop_status IS NULL OR (shop_status = ANY (ARRAY['draft'::text, 'published'::text, 'archived'::text])))
+  index brand_slug_1 CREATE UNIQUE INDEX brand_slug_1 ON <schema>.brands USING btree (brand_slug) WHERE (brand_slug IS NOT NULL)
+  index brands_pkey CREATE UNIQUE INDEX brands_pkey ON <schema>.brands USING btree (id)
+  index shop_slug_1 CREATE UNIQUE INDEX shop_slug_1 ON <schema>.brands USING btree (shop_slug) WHERE (shop_slug IS NOT NULL)
 table conversions
   column id text COLLATE "C" NOT NULL
   column conversion_id bigint NOT NULL
@@ -949,3 +1018,5 @@ table withdraws
   index uniq_withdraw_user_idempotency_key CREATE UNIQUE INDEX uniq_withdraw_user_idempotency_key ON <schema>.withdraws USING btree (user_id, idempotency_key) NULLS NOT DISTINCT WHERE (idempotency_key > ''::text)
   index user_id_1_withdraw_mode_1_status_1 CREATE UNIQUE INDEX user_id_1_withdraw_mode_1_status_1 ON <schema>.withdraws USING btree (user_id, withdraw_mode, status) NULLS NOT DISTINCT WHERE ((withdraw_mode = 'manual'::text) AND (status = 'pending'::text))
   index withdraws_pkey CREATE UNIQUE INDEX withdraws_pkey ON <schema>.withdraws USING btree (id)
+routine brands_main_links_ok(jsonb)
+routine brands_program_orders_ok(jsonb)
