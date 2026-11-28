@@ -5,11 +5,15 @@
  * contract in `involve-xtra.port.contract.ts`.
  *
  * Involve HTTP and analytics stay in their services. Every read and write
- * rejects on store failure, except `readSystemFeePercent`, which answers
- * `undefined` when FeeRate is absent or the row lacks `system`.
+ * rejects on store failure. `readSystemFeePercent` answers `undefined` when
+ * FeeRate is absent or the row lacks `system`, and still rejects on a failed
+ * store read.
  */
 export abstract class InvolveXtraPort {
-  /** Fee Structure's `system` percent, or `undefined` when unavailable. */
+  /**
+   * Fee Structure's `system` percent, or `undefined` when FeeRate is absent or
+   * the row lacks `system`; rejects on store failure.
+   */
   abstract readSystemFeePercent(): Promise<number | undefined>;
 
   /** Count shops matching `filter`. */

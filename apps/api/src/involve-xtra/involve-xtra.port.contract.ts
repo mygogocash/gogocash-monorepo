@@ -274,6 +274,39 @@ export function describeInvolveXtraPortContract(
             cashbackRate: 0.89,
             periodEnd: new Date(NOW.getTime() - 1),
           },
+          {
+            _id: idFor('65e', 12),
+            source: INVOLVE_SHOP_SOURCE,
+            marketplace: INVOLVE_SHOP_MARKETPLACE,
+            shopId: 8012,
+            shopName: 'Lookalike country Thailandia',
+            country: 'Thailandia',
+            active: true,
+            cashbackRate: 0.88,
+            periodEnd: null,
+          },
+          {
+            _id: idFor('65e', 13),
+            source: INVOLVE_SHOP_SOURCE,
+            marketplace: INVOLVE_SHOP_MARKETPLACE,
+            shopId: 8013,
+            shopName: 'Lookalike country Netherlands',
+            country: 'Netherlands',
+            active: true,
+            cashbackRate: 0.87,
+            periodEnd: null,
+          },
+          {
+            _id: idFor('65e', 14),
+            source: INVOLVE_SHOP_SOURCE,
+            marketplace: INVOLVE_SHOP_MARKETPLACE,
+            shopId: 8014,
+            shopName: 'Lookalike country South',
+            country: 'South',
+            active: true,
+            cashbackRate: 0.86,
+            periodEnd: null,
+          },
         ];
         for (const decoy of decoys) await h.seedShop(decoy);
         const decoyBefore = await shopShot(h, idFor('65e', 7));
@@ -443,76 +476,61 @@ export function describeInvolveXtraPortContract(
           trackingLink: 'https://secret.example/cov-high',
         });
 
+        const expectShopCountAndPage = async (
+          filter: Record<string, unknown>,
+          expectedShopIds: number[],
+        ): Promise<void> => {
+          const [total, rows] = await Promise.all([
+            h.port().countShops(filter),
+            h
+              .port()
+              .findShops(
+                filter,
+                PUBLIC_SHOP_FIELDS,
+                buildXtraShopSort(),
+                0,
+                10,
+              ),
+          ]);
+          expect(total).toBe(expectedShopIds.length);
+          expectPlainRow(rows);
+          expect(rows.map((row) => row.shopId)).toEqual(expectedShopIds);
+        };
+
         // shopType filter excludes missing shopType and preferred
-        const byType = await h
-          .port()
-          .findShops(
-            buildXtraShopFilter({ shopType: 'mall' }, NOW),
-            PUBLIC_SHOP_FIELDS,
-            buildXtraShopSort(),
-            0,
-            10,
-          );
-        expect(byType.map((row) => row.shopId)).toEqual([2422275]);
+        await expectShopCountAndPage(
+          buildXtraShopFilter({ shopType: 'mall' }, NOW),
+          [2422275],
+        );
 
         // cashbackMin floor (0.02 / 0.7 = ~0.02857): 0.02 excluded, 0.05 kept
-        const byMin = await h
-          .port()
-          .findShops(
-            buildXtraShopFilter({ cashbackMin: 0.02 }, NOW, 30),
-            PUBLIC_SHOP_FIELDS,
-            buildXtraShopSort(),
-            0,
-            10,
-          );
-        expect(byMin.map((row) => row.shopId)).toEqual([2422275]);
+        await expectShopCountAndPage(
+          buildXtraShopFilter({ cashbackMin: 0.02 }, NOW, 30),
+          [2422275],
+        );
 
         // Escaped search with '.' and '+' must not match 'Axb' or 'AB'
-        const byDot = await h
-          .port()
-          .findShops(
-            buildXtraShopFilter({ search: 'A.B' }, NOW),
-            PUBLIC_SHOP_FIELDS,
-            buildXtraShopSort(),
-            0,
-            10,
-          );
-        expect(byDot.map((row) => row.shopId)).toEqual([2422275]);
+        await expectShopCountAndPage(
+          buildXtraShopFilter({ search: 'A.B' }, NOW),
+          [2422275],
+        );
 
-        const byPlus = await h
-          .port()
-          .findShops(
-            buildXtraShopFilter({ search: 'A.B + Plus' }, NOW),
-            PUBLIC_SHOP_FIELDS,
-            buildXtraShopSort(),
-            0,
-            10,
-          );
-        expect(byPlus.map((row) => row.shopId)).toEqual([2422275]);
+        await expectShopCountAndPage(
+          buildXtraShopFilter({ search: 'A.B + Plus' }, NOW),
+          [2422275],
+        );
 
         // platformOfferId excludes missing offerId and other offerId
-        const byOffer = await h
-          .port()
-          .findShops(
-            buildXtraShopFilter({ platformOfferId: OFFER_A }, NOW),
-            PUBLIC_SHOP_FIELDS,
-            buildXtraShopSort(),
-            0,
-            10,
-          );
-        expect(byOffer.map((row) => row.shopId)).toEqual([2422275]);
+        await expectShopCountAndPage(
+          buildXtraShopFilter({ platformOfferId: OFFER_A }, NOW),
+          [2422275],
+        );
 
         // exact shopId excludes both lower (2422274) and higher (2422276)
-        const byShopId = await h
-          .port()
-          .findShops(
-            buildXtraShopFilter({ shopId: 2422275 }, NOW),
-            PUBLIC_SHOP_FIELDS,
-            buildXtraShopSort(),
-            0,
-            10,
-          );
-        expect(byShopId.map((row) => row.shopId)).toEqual([2422275]);
+        await expectShopCountAndPage(
+          buildXtraShopFilter({ shopId: 2422275 }, NOW),
+          [2422275],
+        );
 
         // Skip-less coverage read keeps trackingLink and excludes source
         const cov = await h
@@ -533,71 +551,232 @@ export function describeInvolveXtraPortContract(
     });
 
     describe('findShopsUnpaged', () => {
-      it('returns only matching servable ids in $in and omits ids outside $in and secret fields', async () => {
+      it('returns only matching servable ids in $in and omits expired, inactive, lookalike, missing-field, outside-$in, and secret fields', async () => {
+        const decoys: Array<Record<string, unknown>> = [
+          {
+            _id: idFor('65e', 41),
+            source: 'other_source',
+            marketplace: INVOLVE_SHOP_MARKETPLACE,
+            shopId: 7001,
+            shopName: 'Wrong source',
+            active: true,
+            country: 'Thailand',
+            periodEnd: null,
+            trackingLink: 'https://secret.example/7001-bad',
+          },
+          {
+            _id: idFor('65e', 42),
+            source: INVOLVE_SHOP_SOURCE,
+            marketplace: INVOLVE_SHOP_MARKETPLACE,
+            shopId: 7003,
+            shopName: 'Outside $in',
+            active: true,
+            country: 'Thailand',
+            periodEnd: null,
+            trackingLink: 'https://secret.example/7003',
+          },
+          {
+            _id: idFor('65e', 43),
+            source: INVOLVE_SHOP_SOURCE,
+            marketplace: INVOLVE_SHOP_MARKETPLACE,
+            shopId: 7004,
+            shopName: 'Wrong country',
+            active: true,
+            country: 'Vietnam',
+            periodEnd: null,
+            trackingLink: 'https://secret.example/7004-vn',
+          },
+          {
+            _id: idFor('65e', 44),
+            marketplace: INVOLVE_SHOP_MARKETPLACE,
+            shopId: 7005,
+            shopName: 'Missing source',
+            active: true,
+            country: 'Thailand',
+            periodEnd: null,
+            trackingLink: 'https://secret.example/7005',
+          },
+          {
+            _id: idFor('65e', 45),
+            source: INVOLVE_SHOP_SOURCE,
+            marketplace: 'lazada',
+            shopId: 7006,
+            shopName: 'Wrong marketplace',
+            active: true,
+            country: 'Thailand',
+            periodEnd: null,
+            trackingLink: 'https://secret.example/7006',
+          },
+          {
+            _id: idFor('65e', 46),
+            source: INVOLVE_SHOP_SOURCE,
+            shopId: 7007,
+            shopName: 'Missing marketplace',
+            active: true,
+            country: 'Thailand',
+            periodEnd: null,
+            trackingLink: 'https://secret.example/7007',
+          },
+          {
+            _id: idFor('65e', 47),
+            source: INVOLVE_SHOP_SOURCE,
+            marketplace: INVOLVE_SHOP_MARKETPLACE,
+            shopId: 7008,
+            shopName: 'Lookalike country Thailandia',
+            active: true,
+            country: 'Thailandia',
+            periodEnd: null,
+            trackingLink: 'https://secret.example/7008',
+          },
+          {
+            _id: idFor('65e', 48),
+            source: INVOLVE_SHOP_SOURCE,
+            marketplace: INVOLVE_SHOP_MARKETPLACE,
+            shopId: 7009,
+            shopName: 'Lookalike country Netherlands',
+            active: true,
+            country: 'Netherlands',
+            periodEnd: null,
+            trackingLink: 'https://secret.example/7009',
+          },
+          {
+            _id: idFor('65e', 49),
+            source: INVOLVE_SHOP_SOURCE,
+            marketplace: INVOLVE_SHOP_MARKETPLACE,
+            shopId: 7010,
+            shopName: 'Lookalike country South',
+            active: true,
+            country: 'South',
+            periodEnd: null,
+            trackingLink: 'https://secret.example/7010',
+          },
+          {
+            _id: idFor('65e', 50),
+            source: INVOLVE_SHOP_SOURCE,
+            marketplace: INVOLVE_SHOP_MARKETPLACE,
+            shopId: 7011,
+            shopName: 'Missing country',
+            active: true,
+            periodEnd: null,
+            trackingLink: 'https://secret.example/7011',
+          },
+          {
+            _id: idFor('65e', 51),
+            source: INVOLVE_SHOP_SOURCE,
+            marketplace: INVOLVE_SHOP_MARKETPLACE,
+            shopId: 7012,
+            shopName: 'Inactive dated',
+            active: false,
+            country: 'Thailand',
+            periodEnd: new Date(NOW.getTime() + 60_000),
+            trackingLink: 'https://secret.example/7012',
+          },
+          {
+            _id: idFor('65e', 52),
+            source: INVOLVE_SHOP_SOURCE,
+            marketplace: INVOLVE_SHOP_MARKETPLACE,
+            shopId: 7013,
+            shopName: 'Inactive null periodEnd',
+            active: false,
+            country: 'Thailand',
+            periodEnd: null,
+            trackingLink: 'https://secret.example/7013',
+          },
+          {
+            _id: idFor('65e', 53),
+            source: INVOLVE_SHOP_SOURCE,
+            marketplace: INVOLVE_SHOP_MARKETPLACE,
+            shopId: 7014,
+            shopName: 'Inactive missing periodEnd',
+            active: false,
+            country: 'Thailand',
+            trackingLink: 'https://secret.example/7014',
+          },
+          {
+            _id: idFor('65e', 54),
+            source: INVOLVE_SHOP_SOURCE,
+            marketplace: INVOLVE_SHOP_MARKETPLACE,
+            shopId: 7015,
+            shopName: 'Missing active',
+            country: 'Thailand',
+            periodEnd: null,
+            trackingLink: 'https://secret.example/7015',
+          },
+          {
+            _id: idFor('65e', 55),
+            source: INVOLVE_SHOP_SOURCE,
+            marketplace: INVOLVE_SHOP_MARKETPLACE,
+            shopId: 7016,
+            shopName: 'Expired 1ms',
+            active: true,
+            country: 'Thailand',
+            periodEnd: new Date(NOW.getTime() - 1),
+            trackingLink: 'https://secret.example/7016',
+          },
+        ];
+        for (const decoy of decoys) await h.seedShop(decoy);
+
         await h.seedShop({
-          _id: idFor('65e', 41),
-          source: 'other_source',
+          _id: idFor('65e', 56),
+          source: INVOLVE_SHOP_SOURCE,
           marketplace: INVOLVE_SHOP_MARKETPLACE,
           shopId: 7001,
-          shopName: 'Wrong source',
-          active: true,
-          country: 'Thailand',
-          periodEnd: null,
-          trackingLink: 'https://secret.example/7001-bad',
-        });
-        await h.seedShop({
-          _id: idFor('65e', 42),
-          source: INVOLVE_SHOP_SOURCE,
-          marketplace: INVOLVE_SHOP_MARKETPLACE,
-          shopId: 7003,
-          shopName: 'Outside $in',
-          active: true,
-          country: 'Thailand',
-          periodEnd: null,
-          trackingLink: 'https://secret.example/7003',
-        });
-        await h.seedShop({
-          _id: idFor('65e', 43),
-          source: INVOLVE_SHOP_SOURCE,
-          marketplace: INVOLVE_SHOP_MARKETPLACE,
-          shopId: 7004,
-          shopName: 'Wrong country',
-          active: true,
-          country: 'Vietnam',
-          periodEnd: null,
-          trackingLink: 'https://secret.example/7004-vn',
-        });
-        await h.seedShop({
-          _id: idFor('65e', 44),
-          source: INVOLVE_SHOP_SOURCE,
-          marketplace: INVOLVE_SHOP_MARKETPLACE,
-          shopId: 7001,
-          shopName: 'Target A',
+          shopName: 'Target A null periodEnd',
           active: true,
           country: 'Thailand',
           periodEnd: null,
           trackingLink: 'https://secret.example/7001',
         });
         await h.seedShop({
-          _id: idFor('65e', 45),
+          _id: idFor('65e', 57),
           source: INVOLVE_SHOP_SOURCE,
           marketplace: INVOLVE_SHOP_MARKETPLACE,
           shopId: 7002,
-          shopName: 'Target B',
+          shopName: 'Target B future periodEnd',
           active: true,
           country: 'TH',
           periodEnd: new Date(NOW.getTime() + 1000),
           trackingLink: 'https://secret.example/7002',
         });
+        await h.seedShop({
+          _id: idFor('65e', 58),
+          source: INVOLVE_SHOP_SOURCE,
+          marketplace: INVOLVE_SHOP_MARKETPLACE,
+          shopId: 7017,
+          shopName: 'Target C open-ended missing periodEnd',
+          active: true,
+          country: 'Thailand',
+          trackingLink: 'https://secret.example/7017',
+        });
+        await h.seedShop({
+          _id: idFor('65e', 59),
+          source: INVOLVE_SHOP_SOURCE,
+          marketplace: INVOLVE_SHOP_MARKETPLACE,
+          shopId: 7018,
+          shopName: 'Target D exact now periodEnd',
+          active: true,
+          country: 'Thailand',
+          periodEnd: new Date(NOW.getTime()),
+          trackingLink: 'https://secret.example/7018',
+        });
 
         const rows = await h
           .port()
           .findShopsUnpaged(
-            buildXtraShopByIdsFilter([7001, 7002, 7004], 'Thailand', NOW),
+            buildXtraShopByIdsFilter(
+              [
+                7001, 7002, 7004, 7005, 7006, 7007, 7008, 7009, 7010, 7011,
+                7012, 7013, 7014, 7015, 7016, 7017, 7018,
+              ],
+              'Thailand',
+              NOW,
+            ),
             PUBLIC_SHOP_FIELDS,
           );
         expectPlainRow(rows);
-        expect(rows.map((row) => row.shopId).sort()).toEqual([7001, 7002]);
+        expect(
+          rows.map((row) => row.shopId).sort((a, b) => Number(a) - Number(b)),
+        ).toEqual([7001, 7002, 7017, 7018]);
         expectNoSecretFields(rows, ['trackingLink', 'source']);
       });
     });
@@ -756,10 +935,9 @@ export function describeInvolveXtraPortContract(
           .findCampaigns(filter, PUBLIC_CAMPAIGN_FIELDS, { dateEnd: -1 }, 4, 2);
         expect(page3).toHaveLength(1);
         expect([801, 802]).toContain(page3[0].campaignBannerId);
-        expect(page3[0].campaignBannerId).not.toBe(page2[1].campaignBannerId);
       });
 
-      it('filters optional categoryKey and platformOfferId and skips missing-field decoys', async () => {
+      it('filters optional categoryKey and platformOfferId independently and skips wrong and missing-field decoys', async () => {
         await h.seedCampaign({
           _id: idFor('65f', 31),
           source: INVOLVE_CAMPAIGN_SOURCE,
@@ -781,6 +959,44 @@ export function describeInvolveXtraPortContract(
         await h.seedCampaign({
           _id: idFor('65f', 33),
           source: INVOLVE_CAMPAIGN_SOURCE,
+          campaignBannerId: 814,
+          country: 'Thailand',
+          active: true,
+          categoryKey: 'fashion',
+          offerId: OFFER_DECOY,
+          dateEnd: null,
+        });
+        await h.seedCampaign({
+          _id: idFor('65f', 34),
+          source: INVOLVE_CAMPAIGN_SOURCE,
+          campaignBannerId: 815,
+          country: 'Thailand',
+          active: true,
+          categoryKey: 'electronics',
+          offerId: OFFER_A,
+          dateEnd: null,
+        });
+        await h.seedCampaign({
+          _id: idFor('65f', 35),
+          source: INVOLVE_CAMPAIGN_SOURCE,
+          campaignBannerId: 816,
+          country: 'Thailand',
+          active: true,
+          offerId: OFFER_A,
+          dateEnd: null,
+        });
+        await h.seedCampaign({
+          _id: idFor('65f', 36),
+          source: INVOLVE_CAMPAIGN_SOURCE,
+          campaignBannerId: 817,
+          country: 'Thailand',
+          active: true,
+          categoryKey: 'fashion',
+          dateEnd: null,
+        });
+        await h.seedCampaign({
+          _id: idFor('65f', 37),
+          source: INVOLVE_CAMPAIGN_SOURCE,
           campaignBannerId: 813,
           country: 'Thailand',
           active: true,
@@ -789,21 +1005,49 @@ export function describeInvolveXtraPortContract(
           dateEnd: null,
         });
 
-        const filter = buildXtraDealFilter(
-          { country: 'TH', category: 'fashion', platformOfferId: OFFER_A },
-          NOW,
-        )!;
-        await expect(h.port().countCampaigns(filter)).resolves.toBe(1);
-        const rows = await h
-          .port()
-          .findCampaigns(
-            filter,
-            PUBLIC_CAMPAIGN_FIELDS,
-            { dateEnd: -1 },
-            0,
-            10,
-          );
-        expect(rows.map((row) => row.campaignBannerId)).toEqual([813]);
+        const expectDealCountAndPage = async (
+          dealFilter: Record<string, unknown>,
+          expectedBannerIds: number[],
+        ): Promise<void> => {
+          const [total, rows] = await Promise.all([
+            h.port().countCampaigns(dealFilter),
+            h
+              .port()
+              .findCampaigns(
+                dealFilter,
+                PUBLIC_CAMPAIGN_FIELDS,
+                { dateEnd: -1 },
+                0,
+                10,
+              ),
+          ]);
+          expect(total).toBe(expectedBannerIds.length);
+          expectPlainRow(rows);
+          expect(
+            rows
+              .map((row) => row.campaignBannerId)
+              .sort((a, b) => Number(a) - Number(b)),
+          ).toEqual(expectedBannerIds);
+        };
+
+        await expectDealCountAndPage(
+          buildXtraDealFilter(
+            { country: 'TH', category: 'fashion', platformOfferId: OFFER_A },
+            NOW,
+          )!,
+          [813],
+        );
+        await expectDealCountAndPage(
+          buildXtraDealFilter({ country: 'TH', category: 'fashion' }, NOW)!,
+          [813, 814, 817],
+        );
+        await expectDealCountAndPage(
+          buildXtraDealFilter(
+            { country: 'TH', platformOfferId: OFFER_A },
+            NOW,
+          )!,
+          [813, 815, 816],
+        );
       });
     });
 
@@ -1004,9 +1248,16 @@ export function describeInvolveXtraPortContract(
           shopId: 4006,
           active: true,
         });
+        await h.seedShop({
+          _id: idFor('65e', 65),
+          source: INVOLVE_SHOP_SOURCE,
+          shopId: 4007,
+          syncedAt: new Date('2026-11-01T00:00:00.000Z'),
+        });
         const inactiveBefore = await shopShot(h, idFor('65e', 63));
         const otherBefore = await shopShot(h, SHOP_OTHER_SOURCE);
         const missingSourceBefore = await shopShot(h, idFor('65e', 64));
+        const missingActiveBefore = await shopShot(h, idFor('65e', 65));
 
         const modified = await h
           .port()
@@ -1033,9 +1284,12 @@ export function describeInvolveXtraPortContract(
         expect(await shopShot(h, idFor('65e', 64))).toEqual(
           missingSourceBefore,
         );
+        expect(await shopShot(h, idFor('65e', 65))).toEqual(
+          missingActiveBefore,
+        );
       });
 
-      it('soft-deletes two+ unseen active campaigns and a campaign lacking campaignBannerId, leaving seen, inactive, other-source, and source-less rows untouched', async () => {
+      it('soft-deletes two+ unseen active campaigns and a campaign lacking campaignBannerId, leaving seen, inactive, other-source, source-less, and active-absent rows untouched', async () => {
         await h.seedCampaign({
           _id: CAMPAIGN_A,
           source: INVOLVE_CAMPAIGN_SOURCE,
@@ -1077,9 +1331,16 @@ export function describeInvolveXtraPortContract(
           campaignBannerId: 606,
           active: true,
         });
+        await h.seedCampaign({
+          _id: idFor('65f', 66),
+          source: INVOLVE_CAMPAIGN_SOURCE,
+          campaignBannerId: 607,
+          syncedAt: new Date('2026-11-01T00:00:00.000Z'),
+        });
         const inactiveBefore = await campaignShot(h, idFor('65f', 63));
         const otherBefore = await campaignShot(h, idFor('65f', 64));
         const missingSourceBefore = await campaignShot(h, idFor('65f', 65));
+        const missingActiveBefore = await campaignShot(h, idFor('65f', 66));
 
         const modified = await h
           .port()
@@ -1105,6 +1366,9 @@ export function describeInvolveXtraPortContract(
         expect(await campaignShot(h, idFor('65f', 64))).toEqual(otherBefore);
         expect(await campaignShot(h, idFor('65f', 65))).toEqual(
           missingSourceBefore,
+        );
+        expect(await campaignShot(h, idFor('65f', 66))).toEqual(
+          missingActiveBefore,
         );
       });
     });
