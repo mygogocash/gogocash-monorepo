@@ -113,6 +113,10 @@ const specs = [
   // through `npm run test:mongo` with POSTGRES_TEST_BIN set).
   "src/ops-alert/ops-alert-delivery.port.contract.postgres.spec.ts",
   "src/ops-alert/alert-ledger.port.contract.postgres.spec.ts",
+  // #6416 Part 1b. Not on this list: partner-order-notice.parity.spec.ts and
+  // partner-order-notice.recorded.postgres.spec.ts also need MongoDB (run them
+  // through `npm run test:mongo` with POSTGRES_TEST_BIN set).
+  "src/ops-alert/partner-order-notice.port.contract.postgres.spec.ts",
   "src/daily-checkin/daily-checkin.port.contract.postgres.spec.ts",
   "src/point/point.port.contract.postgres.spec.ts",
 ];

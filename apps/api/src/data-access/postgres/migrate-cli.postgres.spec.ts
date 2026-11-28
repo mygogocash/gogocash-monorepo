@@ -54,6 +54,8 @@ const REAL_TABLES = [
   'tracking_test_orders',
   // 0011 (#6416 Part 1a): the ops alert delivery ledger.
   'ops_alert_deliveries',
+  // 0012 (#6416 Part 1b): one row per partner order notice.
+  'partner_order_notices',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
