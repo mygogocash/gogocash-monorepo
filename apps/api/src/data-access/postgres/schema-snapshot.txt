@@ -178,6 +178,52 @@ table conversions
   index uniq_conversion_quest_payout_key CREATE UNIQUE INDEX uniq_conversion_quest_payout_key ON <schema>.conversions USING btree (quest_payout_key) NULLS NOT DISTINCT WHERE (quest_payout_key > ''::text)
   index uniq_conversion_reward_idempotency_key CREATE UNIQUE INDEX uniq_conversion_reward_idempotency_key ON <schema>.conversions USING btree (reward_idempotency_key) NULLS NOT DISTINCT WHERE (reward_idempotency_key > ''::text)
   index uniq_referral_bonus_payout CREATE UNIQUE INDEX uniq_referral_bonus_payout ON <schema>.conversions USING btree (referral_bonus_payout_key) NULLS NOT DISTINCT WHERE (referral_bonus_payout_key IS NOT NULL)
+table coupons
+  column id text COLLATE "C" NOT NULL
+  column name text COLLATE "C"
+  column description text COLLATE "C"
+  column code text COLLATE "C"
+  column code_enabled boolean
+  column offer_id text COLLATE "C"
+  column offer_id_present boolean NOT NULL DEFAULT false
+  column start_date text COLLATE "C"
+  column end_date text COLLATE "C"
+  column start_time text COLLATE "C"
+  column end_time text COLLATE "C"
+  column eligibility text COLLATE "C"
+  column min_spend text COLLATE "C"
+  column min_spend_currency text COLLATE "C"
+  column max_cap exact_decimal
+  column max_cap_enabled boolean
+  column max_cap_currency text COLLATE "C"
+  column discount exact_decimal
+  column discount_type text COLLATE "C"
+  column discount_currency text COLLATE "C"
+  column quantity integer
+  column unlimited_amount_enabled boolean
+  column one_time_use_enabled boolean
+  column usage_per_user integer
+  column quantity_used integer
+  column disabled boolean
+  column archived_at timestamp with time zone
+  column archived_at_present boolean NOT NULL DEFAULT false
+  column archived_by_admin_id text COLLATE "C"
+  column archived_by_admin_email text COLLATE "C"
+  column link text COLLATE "C"
+  column terms_and_conditions text COLLATE "C"
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint coupons_archived_at_presence CHECK (archived_at IS NULL OR archived_at_present)
+  constraint coupons_archived_at_present_not_null NOT NULL archived_at_present
+  constraint coupons_discount_type CHECK (discount_type IS NULL OR (discount_type = ANY (ARRAY['percent'::text, 'cash'::text])))
+  constraint coupons_id_not_null NOT NULL id
+  constraint coupons_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint coupons_offer_id_objectid CHECK (offer_id IS NULL OR offer_id ~ '^[0-9a-f]{24}$'::text)
+  constraint coupons_offer_id_presence CHECK (offer_id IS NULL OR offer_id_present)
+  constraint coupons_offer_id_present_not_null NOT NULL offer_id_present
+  constraint coupons_pkey PRIMARY KEY (id)
+  constraint coupons_quantity_used_min CHECK (quantity_used >= 0)
+  index coupons_pkey CREATE UNIQUE INDEX coupons_pkey ON <schema>.coupons USING btree (id)
 table daily_checkin_first_claim_fences
   column user_id text NOT NULL
   column claims integer NOT NULL
