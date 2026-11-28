@@ -508,6 +508,18 @@ describeLive(
         );
       });
 
+      it('refuses an id that is not 24 lowercase hex, and keeps the decoy', async () => {
+        const decoy = page(1, 'all-shops', 'TH');
+        await insert(table, decoy);
+        await expectRefusal(
+          table,
+          { id: 'not-an-object-id', target: 'all-brands', ...marketOf('VN') },
+          '23514',
+          'specific_page_banners_id_objectid',
+          [row(decoy)],
+        );
+      });
+
       it('refuses a missing target', async () => {
         const decoy = page(1, 'all-shops', 'TH');
         await insert(table, decoy);
@@ -604,6 +616,18 @@ describeLive(
           row(longer),
         ]);
         expect(await idsWhere(table, 'market', 'TH')).toEqual([id(1), id(4)]);
+      });
+
+      it('refuses an id that is not 24 lowercase hex, and keeps the decoy', async () => {
+        const decoy = rail(1, 'trending', 'TH');
+        await insert(table, decoy);
+        await expectRefusal(
+          table,
+          { id: 'not-an-object-id', rail_id: 'other', ...marketOf('VN') },
+          '23514',
+          'landing_rail_configs_id_objectid',
+          [row(decoy)],
+        );
       });
 
       it('refuses a missing rail id, and keeps the decoy', async () => {
