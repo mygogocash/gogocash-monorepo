@@ -490,6 +490,46 @@ table schema_migrations
   constraint schema_migrations_pkey PRIMARY KEY (name)
   constraint schema_migrations_sha256_not_null NOT NULL sha256
   index schema_migrations_pkey CREATE UNIQUE INDEX schema_migrations_pkey ON <schema>.schema_migrations USING btree (name)
+table tracking_test_orders
+  column id text COLLATE "C" NOT NULL
+  column tested_at timestamp with time zone NOT NULL
+  column platform text COLLATE "C" NOT NULL
+  column app_version text COLLATE "C" NOT NULL
+  column device text COLLATE "C"
+  column shop_name text COLLATE "C" NOT NULL
+  column offer_id double precision
+  column order_number text COLLATE "C"
+  column result text COLLATE "C" NOT NULL
+  column conversion_id text COLLATE "C"
+  column note text COLLATE "C"
+  column recorded_by_id text COLLATE "C" NOT NULL
+  column recorded_by_label text COLLATE "C" NOT NULL
+  column result_updated_at timestamp with time zone
+  column result_updated_by_id text COLLATE "C"
+  column result_updated_by_label text COLLATE "C"
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint tracking_test_orders_app_version_len CHECK (char_length(app_version) >= 1 AND char_length(app_version) <= 32)
+  constraint tracking_test_orders_app_version_not_null NOT NULL app_version
+  constraint tracking_test_orders_conversion_id_len CHECK (conversion_id IS NULL OR char_length(conversion_id) <= 16)
+  constraint tracking_test_orders_device_len CHECK (device IS NULL OR char_length(device) <= 80)
+  constraint tracking_test_orders_id_not_null NOT NULL id
+  constraint tracking_test_orders_note_len CHECK (note IS NULL OR char_length(note) <= 500)
+  constraint tracking_test_orders_offer_id_min CHECK (offer_id IS NULL OR offer_id >= 1::double precision)
+  constraint tracking_test_orders_order_number_len CHECK (order_number IS NULL OR char_length(order_number) <= 64)
+  constraint tracking_test_orders_pkey PRIMARY KEY (id)
+  constraint tracking_test_orders_platform_known CHECK (platform = ANY (ARRAY['android'::text, 'ios'::text]))
+  constraint tracking_test_orders_platform_not_null NOT NULL platform
+  constraint tracking_test_orders_recorded_by_id_not_null NOT NULL recorded_by_id
+  constraint tracking_test_orders_recorded_by_id_present CHECK (recorded_by_id <> ''::text)
+  constraint tracking_test_orders_recorded_by_label_not_null NOT NULL recorded_by_label
+  constraint tracking_test_orders_recorded_by_label_present CHECK (recorded_by_label <> ''::text)
+  constraint tracking_test_orders_result_known CHECK (result = ANY (ARRAY['waiting'::text, 'tracked'::text, 'not_tracked'::text]))
+  constraint tracking_test_orders_result_not_null NOT NULL result
+  constraint tracking_test_orders_shop_name_len CHECK (char_length(shop_name) >= 1 AND char_length(shop_name) <= 120)
+  constraint tracking_test_orders_shop_name_not_null NOT NULL shop_name
+  constraint tracking_test_orders_tested_at_not_null NOT NULL tested_at
+  index tracking_test_orders_pkey CREATE UNIQUE INDEX tracking_test_orders_pkey ON <schema>.tracking_test_orders USING btree (id)
 table user_mycashback_links
   column user_id text COLLATE "C" NOT NULL
   column array_index integer NOT NULL

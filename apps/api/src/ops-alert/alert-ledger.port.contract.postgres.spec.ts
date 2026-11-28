@@ -37,7 +37,7 @@ const describeZones =
     : describe.skip;
 
 const TABLE = 'ops_alert_deliveries';
-const MIGRATION = '0010_ops_alert_deliveries.sql';
+const MIGRATION = '0011_ops_alert_deliveries.sql';
 const ZONE = 'Asia/Bangkok';
 const INDEX = 'uniq_ops_alert_delivery_idempotency_key';
 

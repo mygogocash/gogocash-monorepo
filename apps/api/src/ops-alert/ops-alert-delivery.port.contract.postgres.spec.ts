@@ -44,7 +44,7 @@ const describeZones =
     : describe.skip;
 
 const TABLE = 'ops_alert_deliveries';
-const MIGRATION = '0010_ops_alert_deliveries.sql';
+const MIGRATION = '0011_ops_alert_deliveries.sql';
 const ZONE = 'Asia/Bangkok';
 const FROM = new Date('2026-11-15T17:00:00.000Z');
 const TO = new Date('2026-11-16T17:00:00.000Z');

@@ -54,7 +54,7 @@ interface CountRow {
 
 /**
  * `OpsAlertDeliveryPort` on PostgreSQL through Prisma's raw client (#6416
- * Part 1a), from `data-access/postgres/migrations/0010_ops_alert_deliveries.sql`.
+ * Part 1a), from `data-access/postgres/migrations/0011_ops_alert_deliveries.sql`.
  * The same reads as `MongoOpsAlertDeliveryAdapter`. Today only tests build
  * it: no module provides it.
  *

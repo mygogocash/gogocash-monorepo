@@ -161,7 +161,7 @@ describeBoth(
       schema = await server.createSchema('parity');
       pool = server.newPool(4);
       prisma = await prismaOnPool(pool);
-      await applyMigrationFile(pool, '0010_ops_alert_deliveries.sql', schema);
+      await applyMigrationFile(pool, '0011_ops_alert_deliveries.sql', schema);
       postgresLedger = new PostgresAlertLedgerAdapter(prisma, schema);
       postgresDelivery = new PostgresOpsAlertDeliveryAdapter(prisma, schema);
     });

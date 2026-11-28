@@ -428,7 +428,7 @@ describeBoth(
       schema = await server.createSchema('recorded');
       pool = server.newPool(4);
       prisma = await prismaOnPool(pool);
-      await applyMigrationFile(pool, '0010_ops_alert_deliveries.sql', schema);
+      await applyMigrationFile(pool, '0011_ops_alert_deliveries.sql', schema);
       adapter = new PostgresAlertLedgerAdapter(prisma, schema);
       for (const [key, value] of Object.entries(env)) {
         savedEnv.set(key, process.env[key]);
