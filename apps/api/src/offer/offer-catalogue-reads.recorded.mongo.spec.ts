@@ -16,6 +16,7 @@ import {
 import { MongoOfferCatalogueReadAdapter } from './offer-catalogue-read.mongo.adapter';
 import { MongoOfferCategoryReadAdapter } from './offer-category-read.mongo.adapter';
 import { MongoOfferCouponReadAdapter } from './offer-coupon-read.mongo.adapter';
+import { MongoOfferPublicCmsReadAdapter } from './offer-public-cms-read.mongo.adapter';
 import { OfferService } from './offer.service';
 import { Category, CategorySchema } from './schemas/category.schema';
 import { Coupon, CouponSchema } from './schemas/coupon.schema';
@@ -436,6 +437,17 @@ describeLocalMongo(
         couponRead: new MongoOfferCouponReadAdapter(
           coupons as never,
           (models.offers ?? offers) as never,
+        ),
+        // The linked-brand card read (#6463): only the offer and brand
+        // models are read here.
+        publicCms: new MongoOfferPublicCmsReadAdapter(
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+          (models.offers ?? offers) as never,
+          brands as never,
+          {} as never,
         ),
         questModel: models.quests ?? quests,
         brandModel: brands,

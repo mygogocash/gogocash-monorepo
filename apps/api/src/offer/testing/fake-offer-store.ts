@@ -37,7 +37,8 @@ type Row = Record<string, unknown>;
 
 export type FakeCall = {
   method: 'find' | 'findOne' | 'findById' | 'countDocuments';
-  filter: Row;
+  /** Absent when the adapter called `find()` with no filter. */
+  filter?: Row;
   select?: string;
   sort?: Record<string, 1 | -1>;
   maxTimeMS?: number;
@@ -163,10 +164,10 @@ export function fakeOfferStore(
   };
 
   const model: Record<string, unknown> = {
-    find: (filter: Row) => {
+    find: (filter?: Row) => {
       const call: FakeCall = { method: 'find', filter };
       return query(call, (hydrated) => {
-        const rows = matching(filter);
+        const rows = matching(filter ?? {});
         if (call.sort) rows.sort(sortBy(call.sort));
         const skipped = rows.slice(call.skip ?? 0);
         const page =
