@@ -104,6 +104,10 @@ const specs = [
   // app-open-popup.recorded.postgres.spec.ts also need MongoDB (run them
   // through `npm run test:mongo` with POSTGRES_TEST_BIN set).
   "src/app-open-popup/app-open-popup.port.contract.postgres.spec.ts",
+  // #6416 Part 1d. Not on this list: shop-orders-watch-runs.parity.spec.ts and
+  // shop-orders-watch-runs.recorded.postgres.spec.ts also need MongoDB (run
+  // them through `npm run test:mongo` with POSTGRES_TEST_BIN set).
+  "src/ops-alert/shop-orders-watch-runs.port.contract.postgres.spec.ts",
   "src/daily-checkin/daily-checkin.port.contract.postgres.spec.ts",
   "src/point/point.port.contract.postgres.spec.ts",
 ];

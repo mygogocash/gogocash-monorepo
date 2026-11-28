@@ -7,6 +7,7 @@ domain exact_decimal numeric
 relation app_open_popup_sets_id_seq kind S
 relation market_app_chrome_id_seq kind S
 relation market_home_layout_id_seq kind S
+relation shop_orders_watch_runs_id_seq kind S
 table app_open_popup_sets
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column key text COLLATE "C" NOT NULL
@@ -456,6 +457,41 @@ table schema_migrations
   constraint schema_migrations_pkey PRIMARY KEY (name)
   constraint schema_migrations_sha256_not_null NOT NULL sha256
   index schema_migrations_pkey CREATE UNIQUE INDEX schema_migrations_pkey ON <schema>.schema_migrations USING btree (name)
+table shop_orders_watch_runs
+  column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column day text COLLATE "C" NOT NULL
+  column ran_at timestamp with time zone NOT NULL
+  column mode text COLLATE "C"
+  column status text COLLATE "C"
+  column tap_read_reason text COLLATE "C"
+  column baseline_start timestamp with time zone
+  column recent_start timestamp with time zone
+  column recent_end timestamp with time zone
+  column programmes integer
+  column judged integer
+  column flagged integer
+  column near_misses integer
+  column shops jsonb
+  column shops_left_out integer
+  column extra jsonb
+  constraint shop_orders_watch_runs_day_not_null NOT NULL day
+  constraint shop_orders_watch_runs_day_present CHECK (day <> ''::text)
+  constraint shop_orders_watch_runs_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
+  constraint shop_orders_watch_runs_flagged_min CHECK (flagged IS NULL OR flagged >= 0)
+  constraint shop_orders_watch_runs_id_not_null NOT NULL id
+  constraint shop_orders_watch_runs_judged_min CHECK (judged IS NULL OR judged >= 0)
+  constraint shop_orders_watch_runs_mode CHECK (mode = ANY (ARRAY['dry-run'::text, 'apply'::text]))
+  constraint shop_orders_watch_runs_near_misses_min CHECK (near_misses IS NULL OR near_misses >= 0)
+  constraint shop_orders_watch_runs_pkey PRIMARY KEY (id)
+  constraint shop_orders_watch_runs_programmes_min CHECK (programmes IS NULL OR programmes >= 0)
+  constraint shop_orders_watch_runs_ran_at_not_null NOT NULL ran_at
+  constraint shop_orders_watch_runs_shops_array CHECK (shops IS NULL OR jsonb_typeof(shops) = 'array'::text)
+  constraint shop_orders_watch_runs_shops_left_out_min CHECK (shops_left_out IS NULL OR shops_left_out >= 0)
+  constraint shop_orders_watch_runs_status CHECK (status = ANY (ARRAY['not_enough_history'::text, 'taps_unreadable'::text, 'noop'::text, 'nothing_judged'::text, 'dry_run'::text, 'sent'::text, 'skipped'::text, 'failed'::text]))
+  constraint shop_orders_watch_runs_tap_read_reason CHECK (tap_read_reason IS NULL OR (tap_read_reason = ANY (ARRAY['missing_index'::text, 'timeout'::text, 'other'::text])))
+  constraint uniq_shop_orders_watch_runs_day UNIQUE (day)
+  index shop_orders_watch_runs_pkey CREATE UNIQUE INDEX shop_orders_watch_runs_pkey ON <schema>.shop_orders_watch_runs USING btree (id)
+  index uniq_shop_orders_watch_runs_day CREATE UNIQUE INDEX uniq_shop_orders_watch_runs_day ON <schema>.shop_orders_watch_runs USING btree (day)
 table user_mycashback_links
   column user_id text COLLATE "C" NOT NULL
   column array_index integer NOT NULL
