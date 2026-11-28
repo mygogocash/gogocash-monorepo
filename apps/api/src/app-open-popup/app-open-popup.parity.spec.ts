@@ -325,7 +325,7 @@ describeBoth('AppOpenPopupPort parity: MongoDB and PostgreSQL (#6410)', () => {
     ) as never;
     await sets.createCollection();
     await sets.createIndexes();
-    mongoPort = new MongoAppOpenPopupAdapter(sets);
+    mongoPort = new MongoAppOpenPopupAdapter(sets as never);
 
     server = await startTestPostgres();
     schema = await server.createSchema('parity');
@@ -352,7 +352,7 @@ describeBoth('AppOpenPopupPort parity: MongoDB and PostgreSQL (#6410)', () => {
       .collection(sets.collection.name)
       .find({}, { projection: { _id: 0, __v: 0, createdAt: 0, updatedAt: 0 } })
       .toArray();
-    return byKey(docs as StoredRow[]);
+    return byKey(docs as unknown as StoredRow[]);
   }
 
   async function postgresStored(): Promise<StoredRow[]> {
