@@ -41,8 +41,10 @@ import {
 } from './brand-grouping.schema';
 import {
   duplicateHeldElsewhereOf,
+  holdInvolveDuplicates,
+  type InvolveDuplicateRead,
   involveDuplicateFilter,
-  rowsSplitFromDuplicates,
+  rowsSplitFromDuplicate,
 } from './involve-duplicate';
 
 // #5549: `offer_id` tells Involve's duplicate rows of one campaign apart.
@@ -68,9 +70,9 @@ const optionsOf = (
   tx ? { session: mongoSessionOf(tx) } : undefined;
 
 /**
- * The duplicate filter (`involve-duplicate.ts`) is built from rows with
- * ObjectId ids, as the helpers were given them: they still are, so the call
- * is the one the helpers made.
+ * The duplicate helpers (`involve-duplicate.ts`) build their filter from the
+ * rows they are given, and they were given rows with ObjectId ids: they still
+ * are, so the call they make is the one they made.
  */
 const withObjectIds = (rows: readonly InvolveOfferRow[]) =>
   rows.map((row) => ({ ...row, _id: oid(row._id) }));
@@ -142,9 +144,10 @@ function refusedCreate(error: unknown, tx: TransactionToken | null): never {
  *   service read only 11000 before the move; the other two forms come from
  *   old servers and bulk writes, and no write here sends them.
  *
- * The involve duplicate reads and the hold write are this adapter's own
- * offer-model calls, as the helpers made them (`involve-duplicate.ts` keeps
- * the filter and the decisions, and no store call).
+ * The involve duplicate helpers (`involve-duplicate.ts`) are called with this
+ * adapter's own offer model, as the service called them, except
+ * `duplicateHeldElsewhere`: its read is this adapter's own offer-model call
+ * and `involve-duplicate.ts` keeps the decision (`duplicateHeldElsewhereOf`).
  * The brand a copy holds is read whole and put back with the raw driver
  * (`collection.insertOne`), as Undo did, so the row comes back exactly as it
  * was.
@@ -263,15 +266,11 @@ export class MongoBrandGroupingAdapter extends BrandGroupingPort {
     rows: readonly InvolveOfferRow[],
     brandId: string | null,
   ): Promise<ReadonlySet<string>> {
-    const offerRows = withObjectIds(rows);
-    const filter = involveDuplicateFilter(offerRows);
-    if (!filter) return new Set();
-    const duplicates = (await this.offerModel
-      .find(filter as never)
-      .select('offer_id brand_id')
-      .lean()
-      .exec()) as unknown as Array<{ offer_id?: unknown; brand_id?: unknown }>;
-    return rowsSplitFromDuplicates(offerRows, duplicates, brandId);
+    return rowsSplitFromDuplicate(
+      this.offerModel,
+      withObjectIds(rows),
+      brandId,
+    );
   }
 
   // -------------------------------------------------------------------
@@ -360,11 +359,7 @@ export class MongoBrandGroupingAdapter extends BrandGroupingPort {
       .select('offer_id brand_id')
       .session(sessionOrNull(tx))
       .lean()
-      .exec()) as unknown as Array<{
-      _id: unknown;
-      offer_id?: unknown;
-      brand_id?: unknown;
-    }>;
+      .exec()) as unknown as InvolveDuplicateRead[];
     return duplicateHeldElsewhereOf(offerRows, duplicates, oid(brandId));
   }
 
@@ -449,24 +444,12 @@ export class MongoBrandGroupingAdapter extends BrandGroupingPort {
     brandId: string,
     tx: TransactionToken | null,
   ): Promise<boolean> {
-    const filter = involveDuplicateFilter(withObjectIds(rows));
-    if (!filter) return true;
-    const holder = oid(brandId);
-    const duplicates = (await this.offerModel
-      .find(filter as never)
-      .select('_id')
-      .session(sessionOrNull(tx))
-      .lean()
-      .exec()) as unknown as Array<{ _id: Types.ObjectId }>;
-    for (const duplicate of duplicates) {
-      const res = await this.offerModel.updateOne(
-        { _id: duplicate._id, brand_id: { $in: [null, holder] } },
-        { $set: { updatedAt: new Date() } },
-        optionsOf(tx),
-      );
-      if (res.matchedCount !== 1) return false;
-    }
-    return true;
+    return holdInvolveDuplicates(
+      this.offerModel,
+      withObjectIds(rows),
+      oid(brandId),
+      tx ? mongoSessionOf(tx) : undefined,
+    );
   }
 
   async touchLiveBrand(

@@ -92,9 +92,8 @@ import {
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { BrandGrouping } from 'src/admin/brand-grouping/brand-grouping.schema';
 import {
-  involveDuplicateFilter,
-  rowsSplitFromDuplicates,
-  type InvolveRow,
+  holdInvolveDuplicates,
+  rowsSplitFromDuplicate,
 } from 'src/admin/brand-grouping/involve-duplicate';
 import {
   AFFILIATE_COMMERCIAL_SYNC_FIELDS,
@@ -1393,34 +1392,6 @@ export class BrandService {
     );
   }
 
-  /**
-   * #5549: holds the candidate's Involve duplicate rows for `brandId` in the
-   * caller's write unit; false when a duplicate is held by another brand.
-   */
-  private async holdInvolveDuplicates(
-    candidate: InvolveRow,
-    brandId: Types.ObjectId,
-    session?: ClientSession,
-  ): Promise<boolean> {
-    const filter = involveDuplicateFilter([candidate]);
-    if (!filter) return true;
-    const duplicates = (await this.offerModel
-      .find(filter as never)
-      .select('_id')
-      .session(session ?? null)
-      .lean()
-      .exec()) as unknown as Array<{ _id: Types.ObjectId }>;
-    for (const duplicate of duplicates) {
-      const res = await this.offerModel.updateOne(
-        { _id: duplicate._id, brand_id: { $in: [null, brandId] } },
-        { $set: { updatedAt: new Date() } },
-        session ? { session } : undefined,
-      );
-      if (res.matchedCount !== 1) return false;
-    }
-    return true;
-  }
-
   private async attachIntegrationInSession(
     brandId: Types.ObjectId,
     dto: CreateAffiliateIntegrationDto,
@@ -1604,7 +1575,14 @@ export class BrandService {
     // write holds it, so a grouping or join of it racing this Attach
     // conflicts. Without one (before integrity v2) it is only a check, so
     // the duplicate is checked again after this Attach's write, below.
-    if (!(await this.holdInvolveDuplicates(candidate, brandId, session))) {
+    if (
+      !(await holdInvolveDuplicates(
+        this.offerModel,
+        [candidate],
+        brandId,
+        session,
+      ))
+    ) {
       throw new ConflictException(
         'Another row of the same Involve campaign is in another Brand, so this one cannot be attached here.',
       );
@@ -1671,19 +1649,9 @@ export class BrandService {
       // always sees the other). Look again; if so, put this row back as it
       // was read, only while it is still as this Attach left it, and
       // refuse before any route is written.
-      const duplicateFilter = involveDuplicateFilter([candidate]);
-      const split = rowsSplitFromDuplicates(
+      const split = await rowsSplitFromDuplicate(
+        this.offerModel,
         [candidate],
-        duplicateFilter
-          ? ((await this.offerModel
-              .find(duplicateFilter as never)
-              .select('offer_id brand_id')
-              .lean()
-              .exec()) as unknown as Array<{
-              offer_id?: unknown;
-              brand_id?: unknown;
-            }>)
-          : [],
         brandId,
       );
       if (split.size > 0) {

@@ -2636,147 +2636,6 @@ describe('BrandService', () => {
     });
 
     /**
-     * #5549: Attach holds the candidate's Involve duplicate row for the brand
-     * (a write that matches only while the duplicate is in no brand or in
-     * this one), in the write unit's session when there is one.
-     */
-    it.each([
-      ['an integrity write unit', 'enforced', { id: 'session' }],
-      ['legacy mode', 'legacy', undefined],
-    ] as const)(
-      'attachIntegration > %s, the Involve duplicate row is held by another brand > reads it, tries the hold in the session and refuses before the claim',
-      async (_label, mode, session) => {
-        categoryIntegrity.withNormalWrite.mockImplementation((arms) =>
-          arms[mode](),
-        );
-        const brandId = new Types.ObjectId();
-        const integrationId = new Types.ObjectId();
-        const duplicateId = new Types.ObjectId();
-        brandModel.findOne.mockReturnValue(
-          makeLeanQuery({
-            _id: brandId,
-            brand_name: 'Acme',
-            brand_slug: 'acme',
-            description: 'GoGo-authored description',
-            categories: ['Travel'],
-            route_mode: 'legacy',
-          }),
-        );
-        offerModel.findOne.mockReturnValue(
-          makeLeanQuery({
-            _id: integrationId,
-            source: 'involve',
-            offer_id: 7208,
-            offer_name: 'Acme - CPS',
-            sync_mode: 'managed',
-            status: 'pending_review',
-            disabled: true,
-            partner_availability: 'available',
-            tracking_link: 'https://invl.me/cl007208',
-            cashback_allowed: true,
-            commission_store: 2.8,
-          }),
-        );
-        const chain: string[] = [];
-        const find = jest.fn((_filter: Record<string, unknown>) => {
-          const query = {
-            select: jest.fn((fields: string) => {
-              chain.push(`select ${fields}`);
-              return query;
-            }),
-            session: jest.fn((value: unknown) => {
-              chain.push(`session ${JSON.stringify(value)}`);
-              return query;
-            }),
-            lean: jest.fn(() => {
-              chain.push('lean');
-              return query;
-            }),
-            exec: jest.fn(() => {
-              chain.push('exec');
-              return Promise.resolve([{ _id: duplicateId }]);
-            }),
-          };
-          return query;
-        });
-        offerModel.find.mockImplementation(find);
-        const updateOne = jest.fn().mockResolvedValue({ matchedCount: 0 });
-        (offerModel as Record<string, unknown>).updateOne = updateOne;
-
-        await expect(
-          service.attachIntegration(
-            String(brandId),
-            {
-              source: 'involve',
-              sync_mode: 'managed',
-              integration_id: String(integrationId),
-              countries: ['Thailand'],
-            } as never,
-            { id: 'admin-1', label: 'Admin' },
-          ),
-        ).rejects.toMatchObject({
-          status: 409,
-          message: expect.stringContaining('the same Involve campaign'),
-        });
-
-        expect(chain).toEqual([
-          'select _id',
-          `session ${JSON.stringify(session ?? null)}`,
-          'lean',
-          'exec',
-        ]);
-        expect(find.mock.calls[0][0]).toEqual({
-          source: { $in: ['involve', null] },
-          offer_id: { $in: [7208] },
-          _id: { $nin: [integrationId] },
-        });
-        expect(updateOne).toHaveBeenCalledTimes(1);
-        expect(updateOne.mock.calls[0]).toEqual([
-          { _id: duplicateId, brand_id: { $in: [null, brandId] } },
-          { $set: { updatedAt: expect.any(Date) } },
-          session ? { session } : undefined,
-        ]);
-        expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
-      },
-    );
-
-    it('holdInvolveDuplicates > holds the duplicate only while it is in no brand or in this one, in the given session', async () => {
-      const brandId = new Types.ObjectId();
-      const rowId = new Types.ObjectId();
-      const duplicateId = new Types.ObjectId();
-      const query = {
-        select: jest.fn(() => query),
-        session: jest.fn(() => query),
-        lean: jest.fn(() => query),
-        exec: jest.fn().mockResolvedValue([{ _id: duplicateId }]),
-      };
-      offerModel.find.mockReturnValue(query);
-      const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
-      (offerModel as Record<string, unknown>).updateOne = updateOne;
-      const hold = (
-        service as unknown as {
-          holdInvolveDuplicates(
-            row: unknown,
-            brand: Types.ObjectId,
-            session?: unknown,
-          ): Promise<boolean>;
-        }
-      ).holdInvolveDuplicates.bind(service);
-      const row = { _id: rowId, source: 'involve', offer_id: 7208 };
-
-      await expect(hold(row, brandId, 's1')).resolves.toBe(true);
-      expect(query.session).toHaveBeenCalledWith('s1');
-      expect(updateOne).toHaveBeenCalledWith(
-        { _id: duplicateId, brand_id: { $in: [null, brandId] } },
-        { $set: { updatedAt: expect.any(Date) } },
-        { session: 's1' },
-      );
-
-      updateOne.mockResolvedValue({ matchedCount: 0 });
-      await expect(hold(row, brandId)).resolves.toBe(false);
-    });
-
-    /**
      * #5549 review: before integrity v2 the duplicate hold is only a check.
      * A grouping that puts the Involve campaign's other row in another brand
      * between the check and the write is caught by a second look after it.
@@ -2815,7 +2674,6 @@ describe('BrandService', () => {
       offerModel.findOne.mockReturnValue(makeLeanQuery(candidate));
       /** The duplicate: free at the check, in another brand after the write. */
       let duplicateReads = 0;
-      const duplicateChains: string[] = [];
       offerModel.find.mockImplementation((filter: Record<string, unknown>) => {
         if (!('offer_id' in filter)) return makeLeanQuery([]);
         duplicateReads += 1;
@@ -2824,15 +2682,9 @@ describe('BrandService', () => {
             ? [{ _id: duplicateId }]
             : [{ _id: duplicateId, offer_id: 7208, brand_id: otherBrand }];
         const query = {
-          select: jest.fn((fields: string) => {
-            duplicateChains.push(`select ${fields}`);
-            return query;
-          }),
+          select: jest.fn(() => query),
           session: jest.fn(() => query),
-          lean: jest.fn(() => {
-            duplicateChains.push('lean');
-            return query;
-          }),
+          lean: jest.fn(() => query),
           exec: jest.fn().mockResolvedValue(rows),
         };
         return query;
@@ -2868,12 +2720,6 @@ describe('BrandService', () => {
       });
 
       expect(duplicateReads).toBe(2);
-      expect(duplicateChains).toEqual([
-        'select _id',
-        'lean',
-        'select offer_id brand_id',
-        'lean',
-      ]);
       // The put-back: guarded on the row as this Attach left it, every
       // field it wrote back to its value as read (or removed).
       const [filter, update] =

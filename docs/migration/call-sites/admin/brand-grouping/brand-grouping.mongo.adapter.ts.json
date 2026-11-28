@@ -1,19 +1,19 @@
 {
   "file": "admin/brand-grouping/brand-grouping.mongo.adapter.ts",
   "module": "admin/brand-grouping",
-  "calls": 35,
+  "calls": 32,
   "inTransaction": 0,
   "moved": true,
   "locked": false,
   "models": [
     {
-      "model": "Offer",
-      "calls": 13,
+      "model": "Brand",
+      "calls": 11,
       "passingSession": 0
     },
     {
-      "model": "Brand",
-      "calls": 11,
+      "model": "Offer",
+      "calls": 10,
       "passingSession": 0
     },
     {
