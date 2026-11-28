@@ -34,7 +34,7 @@ interface IdDoc {
 
 /**
  * `SearchTermsPort` on PostgreSQL through Prisma's raw client (#6417 Part
- * 4b), from `data-access/postgres/migrations/0010_search_terms.sql`. It does
+ * 4b), from `data-access/postgres/migrations/0017_search_terms.sql`. It does
  * the same as `MongoSearchTermsAdapter`. Today only tests build it: no
  * module provides it.
  *

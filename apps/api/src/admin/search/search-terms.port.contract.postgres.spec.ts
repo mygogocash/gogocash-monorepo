@@ -149,7 +149,7 @@ describePostgres('PostgresSearchTermsAdapter on PostgreSQL (#6417)', () => {
     brokenSchema = await server.createSchema('broken');
     pool = server.newPool();
     prisma = await prismaOnPool(pool);
-    await applyMigrationFile(pool, '0010_search_terms.sql', schema);
+    await applyMigrationFile(pool, '0017_search_terms.sql', schema);
     // A view every read of which fails, and which takes no write.
     for (const table of [FEATURED, BLACKLIST]) {
       await pool.query(

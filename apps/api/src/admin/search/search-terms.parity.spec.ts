@@ -140,7 +140,7 @@ describeBoth('SearchTermsPort parity, MongoDB and PostgreSQL (#6417)', () => {
     schema = await server.createSchema('parity');
     pool = server.newPool();
     prisma = await prismaOnPool(pool);
-    await applyMigrationFile(pool, '0010_search_terms.sql', schema);
+    await applyMigrationFile(pool, '0017_search_terms.sql', schema);
     postgres = new PostgresSearchTermsAdapter(prisma, schema);
     const database = `data_access_search_terms_parity_${process.pid}_${Date.now()}`;
     connection = await mongoose

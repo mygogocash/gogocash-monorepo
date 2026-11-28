@@ -1,16 +1,11 @@
 {
   "file": "offer/offer.service.ts",
   "module": "offer",
-  "calls": 7,
-  "inTransaction": 1,
+  "calls": 4,
+  "inTransaction": 0,
   "moved": false,
   "locked": false,
   "models": [
-    {
-      "model": "Offer",
-      "calls": 3,
-      "passingSession": 1
-    },
     {
       "model": "Conversion",
       "calls": 1,

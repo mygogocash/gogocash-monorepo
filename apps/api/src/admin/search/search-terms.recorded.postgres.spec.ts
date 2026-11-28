@@ -635,7 +635,7 @@ describeBoth(
       schema = await server.createSchema('recorded');
       pool = server.newPool(4);
       prisma = await prismaOnPool(pool);
-      await applyMigrationFile(pool, '0010_search_terms.sql', schema);
+      await applyMigrationFile(pool, '0017_search_terms.sql', schema);
       adapter = new PostgresSearchTermsAdapter(prisma, schema);
       const database = `recorded_admin_search_terms_${process.pid}_${Date.now()}`;
       const handles: BootHandles = {};

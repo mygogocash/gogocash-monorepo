@@ -1,0 +1,24 @@
+{
+  "call": {
+    "method": "withTaskConfigEditFence",
+    "questId": "not-an-id"
+  },
+  "output": {
+    "threw": {
+      "name": "Error",
+      "code": null,
+      "codeName": null,
+      "message": "Invalid quest task-state id: not-an-id"
+    }
+  },
+  "effects": {
+    "readiness": [
+      [
+        "assertEnabledAndReady"
+      ]
+    ],
+    "operation": [],
+    "commands": [],
+    "rows": {}
+  }
+}

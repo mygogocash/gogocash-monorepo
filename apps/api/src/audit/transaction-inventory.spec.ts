@@ -625,11 +625,16 @@ describe('transaction inventory', () => {
         .filter((s) => s.kind === 'wrapper-caller' && s.via === 'execute')
         .map((s) => s.file),
     ).toEqual(expect.arrayContaining(['brand/brand.service.ts']));
+    // The admin offer create's durable media write moved to `executeWithTx`
+    // with #6463 Part 16.
     expect(
       inventory.sites
         .filter((s) => s.kind === 'wrapper-caller' && s.via === 'executeWithTx')
         .map((s) => s.enclosing),
-    ).toEqual(['AdminService.updateOfferWithIntegrity']);
+    ).toEqual([
+      'AdminService.updateOfferWithIntegrity',
+      'OfferService.createAdminOffer > enforced',
+    ]);
   });
 
   it('finds a wrapper that is an arrow a method returns, by the method name', () => {
