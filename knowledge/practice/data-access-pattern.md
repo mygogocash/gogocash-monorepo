@@ -505,6 +505,34 @@ recording or the harness. The PR body shows two things on the exact head:
 The `*.recorded.mongo.spec.ts` specs skip in CI, so that local run is their
 only proof (`recorded-response.spec.ts` is a plain unit spec and runs in CI).
 
+**Postgres recorded replay.** Set 28 Nov 2026 at 17:50 ICT. A
+`*.recorded.postgres.spec.ts` replays the module's recordings in order. The
+port under test runs on Postgres. Every other port stays on MongoDB. Compare
+each step's `response` byte for byte. Also compare every effect outside the
+port's own store: other collections, outbound calls such as
+`EmailService.sendEmail`, and admin activity. Leave the port's own store
+effects out of that comparison. Those are MongoDB `commands`, its own
+collection's rows, and MongoDB or Mongoose driver text in logs. PostgreSQL
+cannot produce MongoDB driver output. The parity spec compares those rows on
+both stores. The contract spec pins refusals by answers. Leave out steps that
+inject a failure through a Mongoose spy, and races at a Mongoose seam. A
+Postgres contract or parity test covers each of those steps and fails by an
+answer. The PR body names every left-out step and every left-out effect key.
+Never re-record, edit or delete a recording
+([lesson](../../docs/agents/lessons/testing/2026-11-28-a-postgres-recorded-spec-compares-answers-not-mongodb-driver-output.md)).
+
+Two kinds of Stage 1 recording exist. Answer-level sets replay byte for byte
+on Postgres. Their effects are admin activity only: `home-layout` and
+`app-open-popup` (`admin_activity_events`). Driver-level sets cannot replay
+byte for byte on Postgres. `programme-rules` records `effects.commands`.
+`admin-search-terms` records `commands`, `logs` and `rows`.
+`admin-tracking-test-orders` records `commands` and its own rows
+(`tracking_test_orders`). `admin-discover` records `saveCommands` and
+`sections`. `ops-alert` records its own collections (`opsalertdeliveries`,
+`partner_order_notices`, `scheduled_flow_health`, `scheduler_heartbeats`,
+`shop_orders_watch_runs`, `untagged_order_alert_settings`). The #6417 Part 4b
+build stopped on exactly this.
+
 **Inventories.** Regenerate and commit them after the move, and again after
 you rebase on or merge main. Two green PRs that each regenerate one can leave
 main red, as #6494 and #6514 did.

@@ -186,7 +186,7 @@ describeBoth(
       schema = await server.createSchema('parity');
       pool = server.newPool(4);
       prisma = await prismaOnPool(pool);
-      await applyMigrationFile(pool, '0010_discover_sections.sql', schema);
+      await applyMigrationFile(pool, '0016_discover_sections.sql', schema);
       postgresPort = new PostgresDiscoverSectionAdapter(prisma, schema);
       jest.useFakeTimers({ now: T0, doNotFake: [...DO_NOT_FAKE] });
     });

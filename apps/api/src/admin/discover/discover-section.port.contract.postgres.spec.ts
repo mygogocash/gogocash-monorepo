@@ -142,7 +142,7 @@ describePostgres('PostgresDiscoverSectionAdapter on PostgreSQL (#6417)', () => {
     brokenSchema = await server.createSchema('broken');
     pool = server.newPool();
     prisma = await prismaOnPool(pool);
-    await applyMigrationFile(pool, '0010_discover_sections.sql', schema);
+    await applyMigrationFile(pool, '0016_discover_sections.sql', schema);
     await pool.query(
       `CREATE VIEW "${brokenSchema}".${TABLE} AS
          SELECT 1 / 0 AS seq, ''::text AS id, ''::text AS type, ''::text AS title,

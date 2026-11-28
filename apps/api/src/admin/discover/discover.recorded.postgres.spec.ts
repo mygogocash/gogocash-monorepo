@@ -208,7 +208,7 @@ describeBoth('admin discover routes on PostgreSQL (#6417)', () => {
     schema = await server.createSchema('recorded');
     pool = server.newPool(4);
     prisma = await prismaOnPool(pool);
-    await applyMigrationFile(pool, '0010_discover_sections.sql', schema);
+    await applyMigrationFile(pool, '0016_discover_sections.sql', schema);
     adapter = new PostgresDiscoverSectionAdapter(prisma, schema);
 
     const database = `recorded_admin_discover_${process.pid}_${Date.now()}`;

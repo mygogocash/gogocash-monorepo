@@ -1,135 +1,235 @@
 #!/usr/bin/env node
 /**
- * Runs the Postgres specs against a throwaway PostgreSQL 19. The specs start
- * the server through local-postgres.ts.
- *
- * POSTGRES_TEST_BIN defaults to ~/.cache/gogocash-pg19/pgsql/bin, the official
- * EnterpriseDB binary bundle unpacked there (not a system install). This run
- * is the one place with a default: it hands the folder to the specs in
- * POSTGRES_TEST_BIN, and the helper starts a server only from that variable,
- * so a plain `npm test` starts none. This command is the proof the tests
- * ran: a spec file that checks GOGOCASH_TEST_PG fails instead of skipping,
- * and the run's Tests line shows any other skip, so a proof quotes 0 skipped.
- *
- * PG18_BIN named the binaries before #6864 moved the specs to PostgreSQL 19.
- * The run refuses to start while it is set, so an old shell setting cannot
- * point it at the old binaries.
+ * Runs API specs against throwaway PostgreSQL 19 servers. With no arguments,
+ * discovers *.postgres.spec.ts and *.postgres.e2e-spec.ts, plus the original
+ * suites with older names. To run a subset, pass spec paths relative to apps/api.
  */
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { once } from "node:events";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  JEST_SETUPS,
+  pickSpecs,
+  summarizeJestReport,
+} from "./api-jest-specs.mjs";
 
-/** The major version the specs run on; local-postgres.ts checks the same. */
 const MAJOR = 19;
-
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
 );
 
-if (process.env.PG18_BIN !== undefined) {
-  console.error(
-    `PG18_BIN is set, but the Postgres specs run on PostgreSQL ${MAJOR} now and take their binaries from POSTGRES_TEST_BIN: unset PG18_BIN (and set POSTGRES_TEST_BIN if the binaries are not in ~/.cache/gogocash-pg${MAJOR}/pgsql/bin)`,
-  );
-  process.exit(1);
-}
-
-// An empty value counts as not set, as it does in local-postgres.ts.
-const bin =
-  process.env.POSTGRES_TEST_BIN ||
-  path.join(os.homedir(), ".cache", `gogocash-pg${MAJOR}`, "pgsql", "bin");
-
-for (const program of ["postgres", "initdb"]) {
-  if (!existsSync(path.join(bin, program))) {
-    console.error(
-      `no PostgreSQL ${MAJOR} binaries in ${bin} (set POSTGRES_TEST_BIN, or unpack the official bundle under ~/.cache/gogocash-pg${MAJOR})`,
-    );
-    process.exit(1);
-  }
-}
-
-let version = "";
-try {
-  version = execFileSync(path.join(bin, "postgres"), ["--version"], {
-    encoding: "utf8",
-  });
-} catch {
-  console.error(`the PostgreSQL ${MAJOR} binaries cannot be run`);
-  process.exit(1);
-}
-const major = /\(PostgreSQL\) (\d+)\./.exec(version)?.[1];
-if (major !== String(MAJOR)) {
-  const found =
-    major === undefined
-      ? "a PostgreSQL of an unknown version"
-      : `PostgreSQL ${major}`;
-  console.error(
-    `${bin} holds ${found}, not version ${MAJOR} (set POSTGRES_TEST_BIN to the PostgreSQL ${MAJOR} binaries)`,
-  );
-  process.exit(1);
-}
-// The run's log names the version of the binaries the throwaway servers
-// start from.
-console.log(`[test:pg] ${version.trim()}`);
-
-const specs = [
-  "src/data-access/postgres/postgres-pool.spec.ts",
-  "src/data-access/postgres/postgres-pool-redaction.postgres.spec.ts",
-  "src/data-access/postgres/transaction.contract.postgres.spec.ts",
-  "src/data-access/postgres/transaction.contract.production-pool.postgres.spec.ts",
-  "src/data-access/postgres/transaction.postgres.adapter.spec.ts",
-  "src/data-access/postgres/apply-migration.postgres.spec.ts",
-  "src/data-access/postgres/migration-runner.postgres.spec.ts",
-  "src/data-access/postgres/migrate-cli.postgres.spec.ts",
-  "src/data-access/postgres/transaction-store.boot.postgres.spec.ts",
-  "src/data-access/postgres/prisma-pg-leak.spec.ts",
-  "src/daily-checkin/daily-checkin-claim.module.postgres.spec.ts",
-  "src/data-access/postgres/core-money-unique-keys.postgres.spec.ts",
-  "src/data-access/postgres/money-vectors.postgres.spec.ts",
-  "src/data-access/postgres/schema-drift.postgres.spec.ts",
-  // #6864 Part 1 added the five below. Not on this list: the five specs that
-  // also need MongoDB (run them through `npm run test:mongo` with
-  // POSTGRES_TEST_BIN set), app-chrome.postgres.server-facts.spec.ts (it runs
-  // only against POSTGRES_TEST_URL) and the helper's own local-postgres.spec.ts.
-  "src/data-access/postgres/prisma-client.spec.ts",
-  "src/app-chrome/app-chrome.port.contract.postgres.spec.ts",
+const legacySpecs = [
   "src/app-chrome/app-chrome.postgres.prisma.spec.ts",
-  // #6410 Part 1a. Not on this list: home-layout.parity.spec.ts and
-  // home-layout.recorded.postgres.spec.ts also need MongoDB (run them through
-  // `npm run test:mongo` with POSTGRES_TEST_BIN set).
-  "src/home-layout/home-layout.port.contract.postgres.spec.ts",
-  // #6410 Part 2a. Not on this list: app-open-popup.parity.spec.ts and
-  // app-open-popup.recorded.postgres.spec.ts also need MongoDB (run them
-  // through `npm run test:mongo` with POSTGRES_TEST_BIN set).
-  "src/app-open-popup/app-open-popup.port.contract.postgres.spec.ts",
-  // #6417 Part 1a. Not on this list: discover-section.parity.spec.ts and
-  // discover.recorded.postgres.spec.ts also need MongoDB (run them through
-  // `npm run test:mongo` with POSTGRES_TEST_BIN set).
-  "src/admin/discover/discover-section.port.contract.postgres.spec.ts",
-  "src/daily-checkin/daily-checkin.port.contract.postgres.spec.ts",
-  "src/point/point.port.contract.postgres.spec.ts",
+  "src/data-access/postgres/postgres-pool.spec.ts",
+  "src/data-access/postgres/prisma-client.spec.ts",
+  "src/data-access/postgres/prisma-pg-leak.spec.ts",
+  "src/data-access/postgres/transaction.postgres.adapter.spec.ts",
 ];
 
-const child = spawn(
-  "npm",
-  ["test", "-w", "gogocash-api", "--", "--runTestsByPath", ...specs],
-  {
-    cwd: repoRoot,
-    stdio: "inherit",
-    env: {
-      ...process.env,
-      POSTGRES_TEST_BIN: bin,
-      GOGOCASH_TEST_PG: "1",
-    },
-  },
-);
+// These need MongoDB as well as PostgreSQL. test:pg starts no MongoDB, so they
+// would skip or fail here: run them through test:mongo with POSTGRES_TEST_BIN.
+// The *.parity.spec.ts files need both stores too, but discovery never takes
+// them, because their names do not end in .postgres.spec.ts.
+const dualStoreSpecs = new Set([
+  "src/admin/discover/discover.recorded.postgres.spec.ts", // #6417 Part 1a
+  "src/admin/tracking-test-orders/tracking-test-orders.recorded.postgres.spec.ts", // #6417 Part 4a
+  "src/app-chrome/app-chrome.recorded.postgres.spec.ts",
+  "src/app-open-popup/app-open-popup.recorded.postgres.spec.ts", // #6410 Part 2a
+  "src/daily-checkin/daily-checkin-claim.mutants.postgres.spec.ts",
+  "src/daily-checkin/daily-checkin-claim.postgres.spec.ts",
+  "src/home-layout/home-layout.recorded.postgres.spec.ts", // #6410 Part 1a
+  "src/ops-alert/ops-alert-delivery.recorded.postgres.spec.ts", // #6416 Part 1a
+  "src/ops-alert/partner-order-notice.recorded.postgres.spec.ts", // #6416 Part 1b
+  "src/ops-alert/scheduler-health.recorded.postgres.spec.ts", // #6416 Part 1c
+  "src/ops-alert/shop-orders-watch-runs.recorded.postgres.spec.ts", // #6416 Part 1d
+  "src/ops-alert/untagged-order-alert-settings.recorded.postgres.spec.ts", // #6416 Part 1e
+]);
 
-child.on("exit", (code, signal) => {
-  if (signal) {
-    process.kill(process.pid, signal);
-    return;
+function discoverSpecs(apiDir) {
+  const missingLegacySpecs = legacySpecs.filter(
+    (spec) =>
+      !statSync(path.join(apiDir, spec), { throwIfNoEntry: false })?.isFile(),
+  );
+  if (missingLegacySpecs.length) {
+    throw new Error(
+      `required Postgres spec missing: ${missingLegacySpecs.join(", ")}. Restore it or update the legacy spec list when moving it.`,
+    );
   }
-  process.exit(code ?? 1);
-});
+
+  function filesIn(folder, suffix) {
+    const root = path.join(apiDir, folder);
+    if (!existsSync(root)) return [];
+    return readdirSync(root, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith(suffix))
+      .map((entry) =>
+        path.relative(apiDir, path.join(entry.parentPath, entry.name)),
+      );
+  }
+
+  return {
+    unit: [
+      ...filesIn("src", ".postgres.spec.ts").filter(
+        (spec) => !dualStoreSpecs.has(spec),
+      ),
+      ...legacySpecs,
+    ].sort(),
+    e2e: filesIn("test", ".postgres.e2e-spec.ts").sort(),
+  };
+}
+
+function postgresBin() {
+  if (process.env.PG18_BIN !== undefined) {
+    throw new Error(
+      `PG18_BIN is set, but the Postgres specs run on PostgreSQL ${MAJOR} now and take their binaries from POSTGRES_TEST_BIN: unset PG18_BIN (and set POSTGRES_TEST_BIN if the binaries are not in ~/.cache/gogocash-pg${MAJOR}/pgsql/bin)`,
+    );
+  }
+
+  const bin =
+    process.env.POSTGRES_TEST_BIN ||
+    path.join(os.homedir(), ".cache", `gogocash-pg${MAJOR}`, "pgsql", "bin");
+
+  for (const program of ["postgres", "initdb"]) {
+    if (!existsSync(path.join(bin, program))) {
+      throw new Error(
+        `no PostgreSQL ${MAJOR} binaries in ${bin} (set POSTGRES_TEST_BIN, or unpack the official bundle under ~/.cache/gogocash-pg${MAJOR})`,
+      );
+    }
+  }
+
+  let version;
+  try {
+    version = execFileSync(path.join(bin, "postgres"), ["--version"], {
+      encoding: "utf8",
+    });
+  } catch {
+    throw new Error(`the PostgreSQL ${MAJOR} binaries cannot be run`);
+  }
+  const major = /\(PostgreSQL\) (\d+)\./.exec(version)?.[1];
+  if (major !== String(MAJOR)) {
+    const found =
+      major === undefined
+        ? "a PostgreSQL of an unknown version"
+        : `PostgreSQL ${major}`;
+    throw new Error(
+      `${bin} holds ${found}, not version ${MAJOR} (set POSTGRES_TEST_BIN to the PostgreSQL ${MAJOR} binaries)`,
+    );
+  }
+  console.log(`[test:pg] ${version.trim()}`);
+  return path.resolve(bin);
+}
+
+function judgeReport(reportFile, specs, apiDir) {
+  let summary;
+  try {
+    summary = summarizeJestReport(JSON.parse(readFileSync(reportFile, "utf8")));
+  } catch (error) {
+    console.error(
+      `[test:pg] FAIL: Jest report could not be read (${error.message})`,
+    );
+    return 1;
+  }
+
+  const relative = (file) => path.relative(apiDir, file);
+  const reported = new Set(summary.files.map(relative));
+  const missing = specs.filter((spec) => !reported.has(spec));
+  for (const spec of missing) {
+    console.error(
+      `[test:pg] FAIL: ${spec} did not run (missing from the Jest report)`,
+    );
+  }
+  for (const file of summary.skippedFiles) {
+    console.error(`[test:pg] FAIL: ${relative(file)} ran no test`);
+  }
+  for (const file of summary.failedFiles) {
+    console.error(
+      `[test:pg] FAIL: ${relative(file)} failed before any test ran`,
+    );
+  }
+  for (const { file, name } of summary.skippedTests) {
+    console.error(`[test:pg] FAIL: ${relative(file)} skipped test: ${name}`);
+  }
+  if (
+    summary.ran === 0 ||
+    summary.failed ||
+    missing.length ||
+    summary.skippedFiles.length ||
+    summary.failedFiles.length ||
+    summary.skippedTests.length
+  ) {
+    return 1;
+  }
+  console.log(
+    `[test:pg] ${summary.ran} passed across ${specs.length} spec files, 0 skipped`,
+  );
+  return 0;
+}
+
+async function main(args) {
+  const apiDir = realpathSync(path.join(repoRoot, "apps", "api"));
+  const picked = args.length ? pickSpecs(args, apiDir) : discoverSpecs(apiDir);
+  if (!picked.unit.length && !picked.e2e.length) {
+    throw new Error("no Postgres specs found");
+  }
+
+  const env = {
+    ...process.env,
+    POSTGRES_TEST_BIN: postgresBin(),
+    GOGOCASH_TEST_PG: "1",
+  };
+  const reportDir = mkdtempSync(path.join(os.tmpdir(), "gogocash-pg-jest-"));
+  let status = 0;
+  try {
+    for (const { kind, npmArgs, jestArgs, reportName } of JEST_SETUPS) {
+      const specs = picked[kind];
+      if (!specs.length) continue;
+      const reportFile = path.join(reportDir, reportName);
+      const child = spawn(
+        "npm",
+        [
+          ...npmArgs,
+          "-w",
+          "gogocash-api",
+          "--",
+          "--no-watchman",
+          ...jestArgs,
+          "--json",
+          `--outputFile=${reportFile}`,
+          "--runTestsByPath",
+          ...specs,
+        ],
+        { cwd: repoRoot, stdio: "inherit", env },
+      );
+      const [code, signal] = await once(child, "close");
+      if (signal) {
+        console.error(
+          `[test:pg] FAIL: ${kind} Jest process exited on ${signal}`,
+        );
+        return 1;
+      }
+      const verdict = judgeReport(reportFile, specs, apiDir);
+      status = status || code || verdict;
+    }
+  } finally {
+    rmSync(reportDir, { recursive: true, force: true });
+  }
+  return status;
+}
+
+try {
+  process.exitCode = await main(process.argv.slice(2));
+} catch (error) {
+  console.error(`[test:pg] ${error.message}`);
+  process.exitCode = 1;
+}

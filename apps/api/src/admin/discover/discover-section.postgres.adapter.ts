@@ -152,7 +152,7 @@ function pushedItem(item: NewDiscoverSectionItem): DiscoverSectionItemRow {
 
 /**
  * `DiscoverSectionPort` on PostgreSQL through Prisma's raw client (#6417
- * Part 1a), from `data-access/postgres/migrations/0010_discover_sections.sql`.
+ * Part 1a), from `data-access/postgres/migrations/0016_discover_sections.sql`.
  * It does the same as `MongoDiscoverSectionAdapter`: one statement for each
  * call that can be one statement, every value a bound parameter. Today only
  * tests build it: no module provides it.

@@ -945,7 +945,10 @@ describe("Admin v2 Phase 6 inbox mock matches the contract (#4380, #4273)", () =
     expect(fields(CONTRACT, "AdminV2InboxMessage").required).toContain(
       "attachments",
     );
-    expect(fields(CONTRACT, "AdminV2InboxSendResult").required).toContain(
+    expect(fields(CONTRACT, "AdminV2InboxSendResult").optional).toContain(
+      "deliveredVia",
+    );
+    expect(fields(CONTRACT, "AdminV2InboxSendResult").required).not.toContain(
       "deliveredVia",
     );
     expect(fields(CONTRACT, "AdminV2InboxListQuery").optional).toContain(
@@ -1203,9 +1206,7 @@ describe("Admin v2 Phase 6 inbox mock matches the contract (#4380, #4273)", () =
       ),
     );
     expect(returnedKeys(sent)).toEqual(
-      fields(CONTRACT, "AdminV2InboxSendResult").required.filter(
-        (key) => key !== "deliveredVia",
-      ),
+      fields(CONTRACT, "AdminV2InboxSendResult").required,
     );
   });
 

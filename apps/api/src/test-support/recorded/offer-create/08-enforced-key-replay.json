@@ -1,0 +1,201 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer",
+    "body": {
+      "brand_name": "Recorded Create",
+      "affiliate_tracking_link": "https://example.com/recorded-create",
+      "request_key": "offer-p16-replay-08",
+      "logo": "https://media.example/brands/p16-logo.png"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "1679",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"68f-MitX4A+qQR17VF0FgJ63aGBIkOA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "d721711182915b43db906805",
+      "offer_id": 236538630865553,
+      "merchant_id": 236538630865553,
+      "offer_name": "Recorded Create - CPS",
+      "description": "",
+      "preview_url": "https://example.com/recorded-create",
+      "merchant_domains": [],
+      "is_require_approval": 0,
+      "currency": "THB",
+      "logo": "https://media.example/brands/p16-logo.png",
+      "lookup_value": "recorded_create",
+      "validation_terms": 30,
+      "payment_terms": 60,
+      "tracking_period_mode": "auto",
+      "flow_type": "three_step",
+      "datetime_updated": "2026-11-15T05:00:00.000Z",
+      "datetime_created": "2026-11-15T05:00:00.000Z",
+      "marketplace_store_offer": true,
+      "categories": "Shopping",
+      "categories_normalized": "shopping",
+      "countries": "Thailand",
+      "countries_iso": [
+        "TH"
+      ],
+      "commissions": [],
+      "special_commissions": [],
+      "tracking_link": "https://example.com/recorded-create",
+      "commission_tracking": "CPS",
+      "tracking_type": "link",
+      "directory_page": "https://example.com/recorded-create",
+      "logo_desktop": "https://media.example/brands/p16-logo.png",
+      "logo_mobile": "https://media.example/brands/p16-logo.png",
+      "offer_name_display": "Recorded Create",
+      "banner": "",
+      "logo_circle": "https://media.example/brands/p16-logo.png",
+      "disabled": true,
+      "commission_store": null,
+      "max_cap": null,
+      "banner_mobile": "",
+      "extra_store": false,
+      "extra_point": 1,
+      "product_type": [],
+      "upsize_start_date": null,
+      "upsize_end_date": null,
+      "upsize_start_time": null,
+      "upsize_end_time": null,
+      "upsize_special_commission": null,
+      "upsize_max_cap": null,
+      "source": "manual",
+      "partner_availability": "unknown",
+      "partner_last_sync_state": "never",
+      "affiliate_network_id": null,
+      "deeplink_store_id": null,
+      "status": "approved",
+      "is_global": false,
+      "is_platform": false,
+      "competitor_rates": [],
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_asset_registry",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "listIndexes",
+        "collection": "categories"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "offers"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_integrity_states"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_write_commands"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_cleanup"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_asset_registry"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-p16-replay-08"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "d721711182915b43db906805"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "offers": [],
+    "categories": [],
+    "policy_integrity_states": [],
+    "policy_media_asset_registry": [],
+    "policy_media_write_commands": []
+  }
+}

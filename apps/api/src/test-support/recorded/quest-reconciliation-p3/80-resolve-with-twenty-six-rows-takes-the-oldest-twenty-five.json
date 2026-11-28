@@ -1,0 +1,3163 @@
+{
+  "call": {
+    "method": "resolveAuthoritativeQuarantine"
+  },
+  "output": {
+    "ok": 25
+  },
+  "effects": {
+    "readiness": [
+      [
+        "assertReady"
+      ]
+    ],
+    "lifecycle": [
+      [
+        {
+          "payload": {
+            "conversion_id": "order-1",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-1",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-1:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-2",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-2",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-2:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-3",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-3",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-3:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-4",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-4",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-4:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-5",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-5",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-5:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-6",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-6",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-6:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-7",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-7",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-7:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-8",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-8",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-8:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-9",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-9",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-9:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-10",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-10",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-10:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-11",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-11",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-11:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-12",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-12",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-12:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-13",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-13",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-13:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-14",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-14",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-14:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-15",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-15",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-15:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-16",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-16",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-16:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-17",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-17",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-17:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-18",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-18",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-18:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-19",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-19",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-19:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-20",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-20",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-20:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-21",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-21",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-21:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-22",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-22",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-22:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-23",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-23",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-23:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-24",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-24",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-24:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ],
+      [
+        {
+          "payload": {
+            "conversion_id": "order-25",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-25",
+            "source": "involve"
+          },
+          "options": {
+            "adapter": "reconciliation",
+            "authoritative": true,
+            "occurred_at": {
+              "$date": "2026-07-16T02:00:00.000Z"
+            }
+          },
+          "answered": {
+            "conversion_at": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "event_type": "approved",
+            "from_status": "pending",
+            "high_water_version": 2,
+            "outcome": "applied",
+            "source_event_id": "conversion:involve:default:order-25:transition:v2",
+            "to_status": "approved",
+            "transition_version": 2
+          }
+        }
+      ]
+    ],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "status": "pending",
+          "authoritative_payload": {
+            "$type": "object"
+          },
+          "authoritative_verified_at": {
+            "$type": "date"
+          }
+        },
+        "limit": 25,
+        "sort": {
+          "createdAt": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 1,
+          "provider_conversion_id": "order-1"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d001"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-1:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 2,
+          "provider_conversion_id": "order-2"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d002"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-2:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 3,
+          "provider_conversion_id": "order-3"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d003"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-3:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 4,
+          "provider_conversion_id": "order-4"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d004"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-4:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 5,
+          "provider_conversion_id": "order-5"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d005"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-5:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 6,
+          "provider_conversion_id": "order-6"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d006"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-6:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 7,
+          "provider_conversion_id": "order-7"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d007"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-7:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 8,
+          "provider_conversion_id": "order-8"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d008"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-8:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 9,
+          "provider_conversion_id": "order-9"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d009"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-9:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 10,
+          "provider_conversion_id": "order-10"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d010"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-10:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 11,
+          "provider_conversion_id": "order-11"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d011"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-11:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 12,
+          "provider_conversion_id": "order-12"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d012"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-12:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 13,
+          "provider_conversion_id": "order-13"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d013"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-13:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 14,
+          "provider_conversion_id": "order-14"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d014"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-14:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 15,
+          "provider_conversion_id": "order-15"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d015"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-15:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 16,
+          "provider_conversion_id": "order-16"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d016"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-16:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 17,
+          "provider_conversion_id": "order-17"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d017"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-17:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 18,
+          "provider_conversion_id": "order-18"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d018"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-18:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 19,
+          "provider_conversion_id": "order-19"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d019"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-19:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 20,
+          "provider_conversion_id": "order-20"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d020"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-20:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 21,
+          "provider_conversion_id": "order-21"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d021"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-21:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 22,
+          "provider_conversion_id": "order-22"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d022"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-22:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 23,
+          "provider_conversion_id": "order-23"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d023"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-23:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 24,
+          "provider_conversion_id": "order-24"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d024"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-24:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "insert",
+        "collection": "lifecycle_stand_in_marks",
+        "document": {
+          "ingested": 25,
+          "provider_conversion_id": "order-25"
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "_id": {
+            "$oid": "64030000000000000000d025"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "resolved",
+            "resolved_at": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            },
+            "resolution_transition_id": "conversion:involve:default:order-25:transition:v2",
+            "updatedAt": {
+              "$date": "2026-07-17T06:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      }
+    ],
+    "rows": {
+      "quest_conversion_quarantine": [
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d001"
+          },
+          "ambiguity_key": "ambiguity-1",
+          "authoritative_payload": {
+            "conversion_id": "order-1",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-1",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:01:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-1",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-1",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-1",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-1:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d002"
+          },
+          "ambiguity_key": "ambiguity-2",
+          "authoritative_payload": {
+            "conversion_id": "order-2",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-2",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:02:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-2",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-2",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-2",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-2:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d003"
+          },
+          "ambiguity_key": "ambiguity-3",
+          "authoritative_payload": {
+            "conversion_id": "order-3",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-3",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:03:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-3",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-3",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-3",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-3:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d004"
+          },
+          "ambiguity_key": "ambiguity-4",
+          "authoritative_payload": {
+            "conversion_id": "order-4",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-4",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:04:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-4",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-4",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-4",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-4:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d005"
+          },
+          "ambiguity_key": "ambiguity-5",
+          "authoritative_payload": {
+            "conversion_id": "order-5",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-5",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:05:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-5",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-5",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-5",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-5:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d006"
+          },
+          "ambiguity_key": "ambiguity-6",
+          "authoritative_payload": {
+            "conversion_id": "order-6",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-6",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:06:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-6",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-6",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-6",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-6:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d007"
+          },
+          "ambiguity_key": "ambiguity-7",
+          "authoritative_payload": {
+            "conversion_id": "order-7",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-7",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:07:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-7",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-7",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-7",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-7:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d008"
+          },
+          "ambiguity_key": "ambiguity-8",
+          "authoritative_payload": {
+            "conversion_id": "order-8",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-8",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:08:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-8",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-8",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-8",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-8:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d009"
+          },
+          "ambiguity_key": "ambiguity-9",
+          "authoritative_payload": {
+            "conversion_id": "order-9",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-9",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:09:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-9",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-9",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-9",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-9:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d010"
+          },
+          "ambiguity_key": "ambiguity-10",
+          "authoritative_payload": {
+            "conversion_id": "order-10",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-10",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:10:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-10",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-10",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-10",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-10:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d011"
+          },
+          "ambiguity_key": "ambiguity-11",
+          "authoritative_payload": {
+            "conversion_id": "order-11",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-11",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:11:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-11",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-11",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-11",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-11:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d012"
+          },
+          "ambiguity_key": "ambiguity-12",
+          "authoritative_payload": {
+            "conversion_id": "order-12",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-12",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:12:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-12",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-12",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-12",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-12:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d013"
+          },
+          "ambiguity_key": "ambiguity-13",
+          "authoritative_payload": {
+            "conversion_id": "order-13",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-13",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:13:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-13",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-13",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-13",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-13:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d014"
+          },
+          "ambiguity_key": "ambiguity-14",
+          "authoritative_payload": {
+            "conversion_id": "order-14",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-14",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:14:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-14",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-14",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-14",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-14:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d015"
+          },
+          "ambiguity_key": "ambiguity-15",
+          "authoritative_payload": {
+            "conversion_id": "order-15",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-15",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:15:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-15",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-15",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-15",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-15:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d016"
+          },
+          "ambiguity_key": "ambiguity-16",
+          "authoritative_payload": {
+            "conversion_id": "order-16",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-16",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:16:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-16",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-16",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-16",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-16:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d017"
+          },
+          "ambiguity_key": "ambiguity-17",
+          "authoritative_payload": {
+            "conversion_id": "order-17",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-17",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:17:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-17",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-17",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-17",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-17:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d018"
+          },
+          "ambiguity_key": "ambiguity-18",
+          "authoritative_payload": {
+            "conversion_id": "order-18",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-18",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:18:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-18",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-18",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-18",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-18:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d019"
+          },
+          "ambiguity_key": "ambiguity-19",
+          "authoritative_payload": {
+            "conversion_id": "order-19",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-19",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:19:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-19",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-19",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-19",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-19:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d020"
+          },
+          "ambiguity_key": "ambiguity-20",
+          "authoritative_payload": {
+            "conversion_id": "order-20",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-20",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:20:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-20",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-20",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-20",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-20:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d021"
+          },
+          "ambiguity_key": "ambiguity-21",
+          "authoritative_payload": {
+            "conversion_id": "order-21",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-21",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:21:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-21",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-21",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-21",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-21:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d022"
+          },
+          "ambiguity_key": "ambiguity-22",
+          "authoritative_payload": {
+            "conversion_id": "order-22",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-22",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:22:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-22",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-22",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-22",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-22:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d023"
+          },
+          "ambiguity_key": "ambiguity-23",
+          "authoritative_payload": {
+            "conversion_id": "order-23",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-23",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:23:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-23",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-23",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-23",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-23:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d024"
+          },
+          "ambiguity_key": "ambiguity-24",
+          "authoritative_payload": {
+            "conversion_id": "order-24",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-24",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:24:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-24",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-24",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-24",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-24:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d025"
+          },
+          "ambiguity_key": "ambiguity-25",
+          "authoritative_payload": {
+            "conversion_id": "order-25",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-25",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:25:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-25",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-25",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-25",
+          "reason": "provider_order_ambiguous",
+          "resolution_transition_id": "conversion:involve:default:order-25:transition:v2",
+          "resolved_at": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          },
+          "source": "involve",
+          "status": "resolved",
+          "updatedAt": {
+            "$date": "2026-07-17T06:20:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000d026"
+          },
+          "ambiguity_key": "ambiguity-26",
+          "authoritative_payload": {
+            "conversion_id": "order-26",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-07-10T03:00:00.000Z"
+            },
+            "payout": 42.5,
+            "provider_account": "default",
+            "provider_conversion_id": "order-26",
+            "source": "involve"
+          },
+          "authoritative_source": "involve_pull",
+          "authoritative_verified_at": {
+            "$date": "2026-07-16T02:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-15T00:26:00.000Z"
+          },
+          "observed_high_water_version": 1,
+          "payload": {
+            "conversion_id": "order-26",
+            "conversion_status": "pending",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "order-26",
+            "source": "involve"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "order-26",
+          "reason": "provider_order_ambiguous",
+          "source": "involve",
+          "status": "pending",
+          "updatedAt": {
+            "$date": "2026-07-15T00:26:00.000Z"
+          }
+        }
+      ],
+      "lifecycle_stand_in_marks": [
+        {
+          "_id": {
+            "$oid": "6a59c9900102030405000001"
+          },
+          "ingested": 1,
+          "provider_conversion_id": "order-1"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c9900102030405000002"
+          },
+          "ingested": 2,
+          "provider_conversion_id": "order-2"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c9900102030405000003"
+          },
+          "ingested": 3,
+          "provider_conversion_id": "order-3"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c9900102030405000004"
+          },
+          "ingested": 4,
+          "provider_conversion_id": "order-4"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c9900102030405000005"
+          },
+          "ingested": 5,
+          "provider_conversion_id": "order-5"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c9900102030405000006"
+          },
+          "ingested": 6,
+          "provider_conversion_id": "order-6"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c9900102030405000007"
+          },
+          "ingested": 7,
+          "provider_conversion_id": "order-7"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c9900102030405000008"
+          },
+          "ingested": 8,
+          "provider_conversion_id": "order-8"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c9900102030405000009"
+          },
+          "ingested": 9,
+          "provider_conversion_id": "order-9"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c990010203040500000a"
+          },
+          "ingested": 10,
+          "provider_conversion_id": "order-10"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c990010203040500000b"
+          },
+          "ingested": 11,
+          "provider_conversion_id": "order-11"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c990010203040500000c"
+          },
+          "ingested": 12,
+          "provider_conversion_id": "order-12"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c990010203040500000d"
+          },
+          "ingested": 13,
+          "provider_conversion_id": "order-13"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c990010203040500000e"
+          },
+          "ingested": 14,
+          "provider_conversion_id": "order-14"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c990010203040500000f"
+          },
+          "ingested": 15,
+          "provider_conversion_id": "order-15"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c9900102030405000010"
+          },
+          "ingested": 16,
+          "provider_conversion_id": "order-16"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c9900102030405000011"
+          },
+          "ingested": 17,
+          "provider_conversion_id": "order-17"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c9900102030405000012"
+          },
+          "ingested": 18,
+          "provider_conversion_id": "order-18"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c9900102030405000013"
+          },
+          "ingested": 19,
+          "provider_conversion_id": "order-19"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c9900102030405000014"
+          },
+          "ingested": 20,
+          "provider_conversion_id": "order-20"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c9900102030405000015"
+          },
+          "ingested": 21,
+          "provider_conversion_id": "order-21"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c9900102030405000016"
+          },
+          "ingested": 22,
+          "provider_conversion_id": "order-22"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c9900102030405000017"
+          },
+          "ingested": 23,
+          "provider_conversion_id": "order-23"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c9900102030405000018"
+          },
+          "ingested": 24,
+          "provider_conversion_id": "order-24"
+        },
+        {
+          "_id": {
+            "$oid": "6a59c9900102030405000019"
+          },
+          "ingested": 25,
+          "provider_conversion_id": "order-25"
+        }
+      ]
+    }
+  }
+}

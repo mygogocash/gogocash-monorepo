@@ -1,0 +1,190 @@
+{
+  "call": {
+    "method": "freezeMatchingInSession",
+    "qualifyingAt": "2026-07-15T03:00:00.000Z",
+    "in": "the caller transaction"
+  },
+  "output": {
+    "ok": 1
+  },
+  "effects": {
+    "readiness": [],
+    "operation": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_source_config_fence",
+        "filter": {
+          "_id": "task-v2-source-config-v1",
+          "fence_key": "task-v2-source-config-v1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quest_source_config_fence",
+        "filter": {
+          "_id": "task-v2-source-config-v1",
+          "fence_key": "task-v2-source-config-v1",
+          "revision": 3
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-07-17T05:22:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "start_date": {
+            "$lte": {
+              "$date": "2026-07-15T03:00:00.000Z"
+            }
+          },
+          "end_date": {
+            "$gte": {
+              "$date": "2026-07-15T03:00:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "config_revision": 1,
+          "task_v2_state_frozen_at": 1
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "quests",
+        "filter": {
+          "$or": [
+            {
+              "task_v2_state_frozen_at": {
+                "$exists": false
+              }
+            },
+            {
+              "task_v2_state_frozen_at": null
+            }
+          ],
+          "_id": {
+            "$oid": "00000000000000000000001f"
+          },
+          "reward_model": "task_v2",
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "config_revision": 5,
+          "start_date": {
+            "$lte": {
+              "$date": "2026-07-15T03:00:00.000Z"
+            }
+          },
+          "end_date": {
+            "$gte": {
+              "$date": "2026-07-15T03:00:00.000Z"
+            }
+          }
+        },
+        "update": {
+          "$set": {
+            "task_v2_state_frozen_at": {
+              "$date": "2026-07-17T05:22:00.000Z"
+            },
+            "task_v2_state_frozen_revision": 5,
+            "task_v2_state_frozen_reason": "outbox",
+            "updatedAt": {
+              "$date": "2026-07-17T05:22:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "commitTransaction",
+        "collection": "(transaction)"
+      }
+    ],
+    "rows": {
+      "quest_source_config_fence": [
+        {
+          "_id": "task-v2-source-config-v1",
+          "fence_key": "task-v2-source-config-v1",
+          "revision": 4,
+          "updatedAt": {
+            "$date": "2026-07-17T05:22:00.000Z"
+          }
+        }
+      ],
+      "quests": [
+        {
+          "_id": {
+            "$oid": "00000000000000000000001e"
+          },
+          "config_revision": 4,
+          "end_date": {
+            "$date": "2026-07-31T16:59:59.999Z"
+          },
+          "name": "quest 1e",
+          "publication_status": "published",
+          "reward_model": "task_v2",
+          "start_date": {
+            "$date": "2026-07-01T00:00:00.000Z"
+          },
+          "status": "open",
+          "task_v2_state_frozen_at": {
+            "$date": "2026-07-15T02:59:00.000Z"
+          },
+          "task_v2_state_frozen_reason": "progress",
+          "task_v2_state_frozen_revision": 4
+        },
+        {
+          "_id": {
+            "$oid": "00000000000000000000001f"
+          },
+          "config_revision": 5,
+          "end_date": {
+            "$date": "2026-07-31T16:59:59.999Z"
+          },
+          "name": "quest 1f",
+          "publication_status": "published",
+          "reward_model": "task_v2",
+          "start_date": {
+            "$date": "2026-07-01T00:00:00.000Z"
+          },
+          "status": "open",
+          "task_v2_state_frozen_at": {
+            "$date": "2026-07-17T05:22:00.000Z"
+          },
+          "task_v2_state_frozen_reason": "outbox",
+          "task_v2_state_frozen_revision": 5,
+          "updatedAt": {
+            "$date": "2026-07-17T05:22:00.000Z"
+          }
+        }
+      ]
+    }
+  }
+}

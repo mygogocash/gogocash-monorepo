@@ -50,7 +50,20 @@ const REAL_TABLES = [
   'market_home_layout',
   // 0009 (#6410 Part 2a): one popup set per key, and one per market when set.
   'app_open_popup_sets',
-  // 0010 (#6417 Part 1a): one discover section per type.
+  // 0010 (#6417 Part 4a): the admin test-order log. No unique key besides id.
+  'tracking_test_orders',
+  // 0011 (#6416 Part 1a): the ops alert delivery ledger.
+  'ops_alert_deliveries',
+  // 0012 (#6416 Part 1b): one row per partner order notice.
+  'partner_order_notices',
+  // 0013 (#6416 Part 1c): one heartbeat per service, one health row per flow.
+  'scheduler_heartbeats',
+  'scheduled_flow_health',
+  // 0014 (#6416 Part 1d): one shop-orders watch run per Bangkok day.
+  'shop_orders_watch_runs',
+  // 0015 (#6416 Part 1e): the untagged-order alert singleton.
+  'untagged_order_alert_settings',
+  // 0016 (#6417 Part 1a): one discover section per type.
   'discover_sections',
   'daily_checkins',
   'points',
