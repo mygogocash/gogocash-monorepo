@@ -8,6 +8,7 @@ relation app_open_popup_sets_id_seq kind S
 relation market_app_chrome_id_seq kind S
 relation market_home_layout_id_seq kind S
 relation ops_alert_deliveries_id_seq kind S
+relation partner_order_notices_id_seq kind S
 table app_open_popup_sets
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column key text COLLATE "C" NOT NULL
@@ -319,6 +320,27 @@ table ops_alert_deliveries
   index ops_alert_deliveries_pkey CREATE UNIQUE INDEX ops_alert_deliveries_pkey ON <schema>.ops_alert_deliveries USING btree (id)
   index ops_alert_deliveries_provider_message_id_idx CREATE INDEX ops_alert_deliveries_provider_message_id_idx ON <schema>.ops_alert_deliveries USING btree (provider_message_id)
   index uniq_ops_alert_delivery_idempotency_key CREATE UNIQUE INDEX uniq_ops_alert_delivery_idempotency_key ON <schema>.ops_alert_deliveries USING btree (idempotency_key) WHERE ((idempotency_key IS NOT NULL) AND (idempotency_key <> ''::text))
+table partner_order_notices
+  column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column received_at timestamp with time zone NOT NULL
+  column partner text COLLATE "C" NOT NULL
+  column outcome text COLLATE "C" NOT NULL
+  column reason text COLLATE "C" NOT NULL
+  column conversion_id text COLLATE "C"
+  column offer_id bigint
+  column conversion_status text COLLATE "C"
+  constraint partner_order_notices_id_not_null NOT NULL id
+  constraint partner_order_notices_outcome_not_null NOT NULL outcome
+  constraint partner_order_notices_outcome_present CHECK (outcome <> ''::text)
+  constraint partner_order_notices_partner_not_null NOT NULL partner
+  constraint partner_order_notices_partner_present CHECK (partner <> ''::text)
+  constraint partner_order_notices_pkey PRIMARY KEY (id)
+  constraint partner_order_notices_reason_not_null NOT NULL reason
+  constraint partner_order_notices_reason_present CHECK (reason <> ''::text)
+  constraint partner_order_notices_received_at_not_null NOT NULL received_at
+  index idx_partner_order_notices_partner_received_at CREATE INDEX idx_partner_order_notices_partner_received_at ON <schema>.partner_order_notices USING btree (partner, received_at DESC)
+  index idx_partner_order_notices_received_at CREATE INDEX idx_partner_order_notices_received_at ON <schema>.partner_order_notices USING btree (received_at)
+  index partner_order_notices_pkey CREATE UNIQUE INDEX partner_order_notices_pkey ON <schema>.partner_order_notices USING btree (id)
 table payout_records
   column id text COLLATE "C" NOT NULL
   column record_type text NOT NULL
