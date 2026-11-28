@@ -22,10 +22,37 @@ const legacySpecs = [
   "src/data-access/postgres/prisma-pg-leak.spec.ts",
   "src/data-access/postgres/transaction.postgres.adapter.spec.ts",
 ];
+const dualStoreSpecs = [
+  "src/app-chrome/app-chrome.recorded.postgres.spec.ts",
+  "src/daily-checkin/daily-checkin-claim.mutants.postgres.spec.ts",
+  "src/daily-checkin/daily-checkin-claim.postgres.spec.ts",
+  "src/home-layout/home-layout.recorded.postgres.spec.ts",
+];
+// Real Postgres specs in the same folders as the dual-store ones, so that an
+// exclusion by folder instead of by file fails the discovery test.
+const siblingPostgresSpecs = [
+  "src/app-chrome/app-chrome.port.contract.postgres.spec.ts",
+  "src/daily-checkin/daily-checkin.port.contract.postgres.spec.ts",
+  "src/home-layout/home-layout.port.contract.postgres.spec.ts",
+];
+// Names a widened suffix would take: no dot before "postgres", and an e2e
+// spec that is not a Postgres one.
+const nearMissSpecs = [
+  "src/test-support/local-postgres.spec.ts",
+  "test/sample.e2e-spec.ts",
+];
+const missingMessage = (specs) =>
+  `[test:pg] required Postgres spec missing: ${specs.join(", ")}. Restore it or update the legacy spec list when moving it.\n`;
 
 function fixture(
   t,
-  { missingLegacySpec, directoryLegacySpec, postgresMajor = 19, env = {} } = {},
+  {
+    missingLegacySpecs = [],
+    directoryLegacySpec,
+    extraFiles = [],
+    postgresMajor = 19,
+    env = {},
+  } = {},
 ) {
   const root = mkdtempSync(path.join(tmpdir(), "gogocash-pg-runner-spec-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -54,14 +81,21 @@ function fixture(
   create(`apps/api/${mongoSpec}`);
   create(`apps/api/${e2eSpec}`);
   for (const spec of legacySpecs) {
-    if (spec === missingLegacySpec) continue;
+    if (missingLegacySpecs.includes(spec)) continue;
     if (spec === directoryLegacySpec) {
       mkdirSync(path.join(root, "apps/api", spec), { recursive: true });
     } else {
       create(`apps/api/${spec}`);
     }
   }
-  create("apps/api/src/daily-checkin/daily-checkin-claim.postgres.spec.ts");
+  for (const spec of [
+    ...dualStoreSpecs,
+    ...siblingPostgresSpecs,
+    ...nearMissSpecs,
+    ...extraFiles,
+  ]) {
+    create(`apps/api/${spec}`);
+  }
   create(
     "bin/npm",
     `#!/usr/bin/env node
@@ -119,26 +153,42 @@ if (scenario === "nonzero-exit") process.exitCode = 1;
 test("discovers Postgres unit and E2E specs while leaving dual-store specs to test:mongo", (t) => {
   const { status, output } = fixture(t)();
   assert.equal(status, 0, output);
-  const unitSpecs = [...legacySpecs, postgresSpec].sort();
+  const unitSpecs = [
+    ...legacySpecs,
+    postgresSpec,
+    ...siblingPostgresSpecs,
+  ].sort();
   assert.ok(output.includes(`["test"] ${JSON.stringify(unitSpecs)}`), output);
   assert.ok(output.includes(`["run","test:e2e"] ["${e2eSpec}"]`), output);
-  assert.doesNotMatch(output, /contract\.mongo|daily-checkin-claim\.postgres/);
+  assert.doesNotMatch(output, /contract\.mongo/);
+  for (const spec of [...dualStoreSpecs, ...nearMissSpecs]) {
+    assert.ok(!output.includes(spec), spec);
+  }
 });
 
-for (const [condition, options] of [
-  ["disappears", { missingLegacySpec: legacySpecs[3] }],
-  ["is a directory", { directoryLegacySpec: legacySpecs[3] }],
-]) {
-  test(`fails before launching Jest when an original Postgres spec ${condition}`, (t) => {
-    const { status, output } = fixture(t, options)();
-    assert.equal(status, 1, output);
-    assert.ok(
-      output.includes(`required Postgres spec missing: ${legacySpecs[3]}`),
-      output,
-    );
-    assert.doesNotMatch(output, /\["test"\]|\["run","test:e2e"\]/);
-  });
+for (const spec of legacySpecs) {
+  for (const [condition, options] of [
+    ["disappears", { missingLegacySpecs: [spec] }],
+    ["is a directory", { directoryLegacySpec: spec }],
+  ]) {
+    test(`fails before launching Jest when ${spec} ${condition}`, (t) => {
+      const { status, output } = fixture(t, options)();
+      assert.equal(status, 1, output);
+      assert.ok(output.includes(missingMessage([spec])), output);
+      assert.doesNotMatch(output, /\["test"\]|\["run","test:e2e"\]/);
+    });
+  }
 }
+
+test("names every missing original Postgres spec, in list order", (t) => {
+  const missing = [legacySpecs[1], legacySpecs[4]];
+  const { status, output } = fixture(t, {
+    missingLegacySpecs: [legacySpecs[4], legacySpecs[1]],
+  })();
+  assert.equal(status, 1, output);
+  assert.ok(output.includes(missingMessage(missing)), output);
+  assert.doesNotMatch(output, /\["test"\]|\["run","test:e2e"\]/);
+});
 
 test("refuses the legacy PG18_BIN variable even when the current binaries are configured", (t) => {
   const run = fixture(t, { env: { PG18_BIN: "/unused" } });
@@ -164,15 +214,26 @@ test("dispatches explicit spec paths once to their Jest setup", (t) => {
   assert.ok(!output.includes(postgresSpec), output);
 });
 
-test("rejects flags and nonexistent paths before launching Jest", (t) => {
-  const run = fixture(t);
-  for (const argument of [
-    "--passWithNoTests",
-    "src/sample/missing.postgres.spec.ts",
+test("rejects flags, nonexistent paths and node_modules specs before launching Jest", (t) => {
+  const nodeModulesSpec = "src/node_modules/pkg/sample.postgres.spec.ts";
+  const run = fixture(t, { extraFiles: [nodeModulesSpec] });
+  for (const [argument, reason] of [
+    [
+      "--passWithNoTests",
+      /refused: --passWithNoTests: the runner takes spec file paths only/,
+    ],
+    [
+      "src/sample/missing.postgres.spec.ts",
+      /refused: src\/sample\/missing\.postgres\.spec\.ts: no such file/,
+    ],
+    [
+      nodeModulesSpec,
+      /refused: src\/node_modules\/pkg\/sample\.postgres\.spec\.ts is under a node_modules folder/,
+    ],
   ]) {
     const { status, output } = run([argument]);
     assert.equal(status, 1, output);
-    assert.match(output, /refused:/);
+    assert.match(output, reason);
     assert.doesNotMatch(output, /\["test"\]/);
   }
 });

@@ -38,11 +38,15 @@ const legacySpecs = [
   "src/data-access/postgres/transaction.postgres.adapter.spec.ts",
 ];
 
-// These require both stores. Run them through test:mongo with POSTGRES_TEST_BIN.
+// These need MongoDB as well as PostgreSQL. test:pg starts no MongoDB, so they
+// would skip or fail here: run them through test:mongo with POSTGRES_TEST_BIN.
+// The *.parity.spec.ts files need both stores too, but discovery never takes
+// them, because their names do not end in .postgres.spec.ts.
 const dualStoreSpecs = new Set([
   "src/app-chrome/app-chrome.recorded.postgres.spec.ts",
   "src/daily-checkin/daily-checkin-claim.mutants.postgres.spec.ts",
   "src/daily-checkin/daily-checkin-claim.postgres.spec.ts",
+  "src/home-layout/home-layout.recorded.postgres.spec.ts", // #6410 Part 1a
 ]);
 
 function discoverSpecs(apiDir) {

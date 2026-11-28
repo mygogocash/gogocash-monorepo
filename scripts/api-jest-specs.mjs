@@ -30,9 +30,15 @@ export const JEST_SETUPS = [
  * as paths relative to apiDir, in the order given, without repeats. Throws
  * ("refused: ...") unless each one is an existing spec file of a set-up: a
  * `.spec.ts` file under src, or a `.e2e-spec.ts` file under test, whose real
- * location is inside apiDir. jest drops a path that matches nothing without a
- * word, so a typo, a folder or another checkout's spec would pass as a run
- * in which nothing was asked for.
+ * location is inside apiDir and not under a node_modules folder.
+ *
+ * With --runTestsByPath, jest fails the whole run on a named path its set-up
+ * would run (under its rootDir, matching its testRegex, outside node_modules)
+ * only when that path is missing or a folder. Every other path, such as a
+ * typo that misses the pattern, a plain folder, a spec under node_modules or
+ * another checkout's spec, it drops without a warning while its summary line
+ * still lists it, so a run that names other specs passes without it.
+ * Refusing here names each such path before any suite runs.
  */
 export function pickSpecs(argv, apiDir) {
   const realApiDir = realpathSync(apiDir);
@@ -53,6 +59,11 @@ export function pickSpecs(argv, apiDir) {
       );
     }
     const relative = path.relative(realApiDir, real);
+    if (relative.split(path.sep).includes("node_modules")) {
+      throw new Error(
+        `refused: ${arg} is under a node_modules folder: jest never runs a spec there`,
+      );
+    }
     const setup = JEST_SETUPS.find(
       ({ folder, takes }) =>
         relative.startsWith(`${folder}${path.sep}`) &&
