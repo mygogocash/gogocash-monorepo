@@ -89,22 +89,15 @@
       "enclosing": "PolicyAggregateService.commitAggregate",
       "via": "withTransaction",
       "ordinal": 1,
-      "models": [
-        "categoryModel",
-        "commandModel",
-        "policyModel",
-        "sourceModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.assertSourceIdentityAvailable",
         "this.categoryIntegrity.fenceReady",
         "this.commitToken",
-        "this.findDuplicateCategory",
         "this.mediaCleanup.journalCommandOwnedAssets",
         "this.mediaRegistry.touchAttachInSession"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",

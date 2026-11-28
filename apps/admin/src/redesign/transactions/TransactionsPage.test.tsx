@@ -2891,3 +2891,168 @@ describe("Transactions keeps its view in the address (#5707)", () => {
     expect(screen.getByRole("combobox", { name: "Flags" })).toHaveValue("");
   });
 });
+
+describe("Transactions keeps the open transaction in the address (#5707 S13, 2A)", () => {
+  const OPEN_FLAGGED = `/transactions?open=${FLAGGED._id}`;
+
+  it("View adds one entry with only the transaction's ID, and Back closes the panel", async () => {
+    startAt("/transactions?status=pending&kept=1");
+    renderPage();
+    await table();
+    const before = window.history.length;
+    fireEvent.click(
+      screen.getByRole("button", { name: `View transaction ${FLAGGED._id}` }),
+    );
+    await waitFor(() =>
+      expect(address()).toBe(
+        `/transactions?status=pending&kept=1&open=${FLAGGED._id}`,
+      ),
+    );
+    expect(window.history.length).toBe(before + 1);
+    expect(address()).not.toContain(MEMBER_B);
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    act(() => window.history.back());
+    await waitFor(() =>
+      expect(address()).toBe("/transactions?status=pending&kept=1"),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a deep link opens that transaction from the list's rows, and reads no other record", async () => {
+    startAt(`${OPEN_FLAGGED}&kept=1`);
+    renderPage();
+    const panel = await recordRead(await screen.findByRole("dialog"));
+    expect(within(panel).getByText(FLAGGED._id)).toBeTruthy();
+    expect(
+      api.getTransactionRecord.mock.calls.every(([id]) => id === FLAGGED._id),
+    ).toBe(true);
+    expect(address()).toBe(`${OPEN_FLAGGED}&kept=1`);
+  });
+
+  it("a deep link to a transaction the list does not have drops open and keeps the rest", async () => {
+    startAt("/transactions?open=665f0c0ffee0000000000f99&kept=1");
+    renderPage();
+    await table();
+    await waitFor(() => expect(address()).toBe("/transactions?kept=1"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.getTransactionRecord).not.toHaveBeenCalled();
+  });
+
+  it("Close takes the transaction out of the address and keeps the filters", async () => {
+    startAt("/transactions?status=pending");
+    renderPage();
+    const panel = await openRow(FLAGGED);
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "Close transaction" }),
+    );
+    await waitFor(() => expect(address()).toBe("/transactions?status=pending"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("opening another transaction while one is open rewrites that entry, so one Back closes the panel", async () => {
+    renderPage();
+    await openRow(CONVERSION);
+    const before = window.history.length;
+    await switchTo(WITHDRAWAL, /^Withdrawal/);
+    await waitFor(() =>
+      expect(address()).toBe(`/transactions?open=${WITHDRAWAL._id}`),
+    );
+    expect(window.history.length).toBe(before);
+    act(() => window.history.back());
+    await waitFor(() => expect(address()).toBe("/transactions"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("given the address lags a View press > then the panel draws the row at once", async () => {
+    lagAddress();
+    renderPage();
+    await table();
+    fireEvent.click(
+      screen.getByRole("button", { name: `View transaction ${FLAGGED._id}` }),
+    );
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(address()).toBe(OPEN_FLAGGED);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("given Remove flag takes the row off a flagged-only list > then the panel and open stay until the admin closes it", async () => {
+    startAt("/transactions?flagged=true");
+    api.getTransactionList.mockImplementation(
+      async (query: AdminV2TransactionsQuery) =>
+        query.limit === 1
+          ? answer([], COUNTS[query.type ?? "conversion"])
+          : answer(server.writes.length > 0 ? [] : [FLAGGED]),
+    );
+    renderPage();
+    const panel = await openRow(FLAGGED);
+    fireEvent.change(
+      await within(panel).findByRole("textbox", {
+        name: "Why remove the flag",
+      }),
+      { target: { value: "Partner confirmed the order" } },
+    );
+    fireEvent.click(within(panel).getByRole("button", { name: "Remove flag" }));
+    await confirmRemove();
+    expect(await screen.findByText("Flag removed")).toBeTruthy();
+    expect(
+      await screen.findByText("No transactions match these filters"),
+    ).toBeTruthy();
+    expect(screen.getByRole("dialog")).toBe(panel);
+    expect(address()).toBe(`/transactions?flagged=true&open=${FLAGGED._id}`);
+
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "Close transaction" }),
+    );
+    await waitFor(() => expect(address()).toBe("/transactions?flagged=true"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("given a filter takes the open row off the list > then the panel and open stay", async () => {
+    startAt(OPEN_FLAGGED);
+    api.getTransactionList.mockImplementation(
+      async (query: AdminV2TransactionsQuery) =>
+        query.limit === 1
+          ? answer([], COUNTS[query.type ?? "conversion"])
+          : answer(query.type === "withdrawal" ? [WITHDRAWAL] : ROWS),
+    );
+    renderPage();
+    await recordRead(await screen.findByRole("dialog"));
+    fireEvent.click(screen.getByRole("button", { name: /Withdrawals\s*205/ }));
+    await waitFor(() =>
+      expect(address()).toBe(
+        `/transactions?open=${FLAGGED._id}&type=withdrawal`,
+      ),
+    );
+    await waitFor(() => expect(lastListQuery()?.type).toBe("withdrawal"));
+    await screen.findByRole("button", {
+      name: `View transaction ${WITHDRAWAL._id}`,
+    });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(address()).toContain(`open=${FLAGGED._id}`);
+  });
+
+  it("Back to an entry that names a transaction the list does not have drops open", async () => {
+    startAt("/transactions?type=withdrawal&kept=1");
+    serve([WITHDRAWAL]);
+    renderPage();
+    await openRow(WITHDRAWAL);
+    await waitFor(() =>
+      expect(address()).toBe(
+        `/transactions?type=withdrawal&kept=1&open=${WITHDRAWAL._id}`,
+      ),
+    );
+    await act(async () => {
+      window.history.replaceState(
+        null,
+        "",
+        `/transactions?type=withdrawal&kept=1&open=${FLAGGED._id}`,
+      );
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await waitFor(() =>
+      expect(address()).toBe("/transactions?type=withdrawal&kept=1"),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});

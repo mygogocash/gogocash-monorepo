@@ -1,0 +1,15 @@
+{
+  "file": "golink/golink.mongo.adapter.ts",
+  "module": "golink",
+  "calls": 2,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 2,
+      "passingSession": 0
+    }
+  ]
+}

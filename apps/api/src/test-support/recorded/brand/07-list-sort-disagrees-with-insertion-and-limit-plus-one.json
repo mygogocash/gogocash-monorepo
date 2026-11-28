@@ -1,0 +1,152 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/brand?limit=2"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "2483",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9b3-W1IRyDEmWv8kNKe4rk3Mg/xKoUA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "000000000000000000000003",
+          "brand_name": "10 Alpha",
+          "brand_slug": "alpha-shop",
+          "default_country": "Thailand",
+          "is_global": false,
+          "disabled": false,
+          "route_mode": "legacy",
+          "categories": [],
+          "description": "",
+          "createdAt": "2026-11-15T05:01:00.000Z",
+          "updatedAt": "2026-11-15T05:01:00.000Z",
+          "former_slugs": [
+            "alpha-old"
+          ],
+          "countries": [
+            "TH"
+          ],
+          "logo": "",
+          "logo_circle": "",
+          "banner": "",
+          "variants": [
+            {
+              "_id": "000000000000000000000065",
+              "brand_id": "000000000000000000000003",
+              "offer_name": "00 Decoy Variant",
+              "offer_name_display": "00 Decoy Variant",
+              "disabled": true,
+              "countries": "Thailand",
+              "currency": "THB",
+              "tracking_link": "https://shop.example/tracked",
+              "logo": "",
+              "logo_desktop": "",
+              "logo_mobile": "",
+              "logo_circle": "",
+              "banner": "",
+              "banner_mobile": ""
+            },
+            {
+              "_id": "000000000000000000000066",
+              "brand_id": "000000000000000000000003",
+              "offer_name": "90 Alpha Vietnam",
+              "offer_name_display": "90 Alpha Vietnam",
+              "disabled": false,
+              "countries": "Vietnam",
+              "currency": "THB",
+              "tracking_link": "https://shop.example/tracked",
+              "logo": "",
+              "logo_desktop": "",
+              "logo_mobile": "",
+              "logo_circle": "",
+              "banner": "",
+              "banner_mobile": ""
+            },
+            {
+              "_id": "000000000000000000000067",
+              "brand_id": "000000000000000000000003",
+              "offer_name": "10 Alpha Thailand",
+              "offer_name_display": "10 Alpha Thailand",
+              "disabled": false,
+              "countries": "Thailand",
+              "currency": "THB",
+              "tracking_link": "https://shop.example/tracked",
+              "logo": "",
+              "logo_desktop": "",
+              "logo_mobile": "",
+              "logo_circle": "",
+              "banner": "",
+              "banner_mobile": ""
+            },
+            {
+              "_id": "000000000000000000000072",
+              "offer_name": "000 Linked Decoy",
+              "offer_name_display": "000 Linked Decoy",
+              "disabled": false,
+              "countries": "Thailand",
+              "currency": "THB",
+              "tracking_link": "https://shop.example/tracked",
+              "brand_id": "000000000000000000000003",
+              "logo": "",
+              "logo_desktop": "",
+              "logo_mobile": "",
+              "logo_circle": "",
+              "banner": "",
+              "banner_mobile": ""
+            }
+          ]
+        },
+        {
+          "_id": "000000000000000000000004",
+          "brand_name": "20 Middle",
+          "brand_slug": "middle-shop",
+          "default_country": "Vietnam",
+          "is_global": false,
+          "disabled": false,
+          "route_mode": "legacy",
+          "categories": [],
+          "description": "",
+          "createdAt": "2026-11-15T05:01:00.000Z",
+          "updatedAt": "2026-11-15T05:01:00.000Z",
+          "logo": "",
+          "logo_circle": "",
+          "banner": "",
+          "variants": [
+            {
+              "_id": "000000000000000000000069",
+              "brand_id": "000000000000000000000004",
+              "offer_name": "20 Middle Vietnam",
+              "offer_name_display": "20 Middle Vietnam",
+              "disabled": false,
+              "countries": "Vietnam",
+              "currency": "THB",
+              "tracking_link": "https://shop.example/tracked",
+              "logo": "",
+              "logo_desktop": "",
+              "logo_mobile": "",
+              "logo_circle": "",
+              "banner": "",
+              "banner_mobile": ""
+            }
+          ]
+        }
+      ],
+      "page": 1,
+      "limit": 2,
+      "total": 13,
+      "totalPages": 7
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand/bulk-attach-tracking/commit",
+    "body": {
+      "rows": []
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "151",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"97-rKDhnvD8gg39IG/Dw0JhvstLZqI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "rows must contain at least 1 elements",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/bulk-attach-tracking/commit"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

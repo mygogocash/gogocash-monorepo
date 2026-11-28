@@ -1,0 +1,63 @@
+{
+  "call": {
+    "method": "getThread",
+    "threadId": "64c000000000000000000073"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "thread": {
+        "id": "64c000000000000000000073",
+        "channel": "messenger",
+        "channelUserId": "PSID-made-up-73",
+        "gogocashUserId": null,
+        "linked": false,
+        "linkedHow": null,
+        "status": "open",
+        "lastInboundAt": {
+          "$date": "2026-11-15T02:00:00.000Z"
+        },
+        "messagingWindowEndsAt": {
+          "$date": "2026-11-16T03:00:00.000Z"
+        },
+        "lastMessageAt": {
+          "$date": "2026-11-15T02:00:00.000Z"
+        },
+        "memberLastReadAt": null,
+        "staffLastReadAt": null,
+        "closedAt": null,
+        "resolvedVia": null,
+        "csat": null,
+        "supportBlockedUntil": null,
+        "memberName": {
+          "displayName": null,
+          "source": null
+        },
+        "lastMessage": null,
+        "topic": null,
+        "unread": true,
+        "following": false,
+        "alertsMuted": false,
+        "block": null
+      },
+      "messages": [],
+      "snapshot": {
+        "linked": false,
+        "country": null,
+        "lastConversion": null,
+        "openMissingOrders": 0
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "notes": [],
+    "commands": [
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"_id\":{\"$in\":[{\"$oid\":\"64c000000000000000000073\"}]}}},{\"$lookup\":{\"from\":\"support_messages\",\"localField\":\"_id\",\"foreignField\":\"thread_id\",\"pipeline\":[{\"$match\":{\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]}}},{\"$sort\":{\"createdAt\":-1,\"_id\":-1}},{\"$limit\":1},{\"$project\":{\"_id\":0,\"direction\":1,\"kind\":1,\"body\":1,\"topic\":1,\"attachment_ids\":1,\"createdAt\":1}}],\"as\":\"_latest\"}},{\"$project\":{\"_latest\":1}}],\"cursor\":{}}",
+      "{\"find\":\"support_messages\",\"filter\":{\"thread_id\":{\"$oid\":\"64c000000000000000000073\"},\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]}},\"sort\":{\"createdAt\":1}}",
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64c000000000000000000073\"}},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

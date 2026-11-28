@@ -1,15 +1,15 @@
 {
   "file": "admin/brand-grouping/involve-duplicate.ts",
   "module": "admin/brand-grouping",
-  "calls": 4,
-  "inTransaction": 3,
+  "calls": 3,
+  "inTransaction": 2,
   "moved": false,
   "locked": false,
   "models": [
     {
       "model": "offerModel",
-      "calls": 4,
-      "passingSession": 3
+      "calls": 3,
+      "passingSession": 2
     }
   ]
 }

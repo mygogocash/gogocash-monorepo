@@ -1,0 +1,30 @@
+{
+  "call": {
+    "method": "linkThread",
+    "threadId": "64c000000000000000000075",
+    "userId": "64a1000000000000000000b2"
+  },
+  "output": {
+    "ok": false,
+    "error": {
+      "name": "ConflictException",
+      "status": 409,
+      "response": {
+        "statusCode": 409,
+        "code": "THREAD_ALREADY_LINKED",
+        "message": "This thread is already linked to a member."
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "notes": [],
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64a1000000000000000000b2\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64c000000000000000000075\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64c000000000000000000075\"},\"channel\":{\"$ne\":\"in_app\"},\"gogocash_user_id\":null},\"u\":{\"$set\":{\"gogocash_user_id\":{\"$oid\":\"64a1000000000000000000b2\"},\"linked_how\":\"admin\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}"
+    ]
+  }
+}

@@ -202,6 +202,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'gototrack',
   // #6398 Part 7: partner registry, credentials, ingest receipts, breaker
   'partner',
+  // #6398 Part 8. Explore and commission-xtra sync read and write only through
+  // InvolveXtraPort; Offer and FeeRate are injected only inside the adapter.
+  'involve-xtra',
   // #6397 Part 5, the last Part of the catalogue modules for sponsor. Every
   // sponsor service reads through a port, and the models are injected only
   // inside the sponsor adapters, so no named exception is needed.
@@ -400,12 +403,6 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
  */
 export const EXCEPTIONS = Object.freeze([
   {
-    file: 'countries/countries.service.ts',
-    call: '@InjectModel(AdminRegion.name)',
-    ticket: '#6402',
-    why: 'A new country joins the Southeast Asia admin region. AdminRegion belongs to the admin scope module, which moves behind the layer in #6402.',
-  },
-  {
     file: 'floating-widget/floating-widget.service.ts',
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
@@ -449,18 +446,6 @@ export const EXCEPTIONS = Object.freeze([
   },
   {
     file: 'support-inbox/support-inbox.service.ts',
-    call: '@InjectModel(SupportThread.name)',
-    ticket: '#6468',
-    why: 'The inbox still reads and writes SupportThread. A later part of #6468 moves the thread model behind the layer.',
-  },
-  {
-    file: 'support-inbox/support-inbox.service.ts',
-    call: '@InjectModel(SupportMessage.name)',
-    ticket: '#6468',
-    why: 'The inbox still reads and writes SupportMessage. A later part of #6468 moves the message model behind the layer.',
-  },
-  {
-    file: 'support-inbox/support-inbox.service.ts',
     call: '@InjectModel(User.name)',
     ticket: '#6399',
     why: "The inbox still reads the member's country for a chat's snapshot and the member a LINE id names for the auto-link (the market scope moved behind the layer in #6468 Part 8). User moves behind the layer in #6399.",
@@ -479,15 +464,9 @@ export const EXCEPTIONS = Object.freeze([
   },
   {
     file: 'support-inbox/support-inbox.service.ts',
-    call: 'thread.save()',
-    ticket: '#6468',
-    why: 'Linking a LINE thread writes the thread with save(). A later part of #6468 moves that write behind the layer.',
-  },
-  {
-    file: 'support-inbox/support-inbox.service.ts',
     call: '11000',
     ticket: '#6468',
-    why: 'Storing an inbound message reads a duplicate key when the provider id was already stored. A later part of #6468 moves that read into the adapter.',
+    why: "The LINE auto-ack's record stays quiet on a duplicate key either of its writes throws (support-webhook step 81), as #6468 Part 6 left it. The inbound and echo stores read theirs in the store adapter since Part 9b; this last read moves when the auto-ack port answers that case by name.",
   },
   {
     file: 'support-inbox/support-retention.service.ts',
