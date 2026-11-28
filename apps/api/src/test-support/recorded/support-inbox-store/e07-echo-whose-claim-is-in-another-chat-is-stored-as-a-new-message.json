@@ -1,0 +1,97 @@
+{
+  "call": {
+    "method": "ingestFacebookWebhook",
+    "events": [
+      {
+        "psid": "PSID-made-up-41",
+        "mid": "made-up-echo-other-chat",
+        "text": "made up page echo made-up-echo-other-chat",
+        "at": "2026-11-15T04:59:00.000Z",
+        "echo": true,
+        "metadata": "out:64c000000000000000000041:made-up-62"
+      }
+    ]
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "accepted": 0
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64c000000000000000000041"
+          },
+          "channel": "messenger",
+          "channel_user_id": "PSID-made-up-41",
+          "gogocash_user_id": null,
+          "linked_how": null,
+          "status": "open",
+          "last_inbound_at": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "messaging_window_ends_at": {
+            "$date": "2026-11-16T03:00:00.000Z"
+          },
+          "last_message_at": {
+            "$date": "2026-11-15T04:59:00.000Z"
+          },
+          "retain_until": {
+            "$date": "2028-11-14T04:59:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-12T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "messages": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000001"
+          },
+          "thread_id": {
+            "$oid": "64c000000000000000000041"
+          },
+          "channel": "messenger",
+          "provider_message_id": "made-up-echo-other-chat",
+          "direction": "outbound",
+          "body": "made up page echo made-up-echo-other-chat",
+          "sent_by_admin_id": null,
+          "kind": "text",
+          "system_code": null,
+          "system_vars": null,
+          "topic": null,
+          "context": null,
+          "outcome": null,
+          "sender_display_name": null,
+          "delivery_kind": null,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "notes": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"messenger\",\"channel_user_id\":\"PSID-made-up-41\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"channel\":\"messenger\",\"provider_message_id\":\"out:64c000000000000000000041:made-up-62\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64c000000000000000000041\"}},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$max\":{\"retain_until\":{\"$date\":\"2028-11-14T04:59:00.000Z\"}}}}],\"ordered\":true}",
+      "{\"insert\":\"support_messages\",\"documents\":[{\"thread_id\":{\"$oid\":\"64c000000000000000000041\"},\"channel\":\"messenger\",\"provider_message_id\":\"made-up-echo-other-chat\",\"direction\":\"outbound\",\"body\":\"made up page echo made-up-echo-other-chat\",\"sent_by_admin_id\":null,\"kind\":\"text\",\"system_code\":null,\"system_vars\":null,\"topic\":null,\"context\":null,\"outcome\":null,\"sender_display_name\":null,\"delivery_kind\":null,\"_id\":{\"$oid\":\"6af93c500102030405000001\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64c000000000000000000041\"}},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$max\":{\"last_message_at\":{\"$date\":\"2026-11-15T04:59:00.000Z\"},\"retain_until\":{\"$date\":\"2028-11-14T04:59:00.000Z\"}}}}],\"ordered\":true}"
+    ]
+  }
+}
