@@ -281,7 +281,7 @@ describePostgres(
     );
 
     it('refuses a schema name that is not lowercase letters, digits and _', () => {
-      const client = {} as SpecPrismaClient;
+      const client = {} as unknown as SpecPrismaClient;
       expect(
         () => new PostgresShopOrdersWatchRunsAdapter(client, 'a"; DROP'),
       ).toThrow(/schema name/);
@@ -575,10 +575,9 @@ describePostgres(
         expect(cappedShops.map((row) => row.shop)).not.toContain('Shop 100');
         const rows = await storedRows(pool, schema);
         expect(rows).toHaveLength(2);
-        expect(
-          (rows.find((row) => row._id === '2026-10-28')?.shops as unknown[])
-            .length,
-        ).toBe(100);
+        const storedShops = rows.find((row) => row._id === '2026-10-28')?.shops;
+        expect(Array.isArray(storedShops)).toBe(true);
+        expect(storedShops).toHaveLength(100);
       });
     });
 
@@ -652,7 +651,7 @@ describePostgres(
             fn(tx),
           $queryRaw: async () => [],
           $executeRaw: async () => 0,
-        } as SpecPrismaClient;
+        } as unknown as SpecPrismaClient;
         const error = await new PostgresShopOrdersWatchRunsAdapter(
           client,
           'main',
@@ -681,7 +680,7 @@ describePostgres(
             fn(tx),
           $queryRaw: async () => [],
           $executeRaw: async () => 0,
-        } as SpecPrismaClient;
+        } as unknown as SpecPrismaClient;
         const error = await new PostgresShopOrdersWatchRunsAdapter(
           client,
           'main',
