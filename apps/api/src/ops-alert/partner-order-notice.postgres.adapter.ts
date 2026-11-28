@@ -9,6 +9,7 @@ import {
   type PartnerNoticeInsert,
   type PartnerNoticeOutcomeCount,
 } from './partner-order-notice.port';
+import { PARTNER_ORDER_NOTICE_RETENTION_SECONDS } from './schemas/partner-order-notice.schema';
 
 /** A schema name is validated against this before it is written into a statement. */
 const SCHEMA_NAME = /^[a-z_][a-z0-9_]*$/;
@@ -44,18 +45,20 @@ export type PartnerOrderNoticePrisma = Pick<
  *
  * MongoDB's TTL index drops a notice 365 days after `received_at`. Nothing
  * here deletes. Every read skips a row older than that, which is what a read
- * sees once the TTL monitor has run. The window is `[from, to)`: `from`
- * inclusive, `to` exclusive, as the MongoDB `$gte` / `$lt` pair is.
+ * sees once the TTL monitor has run. The cutoff is the application clock
+ * (`Date.now()` minus `PARTNER_ORDER_NOTICE_RETENTION_SECONDS`), bound as
+ * `timestamptz`. A spec freezes JavaScript's `Date` and leaves the database
+ * clock where it is, so the cutoff is this bound value. The window is
+ * `[from, to)`: `from` inclusive, `to` exclusive, as the MongoDB `$gte` /
+ * `$lt` pair is.
  *
- * The partner predicate on the two aggregates is `HAVING bool_and(partner =
- * $1)` after `GROUP BY partner, ...`. A `GROUP BY` that drops `partner`
- * mixes partners into one group and the `HAVING` rejects that group, so the
- * answer loses the row. `WHERE partner = $1` in front of the same `GROUP BY`
- * would hide that mistake: with one partner left, grouping by outcome alone
- * returns the same rows. The range scan uses
- * `idx_partner_order_notices_received_at`. `latestReceivedAt` is an equality
- * on `partner` plus `received_at >= now() - 365 days`, ordered newest first,
- * and uses `idx_partner_order_notices_partner_received_at`.
+ * The partner predicate is `WHERE partner = $1` in front of
+ * `GROUP BY partner, ...`. Dropping `partner` from that `GROUP BY` is then
+ * equivalent: the `WHERE` has already kept one partner, so grouping by
+ * outcome or conversion id alone returns the same rows. A dropped `WHERE`,
+ * a prefix match and case folding each change the answer. `latestReceivedAt`
+ * and both aggregates are an equality on `partner` plus a `received_at`
+ * range, and use `idx_partner_order_notices_partner_received_at`.
  */
 export class PostgresPartnerOrderNoticeAdapter extends PartnerOrderNoticePort {
   private readonly table: ReturnType<typeof raw>;
@@ -97,7 +100,7 @@ export class PostgresPartnerOrderNoticeAdapter extends PartnerOrderNoticePort {
       sql`SELECT ${raw(UTC_INSTANT)} AS received_at
           FROM ${this.table}
           WHERE partner = ${partner}
-            AND received_at >= now() - interval '365 days'
+            AND received_at >= ${retentionCutoffIso()}::timestamptz
           ORDER BY received_at DESC, id DESC
           LIMIT 1`,
     );
@@ -117,11 +120,11 @@ export class PostgresPartnerOrderNoticeAdapter extends PartnerOrderNoticePort {
     >(
       sql`SELECT outcome AS _id, count(*)::int AS count
           FROM ${this.table}
-          WHERE received_at >= ${from.toISOString()}::timestamptz
+          WHERE partner = ${partner}
+            AND received_at >= ${from.toISOString()}::timestamptz
             AND received_at < ${to.toISOString()}::timestamptz
-            AND received_at >= now() - interval '365 days'
-          GROUP BY partner, outcome
-          HAVING bool_and(partner = ${partner})`,
+            AND received_at >= ${retentionCutoffIso()}::timestamptz
+          GROUP BY partner, outcome`,
     );
     return rows.map((row) => ({ _id: row._id, count: countOf(row.count) }));
   }
@@ -143,13 +146,13 @@ export class PostgresPartnerOrderNoticeAdapter extends PartnerOrderNoticePort {
                  to_char(max(received_at) AT TIME ZONE 'UTC',
                          'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS latest_at
           FROM ${this.table}
-          WHERE received_at >= ${from.toISOString()}::timestamptz
+          WHERE partner = ${partner}
+            AND received_at >= ${from.toISOString()}::timestamptz
             AND received_at < ${to.toISOString()}::timestamptz
-            AND received_at >= now() - interval '365 days'
+            AND received_at >= ${retentionCutoffIso()}::timestamptz
             AND outcome = 'dropped'
             AND reason = ${POSTBACK_AWAITS_PULL_NOTICE_REASON}
-          GROUP BY partner, conversion_id
-          HAVING bool_and(partner = ${partner})`,
+          GROUP BY partner, conversion_id`,
     );
     return rows.map((row) => ({
       _id: row._id ?? null,
@@ -157,6 +160,17 @@ export class PostgresPartnerOrderNoticeAdapter extends PartnerOrderNoticePort {
       latest_at: instant(row.latest_at),
     }));
   }
+}
+
+/**
+ * Oldest `received_at` a read still returns, as UTC text. The 365 days are
+ * the schema's retention constant, measured from `Date.now()` (the clock the
+ * caller can freeze), and bound as `timestamptz`.
+ */
+function retentionCutoffIso(): string {
+  return new Date(
+    Date.now() - PARTNER_ORDER_NOTICE_RETENTION_SECONDS * 1000,
+  ).toISOString();
 }
 
 function instant(value: unknown): Date {

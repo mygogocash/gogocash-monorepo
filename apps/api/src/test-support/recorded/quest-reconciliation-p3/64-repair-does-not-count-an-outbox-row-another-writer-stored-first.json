@@ -1,0 +1,139 @@
+{
+  "call": {
+    "method": "reconcileMissingOutbox",
+    "limit": 10
+  },
+  "output": {
+    "ok": 0
+  },
+  "effects": {
+    "readiness": [
+      [
+        "assertReady"
+      ]
+    ],
+    "lifecycle": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_account_transitions",
+        "filter": {},
+        "limit": 10,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": {
+            "$in": [
+              "account:64030000000000000000b001:created:v1"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "source_event_id": 1,
+          "_id": 0
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": "account:64030000000000000000b001:created:v1"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-07-17T06:04:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "source_type": "account_registration",
+            "source_event_id": "account:64030000000000000000b001:created:v1",
+            "aggregate_id": "64030000000000000000b001",
+            "event_type": "account_created",
+            "transition_version": 1,
+            "occurred_at": {
+              "$date": "2026-07-12T01:00:00.000Z"
+            },
+            "payload": {
+              "user_id": "64030000000000000000b001",
+              "registration_source": "line",
+              "referrer_id": null
+            },
+            "status": "pending",
+            "attempts": 0,
+            "available_at": {
+              "$date": "2026-07-17T06:04:00.000Z"
+            },
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-07-17T06:04:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_transitions",
+        "filter": {
+          "quarantined": {
+            "$ne": true
+          }
+        },
+        "limit": 10,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      }
+    ],
+    "rows": {
+      "quest_outbox": [
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "6a59c5d00102030405000001"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": "by the source writer"
+          },
+          "source_event_id": "account:64030000000000000000b001:created:v1",
+          "source_type": "account_registration",
+          "status": "pending",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T06:04:00.000Z"
+          }
+        }
+      ]
+    }
+  }
+}
