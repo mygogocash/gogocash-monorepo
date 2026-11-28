@@ -592,6 +592,41 @@ table shop_orders_watch_runs
   constraint uniq_shop_orders_watch_runs_day UNIQUE (day)
   index shop_orders_watch_runs_pkey CREATE UNIQUE INDEX shop_orders_watch_runs_pkey ON <schema>.shop_orders_watch_runs USING btree (id)
   index uniq_shop_orders_watch_runs_day CREATE UNIQUE INDEX uniq_shop_orders_watch_runs_day ON <schema>.shop_orders_watch_runs USING btree (day)
+table tracking_taps
+  column id text COLLATE "C" NOT NULL
+  column occurred_at timestamp with time zone
+  column flow text COLLATE "C"
+  column partner text COLLATE "C"
+  column user_id text COLLATE "C"
+  column offer_id double precision
+  column merchant_id double precision
+  column shop_id text COLLATE "C"
+  column countries text[] COLLATE "C"
+  column result text COLLATE "C"
+  column failure_code text COLLATE "C"
+  column http_status double precision
+  column upstream_status double precision
+  column latency_ms double precision
+  column client_platform text COLLATE "C"
+  column client_version text COLLATE "C"
+  column expires_at timestamp with time zone
+  column retention_orders jsonb
+  column retention_hold boolean
+  column retention_version double precision
+  constraint tracking_taps_client_platform_known CHECK (client_platform IS NULL OR (client_platform = ANY (ARRAY['ios'::text, 'android'::text, 'web'::text, 'miniapp'::text])))
+  constraint tracking_taps_client_version_shape CHECK (client_version IS NULL OR char_length(client_version) <= 20 AND client_version ~ '^[0-9]+(\.[0-9]+){0,3}$'::text)
+  constraint tracking_taps_flow_known CHECK (flow IS NULL OR (flow = ANY (ARRAY['involve_create_affiliate'::text, 'involve_create_affiliate_ai'::text, 'affiliate_tracking_link'::text, 'affiliate_tracking_link_backup'::text, 'involve_xtra_click'::text, 'involve_manual_click'::text, 'gototrack_activate'::text, 'sponsor_go'::text])))
+  constraint tracking_taps_id_not_null NOT NULL id
+  constraint tracking_taps_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint tracking_taps_partner_present CHECK (partner IS NULL OR partner <> ''::text)
+  constraint tracking_taps_pkey PRIMARY KEY (id)
+  constraint tracking_taps_result_known CHECK (result IS NULL OR (result = ANY (ARRAY['success'::text, 'failure'::text])))
+  constraint tracking_taps_retention_orders_array CHECK (retention_orders IS NULL OR jsonb_typeof(retention_orders) = 'array'::text)
+  constraint tracking_taps_user_id_objectid CHECK (user_id IS NULL OR user_id ~ '^[0-9a-f]{24}$'::text)
+  index tracking_tap_expires_at_v1 CREATE INDEX tracking_tap_expires_at_v1 ON <schema>.tracking_taps USING btree (expires_at) WHERE (expires_at IS NOT NULL)
+  index tracking_tap_member_offer_time_v1 CREATE INDEX tracking_tap_member_offer_time_v1 ON <schema>.tracking_taps USING btree (user_id, offer_id, occurred_at DESC) WHERE (user_id IS NOT NULL)
+  index tracking_tap_result_time_v1 CREATE INDEX tracking_tap_result_time_v1 ON <schema>.tracking_taps USING btree (result, occurred_at)
+  index tracking_taps_pkey CREATE UNIQUE INDEX tracking_taps_pkey ON <schema>.tracking_taps USING btree (id)
 table tracking_test_orders
   column id text COLLATE "C" NOT NULL
   column tested_at timestamp with time zone NOT NULL
