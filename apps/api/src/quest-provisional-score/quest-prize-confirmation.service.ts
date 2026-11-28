@@ -1,15 +1,9 @@
-import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Inject, Injectable } from '@nestjs/common';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { Quest } from 'src/point/schemas/quest.schema';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
+import { QuestProvisionalScoreQueuePort } from './quest-provisional-score.queue.port';
 import { QuestProvisionalScoreReadService } from './quest-provisional-score.read.service';
-import {
-  QuestConversionScoreState,
-  QuestConversionScoreStateDocument,
-} from './schemas/quest-conversion-score-state.schema';
 
 export type QuestPrizeConfirmation =
   | { confirmed: true }
@@ -31,10 +25,8 @@ export type QuestPrizeConfirmation =
 export class QuestPrizeConfirmationService {
   constructor(
     private readonly read: QuestProvisionalScoreReadService,
-    @InjectModel(QuestConversionScoreState.name)
-    private readonly stateModel: Model<QuestConversionScoreStateDocument>,
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
+    @Inject(QuestProvisionalScoreQueuePort)
+    private readonly queue: QuestProvisionalScoreQueuePort,
   ) {}
 
   /**
@@ -56,7 +48,6 @@ export class QuestPrizeConfirmationService {
     if (quest.provisional_scoring?.state !== 'frozen') {
       return { confirmed: false, reason: 'board_not_frozen' };
     }
-    const questId = new Types.ObjectId(String(quest._id));
     const projectionVersion = quest.provisional_scoring.projection_version;
     // The holder must come from the same board the payout reads it from,
     // which drops projection rows whose user no longer exists.
@@ -64,24 +55,14 @@ export class QuestPrizeConfirmationService {
     if (!holder || String(holder.user_id) !== holderUserId) {
       return { confirmed: false, reason: 'holder_changed' };
     }
-    const ranked = [new Types.ObjectId(holderUserId)];
-    const states = (await this.stateModel
-      .find(
-        {
-          quest_id: questId,
-          projection_version: projectionVersion,
-          user_id: { $in: ranked },
-          score_active: true,
-        },
-        { user_id: 1, conversion_id: 1 },
-      )
-      .lean()) as Array<{ conversion_id: Types.ObjectId }>;
-    const conversions = (await this.conversionModel
-      .find(
-        { _id: { $in: states.map((state) => state.conversion_id) } },
-        { conversion_status: 1 },
-      )
-      .lean()) as Array<{ _id: Types.ObjectId; conversion_status?: unknown }>;
+    const states = await this.queue.findActiveScoreStates({
+      questId: String(quest._id),
+      projectionVersion,
+      userIds: [holderUserId],
+    });
+    const conversions = await this.queue.findConversionStatuses(
+      states.map((state) => state.conversion_id),
+    );
     const approved = new Set(
       conversions
         .filter(

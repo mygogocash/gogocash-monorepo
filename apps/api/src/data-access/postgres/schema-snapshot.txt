@@ -7,6 +7,10 @@ domain exact_decimal numeric
 relation app_open_popup_sets_id_seq kind S
 relation market_app_chrome_id_seq kind S
 relation market_home_layout_id_seq kind S
+relation ops_alert_deliveries_id_seq kind S
+relation partner_order_notices_id_seq kind S
+relation scheduled_flow_health_seq_seq kind S
+relation scheduler_heartbeats_seq_seq kind S
 table app_open_popup_sets
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column key text COLLATE "C" NOT NULL
@@ -285,6 +289,60 @@ table market_home_layout
   constraint uniq_market_home_layout UNIQUE (market)
   index market_home_layout_pkey CREATE UNIQUE INDEX market_home_layout_pkey ON <schema>.market_home_layout USING btree (id)
   index uniq_market_home_layout CREATE UNIQUE INDEX uniq_market_home_layout ON <schema>.market_home_layout USING btree (market)
+table ops_alert_deliveries
+  column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column event_key text COLLATE "C" NOT NULL
+  column recipient text COLLATE "C" NOT NULL
+  column channel text COLLATE "C" NOT NULL
+  column idempotency_key text COLLATE "C"
+  column status text COLLATE "C" NOT NULL
+  column provider_message_id text COLLATE "C"
+  column sent_at timestamp with time zone
+  column provider_error_kind text COLLATE "C"
+  column batch_size integer
+  column provider_outcome jsonb
+  column created_at timestamp with time zone NOT NULL
+  column updated_at timestamp with time zone NOT NULL
+  constraint ops_alert_deliveries_batch_size_non_negative CHECK (batch_size IS NULL OR batch_size >= 0)
+  constraint ops_alert_deliveries_channel_not_null NOT NULL channel
+  constraint ops_alert_deliveries_channel_present CHECK (channel <> ''::text)
+  constraint ops_alert_deliveries_created_at_not_null NOT NULL created_at
+  constraint ops_alert_deliveries_event_key_not_null NOT NULL event_key
+  constraint ops_alert_deliveries_event_key_present CHECK (event_key <> ''::text)
+  constraint ops_alert_deliveries_id_not_null NOT NULL id
+  constraint ops_alert_deliveries_pkey PRIMARY KEY (id)
+  constraint ops_alert_deliveries_provider_outcome_object CHECK (provider_outcome IS NULL OR jsonb_typeof(provider_outcome) = 'object'::text)
+  constraint ops_alert_deliveries_recipient_not_null NOT NULL recipient
+  constraint ops_alert_deliveries_recipient_present CHECK (recipient <> ''::text)
+  constraint ops_alert_deliveries_status_known CHECK (status = ANY (ARRAY['claimed'::text, 'sent'::text, 'failed'::text]))
+  constraint ops_alert_deliveries_status_not_null NOT NULL status
+  constraint ops_alert_deliveries_updated_at_not_null NOT NULL updated_at
+  index ops_alert_deliveries_event_key_channel_created_at_idx CREATE INDEX ops_alert_deliveries_event_key_channel_created_at_idx ON <schema>.ops_alert_deliveries USING btree (event_key, channel, created_at)
+  index ops_alert_deliveries_event_key_created_at_idx CREATE INDEX ops_alert_deliveries_event_key_created_at_idx ON <schema>.ops_alert_deliveries USING btree (event_key, created_at DESC)
+  index ops_alert_deliveries_pkey CREATE UNIQUE INDEX ops_alert_deliveries_pkey ON <schema>.ops_alert_deliveries USING btree (id)
+  index ops_alert_deliveries_provider_message_id_idx CREATE INDEX ops_alert_deliveries_provider_message_id_idx ON <schema>.ops_alert_deliveries USING btree (provider_message_id)
+  index uniq_ops_alert_delivery_idempotency_key CREATE UNIQUE INDEX uniq_ops_alert_delivery_idempotency_key ON <schema>.ops_alert_deliveries USING btree (idempotency_key) WHERE ((idempotency_key IS NOT NULL) AND (idempotency_key <> ''::text))
+table partner_order_notices
+  column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column received_at timestamp with time zone NOT NULL
+  column partner text COLLATE "C" NOT NULL
+  column outcome text COLLATE "C" NOT NULL
+  column reason text COLLATE "C" NOT NULL
+  column conversion_id text COLLATE "C"
+  column offer_id bigint
+  column conversion_status text COLLATE "C"
+  constraint partner_order_notices_id_not_null NOT NULL id
+  constraint partner_order_notices_outcome_not_null NOT NULL outcome
+  constraint partner_order_notices_outcome_present CHECK (outcome <> ''::text)
+  constraint partner_order_notices_partner_not_null NOT NULL partner
+  constraint partner_order_notices_partner_present CHECK (partner <> ''::text)
+  constraint partner_order_notices_pkey PRIMARY KEY (id)
+  constraint partner_order_notices_reason_not_null NOT NULL reason
+  constraint partner_order_notices_reason_present CHECK (reason <> ''::text)
+  constraint partner_order_notices_received_at_not_null NOT NULL received_at
+  index idx_partner_order_notices_partner_received_at CREATE INDEX idx_partner_order_notices_partner_received_at ON <schema>.partner_order_notices USING btree (partner, received_at DESC)
+  index idx_partner_order_notices_received_at CREATE INDEX idx_partner_order_notices_received_at ON <schema>.partner_order_notices USING btree (received_at)
+  index partner_order_notices_pkey CREATE UNIQUE INDEX partner_order_notices_pkey ON <schema>.partner_order_notices USING btree (id)
 table payout_records
   column id text COLLATE "C" NOT NULL
   column record_type text NOT NULL
@@ -401,6 +459,27 @@ table reward_key_releases
   constraint reward_key_releases_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
   index reward_key_releases_pkey CREATE UNIQUE INDEX reward_key_releases_pkey ON <schema>.reward_key_releases USING btree (id)
   index uniq_reward_key_release_key CREATE UNIQUE INDEX uniq_reward_key_release_key ON <schema>.reward_key_releases USING btree (idempotency_key) NULLS NOT DISTINCT
+table scheduled_flow_health
+  column seq bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column flow text COLLATE "C" NOT NULL
+  column last_run_at timestamp with time zone NOT NULL
+  column last_outcome text COLLATE "C" NOT NULL
+  column last_ok_at timestamp with time zone
+  column last_error text
+  column created_at timestamp with time zone NOT NULL
+  column updated_at timestamp with time zone NOT NULL
+  constraint scheduled_flow_health_created_at_not_null NOT NULL created_at
+  constraint scheduled_flow_health_flow_not_null NOT NULL flow
+  constraint scheduled_flow_health_flow_present CHECK (flow <> ''::text)
+  constraint scheduled_flow_health_last_outcome_not_null NOT NULL last_outcome
+  constraint scheduled_flow_health_last_run_at_not_null NOT NULL last_run_at
+  constraint scheduled_flow_health_outcome CHECK (last_outcome = ANY (ARRAY['ok'::text, 'failed'::text]))
+  constraint scheduled_flow_health_pkey PRIMARY KEY (seq)
+  constraint scheduled_flow_health_seq_not_null NOT NULL seq
+  constraint scheduled_flow_health_updated_at_not_null NOT NULL updated_at
+  constraint uniq_scheduled_flow_health_flow UNIQUE (flow)
+  index scheduled_flow_health_pkey CREATE UNIQUE INDEX scheduled_flow_health_pkey ON <schema>.scheduled_flow_health USING btree (seq)
+  index uniq_scheduled_flow_health_flow CREATE UNIQUE INDEX uniq_scheduled_flow_health_flow ON <schema>.scheduled_flow_health USING btree (flow)
 table scheduled_rewards
   column id text COLLATE "C" NOT NULL
   column user_id text COLLATE "C" NOT NULL
@@ -447,6 +526,27 @@ table scheduled_rewards
   constraint scheduled_rewards_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
   index scheduled_rewards_pkey CREATE UNIQUE INDEX scheduled_rewards_pkey ON <schema>.scheduled_rewards USING btree (id)
   index uniq_scheduled_reward_user_key CREATE UNIQUE INDEX uniq_scheduled_reward_user_key ON <schema>.scheduled_rewards USING btree (user_id, idempotency_key) NULLS NOT DISTINCT
+table scheduler_heartbeats
+  column seq bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column id text COLLATE "C" NOT NULL
+  column owner_token text COLLATE "C" NOT NULL
+  column beat_at timestamp with time zone NOT NULL
+  column boot_at timestamp with time zone NOT NULL
+  column created_at timestamp with time zone NOT NULL
+  column updated_at timestamp with time zone NOT NULL
+  constraint scheduler_heartbeats_beat_at_not_null NOT NULL beat_at
+  constraint scheduler_heartbeats_boot_at_not_null NOT NULL boot_at
+  constraint scheduler_heartbeats_created_at_not_null NOT NULL created_at
+  constraint scheduler_heartbeats_id_not_null NOT NULL id
+  constraint scheduler_heartbeats_id_present CHECK (id <> ''::text)
+  constraint scheduler_heartbeats_owner_token_not_null NOT NULL owner_token
+  constraint scheduler_heartbeats_owner_token_present CHECK (owner_token <> ''::text)
+  constraint scheduler_heartbeats_pkey PRIMARY KEY (seq)
+  constraint scheduler_heartbeats_seq_not_null NOT NULL seq
+  constraint scheduler_heartbeats_updated_at_not_null NOT NULL updated_at
+  constraint uniq_scheduler_heartbeat_id UNIQUE (id)
+  index scheduler_heartbeats_pkey CREATE UNIQUE INDEX scheduler_heartbeats_pkey ON <schema>.scheduler_heartbeats USING btree (seq)
+  index uniq_scheduler_heartbeat_id CREATE UNIQUE INDEX uniq_scheduler_heartbeat_id ON <schema>.scheduler_heartbeats USING btree (id)
 table schema_migrations
   column name text NOT NULL
   column sha256 text NOT NULL
@@ -456,6 +556,46 @@ table schema_migrations
   constraint schema_migrations_pkey PRIMARY KEY (name)
   constraint schema_migrations_sha256_not_null NOT NULL sha256
   index schema_migrations_pkey CREATE UNIQUE INDEX schema_migrations_pkey ON <schema>.schema_migrations USING btree (name)
+table tracking_test_orders
+  column id text COLLATE "C" NOT NULL
+  column tested_at timestamp with time zone NOT NULL
+  column platform text COLLATE "C" NOT NULL
+  column app_version text COLLATE "C" NOT NULL
+  column device text COLLATE "C"
+  column shop_name text COLLATE "C" NOT NULL
+  column offer_id double precision
+  column order_number text COLLATE "C"
+  column result text COLLATE "C" NOT NULL
+  column conversion_id text COLLATE "C"
+  column note text COLLATE "C"
+  column recorded_by_id text COLLATE "C" NOT NULL
+  column recorded_by_label text COLLATE "C" NOT NULL
+  column result_updated_at timestamp with time zone
+  column result_updated_by_id text COLLATE "C"
+  column result_updated_by_label text COLLATE "C"
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint tracking_test_orders_app_version_len CHECK (char_length(app_version) >= 1 AND char_length(app_version) <= 32)
+  constraint tracking_test_orders_app_version_not_null NOT NULL app_version
+  constraint tracking_test_orders_conversion_id_len CHECK (conversion_id IS NULL OR char_length(conversion_id) <= 16)
+  constraint tracking_test_orders_device_len CHECK (device IS NULL OR char_length(device) <= 80)
+  constraint tracking_test_orders_id_not_null NOT NULL id
+  constraint tracking_test_orders_note_len CHECK (note IS NULL OR char_length(note) <= 500)
+  constraint tracking_test_orders_offer_id_min CHECK (offer_id IS NULL OR offer_id >= 1::double precision)
+  constraint tracking_test_orders_order_number_len CHECK (order_number IS NULL OR char_length(order_number) <= 64)
+  constraint tracking_test_orders_pkey PRIMARY KEY (id)
+  constraint tracking_test_orders_platform_known CHECK (platform = ANY (ARRAY['android'::text, 'ios'::text]))
+  constraint tracking_test_orders_platform_not_null NOT NULL platform
+  constraint tracking_test_orders_recorded_by_id_not_null NOT NULL recorded_by_id
+  constraint tracking_test_orders_recorded_by_id_present CHECK (recorded_by_id <> ''::text)
+  constraint tracking_test_orders_recorded_by_label_not_null NOT NULL recorded_by_label
+  constraint tracking_test_orders_recorded_by_label_present CHECK (recorded_by_label <> ''::text)
+  constraint tracking_test_orders_result_known CHECK (result = ANY (ARRAY['waiting'::text, 'tracked'::text, 'not_tracked'::text]))
+  constraint tracking_test_orders_result_not_null NOT NULL result
+  constraint tracking_test_orders_shop_name_len CHECK (char_length(shop_name) >= 1 AND char_length(shop_name) <= 120)
+  constraint tracking_test_orders_shop_name_not_null NOT NULL shop_name
+  constraint tracking_test_orders_tested_at_not_null NOT NULL tested_at
+  index tracking_test_orders_pkey CREATE UNIQUE INDEX tracking_test_orders_pkey ON <schema>.tracking_test_orders USING btree (id)
 table user_mycashback_links
   column user_id text COLLATE "C" NOT NULL
   column array_index integer NOT NULL

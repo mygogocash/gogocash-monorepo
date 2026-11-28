@@ -1,0 +1,5 @@
+# A `$lookup` joins a missing local field to a row stored under a null id
+
+- Lesson: MongoDB's `$lookup` reads a missing `localField` as null, and joins it to a foreign row whose `foreignField` is null. A read that filters on the joined field before a `$lookup` and `$unwind` (a member id before the join to `users`) drops a row without that field at the `$unwind` unless a foreign row sits under `_id: null`, so a filter that let a missing field in changes no answer. Store that foreign row with the raw `insert` command (the driver gives a null `_id` an id of its own on `insertOne` and `insertMany`), and the skip-missing mutant fails by an answer. A stand-in's join must read missing as null the same way.
+- Why: In #6403 Part 5's board recordings, `user_id: { $in: [id, null] }` passed every step by answer until step 02 stored a member under `_id: null` with `db.command({ insert, documents })`; then the projection without a member joined it and the mutant failed step 02 by its answer.
+- Source: #6403 (Part 5, PR A)
