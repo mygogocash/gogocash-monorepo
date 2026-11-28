@@ -416,6 +416,124 @@
                         "$literal": 8.75
                       }
                     ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$conversion_id",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": 5812082112453422
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$offer_name",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "Synthetic Impact Shop"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$datetime_conversion",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": {
+                          "$date": "2026-11-15T05:00:00.000Z"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$currency",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "THB"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$sale_amount",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": 310.5
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$raw",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": {
+                          "Id": "IM-synthetic-1",
+                          "CampaignId": 5301,
+                          "CampaignName": "Synthetic Impact Shop",
+                          "State": "PENDING",
+                          "Payout": 8.75,
+                          "Amount": 310.5,
+                          "Currency": "THB",
+                          "EventDate": "2026-11-15T05:00:00.000Z",
+                          "SubId1": "0fa100000000000000000001",
+                          "source": "impact_pull",
+                          "attribution_receipt_source": "impact"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$market",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "TH"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$order_number_keys",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": []
+                      }
+                    ]
                   }
                 ]
               }
