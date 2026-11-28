@@ -5,6 +5,7 @@ import { Logger } from '@nestjs/common';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
 import { MongoLeaseAdapter } from 'src/data-access/lease.mongo.adapter';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import type { LeasePort } from 'src/data-access/lease.port';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
@@ -40,6 +41,7 @@ import {
   QuestProvisionalScoreService,
 } from './quest-provisional-score.service';
 import { QuestProvisionalScoreWorker } from './quest-provisional-score.worker';
+import { MongoQuestProvisionalScoreQueueAdapter } from './quest-provisional-score.queue.mongo.adapter';
 import {
   QuestConversionScoreEvent,
   QuestConversionScoreEventSchema,
@@ -594,8 +596,14 @@ describeLocalMongo(
         coordinator,
       );
       worker = new QuestProvisionalScoreWorker(
-        connection,
-        jobModel as never,
+        MongoQuestProvisionalScoreQueueAdapter.fromModels({
+          conversion: conversionModel,
+          quest: questModel,
+          job: jobModel,
+          lease: leaseModel,
+          state: stateModel,
+        }),
+        new MongoTransactionAdapter(connection),
         scoreService,
         coordinator,
       );

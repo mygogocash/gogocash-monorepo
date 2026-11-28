@@ -49,6 +49,7 @@ const dualStoreSpecs = new Set([
   "src/daily-checkin/daily-checkin-claim.mutants.postgres.spec.ts",
   "src/daily-checkin/daily-checkin-claim.postgres.spec.ts",
   "src/home-layout/home-layout.recorded.postgres.spec.ts", // #6410 Part 1a
+  "src/ops-alert/ops-alert-delivery.recorded.postgres.spec.ts", // #6416 Part 1a
 ]);
 
 function discoverSpecs(apiDir) {

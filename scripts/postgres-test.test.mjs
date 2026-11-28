@@ -29,6 +29,7 @@ const dualStoreSpecs = [
   "src/daily-checkin/daily-checkin-claim.mutants.postgres.spec.ts",
   "src/daily-checkin/daily-checkin-claim.postgres.spec.ts",
   "src/home-layout/home-layout.recorded.postgres.spec.ts",
+  "src/ops-alert/ops-alert-delivery.recorded.postgres.spec.ts",
 ];
 // Real Postgres specs in the same folders as the dual-store ones, so that an
 // exclusion by folder instead of by file fails the discovery test.
@@ -38,6 +39,7 @@ const siblingPostgresSpecs = [
   "src/app-open-popup/app-open-popup.port.contract.postgres.spec.ts",
   "src/daily-checkin/daily-checkin.port.contract.postgres.spec.ts",
   "src/home-layout/home-layout.port.contract.postgres.spec.ts",
+  "src/ops-alert/ops-alert-delivery.port.contract.postgres.spec.ts",
 ];
 // Names a widened suffix would take: no dot before "postgres", and an e2e
 // spec that is not a Postgres one.

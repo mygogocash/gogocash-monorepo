@@ -58,7 +58,7 @@ import {
   questRefreshGraceInstant,
   summarizeQuestPointSources,
 } from './quest-provisional-score.point-source';
-import { QuestProvisionalScoreJobDocument } from './schemas/quest-provisional-score-job.schema';
+import { QuestProvisionalScoreJob } from './schemas/quest-provisional-score-job.schema';
 import { QuestUserScoreProjection } from './schemas/quest-user-score-projection.schema';
 
 /** Nest slot for the positional models. Nothing provides it, so it stays empty. */
@@ -102,6 +102,21 @@ type PreparedScoreJob =
       source_authoritative: boolean;
       source_transition_version?: number;
     };
+
+/**
+ * What `prepare` reads of a job: its quest, order, snapshot and observation.
+ * The worker passes the plain row its port claimed (#6403 Part 5); the
+ * operator runtime builds one.
+ */
+export type QuestScoreJobInput = Pick<
+  QuestProvisionalScoreJob,
+  | 'quest_id'
+  | 'conversion_id'
+  | 'source_payload_hash'
+  | 'observed_at'
+  | 'source_authoritative'
+  | 'source_transition_version'
+> & { _id?: unknown };
 
 export type QuestScoreApplyResult = {
   outcome: 'applied' | 'duplicate';
@@ -253,9 +268,7 @@ export class QuestProvisionalScoreService {
     this.users = users as UserReadPort;
   }
 
-  async prepare(
-    job: QuestProvisionalScoreJobDocument,
-  ): Promise<PreparedScoreJob> {
+  async prepare(job: QuestScoreJobInput): Promise<PreparedScoreJob> {
     if (provisionalScoreMode() === 'off') {
       throw new QuestProvisionalScoreQuarantineError('score_mode_off');
     }

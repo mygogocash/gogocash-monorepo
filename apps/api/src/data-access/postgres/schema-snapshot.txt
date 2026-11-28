@@ -7,6 +7,7 @@ domain exact_decimal numeric
 relation app_open_popup_sets_id_seq kind S
 relation market_app_chrome_id_seq kind S
 relation market_home_layout_id_seq kind S
+relation ops_alert_deliveries_id_seq kind S
 table app_open_popup_sets
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column key text COLLATE "C" NOT NULL
@@ -285,6 +286,39 @@ table market_home_layout
   constraint uniq_market_home_layout UNIQUE (market)
   index market_home_layout_pkey CREATE UNIQUE INDEX market_home_layout_pkey ON <schema>.market_home_layout USING btree (id)
   index uniq_market_home_layout CREATE UNIQUE INDEX uniq_market_home_layout ON <schema>.market_home_layout USING btree (market)
+table ops_alert_deliveries
+  column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column event_key text COLLATE "C" NOT NULL
+  column recipient text COLLATE "C" NOT NULL
+  column channel text COLLATE "C" NOT NULL
+  column idempotency_key text COLLATE "C"
+  column status text COLLATE "C" NOT NULL
+  column provider_message_id text COLLATE "C"
+  column sent_at timestamp with time zone
+  column provider_error_kind text COLLATE "C"
+  column batch_size integer
+  column provider_outcome jsonb
+  column created_at timestamp with time zone NOT NULL
+  column updated_at timestamp with time zone NOT NULL
+  constraint ops_alert_deliveries_batch_size_non_negative CHECK (batch_size IS NULL OR batch_size >= 0)
+  constraint ops_alert_deliveries_channel_not_null NOT NULL channel
+  constraint ops_alert_deliveries_channel_present CHECK (channel <> ''::text)
+  constraint ops_alert_deliveries_created_at_not_null NOT NULL created_at
+  constraint ops_alert_deliveries_event_key_not_null NOT NULL event_key
+  constraint ops_alert_deliveries_event_key_present CHECK (event_key <> ''::text)
+  constraint ops_alert_deliveries_id_not_null NOT NULL id
+  constraint ops_alert_deliveries_pkey PRIMARY KEY (id)
+  constraint ops_alert_deliveries_provider_outcome_object CHECK (provider_outcome IS NULL OR jsonb_typeof(provider_outcome) = 'object'::text)
+  constraint ops_alert_deliveries_recipient_not_null NOT NULL recipient
+  constraint ops_alert_deliveries_recipient_present CHECK (recipient <> ''::text)
+  constraint ops_alert_deliveries_status_known CHECK (status = ANY (ARRAY['claimed'::text, 'sent'::text, 'failed'::text]))
+  constraint ops_alert_deliveries_status_not_null NOT NULL status
+  constraint ops_alert_deliveries_updated_at_not_null NOT NULL updated_at
+  index ops_alert_deliveries_event_key_channel_created_at_idx CREATE INDEX ops_alert_deliveries_event_key_channel_created_at_idx ON <schema>.ops_alert_deliveries USING btree (event_key, channel, created_at)
+  index ops_alert_deliveries_event_key_created_at_idx CREATE INDEX ops_alert_deliveries_event_key_created_at_idx ON <schema>.ops_alert_deliveries USING btree (event_key, created_at DESC)
+  index ops_alert_deliveries_pkey CREATE UNIQUE INDEX ops_alert_deliveries_pkey ON <schema>.ops_alert_deliveries USING btree (id)
+  index ops_alert_deliveries_provider_message_id_idx CREATE INDEX ops_alert_deliveries_provider_message_id_idx ON <schema>.ops_alert_deliveries USING btree (provider_message_id)
+  index uniq_ops_alert_delivery_idempotency_key CREATE UNIQUE INDEX uniq_ops_alert_delivery_idempotency_key ON <schema>.ops_alert_deliveries USING btree (idempotency_key) WHERE ((idempotency_key IS NOT NULL) AND (idempotency_key <> ''::text))
 table payout_records
   column id text COLLATE "C" NOT NULL
   column record_type text NOT NULL
