@@ -257,6 +257,160 @@ table gogopass_benefit_redemptions
   index gogopass_benefit_redemptions_pkey CREATE UNIQUE INDEX gogopass_benefit_redemptions_pkey ON <schema>.gogopass_benefit_redemptions USING btree (id)
   index uniq_gogopass_monthly_benefit_slot CREATE UNIQUE INDEX uniq_gogopass_monthly_benefit_slot ON <schema>.gogopass_benefit_redemptions USING btree (user_id, benefit_key, period_start, slot) NULLS NOT DISTINCT
   index uniq_gogopass_withdraw_benefit CREATE UNIQUE INDEX uniq_gogopass_withdraw_benefit ON <schema>.gogopass_benefit_redemptions USING btree (withdraw_id, benefit_key) NULLS NOT DISTINCT
+table involve_campaigns
+  column id text COLLATE "C" NOT NULL
+  column source text COLLATE "C"
+  column campaign_banner_id bigint
+  column offer_id_numeric bigint
+  column merchant_id bigint
+  column offer_name text COLLATE "C"
+  column campaign_name text COLLATE "C"
+  column description text COLLATE "C"
+  column voucher_code text COLLATE "C"
+  column date_start timestamp with time zone
+  column date_start_kind text COLLATE "C"
+  column date_end timestamp with time zone
+  column date_end_kind text COLLATE "C"
+  column banner_image_url text COLLATE "C"
+  column tracking_link text COLLATE "C"
+  column category_key text COLLATE "C"
+  column category_key_kind text COLLATE "C"
+  column with_banner boolean
+  column offer_id text COLLATE "C"
+  column offer_id_kind text COLLATE "C"
+  column country text COLLATE "C"
+  column source_hash text COLLATE "C"
+  column synced_at timestamp with time zone
+  column active boolean
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint involve_campaigns_category_key_pair CHECK (
+CASE
+    WHEN category_key_kind IS NULL THEN category_key IS NULL
+    WHEN category_key_kind = 'null'::text THEN category_key IS NULL
+    WHEN category_key_kind = 'string'::text THEN category_key IS NOT NULL
+    ELSE false
+END)
+  constraint involve_campaigns_date_end_pair CHECK (
+CASE
+    WHEN date_end_kind IS NULL THEN date_end IS NULL
+    WHEN date_end_kind = 'null'::text THEN date_end IS NULL
+    WHEN date_end_kind = 'instant'::text THEN date_end IS NOT NULL
+    ELSE false
+END)
+  constraint involve_campaigns_date_start_pair CHECK (
+CASE
+    WHEN date_start_kind IS NULL THEN date_start IS NULL
+    WHEN date_start_kind = 'null'::text THEN date_start IS NULL
+    WHEN date_start_kind = 'instant'::text THEN date_start IS NOT NULL
+    ELSE false
+END)
+  constraint involve_campaigns_id_not_null NOT NULL id
+  constraint involve_campaigns_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint involve_campaigns_offer_id_pair CHECK (
+CASE
+    WHEN offer_id_kind IS NULL THEN offer_id IS NULL
+    WHEN offer_id_kind = 'null'::text THEN offer_id IS NULL
+    WHEN offer_id_kind = 'objectid'::text THEN offer_id IS NOT NULL AND offer_id ~ '^[0-9a-f]{24}$'::text
+    ELSE false
+END)
+  constraint involve_campaigns_pkey PRIMARY KEY (id)
+  index active_1_dateEnd_1 CREATE INDEX "active_1_dateEnd_1" ON <schema>.involve_campaigns USING btree (active, date_end)
+  index categoryKey_1_active_1 CREATE INDEX "categoryKey_1_active_1" ON <schema>.involve_campaigns USING btree (category_key, active)
+  index involve_campaigns_pkey CREATE UNIQUE INDEX involve_campaigns_pkey ON <schema>.involve_campaigns USING btree (id)
+  index source_1_campaignBannerId_1 CREATE UNIQUE INDEX "source_1_campaignBannerId_1" ON <schema>.involve_campaigns USING btree (source, campaign_banner_id) NULLS NOT DISTINCT
+  index source_1_country_1_active_1 CREATE INDEX source_1_country_1_active_1 ON <schema>.involve_campaigns USING btree (source, country, active)
+table involve_shops
+  column id text COLLATE "C" NOT NULL
+  column source text COLLATE "C"
+  column shop_id text COLLATE "C"
+  column shop_id_kind text COLLATE "C"
+  column marketplace text COLLATE "C"
+  column shop_name text COLLATE "C"
+  column shop_type text COLLATE "C"
+  column shop_link text COLLATE "C"
+  column shop_image text COLLATE "C"
+  column shop_banner text[]
+  column parent_offer_name text COLLATE "C"
+  column offer_id text COLLATE "C"
+  column offer_id_kind text COLLATE "C"
+  column country text COLLATE "C"
+  column cashback_rate exact_decimal
+  column cashback_rate_text text COLLATE "C"
+  column cashback_rate_kind text COLLATE "C"
+  column commission_rate_raw text COLLATE "C"
+  column period_start timestamp with time zone
+  column period_end timestamp with time zone
+  column period_end_kind text COLLATE "C"
+  column tracking_link text COLLATE "C"
+  column category_key text COLLATE "C"
+  column category_key_kind text COLLATE "C"
+  column source_hash text COLLATE "C"
+  column synced_at timestamp with time zone
+  column synced_at_kind text COLLATE "C"
+  column active boolean
+  column active_text text COLLATE "C"
+  column active_kind text COLLATE "C"
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint involve_shops_active_pair CHECK (
+CASE
+    WHEN active_kind IS NULL THEN active IS NULL AND active_text IS NULL
+    WHEN active_kind = 'bool'::text THEN active IS NOT NULL AND active_text IS NULL
+    WHEN active_kind = 'string'::text THEN active IS NULL AND active_text IS NOT NULL
+    ELSE false
+END)
+  constraint involve_shops_cashback_rate_pair CHECK (
+CASE
+    WHEN cashback_rate_kind IS NULL THEN cashback_rate IS NULL AND cashback_rate_text IS NULL
+    WHEN cashback_rate_kind = 'number'::text THEN cashback_rate IS NOT NULL AND cashback_rate_text IS NULL
+    WHEN cashback_rate_kind = 'string'::text THEN cashback_rate IS NULL AND cashback_rate_text IS NOT NULL
+    ELSE false
+END)
+  constraint involve_shops_category_key_pair CHECK (
+CASE
+    WHEN category_key_kind IS NULL THEN category_key IS NULL
+    WHEN category_key_kind = 'null'::text THEN category_key IS NULL
+    WHEN category_key_kind = 'string'::text THEN category_key IS NOT NULL
+    ELSE false
+END)
+  constraint involve_shops_id_not_null NOT NULL id
+  constraint involve_shops_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint involve_shops_offer_id_pair CHECK (
+CASE
+    WHEN offer_id_kind IS NULL THEN offer_id IS NULL
+    WHEN offer_id_kind = 'null'::text THEN offer_id IS NULL
+    WHEN offer_id_kind = 'objectid'::text THEN offer_id IS NOT NULL AND offer_id ~ '^[0-9a-f]{24}$'::text
+    ELSE false
+END)
+  constraint involve_shops_period_end_pair CHECK (
+CASE
+    WHEN period_end_kind IS NULL THEN period_end IS NULL
+    WHEN period_end_kind = 'null'::text THEN period_end IS NULL
+    WHEN period_end_kind = 'instant'::text THEN period_end IS NOT NULL
+    ELSE false
+END)
+  constraint involve_shops_pkey PRIMARY KEY (id)
+  constraint involve_shops_shop_id_pair CHECK (
+CASE
+    WHEN shop_id_kind IS NULL THEN shop_id IS NULL
+    WHEN shop_id_kind = 'number'::text THEN shop_id IS NOT NULL AND shop_id ~ '^-?(0|[1-9][0-9]*)$'::text
+    WHEN shop_id_kind = 'string'::text THEN shop_id IS NOT NULL
+    ELSE false
+END)
+  constraint involve_shops_shop_type CHECK (shop_type IS NULL OR (shop_type = ANY (ARRAY['mall'::text, 'preferred'::text])))
+  constraint involve_shops_synced_at_pair CHECK (
+CASE
+    WHEN synced_at_kind IS NULL THEN synced_at IS NULL
+    WHEN synced_at_kind = 'null'::text THEN synced_at IS NULL
+    WHEN synced_at_kind = 'instant'::text THEN synced_at IS NOT NULL
+    ELSE false
+END)
+  index cashbackRate_-1 CREATE INDEX "cashbackRate_-1" ON <schema>.involve_shops USING btree (cashback_rate DESC NULLS LAST)
+  index involve_shops_pkey CREATE UNIQUE INDEX involve_shops_pkey ON <schema>.involve_shops USING btree (id)
+  index marketplace_1_country_1_active_1 CREATE INDEX marketplace_1_country_1_active_1 ON <schema>.involve_shops USING btree (marketplace, country, active)
+  index offerId_1_active_1 CREATE INDEX "offerId_1_active_1" ON <schema>.involve_shops USING btree (offer_id, active)
+  index source_1_shopId_1 CREATE UNIQUE INDEX "source_1_shopId_1" ON <schema>.involve_shops USING btree (source, shop_id, shop_id_kind) NULLS NOT DISTINCT
 table market_app_chrome
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column market text NOT NULL
