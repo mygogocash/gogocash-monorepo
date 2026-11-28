@@ -38,6 +38,30 @@ if (skipReason !== null) {
 const TABLE = 'partner_order_notices';
 const ZONE = 'Asia/Bangkok';
 const DAY_MS = 24 * 60 * 60 * 1000;
+/**
+ * Fixed fixtures sit in November 2026. The 365-day window is measured from
+ * this instant, so the specs hold on any day they run.
+ */
+const FROZEN_NOW = new Date('2026-11-16T00:00:00.000Z');
+
+/** Only Date is faked: the driver's timers run as usual. See freezeDate. */
+function freezeNoticeClock(): void {
+  jest.useFakeTimers({
+    now: FROZEN_NOW,
+    doNotFake: [
+      'hrtime',
+      'nextTick',
+      'performance',
+      'queueMicrotask',
+      'setImmediate',
+      'clearImmediate',
+      'setInterval',
+      'clearInterval',
+      'setTimeout',
+      'clearTimeout',
+    ],
+  });
+}
 
 /**
  * The zone cases change the throwaway server's database TimeZone. A named
@@ -154,6 +178,14 @@ describePostgres(
     afterAll(async () => {
       await prisma?.$disconnect().catch(() => undefined);
       await server?.stop();
+    });
+
+    beforeEach(() => {
+      freezeNoticeClock();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
     });
 
     describePartnerOrderNoticePortContract('PostgreSQL', () =>
@@ -451,6 +483,73 @@ describePostgres(
         await expect(
           port().awaitingPullGroups('involve', from, to),
         ).resolves.toEqual([]);
+      });
+
+      it('awaiting-pull: the from edge is counted, the to edge, a longer partner and another outcome are not', async () => {
+        const from = new Date('2026-11-10T00:00:00.000Z');
+        const to = new Date('2026-11-11T00:00:00.000Z');
+        const noon = new Date('2026-11-10T12:00:00.000Z');
+        const awaits = { reason: POSTBACK_AWAITS_PULL_NOTICE_REASON };
+        await port().insert({
+          received_at: from,
+          partner: 'involve',
+          outcome: 'dropped',
+          ...awaits,
+          conversion_id: 'EDGE-FROM',
+        });
+        await port().insert({
+          received_at: to,
+          partner: 'involve',
+          outcome: 'dropped',
+          ...awaits,
+          conversion_id: 'EDGE-TO',
+        });
+        await port().insert({
+          received_at: noon,
+          partner: 'involveX',
+          outcome: 'dropped',
+          ...awaits,
+          conversion_id: 'LONGER',
+        });
+        await port().insert({
+          received_at: noon,
+          partner: 'involve',
+          outcome: 'held',
+          ...awaits,
+          conversion_id: 'OTHER-OUTCOME',
+        });
+        await expect(
+          port().awaitingPullGroups('involve', from, to),
+        ).resolves.toEqual([{ _id: 'EDGE-FROM', count: 1, latest_at: from }]);
+        expect(await readStored()).toHaveLength(5);
+      });
+
+      it('awaiting-pull: a notice 364 days old is read and one 366 days old is not', async () => {
+        const now = Date.now();
+        const at364 = new Date(now - 364 * DAY_MS);
+        const at366 = new Date(now - 366 * DAY_MS + 60_000);
+        const base = {
+          outcome: 'dropped' as const,
+          reason: POSTBACK_AWAITS_PULL_NOTICE_REASON,
+          partner: 'involve',
+        };
+        await port().insert({
+          ...base,
+          received_at: at364,
+          conversion_id: 'D364',
+        });
+        await port().insert({
+          ...base,
+          received_at: at366,
+          conversion_id: 'D366',
+        });
+        await expect(
+          port().awaitingPullGroups(
+            'involve',
+            new Date(now - 400 * DAY_MS),
+            new Date(now + DAY_MS),
+          ),
+        ).resolves.toEqual([{ _id: 'D364', count: 1, latest_at: at364 }]);
       });
     });
 
