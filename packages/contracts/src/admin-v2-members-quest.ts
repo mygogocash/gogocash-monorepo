@@ -325,6 +325,18 @@ export const ADMIN_V2_POINT_GRANT_CONTROL_MESSAGE =
 export const ADMIN_V2_POINT_GRANT_DISABLED_CODE = "MEMBER_ACCOUNT_DISABLED";
 export const ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE =
   "This member's account is disabled, so they cannot sign in. No points were given.";
+/**
+ * #4970 S2 (BE-13): the switch for giving points later or after approval.
+ * Unset or anything but the literal `1`: both routes answer 503
+ * `ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_CODE` with this message and nothing is
+ * stored. "Give now" does not read it.
+ */
+export const ADMIN_V2_POINT_GRANT_SCHEDULE_SWITCH =
+  "ADMIN_POINT_GRANT_SCHEDULE_ENABLED";
+export const ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_CODE =
+  "POINT_GRANT_SCHEDULE_DISABLED";
+export const ADMIN_V2_POINT_GRANT_SCHEDULE_OFF_MESSAGE =
+  "Giving points later or after approval is switched off. Nothing was given.";
 
 /**
  * This route's error body: the shared envelope, plus `code` on the member

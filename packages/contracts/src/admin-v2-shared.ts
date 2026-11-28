@@ -603,6 +603,7 @@ export const ADMIN_V2_FEATURE_STATUS_PATH = "/admin/feature-status";
  * - auto_brand_card_tags: AUTO_BRAND_CARD_TAGS_ENABLED (#3984, page 6)
  * - reward_list: REWARD_BATCH_ENABLED with REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED (#3504 S1, page 4)
  * - reward_schedule: REWARD_SCHEDULE_ENABLED with REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED (#3504 S2, page 4)
+ * - point_grant_schedule: ADMIN_POINT_GRANT_SCHEDULE_ENABLED (#4970 S2, page 45)
  */
 export const ADMIN_V2_FEATURE_KEYS = [
   "notification_campaign_sending",
@@ -618,6 +619,7 @@ export const ADMIN_V2_FEATURE_KEYS = [
   "auto_brand_card_tags",
   "reward_list",
   "reward_schedule",
+  "point_grant_schedule",
 ] as const;
 export type AdminV2FeatureKey = (typeof ADMIN_V2_FEATURE_KEYS)[number];
 
