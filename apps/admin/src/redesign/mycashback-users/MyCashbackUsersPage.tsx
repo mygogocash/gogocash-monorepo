@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useMemberListSearch } from "@/hooks/useHandedSearch";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -23,15 +23,24 @@ import DataTable, {
 import DetailPanelDock from "../ui/DetailPanelDock";
 import ErrorLine from "../ui/ErrorLine";
 import FilterBar from "../ui/FilterBar";
-import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import StateBlock from "../ui/StateBlock";
+import { useAddressView } from "../ui/useAddressView";
 import SummaryFrames from "../ui/SummaryFrames";
 import Toast, { type ToastMessage } from "../ui/Toast";
+import {
+  mcbPagePatch,
+  mcbSizePatch,
+  mcbSortPatch,
+  mcbStatusPatch,
+  mcbViewCorrection,
+  parseMcbPageSize,
+  parseMcbSort,
+  parseMcbStatus,
+} from "./myCashbackAddress";
 import MyCashbackAccountPanel, {
   McbStatusPills,
 } from "./MyCashbackAccountPanel";
 import {
-  NO_FILTERS,
   SORT_OPTIONS,
   accountListBalance,
   accountName,
@@ -99,41 +108,65 @@ export default function MyCashbackUsersPage() {
   const handedSearch = useMemberListSearch(searchParams);
   const searchLost = handedSearch.lost;
   const searchFromUrl = capSearch(handedSearch.search).trim();
+  // The frame, the sort, the page, Show and the open account are in the
+  // address (#5707 S13, with the founder's ruling of 28 Nov 2026): fixed
+  // words, numbers and an account id. The words typed into Search stay in
+  // this component. `search` and `ref` are the handoff's, and no write here
+  // names them.
+  const address = useAddressView();
+  const { replace, openRecord, closeRecord, dropRecord } = address;
   const [searchInput, setSearchInput] = useState(searchFromUrl);
-  const [filters, setFilters] = useState<McbFilters>({
-    ...NO_FILTERS,
-    search: searchFromUrl,
-  });
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
-  const [openedId, setOpenedId] = useState<string | null>(null);
+  const [search, setSearch] = useState(searchFromUrl);
+  const filters: McbFilters = {
+    search,
+    status: parseMcbStatus(address.params),
+    sort: parseMcbSort(address.params),
+  };
+  const pageSize = parseMcbPageSize(address.params);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  // The address page was chosen under one search. The render after a new
+  // search still has the old address page, so it reads page 1; the old page
+  // stays ignored until the address page changes. A deep link's page stays.
+  const [pageSearch, setPageSearch] = useState(search);
+  const [seenPage, setSeenPage] = useState(address.page);
+  if (address.page !== seenPage) {
+    setSeenPage(address.page);
+    setPageSearch(search);
+  }
+  const page = pageSearch === search ? address.page : 1;
 
   // A new link to this page while it is open takes its search, from page 1.
   const [seenSearch, setSeenSearch] = useState(searchFromUrl);
   if (searchFromUrl !== seenSearch) {
     setSeenSearch(searchFromUrl);
     setSearchInput(searchFromUrl);
-    setFilters((was) => ({ ...was, search: searchFromUrl }));
-    setPage(1);
+    setSearch(searchFromUrl);
   }
 
   useEffect(() => {
     const timer = setTimeout(() => {
       const next = searchInput.trim();
-      setFilters((was) =>
-        was.search === next ? was : { ...was, search: next },
-      );
+      setSearch((was) => (was === next ? was : next));
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  // A new search starts at page 1.
-  const [searched, setSearched] = useState(filters.search);
-  if (searched !== filters.search) {
-    setSearched(filters.search);
-    setPage(1);
-  }
+  useEffect(() => {
+    const patch = mcbViewCorrection(address.params);
+    if (Object.keys(patch).length > 0) replace(patch);
+  }, [address.params, replace]);
+
+  // The first run is the address the page opened on. A later search only
+  // drops the page; the typed words are not written.
+  const searchSeen = useRef<string | null>(null);
+  useEffect(() => {
+    if (searchSeen.current === search) return;
+    const first = searchSeen.current === null;
+    searchSeen.current = search;
+    if (first) return;
+    replace(mcbPagePatch(1));
+  }, [search, replace]);
 
   const params = listQuery(filters, page, pageSize);
   const listQ = useQuery({
@@ -158,32 +191,44 @@ export default function MyCashbackUsersPage() {
   const total = canFetch ? (listQ.data?.pagination?.total ?? 0) : 0;
   // The open account as the list sends it now; the panel closes when it
   // leaves the page, rather than showing an older copy.
+  const openedId = address.openId;
   const opened = openedId
     ? (rows.find((row) => row._id === openedId) ?? null)
     : null;
-  // Once a new page or filter has loaded without it, or failed to load, forget
-  // it, so it does not open again on its own when the list comes back to it.
-  // While the next read runs, the previous rows (with the open account) stay.
+  // Once a new page or filter has loaded without it, or failed to load, drop
+  // it from the address, so it does not open again on its own when the list
+  // comes back to it. While the next read runs, the previous rows (with the
+  // open account) stay.
   const listSettled =
     listQ.isError || (listQ.isSuccess && !listQ.isPlaceholderData);
-  if (openedId && !opened && listSettled) {
-    setOpenedId(null);
-  }
+  const missingOpen =
+    openedId !== null && opened === null && listSettled ? openedId : null;
+  useEffect(() => {
+    if (missingOpen !== null) dropRecord(missingOpen);
+  }, [missingOpen, dropRecord]);
 
-  const pickFrame = (next: McbFrame | "") => {
-    setFilters((was) => ({ ...was, status: next }));
-    setPage(1);
-  };
+  // A deep link or Back to a page the list no longer fills steps back to
+  // page 1 once the read has settled.
+  const stalePage =
+    canFetch &&
+    listQ.isSuccess &&
+    !listQ.isPlaceholderData &&
+    page > 1 &&
+    rows.length === 0;
+  useEffect(() => {
+    if (stalePage) replace(mcbPagePatch(1));
+  }, [stalePage, replace]);
+
+  const pickFrame = (next: McbFrame | "") => replace(mcbStatusPatch(next));
   const clearFilters = () => {
     setSearchInput("");
-    setFilters((was) => ({ ...was, search: "", status: "" }));
-    setPage(1);
+    setSearch("");
+    replace(mcbStatusPatch(""));
   };
   // Board 1C: the search only. A pressed frame stays pressed, on screen.
   const clearSearch = () => {
     setSearchInput("");
-    setFilters((was) => ({ ...was, search: "" }));
-    setPage(1);
+    setSearch("");
   };
   const copyId = async (id: string) => {
     try {
@@ -256,7 +301,7 @@ export default function MyCashbackUsersPage() {
           size="sm"
           variant="secondary"
           aria-label={`View MyCashback account of ${accountName(row)}`}
-          onClick={() => setOpenedId(row._id)}
+          onClick={() => openRecord(row._id)}
         >
           View
         </Button>
@@ -423,11 +468,8 @@ export default function MyCashbackUsersPage() {
           page,
           pageSize,
           total,
-          onPageChange: setPage,
-          onPageSizeChange: (size) => {
-            setPageSize(size);
-            setPage(1);
-          },
+          onPageChange: (next) => replace(mcbPagePatch(next)),
+          onPageSizeChange: (size) => replace(mcbSizePatch(size)),
         }}
       />
     );
@@ -471,10 +513,7 @@ export default function MyCashbackUsersPage() {
                 label: "Sort",
                 value: filters.sort,
                 options: SORT_OPTIONS,
-                onChange: (value) => {
-                  setFilters((was) => ({ ...was, sort: parseSort(value) }));
-                  setPage(1);
-                },
+                onChange: (value) => replace(mcbSortPatch(parseSort(value))),
               },
             ]}
           />
@@ -490,7 +529,7 @@ export default function MyCashbackUsersPage() {
       <DetailPanelDock>
         <MyCashbackAccountPanel
           row={opened}
-          onClose={() => setOpenedId(null)}
+          onClose={() => closeRecord()}
           onCopyId={(id) => void copyId(id)}
         />
       </DetailPanelDock>
