@@ -1,0 +1,62 @@
+{
+  "call": {
+    "method": "muteThread",
+    "threadId": "64c000000000000000000074",
+    "until": null
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "ok": true,
+      "supportBlockedUntil": null,
+      "changed": true,
+      "gogocashUserId": "64a1000000000000000000a1"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "log",
+        "support.thread_unmuted channel=in_app"
+      ]
+    ],
+    "threads": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64c000000000000000000074"
+          },
+          "channel": "in_app",
+          "channel_user_id": "64a1000000000000000000a1",
+          "gogocash_user_id": "64a1000000000000000000a1",
+          "linked_how": "app_session",
+          "status": "open",
+          "last_inbound_at": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "messaging_window_ends_at": null,
+          "last_message_at": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "retain_until": {
+            "$date": "2028-11-14T03:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-12T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "support_blocked_until": null
+        }
+      }
+    ],
+    "messages": [],
+    "notes": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64c000000000000000000074\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64c000000000000000000074\"}},\"u\":{\"$set\":{\"support_blocked_until\":null,\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}"
+    ]
+  }
+}

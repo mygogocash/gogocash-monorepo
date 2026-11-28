@@ -893,6 +893,27 @@ describeLocalMongo(
           },
           'sale_amount',
         ],
+        [
+          'a change to a field the write sets, in the same millisecond as the row (#7121)',
+          async (id, n) => {
+            const updatedAt = (await stored(id))?.updatedAt;
+            if (!(updatedAt instanceof Date)) {
+              throw new Error(`conversion ${id} has no stored updatedAt`);
+            }
+            const now = jest.spyOn(mongoose, 'now').mockReturnValue(updatedAt);
+            try {
+              await conversionModel.updateOne(
+                { conversion_id: id },
+                { $set: { sale_amount: 1000 + n } },
+              );
+            } finally {
+              now.mockRestore();
+            }
+            // The stamp did not move: only the field's own value shows the change.
+            expect((await stored(id))?.updatedAt).toEqual(updatedAt);
+          },
+          'sale_amount',
+        ],
       ];
 
       describe.each(KINDS)('caused by %s', (_label, interfere, field) => {

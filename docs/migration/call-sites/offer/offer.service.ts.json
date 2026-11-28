@@ -1,7 +1,7 @@
 {
   "file": "offer/offer.service.ts",
   "module": "offer",
-  "calls": 13,
+  "calls": 7,
   "inTransaction": 1,
   "moved": false,
   "locked": false,
@@ -10,16 +10,6 @@
       "model": "Offer",
       "calls": 3,
       "passingSession": 1
-    },
-    {
-      "model": "Brand",
-      "calls": 2,
-      "passingSession": 0
-    },
-    {
-      "model": "FeaturedSearchTerm",
-      "calls": 2,
-      "passingSession": 0
     },
     {
       "model": "Conversion",
@@ -33,16 +23,6 @@
     },
     {
       "model": "Quest",
-      "calls": 1,
-      "passingSession": 0
-    },
-    {
-      "model": "SearchBlacklist",
-      "calls": 1,
-      "passingSession": 0
-    },
-    {
-      "model": "SearchBoostRule",
       "calls": 1,
       "passingSession": 0
     },

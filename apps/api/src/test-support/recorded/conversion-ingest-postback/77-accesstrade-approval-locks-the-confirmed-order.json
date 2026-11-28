@@ -476,6 +476,123 @@
                         "$literal": 24.5
                       }
                     ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$conversion_id",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": 8468497338076569
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$offer_name",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "Synthetic AccessTrade Shop"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$datetime_conversion",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": {
+                          "$date": "2026-11-15T05:00:00.000Z"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$currency",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "THB"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$sale_amount",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": 980.25
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$raw",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": {
+                          "conversionId": "AT-synthetic-1",
+                          "campaignId": 5101,
+                          "campaignName": "Synthetic AccessTrade Shop",
+                          "uid": "0fa100000000000000000001",
+                          "conversionTime": "2026-11-15T05:00:00.000Z",
+                          "status": "pending",
+                          "totalAmount": 980.25,
+                          "reward": 24.5,
+                          "source": "accesstrade_pull",
+                          "attribution_receipt_source": "accesstrade"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$market",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "TH"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$order_number_keys",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": []
+                      }
+                    ]
                   }
                 ]
               }
