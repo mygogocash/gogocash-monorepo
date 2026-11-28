@@ -1,0 +1,418 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer",
+    "body": {
+      "brand_name": "Recorded Create",
+      "affiliate_tracking_link": "https://example.com/recorded-create",
+      "policy_category_id": "6558c37f0000000000000000",
+      "categories": "Fashion"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "1561",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"619-R00w6HEEfwLb42+UO991DOFmpno\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "offer_id": 117618691277062,
+      "merchant_id": 117618691277062,
+      "offer_name": "Recorded Create - CPS",
+      "description": "",
+      "preview_url": "https://example.com/recorded-create",
+      "merchant_domains": [],
+      "is_require_approval": 0,
+      "currency": "THB",
+      "logo": "",
+      "lookup_value": "recorded_create",
+      "validation_terms": 30,
+      "payment_terms": 60,
+      "tracking_period_mode": "auto",
+      "flow_type": "three_step",
+      "datetime_updated": "2026-11-15T05:00:00.000Z",
+      "datetime_created": "2026-11-15T05:00:00.000Z",
+      "marketplace_store_offer": true,
+      "categories": "Fashion",
+      "categories_normalized": "fashion",
+      "countries": "Thailand",
+      "countries_iso": [
+        "TH"
+      ],
+      "commissions": [],
+      "special_commissions": [],
+      "tracking_link": "https://example.com/recorded-create",
+      "commission_tracking": "CPS",
+      "tracking_type": "link",
+      "directory_page": "https://example.com/recorded-create",
+      "logo_desktop": "",
+      "logo_mobile": "",
+      "offer_name_display": "Recorded Create",
+      "banner": "",
+      "logo_circle": "",
+      "disabled": true,
+      "commission_store": null,
+      "max_cap": null,
+      "banner_mobile": "",
+      "extra_store": false,
+      "extra_point": 1,
+      "product_type": [],
+      "upsize_start_date": null,
+      "upsize_end_date": null,
+      "upsize_start_time": null,
+      "upsize_end_time": null,
+      "upsize_special_commission": null,
+      "upsize_max_cap": null,
+      "source": "manual",
+      "partner_availability": "unknown",
+      "partner_last_sync_state": "never",
+      "affiliate_network_id": null,
+      "deeplink_store_id": null,
+      "status": "approved",
+      "is_global": false,
+      "is_platform": false,
+      "policy_category_id": "6558c37f0000000000000000",
+      "_id": "6af93c500106040603000001",
+      "competitor_rates": [],
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_asset_registry",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "listIndexes",
+        "collection": "categories"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "offers"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_integrity_states"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_write_commands"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_cleanup"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_asset_registry"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "findAndModify",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "6558c37f0000000000000000"
+          },
+          "lifecycle_status": "active",
+          "revision": {
+            "$gte": 1
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "insert",
+        "collection": "offers",
+        "document": {
+          "offer_id": 117618691277062,
+          "merchant_id": 117618691277062,
+          "offer_name": "Recorded Create - CPS",
+          "description": "",
+          "preview_url": "https://example.com/recorded-create",
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "currency": "THB",
+          "logo": "",
+          "lookup_value": "recorded_create",
+          "validation_terms": 30,
+          "payment_terms": 60,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "datetime_updated": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "datetime_created": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "marketplace_store_offer": true,
+          "categories": "Fashion",
+          "categories_normalized": "fashion",
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "commissions": [],
+          "special_commissions": [],
+          "tracking_link": "https://example.com/recorded-create",
+          "commission_tracking": "CPS",
+          "tracking_type": "link",
+          "directory_page": "https://example.com/recorded-create",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "offer_name_display": "Recorded Create",
+          "banner": "",
+          "logo_circle": "",
+          "disabled": true,
+          "commission_store": null,
+          "max_cap": null,
+          "banner_mobile": "",
+          "extra_store": false,
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "source": "manual",
+          "partner_availability": "unknown",
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "status": "approved",
+          "is_global": false,
+          "is_platform": false,
+          "policy_category_id": "6558c37f0000000000000000",
+          "competitor_rates": [],
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "offers": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500106040603000001"
+          },
+          "offer_id": 117618691277062,
+          "merchant_id": 117618691277062,
+          "offer_name": "Recorded Create - CPS",
+          "description": "",
+          "preview_url": "https://example.com/recorded-create",
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "currency": "THB",
+          "logo": "",
+          "lookup_value": "recorded_create",
+          "validation_terms": 30,
+          "payment_terms": 60,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "datetime_updated": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "datetime_created": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "marketplace_store_offer": true,
+          "categories": "Fashion",
+          "categories_normalized": "fashion",
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "commissions": [],
+          "special_commissions": [],
+          "tracking_link": "https://example.com/recorded-create",
+          "commission_tracking": "CPS",
+          "tracking_type": "link",
+          "directory_page": "https://example.com/recorded-create",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "offer_name_display": "Recorded Create",
+          "banner": "",
+          "logo_circle": "",
+          "disabled": true,
+          "commission_store": null,
+          "max_cap": null,
+          "banner_mobile": "",
+          "extra_store": false,
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "source": "manual",
+          "partner_availability": "unknown",
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "status": "approved",
+          "is_global": false,
+          "is_platform": false,
+          "policy_category_id": "6558c37f0000000000000000",
+          "competitor_rates": [],
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "categories": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6558c37f0000000000000000"
+          },
+          "name": "Fashion",
+          "name_normalized": "fashion",
+          "lifecycle_status": "active",
+          "revision": 2,
+          "sort_order": 2,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_integrity_states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6558c3880000000000000000"
+          },
+          "key": "category-integrity",
+          "migration_version": 2,
+          "status": "ready",
+          "write_epoch": 1,
+          "applied_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_media_asset_registry": [],
+    "policy_media_write_commands": []
+  }
+}
