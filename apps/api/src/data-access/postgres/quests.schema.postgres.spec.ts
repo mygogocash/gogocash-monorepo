@@ -1038,4 +1038,20 @@ describeLive('the quests table on PostgreSQL (#6418 Part 8a)', () => {
       'decoy',
     );
   });
+
+  it('stores an ISO date string as that instant and refuses a string that is not a timestamp', async () => {
+    await insert(decoy());
+    const before = await count();
+    await insert(bare(idOf(86), { start_date: '2026-11-15T05:00:00.000Z' }));
+    expect(
+      (await stored()).find((row) => row.id === idOf(86))?.start_date,
+    ).toBe('2026-11-15T05:00:00.000Z');
+    await expect(
+      insert(bare(idOf(87), { end_date: 'not-a-date' })),
+    ).rejects.toMatchObject({ code: '22007' });
+    expect(await count()).toBe(before + 1);
+    expect((await stored()).find((row) => row.id === DECOY_ID)?.name).toBe(
+      'decoy',
+    );
+  });
 });
