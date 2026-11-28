@@ -8,6 +8,7 @@ import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import {
   MongoTransactionAdapter,
   isMongoDuplicateKey,
+  mongoSessionOf,
 } from 'src/data-access/transaction.mongo.adapter';
 import type {
   TransactionPort,
@@ -89,8 +90,12 @@ import {
  *   the uploaded object is stored before any transaction opens; the commit
  *   run touches it, and `persist` touches every payload URL again, so its
  *   revision rises by 2; a failure after the offer insert commits nothing,
- *   compensates the command and deletes the object; a transient failure there
- *   runs the commit again and commits once; a replay answers the owner read.
+ *   compensates the command and deletes the object; a failure after the
+ *   commit run's last write (the command's committed mark), with a request
+ *   key alone or with an upload, commits none of that run's writes (the
+ *   offer, the category, each touch, the epoch, the mark), and the command
+ *   fails; a transient failure after the offer insert runs the commit again
+ *   and commits once; a replay answers the owner read.
  * - **A duplicate key** on the offer insert, in either run, reaches the caller
  *   as the store's own error, as on main.
  * - **The legacy create** sends one create with a single document, no session
@@ -119,6 +124,7 @@ const LOGO_URL = 'https://media.example/brands/p16-money-logo.png';
 const BANNER_URL = 'https://media.example/brand-banners/p16-money-banner.png';
 const DELETING_URL = 'https://media.example/brands/p16-money-deleting.png';
 const STORE_FAILURE = 'the run fails after the offer insert';
+const AFTER_THE_LAST_WRITE = 'the commit run fails after its last write';
 
 /** Collections the create reads or writes, with the fence's and the journal's. */
 const DATA = [
@@ -448,6 +454,98 @@ describeLocalMongo(
         await create(...args);
         throw failure;
       }) as never);
+    }
+
+    /** What the commit run saw through its own session when it failed. */
+    type InsideTheRun = {
+      marked?: boolean;
+      offer?: Row | null;
+      command?: Row | null;
+      category?: unknown;
+      revisions: Record<string, unknown>;
+      epoch?: unknown;
+      committedEpoch?: unknown;
+    };
+
+    /**
+     * The next `markCommitted` makes its real write, the last write of the
+     * media write's commit run, and then the run fails. `inside` holds what
+     * the run saw at that moment through its own session (the offer, the
+     * command, the category, each URL's registry revision and the epoch, all
+     * written and none committed), and `committedEpoch` the epoch committed
+     * outside the run, read on the side connection.
+     */
+    function failAfterTheCommittedMark(
+      owner: Types.ObjectId,
+      urls: string[],
+      failure: Error,
+    ) {
+      const inside: InsideTheRun = { revisions: {} };
+      const proto = MongoPolicyMediaWriteAdapter.prototype as unknown as {
+        markCommitted: (...args: unknown[]) => Promise<boolean>;
+      };
+      const markCommitted = proto.markCommitted;
+      const spy = jest
+        .spyOn(proto, 'markCommitted')
+        .mockImplementationOnce(async function (
+          this: unknown,
+          ...args: unknown[]
+        ) {
+          inside.marked = await markCommitted.apply(this, args);
+          const session = mongoSessionOf(args[4] as TransactionToken);
+          const own = (name: string) => connection.db!.collection(name);
+          inside.offer = await own('offers').findOne(
+            { _id: owner },
+            { session },
+          );
+          inside.command = await own('policy_media_write_commands').findOne(
+            { request_key: String(args[0]) },
+            { session },
+          );
+          inside.category = (
+            await own('categories').findOne({ _id: SHOPPING }, { session })
+          )?.revision;
+          for (const url of urls) {
+            inside.revisions[url] = (
+              await own('policy_media_asset_registry').findOne(
+                { url },
+                { session },
+              )
+            )?.revision;
+          }
+          inside.epoch = (
+            await own('policy_integrity_states').findOne(
+              { _id: STATE_ID },
+              { session },
+            )
+          )?.write_epoch;
+          inside.committedEpoch = await epoch();
+          throw failure;
+        });
+      return { spy, inside };
+    }
+
+    /**
+     * The epoch, and the registry row of `url` when given, as they are
+     * committed when the failed command's compensation starts: after the
+     * failure's claim (the one fenced run between the failure and the
+     * compensation) and before the cleanup claims anything.
+     */
+    function whenTheCompensationStarts(url?: string) {
+      const seen: { epoch?: unknown; registry?: Row | null } = {};
+      const compensate = cleanup.compensateMediaWriteCommand.bind(cleanup);
+      jest
+        .spyOn(cleanup, 'compensateMediaWriteCommand')
+        .mockImplementation(async (...args) => {
+          seen.epoch = await epoch();
+          if (url) {
+            seen.registry = await side('policy_media_asset_registry').findOne({
+              url,
+            });
+          }
+          return compensate(...args);
+        });
+      return seen;
     }
 
     /** Whether a storage call ran while any transaction was open. */
@@ -798,6 +896,137 @@ describeLocalMongo(
         });
         expect(await side('offers').findOne({ _id: OWNER })).toBeNull();
         expect(media.putCommandOwned).toHaveBeenCalledTimes(1);
+      });
+
+      it("commits nothing when the commit run fails after its last write, with a request key and no upload: no offer, no touch, the run's epoch undone, the command failed", async () => {
+        const key = 'offer-p16-money-key-02';
+        const owner = ownerIdForRequestKey(key);
+        const failure = new Error(AFTER_THE_LAST_WRITE);
+        const { spy, inside } = failAfterTheCommittedMark(
+          owner,
+          [LOGO_URL, BANNER_URL],
+          failure,
+        );
+        const atCompensation = whenTheCompensationStarts();
+        const service = makeService();
+
+        const thrown = await service
+          .createAdminOffer(
+            createBody({
+              request_key: key,
+              logo: LOGO_URL,
+              banner: BANNER_URL,
+            }),
+          )
+          .catch((error: unknown) => error);
+
+        expect(thrown).toBe(failure);
+        expect(spy).toHaveBeenCalledTimes(1);
+        // None of the run's writes is stored: no offer, and the category
+        // and each payload URL at their old revisions.
+        expect(await side('offers').findOne({ _id: owner })).toBeNull();
+        expect(await side('offers').countDocuments({})).toBe(2);
+        expect(
+          (await side('categories').findOne({ _id: SHOPPING }))?.revision,
+        ).toBe(1);
+        expect(await revisionOf(LOGO_ROW)).toBe(1);
+        expect(await revisionOf(BANNER_ROW)).toBe(1);
+        expect(
+          await side('policy_media_write_commands').findOne({
+            request_key: key,
+          }),
+        ).toMatchObject({ status: 'failed', last_error: AFTER_THE_LAST_WRITE });
+        // The run's epoch: two fenced runs commit before it (the journal and
+        // the committing mark), so the run writes epoch 3, seen only inside
+        // it. The run is rolled back, so the failure's claim, the one fenced
+        // run before the compensation, commits 3 again.
+        expect(inside.committedEpoch).toBe(2);
+        expect(inside.epoch).toBe(3);
+        expect(atCompensation.epoch).toBe(3);
+        // Inside the run, at the failure, every one of those writes had been
+        // made: the failure comes after the run's last write.
+        expect(inside).toMatchObject({
+          marked: true,
+          offer: { logo: LOGO_URL, banner: BANNER_URL },
+          command: { status: 'committed' },
+          category: 2,
+          revisions: { [LOGO_URL]: 2, [BANNER_URL]: 2 },
+        });
+        // No upload: nothing was put, so nothing is deleted.
+        expect(media.putCommandOwned).not.toHaveBeenCalled();
+        expect(media.deleteCommandOwnedStrict).not.toHaveBeenCalled();
+      });
+
+      it("commits nothing when the commit run fails after its last write, with an upload: no offer, no touch, the run's epoch undone, the command failed and the upload compensated", async () => {
+        const key = 'offer-p16-money-key-03';
+        const owner = ownerIdForRequestKey(key);
+        const uploaded = plannedAsset(
+          `${key}:logo`,
+          'any',
+          'brands',
+          'money-logo.png',
+        ).url;
+        const failure = new Error(AFTER_THE_LAST_WRITE);
+        const { spy, inside } = failAfterTheCommittedMark(
+          owner,
+          [uploaded, BANNER_URL],
+          failure,
+        );
+        const atCompensation = whenTheCompensationStarts(uploaded);
+        const service = makeService();
+
+        const thrown = await service
+          .createAdminOffer(
+            createBody({ request_key: key, banner: BANNER_URL }),
+            {
+              logo_desktop: [file('money-logo.png')],
+            },
+          )
+          .catch((error: unknown) => error);
+
+        expect(thrown).toBe(failure);
+        expect(spy).toHaveBeenCalledTimes(1);
+        // None of the run's writes is stored: no offer, the category and the
+        // banner URL at their old revisions, and the planned asset at the
+        // revision it was registered with before the Put (1) when the
+        // compensation starts.
+        expect(await side('offers').findOne({ _id: owner })).toBeNull();
+        expect(await side('offers').countDocuments({})).toBe(2);
+        expect(
+          (await side('categories').findOne({ _id: SHOPPING }))?.revision,
+        ).toBe(1);
+        expect(await revisionOf(BANNER_ROW)).toBe(1);
+        expect(atCompensation.registry).toMatchObject({
+          revision: 1,
+          state: 'active',
+        });
+        expect(
+          await side('policy_media_write_commands').findOne({
+            request_key: key,
+          }),
+        ).toMatchObject({ status: 'failed', last_error: AFTER_THE_LAST_WRITE });
+        // The run's epoch: three fenced runs commit before it (the journal,
+        // the upload's confirm and the committing mark), so the run writes
+        // epoch 4, seen only inside it, and the failure's claim commits 4.
+        expect(inside.committedEpoch).toBe(3);
+        expect(inside.epoch).toBe(4);
+        expect(atCompensation.epoch).toBe(4);
+        // The upload is compensated: its object deleted, its row deleted.
+        expect(media.putCommandOwned).toHaveBeenCalledTimes(1);
+        expect(media.deleteCommandOwnedStrict).toHaveBeenCalledTimes(1);
+        expect(
+          await side('policy_media_asset_registry').findOne({ url: uploaded }),
+        ).toMatchObject({ state: 'deleted' });
+        // Inside the run, at the failure: the offer with the uploaded logo,
+        // the committed mark, the category, the planned asset touched twice
+        // (the commit's touch and `persist`'s, #6799) and the banner once.
+        expect(inside).toMatchObject({
+          marked: true,
+          offer: { logo: uploaded, banner: BANNER_URL },
+          command: { status: 'committed' },
+          category: 2,
+          revisions: { [uploaded]: 3, [BANNER_URL]: 2 },
+        });
       });
 
       it('runs the commit again after a transient failure after the offer insert, and commits once', async () => {
