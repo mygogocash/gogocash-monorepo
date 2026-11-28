@@ -1,0 +1,85 @@
+{
+  "call": {
+    "method": "leaderboard",
+    "quest": "6403a5010000000000000001",
+    "userId": "6403a5020000000000000014"
+  },
+  "output": {
+    "answered": []
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "quest_user_score_projections",
+        "command": {
+          "aggregate": "quest_user_score_projections",
+          "pipeline": [
+            {
+              "$match": {
+                "quest_id": {
+                  "$oid": "6403a5010000000000000001"
+                },
+                "projection_version": 2,
+                "score": {
+                  "$gt": 0
+                },
+                "user_id": {
+                  "$oid": "6403a5020000000000000014"
+                }
+              }
+            },
+            {
+              "$sort": [
+                [
+                  "score",
+                  -1
+                ],
+                [
+                  "user_id",
+                  1
+                ]
+              ]
+            },
+            {
+              "$lookup": {
+                "from": "users",
+                "localField": "user_id",
+                "foreignField": "_id",
+                "as": "user"
+              }
+            },
+            {
+              "$unwind": "$user"
+            },
+            {
+              "$project": {
+                "_id": "$user_id",
+                "user_id": "$user_id",
+                "username": {
+                  "$ifNull": [
+                    "$user.username",
+                    ""
+                  ]
+                },
+                "point": "$score",
+                "extra_point_received": "$merchant_bonus_points",
+                "extra_point_referral": "$referral_points",
+                "point_social_reward": "$social_points",
+                "bonus_over_300_received": "$threshold_bonus_points",
+                "conversion": {
+                  "$literal": []
+                }
+              }
+            }
+          ],
+          "cursor": {}
+        }
+      }
+    ],
+    "logs": [],
+    "jobs": [],
+    "states": [],
+    "events": [],
+    "projections": []
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand/000000000000000000000004/media"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "162",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a2-0mcolwPsvdp7i70OFW8r63Wauh0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/000000000000000000000004/media"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

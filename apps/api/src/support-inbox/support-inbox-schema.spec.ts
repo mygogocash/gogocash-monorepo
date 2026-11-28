@@ -19,6 +19,7 @@ import {
   SUPPORT_THREAD_INDEXES,
 } from './support-inbox-indexes';
 import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
+import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { SupportInboxService } from './support-inbox.service';
 
@@ -181,8 +182,6 @@ describe('support thread chat state survives the Mongoose cast (#4273)', () => {
       countDocuments: async () => 1,
     };
     const inbox = new SupportInboxService(
-      threads as never,
-      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -194,6 +193,7 @@ describe('support thread chat state survives the Mongoose cast (#4273)', () => {
         {} as never,
       ),
       new MongoSupportInboxSendAdapter(threads as never, {} as never),
+      new MongoSupportInboxStoreAdapter(threads as never, {} as never),
     );
     await run(inbox, String(id));
     expect(sent).toHaveLength(1);

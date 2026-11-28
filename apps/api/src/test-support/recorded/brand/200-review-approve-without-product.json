@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand/00000000000000000000000d/product-imports/00000000000000000000012f/review",
+    "body": {
+      "action": "approve"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "245",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f5-pPsU16JMu3j79V14wMw6N27ejI0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Approval requires a canonical catalog_product_id or GoGo-owned catalog_product fields.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/00000000000000000000000d/product-imports/00000000000000000000012f/review"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

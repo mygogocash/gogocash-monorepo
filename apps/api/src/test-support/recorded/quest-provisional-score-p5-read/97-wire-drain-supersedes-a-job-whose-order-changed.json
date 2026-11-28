@@ -1,0 +1,335 @@
+{
+  "call": {
+    "method": "drainOne",
+    "outcome": "superseded"
+  },
+  "output": {
+    "answered": true
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "quest_provisional_score_jobs",
+        "command": {
+          "findAndModify": "quest_provisional_score_jobs",
+          "query": {
+            "$or": [
+              {
+                "status": "pending",
+                "$or": [
+                  {
+                    "available_at": {
+                      "$lte": {
+                        "$date": "2026-11-15T05:00:00.000Z"
+                      }
+                    }
+                  },
+                  {
+                    "available_at": {
+                      "$exists": false
+                    }
+                  }
+                ]
+              },
+              {
+                "status": "retryable",
+                "$or": [
+                  {
+                    "available_at": {
+                      "$lte": {
+                        "$date": "2026-11-15T05:00:00.000Z"
+                      }
+                    }
+                  },
+                  {
+                    "available_at": {
+                      "$exists": false
+                    }
+                  }
+                ]
+              },
+              {
+                "status": "leased",
+                "lease_expires_at": {
+                  "$lte": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  }
+                }
+              }
+            ]
+          },
+          "remove": false,
+          "new": true,
+          "upsert": false,
+          "sort": [
+            [
+              "createdAt",
+              1
+            ],
+            [
+              "_id",
+              1
+            ]
+          ],
+          "update": {
+            "$unset": {
+              "last_error_code": 1
+            },
+            "$inc": {
+              "attempts": 1
+            },
+            "$set": {
+              "status": "leased",
+              "lease_token": "00000000-0000-4000-8000-000000000001",
+              "lease_expires_at": {
+                "$date": "2026-11-15T05:00:30.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      },
+      {
+        "collection": "quests",
+        "command": {
+          "find": "quests",
+          "filter": {
+            "_id": {
+              "$oid": "6403a5010000000000000001"
+            }
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "conversions",
+        "command": {
+          "find": "conversions",
+          "filter": {
+            "_id": {
+              "$oid": "6403a5030000000000000001"
+            }
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "quest_conversion_score_states",
+        "command": {
+          "distinct": "quest_conversion_score_states",
+          "key": "quest_id",
+          "query": {
+            "quest_id": {
+              "$in": [
+                {
+                  "$oid": "6403a5010000000000000001"
+                }
+              ]
+            },
+            "conversion_id": {
+              "$oid": "6403a5030000000000000001"
+            }
+          }
+        }
+      },
+      {
+        "collection": "quests",
+        "command": {
+          "find": "quests",
+          "filter": {
+            "$or": [
+              {
+                "provisional_scoring.window_start_at": {
+                  "$lte": {
+                    "$date": "2026-11-10T05:00:00.000Z"
+                  }
+                },
+                "provisional_scoring.window_end_exclusive_at": {
+                  "$gt": {
+                    "$date": "2026-11-10T05:00:00.000Z"
+                  }
+                }
+              }
+            ],
+            "_id": {
+              "$in": [
+                {
+                  "$oid": "6403a5010000000000000001"
+                }
+              ]
+            },
+            "provisional_scoring.policy": "tracked_pending_v1",
+            "provisional_scoring.state": {
+              "$in": [
+                "shadow",
+                "live"
+              ]
+            },
+            "provisional_scoring.arrival_grace_end_at": {
+              "$gt": {
+                "$date": "2026-11-10T05:00:00.000Z"
+              }
+            }
+          },
+          "projection": {
+            "_id": 1,
+            "provisional_scoring": 1
+          }
+        }
+      },
+      {
+        "collection": "quest_provisional_score_jobs",
+        "command": {
+          "update": "quest_provisional_score_jobs",
+          "updates": [
+            {
+              "q": {
+                "job_key": "<sha256 5483adcd>"
+              },
+              "u": {
+                "$set": {
+                  "updatedAt": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  }
+                },
+                "$setOnInsert": {
+                  "job_key": "<sha256 5483adcd>",
+                  "quest_id": {
+                    "$oid": "6403a5010000000000000001"
+                  },
+                  "conversion_id": {
+                    "$oid": "6403a5030000000000000001"
+                  },
+                  "source_payload_hash": "<sha256 275f2e75>",
+                  "observed_at": {
+                    "$date": "2026-11-10T05:00:00.000Z"
+                  },
+                  "source_authoritative": false,
+                  "source_transition_version": 3,
+                  "status": "pending",
+                  "attempts": 0,
+                  "available_at": {
+                    "$date": "2026-11-10T05:00:00.000Z"
+                  },
+                  "createdAt": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  }
+                }
+              },
+              "upsert": true
+            }
+          ],
+          "ordered": false
+        }
+      },
+      {
+        "collection": "quest_provisional_score_jobs",
+        "command": {
+          "update": "quest_provisional_score_jobs",
+          "updates": [
+            {
+              "q": {
+                "_id": {
+                  "$oid": "6403a5050000000000000001"
+                },
+                "status": "leased",
+                "lease_token": "00000000-0000-4000-8000-000000000001"
+              },
+              "u": {
+                "$unset": {
+                  "lease_token": 1,
+                  "lease_expires_at": 1
+                },
+                "$set": {
+                  "status": "superseded",
+                  "completed_at": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  },
+                  "last_error_code": "source_snapshot_superseded",
+                  "updatedAt": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  }
+                }
+              }
+            }
+          ],
+          "ordered": true
+        }
+      }
+    ],
+    "logs": [],
+    "jobs": [
+      {
+        "op": "inserted",
+        "row": {
+          "job_key": "<sha256 5483adcd>",
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "conversion_id": {
+            "$oid": "6403a5030000000000000001"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "observed_at": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "quest_id": {
+            "$oid": "6403a5010000000000000001"
+          },
+          "source_authoritative": false,
+          "source_payload_hash": "<sha256 275f2e75>",
+          "source_transition_version": 3,
+          "status": "pending",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6403a5050000000000000001"
+          },
+          "job_key": "job-1",
+          "quest_id": {
+            "$oid": "6403a5010000000000000001"
+          },
+          "conversion_id": {
+            "$oid": "6403a5030000000000000001"
+          },
+          "source_payload_hash": "an-older-snapshot",
+          "observed_at": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "source_authoritative": false,
+          "status": "superseded",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "completed_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "last_error_code": "source_snapshot_superseded"
+        }
+      }
+    ],
+    "states": [],
+    "events": [],
+    "projections": []
+  }
+}

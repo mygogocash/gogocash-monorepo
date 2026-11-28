@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand/00000000000000000000000d/product-imports/00000000000000000000012e/review",
+    "body": {
+      "action": "reject"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "205",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cd-IPrRugRDx2onAfVrCcw0hi/NrwU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Affiliate product import was already reviewed.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/00000000000000000000000d/product-imports/00000000000000000000012e/review"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

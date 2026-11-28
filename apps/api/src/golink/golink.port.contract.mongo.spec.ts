@@ -33,6 +33,9 @@ describeLocalMongo('MongoGolinkAdapter on a real MongoDB (#6397)', () => {
       .asPromise();
     offers = connection.model(Offer.name, OfferSchema);
     await offers.createCollection();
+    // The server's own indexes, including unique `{ source, offer_id }`,
+    // refuse an offer the real collection could not hold.
+    await offers.createIndexes();
     await createFailingView(
       connection,
       offers.collection.name,

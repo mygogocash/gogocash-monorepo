@@ -26,7 +26,7 @@ export const B = {
   warn: oid(15),
 };
 
-const O = {
+export const O = {
   decoy: oid(101),
   alphaVn: oid(102),
   alphaTh: oid(103),
@@ -49,7 +49,7 @@ const O = {
 
 const R = { decoy: oid(201), high: oid(202), low: oid(203) };
 
-const I = {
+export const I = {
   other: oid(301),
   rejected: oid(302),
   older: oid(303),
