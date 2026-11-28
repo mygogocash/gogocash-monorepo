@@ -52,6 +52,13 @@ const REAL_TABLES = [
   'app_open_popup_sets',
   // 0010 (#6417 Part 4a): the admin test-order log. No unique key besides id.
   'tracking_test_orders',
+  // 0011 (#6416 Part 1a): the ops alert delivery ledger.
+  'ops_alert_deliveries',
+  // 0012 (#6416 Part 1b): one row per partner order notice.
+  'partner_order_notices',
+  // 0013 (#6416 Part 1c): one heartbeat per service, one health row per flow.
+  'scheduler_heartbeats',
+  'scheduled_flow_health',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',

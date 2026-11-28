@@ -108,6 +108,19 @@ const specs = [
   // tracking-test-orders.recorded.postgres.spec.ts also need MongoDB (run them
   // through `npm run test:mongo` with POSTGRES_TEST_BIN set).
   "src/admin/tracking-test-orders/tracking-test-orders.port.contract.postgres.spec.ts",
+  // #6416 Part 1a. Not on this list: ops-alert-delivery.parity.spec.ts and
+  // ops-alert-delivery.recorded.postgres.spec.ts also need MongoDB (run them
+  // through `npm run test:mongo` with POSTGRES_TEST_BIN set).
+  "src/ops-alert/ops-alert-delivery.port.contract.postgres.spec.ts",
+  "src/ops-alert/alert-ledger.port.contract.postgres.spec.ts",
+  // #6416 Part 1b. Not on this list: partner-order-notice.parity.spec.ts and
+  // partner-order-notice.recorded.postgres.spec.ts also need MongoDB (run them
+  // through `npm run test:mongo` with POSTGRES_TEST_BIN set).
+  "src/ops-alert/partner-order-notice.port.contract.postgres.spec.ts",
+  // #6416 Part 1c. Not on this list: scheduler-health.parity.spec.ts and
+  // scheduler-health.recorded.postgres.spec.ts also need MongoDB (run them
+  // through `npm run test:mongo` with POSTGRES_TEST_BIN set).
+  "src/ops-alert/scheduler-health.port.contract.postgres.spec.ts",
   "src/daily-checkin/daily-checkin.port.contract.postgres.spec.ts",
   "src/point/point.port.contract.postgres.spec.ts",
 ];

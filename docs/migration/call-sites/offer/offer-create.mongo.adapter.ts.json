@@ -1,0 +1,15 @@
+{
+  "file": "offer/offer-create.mongo.adapter.ts",
+  "module": "offer",
+  "calls": 3,
+  "inTransaction": 1,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Offer",
+      "calls": 3,
+      "passingSession": 1
+    }
+  ]
+}
