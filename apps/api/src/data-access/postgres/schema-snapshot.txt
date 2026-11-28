@@ -12,6 +12,55 @@ relation partner_order_notices_id_seq kind S
 relation scheduled_flow_health_seq_seq kind S
 relation scheduler_heartbeats_seq_seq kind S
 relation shop_orders_watch_runs_id_seq kind S
+table all_brand_banners
+  column id text COLLATE "C" NOT NULL
+  column start_date text
+  column end_date text
+  column link_1 text
+  column link_2 text
+  column link_3 text
+  column link_4 text
+  column link_5 text
+  column link_kind_1 text COLLATE "C"
+  column link_kind_2 text COLLATE "C"
+  column link_kind_3 text COLLATE "C"
+  column link_kind_4 text COLLATE "C"
+  column link_kind_5 text COLLATE "C"
+  column image_1 text
+  column image_2 text
+  column image_3 text
+  column image_4 text
+  column image_5 text
+  column enabled_1 boolean
+  column enabled_2 boolean
+  column enabled_3 boolean
+  column enabled_4 boolean
+  column enabled_5 boolean
+  column start_date_1 text
+  column start_date_2 text
+  column start_date_3 text
+  column start_date_4 text
+  column start_date_5 text
+  column end_date_1 text
+  column end_date_2 text
+  column end_date_3 text
+  column end_date_4 text
+  column end_date_5 text
+  column market text COLLATE "C"
+  column market_kind text COLLATE "C"
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint all_brand_banners_id_not_null NOT NULL id
+  constraint all_brand_banners_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint all_brand_banners_link_kind_1 CHECK (link_kind_1 IS NULL OR (link_kind_1 = ANY (ARRAY['external'::text, 'app'::text])))
+  constraint all_brand_banners_link_kind_2 CHECK (link_kind_2 IS NULL OR (link_kind_2 = ANY (ARRAY['external'::text, 'app'::text])))
+  constraint all_brand_banners_link_kind_3 CHECK (link_kind_3 IS NULL OR (link_kind_3 = ANY (ARRAY['external'::text, 'app'::text])))
+  constraint all_brand_banners_link_kind_4 CHECK (link_kind_4 IS NULL OR (link_kind_4 = ANY (ARRAY['external'::text, 'app'::text])))
+  constraint all_brand_banners_link_kind_5 CHECK (link_kind_5 IS NULL OR (link_kind_5 = ANY (ARRAY['external'::text, 'app'::text])))
+  constraint all_brand_banners_market_kind CHECK (market_kind IS NULL AND market IS NULL OR market_kind = 'null'::text AND market IS NULL OR market_kind = 'string'::text AND market IS NOT NULL)
+  constraint all_brand_banners_pkey PRIMARY KEY (id)
+  index all_brand_banners_pkey CREATE UNIQUE INDEX all_brand_banners_pkey ON <schema>.all_brand_banners USING btree (id)
+  index uniq_all_brand_banner_home_market CREATE UNIQUE INDEX uniq_all_brand_banner_home_market ON <schema>.all_brand_banners USING btree (market) WHERE (market IS NOT NULL)
 table app_open_popup_sets
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column key text COLLATE "C" NOT NULL
@@ -31,6 +80,55 @@ table app_open_popup_sets
   index app_open_popup_sets_pkey CREATE UNIQUE INDEX app_open_popup_sets_pkey ON <schema>.app_open_popup_sets USING btree (id)
   index uniq_app_open_popup_set_key CREATE UNIQUE INDEX uniq_app_open_popup_set_key ON <schema>.app_open_popup_sets USING btree (key)
   index uniq_app_open_popup_set_market CREATE UNIQUE INDEX uniq_app_open_popup_set_market ON <schema>.app_open_popup_sets USING btree (market) WHERE (market IS NOT NULL)
+table banners
+  column id text COLLATE "C" NOT NULL
+  column start_date text
+  column end_date text
+  column link_1 text
+  column link_2 text
+  column link_3 text
+  column link_4 text
+  column link_5 text
+  column link_kind_1 text COLLATE "C"
+  column link_kind_2 text COLLATE "C"
+  column link_kind_3 text COLLATE "C"
+  column link_kind_4 text COLLATE "C"
+  column link_kind_5 text COLLATE "C"
+  column image_1 text
+  column image_2 text
+  column image_3 text
+  column image_4 text
+  column image_5 text
+  column enabled_1 boolean
+  column enabled_2 boolean
+  column enabled_3 boolean
+  column enabled_4 boolean
+  column enabled_5 boolean
+  column start_date_1 text
+  column start_date_2 text
+  column start_date_3 text
+  column start_date_4 text
+  column start_date_5 text
+  column end_date_1 text
+  column end_date_2 text
+  column end_date_3 text
+  column end_date_4 text
+  column end_date_5 text
+  column market text COLLATE "C"
+  column market_kind text COLLATE "C"
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint banners_id_not_null NOT NULL id
+  constraint banners_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint banners_link_kind_1 CHECK (link_kind_1 IS NULL OR (link_kind_1 = ANY (ARRAY['external'::text, 'app'::text])))
+  constraint banners_link_kind_2 CHECK (link_kind_2 IS NULL OR (link_kind_2 = ANY (ARRAY['external'::text, 'app'::text])))
+  constraint banners_link_kind_3 CHECK (link_kind_3 IS NULL OR (link_kind_3 = ANY (ARRAY['external'::text, 'app'::text])))
+  constraint banners_link_kind_4 CHECK (link_kind_4 IS NULL OR (link_kind_4 = ANY (ARRAY['external'::text, 'app'::text])))
+  constraint banners_link_kind_5 CHECK (link_kind_5 IS NULL OR (link_kind_5 = ANY (ARRAY['external'::text, 'app'::text])))
+  constraint banners_market_kind CHECK (market_kind IS NULL AND market IS NULL OR market_kind = 'null'::text AND market IS NULL OR market_kind = 'string'::text AND market IS NOT NULL)
+  constraint banners_pkey PRIMARY KEY (id)
+  index banners_pkey CREATE UNIQUE INDEX banners_pkey ON <schema>.banners USING btree (id)
+  index uniq_banner_home_market CREATE UNIQUE INDEX uniq_banner_home_market ON <schema>.banners USING btree (market) WHERE (market IS NOT NULL)
 table conversions
   column id text COLLATE "C" NOT NULL
   column conversion_id bigint NOT NULL
@@ -257,6 +355,36 @@ table gogopass_benefit_redemptions
   index gogopass_benefit_redemptions_pkey CREATE UNIQUE INDEX gogopass_benefit_redemptions_pkey ON <schema>.gogopass_benefit_redemptions USING btree (id)
   index uniq_gogopass_monthly_benefit_slot CREATE UNIQUE INDEX uniq_gogopass_monthly_benefit_slot ON <schema>.gogopass_benefit_redemptions USING btree (user_id, benefit_key, period_start, slot) NULLS NOT DISTINCT
   index uniq_gogopass_withdraw_benefit CREATE UNIQUE INDEX uniq_gogopass_withdraw_benefit ON <schema>.gogopass_benefit_redemptions USING btree (withdraw_id, benefit_key) NULLS NOT DISTINCT
+table landing_rail_configs
+  column id text COLLATE "C" NOT NULL
+  column rail_id text COLLATE "C" NOT NULL
+  column market text COLLATE "C"
+  column market_kind text COLLATE "C"
+  column title text
+  column emoji text
+  column link text
+  column card_variant text
+  column position integer
+  column enabled boolean
+  column enabled_text text COLLATE "C"
+  column enabled_kind text COLLATE "C"
+  column brands jsonb
+  column brands_desktop jsonb
+  column brands_mobile jsonb
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint landing_rail_configs_brands_array CHECK (brands IS NULL OR jsonb_typeof(brands) = 'array'::text)
+  constraint landing_rail_configs_brands_desktop_array CHECK (brands_desktop IS NULL OR jsonb_typeof(brands_desktop) = 'array'::text)
+  constraint landing_rail_configs_brands_mobile_array CHECK (brands_mobile IS NULL OR jsonb_typeof(brands_mobile) = 'array'::text)
+  constraint landing_rail_configs_enabled_kind CHECK (enabled_kind IS NULL AND enabled IS NULL AND enabled_text IS NULL OR enabled_kind = 'null'::text AND enabled IS NULL AND enabled_text IS NULL OR enabled_kind = 'boolean'::text AND enabled IS NOT NULL AND enabled_text IS NULL OR enabled_kind = 'string'::text AND enabled IS NULL AND enabled_text IS NOT NULL)
+  constraint landing_rail_configs_id_not_null NOT NULL id
+  constraint landing_rail_configs_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint landing_rail_configs_market_kind CHECK (market_kind IS NULL AND market IS NULL OR market_kind = 'null'::text AND market IS NULL OR market_kind = 'string'::text AND market IS NOT NULL)
+  constraint landing_rail_configs_pkey PRIMARY KEY (id)
+  constraint landing_rail_configs_rail_id_not_null NOT NULL rail_id
+  constraint uniq_railid_market UNIQUE NULLS NOT DISTINCT (rail_id, market)
+  index landing_rail_configs_pkey CREATE UNIQUE INDEX landing_rail_configs_pkey ON <schema>.landing_rail_configs USING btree (id)
+  index uniq_railid_market CREATE UNIQUE INDEX uniq_railid_market ON <schema>.landing_rail_configs USING btree (rail_id, market) NULLS NOT DISTINCT
 table market_app_chrome
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column market text NOT NULL
@@ -592,6 +720,59 @@ table shop_orders_watch_runs
   constraint uniq_shop_orders_watch_runs_day UNIQUE (day)
   index shop_orders_watch_runs_pkey CREATE UNIQUE INDEX shop_orders_watch_runs_pkey ON <schema>.shop_orders_watch_runs USING btree (id)
   index uniq_shop_orders_watch_runs_day CREATE UNIQUE INDEX uniq_shop_orders_watch_runs_day ON <schema>.shop_orders_watch_runs USING btree (day)
+table specific_page_banners
+  column id text COLLATE "C" NOT NULL
+  column target text COLLATE "C" NOT NULL
+  column start_date text
+  column end_date text
+  column link_1 text
+  column link_2 text
+  column link_3 text
+  column link_4 text
+  column link_5 text
+  column link_kind_1 text COLLATE "C"
+  column link_kind_2 text COLLATE "C"
+  column link_kind_3 text COLLATE "C"
+  column link_kind_4 text COLLATE "C"
+  column link_kind_5 text COLLATE "C"
+  column image_1 text
+  column image_2 text
+  column image_3 text
+  column image_4 text
+  column image_5 text
+  column enabled_1 boolean
+  column enabled_2 boolean
+  column enabled_3 boolean
+  column enabled_4 boolean
+  column enabled_5 boolean
+  column start_date_1 text
+  column start_date_2 text
+  column start_date_3 text
+  column start_date_4 text
+  column start_date_5 text
+  column end_date_1 text
+  column end_date_2 text
+  column end_date_3 text
+  column end_date_4 text
+  column end_date_5 text
+  column market text COLLATE "C"
+  column market_kind text COLLATE "C"
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint specific_page_banners_id_not_null NOT NULL id
+  constraint specific_page_banners_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint specific_page_banners_link_kind_1 CHECK (link_kind_1 IS NULL OR (link_kind_1 = ANY (ARRAY['external'::text, 'app'::text])))
+  constraint specific_page_banners_link_kind_2 CHECK (link_kind_2 IS NULL OR (link_kind_2 = ANY (ARRAY['external'::text, 'app'::text])))
+  constraint specific_page_banners_link_kind_3 CHECK (link_kind_3 IS NULL OR (link_kind_3 = ANY (ARRAY['external'::text, 'app'::text])))
+  constraint specific_page_banners_link_kind_4 CHECK (link_kind_4 IS NULL OR (link_kind_4 = ANY (ARRAY['external'::text, 'app'::text])))
+  constraint specific_page_banners_link_kind_5 CHECK (link_kind_5 IS NULL OR (link_kind_5 = ANY (ARRAY['external'::text, 'app'::text])))
+  constraint specific_page_banners_market_kind CHECK (market_kind IS NULL AND market IS NULL OR market_kind = 'null'::text AND market IS NULL OR market_kind = 'string'::text AND market IS NOT NULL)
+  constraint specific_page_banners_pkey PRIMARY KEY (id)
+  constraint specific_page_banners_target CHECK (target = ANY (ARRAY['all-brands'::text, 'all-shops'::text, 'product-discovery'::text]))
+  constraint specific_page_banners_target_not_null NOT NULL target
+  constraint uniq_specific_page_banner_target_market UNIQUE NULLS NOT DISTINCT (target, market)
+  index specific_page_banners_pkey CREATE UNIQUE INDEX specific_page_banners_pkey ON <schema>.specific_page_banners USING btree (id)
+  index uniq_specific_page_banner_target_market CREATE UNIQUE INDEX uniq_specific_page_banner_target_market ON <schema>.specific_page_banners USING btree (target, market) NULLS NOT DISTINCT
 table tracking_test_orders
   column id text COLLATE "C" NOT NULL
   column tested_at timestamp with time zone NOT NULL

@@ -61,6 +61,11 @@ const REAL_TABLES = [
   'scheduled_flow_health',
   // 0014 (#6416 Part 1d): one shop-orders watch run per Bangkok day.
   'shop_orders_watch_runs',
+  // 0015 (#6412 Part 5g): banners, page banners and landing rails.
+  'banners',
+  'all_brand_banners',
+  'specific_page_banners',
+  'landing_rail_configs',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
