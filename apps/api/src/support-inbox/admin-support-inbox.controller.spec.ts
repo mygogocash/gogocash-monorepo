@@ -1215,6 +1215,30 @@ describe('AdminSupportInboxController (S4)', () => {
       );
     });
 
+    it('hands the late-reply reroute the market scope resolved for this request, never a wider one (#4273 call 3A)', async () => {
+      const { controller, inbox, scope } = makeController();
+      // Answers by the request it is given, so a handler that widens the
+      // scope, or reads another request's, cannot pass.
+      scope.resolveFromRequest.mockImplementation(async (asked: unknown) =>
+        asked === req ? TH_ONLY : HQ_ACCESS,
+      );
+      const key = '7d1e2f3a-9a51-4c1e-8f7a-2d6f3b9c1e5b';
+
+      await controller.send(
+        threadId,
+        { body: 'late hello', client_request_id: key },
+        req as never,
+      );
+
+      expect(inbox.assertThreadInScope).toHaveBeenCalledWith(threadId, TH_ONLY);
+      expect(inbox.sendReply).toHaveBeenCalledWith(
+        threadId,
+        'late hello',
+        expect.objectContaining({ id: 'admin-1' }),
+        { clientRequestId: key, access: TH_ONLY },
+      );
+    });
+
     it('audits a link with ids only', async () => {
       const { controller, inbox, activity } = makeController();
       const userId = '65f0000000000000000000bb';
