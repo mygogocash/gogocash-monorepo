@@ -49,8 +49,26 @@ interface SectionSqlRow {
   version: number | string | null;
 }
 
-function newSectionId(): string {
-  return randomBytes(12).toString('hex');
+/**
+ * A 24-hex id in ObjectId shape: 8 hex Unix seconds from the bound instant,
+ * then 8 random bytes. `stored()` in the contract harness orders by `seq`,
+ * not by id. The time prefix still sorts like a MongoDB ObjectId minted at
+ * the same instant, so a later read that orders by id keeps a fixture in front.
+ */
+function newSectionId(at: Date): string {
+  return (
+    Math.floor(at.getTime() / 1000)
+      .toString(16)
+      .padStart(8, '0') + randomBytes(8).toString('hex')
+  );
+}
+
+/** MongoDB matches `items._id` strictly. `String(undefined)` is not that match. */
+function itemIdMatches(
+  item: StoredDiscoverSectionRawItem,
+  itemId: string,
+): boolean {
+  return typeof item._id === 'string' && item._id === itemId;
 }
 
 function asItemRecords(value: unknown): StoredDiscoverSectionRawItem[] {
@@ -142,8 +160,10 @@ function pushedItem(item: NewDiscoverSectionItem): DiscoverSectionItemRow {
  * `schema` is written into each statement as a quoted identifier after it
  * matches `SCHEMA_NAME`. Times are bound as `toISOString()::timestamptz`,
  * never `now()`, so a frozen test clock is the instant that is stored.
- * `addItem`'s conflict update sets `updated_at` with no `WHERE`, so an equal
- * or earlier instant still wins. `items` stays `json` so the stored key order
+ * Every write sets `updated_at` from the bound instant with no `WHERE`, so an
+ * equal or earlier instant still wins. `addItem` appends with `json_agg` over
+ * `json_array_elements`, so a stored array whose text ends in whitespace still
+ * accepts the next item. `items` stays `json` so each element's key order
  * comes back as stored.
  */
 export class PostgresDiscoverSectionAdapter extends DiscoverSectionPort {
@@ -229,8 +249,9 @@ export class PostgresDiscoverSectionAdapter extends DiscoverSectionPort {
     type: string,
     item: NewDiscoverSectionItem,
   ): Promise<StoredDiscoverSectionRow | null> {
-    const now = new Date().toISOString();
-    const id = newSectionId();
+    const now = new Date();
+    const iso = now.toISOString();
+    const id = newSectionId(now);
     const items = JSON.stringify([pushedItem(item)]);
     const rows = await this.prisma.$queryRaw<SectionSqlRow[]>(sql`
       INSERT INTO ${this.table} AS discover_sections
@@ -243,18 +264,22 @@ export class PostgresDiscoverSectionAdapter extends DiscoverSectionPort {
         true,
         ${items}::json,
         1,
-        ${now}::timestamptz,
-        ${now}::timestamptz
+        ${iso}::timestamptz,
+        ${iso}::timestamptz
       )
       ON CONFLICT (type) DO UPDATE SET
-        items = CASE
-          WHEN json_array_length(discover_sections.items) = 0 THEN EXCLUDED.items
-          ELSE (
-            left(discover_sections.items::text, -1)
-            || ','
-            || right(EXCLUDED.items::text, -1)
-          )::json
-        END,
+        items = (
+          SELECT COALESCE(json_agg(elem ORDER BY ord), '[]'::json)
+          FROM (
+            SELECT elem, ord
+            FROM json_array_elements(discover_sections.items)
+              WITH ORDINALITY AS existing(elem, ord)
+            UNION ALL
+            SELECT elem, ord + 1000000000
+            FROM json_array_elements(EXCLUDED.items)
+              WITH ORDINALITY AS added(elem, ord)
+          ) AS combined
+        ),
         version = COALESCE(discover_sections.version, 0) + 1,
         updated_at = EXCLUDED.updated_at
       RETURNING ${READ_COLUMNS}
@@ -270,7 +295,7 @@ export class PostgresDiscoverSectionAdapter extends DiscoverSectionPort {
   ): Promise<StoredDiscoverSectionRow | null> {
     return this.editSection(type, (row) => {
       const items = asItemRecords(row.items);
-      const index = items.findIndex((item) => String(item._id) === itemId);
+      const index = items.findIndex((item) => itemIdMatches(item, itemId));
       if (index < 0) return null;
       const next: StoredDiscoverSectionRawItem = { ...items[index] };
       if (data.custom_title !== undefined)
@@ -287,7 +312,7 @@ export class PostgresDiscoverSectionAdapter extends DiscoverSectionPort {
     itemId: string,
   ): Promise<StoredDiscoverSectionRow | null> {
     return this.editSection(type, (row) =>
-      asItemRecords(row.items).filter((item) => String(item._id) !== itemId),
+      asItemRecords(row.items).filter((item) => !itemIdMatches(item, itemId)),
     );
   }
 

@@ -1,6 +1,7 @@
 import mongoose, { type Connection, type Model } from 'mongoose';
 
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
+import { sqlStateOf } from 'src/data-access/postgres/transaction-retry';
 import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
@@ -60,7 +61,25 @@ const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     serviceCanSend:
       'The service returns the port row. It does not choose the id type.',
     decision:
-      'None for the HTTP body, which stringifies both. Parity compares the other fields and only checks that each id is non-empty.',
+      'None for the HTTP body, which stringifies both. The minted id is 8 hex seconds of the bound instant plus 16 random hex characters, so it sorts with a MongoDB ObjectId from the same second. Parity compares the other fields.',
+  },
+  {
+    id: 'replace-items-normalises',
+    reason:
+      'MongoDB casts each replaced item and fills sort_order 0 and custom_title "". It drops a key the item schema does not declare. PostgreSQL stores the item it was given.',
+    serviceCanSend:
+      'No. reorderItems passes the items findByType already returned, which have offer_id, sort_order and custom_title only.',
+    decision:
+      'Listed. The service cannot send the uncast shape, so the port is not changed to cast it.',
+  },
+  {
+    id: 'nul-in-a-key',
+    reason:
+      'findByType and findByTypeAndItem with a NUL in the key answer null on MongoDB. PostgreSQL text refuses the bound value and throws SQLSTATE 22021.',
+    serviceCanSend:
+      'Yes. The section type and the item id are path parameters, so a client can send %00. The route then answers 500 where MongoDB answers 404.',
+    decision:
+      'Listed. The port is not wired yet. A later wiring should reject a NUL before the query, on both stores.',
   },
 ];
 
@@ -599,10 +618,300 @@ describeBoth(
       expect(postgres).toEqual(mongo);
     });
 
+    async function seedBoth(
+      rows: Array<{
+        id: string;
+        type: string;
+        title: string;
+        sortOrder: number;
+        items: unknown[];
+        version: number;
+        at: Date;
+      }>,
+    ): Promise<void> {
+      await sections.collection.insertMany(
+        rows.map((row) => ({
+          _id: new mongoose.Types.ObjectId(),
+          type: row.type,
+          title: row.title,
+          sort_order: row.sortOrder,
+          is_active: true,
+          items: row.items,
+          createdAt: row.at,
+          updatedAt: row.at,
+          __v: row.version,
+        })),
+      );
+      for (const row of rows) {
+        await pool.query(
+          `INSERT INTO "${schema}".${TABLE}
+             (id, type, title, sort_order, is_active, items, version, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, true, $5::json, $6, $7, $7)`,
+          [
+            row.id,
+            row.type,
+            row.title,
+            row.sortOrder,
+            JSON.stringify(row.items),
+            row.version,
+            row.at,
+          ],
+        );
+      }
+    }
+
+    it('an item id matches the exact text on both stores, including a missing _id', async () => {
+      const bare = { offer_id: 'bare', custom_title: 'Bare', sort_order: 0 };
+      const exact = {
+        _id: 'hero-1',
+        offer_id: 'exact',
+        custom_title: 'Exact',
+        sort_order: 1,
+      };
+      const otherCase = {
+        _id: 'Hero-1',
+        offer_id: 'case',
+        custom_title: 'Case',
+        sort_order: 2,
+      };
+      const longer = {
+        _id: 'hero-10',
+        offer_id: 'longer',
+        custom_title: 'Longer',
+        sort_order: 3,
+      };
+      const numbered = {
+        _id: 5,
+        offer_id: 'n',
+        custom_title: 'N',
+        sort_order: 4,
+      };
+      const numberedText = {
+        _id: '5',
+        offer_id: 's',
+        custom_title: 'S',
+        sort_order: 5,
+      };
+      await seedBoth([
+        {
+          id: 'id-decoy',
+          type: 'trending_offer',
+          title: 'decoy',
+          sortOrder: 0,
+          items: [exact, otherCase, longer],
+          version: 4,
+          at: T0,
+        },
+        {
+          id: 'id-gap',
+          type: 'featured_merchant',
+          title: 'gap',
+          sortOrder: 2,
+          items: [bare, otherCase, longer],
+          version: 1,
+          at: T0,
+        },
+        {
+          id: 'id-exact',
+          type: 'hero_banner',
+          title: 'exact',
+          sortOrder: 1,
+          items: [bare, otherCase, exact, longer, numbered, numberedText],
+          version: 2,
+          at: T0,
+        },
+      ]);
+      expect(await counts()).toEqual({ mongo: 3, postgres: 3 });
+      for (const port of [mongoPort, postgresPort]) {
+        expect(
+          plainMapped(
+            await port.findByTypeAndItem('featured_merchant', 'hero-1'),
+          ),
+        ).toBeNull();
+        expect(
+          plainMapped(await port.findByTypeAndItem('hero_banner', 'undefined')),
+        ).toBeNull();
+        expect(
+          plainMapped(await port.findByTypeAndItem('hero_banner', 'hero-1'))
+            ?.title,
+        ).toBe('exact');
+        const updated = await port.updateItem('hero_banner', 'hero-1', {
+          custom_title: 'Edited',
+        });
+        expect(updated?.items).toEqual([
+          bare,
+          otherCase,
+          { ...exact, custom_title: 'Edited' },
+          longer,
+          numbered,
+          numberedText,
+        ]);
+        expect(
+          await port.updateItem('hero_banner', 'undefined', {
+            custom_title: 'CHANGED',
+          }),
+        ).toBeNull();
+        const numberedEdit = await port.updateItem('hero_banner', '5', {
+          custom_title: 'Edited five',
+        });
+        expect(numberedEdit?.items).toEqual([
+          bare,
+          otherCase,
+          { ...exact, custom_title: 'Edited' },
+          longer,
+          numbered,
+          { ...numberedText, custom_title: 'Edited five' },
+        ]);
+        const removed = await port.removeItem('hero_banner', 'hero-1');
+        expect(removed?.items).toEqual([
+          bare,
+          otherCase,
+          longer,
+          numbered,
+          { ...numberedText, custom_title: 'Edited five' },
+        ]);
+        jest.setSystemTime(T1);
+        const unknown = await port.removeItem('hero_banner', 'undefined');
+        expect(unknown?.items).toEqual(removed?.items);
+        expect(unknown?.updatedAt?.toISOString()).toBe(T1.toISOString());
+      }
+      const { mongo, postgres } = await lists();
+      expect(mongo.find((row) => row.type === 'trending_offer')).toEqual(
+        expect.objectContaining({
+          version: 4,
+          updatedAt: T0.toISOString(),
+          items: [exact, otherCase, longer],
+        }),
+      );
+      expect(mongo.find((row) => row.type === 'featured_merchant')).toEqual(
+        expect.objectContaining({
+          updatedAt: T0.toISOString(),
+          items: [bare, otherCase, longer],
+        }),
+      );
+      expect(postgres).toEqual(mongo);
+    });
+
+    it('replaceItems, updateItem and removeItem win at an equal and an earlier instant', async () => {
+      const equal = new Date('2026-06-01T00:00:00.000Z');
+      const earlier = new Date(equal.getTime() - 60 * 60 * 1000);
+      const seeded = new Date('2026-01-01T00:00:00.000Z');
+      await seedBoth([
+        {
+          id: 'id-decoy',
+          type: 'trending_offer',
+          title: 'decoy',
+          sortOrder: 0,
+          items: [
+            {
+              _id: 'hero-1',
+              offer_id: 'decoy',
+              custom_title: 'Decoy',
+              sort_order: 0,
+            },
+          ],
+          version: 1,
+          at: seeded,
+        },
+        {
+          id: 'id-exact',
+          type: 'hero_banner',
+          title: 'exact',
+          sortOrder: 1,
+          items: [
+            {
+              _id: 'hero-1',
+              offer_id: 'offer-hero',
+              custom_title: 'Hero',
+              sort_order: 0,
+            },
+          ],
+          version: 1,
+          at: seeded,
+        },
+      ]);
+      expect(await counts()).toEqual({ mongo: 2, postgres: 2 });
+      const next = (title: string): DiscoverSectionItemRow[] => [
+        { offer_id: 'offer-hero', custom_title: title, sort_order: 0 },
+      ];
+      jest.setSystemTime(equal);
+      for (const port of [mongoPort, postgresPort]) {
+        const edited = await port.updateItem('hero_banner', 'hero-1', {
+          custom_title: 'Edited equal',
+        });
+        expect(edited?.updatedAt?.toISOString()).toBe(equal.toISOString());
+        const again = await port.updateItem('hero_banner', 'hero-1', {
+          custom_title: 'Edited equal again',
+        });
+        expect(again?.updatedAt?.toISOString()).toBe(equal.toISOString());
+      }
+      jest.setSystemTime(earlier);
+      for (const port of [mongoPort, postgresPort]) {
+        const edited = await port.updateItem('hero_banner', 'hero-1', {
+          custom_title: 'Edited earlier',
+        });
+        expect(edited?.updatedAt?.toISOString()).toBe(earlier.toISOString());
+        expect(edited?.items).toEqual([
+          expect.objectContaining({
+            _id: 'hero-1',
+            custom_title: 'Edited earlier',
+          }),
+        ]);
+      }
+      jest.setSystemTime(equal);
+      for (const port of [mongoPort, postgresPort]) {
+        const removed = await port.removeItem('hero_banner', 'missing');
+        expect(removed?.updatedAt?.toISOString()).toBe(equal.toISOString());
+        expect(removed?.items).toHaveLength(1);
+      }
+      jest.setSystemTime(earlier);
+      for (const port of [mongoPort, postgresPort]) {
+        const removed = await port.removeItem('hero_banner', 'missing-too');
+        expect(removed?.updatedAt?.toISOString()).toBe(earlier.toISOString());
+        expect(removed?.items).toHaveLength(1);
+      }
+      jest.setSystemTime(equal);
+      for (const port of [mongoPort, postgresPort]) {
+        const current = await port.findByType('hero_banner');
+        expect(
+          await port.replaceItems(current!.id, current!.version, next('Equal')),
+        ).toBe('replaced');
+        const again = await port.findByType('hero_banner');
+        expect(
+          await port.replaceItems(
+            again!.id,
+            again!.version,
+            next('Equal again'),
+          ),
+        ).toBe('replaced');
+      }
+      jest.setSystemTime(earlier);
+      for (const port of [mongoPort, postgresPort]) {
+        const current = await port.findByType('hero_banner');
+        expect(
+          await port.replaceItems(
+            current!.id,
+            current!.version,
+            next('Earlier'),
+          ),
+        ).toBe('replaced');
+      }
+      const { mongo, postgres } = await lists();
+      expect(mongo.find((row) => row.type === 'trending_offer')).toEqual(
+        expect.objectContaining({ updatedAt: seeded.toISOString() }),
+      );
+      expect(mongo.find((row) => row.type === 'hero_banner')?.updatedAt).toBe(
+        earlier.toISOString(),
+      );
+      expect(postgres).toEqual(mongo);
+    });
+
     describe('KNOWN_DIFFERENCES, pinned as each store behaves', () => {
       it('lists each difference with whether the service can send it', () => {
         expect(KNOWN_DIFFERENCES.map((item) => item.id)).toEqual([
           'section-id-type',
+          'replace-items-normalises',
+          'nul-in-a-key',
         ]);
         for (const difference of KNOWN_DIFFERENCES) {
           expect(difference.reason).not.toBe('');
@@ -619,8 +928,13 @@ describeBoth(
         const postgres = (await postgresPort.listSections())[0];
         expect(mongo?._id).toBeInstanceOf(mongoose.Types.ObjectId);
         expect(typeof postgres?._id).toBe('string');
+        const idPrefix = Math.floor(T0.getTime() / 1000)
+          .toString(16)
+          .padStart(8, '0');
         expect(String(mongo?._id)).toMatch(/^[a-f0-9]{24}$/);
-        expect(String(postgres?._id)).toMatch(/^[a-f0-9]{24}$/);
+        expect(String(postgres?._id)).toMatch(
+          new RegExp(`^${idPrefix}[0-9a-f]{16}$`),
+        );
         expect(plainRow(postgres!)).toEqual(
           expect.objectContaining({
             type: 'hero_banner',
@@ -628,6 +942,53 @@ describeBoth(
             items: [{ offer_id: 'offer-1', sort_order: 999, custom_title: '' }],
           }),
         );
+      });
+
+      it('replace-items-normalises: MongoDB fills defaults and drops an unknown key', async () => {
+        await runBoth(1, async (port) => {
+          await port.addItem('hero_banner', { offer_id: 'seed' });
+        });
+        const given = [
+          { offer_id: 'a' },
+          {
+            offer_id: 'b',
+            custom_title: 'B',
+            sort_order: 1,
+            extra: 'x',
+          },
+        ] as never;
+        for (const port of [mongoPort, postgresPort]) {
+          const current = await port.findByType('hero_banner');
+          await port.replaceItems(current!.id, current!.version, given);
+        }
+        const mongoItems = (await mongoPort.listSections())[0]?.items;
+        const postgresItems = (await postgresPort.listSections())[0]?.items;
+        expect(mongoItems).toEqual([
+          { offer_id: 'a', sort_order: 0, custom_title: '' },
+          { offer_id: 'b', custom_title: 'B', sort_order: 1 },
+        ]);
+        expect(postgresItems).toEqual(given);
+      });
+
+      it('nul-in-a-key: MongoDB answers null and PostgreSQL throws 22021', async () => {
+        await expect(
+          mongoPort.findByType('hero\u0000banner'),
+        ).resolves.toBeNull();
+        const byType = await postgresPort.findByType('hero\u0000banner').then(
+          () => undefined,
+          (caught: unknown) => caught,
+        );
+        expect(sqlStateOf(byType)).toBe('22021');
+        await expect(
+          mongoPort.findByTypeAndItem('hero_banner', 'a\u0000b'),
+        ).resolves.toBeNull();
+        const byItem = await postgresPort
+          .findByTypeAndItem('hero_banner', 'a\u0000b')
+          .then(
+            () => undefined,
+            (caught: unknown) => caught,
+          );
+        expect(sqlStateOf(byItem)).toBe('22021');
       });
 
       it('a NUL in offer_id is stored the same on both', async () => {

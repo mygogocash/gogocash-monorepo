@@ -502,6 +502,12 @@ describePostgres('PostgresDiscoverSectionAdapter on PostgreSQL (#6417)', () => {
         });
         expect(created?.items.map((item) => item.offer_id)).toEqual(['a']);
         expect(created?.updatedAt).toEqual(equal);
+        const idPrefix = Math.floor(equal.getTime() / 1000)
+          .toString(16)
+          .padStart(8, '0');
+        expect(String(created?._id)).toMatch(
+          new RegExp(`^${idPrefix}[0-9a-f]{16}$`),
+        );
 
         jest.setSystemTime(equal);
         const sameInstant = await adapter.addItem('hero_banner', {
@@ -544,6 +550,259 @@ describePostgres('PostgresDiscoverSectionAdapter on PostgreSQL (#6417)', () => {
       } finally {
         jest.useRealTimers();
       }
+    });
+
+    it('an item id matches the exact text, not a prefix, another case, or a missing _id', async () => {
+      const bare = {
+        offer_id: 'bare',
+        custom_title: 'Bare',
+        sort_order: 0,
+      };
+      const exact = {
+        _id: 'hero-1',
+        offer_id: 'exact',
+        custom_title: 'Exact',
+        sort_order: 1,
+      };
+      const otherCase = {
+        _id: 'Hero-1',
+        offer_id: 'case',
+        custom_title: 'Case',
+        sort_order: 2,
+      };
+      const longer = {
+        _id: 'hero-10',
+        offer_id: 'longer',
+        custom_title: 'Longer',
+        sort_order: 3,
+      };
+      await insertRow({
+        id: `'id-decoy'`,
+        type: `'trending_offer'`,
+        title: `'decoy'`,
+        items: `'${JSON.stringify([exact, otherCase, longer])}'::json`,
+        version: '4',
+      });
+      await insertRow({
+        id: `'id-gap'`,
+        type: `'featured_merchant'`,
+        title: `'gap'`,
+        items: `'${JSON.stringify([bare, otherCase, longer])}'::json`,
+        version: '1',
+      });
+      await insertRow({
+        id: `'id-exact'`,
+        type: `'hero_banner'`,
+        title: `'exact'`,
+        items: `'${JSON.stringify([bare, otherCase, exact, longer])}'::json`,
+        version: '2',
+      });
+
+      await expect(
+        port().findByTypeAndItem('featured_merchant', 'hero-1'),
+      ).resolves.toBeNull();
+      await expect(
+        port().findByTypeAndItem('featured_merchant', 'undefined'),
+      ).resolves.toBeNull();
+      await expect(
+        port().findByTypeAndItem('hero_banner', 'hero-1'),
+      ).resolves.toEqual(expect.objectContaining({ id: 'id-exact' }));
+      await expect(
+        port().findByTypeAndItem('hero_banner', 'Hero-1'),
+      ).resolves.toEqual(expect.objectContaining({ id: 'id-exact' }));
+      await expect(
+        port().findByTypeAndItem('hero_banner', 'hero-10'),
+      ).resolves.toEqual(expect.objectContaining({ id: 'id-exact' }));
+
+      const updated = await port().updateItem('hero_banner', 'hero-1', {
+        custom_title: 'Edited',
+      });
+      expect(updated?.items).toEqual([
+        bare,
+        otherCase,
+        { ...exact, custom_title: 'Edited' },
+        longer,
+      ]);
+      await expect(
+        port().updateItem('hero_banner', 'undefined', {
+          custom_title: 'CHANGED',
+        }),
+      ).resolves.toBeNull();
+      await expect(
+        port().updateItem('hero_banner', '5', { custom_title: 'CHANGED' }),
+      ).resolves.toBeNull();
+
+      const removed = await port().removeItem('hero_banner', 'hero-1');
+      expect(removed?.items).toEqual([bare, otherCase, longer]);
+      const unknown = await port().removeItem('hero_banner', 'undefined');
+      expect(unknown?.items).toEqual([bare, otherCase, longer]);
+      expect(unknown?.updatedAt).not.toEqual(at);
+
+      const stored = await pool.query<StoredRow>(
+        `SELECT id, items, updated_at FROM "${schema}".${TABLE} ORDER BY seq`,
+      );
+      expect(stored.rows[0]).toEqual(
+        expect.objectContaining({
+          id: 'id-decoy',
+          updated_at: at,
+          items: [exact, otherCase, longer],
+        }),
+      );
+      expect(stored.rows[1]?.items).toEqual([bare, otherCase, longer]);
+      expect(stored.rows[1]?.updated_at).toEqual(at);
+    });
+
+    it('replaceItems, updateItem and removeItem win at an equal instant and at an earlier one', async () => {
+      const equal = new Date('2026-06-01T00:00:00.000Z');
+      const earlier = new Date(equal.getTime() - 60 * 60 * 1000);
+      const seeded = new Date('2026-01-01T00:00:00.000Z');
+      jest.useFakeTimers({ now: equal, doNotFake: [...DO_NOT_FAKE] });
+      try {
+        await insertRow({
+          id: `'id-decoy'`,
+          type: `'trending_offer'`,
+          title: `'decoy'`,
+          items: `'[{"_id":"hero-1","offer_id":"decoy","custom_title":"Decoy","sort_order":0}]'::json`,
+          version: '1',
+          updated_at: `'2026-01-01T00:00:00.000Z'::timestamptz`,
+          created_at: `'2026-01-01T00:00:00.000Z'::timestamptz`,
+        });
+        await insertRow({
+          id: `'id-exact'`,
+          type: `'hero_banner'`,
+          title: `'exact'`,
+          items: `'[{"_id":"hero-1","offer_id":"offer-hero","custom_title":"Hero","sort_order":0}]'::json`,
+          version: '1',
+          updated_at: `'2026-01-01T00:00:00.000Z'::timestamptz`,
+          created_at: `'2026-01-01T00:00:00.000Z'::timestamptz`,
+        });
+        const adapter = port();
+        const equalEdit = await adapter.updateItem('hero_banner', 'hero-1', {
+          custom_title: 'Edited equal',
+        });
+        expect(equalEdit?.updatedAt).toEqual(equal);
+        const equalEditAgain = await adapter.updateItem(
+          'hero_banner',
+          'hero-1',
+          { custom_title: 'Edited equal again' },
+        );
+        expect(equalEditAgain?.updatedAt).toEqual(equal);
+        jest.setSystemTime(earlier);
+        const earlierEdit = await adapter.updateItem('hero_banner', 'hero-1', {
+          custom_title: 'Edited earlier',
+        });
+        expect(earlierEdit?.updatedAt).toEqual(earlier);
+        expect(earlierEdit?.items).toEqual([
+          expect.objectContaining({
+            _id: 'hero-1',
+            custom_title: 'Edited earlier',
+          }),
+        ]);
+
+        jest.setSystemTime(equal);
+        const equalRemove = await adapter.removeItem('hero_banner', 'missing');
+        expect(equalRemove?.updatedAt).toEqual(equal);
+        expect(equalRemove?.items).toHaveLength(1);
+        jest.setSystemTime(earlier);
+        const earlierRemove = await adapter.removeItem(
+          'hero_banner',
+          'missing-too',
+        );
+        expect(earlierRemove?.updatedAt).toEqual(earlier);
+        expect(earlierRemove?.items).toHaveLength(1);
+
+        jest.setSystemTime(equal);
+        await expect(
+          adapter.replaceItems('id-exact', 1, [
+            {
+              offer_id: 'offer-hero',
+              custom_title: 'Equal',
+              sort_order: 0,
+            },
+          ]),
+        ).resolves.toBe('replaced');
+        await expect(
+          adapter.replaceItems('id-exact', 2, [
+            {
+              offer_id: 'offer-hero',
+              custom_title: 'Equal again',
+              sort_order: 0,
+            },
+          ]),
+        ).resolves.toBe('replaced');
+        jest.setSystemTime(earlier);
+        await expect(
+          adapter.replaceItems('id-exact', 3, [
+            {
+              offer_id: 'offer-hero',
+              custom_title: 'Earlier',
+              sort_order: 0,
+            },
+          ]),
+        ).resolves.toBe('replaced');
+        const replaced = await pool.query<StoredRow>(
+          `SELECT items, updated_at, version FROM "${schema}".${TABLE} WHERE id = 'id-exact'`,
+        );
+        expect(replaced.rows[0]?.updated_at).toEqual(earlier);
+        expect(replaced.rows[0]?.version).toBe(4);
+        expect(replaced.rows[0]?.items).toEqual([
+          { offer_id: 'offer-hero', custom_title: 'Earlier', sort_order: 0 },
+        ]);
+
+        const decoy = await pool.query<StoredRow>(
+          `SELECT items, updated_at FROM "${schema}".${TABLE} WHERE id = 'id-decoy'`,
+        );
+        expect(decoy.rows[0]?.updated_at).toEqual(seeded);
+        expect(decoy.rows[0]?.items).toEqual([
+          {
+            _id: 'hero-1',
+            offer_id: 'decoy',
+            custom_title: 'Decoy',
+            sort_order: 0,
+          },
+        ]);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('updateItem and removeItem do not treat a number _id as its text', async () => {
+      await insertRow({
+        id: `'id-num'`,
+        type: `'hero_banner'`,
+        title: `'hero_banner'`,
+        items: `'[{"_id":5,"offer_id":"n","custom_title":"N","sort_order":0},{"_id":"5","offer_id":"s","custom_title":"S","sort_order":1}]'::json`,
+        version: '1',
+      });
+      const updated = await port().updateItem('hero_banner', '5', {
+        custom_title: 'Edited',
+      });
+      expect(updated?.items).toEqual([
+        { _id: 5, offer_id: 'n', custom_title: 'N', sort_order: 0 },
+        { _id: '5', offer_id: 's', custom_title: 'Edited', sort_order: 1 },
+      ]);
+      const removed = await port().removeItem('hero_banner', '5');
+      expect(removed?.items).toEqual([
+        { _id: 5, offer_id: 'n', custom_title: 'N', sort_order: 0 },
+      ]);
+    });
+
+    it('addItem appends when the stored items text ends in whitespace', async () => {
+      await pool.query(
+        `INSERT INTO "${schema}".${TABLE}
+           (id, type, title, sort_order, is_active, items, version, created_at, updated_at)
+         VALUES ('id-ws', 'hero_banner', 'hero_banner', 0, true, $1::json, 1, $2, $2)`,
+        ['[{"offer_id":"a","sort_order":999,"custom_title":"A"}]\n', at],
+      );
+      const before = await pool.query<{ text: string }>(
+        `SELECT items::text AS text FROM "${schema}".${TABLE} WHERE id = 'id-ws'`,
+      );
+      expect(before.rows[0]?.text.endsWith('\n')).toBe(true);
+      const added = await port().addItem('hero_banner', {
+        offer_id: 'b',
+        custom_title: 'B',
+      });
+      expect(added?.items.map((item) => item.offer_id)).toEqual(['a', 'b']);
     });
   });
 
