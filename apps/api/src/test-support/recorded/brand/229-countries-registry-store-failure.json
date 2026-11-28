@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/brand/00000000000000000000000a/countries",
+    "body": {
+      "countries": [
+        "TH"
+      ]
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "174",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ae-IcRrZKIgn5Z7SqOaVz+IJMwn0UI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "The country list cannot be read right now. Try again.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/00000000000000000000000a/countries"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

@@ -1,0 +1,289 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand/000000000000000000000003/integrations",
+    "body": {
+      "source": "manual",
+      "sync_mode": "manual",
+      "tracking_link": "https://shop.example/manual",
+      "countries": [
+        "Thailand"
+      ],
+      "priority": 10
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "1525",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"5f5-gmwM6MpO0kyy3UG+8J3lI30SIww\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "offer_id": 117618691278340,
+      "merchant_id": 117618691278340,
+      "offer_name": "10 Alpha - manual",
+      "description": "",
+      "preview_url": "https://shop.example/manual",
+      "merchant_domains": [],
+      "is_require_approval": 0,
+      "currency": "THB",
+      "lookup_value": "10_alpha_manual_117618691278340",
+      "validation_terms": 0,
+      "payment_terms": 0,
+      "tracking_period_mode": "auto",
+      "flow_type": "three_step",
+      "datetime_updated": "2026-11-15T05:00:00.000Z",
+      "datetime_created": "2026-11-15T05:00:00.000Z",
+      "marketplace_store_offer": false,
+      "categories": "",
+      "countries": "Thailand",
+      "countries_iso": [
+        "TH"
+      ],
+      "commissions": [],
+      "special_commissions": [],
+      "tracking_link": "https://shop.example/manual",
+      "commission_tracking": "manual",
+      "tracking_type": "link",
+      "directory_page": "https://shop.example/manual",
+      "offer_name_display": "10 Alpha",
+      "disabled": true,
+      "commission_store": 0,
+      "max_cap": 0,
+      "extra_point": 1,
+      "product_type": [],
+      "upsize_start_date": null,
+      "upsize_end_date": null,
+      "upsize_start_time": null,
+      "upsize_end_time": null,
+      "upsize_special_commission": null,
+      "upsize_max_cap": null,
+      "source": "manual",
+      "sync_mode": "manual",
+      "partner_availability": "available",
+      "partner_last_sync_state": "never",
+      "affiliate_network_id": null,
+      "deeplink_store_id": null,
+      "status": "pending_review",
+      "brand_id": "000000000000000000000003",
+      "is_global": false,
+      "is_platform": false,
+      "default_country": "Thailand",
+      "_id": "6af93c500604060401000001",
+      "competitor_rates": [],
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "__v": 0,
+      "logo": "",
+      "logo_desktop": "",
+      "logo_mobile": "",
+      "logo_circle": "",
+      "banner": "",
+      "banner_mobile": ""
+    }
+  },
+  "effects": {
+    "brands": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000000003"
+          },
+          "brand_name": "10 Alpha",
+          "brand_slug": "alpha-shop",
+          "default_country": "Thailand",
+          "is_global": false,
+          "disabled": false,
+          "route_mode": "route-priority",
+          "categories": [],
+          "description": "",
+          "createdAt": {
+            "$date": "2026-11-15T05:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "former_slugs": [
+            "alpha-old"
+          ],
+          "countries": [
+            "TH"
+          ]
+        }
+      }
+    ],
+    "offers": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000001"
+          },
+          "offer_id": 117618691278340,
+          "merchant_id": 117618691278340,
+          "offer_name": "10 Alpha - manual",
+          "description": "",
+          "preview_url": "https://shop.example/manual",
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "currency": "THB",
+          "lookup_value": "10_alpha_manual_117618691278340",
+          "validation_terms": 0,
+          "payment_terms": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "datetime_updated": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "datetime_created": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "marketplace_store_offer": false,
+          "categories": "",
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "commissions": [],
+          "special_commissions": [],
+          "tracking_link": "https://shop.example/manual",
+          "commission_tracking": "manual",
+          "tracking_type": "link",
+          "directory_page": "https://shop.example/manual",
+          "offer_name_display": "10 Alpha",
+          "disabled": true,
+          "commission_store": 0,
+          "max_cap": 0,
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "source": "manual",
+          "sync_mode": "manual",
+          "partner_availability": "available",
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "status": "pending_review",
+          "brand_id": {
+            "$oid": "000000000000000000000003"
+          },
+          "is_global": false,
+          "is_platform": false,
+          "default_country": "Thailand",
+          "competitor_rates": [],
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "brand_routes": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000003"
+          },
+          "country": "Vietnam",
+          "brand_id": {
+            "$oid": "000000000000000000000003"
+          },
+          "integration_id": {
+            "$oid": "000000000000000000000066"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "enabled": true,
+          "priority": 1000,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000004"
+          },
+          "country": "Thailand",
+          "brand_id": {
+            "$oid": "000000000000000000000003"
+          },
+          "integration_id": {
+            "$oid": "000000000000000000000067"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "enabled": true,
+          "priority": 1000,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000005"
+          },
+          "country": "Thailand",
+          "brand_id": {
+            "$oid": "000000000000000000000003"
+          },
+          "integration_id": {
+            "$oid": "6af93c500604060401000001"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "enabled": true,
+          "priority": 10,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "affiliate_product_imports": [],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000006"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "brand.integration.attached",
+          "entity_type": "affiliate_integration",
+          "entity_id": "6af93c500604060401000001",
+          "summary": "Attached affiliate integration to Brand",
+          "metadata": {
+            "brand_id": "000000000000000000000003",
+            "source": "manual",
+            "sync_mode": "manual"
+          }
+        }
+      }
+    ]
+  }
+}

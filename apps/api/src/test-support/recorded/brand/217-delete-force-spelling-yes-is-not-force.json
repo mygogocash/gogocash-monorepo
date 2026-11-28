@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/brand/000000000000000000000009?force=yes"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "383",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"17f-RlcpAXonXqAIl4xpJFJJVM8yh4E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This brand cannot be deleted. It still has 1 link (1 live), and deleting it would switch every one of them off. Unlink them from this brand first. A superadmin can still delete it with force, which switches all its links off.",
+      "code": "BRAND_DELETE_BLOCKED",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/000000000000000000000009?force=[redacted]"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

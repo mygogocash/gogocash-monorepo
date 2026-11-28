@@ -1,0 +1,175 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/brand/000000000000000000000003/routes",
+    "body": {
+      "integration_id": "000000000000000000000067",
+      "country": "Thailand",
+      "priority": 4,
+      "enabled": true
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "251",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"fb-kYQBAOiFpvxKxXK4rpv/6rpHEJo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "__v": 0,
+      "_id": "6af93c500604060401000002",
+      "brand_id": "000000000000000000000003",
+      "country": "Thailand",
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "enabled": true,
+      "integration_id": "000000000000000000000067",
+      "priority": 4,
+      "updatedAt": "2026-11-15T05:00:00.000Z"
+    }
+  },
+  "effects": {
+    "brands": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000000003"
+          },
+          "brand_name": "10 Alpha",
+          "brand_slug": "alpha-shop",
+          "default_country": "Thailand",
+          "is_global": false,
+          "disabled": false,
+          "route_mode": "route-priority",
+          "categories": [],
+          "description": "",
+          "createdAt": {
+            "$date": "2026-11-15T05:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "former_slugs": [
+            "alpha-old"
+          ],
+          "countries": [
+            "TH"
+          ]
+        }
+      }
+    ],
+    "offers": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000000067"
+          },
+          "brand_id": {
+            "$oid": "000000000000000000000003"
+          },
+          "offer_id": 103,
+          "merchant_id": 700103,
+          "offer_name": "10 Alpha Thailand",
+          "offer_name_display": "10 Alpha Thailand",
+          "partner_display_name": "10 Alpha Thailand",
+          "source": "manual",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "currency": "THB",
+          "tracking_link": "https://shop.example/tracked",
+          "sync_mode": "manual",
+          "createdAt": {
+            "$date": "2026-11-15T05:02:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "brand_routes": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000001"
+          },
+          "integration_id": {
+            "$oid": "000000000000000000000066"
+          },
+          "brand_id": {
+            "$oid": "000000000000000000000003"
+          },
+          "country": "Vietnam",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "enabled": true,
+          "priority": 1000,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000002"
+          },
+          "integration_id": {
+            "$oid": "000000000000000000000067"
+          },
+          "brand_id": {
+            "$oid": "000000000000000000000003"
+          },
+          "country": "Thailand",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "enabled": true,
+          "priority": 4,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "affiliate_product_imports": [],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000004"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "brand.route.upserted",
+          "entity_type": "affiliate_integration",
+          "entity_id": "6af93c500604060401000002",
+          "summary": "Updated Brand country route",
+          "metadata": {
+            "brand_id": "000000000000000000000003",
+            "integration_id": "000000000000000000000067",
+            "country": "Thailand",
+            "priority": 4
+          }
+        }
+      }
+    ]
+  }
+}
