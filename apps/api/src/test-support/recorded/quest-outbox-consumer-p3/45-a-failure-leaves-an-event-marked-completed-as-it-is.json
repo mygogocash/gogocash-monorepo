@@ -1,0 +1,288 @@
+{
+  "call": {
+    "method": "drainOne"
+  },
+  "output": {
+    "ok": true
+  },
+  "effects": {
+    "timeline": [
+      {
+        "gate": "enabled",
+        "answer": true
+      },
+      {
+        "gate": "assertReady",
+        "answer": "ready"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quest_outbox",
+        "filter": {
+          "$or": [
+            {
+              "status": "pending",
+              "$or": [
+                {
+                  "available_at": {
+                    "$lte": {
+                      "$date": "2026-07-17T05:45:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "available_at": {
+                    "$exists": false
+                  }
+                }
+              ]
+            },
+            {
+              "status": "retryable",
+              "$or": [
+                {
+                  "available_at": {
+                    "$lte": {
+                      "$date": "2026-07-17T05:45:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "available_at": {
+                    "$exists": false
+                  }
+                }
+              ]
+            },
+            {
+              "status": "leased",
+              "lease_expires_at": {
+                "$lte": {
+                  "$date": "2026-07-17T05:45:00.000Z"
+                }
+              }
+            }
+          ]
+        },
+        "update": {
+          "$unset": {
+            "last_error": 1
+          },
+          "$inc": {
+            "attempts": 1
+          },
+          "$set": {
+            "status": "leased",
+            "lease_token": "00000000-0000-4000-8000-000000000001",
+            "lease_expires_at": {
+              "$date": "2026-07-17T05:45:30.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-07-17T05:45:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "sort": [
+          [
+            "createdAt",
+            1
+          ]
+        ],
+        "fields": null,
+        "inTransaction": false
+      },
+      {
+        "call": "progress.prefetchOutboxFx",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000000065"
+          },
+          "aggregate_id": "0000000000000000000001f5",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-07-17T05:40:00.000Z"
+          },
+          "event_type": "account_created",
+          "lease_expires_at": {
+            "$date": "2026-07-17T05:45:30.000Z"
+          },
+          "lease_token": "00000000-0000-4000-8000-000000000001",
+          "occurred_at": {
+            "$date": "2026-07-17T05:40:00.000Z"
+          },
+          "payload": {
+            "referrer_id": "000000000000000000000001",
+            "registration_source": "line",
+            "user_id": "0000000000000000000001f5"
+          },
+          "source_event_id": "account:0000000000000000000001f5:created:v1",
+          "source_type": "account_registration",
+          "status": "leased",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T05:45:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000065"
+          },
+          "status": "leased",
+          "lease_token": "00000000-0000-4000-8000-000000000001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "call": "progress.applyOutboxInSession",
+        "run": 1,
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000000065"
+          },
+          "aggregate_id": "0000000000000000000001f5",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-07-17T05:40:00.000Z"
+          },
+          "event_type": "account_created",
+          "lease_expires_at": {
+            "$date": "2026-07-17T05:45:30.000Z"
+          },
+          "lease_token": "00000000-0000-4000-8000-000000000001",
+          "occurred_at": {
+            "$date": "2026-07-17T05:40:00.000Z"
+          },
+          "payload": {
+            "referrer_id": "000000000000000000000001",
+            "registration_source": "line",
+            "user_id": "0000000000000000000001f5"
+          },
+          "source_event_id": "account:0000000000000000000001f5:created:v1",
+          "source_type": "account_registration",
+          "status": "leased",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T05:45:00.000Z"
+          }
+        },
+        "session": "in its transaction",
+        "eventFx": "the prefetched quotes"
+      },
+      {
+        "op": "insert",
+        "collection": "points",
+        "document": {
+          "user_id": {
+            "$oid": "000000000000000000000001"
+          },
+          "point": 50,
+          "type": "add",
+          "action": "quest_task_v2",
+          "idempotency_key": "quest:000000000000000000000004:task:task_signup_001:user:000000000000000000000001:epoch:0"
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "abortTransaction",
+        "collection": "(transaction)"
+      },
+      {
+        "together": {
+          "quest_outbox": [
+            {
+              "op": "update",
+              "collection": "quest_outbox",
+              "filter": {
+                "_id": {
+                  "$oid": "000000000000000000000065"
+                },
+                "status": "leased",
+                "lease_token": "00000000-0000-4000-8000-000000000001"
+              },
+              "update": {
+                "$unset": {
+                  "lease_token": 1,
+                  "lease_expires_at": 1
+                },
+                "$set": {
+                  "status": "retryable",
+                  "available_at": {
+                    "$date": "2026-07-17T05:45:01.000Z"
+                  },
+                  "last_error": "the award was refused",
+                  "updatedAt": {
+                    "$date": "2026-07-17T05:45:00.000Z"
+                  }
+                }
+              },
+              "upsert": false,
+              "multi": false,
+              "inTransaction": false
+            }
+          ],
+          "quest_event_ingestions": [
+            {
+              "op": "find",
+              "collection": "quest_event_ingestions",
+              "filter": {
+                "source_type": "account_registration",
+                "source_event_id": "account:0000000000000000000001f5:created:v1"
+              },
+              "limit": 1,
+              "sort": null,
+              "projection": null,
+              "inTransaction": false
+            }
+          ]
+        }
+      }
+    ],
+    "logs": [],
+    "rows": {
+      "quest_outbox": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "000000000000000000000065"
+            },
+            "source_type": "account_registration",
+            "source_event_id": "account:0000000000000000000001f5:created:v1",
+            "aggregate_id": "0000000000000000000001f5",
+            "event_type": "account_created",
+            "transition_version": 1,
+            "occurred_at": {
+              "$date": "2026-07-17T05:40:00.000Z"
+            },
+            "payload": {
+              "user_id": "0000000000000000000001f5",
+              "referrer_id": "000000000000000000000001",
+              "registration_source": "line"
+            },
+            "status": "retryable",
+            "attempts": 1,
+            "createdAt": {
+              "$date": "2026-07-17T05:40:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-07-17T05:45:00.000Z"
+            },
+            "available_at": {
+              "$date": "2026-07-17T05:45:01.000Z"
+            },
+            "last_error": "the award was refused"
+          }
+        }
+      ]
+    }
+  }
+}

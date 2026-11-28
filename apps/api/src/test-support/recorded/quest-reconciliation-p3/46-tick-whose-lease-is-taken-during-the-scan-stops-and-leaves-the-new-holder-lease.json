@@ -1,0 +1,215 @@
+{
+  "call": {
+    "method": "scheduledReconcile"
+  },
+  "output": {
+    "ok": {
+      "$undefined": true
+    }
+  },
+  "effects": {
+    "readiness": [
+      [
+        "assertReady"
+      ]
+    ],
+    "lifecycle": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "quest_reconciliation_cursors",
+        "filter": {
+          "_id": "quest-task-v2:outbox-reconciliation:v1",
+          "$or": [
+            {
+              "lease_expires_at": {
+                "$lte": {
+                  "$date": "2026-07-17T05:46:00.000Z"
+                }
+              }
+            },
+            {
+              "lease_expires_at": {
+                "$exists": false
+              }
+            }
+          ]
+        },
+        "update": {
+          "$set": {
+            "owner_token": "00000000-0000-4000-8000-000000000001",
+            "lease_expires_at": {
+              "$date": "2026-07-17T05:51:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "sort": null,
+        "fields": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_account_transitions",
+        "filter": {
+          "_id": {
+            "$lt": {
+              "$oid": "6a59c1200000000000000000"
+            }
+          }
+        },
+        "limit": 100,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": {
+            "$in": [
+              "account:64030000000000000000b001:created:v1"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "source_event_id": 1,
+          "_id": 0
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": "account:64030000000000000000b001:created:v1"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-07-17T05:46:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "source_type": "account_registration",
+            "source_event_id": "account:64030000000000000000b001:created:v1",
+            "aggregate_id": "64030000000000000000b001",
+            "event_type": "account_created",
+            "transition_version": 1,
+            "occurred_at": {
+              "$date": "2026-07-12T01:00:00.000Z"
+            },
+            "payload": {
+              "user_id": "64030000000000000000b001",
+              "registration_source": "line",
+              "referrer_id": null
+            },
+            "status": "pending",
+            "attempts": 0,
+            "available_at": {
+              "$date": "2026-07-17T05:46:00.000Z"
+            },
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-07-17T05:46:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_reconciliation_cursors",
+        "filter": {
+          "_id": "quest-task-v2:outbox-reconciliation:v1",
+          "owner_token": "00000000-0000-4000-8000-000000000001"
+        },
+        "update": {
+          "$set": {
+            "account_high_water_id": {
+              "$oid": "6a59a8c0000000000000a001"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_reconciliation_cursors",
+        "filter": {
+          "_id": "quest-task-v2:outbox-reconciliation:v1",
+          "owner_token": "00000000-0000-4000-8000-000000000001"
+        },
+        "update": {
+          "$set": {
+            "lease_expires_at": {
+              "$date": "2026-07-17T05:46:00.000Z"
+            }
+          },
+          "$unset": {
+            "owner_token": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      }
+    ],
+    "rows": {
+      "quest_reconciliation_cursors": [
+        {
+          "_id": "quest-task-v2:outbox-reconciliation:v1",
+          "lease_expires_at": {
+            "$date": "2026-07-17T05:51:00.000Z"
+          },
+          "owner_token": "rival-owner"
+        }
+      ],
+      "quest_outbox": [
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "<minted by the server>"
+          },
+          "aggregate_id": "64030000000000000000b001",
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-07-17T05:46:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T05:46:00.000Z"
+          },
+          "event_type": "account_created",
+          "occurred_at": {
+            "$date": "2026-07-12T01:00:00.000Z"
+          },
+          "payload": {
+            "referrer_id": null,
+            "registration_source": "line",
+            "user_id": "64030000000000000000b001"
+          },
+          "source_event_id": "account:64030000000000000000b001:created:v1",
+          "source_type": "account_registration",
+          "status": "pending",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T05:46:00.000Z"
+          }
+        }
+      ]
+    }
+  }
+}

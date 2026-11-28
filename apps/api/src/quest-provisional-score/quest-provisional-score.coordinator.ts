@@ -1,35 +1,28 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import { LeasePort } from 'src/data-access/lease.port';
 import { canonicalConversionAddress } from 'src/quest-task-engine/conversion-provider-identity';
-import {
-  Conversion,
-  ConversionDocument,
-} from 'src/withdraw/schemas/conversion.schema';
-import { Quest, QuestDocument } from 'src/point/schemas/quest.schema';
 
 import {
   provisionalScoreConsumerEnabled,
   provisionalScoreMode,
   provisionalScoreQuestIds,
   stableScorePayloadHash,
-  TRACKED_PENDING_POLICY,
 } from './quest-provisional-score.policy';
+import { MongoQuestProvisionalScoreQueueAdapter } from './quest-provisional-score.queue.mongo.adapter';
 import {
-  QuestProvisionalScoreJob,
-  QuestProvisionalScoreJobDocument,
-} from './schemas/quest-provisional-score-job.schema';
-import {
-  QuestProvisionalScoreLease,
-  QuestProvisionalScoreLeaseDocument,
-} from './schemas/quest-provisional-score-lease.schema';
-import {
-  QuestConversionScoreState,
-  QuestConversionScoreStateDocument,
-} from './schemas/quest-conversion-score-state.schema';
+  isQueuePort,
+  QuestProvisionalScoreQueuePort,
+} from './quest-provisional-score.queue.port';
 
+/**
+ * Nest slot for the coordinator's positional models. Nothing provides it,
+ * so it stays empty. (The score service's own slot lives in its file, which
+ * imports this one.)
+ */
+const QUEST_SCORE_COORDINATOR_LEGACY_ARG =
+  'quest-provisional-score-coordinator-legacy-arg';
 const GAP_SCAN_LEASE_KEY = 'quest-provisional-score:gap-scan:v1';
 const GAP_SCAN_LEASE_MS = 55_000;
 const GAP_SCAN_LEASE_HEARTBEAT_MS = 15_000;
@@ -44,22 +37,47 @@ export type QuestScoreEnqueueContext = {
 @Injectable()
 export class QuestProvisionalScoreCoordinator {
   private readonly logger = new Logger(QuestProvisionalScoreCoordinator.name);
+  private readonly queue: QuestProvisionalScoreQueuePort;
 
+  /**
+   * Nest injects the queue port (#6403 Part 5) and the lease port. The
+   * queue port is not optional: a context that does not provide it fails
+   * at boot, so Nest never reaches the hand-built branch. A hand-built
+   * `new QuestProvisionalScoreCoordinator(conversion, quest, job, lease, state, leases?)`
+   * (the recorded suites, and the founder-locked
+   * `point/quest-referral-leaderboard.mongo.spec.ts`, which passes `{}` for
+   * the conversions and no lease port) passes its five models, which the
+   * MongoDB adapter wraps; a missing one refuses to build.
+   */
   constructor(
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<ConversionDocument>,
-    @InjectModel(Quest.name)
-    private readonly questModel: Model<QuestDocument>,
-    @InjectModel(QuestProvisionalScoreJob.name)
-    private readonly jobModel: Model<QuestProvisionalScoreJobDocument>,
-    @InjectModel(QuestProvisionalScoreLease.name)
-    private readonly leaseModel: Model<QuestProvisionalScoreLeaseDocument>,
-    @InjectModel(QuestConversionScoreState.name)
-    private readonly stateModel: Model<QuestConversionScoreStateDocument>,
+    @Inject(QuestProvisionalScoreQueuePort)
+    queue?: unknown,
+    @Optional()
+    @Inject(QUEST_SCORE_COORDINATOR_LEGACY_ARG)
+    quest?: unknown,
+    @Optional()
+    @Inject(QUEST_SCORE_COORDINATOR_LEGACY_ARG)
+    job?: unknown,
+    @Optional()
+    @Inject(QUEST_SCORE_COORDINATOR_LEGACY_ARG)
+    lease?: unknown,
+    @Optional()
+    @Inject(QUEST_SCORE_COORDINATOR_LEGACY_ARG)
+    state?: unknown,
     // Omitted only by founder-locked specs that construct this class and never
     // scan. Nest always injects the port. A scan without one fails at acquire.
     private readonly leases: LeasePort = new MissingLeasePort(),
-  ) {}
+  ) {
+    this.queue = isQueuePort(queue)
+      ? queue
+      : MongoQuestProvisionalScoreQueueAdapter.fromModels({
+          conversion: queue,
+          quest,
+          job,
+          lease,
+          state,
+        });
+  }
 
   enabledForIngestion(): boolean {
     return provisionalScoreMode() !== 'off';
@@ -102,21 +120,12 @@ export class QuestProvisionalScoreCoordinator {
     const legacyId = Number(
       incoming.conversion_id ?? address.provider_conversion_id,
     );
-    const conversion = await this.conversionModel
-      .findOne({
-        $or: [
-          address,
-          ...(address.source === 'involve' && Number.isFinite(legacyId)
-            ? [
-                {
-                  conversion_id: legacyId,
-                  $or: [{ source: 'involve' }, { source: { $exists: false } }],
-                },
-              ]
-            : []),
-        ],
-      })
-      .lean();
+    const conversion = await this.queue.findPersistedConversion(
+      address,
+      address.source === 'involve' && Number.isFinite(legacyId)
+        ? legacyId
+        : null,
+    );
     if (!conversion) return 0;
     const durableConversion = conversion as unknown as Record<string, unknown>;
     const acceptedAt =
@@ -142,44 +151,23 @@ export class QuestProvisionalScoreCoordinator {
     ) {
       return 0;
     }
-    const allowlist = [...provisionalScoreQuestIds()].map(
-      (id) => new Types.ObjectId(id),
-    );
+    const allowlist = [...provisionalScoreQuestIds()];
     if (allowlist.length === 0) return 0;
-    const existingQuestIds = await this.stateModel.distinct('quest_id', {
-      quest_id: { $in: allowlist },
-      conversion_id: new Types.ObjectId(conversionId),
-    });
+    const existingQuestIds = await this.queue.distinctScoredQuestIds(
+      allowlist,
+      conversionId,
+    );
     if (!conversionAt && existingQuestIds.length === 0) return 0;
-    const scopeFilters = [
-      ...(conversionAt
-        ? [
-            {
-              'provisional_scoring.window_start_at': { $lte: conversionAt },
-              'provisional_scoring.window_end_exclusive_at': {
-                $gt: conversionAt,
-              },
-            },
-          ]
-        : []),
-      ...(existingQuestIds.length > 0
-        ? [{ _id: { $in: existingQuestIds } }]
-        : []),
-    ];
-    const quests = await this.questModel
-      .find({
-        _id: { $in: allowlist },
-        'provisional_scoring.policy': TRACKED_PENDING_POLICY,
-        'provisional_scoring.state': { $in: ['shadow', 'live'] },
-        'provisional_scoring.arrival_grace_end_at': { $gt: observedAt },
-        $or: scopeFilters,
-      })
-      .select('_id provisional_scoring')
-      .lean();
+    const quests = await this.queue.findEnqueueQuests({
+      questIds: allowlist,
+      observedAt,
+      conversionAt,
+      scoredQuestIds: existingQuestIds,
+    });
     if (quests.length === 0) return 0;
 
     const sourcePayloadHash = this.sourcePayloadHash(conversion);
-    await this.jobModel.bulkWrite(
+    await this.queue.upsertPendingJobs(
       quests.map((quest) => {
         const questId = String(quest._id);
         const jobKey = stableScorePayloadHash({
@@ -190,34 +178,18 @@ export class QuestProvisionalScoreCoordinator {
           source_transition_version: context.transitionVersion ?? null,
         });
         return {
-          updateOne: {
-            filter: { job_key: jobKey },
-            update: {
-              $setOnInsert: {
-                job_key: jobKey,
-                quest_id: new Types.ObjectId(questId),
-                conversion_id: new Types.ObjectId(conversionId),
-                source_payload_hash: sourcePayloadHash,
-                observed_at: observedAt,
-                source_authoritative: context.authoritative === true,
-                ...(Number.isInteger(context.transitionVersion) &&
-                Number(context.transitionVersion) > 0
-                  ? {
-                      source_transition_version: Number(
-                        context.transitionVersion,
-                      ),
-                    }
-                  : {}),
-                status: 'pending',
-                attempts: 0,
-                available_at: observedAt,
-              },
-            },
-            upsert: true,
-          },
+          jobKey,
+          questId,
+          conversionId,
+          sourcePayloadHash,
+          observedAt,
+          sourceAuthoritative: context.authoritative === true,
+          ...(Number.isInteger(context.transitionVersion) &&
+          Number(context.transitionVersion) > 0
+            ? { sourceTransitionVersion: Number(context.transitionVersion) }
+            : {}),
         };
       }),
-      { ordered: false },
     );
     return quests.length;
   }
@@ -237,10 +209,10 @@ export class QuestProvisionalScoreCoordinator {
       GAP_SCAN_LEASE_MS,
     );
     if (!lease) return;
-    const held = await this.leaseModel.findOne({
-      lease_key: GAP_SCAN_LEASE_KEY,
-      owner_token: lease.ownerToken,
-    });
+    const held = await this.queue.findHeldGapScanLease(
+      GAP_SCAN_LEASE_KEY,
+      lease.ownerToken,
+    );
     if (!held) {
       await this.leases.release(lease);
       return;
@@ -269,23 +241,12 @@ export class QuestProvisionalScoreCoordinator {
     try {
       const from =
         held.last_completed_at ?? new Date(now.getTime() - GAP_SCAN_OVERLAP_MS);
-      const cursorId = held.last_completed_id;
-      const cursorFilter = cursorId
-        ? {
-            $or: [
-              { updatedAt: { $gt: from, $lte: now } },
-              {
-                updatedAt: from,
-                _id: { $gt: cursorId },
-              },
-            ],
-          }
-        : { updatedAt: { $gt: from, $lte: now } };
-      const conversions = await this.conversionModel
-        .find(cursorFilter)
-        .sort({ updatedAt: 1, _id: 1 })
-        .limit(GAP_SCAN_LIMIT)
-        .lean();
+      const conversions = await this.queue.findGapScanConversions({
+        from,
+        now,
+        cursorId: held.last_completed_id,
+        limit: GAP_SCAN_LIMIT,
+      });
       let highWaterAt = now;
       let highWaterId: Types.ObjectId | undefined;
       for (const conversion of conversions) {
@@ -324,22 +285,14 @@ export class QuestProvisionalScoreCoordinator {
       clearInterval(heartbeat);
       await heartbeatPromise;
       if (heartbeatError) throw heartbeatError;
-      const checkpoint = await this.leaseModel.updateOne(
-        { lease_key: GAP_SCAN_LEASE_KEY, owner_token: lease.ownerToken },
-        {
-          $set: {
-            last_completed_at: highWaterAt,
-            ...(hasMore && highWaterId
-              ? { last_completed_id: highWaterId }
-              : {}),
-          },
-          $unset: {
-            last_error_code: 1,
-            ...(!hasMore ? { last_completed_id: 1 } : {}),
-          },
-        },
-      );
-      if (checkpoint.matchedCount !== 1) {
+      const checkpointed = await this.queue.checkpointGapScan({
+        leaseKey: GAP_SCAN_LEASE_KEY,
+        ownerToken: lease.ownerToken,
+        highWaterAt,
+        highWaterId,
+        hasMore,
+      });
+      if (!checkpointed) {
         throw new Error(
           'Quest conversion gap-scan lease was lost before checkpoint.',
         );
@@ -363,9 +316,10 @@ export class QuestProvisionalScoreCoordinator {
     } catch (error) {
       clearInterval(heartbeat);
       await heartbeatPromise;
-      await this.leaseModel.updateOne(
-        { lease_key: GAP_SCAN_LEASE_KEY, owner_token: lease.ownerToken },
-        { $set: { last_error_code: 'conversion_gap_scan_failed' } },
+      await this.queue.markGapScanFailed(
+        GAP_SCAN_LEASE_KEY,
+        lease.ownerToken,
+        'conversion_gap_scan_failed',
       );
       await this.leases.release(lease);
       throw error;
