@@ -2069,16 +2069,23 @@ describe('late Messenger reply (#4273 slice 3, calls 1A 2B 3A 4A)', () => {
   describe('a retry of a failed reply goes out only the way it was claimed', () => {
     const KEY = 'd7e8f9a0-7a0d-4e0e-b1a4-6d3f3f6f1c55';
     const DAY = 24 * 60 * 60 * 1000;
-    const ROUTE_CHANGED = {
-      status: 409,
-      message:
-        'Not sent again: an earlier try of this reply went by another route, and it may already have reached the member. Send it as a new reply only if they still need it.',
-    };
+    const LEFT_LINE =
+      'Not sent again: the earlier try went by LINE and may have reached the member. A retry would now go another way and could reach them twice.';
+    const LEFT_MESSENGER =
+      'Not sent again: the earlier try went by Messenger and may have reached the member. A retry would now go another way and could reach them twice.';
+    const LEFT_IN_APP =
+      "Not sent again: the earlier try in the member's app chat failed, so they have not seen this reply. A retry would now go another way, so send it as a new reply.";
     // Both inbox pages show a refusal with no code by its words. With
     // IDEMPOTENCY_KEY_REUSED the old panel would say "submitted with
     // different text ... Edit the reply", and an edit sends it again.
-    async function expectRouteChanged(attempt: Promise<unknown>) {
-      await expect(attempt).rejects.toMatchObject(ROUTE_CHANGED);
+    async function expectRouteChanged(
+      attempt: Promise<unknown>,
+      words: string,
+    ) {
+      await expect(attempt).rejects.toMatchObject({
+        status: 409,
+        message: words,
+      });
       await expect(attempt).rejects.not.toHaveProperty('response.code');
     }
     const lineRetryKeys = (calls: unknown[][]) =>
@@ -2097,7 +2104,7 @@ describe('late Messenger reply (#4273 slice 3, calls 1A 2B 3A 4A)', () => {
       );
 
       process.env.SUPPORT_CHAT_ENABLED = '1';
-      await expectRouteChanged(send({ clientRequestId: KEY }));
+      await expectRouteChanged(send({ clientRequestId: KEY }), LEFT_LINE);
 
       expect(fake.threads.filter((row) => row.channel === 'in_app')).toEqual(
         [],
@@ -2167,7 +2174,7 @@ describe('late Messenger reply (#4273 slice 3, calls 1A 2B 3A 4A)', () => {
       jest
         .spyOn(MongoSupportInboxSendAdapter.prototype, 'findClaim')
         .mockResolvedValueOnce(null);
-      await expectRouteChanged(send({ clientRequestId: KEY }));
+      await expectRouteChanged(send({ clientRequestId: KEY }), LEFT_LINE);
 
       expect(fake.threads.filter((row) => row.channel === 'in_app')).toEqual(
         [],
@@ -2193,7 +2200,7 @@ describe('late Messenger reply (#4273 slice 3, calls 1A 2B 3A 4A)', () => {
 
       // The member writes on Messenger: the 24-hour window is open again.
       thread.last_inbound_at = new Date();
-      await expectRouteChanged(send({ clientRequestId: KEY }));
+      await expectRouteChanged(send({ clientRequestId: KEY }), LEFT_LINE);
 
       expect(providers.sendMessengerText).not.toHaveBeenCalled();
       expect(providers.pushLineText).toHaveBeenCalledTimes(1);
@@ -2223,6 +2230,7 @@ describe('late Messenger reply (#4273 slice 3, calls 1A 2B 3A 4A)', () => {
       // Two days on, the 24-hour window has closed.
       await expectRouteChanged(
         send({ clientRequestId: KEY, now: new Date(Date.now() + 2 * DAY) }),
+        LEFT_MESSENGER,
       );
 
       expect(fake.threads.filter((row) => row.channel === 'in_app')).toEqual(
@@ -2237,9 +2245,76 @@ describe('late Messenger reply (#4273 slice 3, calls 1A 2B 3A 4A)', () => {
       expect(fake.wakePush.notifyStaffReply).not.toHaveBeenCalled();
     });
 
+    it('refuses a failed in-app try retried after in-app chat was switched off, in words that say the member has not seen it, and a new reply then goes out once by LINE', async () => {
+      process.env.SUPPORT_CHAT_ENABLED = '1';
+      const { fake, member, providers, send, outbound } = lateFixture();
+      fake.seedThread({
+        channel_user_id: 'U-line-1',
+        gogocash_user_id: member,
+      });
+      jest
+        .spyOn(fake.inbox, 'getOrCreateMemberThread')
+        .mockRejectedValueOnce(new Error('boom'));
+      await expect(send({ clientRequestId: KEY })).rejects.toThrow('boom');
+      expect(outbound()).toHaveLength(1);
+      expect(outbound()[0]).toMatchObject({
+        channel: 'messenger',
+        delivery_kind: 'in_app',
+        delivery_state: 'failed',
+      });
+
+      delete process.env.SUPPORT_CHAT_ENABLED;
+      await expectRouteChanged(send({ clientRequestId: KEY }), LEFT_IN_APP);
+
+      expect(providers.pushLineText).not.toHaveBeenCalled();
+      expect(outbound()).toHaveLength(1);
+      expect(outbound()[0]).toMatchObject({
+        delivery_kind: 'in_app',
+        delivery_state: 'failed',
+      });
+
+      // As the words say: sent as a new reply, it goes out once, by LINE.
+      const fresh = await send({
+        clientRequestId: 'e1f2a3b4-7a0d-4e0e-b1a4-6d3f3f6f1c66',
+      });
+      expect(fresh).toMatchObject({
+        duplicate: false,
+        deliveredVia: 'line_oa',
+      });
+      expect(providers.pushLineText).toHaveBeenCalledTimes(1);
+    });
+
+    it('answers a reply still in flight as a duplicate by its own route, even when a send would now go another way', async () => {
+      process.env.SUPPORT_CHAT_ENABLED = '1';
+      const { fake, thread, providers, send, outbound } = lateFixture();
+      fake.seedMessage({
+        thread_id: thread._id,
+        channel: 'messenger',
+        provider_message_id: `out:${String(thread._id)}:${KEY}`,
+        provider_retry_key: 'retry-key-1',
+        direction: 'outbound',
+        body: TEXT,
+        kind: 'text',
+        delivery_kind: 'line_push',
+        delivery_state: 'pending',
+      });
+
+      await expect(send({ clientRequestId: KEY })).resolves.toMatchObject({
+        duplicate: true,
+        deliveryState: 'pending',
+        deliveredVia: 'line_oa',
+      });
+      expect(fake.threads.filter((row) => row.channel === 'in_app')).toEqual(
+        [],
+      );
+      expect(providers.pushLineText).not.toHaveBeenCalled();
+      expect(outbound()).toHaveLength(1);
+    });
+
     it.each([
       ['a kind the router no longer picks (line_reply)', 'line_reply'],
       ['a kind this module does not know', 'sms_send'],
+      ['a kind that names an object property (constructor)', 'constructor'],
       ['no stored kind', undefined],
     ])(
       'still retries a failed claim on the chat own channel when it carries %s',

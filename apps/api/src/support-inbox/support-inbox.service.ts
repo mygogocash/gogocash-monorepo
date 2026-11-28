@@ -381,19 +381,18 @@ function reroutedVia(
 }
 
 /**
- * True when a failed claim would now go out on another channel than the one
- * it was claimed for (#4273). A stored kind this module does not know, or
- * none, is never a change, so such a row is retried as before.
+ * The channel a failed claim was made for, when a retry would now go out on
+ * another one (#4273); null when it would not. A stored kind this module does
+ * not know, or none, is never a change, so such a row is retried as before.
  */
-function retryChangesChannel(
+function claimedChannelLeft(
   stored: string | null,
   planned: SupportDeliveryKind,
-): boolean {
+): SupportChannel | null {
   if (!stored || !Object.prototype.hasOwnProperty.call(DELIVERED_VIA, stored))
-    return false;
-  return (
-    DELIVERED_VIA[stored as SupportDeliveryKind] !== DELIVERED_VIA[planned]
-  );
+    return null;
+  const claimed = DELIVERED_VIA[stored as SupportDeliveryKind];
+  return claimed === DELIVERED_VIA[planned] ? null : claimed;
 }
 
 /** How a Messenger reply past the 24-hour window is carried (#4273). */
@@ -536,16 +535,28 @@ function idempotencyKeyReused(): ConflictException {
 }
 
 /**
- * A retry of a failed reply whose route has changed since its claim (#4273).
+ * A retry of a failed reply whose route has changed since its claim (#4273),
+ * worded by the channel the claim was made for. A failed in-app try never
+ * reached the member (pending and failed rows are hidden from them), so its
+ * words say to send the reply as a new one. A LINE or Messenger try may have
+ * landed, and the inbox cannot tell, so those words only say what a retry
+ * would risk.
+ *
  * No `code`, on purpose. The old inbox panel shows a reused key
  * (`IDEMPOTENCY_KEY_REUSED`) as "submitted with different text ... Edit the
- * reply to send it as a new message", and an edit sends under a new key: the
- * second send this refusal prevents. Without a code, both inbox pages show
- * these words, as they do the window-closed 403.
+ * reply to send it as a new message", and an edit sends under a new key.
+ * Without a code, both inbox pages show these words, as they do the
+ * window-closed 403.
  */
-function replyRouteChanged(): ConflictException {
+function replyRouteChanged(claimed: SupportChannel): ConflictException {
+  if (claimed === 'in_app') {
+    return new ConflictException(
+      "Not sent again: the earlier try in the member's app chat failed, so they have not seen this reply. A retry would now go another way, so send it as a new reply.",
+    );
+  }
+  const via = claimed === 'line_oa' ? 'LINE' : 'Messenger';
   return new ConflictException(
-    'Not sent again: an earlier try of this reply went by another route, and it may already have reached the member. Send it as a new reply only if they still need it.',
+    `Not sent again: the earlier try went by ${via} and may have reached the member. A retry would now go another way and could reach them twice.`,
   );
 }
 
@@ -2135,10 +2146,9 @@ export class SupportInboxService {
       // (the LINE retry key fences a LINE retry only), and the record would
       // name the old route. A failed in-app try never reached the member,
       // but its record would still name in-app, so it is refused the same
-      // way. Refused before the reclaim, so nothing changes.
-      if (retryChangesChannel(current.deliveryKind, input.deliveryKind)) {
-        throw replyRouteChanged();
-      }
+      // way. Refused before the reclaim, so the claim is left as it was.
+      const left = claimedChannelLeft(current.deliveryKind, input.deliveryKind);
+      if (left) throw replyRouteChanged(left);
       const reclaimed = await this.sendPort.reclaimFailedClaim({
         messageId: current.id,
         actorId: input.actorId,
