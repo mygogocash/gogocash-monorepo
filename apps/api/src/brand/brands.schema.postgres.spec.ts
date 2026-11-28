@@ -355,14 +355,41 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
         brand_name: '  Shopee Official  ',
         brand_slug: '  Shop  ',
         shop_slug: '  Shop  ',
+        default_country: '  TH  ',
+        logo: '  logo  ',
+        logo_circle: '  circle  ',
+        banner: '  banner  ',
+        description: '  about  ',
+        support_email: '  help@example.invalid  ',
+        support_url: '  https://help.example  ',
+        return_policy: '  returns  ',
+        shipping_policy: '  shipping  ',
       }),
     );
-    expect(await counts()).toEqual({ brands: 1, brand_routes: 0 });
+    await kept(() =>
+      insert('brand_routes', {
+        id: hex(101),
+        brand_id: hex(201),
+        integration_id: hex(301),
+        country: '  TH  ',
+      }),
+    );
+    expect(await counts()).toEqual({ brands: 1, brand_routes: 1 });
     expect((await brands())[0]).toMatchObject({
       brand_name: '  Shopee Official  ',
       brand_slug: '  Shop  ',
       shop_slug: '  Shop  ',
+      default_country: '  TH  ',
+      logo: '  logo  ',
+      logo_circle: '  circle  ',
+      banner: '  banner  ',
+      description: '  about  ',
+      support_email: '  help@example.invalid  ',
+      support_url: '  https://help.example  ',
+      return_policy: '  returns  ',
+      shipping_policy: '  shipping  ',
     });
+    expect((await routes())[0]).toMatchObject({ country: '  TH  ' });
   });
 
   it('refuses the same brand, country and integration with 23505 and brand_route_country_integration_unique', async () => {
