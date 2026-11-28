@@ -6,13 +6,14 @@
       "kind": "opening",
       "file": "admin/user-admin/user-admin-service.ts",
       "enclosing": "UserAdminService.changeOwnPassword",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "userAdmin"
       ],
       "collections": [],
       "sessionPassedTo": [
+        "AdminAccountsPort.changeAdminPassword",
         "this.adminActivity.appendRequired"
       ],
       "unresolved": false
