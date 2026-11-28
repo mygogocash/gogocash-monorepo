@@ -470,7 +470,7 @@ describe("the admin mock answers Give later with the switch off (#6151 S0)", () 
   });
 
   it("rejects page sizes outside 1 to 100 and unknown statuses", async () => {
-    for (const query of [
+    for (const query of <Record<string, string>[]>[
       { limit: "0" },
       { limit: "101" },
       { limit: "abc" },

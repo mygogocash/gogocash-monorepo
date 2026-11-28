@@ -32,11 +32,11 @@
 export const ADMIN_V2_POINT_GRANTS_PATH = "/point/admin-point-grants";
 
 export function adminV2PointGrantApprovePath(id: string): string {
-  return `${ADMIN_V2_POINT_GRANTS_PATH}/${id}/approve`;
+  return `${ADMIN_V2_POINT_GRANTS_PATH}/${encodeURIComponent(id)}/approve`;
 }
 
 export function adminV2PointGrantCancelPath(id: string): string {
-  return `${ADMIN_V2_POINT_GRANTS_PATH}/${id}/cancel`;
+  return `${ADMIN_V2_POINT_GRANTS_PATH}/${encodeURIComponent(id)}/cancel`;
 }
 
 export const ADMIN_V2_POINT_GRANTS_STATUSES = [
