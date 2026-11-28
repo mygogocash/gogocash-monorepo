@@ -172,7 +172,7 @@ export class ExploreService {
       this.shopFilter({ shopId, country: DEFAULT_COUNTRY }, now),
       XTRA_SHOP_COVERAGE_FIELDS,
       { cashbackRate: -1, _id: 1 },
-      0,
+      undefined,
       1,
     )) as unknown as XtraShopCoverageRow[];
     return rows[0] ?? null;

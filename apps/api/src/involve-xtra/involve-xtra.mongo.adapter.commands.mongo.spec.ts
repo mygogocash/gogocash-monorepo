@@ -214,6 +214,39 @@ describeLocalMongo(
       );
     });
 
+    it('findShops without skip matches coverage find().select().sort().limit().lean()', async () => {
+      const sort = { cashbackRate: -1, _id: 1 } as const;
+      const filter = { ...SHOP_FILTER, shopId: 1 };
+      const coverageFields =
+        'shopId shopName cashbackRate trackingLink offerId parentOfferName';
+      await expectSameWire(
+        'shop coverage',
+        async () => {
+          await shops.collection.insertOne({
+            source: INVOLVE_SHOP_SOURCE,
+            marketplace: INVOLVE_SHOP_MARKETPLACE,
+            shopId: 1,
+            shopName: 'Coverage Shop',
+            country: 'Thailand',
+            active: true,
+            periodEnd: null,
+            cashbackRate: 0.05,
+            trackingLink: 'https://invol.co/aff_cov',
+          });
+        },
+        () =>
+          (shops as Model<unknown>)
+            .find(filter)
+            .select(coverageFields)
+            .sort(sort)
+            .limit(1)
+            .lean()
+            .exec(),
+        () =>
+          adapter().findShops(filter, coverageFields, sort, undefined, 1),
+      );
+    });
+
     it('findShopsUnpaged matches find().select().lean()', async () => {
       const filter = { ...SHOP_FILTER, shopId: { $in: [1, 2] } };
       await expectSameWire(

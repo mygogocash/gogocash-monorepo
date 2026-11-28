@@ -78,6 +78,26 @@ describe('MongoInvolveXtraAdapter commands (#6398 Part 8)', () => {
     ]);
   });
 
+  it('findShops omits skip when skip is undefined (coverage read)', async () => {
+    const filter = { shopId: 1 };
+    const { chain, steps } = query([]);
+    const find = jest.fn(() => chain);
+    await adapterOf({ shops: { find } }).findShops(
+      filter,
+      'shopId trackingLink',
+      { cashbackRate: -1, _id: 1 },
+      undefined,
+      1,
+    );
+    expect(find).toHaveBeenCalledWith(filter);
+    expect(steps).toEqual([
+      ['select', ['shopId trackingLink']],
+      ['sort', [{ cashbackRate: -1, _id: 1 }]],
+      ['limit', [1]],
+      ['lean', []],
+    ]);
+  });
+
   it('findShopsUnpaged uses filter select lean without sort', async () => {
     const filter = { shopId: { $in: [1, 2] } };
     const { chain, steps } = query([]);

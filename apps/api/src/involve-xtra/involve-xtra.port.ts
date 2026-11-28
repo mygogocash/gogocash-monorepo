@@ -18,7 +18,7 @@ export abstract class InvolveXtraPort {
     filter: Record<string, unknown>,
     projection: string,
     sort: Record<string, 1 | -1>,
-    skip: number,
+    skip: number | undefined,
     limit: number,
   ): Promise<Record<string, unknown>[]>;
 

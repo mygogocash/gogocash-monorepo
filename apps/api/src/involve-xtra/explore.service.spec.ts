@@ -69,7 +69,7 @@ function makeExplorePort(
       shopModel.find(filter);
       shopModel.__chain.select(projection);
       shopModel.__chain.sort(sort);
-      shopModel.__chain.skip(skip);
+      if (skip !== undefined) shopModel.__chain.skip(skip);
       shopModel.__chain.limit(limit);
       return shopModel.__chain.exec();
     },
@@ -636,6 +636,7 @@ describe('ExploreService raw partner link (#3130)', () => {
       expect.arrayContaining([{ periodEnd: { $gte: NOW } }]),
     );
     expect(projectionOf(shopModel)).toContain('trackingLink');
+    expect(shopModel.__chain.skip).not.toHaveBeenCalled();
     expect(shopModel.__chain.limit).toHaveBeenCalledWith(1);
   });
 

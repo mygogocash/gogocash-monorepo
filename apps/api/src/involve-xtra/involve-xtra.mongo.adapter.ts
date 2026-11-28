@@ -52,17 +52,15 @@ export class MongoInvolveXtraAdapter extends InvolveXtraPort {
     filter: Record<string, unknown>,
     projection: string,
     sort: Record<string, 1 | -1>,
-    skip: number,
+    skip: number | undefined,
     limit: number,
   ): Promise<Record<string, unknown>[]> {
-    const rows = await this.shopModel
+    let query = this.shopModel
       .find(filter as never)
       .select(projection)
-      .sort(sort)
-      .skip(skip)
-      .limit(limit)
-      .lean()
-      .exec();
+      .sort(sort);
+    if (skip !== undefined) query = query.skip(skip);
+    const rows = await query.limit(limit).lean().exec();
     return rows as unknown as Record<string, unknown>[];
   }
 
