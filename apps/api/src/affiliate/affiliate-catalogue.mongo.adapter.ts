@@ -1,6 +1,6 @@
 import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { ClientSession, Model } from 'mongoose';
+import type { ClientSession, Model, QueryFilter } from 'mongoose';
 
 import type { AdminV2MaxCapCurrency } from '@gogocash/contracts';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
@@ -23,37 +23,17 @@ import {
 } from './catalogue-visibility';
 import { PartnerFeedBaseline } from './schemas/partner-feed-baseline.schema';
 
-/**
- * The Offer model calls this adapter makes, read loosely: the filters and
- * updates are built here, call for call as `catalogue-visibility.ts` and
- * `cap-currency-guard.ts` sent them before #6398 Part 7a. Each call looks the
- * method up on the model when it runs, so a spec's spy on the model sees it.
- */
-type OfferCalls = {
-  find(
-    filter: Record<string, unknown>,
-    projection: unknown,
-    ...sessionExtra: { session?: ClientSession }[]
-  ): { lean(): PromiseLike<unknown[]> };
-  updateOne(
-    filter: Record<string, unknown>,
-    update: Record<string, unknown>,
-    options?: Record<string, unknown>,
-  ): PromiseLike<{ matchedCount?: number } | null | undefined>;
-  updateMany(
-    filter: Record<string, unknown>,
-    update: Record<string, unknown>,
-    ...sessionExtra: { session?: ClientSession }[]
-  ): PromiseLike<unknown>;
-};
-
 /** The hide sweep hands a session as a trailing argument, or none at all. */
-function sessionExtra(session?: ClientSession): { session?: ClientSession }[] {
+function sessionExtra(
+  session?: ClientSession,
+): [] | [{ session: ClientSession }] {
   return session ? [{ session }] : [];
 }
 
 /** The guard's writes take `{ session }`, or `{}` without one. */
-function sessionOptions(session?: ClientSession): Record<string, unknown> {
+function sessionOptions(
+  session?: ClientSession,
+): { session: ClientSession } | Record<string, never> {
   return session ? { session } : {};
 }
 
@@ -95,8 +75,10 @@ function matched(
 /**
  * `AffiliateCataloguePort` on MongoDB (#6398 Part 7a). The 13 calls are the
  * ones `catalogue-visibility.ts` and `cap-currency-guard.ts` sent before the
- * move: the same filters, projections, updates, options and order. A store
- * error is rethrown as the driver raised it.
+ * move: the same filters, projections, updates, options and order. Each is
+ * made on the injected model itself, looked up when it runs, so a spec's spy
+ * on the model sees it and the call-sites scan counts it. A store error is
+ * rethrown as the driver raised it.
  */
 @Injectable()
 export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
@@ -106,10 +88,6 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
     private readonly feedBaselines: Model<PartnerFeedBaseline>,
   ) {
     super();
-  }
-
-  private offers(): OfferCalls {
-    return this.offerModel as unknown as OfferCalls;
   }
 
   async readFeedBaseline(source: CatalogueSweepSource): Promise<unknown> {
@@ -148,7 +126,7 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
     session?: ClientSession;
   }): Promise<CatalogueSweepRow[]> {
     const extra = sessionExtra(input.session);
-    const newlyHidden = (await this.offers()
+    const newlyHidden = (await this.offerModel
       .find(
         { ...input.filter, partner_availability: { $ne: 'unavailable' } },
         SWEEP_PROJECTION,
@@ -158,7 +136,7 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
     const rows = Array.isArray(newlyHidden) ? newlyHidden : [];
     if (rows.length > 0) {
       const ids = rows.map((row) => row._id);
-      await this.offers().updateMany(
+      await this.offerModel.updateMany(
         { _id: { $in: ids }, ...ACTIVE_OFFER_FILTER },
         {
           $set: {
@@ -173,7 +151,7 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
         },
         ...extra,
       );
-      await this.offers().updateMany(
+      await this.offerModel.updateMany(
         { _id: { $in: ids }, partner_availability: { $ne: 'unavailable' } },
         {
           $set: {
@@ -189,7 +167,7 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
         ...extra,
       );
     }
-    await this.offers().updateMany(
+    await this.offerModel.updateMany(
       input.filter,
       { $set: input.patch },
       ...extra,
@@ -201,7 +179,7 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
     programId: unknown,
     session?: ClientSession,
   ): Promise<void> {
-    await this.offers().updateOne(
+    await this.offerModel.updateOne(
       { _id: programId },
       { $unset: { [PARTNER_CURRENCY_HELD_FIELD]: 1 } },
       sessionOptions(session),
@@ -214,7 +192,7 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
     session?: ClientSession,
   ): Promise<boolean> {
     return matched(
-      await this.offers().updateOne(
+      await this.offerModel.updateOne(
         { _id: programId, ...PROGRAM_HAS_NO_CAP_FILTER },
         {
           $set: { currency: partnerCurrency },
@@ -235,7 +213,7 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
     session?: ClientSession,
   ): Promise<boolean> {
     return matched(
-      await this.offers().updateOne(
+      await this.offerModel.updateOne(
         { _id: programId, [CAP_CURRENCY_FIELD]: { $in: [null] } },
         { $set: { [CAP_CURRENCY_FIELD]: capCurrency } },
         sessionOptions(session),
@@ -253,7 +231,7 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
     session?: ClientSession,
   ): Promise<boolean> {
     return matched(
-      await this.offers().updateOne(
+      await this.offerModel.updateOne(
         {
           _id: input.programId,
           // A program stored without a currency is matched by null.
@@ -284,9 +262,12 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
     offerId: number;
     sources: readonly (string | null)[];
   }): Promise<CapCurrencyProgramRow[]> {
-    return (await this.offers()
+    return (await this.offerModel
       .find(
-        { offer_id: input.offerId, source: { $in: [...input.sources] } },
+        {
+          offer_id: input.offerId,
+          source: { $in: [...input.sources] },
+        } as QueryFilter<Offer>,
         { ...CAP_PROGRAM_PROJECTION },
       )
       .lean()) as CapCurrencyProgramRow[];
@@ -299,7 +280,7 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
   ): Promise<boolean> {
     const field = `${PARTNER_CURRENCY_HELD_FIELD}.${mark}`;
     return matched(
-      await this.offers().updateOne(
+      await this.offerModel.updateOne(
         { ...heldRecordFilter(record), [field]: { $in: [null] } },
         { $set: { [field]: at } },
       ),
@@ -312,7 +293,7 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
     at: Date,
   ): Promise<void> {
     const field = `${PARTNER_CURRENCY_HELD_FIELD}.${mark}`;
-    await this.offers().updateOne(
+    await this.offerModel.updateOne(
       { ...heldRecordFilter(record), [field]: at },
       { $unset: { [field]: 1 } },
     );
