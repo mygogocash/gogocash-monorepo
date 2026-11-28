@@ -52,10 +52,14 @@ function approvalGrant(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function errorPaths(doc: Record<string, unknown>): string[] {
+async function errorPaths(doc: Record<string, unknown>): Promise<string[]> {
   const Model = grantModel();
-  const error = new Model(doc).validateSync();
-  return error ? Object.keys(error.errors) : [];
+  try {
+    await new Model(doc).validate();
+    return [];
+  } catch (error) {
+    return Object.keys((error as { errors: Record<string, unknown> }).errors);
+  }
 }
 
 describe('AdminPointGrant collection', () => {
@@ -136,14 +140,14 @@ describe('AdminPointGrant indexes', () => {
 });
 
 describe('AdminPointGrant fields', () => {
-  it('accepts a give-later grant and a wait-for-approval grant', () => {
-    expect(errorPaths(laterGrant())).toEqual([]);
-    expect(errorPaths(approvalGrant())).toEqual([]);
+  it('accepts a give-later grant and a wait-for-approval grant', async () => {
+    expect(await errorPaths(laterGrant())).toEqual([]);
+    expect(await errorPaths(approvalGrant())).toEqual([]);
   });
 
-  it('accepts a finished grant with its approval, ledger and lease fields', () => {
+  it('accepts a finished grant with its approval, ledger and lease fields', async () => {
     expect(
-      errorPaths(
+      await errorPaths(
         laterGrant({
           status: 'given',
           approved_by: 'admin-9',
@@ -156,7 +160,7 @@ describe('AdminPointGrant fields', () => {
       ),
     ).toEqual([]);
     expect(
-      errorPaths(
+      await errorPaths(
         laterGrant({
           status: 'could_not_give',
           failure_reason: 'wallet_frozen',
@@ -164,7 +168,7 @@ describe('AdminPointGrant fields', () => {
       ),
     ).toEqual([]);
     expect(
-      errorPaths(
+      await errorPaths(
         laterGrant({
           status: 'cancelled',
           cancelled_by: 'admin-9',
@@ -178,94 +182,105 @@ describe('AdminPointGrant fields', () => {
 
   it.each(['status', 'when', 'user_id', 'point_name', 'points', 'action'])(
     'requires %s',
-    (field) => {
+    async (field) => {
       const doc: Record<string, unknown> = laterGrant();
       delete doc[field];
-      expect(errorPaths(doc)).toContain(field);
+      expect(await errorPaths(doc)).toContain(field);
     },
   );
 
   it.each(['idempotency_key', 'asked_by', 'asked_by_name'])(
     'requires %s',
-    (field) => {
+    async (field) => {
       const doc: Record<string, unknown> = laterGrant();
       delete doc[field];
-      expect(errorPaths(doc)).toContain(field);
+      expect(await errorPaths(doc)).toContain(field);
     },
   );
 
-  it('refuses a status or a when the contract does not name', () => {
-    expect(errorPaths(laterGrant({ status: 'paid' }))).toContain('status');
-    expect(errorPaths(laterGrant({ when: 'now' }))).toContain('when');
+  it('refuses a status or a when the contract does not name', async () => {
+    expect(await errorPaths(laterGrant({ status: 'paid' }))).toContain(
+      'status',
+    );
+    expect(await errorPaths(laterGrant({ when: 'now' }))).toContain('when');
   });
 
-  it('refuses a failure reason the contract does not name', () => {
+  it('refuses a failure reason the contract does not name', async () => {
     expect(
-      errorPaths(
+      await errorPaths(
         laterGrant({ status: 'could_not_give', failure_reason: 'unknown' }),
       ),
     ).toContain('failure_reason');
   });
 
-  it('requires give_at for later and forbids it for approval', () => {
+  it('requires give_at for later and forbids it for approval', async () => {
     const { give_at: _giveAt, ...withoutGiveAt } = laterGrant();
-    expect(errorPaths(withoutGiveAt)).toContain('give_at');
-    expect(errorPaths(approvalGrant({ give_at: LATER }))).toContain('give_at');
-  });
-
-  it('keeps points to whole numbers from 1 to 10,000,000', () => {
-    expect(errorPaths(laterGrant({ points: 1 }))).toEqual([]);
-    expect(errorPaths(laterGrant({ points: 10_000_000 }))).toEqual([]);
-    expect(errorPaths(laterGrant({ points: 0 }))).toContain('points');
-    expect(errorPaths(laterGrant({ points: 10_000_001 }))).toContain('points');
-    expect(errorPaths(laterGrant({ points: 1.5 }))).toContain('points');
-    expect(errorPaths(laterGrant({ points: -5 }))).toContain('points');
-  });
-
-  it('keeps point_name to 1 to 120 characters with no control character', () => {
-    expect(errorPaths(laterGrant({ point_name: 'a'.repeat(120) }))).toEqual([]);
-    expect(errorPaths(laterGrant({ point_name: 'a'.repeat(121) }))).toContain(
-      'point_name',
-    );
-    expect(errorPaths(laterGrant({ point_name: '' }))).toContain('point_name');
-    expect(errorPaths(laterGrant({ point_name: 'bad\u0007name' }))).toContain(
-      'point_name',
-    );
-    expect(errorPaths(laterGrant({ point_name: 'bad\nname' }))).toContain(
-      'point_name',
+    expect(await errorPaths(withoutGiveAt)).toContain('give_at');
+    expect(await errorPaths(approvalGrant({ give_at: LATER }))).toContain(
+      'give_at',
     );
   });
 
-  it('keeps the command key to the Give now charset and 128 characters', () => {
+  it('keeps points to whole numbers from 1 to 10,000,000', async () => {
+    expect(await errorPaths(laterGrant({ points: 1 }))).toEqual([]);
+    expect(await errorPaths(laterGrant({ points: 10_000_000 }))).toEqual([]);
+    expect(await errorPaths(laterGrant({ points: 0 }))).toContain('points');
+    expect(await errorPaths(laterGrant({ points: 10_000_001 }))).toContain(
+      'points',
+    );
+    expect(await errorPaths(laterGrant({ points: 1.5 }))).toContain('points');
+    expect(await errorPaths(laterGrant({ points: -5 }))).toContain('points');
+  });
+
+  it('keeps point_name to 1 to 120 characters with no control character', async () => {
     expect(
-      errorPaths(laterGrant({ idempotency_key: 'a'.repeat(128) })),
+      await errorPaths(laterGrant({ point_name: 'a'.repeat(120) })),
     ).toEqual([]);
-    expect(errorPaths(laterGrant({ idempotency_key: 'Aa0._:-' }))).toEqual([]);
     expect(
-      errorPaths(laterGrant({ idempotency_key: 'a'.repeat(129) })),
-    ).toContain('idempotency_key');
-    expect(errorPaths(laterGrant({ idempotency_key: 'has space' }))).toContain(
-      'idempotency_key',
+      await errorPaths(laterGrant({ point_name: 'a'.repeat(121) })),
+    ).toContain('point_name');
+    expect(await errorPaths(laterGrant({ point_name: '' }))).toContain(
+      'point_name',
     );
-    expect(errorPaths(laterGrant({ idempotency_key: '' }))).toContain(
+    expect(
+      await errorPaths(laterGrant({ point_name: 'bad\u0007name' })),
+    ).toContain('point_name');
+    expect(await errorPaths(laterGrant({ point_name: 'bad\nname' }))).toContain(
+      'point_name',
+    );
+  });
+
+  it('keeps the command key to the Give now charset and 128 characters', async () => {
+    expect(
+      await errorPaths(laterGrant({ idempotency_key: 'a'.repeat(128) })),
+    ).toEqual([]);
+    expect(
+      await errorPaths(laterGrant({ idempotency_key: 'Aa0._:-' })),
+    ).toEqual([]);
+    expect(
+      await errorPaths(laterGrant({ idempotency_key: 'a'.repeat(129) })),
+    ).toContain('idempotency_key');
+    expect(
+      await errorPaths(laterGrant({ idempotency_key: 'has space' })),
+    ).toContain('idempotency_key');
+    expect(await errorPaths(laterGrant({ idempotency_key: '' }))).toContain(
       'idempotency_key',
     );
   });
 
-  it('keeps a cancel reason to 200 characters', () => {
+  it('keeps a cancel reason to 200 characters', async () => {
     expect(
-      errorPaths(laterGrant({ cancel_reason: 'x'.repeat(201) })),
+      await errorPaths(laterGrant({ cancel_reason: 'x'.repeat(201) })),
     ).toContain('cancel_reason');
   });
 
   it('stamps created_at and updated_at itself', () => {
-    const Model = grantModel();
-    const { created_at: _c, updated_at: _u, ...rest } = laterGrant();
-    const doc = new Model(rest);
-    expect(Object.keys(Model.schema.paths)).toEqual(
-      expect.arrayContaining(['created_at', 'updated_at']),
-    );
-    expect(doc.validateSync()).toBeUndefined();
+    expect(AdminPointGrantSchema.get('timestamps')).toEqual({
+      createdAt: 'created_at',
+      updatedAt: 'updated_at',
+    });
+    expect(AdminPointGrantSchema.path('created_at')).toBeDefined();
+    expect(AdminPointGrantSchema.path('updated_at')).toBeDefined();
   });
 });
 
