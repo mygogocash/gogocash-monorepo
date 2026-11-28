@@ -59,6 +59,8 @@ const REAL_TABLES = [
   // 0013 (#6416 Part 1c): one heartbeat per service, one health row per flow.
   'scheduler_heartbeats',
   'scheduled_flow_health',
+  // 0014 (#6412 Part 5a): the offer catalogue. Two unique keys, no other index.
+  'offers',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',

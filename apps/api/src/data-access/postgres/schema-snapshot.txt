@@ -289,6 +289,162 @@ table market_home_layout
   constraint uniq_market_home_layout UNIQUE (market)
   index market_home_layout_pkey CREATE UNIQUE INDEX market_home_layout_pkey ON <schema>.market_home_layout USING btree (id)
   index uniq_market_home_layout CREATE UNIQUE INDEX uniq_market_home_layout ON <schema>.market_home_layout USING btree (market)
+table offers
+  column id text COLLATE "C" NOT NULL
+  column offer_id bigint
+  column merchant_id bigint
+  column offer_name text NOT NULL
+  column description text
+  column preview_url text
+  column merchant_domains text[]
+  column shop_now_url text
+  column allows_deep_linking boolean
+  column is_require_approval integer DEFAULT 0
+  column currency text
+  column cap_currency text COLLATE "C"
+  column logo text
+  column logo_asset jsonb
+  column lookup_value text
+  column validation_terms integer
+  column payment_terms integer
+  column tracking_period_mode text COLLATE "C" DEFAULT 'auto'::text
+  column tracking_mode text COLLATE "C"
+  column confirm_mode text COLLATE "C"
+  column tracking_days integer
+  column confirm_days integer
+  column flow_type text COLLATE "C" DEFAULT 'three_step'::text
+  column tracking_subtitle text
+  column confirm_subtitle text
+  column datetime_updated timestamp with time zone
+  column datetime_created timestamp with time zone
+  column marketplace_store_offer boolean DEFAULT false
+  column categories text
+  column categories_normalized text
+  column countries text
+  column countries_iso text[]
+  column commissions jsonb
+  column special_commissions jsonb
+  column tracking_link text
+  column provider_offer_id bigint
+  column provider_merchant_id bigint
+  column manual_policy_reserved_by_offer_id bigint
+  column commission_tracking text
+  column tracking_type text
+  column directory_page text
+  column logo_desktop text
+  column logo_mobile text
+  column offer_name_display text
+  column brand_color text
+  column banner text
+  column banner_asset jsonb
+  column logo_circle text
+  column disabled boolean
+  column commission_store exact_decimal
+  column fee_mode text COLLATE "C"
+  column competitor_rates jsonb DEFAULT '[]'::jsonb
+  column max_cap exact_decimal
+  column banner_mobile text
+  column type text
+  column extra_store boolean
+  column extra_store_sort integer
+  column extra_point integer DEFAULT 1
+  column product_type jsonb
+  column all_product_types boolean
+  column upsize_start_date text
+  column upsize_end_date text
+  column upsize_start_time text
+  column upsize_end_time text
+  column upsize_special_commission exact_decimal
+  column upsize_max_cap exact_decimal
+  column partner_currency_held jsonb
+  column upsize_all_product_types boolean
+  column upsize_product_types jsonb
+  column source text COLLATE "C" DEFAULT 'involve'::text
+  column sync_mode text COLLATE "C"
+  column provider_external_id text COLLATE "C"
+  column partner_display_name text
+  column partner_description text
+  column partner_availability text COLLATE "C" DEFAULT 'unknown'::text
+  column partner_last_synced_at timestamp with time zone
+  column partner_last_sync_state text COLLATE "C" DEFAULT 'never'::text
+  column partner_last_sync_error text
+  column partner_hidden_reason text COLLATE "C"
+  column partner_hidden_at timestamp with time zone
+  column partner_hidden_by_type text COLLATE "C"
+  column partner_hidden_by_id text
+  column partner_hidden_by_label text
+  column partner_hidden_was_live boolean
+  column tracking_hop_class text COLLATE "C"
+  column tracking_hop_probed_at timestamp with time zone
+  column tracking_hop_status integer
+  column tracking_hop_host text
+  column tracking_hop_error text
+  column tracking_hop_remap_previous_offer_id bigint
+  column tracking_hop_remap_next_offer_id bigint
+  column tracking_relinked_at timestamp with time zone
+  column tracking_relink_from_offer_id bigint
+  column tracking_relink_to_offer_id bigint
+  column tracking_liveness_applied_by_type text COLLATE "C"
+  column tracking_liveness_applied_by_id text
+  column tracking_liveness_applied_by_label text
+  column tracking_liveness_applied_at timestamp with time zone
+  column tracking_liveness_unhide_override_reason text
+  column tracking_liveness_skip_auto_hide boolean
+  column cashback_allowed boolean
+  column consecutive_mint_failures integer
+  column mint_circuit_last_failure_at timestamp with time zone
+  column mint_circuit_updated_at timestamp with time zone
+  column affiliate_network_id text
+  column deeplink_store_id text
+  column status text COLLATE "C" DEFAULT 'approved'::text
+  column reviewed_by text
+  column reviewed_at timestamp with time zone
+  column rejection_reason text
+  column ops_alerted_at timestamp with time zone
+  column brand_id text COLLATE "C"
+  column is_global boolean DEFAULT false
+  column is_platform boolean DEFAULT false
+  column default_country text
+  column policy_category_id text
+  column custom_terms text
+  column note_to_user text
+  column app_deeplink text
+  column offer_display_tags jsonb
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint offers_brand_id_objectid CHECK (brand_id IS NULL OR brand_id ~ '^[0-9a-f]{24}$'::text)
+  constraint offers_cap_currency_check CHECK (cap_currency IS NULL OR (cap_currency = ANY (ARRAY['THB'::text, 'USD'::text])))
+  constraint offers_confirm_mode_check CHECK (confirm_mode IS NULL OR (confirm_mode = ANY (ARRAY['auto'::text, 'manual'::text])))
+  constraint offers_fee_mode_check CHECK (fee_mode IS NULL OR (fee_mode = ANY (ARRAY['auto'::text, 'manual'::text])))
+  constraint offers_flow_type_check CHECK (flow_type IS NULL OR (flow_type = ANY (ARRAY['three_step'::text, 'two_step'::text])))
+  constraint offers_id_not_null NOT NULL id
+  constraint offers_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint offers_offer_name_not_null NOT NULL offer_name
+  constraint offers_partner_availability_check CHECK (partner_availability IS NULL OR (partner_availability = ANY (ARRAY['unknown'::text, 'available'::text, 'unavailable'::text])))
+  constraint offers_partner_description_len CHECK (partner_description IS NULL OR char_length(partner_description) <= 4000)
+  constraint offers_partner_display_name_len CHECK (partner_display_name IS NULL OR char_length(partner_display_name) <= 300)
+  constraint offers_partner_hidden_by_id_len CHECK (partner_hidden_by_id IS NULL OR char_length(partner_hidden_by_id) <= 128)
+  constraint offers_partner_hidden_by_label_len CHECK (partner_hidden_by_label IS NULL OR char_length(partner_hidden_by_label) <= 320)
+  constraint offers_partner_hidden_by_type_check CHECK (partner_hidden_by_type IS NULL OR (partner_hidden_by_type = ANY (ARRAY['admin'::text, 'system'::text])))
+  constraint offers_partner_hidden_reason_check CHECK (partner_hidden_reason IS NULL OR (partner_hidden_reason = ANY (ARRAY['partner_dropped'::text, 'link_paused'::text, 'mint_failures'::text])))
+  constraint offers_partner_last_sync_error_len CHECK (partner_last_sync_error IS NULL OR char_length(partner_last_sync_error) <= 1000)
+  constraint offers_partner_last_sync_state_check CHECK (partner_last_sync_state IS NULL OR (partner_last_sync_state = ANY (ARRAY['never'::text, 'succeeded'::text, 'failed'::text])))
+  constraint offers_pkey PRIMARY KEY (id)
+  constraint offers_source_check CHECK (source IS NULL OR (source = ANY (ARRAY['involve'::text, 'optimise'::text, 'manual'::text, 'accesstrade'::text, 'impact'::text])))
+  constraint offers_status_check CHECK (status IS NULL OR (status = ANY (ARRAY['pending_review'::text, 'approved'::text, 'rejected'::text])))
+  constraint offers_sync_mode_check CHECK (sync_mode IS NULL OR (sync_mode = ANY (ARRAY['manual'::text, 'managed'::text])))
+  constraint offers_tracking_hop_class_check CHECK (tracking_hop_class IS NULL OR (tracking_hop_class = ANY (ARRAY['merchant'::text, 'paused_interstitial'::text, 'identity_remap'::text, 'unknown'::text])))
+  constraint offers_tracking_hop_error_len CHECK (tracking_hop_error IS NULL OR char_length(tracking_hop_error) <= 200)
+  constraint offers_tracking_hop_host_len CHECK (tracking_hop_host IS NULL OR char_length(tracking_hop_host) <= 253)
+  constraint offers_tracking_liveness_applied_by_id_len CHECK (tracking_liveness_applied_by_id IS NULL OR char_length(tracking_liveness_applied_by_id) <= 128)
+  constraint offers_tracking_liveness_applied_by_label_len CHECK (tracking_liveness_applied_by_label IS NULL OR char_length(tracking_liveness_applied_by_label) <= 320)
+  constraint offers_tracking_liveness_applied_by_type_check CHECK (tracking_liveness_applied_by_type IS NULL OR (tracking_liveness_applied_by_type = ANY (ARRAY['admin'::text, 'system'::text])))
+  constraint offers_tracking_liveness_unhide_override_reason_len CHECK (tracking_liveness_unhide_override_reason IS NULL OR char_length(tracking_liveness_unhide_override_reason) <= 500)
+  constraint offers_tracking_mode_check CHECK (tracking_mode IS NULL OR (tracking_mode = ANY (ARRAY['auto'::text, 'manual'::text])))
+  constraint offers_tracking_period_mode_check CHECK (tracking_period_mode IS NULL OR (tracking_period_mode = ANY (ARRAY['auto'::text, 'manual'::text])))
+  index offer_source_provider_external_identity_unique CREATE UNIQUE INDEX offer_source_provider_external_identity_unique ON <schema>.offers USING btree (source, provider_external_id) NULLS NOT DISTINCT WHERE (provider_external_id IS NOT NULL)
+  index offers_pkey CREATE UNIQUE INDEX offers_pkey ON <schema>.offers USING btree (id)
+  index source_1_offer_id_1 CREATE UNIQUE INDEX source_1_offer_id_1 ON <schema>.offers USING btree (source, offer_id) NULLS NOT DISTINCT
 table ops_alert_deliveries
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column event_key text COLLATE "C" NOT NULL
