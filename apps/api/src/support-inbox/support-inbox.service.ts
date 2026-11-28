@@ -1294,11 +1294,11 @@ export class SupportInboxService {
    * caller that passes no market scope is never read as head office.
    */
   private async planLateMessengerReply(
-    thread: SupportThreadDocument,
+    thread: SupportInboxStoredChat,
     access: AdminGeoAccess | undefined,
   ): Promise<LateMessengerRoute | null> {
-    if (!access || !thread.gogocash_user_id) return null;
-    const asked = String(thread.gogocash_user_id);
+    const asked = linkText(thread.link);
+    if (!access || !asked) return null;
     if (!EXACT_OBJECT_ID_HEX.test(asked)) return null;
     let kept: Types.ObjectId;
     try {
