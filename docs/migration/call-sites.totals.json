@@ -9,10 +9,10 @@
     "populate calls": "Calls counted by the scan of #6362 as `populate`."
   },
   "counts": {
-    "model calls": 2517,
+    "model calls": 2516,
     "model calls that pass a session": 427,
-    "injected models": 786,
-    "files that inject models": 267,
+    "injected models": 783,
+    "files that inject models": 265,
     "raw driver rows": 240,
     "aggregation rows": 119,
     "populate calls": 33
@@ -40,7 +40,7 @@
     },
     {
       "method": "findById",
-      "calls": 243,
+      "calls": 242,
       "inTransaction": 29
     },
     {

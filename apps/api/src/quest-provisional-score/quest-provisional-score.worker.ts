@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 
-import { Injectable, Logger } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import { Connection, Model } from 'mongoose';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { TransactionPort } from 'src/data-access/transaction.port';
 
 import {
   provisionalScoreConsumerEnabled,
@@ -15,9 +15,9 @@ import {
   QuestProvisionalScoreService,
 } from './quest-provisional-score.service';
 import {
-  QuestProvisionalScoreJob,
-  QuestProvisionalScoreJobDocument,
-} from './schemas/quest-provisional-score-job.schema';
+  QuestProvisionalScoreQueuePort,
+  type ClaimedScoreJob,
+} from './quest-provisional-score.queue.port';
 
 const JOB_LEASE_MS = 30_000;
 
@@ -26,10 +26,15 @@ export class QuestProvisionalScoreWorker {
   private readonly logger = new Logger(QuestProvisionalScoreWorker.name);
   private draining = false;
 
+  /**
+   * Nest injects the queue port and the transaction port (#6403 Part 5);
+   * neither is optional, so a context without them fails at boot.
+   */
   constructor(
-    @InjectConnection() private readonly connection: Connection,
-    @InjectModel(QuestProvisionalScoreJob.name)
-    private readonly jobModel: Model<QuestProvisionalScoreJobDocument>,
+    @Inject(QuestProvisionalScoreQueuePort)
+    private readonly jobs: QuestProvisionalScoreQueuePort,
+    @Inject(TransactionPort)
+    private readonly transactions: TransactionPort,
     private readonly scoreService: QuestProvisionalScoreService,
     private readonly coordinator: QuestProvisionalScoreCoordinator,
   ) {}
@@ -61,37 +66,11 @@ export class QuestProvisionalScoreWorker {
       return false;
     }
     const leaseToken = randomUUID();
-    const job = await this.jobModel.findOneAndUpdate(
-      {
-        $or: [
-          {
-            status: 'pending',
-            $or: [
-              { available_at: { $lte: now } },
-              { available_at: { $exists: false } },
-            ],
-          },
-          {
-            status: 'retryable',
-            $or: [
-              { available_at: { $lte: now } },
-              { available_at: { $exists: false } },
-            ],
-          },
-          { status: 'leased', lease_expires_at: { $lte: now } },
-        ],
-      },
-      {
-        $set: {
-          status: 'leased',
-          lease_token: leaseToken,
-          lease_expires_at: new Date(now.getTime() + JOB_LEASE_MS),
-        },
-        $inc: { attempts: 1 },
-        $unset: { last_error_code: 1 },
-      },
-      { returnDocument: 'after', sort: { createdAt: 1, _id: 1 } },
-    );
+    const job = await this.jobs.claimNextJob({
+      now,
+      leaseToken,
+      leaseExpiresAt: new Date(now.getTime() + JOB_LEASE_MS),
+    });
     if (!job) return false;
 
     try {
@@ -126,62 +105,39 @@ export class QuestProvisionalScoreWorker {
             ? { transitionVersion }
             : {},
         );
-        await this.jobModel.updateOne(
-          { _id: job._id, status: 'leased', lease_token: leaseToken },
-          {
-            $set: {
-              status: 'superseded',
-              completed_at: new Date(),
-              last_error_code: 'source_snapshot_superseded',
-            },
-            $unset: { lease_token: 1, lease_expires_at: 1 },
-          },
-        );
+        await this.jobs.markJobSuperseded(job._id, leaseToken, new Date());
         return true;
       }
 
-      const session = await this.connection.startSession();
-      try {
-        await session.withTransaction(async () => {
-          const owned = await this.jobModel.findOne(
-            { _id: job._id, status: 'leased', lease_token: leaseToken },
-            null,
-            { session },
-          );
-          if (!owned) throw new Error('Quest score job lease was lost.');
-          await this.scoreService.applyPreparedInSession(prepared, session);
-          const completed = await this.jobModel.updateOne(
-            { _id: job._id, status: 'leased', lease_token: leaseToken },
-            {
-              $set: { status: 'completed', completed_at: new Date() },
-              $unset: {
-                lease_token: 1,
-                lease_expires_at: 1,
-                last_error_code: 1,
-              },
-            },
-            { session },
-          );
-          if (completed.matchedCount !== 1) {
-            throw new Error('Quest score job completion CAS was lost.');
-          }
-        });
-      } finally {
-        await session.endSession();
-      }
+      await this.transactions.run(async (tx) => {
+        const owned = await this.jobs.findOwnedJob(job._id, leaseToken, tx);
+        if (!owned) throw new Error('Quest score job lease was lost.');
+        // `applyPreparedInSession` still takes a MongoDB session (#6968's
+        // recorded step 51 writes through it inside the transaction), so the
+        // run's token hands its session over: the named exception the lint
+        // lists for this file.
+        await this.scoreService.applyPreparedInSession(
+          prepared,
+          mongoSessionOf(tx),
+        );
+        const completed = await this.jobs.completeJobInTransaction(
+          job._id,
+          leaseToken,
+          new Date(),
+          tx,
+        );
+        if (!completed) {
+          throw new Error('Quest score job completion CAS was lost.');
+        }
+      });
       return true;
     } catch (error) {
       if (error instanceof QuestProvisionalScoreQuarantineError) {
-        await this.jobModel.updateOne(
-          { _id: job._id, status: 'leased', lease_token: leaseToken },
-          {
-            $set: {
-              status: 'quarantined',
-              completed_at: new Date(),
-              last_error_code: safeCode(error.code),
-            },
-            $unset: { lease_token: 1, lease_expires_at: 1 },
-          },
+        await this.jobs.quarantineJob(
+          job._id,
+          leaseToken,
+          safeCode(error.code),
+          new Date(),
         );
         return true;
       }
@@ -189,17 +145,7 @@ export class QuestProvisionalScoreWorker {
       const retryAt = new Date(
         Date.now() + Math.min(300_000, 1_000 * 2 ** Math.min(8, attempts - 1)),
       );
-      await this.jobModel.updateOne(
-        { _id: job._id, status: 'leased', lease_token: leaseToken },
-        {
-          $set: {
-            status: 'retryable',
-            available_at: retryAt,
-            last_error_code: 'internal_processing_error',
-          },
-          $unset: { lease_token: 1, lease_expires_at: 1 },
-        },
-      );
+      await this.jobs.retryJob(job._id, leaseToken, retryAt);
       this.logger.error(
         'quest_provisional_score_job_retryable code=internal_processing_error',
       );
@@ -208,26 +154,17 @@ export class QuestProvisionalScoreWorker {
   }
 
   private async completeOutsideTransaction(
-    job: QuestProvisionalScoreJobDocument,
+    job: ClaimedScoreJob,
     leaseToken: string,
     observationCode?: string,
   ): Promise<void> {
-    const completed = await this.jobModel.updateOne(
-      { _id: job._id, status: 'leased', lease_token: leaseToken },
-      {
-        $set: {
-          status: 'completed',
-          completed_at: new Date(),
-          ...(observationCode ? { last_error_code: observationCode } : {}),
-        },
-        $unset: {
-          lease_token: 1,
-          lease_expires_at: 1,
-          ...(observationCode ? {} : { last_error_code: 1 }),
-        },
-      },
+    const completed = await this.jobs.completeJob(
+      job._id,
+      leaseToken,
+      new Date(),
+      observationCode,
     );
-    if (completed.matchedCount !== 1) {
+    if (!completed) {
       throw new Error('Quest score job completion CAS was lost.');
     }
   }

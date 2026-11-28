@@ -382,6 +382,18 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // clock inside the adapter.
   'quest-provisional-score/quest-provisional-score.service.ts',
   'quest-provisional-score/quest-provisional-score.point-refresh.ts',
+  // #6403 Part 5: four files. The read service reads through
+  // QuestProvisionalScoreBoardPort; the prize check, the coordinator and the
+  // worker through QuestProvisionalScoreQueuePort, and the worker's drain runs
+  // on TransactionPort.run. Quest, Conversion, the jobs, the leases, the score
+  // states and the projections are injected only inside the two adapters. The
+  // worker hands its run's session to the score service: the one named
+  // exception below. The operator runtime, the startup guard and the index
+  // files stay out until their own parts.
+  'quest-provisional-score/quest-provisional-score.read.service.ts',
+  'quest-provisional-score/quest-prize-confirmation.service.ts',
+  'quest-provisional-score/quest-provisional-score.coordinator.ts',
+  'quest-provisional-score/quest-provisional-score.worker.ts',
   // #6402 Part 17: one file and one folder. The admin invite and password
   // reset service reads and writes the admin accounts, the invite and reset
   // tokens and the invite states only through AdminInvitePort, and a reset
@@ -782,6 +794,13 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "A password reset writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the reset's transaction (appendResetActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6403 Part 5
+  {
+    file: 'quest-provisional-score/quest-provisional-score.worker.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6403',
+    why: "The drain applies the prepared score with QuestProvisionalScoreService.applyPreparedInSession, which still takes a MongoDB session (#6968's recorded step 51 writes through that session inside the transaction), so the score rows commit in the transaction of the job's completion. A later part of #6403 has the score service take the run's token.",
   },
 ]);
 

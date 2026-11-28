@@ -508,7 +508,7 @@
 
 {"file":"apps/api/src/programme-rules/programme-rules-index.migration.ts","rawDriverCalls":[{"enclosing":"migrateProgrammeRulesIndexes","ordinal":1,"via":"collection()","target":"PROGRAMME_RULES_COLLECTION"}]}
 
-{"file":"apps/api/src/quest-provisional-score/quest-provisional-score.coordinator.ts","countedUses":[{"kind":"bulk-write","enclosing":"QuestProvisionalScoreCoordinator.enqueueConversionDocument","count":1},{"kind":"distinct","enclosing":"QuestProvisionalScoreCoordinator.enqueueConversionDocument","count":1},{"kind":"upsert","enclosing":"QuestProvisionalScoreCoordinator.enqueueConversionDocument","count":2}]}
+{"file":"apps/api/src/quest-provisional-score/quest-provisional-score.board.mongo.adapter.ts","aggregations":[{"enclosing":"MongoQuestProvisionalScoreBoardAdapter.boardRows","ordinal":1,"stages":["$match","$sort","$lookup","$unwind","$project"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoQuestProvisionalScoreBoardAdapter.countJobsByStatus","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoQuestProvisionalScoreBoardAdapter.adminProjectionRows","ordinal":1,"stages":["$match","$lookup","$match","$sort","$project"],"nestedStages":[],"pipeline":"in call"}]}
 
 {"file":"apps/api/src/quest-provisional-score/quest-provisional-score.engine.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoQuestProvisionalScoreEngineAdapter.countEvents","ordinal":1,"via":"collection kept","target":""}],"countedUses":[{"kind":"find-and-update","enclosing":"MongoQuestProvisionalScoreEngineAdapter.acquirePointGapLease","count":1},{"kind":"find-and-update","enclosing":"MongoQuestProvisionalScoreEngineAdapter.upsertProjection","count":1},{"kind":"upsert","enclosing":"MongoQuestProvisionalScoreEngineAdapter.acquirePointGapLease","count":2},{"kind":"upsert","enclosing":"MongoQuestProvisionalScoreEngineAdapter.upsertProjection","count":1}]}
 
@@ -520,13 +520,11 @@
 
 {"file":"apps/api/src/quest-provisional-score/quest-provisional-score.point-source.ts","countedUses":[{"kind":"pattern-match","enclosing":"questReferralPointSourceFilter","count":1}]}
 
-{"file":"apps/api/src/quest-provisional-score/quest-provisional-score.read.service.ts","aggregations":[{"enclosing":"QuestProvisionalScoreReadService.leaderboard","ordinal":1,"stages":["$match","$sort","$lookup","$unwind","$project"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"QuestProvisionalScoreReadService.adminStatus","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"QuestProvisionalScoreReadService.adminStatus","ordinal":2,"stages":["$match","$lookup","$match","$sort","$project"],"nestedStages":[],"pipeline":"in call"}]}
+{"file":"apps/api/src/quest-provisional-score/quest-provisional-score.queue.mongo.adapter.ts","countedUses":[{"kind":"bulk-write","enclosing":"MongoQuestProvisionalScoreQueueAdapter.upsertPendingJobs","count":1},{"kind":"distinct","enclosing":"MongoQuestProvisionalScoreQueueAdapter.distinctScoredQuestIds","count":1},{"kind":"find-and-update","enclosing":"MongoQuestProvisionalScoreQueueAdapter.claimNextJob","count":1},{"kind":"increment","enclosing":"MongoQuestProvisionalScoreQueueAdapter.claimNextJob","count":1},{"kind":"upsert","enclosing":"MongoQuestProvisionalScoreQueueAdapter.upsertPendingJobs","count":2}]}
 
 {"file":"apps/api/src/quest-provisional-score/quest-provisional-score.service.ts","countedUses":[{"kind":"pattern-match","enclosing":"QuestProvisionalScoreService.pointSourcesInToken","count":1},{"kind":"upsert","enclosing":"QuestProvisionalScoreService.rebuildInToken","count":1}]}
 
 {"file":"apps/api/src/quest-provisional-score/quest-provisional-score.startup.ts","rawDriverCalls":[{"enclosing":"QuestProvisionalScoreStartupGuard.assertRequiredIndexes","ordinal":1,"via":"collection()","target":"required.collection"}]}
-
-{"file":"apps/api/src/quest-provisional-score/quest-provisional-score.worker.ts","countedUses":[{"kind":"find-and-update","enclosing":"QuestProvisionalScoreWorker.drainOne","count":1},{"kind":"increment","enclosing":"QuestProvisionalScoreWorker.drainOne","count":1}]}
 
 {"file":"apps/api/src/quest-task-engine/account-registration.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoAccountRegistrationAdapter.upsertUserByFirebase","count":1},{"kind":"upsert","enclosing":"MongoAccountRegistrationAdapter.upsertTermsAcceptance","count":3},{"kind":"upsert","enclosing":"MongoAccountRegistrationAdapter.upsertUserByFirebase","count":1}]}
 

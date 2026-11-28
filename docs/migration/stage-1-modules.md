@@ -29,17 +29,17 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2517 | 427 | - | - | - |
-| Moved, in adapter files | 1287 | 180 | - | - | - |
-| Remaining | 1230 | 247 | 209.3 | 215.7 | 465.4 |
+| All model calls | 2516 | 427 | - | - | - |
+| Moved, in adapter files | 1313 | 182 | - | - | - |
+| Remaining | 1203 | 245 | 205.1 | 211.4 | 456.0 |
 | Remaining, in locked files | 707 | 152 | 121.3 | 125.1 | 269.8 |
-| Remaining, not in locked files | 523 | 95 | 88.0 | 90.7 | 195.6 |
+| Remaining, not in locked files | 496 | 93 | 83.7 | 86.3 | 186.2 |
 | Remaining, in folders on the lint list | 78 | 4 | 12.1 | 12.5 | 26.9 |
-| Remaining, in folders not on the lint list | 1152 | 243 | 197.2 | 203.3 | 438.5 |
+| Remaining, in folders not on the lint list | 1125 | 241 | 193.0 | 198.9 | 429.1 |
 
-Totals: 2517 model calls in 98 folders, 1287 moved (in adapter files), 1230 remaining, 247 of them passing a session, 707 remaining in locked files, 78 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 209.3, 215.7, 465.4.
+Totals: 2516 model calls in 98 folders, 1313 moved (in adapter files), 1203 remaining, 245 of them passing a session, 707 remaining in locked files, 78 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 205.1, 211.4, 456.0.
 
-Also: 211 distinct model names in 306 files.
+Also: 211 distinct model names in 304 files.
 
 ## Options
 
@@ -50,11 +50,11 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 1230 | 247 | 707 | 57.5 | 209.3 | 215.7 | 465.4 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 523 | 95 | 0 | 0.0 | 88.0 | 90.7 | 195.6 |
+| a. All remaining calls | Every call not yet in an adapter file | 1203 | 245 | 707 | 58.8 | 205.1 | 211.4 | 456.0 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 496 | 93 | 0 | 0.0 | 83.7 | 86.3 | 186.2 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 707 | 152 | 707 | 100.0 | 121.3 | 125.1 | 269.8 |
 | c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 156 | 0 | 9 | 5.8 | 23.3 | 24.1 | 51.9 |
-| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1074 | 247 | 698 | 65.0 | 186.0 | 191.7 | 413.5 |
+| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1047 | 245 | 698 | 66.7 | 181.7 | 187.3 | 404.0 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
 
@@ -67,10 +67,10 @@ Per-unit alternatives for row a. A unit is a model, with its port, adapter and c
 
 | Unit | Units still to move | Parts without contract suites (low to high) | Parts with contract suites (low to high) |
 | --- | --- | --- | --- |
-| d1. One port per (folder, model) pair still to move, four plain modules | 238 | 85.1 to 144.6 | 199.3 to 327.3 |
-| d2. One port per model name across the API, four plain modules | 118 | 42.2 to 71.7 | 98.8 to 162.3 |
-| d3. One port per (folder, model) pair, money module in the band | 238 | 85.1 to 267.8 | 199.3 to 530.7 |
-| d4. One port per model name across the API, money module in the band | 118 | 42.2 to 132.8 | 98.8 to 263.1 |
+| d1. One port per (folder, model) pair still to move, four plain modules | 236 | 84.4 to 143.4 | 197.7 to 324.5 |
+| d2. One port per model name across the API, four plain modules | 117 | 41.8 to 71.1 | 98.0 to 160.9 |
+| d3. One port per (folder, model) pair, money module in the band | 236 | 84.4 to 265.5 | 197.7 to 526.3 |
+| d4. One port per model name across the API, money module in the band | 117 | 41.8 to 131.6 | 98.0 to 260.9 |
 
 Calls per model, the ten folders with the most remaining calls (remaining calls over distinct models still called outside an adapter file):
 
@@ -85,7 +85,7 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | admin/referrals | 51 | 11 | 4.6 |
 | quest-task-engine | 49 | 12 | 4.1 |
 | admin/rewards | 41 | 8 | 5.1 |
-| quest-provisional-score | 36 | 7 | 5.1 |
+| support-inbox | 33 | 7 | 4.7 |
 
 ## By module folder
 
@@ -102,7 +102,7 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | offer | 99 | 86 | 13 | 1 | 21 | 15 | no | no | 2.0 | 2.1 | 4.6 |  |
 | quest-task-engine | 96 | 47 | 49 | 21 | 18 | 10 | partly (4) | no | 9.5 | 9.8 | 21.1 |  |
 | catalog | 60 | 0 | 60 | 2 | 9 | 2 | yes | no | 9.2 | 9.5 | 20.4 |  |
-| quest-provisional-score | 59 | 23 | 36 | 7 | 9 | 6 | no | no | 6.1 | 6.3 | 13.6 |  |
+| quest-provisional-score | 58 | 49 | 9 | 5 | 9 | 4 | no | no | 1.9 | 1.9 | 4.1 |  |
 | admin/brand-grouping | 53 | 49 | 4 | 3 | 6 | 3 | no | no | 0.9 | 0.9 | 2.0 |  |
 | admin/referrals | 51 | 0 | 51 | 12 | 11 | 2 | yes | no | 8.9 | 9.1 | 19.7 |  |
 | notification-campaign | 47 | 37 | 10 | 0 | 7 | 9 | no | no | 1.5 | 1.5 | 3.3 |  |
@@ -379,8 +379,8 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | catalog | InventoryReservation | 2 | 0 |
 | quest-provisional-score | QuestProvisionalScoreJob | 11 | 2 |
 | quest-provisional-score | QuestConversionScoreState | 10 | 5 |
-| quest-provisional-score | Quest | 9 | 4 |
 | quest-provisional-score | QuestProvisionalScoreLease | 9 | 0 |
+| quest-provisional-score | Quest | 8 | 4 |
 | quest-provisional-score | Conversion | 6 | 1 |
 | quest-provisional-score | Point | 5 | 2 |
 | quest-provisional-score | QuestUserScoreProjection | 5 | 2 |

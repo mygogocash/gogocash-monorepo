@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { DefaultQuestFxRateProvider } from 'src/quest-task-engine/quest-fx-rate.provider';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
@@ -28,6 +29,7 @@ import {
 
 import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coordinator';
 import { QuestProvisionalScorePointRefresh } from './quest-provisional-score.point-refresh';
+import { MongoQuestProvisionalScoreQueueAdapter } from './quest-provisional-score.queue.mongo.adapter';
 import {
   deriveQuestScoreTransition,
   stableScorePayloadHash,
@@ -468,8 +470,14 @@ suite(
         service,
       );
       worker = new QuestProvisionalScoreWorker(
-        connection,
-        jobs as never,
+        MongoQuestProvisionalScoreQueueAdapter.fromModels({
+          conversion: conversions,
+          quest: quests,
+          job: jobs,
+          lease: leases,
+          state: states,
+        }),
+        new MongoTransactionAdapter(connection),
         service,
         coordinator,
       );
