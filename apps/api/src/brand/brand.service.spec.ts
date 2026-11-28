@@ -2740,6 +2740,42 @@ describe('BrandService', () => {
       },
     );
 
+    it('holdInvolveDuplicates > holds the duplicate only while it is in no brand or in this one, in the given session', async () => {
+      const brandId = new Types.ObjectId();
+      const rowId = new Types.ObjectId();
+      const duplicateId = new Types.ObjectId();
+      const query = {
+        select: jest.fn(() => query),
+        session: jest.fn(() => query),
+        lean: jest.fn(() => query),
+        exec: jest.fn().mockResolvedValue([{ _id: duplicateId }]),
+      };
+      offerModel.find.mockReturnValue(query);
+      const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+      (offerModel as Record<string, unknown>).updateOne = updateOne;
+      const hold = (
+        service as unknown as {
+          holdInvolveDuplicates(
+            row: unknown,
+            brand: Types.ObjectId,
+            session?: unknown,
+          ): Promise<boolean>;
+        }
+      ).holdInvolveDuplicates.bind(service);
+      const row = { _id: rowId, source: 'involve', offer_id: 7208 };
+
+      await expect(hold(row, brandId, 's1')).resolves.toBe(true);
+      expect(query.session).toHaveBeenCalledWith('s1');
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: duplicateId, brand_id: { $in: [null, brandId] } },
+        { $set: { updatedAt: expect.any(Date) } },
+        { session: 's1' },
+      );
+
+      updateOne.mockResolvedValue({ matchedCount: 0 });
+      await expect(hold(row, brandId)).resolves.toBe(false);
+    });
+
     /**
      * #5549 review: before integrity v2 the duplicate hold is only a check.
      * A grouping that puts the Involve campaign's other row in another brand
