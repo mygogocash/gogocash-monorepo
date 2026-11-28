@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { COUPON_FORM_DEFAULTS, couponDataToForm } from "@/lib/couponForm";
@@ -20,6 +20,7 @@ import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import type { StatusTone } from "../ui/statusTones";
 import SummaryFrames, { type SummaryType } from "../ui/SummaryFrames";
+import { useAddressView } from "../ui/useAddressView";
 import { deleteCoupon, listCoupons, saveCoupon } from "./couponApi";
 import CouponEditor from "./CouponEditor";
 import CouponNumbersPanel from "./CouponNumbersPanel";
@@ -33,7 +34,15 @@ import {
   type CouponListRow,
   type CouponStatusWords,
 } from "./couponsModel";
-import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import {
+  couponsClearPatch,
+  couponsFramePatch,
+  couponsPagePatch,
+  couponsSizePatch,
+  couponsViewCorrection,
+  parseCouponsFrame,
+  parseCouponsPageSize,
+} from "./couponsAddress";
 
 const STATUS_TONE: Record<CouponStatusWords, StatusTone> = {
   Live: "positive",
@@ -43,8 +52,7 @@ const STATUS_TONE: Record<CouponStatusWords, StatusTone> = {
   "Run out": "warning",
 };
 
-type PanelMode =
-  { kind: "view"; id: string } | { kind: "add" } | { kind: "edit"; id: string };
+type EditorMode = { kind: "add" } | { kind: "edit"; id: string };
 
 /**
  * Page 48 · Coupons (#4237). Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=coupons.
@@ -58,12 +66,17 @@ export default function CouponsPage() {
   const mayWrite = can("coupon:manage") && (canMutateGlobal ?? true);
   const mayDelete = mayWrite && canDeleteCoupon({ role, apiRole });
 
+  // The search and the Brand filter (a brand name) stay in this component.
+  // The frame, page, Show and the open coupon's id are in the address
+  // (#5707 S13): fixed words, numbers and an id.
+  const address = useAddressView();
+  const { replace, openRecord, closeRecord, dropRecord } = address;
+  const frame = parseCouponsFrame(address.params);
+  const pageSize = parseCouponsPageSize(address.params);
+  const page = address.page;
   const [search, setSearch] = useState("");
   const [brand, setBrand] = useState("");
-  const [frame, setFrame] = useState<CouponFrameKey | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
-  const [panel, setPanel] = useState<PanelMode | null>(null);
+  const [editor, setEditor] = useState<EditorMode | null>(null);
   const [form, setForm] = useState<CouponRequestForm>(COUPON_FORM_DEFAULTS);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -102,11 +115,41 @@ export default function CouponsPage() {
     [coupons],
   );
 
-  const deleteTarget = deleteId ? couponById(deleteId) : null;
+  useEffect(() => {
+    const patch = couponsViewCorrection(address.params);
+    if (Object.keys(patch).length > 0) replace(patch);
+  }, [address.params, replace]);
+
+  // A deep link or Back to a page the list no longer fills shows the last
+  // page, and the address says so.
+  const pastEnd = listQ.isSuccess && page !== pageSafe;
+  useEffect(() => {
+    if (pastEnd) replace(couponsPagePatch(pageSafe));
+  }, [pastEnd, pageSafe, replace]);
+
+  // The coupon the numbers panel shows. The address names it; this row is
+  // the one last listed, so a new search that no longer lists it cannot
+  // close the panel under the admin.
+  const openId = address.openId;
+  const listed = openId === null ? null : couponById(openId);
+  const [heldCoupon, setHeldCoupon] = useState<CouponData | null>(null);
+  const [seenOpenId, setSeenOpenId] = useState(openId);
+  if (seenOpenId !== openId) {
+    setSeenOpenId(openId);
+    if (openId === null) setHeldCoupon(null);
+  }
+  if (listed !== null && heldCoupon !== listed) setHeldCoupon(listed);
   const viewCoupon =
-    panel?.kind === "view" || panel?.kind === "edit"
-      ? couponById(panel.id)
-      : null;
+    listed ??
+    (heldCoupon !== null && heldCoupon._id === openId ? heldCoupon : null);
+  const missingOpen =
+    listQ.isSuccess && openId !== null && viewCoupon === null ? openId : null;
+  useEffect(() => {
+    if (missingOpen !== null) dropRecord(missingOpen);
+  }, [missingOpen, dropRecord]);
+
+  const deleteTarget = deleteId ? couponById(deleteId) : null;
+  const editCoupon = editor?.kind === "edit" ? couponById(editor.id) : null;
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -125,7 +168,7 @@ export default function CouponsPage() {
     onSuccess: async () => {
       setSaveError(null);
       setSaved(form.name.trim() || "Coupon");
-      setPanel(null);
+      setEditor(null);
       await queryClient.invalidateQueries({ queryKey: ["coupons", "list"] });
     },
     onError: (error) => {
@@ -135,9 +178,10 @@ export default function CouponsPage() {
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => deleteCoupon(id),
-    onSuccess: async () => {
+    onSuccess: async (_data, id) => {
       setDeleteError(null);
       setDeleteId(null);
+      dropRecord(id);
       await queryClient.invalidateQueries({ queryKey: ["coupons", "list"] });
     },
     onError: (error) => {
@@ -149,20 +193,29 @@ export default function CouponsPage() {
     setSaved(null);
     setSaveError(null);
     setForm(COUPON_FORM_DEFAULTS);
-    setPanel({ kind: "add" });
-  }, []);
+    setEditor({ kind: "add" });
+    closeRecord();
+  }, [closeRecord]);
 
-  const openView = useCallback((coupon: CouponData) => {
-    setSaved(null);
-    setPanel({ kind: "view", id: coupon._id });
-  }, []);
+  const openView = useCallback(
+    (coupon: CouponData) => {
+      setSaved(null);
+      setEditor(null);
+      openRecord(coupon._id);
+    },
+    [openRecord],
+  );
 
-  const openEdit = useCallback((coupon: CouponData) => {
-    setSaved(null);
-    setSaveError(null);
-    setForm(couponDataToForm(coupon));
-    setPanel({ kind: "edit", id: coupon._id });
-  }, []);
+  const openEdit = useCallback(
+    (coupon: CouponData) => {
+      setSaved(null);
+      setSaveError(null);
+      setForm(couponDataToForm(coupon));
+      setEditor({ kind: "edit", id: coupon._id });
+      closeRecord();
+    },
+    [closeRecord],
+  );
 
   const frameTypes = useMemo<SummaryType[]>(
     () => [
@@ -343,10 +396,9 @@ export default function CouponsPage() {
           types={frameTypes}
           pressedKey={frame}
           onToggle={(key) => {
-            setFrame((current) =>
-              current === key ? null : (key as CouponFrameKey),
+            replace(
+              couponsFramePatch(frame === key ? null : (key as CouponFrameKey)),
             );
-            setPage(1);
           }}
           typeMinWidth={180}
         />
@@ -358,7 +410,7 @@ export default function CouponsPage() {
         searchValue={search}
         onSearchChange={(value) => {
           setSearch(value);
-          setPage(1);
+          replace(couponsPagePatch(1));
         }}
         filters={
           brandOptions.length > 0
@@ -372,7 +424,7 @@ export default function CouponsPage() {
                   ],
                   onChange: (value) => {
                     setBrand(value);
-                    setPage(1);
+                    replace(couponsPagePatch(1));
                   },
                 },
               ]
@@ -418,10 +470,9 @@ export default function CouponsPage() {
           title="No coupons match this filter"
           text="Clear the frame or search to see more coupons."
           onClearFilters={() => {
-            setFrame(null);
             setBrand("");
             setSearch("");
-            setPage(1);
+            replace(couponsClearPatch());
           }}
         />
       ) : null}
@@ -432,9 +483,7 @@ export default function CouponsPage() {
           columns={columns}
           rows={pageRows}
           rowKey={(row) => row.id}
-          selectedKey={
-            panel?.kind === "view" || panel?.kind === "edit" ? panel.id : null
-          }
+          selectedKey={editor?.kind === "edit" ? editor.id : openId}
           density="list"
           minWidth={1100}
           stacked={{
@@ -451,37 +500,34 @@ export default function CouponsPage() {
             page: pageSafe,
             pageSize: pageSize,
             total,
-            onPageChange: setPage,
-            onPageSizeChange: (size: number) => {
-              setPageSize(size);
-              setPage(1);
-            },
+            onPageChange: (next: number) => replace(couponsPagePatch(next)),
+            onPageSizeChange: (size: number) => replace(couponsSizePatch(size)),
           }}
         />
       ) : null}
 
       <DetailPanelDock>
         <CouponNumbersPanel
-          open={panel?.kind === "view"}
+          open={editor === null && viewCoupon !== null}
           coupon={viewCoupon}
           canManage={mayWrite}
-          onClose={() => setPanel(null)}
+          onClose={closeRecord}
           onEdit={viewCoupon ? () => openEdit(viewCoupon) : undefined}
         />
         <CouponEditor
-          open={panel?.kind === "add" || panel?.kind === "edit"}
-          mode={panel?.kind === "edit" ? "edit" : "add"}
+          open={editor !== null}
+          mode={editor?.kind === "edit" ? "edit" : "add"}
           form={form}
           onChange={setForm}
           onClose={() => {
-            setPanel(null);
+            setEditor(null);
             setSaveError(null);
           }}
           onSave={() => saveMutation.mutate()}
           busy={saveMutation.isPending}
           readOnly={!mayWrite}
           error={saveError}
-          brandFallback={viewCoupon ? buildCouponListRow(viewCoupon).brand : ""}
+          brandFallback={editCoupon ? buildCouponListRow(editCoupon).brand : ""}
         />
       </DetailPanelDock>
 
