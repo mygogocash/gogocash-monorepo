@@ -1,0 +1,133 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer",
+    "body": {
+      "brand_name": "Another Brand",
+      "affiliate_tracking_link": "https://example.com/recorded-create",
+      "request_key": "offer-p16-reused-10"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "168",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a8-AwGp7sA0os3hQJDkLnFrkRtJOHg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "request_key was already used for another media payload",
+      "code": "REQUEST_KEY_REUSED",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_asset_registry",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "listIndexes",
+        "collection": "categories"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "offers"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_integrity_states"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_write_commands"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_cleanup"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_asset_registry"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-p16-reused-10"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "offers": [],
+    "categories": [],
+    "policy_integrity_states": [],
+    "policy_media_asset_registry": [],
+    "policy_media_write_commands": []
+  }
+}

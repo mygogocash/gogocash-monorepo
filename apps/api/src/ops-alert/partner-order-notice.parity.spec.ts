@@ -117,11 +117,35 @@ if (reason !== null) {
 
 const TABLE = 'partner_order_notices';
 const DAY_MS = 24 * 60 * 60 * 1000;
+/**
+ * Fixed fixtures sit in November 2026. The 365-day window is measured from
+ * this instant, so the specs hold on any day they run.
+ */
+const FROZEN_NOW = new Date('2026-11-16T00:00:00.000Z');
 const FROM = new Date('2026-11-10T00:00:00.000Z');
 const TO = new Date('2026-11-11T00:00:00.000Z');
 const AT = new Date('2026-11-10T12:00:00.000Z');
 
 const UTC_TEXT = `to_char(received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+
+/** Only Date is faked: the driver's timers run as usual. See freezeDate. */
+function freezeNoticeClock(): void {
+  jest.useFakeTimers({
+    now: FROZEN_NOW,
+    doNotFake: [
+      'hrtime',
+      'nextTick',
+      'performance',
+      'queueMicrotask',
+      'setImmediate',
+      'clearImmediate',
+      'setInterval',
+      'clearInterval',
+      'setTimeout',
+      'clearTimeout',
+    ],
+  });
+}
 
 function notice(
   overrides: Partial<PartnerNoticeInsert> = {},
@@ -211,8 +235,13 @@ describeBoth(
     });
 
     beforeEach(async () => {
+      freezeNoticeClock();
       await notices.deleteMany({});
       await pool.query(`TRUNCATE "${schema}".${TABLE}`);
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
     });
 
     async function mongoStored(): Promise<Array<Record<string, unknown>>> {
@@ -494,6 +523,75 @@ describeBoth(
       await sameReads('involve', FROM, TO);
     });
 
+    it('awaiting-pull counts the row at from and drops the row at to, a longer partner and another outcome', async () => {
+      await bothInsert(
+        notice({
+          received_at: FROM,
+          outcome: 'dropped',
+          reason: POSTBACK_AWAITS_PULL_NOTICE_REASON,
+          conversion_id: 'EDGE-FROM',
+        }),
+      );
+      await bothInsert(
+        notice({
+          received_at: TO,
+          outcome: 'dropped',
+          reason: POSTBACK_AWAITS_PULL_NOTICE_REASON,
+          conversion_id: 'EDGE-TO',
+        }),
+      );
+      await bothInsert(
+        notice({
+          partner: 'involveX',
+          received_at: AT,
+          outcome: 'dropped',
+          reason: POSTBACK_AWAITS_PULL_NOTICE_REASON,
+          conversion_id: 'LONGER',
+        }),
+      );
+      await bothInsert(
+        notice({
+          received_at: AT,
+          outcome: 'held',
+          reason: POSTBACK_AWAITS_PULL_NOTICE_REASON,
+          conversion_id: 'OTHER-OUTCOME',
+        }),
+      );
+      await assertStored(4);
+      const expected = [{ _id: 'EDGE-FROM', count: 1, latest_at: FROM }];
+      await expect(
+        mongoPort.awaitingPullGroups('involve', FROM, TO),
+      ).resolves.toEqual(expected);
+      await expect(
+        postgresPort.awaitingPullGroups('involve', FROM, TO),
+      ).resolves.toEqual(expected);
+      await sameReads('involve', FROM, TO);
+    });
+
+    it('awaiting-pull reads a notice 364 days old on both stores', async () => {
+      const now = Date.now();
+      const at364 = new Date(now - 364 * DAY_MS);
+      const from = new Date(now - 400 * DAY_MS);
+      const to = new Date(now + DAY_MS);
+      await bothInsert(
+        notice({
+          received_at: at364,
+          outcome: 'dropped',
+          reason: POSTBACK_AWAITS_PULL_NOTICE_REASON,
+          conversion_id: 'D364',
+        }),
+      );
+      await assertStored(1);
+      const expected = [{ _id: 'D364', count: 1, latest_at: at364 }];
+      await expect(
+        mongoPort.awaitingPullGroups('involve', from, to),
+      ).resolves.toEqual(expected);
+      await expect(
+        postgresPort.awaitingPullGroups('involve', from, to),
+      ).resolves.toEqual(expected);
+      await sameReads('involve', from, to);
+    });
+
     describe('KNOWN_DIFFERENCES, pinned as each store behaves', () => {
       it('mongo-store-fields: MongoDB rows carry _id and no __v', async () => {
         await bothInsert(notice());
@@ -568,6 +666,29 @@ describeBoth(
         ).resolves.toEqual([{ _id: 'saved', count: 1 }]);
         await expect(
           postgresPort.outcomeCounts('involve', from, to),
+        ).resolves.toEqual([]);
+      });
+
+      it('retention-until-ttl: a 366-day awaiting-pull row is stored on both, and only PostgreSQL hides it', async () => {
+        const now = Date.now();
+        const at366 = new Date(now - 366 * DAY_MS + 60_000);
+        const from = new Date(now - 400 * DAY_MS);
+        const to = new Date(now + DAY_MS);
+        await bothInsert(
+          notice({
+            received_at: at366,
+            outcome: 'dropped',
+            reason: POSTBACK_AWAITS_PULL_NOTICE_REASON,
+            conversion_id: 'D366',
+          }),
+        );
+        expect(await mongoStored()).toHaveLength(1);
+        expect(await postgresStored()).toHaveLength(1);
+        await expect(
+          mongoPort.awaitingPullGroups('involve', from, to),
+        ).resolves.toEqual([{ _id: 'D366', count: 1, latest_at: at366 }]);
+        await expect(
+          postgresPort.awaitingPullGroups('involve', from, to),
         ).resolves.toEqual([]);
       });
 

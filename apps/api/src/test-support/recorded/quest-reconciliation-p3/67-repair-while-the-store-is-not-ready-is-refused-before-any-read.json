@@ -1,0 +1,25 @@
+{
+  "call": {
+    "method": "reconcileMissingOutbox",
+    "limit": 10
+  },
+  "output": {
+    "threw": {
+      "name": "ServiceUnavailableException",
+      "code": null,
+      "codeName": null,
+      "message": "Quest task-v2 requires a MongoDB replica set or mongos; standalone topology is blocked before mutation."
+    }
+  },
+  "effects": {
+    "readiness": [
+      [
+        "assertReady"
+      ]
+    ],
+    "lifecycle": [],
+    "logs": [],
+    "commands": [],
+    "rows": {}
+  }
+}

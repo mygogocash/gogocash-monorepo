@@ -1,0 +1,38 @@
+{
+  "call": {
+    "method": "freezeMatchingInSession",
+    "qualifyingAt": "2026-07-15T03:00:00.000Z",
+    "in": "the caller transaction"
+  },
+  "output": {
+    "threw": {
+      "name": "Error",
+      "code": null,
+      "codeName": null,
+      "message": "Quest source/config transaction fence was not acquired."
+    }
+  },
+  "effects": {
+    "readiness": [],
+    "operation": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_source_config_fence",
+        "filter": {
+          "_id": "task-v2-source-config-v1",
+          "fence_key": "task-v2-source-config-v1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "abortTransaction",
+        "collection": "(transaction)"
+      }
+    ],
+    "rows": {}
+  }
+}
