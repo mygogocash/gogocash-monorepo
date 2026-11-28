@@ -1,0 +1,138 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/brand/000000000000000000000009?force=true"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "63",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3f-8Kp1q6KRE1fIAwzxOZFB4Bx7uDs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "000000000000000000000009",
+      "disabled": true,
+      "forced": true
+    }
+  },
+  "effects": {
+    "brands": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "000000000000000000000009"
+          },
+          "brand_name": "70 Linked",
+          "brand_slug": "linked-shop",
+          "default_country": "Thailand",
+          "is_global": false,
+          "disabled": true,
+          "route_mode": "legacy",
+          "categories": [],
+          "description": "",
+          "createdAt": {
+            "$date": "2026-11-15T05:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "fulfillment_owner": "gogocash",
+          "shop_status": "draft",
+          "shop_visible": false
+        }
+      }
+    ],
+    "offers": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "00000000000000000000006d"
+          },
+          "brand_id": {
+            "$oid": "000000000000000000000009"
+          },
+          "offer_id": 109,
+          "merchant_id": 700109,
+          "offer_name": "70 Linked Offer",
+          "offer_name_display": "70 Linked Offer",
+          "partner_display_name": "70 Linked Offer",
+          "source": "manual",
+          "status": "approved",
+          "disabled": true,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "currency": "THB",
+          "tracking_link": "https://shop.example/tracked",
+          "sync_mode": "manual",
+          "createdAt": {
+            "$date": "2026-11-15T05:02:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000001"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "brand.disabled.forced",
+          "entity_type": "brand",
+          "entity_id": "000000000000000000000009",
+          "summary": "Force-deleted brand with 1 link and 0 active groupings",
+          "metadata": {
+            "market": "TH",
+            "scope_kind": "hq",
+            "brand_name": "70 Linked",
+            "linked_offer_count": 1,
+            "live_linked_offer_count": 1,
+            "active_grouping_ids": []
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000002"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "brand.disabled",
+          "entity_type": "brand",
+          "entity_id": "000000000000000000000009",
+          "summary": "Disabled brand (forced)",
+          "metadata": {
+            "market": "TH",
+            "scope_kind": "hq",
+            "brand_name": "70 Linked"
+          }
+        }
+      }
+    ]
+  }
+}

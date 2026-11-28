@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand/00000000000000000000038d/media"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "159",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9f-deZlPb4ssPRGsi9c+9N6Pf4+8/k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "At least one Brand media file is required.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/brand/00000000000000000000038d/media"
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

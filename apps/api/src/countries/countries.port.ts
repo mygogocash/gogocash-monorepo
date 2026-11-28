@@ -40,4 +40,12 @@ export abstract class CountriesPort {
    * undoes an operator's rename. A failure throws.
    */
   abstract insertMissing(rows: readonly CountryRow[]): Promise<void>;
+
+  /**
+   * Adds a country code to the admin region with this `slug`, unless the
+   * region already lists it; the code goes after the codes already there. A
+   * region the store does not hold is not an error and nothing is created:
+   * the call changes nothing. Only the named region changes. A failure throws.
+   */
+  abstract addCountryToRegion(slug: string, iso2: string): Promise<void>;
 }

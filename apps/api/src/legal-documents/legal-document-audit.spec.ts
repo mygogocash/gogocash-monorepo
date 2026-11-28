@@ -81,16 +81,11 @@ describe('legal draft transactional audit', () => {
       content_sha256: legalContentSha256(markdown),
       navigation: {},
     };
-    const documentModel = {
-      findOne: jest.fn().mockReturnValue({
-        lean: jest.fn().mockResolvedValue({ type: 'terms_of_service' }),
-      }),
-    };
     const activity = {
       appendRequired: jest.fn().mockRejectedValue(new Error('audit down')),
     };
     const service = new LegalDocumentService(
-      documentModel as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -99,6 +94,9 @@ describe('legal draft transactional audit', () => {
       activity as never,
       undefined as never,
       {
+        findActiveDefinition: jest.fn(async () => ({
+          type: 'terms_of_service',
+        })),
         findLatestPublicRevision: jest.fn(async () => source),
         insertRevision: jest.fn(async () => ({
           _id: new Types.ObjectId(),

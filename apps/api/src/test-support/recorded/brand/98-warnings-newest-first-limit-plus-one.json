@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/brand/00000000000000000000000f/delete-warnings"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "3614",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e1e-SVgfU7rjm5z1Owfo2eFpaQR8j7w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "warnings": [
+        "Grouping into Into 20 (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Into 20, so this brand cannot be put back exactly.",
+        "Grouping into Into 19 (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Into 19, so this brand cannot be put back exactly.",
+        "Grouping into Into 18 (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Into 18, so this brand cannot be put back exactly.",
+        "Grouping into Into 17 (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Into 17, so this brand cannot be put back exactly.",
+        "Grouping into Into 16 (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Into 16, so this brand cannot be put back exactly.",
+        "Grouping into Into 15 (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Into 15, so this brand cannot be put back exactly.",
+        "Grouping into Into 14 (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Into 14, so this brand cannot be put back exactly.",
+        "Grouping into Into 13 (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Into 13, so this brand cannot be put back exactly.",
+        "Grouping into Into 12 (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Into 12, so this brand cannot be put back exactly.",
+        "Grouping into Into 11 (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Into 11, so this brand cannot be put back exactly.",
+        "Grouping into Into 10 (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Into 10, so this brand cannot be put back exactly.",
+        "Grouping into Into 09 (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Into 09, so this brand cannot be put back exactly.",
+        "Grouping into Into 08 (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Into 08, so this brand cannot be put back exactly.",
+        "Grouping into Into 07 (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Into 07, so this brand cannot be put back exactly.",
+        "Grouping into Into 06 (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Into 06, so this brand cannot be put back exactly.",
+        "Grouping into Into 05 (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Into 05, so this brand cannot be put back exactly.",
+        "Grouping into Into 04 (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Into 04, so this brand cannot be put back exactly.",
+        "Grouping into Into 03 (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Into 03, so this brand cannot be put back exactly.",
+        "Grouping into Into 02 (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Into 02, so this brand cannot be put back exactly.",
+        "Grouping into Into 01 (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Into 01, so this brand cannot be put back exactly."
+      ]
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

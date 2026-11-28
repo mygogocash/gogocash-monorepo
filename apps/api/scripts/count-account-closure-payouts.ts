@@ -538,8 +538,7 @@ export function closureCountModule(uri: string): DynamicModule {
           activity: AdminActivityService,
         ): CountriesService => {
           const countries = new CountriesService(
-            new MongoCountriesAdapter(entryModel),
-            regionModel,
+            new MongoCountriesAdapter(entryModel, regionModel),
             activity,
           );
           // Its boot hook upserts every ISO-3166 row. The count only lists.

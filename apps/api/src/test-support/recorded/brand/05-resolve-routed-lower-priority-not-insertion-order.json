@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/brand/resolve/routed-shop?country=Thailand"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "475",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1db-LgSONmlsKzAarAH+ZJhNGYgWgdM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "brand": {
+        "_id": "000000000000000000000007",
+        "brand_name": "55 Routed",
+        "brand_slug": "routed-shop",
+        "logo": "",
+        "logo_circle": "",
+        "banner": ""
+      },
+      "variant": {
+        "_id": "00000000000000000000006b",
+        "offer_id": 107,
+        "merchant_id": 700107,
+        "offer_name": "10 Low Priority",
+        "currency": "THB",
+        "logo": "",
+        "countries": "Thailand",
+        "logo_desktop": "",
+        "logo_mobile": "",
+        "offer_name_display": "10 Low Priority",
+        "banner": "",
+        "logo_circle": "",
+        "banner_mobile": "",
+        "source": "manual",
+        "brand_id": "000000000000000000000007"
+      }
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": []
+  }
+}

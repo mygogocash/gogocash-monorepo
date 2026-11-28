@@ -469,9 +469,10 @@ No new lint is needed: in a listed module the lint already refuses
   as one in a founder-locked or shared file the Part may not edit, gets a
   named exception `{ file, call, ticket, why }`. It excuses exactly one
   reference, and an exception nothing uses is a finding.
-- **Exceptions today:** `countries` `AdminRegion` (#6402), `floating-widget`
-  `mongoSessionOf(tx)` for its audit row (#6402), `ads` `Point` (#6403), and
-  the 11000 in `ads/ad-double-reversal.ts` (#6403).
+- **Exceptions today:** `floating-widget` `mongoSessionOf(tx)` for its audit
+  row (#6402), `ads` `Point` (#6403), and the 11000 in
+  `ads/ad-double-reversal.ts` (#6403). `countries` read `AdminRegion` through
+  an exception until #6395 moved that one update into `MongoCountriesAdapter`.
 
 The lint's tests are in
 [lint-model-injection.test.mjs](../../scripts/lint-model-injection.test.mjs).

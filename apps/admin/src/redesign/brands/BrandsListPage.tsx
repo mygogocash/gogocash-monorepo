@@ -41,10 +41,23 @@ import {
   pickBrandsCountry,
   withBrandCounts,
 } from "./brandsDisplay";
+import {
+  BRANDS_STATE_WORDS,
+  brandsClearPatch,
+  brandsPagePatch,
+  brandsProgramsPatch,
+  brandsSizePatch,
+  brandsStatePatch,
+  brandsViewCorrection,
+  parseBrandsMulti,
+  parseBrandsPageSize,
+  parseBrandsState,
+  type BrandsStateWord,
+} from "./brandsAddress";
 import CountryPicker from "./CountryPicker";
 import StateBox from "./StateBox";
 import { focusFilterRow } from "../ui/focusFilterRow";
-import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import { useAddressView } from "../ui/useAddressView";
 
 /** The program states with a frame of their own (S7 from #3112, #3971). */
 type FrameState = Extract<
@@ -57,7 +70,7 @@ type FrameState = Extract<
  * program state (`state`). The Status filter and the frames set the same
  * choice, so the API never gets both.
  */
-type StatusFilter = "" | "live" | "inactive" | FrameState;
+type StatusFilter = "" | BrandsStateWord;
 
 /**
  * The frames for a program state, in the board's order. The summary counts
@@ -99,6 +112,11 @@ const STATE_FRAMES: readonly {
     brands: "with a program that does not allow cashback",
   },
 ];
+
+/** A Status choice or frame key as an address word, or none for "All statuses". */
+function parseStateChoice(value: string): BrandsStateWord | null {
+  return BRANDS_STATE_WORDS.find((word) => word === value) ?? null;
+}
 
 function stateFrame(filter: StatusFilter) {
   return STATE_FRAMES.find((frame) => frame.key === filter) ?? null;
@@ -488,11 +506,31 @@ function CountryBrands({
   name: string;
   read: CountsRead;
 }) {
+  // A typed search (a brand, program or partner name) stays in this
+  // component. The status, Programs, page and Show are in the address
+  // (#5707 S13); the country tab drops them by linking to its own address.
+  const address = useAddressView();
+  const { replace } = address;
+  const status: StatusFilter = parseBrandsState(address.params) ?? "";
+  const multi = parseBrandsMulti(address.params);
+  const pageSize = parseBrandsPageSize(address.params);
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<StatusFilter>("");
-  const [multi, setMulti] = useState(false);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  // The address page was chosen under one search. The render after a new
+  // search still has the old address page, so it reads page 1 (a flag set
+  // during that render never reaches the committed one). The old page stays
+  // ignored until the address page changes. A deep link's page stays.
+  const [pageSearch, setPageSearch] = useState(search);
+  const [seenPage, setSeenPage] = useState(address.page);
+  if (address.page !== seenPage) {
+    setSeenPage(address.page);
+    setPageSearch(search);
+  }
+  const page = pageSearch === search ? address.page : 1;
+
+  useEffect(() => {
+    const patch = brandsViewCorrection(address.params);
+    if (Object.keys(patch).length > 0) replace(patch);
+  }, [address.params, replace]);
 
   const query: BrandPagesQuery = {
     country: code,
@@ -548,13 +586,19 @@ function CountryBrands({
 
   const total = counts ? counts.brands_live + counts.brands_inactive : null;
 
-  const resetPage = () => setPage(1);
   const toggleFrame = (key: string) => {
-    setStatus((was) => (was === key ? "" : (key as StatusFilter)));
-    resetPage();
+    const word = parseStateChoice(key);
+    replace(brandsStatePatch(word === null || status === word ? null : word));
   };
 
   const rows = list.data?.data ?? [];
+  // A deep link or Back to a page the list no longer fills steps back to
+  // page 1 once the read has settled.
+  const stalePage =
+    list.isSuccess && !list.isPlaceholderData && page > 1 && rows.length === 0;
+  useEffect(() => {
+    if (stalePage) replace({ page: null });
+  }, [stalePage, replace]);
   const shownTotal = list.data?.total ?? 0;
   const filtered = Boolean(search.trim()) || multi || status !== "";
   const pickedFrame = stateFrame(status);
@@ -692,7 +736,7 @@ function CountryBrands({
           searchValue={search}
           onSearchChange={(value) => {
             setSearch(value);
-            resetPage();
+            replace(brandsPagePatch(1));
           }}
           filters={[
             {
@@ -708,8 +752,7 @@ function CountryBrands({
                 })),
               ],
               onChange: (value) => {
-                setStatus(value as StatusFilter);
-                resetPage();
+                replace(brandsStatePatch(parseStateChoice(value)));
               },
             },
             {
@@ -720,8 +763,7 @@ function CountryBrands({
                 { value: "multi", label: "More than one program" },
               ],
               onChange: (value) => {
-                setMulti(value === "multi");
-                resetPage();
+                replace(brandsProgramsPatch(value === "multi"));
               },
             },
           ]}
@@ -777,9 +819,7 @@ function CountryBrands({
                   variant="secondary"
                   onClick={(event) => {
                     setSearch("");
-                    setStatus("");
-                    setMulti(false);
-                    resetPage();
+                    replace(brandsClearPatch());
                     // The button goes with the empty box (#5812 review L2).
                     focusFilterRow(event.currentTarget);
                   }}
@@ -814,11 +854,8 @@ function CountryBrands({
               page,
               pageSize,
               total: shownTotal,
-              onPageChange: setPage,
-              onPageSizeChange: (size) => {
-                setPageSize(size);
-                resetPage();
-              },
+              onPageChange: (next) => replace(brandsPagePatch(next)),
+              onPageSizeChange: (size) => replace(brandsSizePatch(size)),
             }}
           />
         )}

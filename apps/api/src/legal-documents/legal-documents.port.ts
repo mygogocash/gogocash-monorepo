@@ -87,6 +87,15 @@ export abstract class LegalDocumentsPort {
   /** The latest public revision of this slug. */
   abstract findLatestPublicRevision(slug: string): Promise<any>;
 
+  /**
+   * The latest public revision of this slug that is already effective at
+   * `now`: effective_at descending, then _id descending.
+   */
+  abstract findCurrentPublicRevision(slug: string, now: Date): Promise<any>;
+
+  /** The definition of this slug when it is not archived, else null. */
+  abstract findActiveDefinition(slug: string): Promise<any>;
+
   abstract insertDefinition(
     doc: LegalDefinitionInsert,
     tx: TransactionToken,

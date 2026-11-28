@@ -5,8 +5,6 @@ import {
   Logger,
   OnApplicationBootstrap,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import {
   buildIso3166CountrySeed,
@@ -27,7 +25,6 @@ import {
   SEA_ADMIN_REGION,
   type AdminRegionRecord,
 } from '../admin/scope/admin-geo-scope';
-import { AdminRegion } from '../admin/scope/admin-region.schema';
 import { CountriesPort } from './countries.port';
 import { CreateCountryDto } from './dto/create-country.dto';
 
@@ -44,10 +41,6 @@ export class CountriesService implements OnApplicationBootstrap {
 
   constructor(
     private readonly registry: CountriesPort,
-    // The admin scope module owns AdminRegion (#6402 moves it); a named
-    // exception in scripts/lint-model-injection.mjs.
-    @InjectModel(AdminRegion.name)
-    private readonly regionModel: Model<AdminRegion>,
     private readonly activity: AdminActivityService,
   ) {}
 
@@ -219,12 +212,7 @@ export class CountriesService implements OnApplicationBootstrap {
       throw new ConflictException(COUNTRY_ALREADY_EXISTS_MESSAGE);
     }
 
-    await this.regionModel
-      .updateOne(
-        { slug: SEA_ADMIN_REGION.slug },
-        { $addToSet: { countryCodes: iso2 } },
-      )
-      .exec();
+    await this.registry.addCountryToRegion(SEA_ADMIN_REGION.slug, iso2);
 
     await this.activity.append({
       actor_type: 'admin',
