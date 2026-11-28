@@ -61,6 +61,9 @@ const REAL_TABLES = [
   'scheduled_flow_health',
   // 0014 (#6416 Part 1d): one shop-orders watch run per Bangkok day.
   'shop_orders_watch_runs',
+  // 0015 (#6415 Part 8a): one support thread, and its messages.
+  'support_threads',
+  'support_messages',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',

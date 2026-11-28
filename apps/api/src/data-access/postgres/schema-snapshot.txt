@@ -592,6 +592,153 @@ table shop_orders_watch_runs
   constraint uniq_shop_orders_watch_runs_day UNIQUE (day)
   index shop_orders_watch_runs_pkey CREATE UNIQUE INDEX shop_orders_watch_runs_pkey ON <schema>.shop_orders_watch_runs USING btree (id)
   index uniq_shop_orders_watch_runs_day CREATE UNIQUE INDEX uniq_shop_orders_watch_runs_day ON <schema>.shop_orders_watch_runs USING btree (day)
+table support_messages
+  column id text COLLATE "C" NOT NULL
+  column thread_id text COLLATE "C"
+  column channel text COLLATE "C"
+  column provider_message_id text COLLATE "C"
+  column provider_retry_key text COLLATE "C"
+  column direction text COLLATE "C"
+  column body text
+  column sent_by_admin_id text COLLATE "C"
+  column sent_by_admin_id_is_null boolean
+  column kind text COLLATE "C"
+  column kind_is_null boolean
+  column system_code text COLLATE "C"
+  column system_code_is_null boolean
+  column system_vars jsonb
+  column topic text COLLATE "C"
+  column topic_is_null boolean
+  column context_type text COLLATE "C"
+  column context_ref_id text COLLATE "C"
+  column context_is_null boolean
+  column snapshot_shop_name text
+  column snapshot_shop_name_is_null boolean
+  column snapshot_source_status text COLLATE "C"
+  column snapshot_source_status_is_null boolean
+  column snapshot_amount_minor bigint
+  column snapshot_amount_minor_is_null boolean
+  column snapshot_currency text COLLATE "C"
+  column snapshot_currency_is_null boolean
+  column snapshot_occurred_at timestamp with time zone
+  column snapshot_occurred_at_is_null boolean
+  column snapshot_is_null boolean
+  column outcome text COLLATE "C"
+  column outcome_is_null boolean
+  column attachment_ids text[] COLLATE "C"
+  column attachment_ids_is_null boolean
+  column sender_display_name text
+  column sender_display_name_is_null boolean
+  column delivery_kind text COLLATE "C"
+  column delivery_kind_is_null boolean
+  column delivery_state text COLLATE "C"
+  column delivery_state_is_null boolean
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint support_messages_attachment_ids_null_marker CHECK ((attachment_ids_is_null IS NULL OR attachment_ids_is_null) AND (attachment_ids IS NULL OR attachment_ids_is_null IS NULL))
+  constraint support_messages_channel CHECK (channel IS NULL OR (channel = ANY (ARRAY['line_oa'::text, 'messenger'::text, 'in_app'::text])))
+  constraint support_messages_context_null_marker CHECK ((context_is_null IS NULL OR context_is_null) AND (context_is_null IS DISTINCT FROM true OR context_type IS NULL AND context_ref_id IS NULL AND snapshot_is_null IS NULL AND snapshot_shop_name IS NULL AND snapshot_shop_name_is_null IS NULL AND snapshot_source_status IS NULL AND snapshot_source_status_is_null IS NULL AND snapshot_amount_minor IS NULL AND snapshot_amount_minor_is_null IS NULL AND snapshot_currency IS NULL AND snapshot_currency_is_null IS NULL AND snapshot_occurred_at IS NULL AND snapshot_occurred_at_is_null IS NULL) AND (context_type IS NULL OR context_is_null IS NULL AND context_ref_id IS NOT NULL) AND (context_ref_id IS NULL OR context_type IS NOT NULL))
+  constraint support_messages_context_ref_objectid CHECK (context_ref_id IS NULL OR context_ref_id ~ '^[0-9a-f]{24}$'::text)
+  constraint support_messages_context_type CHECK (context_type IS NULL OR (context_type = ANY (ARRAY['missing_order'::text, 'withdrawal'::text])))
+  constraint support_messages_delivery_kind CHECK (delivery_kind IS NULL OR (delivery_kind = ANY (ARRAY['line_push'::text, 'line_reply'::text, 'messenger_send'::text, 'in_app'::text])))
+  constraint support_messages_delivery_kind_null_marker CHECK ((delivery_kind_is_null IS NULL OR delivery_kind_is_null) AND (delivery_kind IS NULL OR delivery_kind_is_null IS NULL))
+  constraint support_messages_delivery_state CHECK (delivery_state IS NULL OR (delivery_state = ANY (ARRAY['pending'::text, 'sent'::text, 'failed'::text])))
+  constraint support_messages_delivery_state_null_marker CHECK ((delivery_state_is_null IS NULL OR delivery_state_is_null) AND (delivery_state IS NULL OR delivery_state_is_null IS NULL))
+  constraint support_messages_direction CHECK (direction IS NULL OR (direction = ANY (ARRAY['inbound'::text, 'outbound'::text])))
+  constraint support_messages_id_not_null NOT NULL id
+  constraint support_messages_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint support_messages_kind CHECK (kind IS NULL OR (kind = ANY (ARRAY['text'::text, 'topic'::text, 'context'::text, 'self_serve_outcome'::text, 'system'::text, 'auto_reply'::text, 'csat_prompt'::text])))
+  constraint support_messages_kind_null_marker CHECK ((kind_is_null IS NULL OR kind_is_null) AND (kind IS NULL OR kind_is_null IS NULL))
+  constraint support_messages_outcome CHECK (outcome IS NULL OR (outcome = ANY (ARRAY['helped'::text, 'need_help'::text])))
+  constraint support_messages_outcome_null_marker CHECK ((outcome_is_null IS NULL OR outcome_is_null) AND (outcome IS NULL OR outcome_is_null IS NULL))
+  constraint support_messages_pkey PRIMARY KEY (id)
+  constraint support_messages_sender_display_name_null_marker CHECK ((sender_display_name_is_null IS NULL OR sender_display_name_is_null) AND (sender_display_name IS NULL OR sender_display_name_is_null IS NULL))
+  constraint support_messages_sent_by_admin_id_null_marker CHECK ((sent_by_admin_id_is_null IS NULL OR sent_by_admin_id_is_null) AND (sent_by_admin_id IS NULL OR sent_by_admin_id_is_null IS NULL))
+  constraint support_messages_snapshot_amount_minor_null_marker CHECK ((snapshot_amount_minor_is_null IS NULL OR snapshot_amount_minor_is_null) AND (snapshot_amount_minor IS NULL OR snapshot_amount_minor_is_null IS NULL))
+  constraint support_messages_snapshot_currency_null_marker CHECK ((snapshot_currency_is_null IS NULL OR snapshot_currency_is_null) AND (snapshot_currency IS NULL OR snapshot_currency_is_null IS NULL))
+  constraint support_messages_snapshot_null_marker CHECK ((snapshot_is_null IS NULL OR snapshot_is_null) AND (snapshot_is_null IS DISTINCT FROM true OR context_type IS NOT NULL AND snapshot_shop_name IS NULL AND snapshot_shop_name_is_null IS NULL AND snapshot_source_status IS NULL AND snapshot_source_status_is_null IS NULL AND snapshot_amount_minor IS NULL AND snapshot_amount_minor_is_null IS NULL AND snapshot_currency IS NULL AND snapshot_currency_is_null IS NULL AND snapshot_occurred_at IS NULL AND snapshot_occurred_at_is_null IS NULL))
+  constraint support_messages_snapshot_occurred_at_null_marker CHECK ((snapshot_occurred_at_is_null IS NULL OR snapshot_occurred_at_is_null) AND (snapshot_occurred_at IS NULL OR snapshot_occurred_at_is_null IS NULL))
+  constraint support_messages_snapshot_requires_context CHECK (snapshot_is_null IS NULL AND snapshot_shop_name IS NULL AND snapshot_shop_name_is_null IS NULL AND snapshot_source_status IS NULL AND snapshot_source_status_is_null IS NULL AND snapshot_amount_minor IS NULL AND snapshot_amount_minor_is_null IS NULL AND snapshot_currency IS NULL AND snapshot_currency_is_null IS NULL AND snapshot_occurred_at IS NULL AND snapshot_occurred_at_is_null IS NULL OR context_type IS NOT NULL AND context_is_null IS NULL AND snapshot_is_null IS NULL OR snapshot_is_null IS TRUE)
+  constraint support_messages_snapshot_shop_name_null_marker CHECK ((snapshot_shop_name_is_null IS NULL OR snapshot_shop_name_is_null) AND (snapshot_shop_name IS NULL OR snapshot_shop_name_is_null IS NULL))
+  constraint support_messages_snapshot_source_status_null_marker CHECK ((snapshot_source_status_is_null IS NULL OR snapshot_source_status_is_null) AND (snapshot_source_status IS NULL OR snapshot_source_status_is_null IS NULL))
+  constraint support_messages_system_code_null_marker CHECK ((system_code_is_null IS NULL OR system_code_is_null) AND (system_code IS NULL OR system_code_is_null IS NULL))
+  constraint support_messages_system_vars_shape CHECK (system_vars IS NULL OR jsonb_typeof(system_vars) = 'null'::text OR jsonb_typeof(system_vars) = 'object'::text AND NOT jsonb_path_exists(system_vars, '$.*?((@.type() != "string" && @.type() != "number") && @.type() != "boolean")'::jsonpath))
+  constraint support_messages_thread_id_objectid CHECK (thread_id IS NULL OR thread_id ~ '^[0-9a-f]{24}$'::text)
+  constraint support_messages_topic CHECK (topic IS NULL OR (topic = ANY (ARRAY['missing_cashback'::text, 'withdrawal'::text, 'coupon'::text, 'account'::text, 'other'::text])))
+  constraint support_messages_topic_null_marker CHECK ((topic_is_null IS NULL OR topic_is_null) AND (topic IS NULL OR topic_is_null IS NULL))
+  index channel_1_provider_message_id_1 CREATE UNIQUE INDEX channel_1_provider_message_id_1 ON <schema>.support_messages USING btree (channel, provider_message_id) NULLS NOT DISTINCT
+  index support_messages_pkey CREATE UNIQUE INDEX support_messages_pkey ON <schema>.support_messages USING btree (id)
+  index thread_id_1_createdAt_1 CREATE INDEX "thread_id_1_createdAt_1" ON <schema>.support_messages USING btree (thread_id NULLS FIRST, created_at NULLS FIRST)
+  index thread_id_1_createdAt_1__id_1 CREATE INDEX "thread_id_1_createdAt_1__id_1" ON <schema>.support_messages USING btree (thread_id NULLS FIRST, created_at NULLS FIRST, id NULLS FIRST)
+table support_threads
+  column id text COLLATE "C" NOT NULL
+  column channel text COLLATE "C"
+  column channel_user_id text COLLATE "C"
+  column gogocash_user_id text COLLATE "C"
+  column gogocash_user_id_kind text COLLATE "C"
+  column gogocash_user_id_is_null boolean
+  column linked_how text COLLATE "C"
+  column status text COLLATE "C"
+  column last_inbound_at timestamp with time zone
+  column messaging_window_ends_at timestamp with time zone
+  column last_message_at timestamp with time zone
+  column last_message_at_is_null boolean
+  column member_last_read_at timestamp with time zone
+  column member_last_read_at_is_null boolean
+  column member_last_read_id text COLLATE "C"
+  column member_last_read_id_is_null boolean
+  column staff_last_read_at timestamp with time zone
+  column staff_last_read_at_is_null boolean
+  column last_member_push_at timestamp with time zone
+  column last_member_push_at_is_null boolean
+  column last_auto_ack_at timestamp with time zone
+  column closed_at timestamp with time zone
+  column closed_by_admin_id text COLLATE "C"
+  column resolved_via text COLLATE "C"
+  column csat_score text COLLATE "C"
+  column csat_reason text COLLATE "C"
+  column csat_at timestamp with time zone
+  column support_blocked_until timestamp with time zone
+  column support_blocked_until_is_null boolean
+  column support_block_reason text
+  column support_block_at timestamp with time zone
+  column support_block_by_admin_id text COLLATE "C"
+  column support_block_by_label text
+  column staff_marked_unread boolean
+  column staff_following boolean
+  column staff_alerts_muted boolean
+  column retain_until timestamp with time zone
+  column assigned_admin_id text COLLATE "C"
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint support_threads_channel CHECK (channel IS NULL OR (channel = ANY (ARRAY['line_oa'::text, 'messenger'::text, 'in_app'::text])))
+  constraint support_threads_csat_pair CHECK ((csat_score IS NULL) = (csat_at IS NULL) AND (csat_reason IS NULL OR csat_score IS NOT NULL))
+  constraint support_threads_csat_reason CHECK (csat_reason IS NULL OR (csat_reason = ANY (ARRAY['not_solved'::text, 'too_slow'::text, 'unclear'::text])))
+  constraint support_threads_csat_score CHECK (csat_score IS NULL OR (csat_score = ANY (ARRAY['helpful'::text, 'not_helpful'::text])))
+  constraint support_threads_gogocash_user_id_kind CHECK (gogocash_user_id_kind IS NULL OR (gogocash_user_id_kind = ANY (ARRAY['objectid'::text, 'string'::text])))
+  constraint support_threads_gogocash_user_id_null_marker CHECK ((gogocash_user_id_is_null IS NULL OR gogocash_user_id_is_null) AND (gogocash_user_id_is_null IS DISTINCT FROM true OR gogocash_user_id IS NULL AND gogocash_user_id_kind IS NULL) AND (gogocash_user_id IS NULL OR gogocash_user_id_is_null IS NULL))
+  constraint support_threads_gogocash_user_id_objectid CHECK (gogocash_user_id_kind IS DISTINCT FROM 'objectid'::text OR gogocash_user_id ~ '^[0-9a-f]{24}$'::text)
+  constraint support_threads_gogocash_user_id_pair CHECK ((gogocash_user_id IS NULL) = (gogocash_user_id_kind IS NULL))
+  constraint support_threads_id_not_null NOT NULL id
+  constraint support_threads_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint support_threads_last_member_push_at_null_marker CHECK ((last_member_push_at_is_null IS NULL OR last_member_push_at_is_null) AND (last_member_push_at IS NULL OR last_member_push_at_is_null IS NULL))
+  constraint support_threads_last_message_at_null_marker CHECK ((last_message_at_is_null IS NULL OR last_message_at_is_null) AND (last_message_at IS NULL OR last_message_at_is_null IS NULL))
+  constraint support_threads_member_last_read_at_null_marker CHECK ((member_last_read_at_is_null IS NULL OR member_last_read_at_is_null) AND (member_last_read_at IS NULL OR member_last_read_at_is_null IS NULL))
+  constraint support_threads_member_last_read_id_null_marker CHECK ((member_last_read_id_is_null IS NULL OR member_last_read_id_is_null) AND (member_last_read_id IS NULL OR member_last_read_id_is_null IS NULL))
+  constraint support_threads_member_last_read_id_objectid CHECK (member_last_read_id IS NULL OR member_last_read_id ~ '^[0-9a-f]{24}$'::text)
+  constraint support_threads_pkey PRIMARY KEY (id)
+  constraint support_threads_resolved_via CHECK (resolved_via IS NULL OR (resolved_via = ANY (ARRAY['staff'::text, 'self_serve'::text])))
+  constraint support_threads_staff_last_read_at_null_marker CHECK ((staff_last_read_at_is_null IS NULL OR staff_last_read_at_is_null) AND (staff_last_read_at IS NULL OR staff_last_read_at_is_null IS NULL))
+  constraint support_threads_status CHECK (status IS NULL OR (status = ANY (ARRAY['open'::text, 'awaiting_draft'::text, 'draft_ready'::text, 'waiting_customer'::text, 'closed'::text, 'self_serve'::text])))
+  constraint support_threads_support_block_complete CHECK (((support_block_reason IS NULL)::integer + (support_block_at IS NULL)::integer + (support_block_by_admin_id IS NULL)::integer + (support_block_by_label IS NULL)::integer) = ANY (ARRAY[0, 4]))
+  constraint support_threads_support_blocked_until_null_marker CHECK ((support_blocked_until_is_null IS NULL OR support_blocked_until_is_null) AND (support_blocked_until IS NULL OR support_blocked_until_is_null IS NULL))
+  index channel_1_channel_user_id_1 CREATE UNIQUE INDEX channel_1_channel_user_id_1 ON <schema>.support_threads USING btree (channel, channel_user_id) NULLS NOT DISTINCT
+  index gogocash_user_id_1 CREATE INDEX gogocash_user_id_1 ON <schema>.support_threads USING btree (gogocash_user_id NULLS FIRST)
+  index last_inbound_at_-1 CREATE INDEX "last_inbound_at_-1" ON <schema>.support_threads USING btree (last_inbound_at DESC NULLS LAST)
+  index last_message_at_-1__id_-1 CREATE INDEX "last_message_at_-1__id_-1" ON <schema>.support_threads USING btree (last_message_at DESC NULLS LAST, id DESC NULLS LAST)
+  index retain_until_1__id_1 CREATE INDEX retain_until_1__id_1 ON <schema>.support_threads USING btree (retain_until NULLS FIRST, id NULLS FIRST)
+  index status_1_last_message_at_-1 CREATE INDEX "status_1_last_message_at_-1" ON <schema>.support_threads USING btree (status NULLS FIRST, last_message_at DESC NULLS LAST)
+  index support_threads_pkey CREATE UNIQUE INDEX support_threads_pkey ON <schema>.support_threads USING btree (id)
 table tracking_test_orders
   column id text COLLATE "C" NOT NULL
   column tested_at timestamp with time zone NOT NULL
