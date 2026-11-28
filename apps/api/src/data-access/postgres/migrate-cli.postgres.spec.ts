@@ -61,6 +61,8 @@ const REAL_TABLES = [
   'scheduled_flow_health',
   // 0014 (#6416 Part 1d): one shop-orders watch run per Bangkok day.
   'shop_orders_watch_runs',
+  // 0015 (#6413 Part 5b): one mint reservation per service id.
+  'affiliate_mint_reservations',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',

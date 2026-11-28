@@ -12,6 +12,41 @@ relation partner_order_notices_id_seq kind S
 relation scheduled_flow_health_seq_seq kind S
 relation scheduler_heartbeats_seq_seq kind S
 relation shop_orders_watch_runs_id_seq kind S
+table affiliate_mint_reservations
+  column id text COLLATE "C" NOT NULL
+  column source text COLLATE "C"
+  column user_id text COLLATE "C" NOT NULL
+  column offer_id bigint
+  column merchant_id bigint
+  column destination_hash text COLLATE "C"
+  column destination_url text COLLATE "C"
+  column status text COLLATE "C"
+  column owner_token text COLLATE "C"
+  column attempt_token text COLLATE "C"
+  column lease_expires_at timestamp with time zone
+  column provider_started_at timestamp with time zone
+  column provider_succeeded_at timestamp with time zone
+  column provider_rejected_at timestamp with time zone
+  column provider_status_code integer
+  column committed_at timestamp with time zone
+  column pre_mint_failed_at timestamp with time zone
+  column failure_code text COLLATE "C"
+  column tracked_deeplink text COLLATE "C"
+  column expires_at timestamp with time zone
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  column ops_alerted_at timestamp with time zone
+  constraint affiliate_mint_reservations_failure_code CHECK (failure_code IS NULL OR (failure_code = ANY (ARRAY['upstream_auth_failed'::text, 'provider_program_unavailable'::text, 'provider_offer_not_found'::text, 'provider_rate_limited'::text, 'provider_rejected'::text, 'provider_untrusted_tracking_url'::text])))
+  constraint affiliate_mint_reservations_id_not_null NOT NULL id
+  constraint affiliate_mint_reservations_id_present CHECK (id <> ''::text)
+  constraint affiliate_mint_reservations_pkey PRIMARY KEY (id)
+  constraint affiliate_mint_reservations_source CHECK (source IS NULL OR source = 'involve'::text)
+  constraint affiliate_mint_reservations_status CHECK (status IS NULL OR (status = ANY (ARRAY['reserved'::text, 'pre_mint_failed'::text, 'provider_started'::text, 'provider_rejected'::text, 'provider_succeeded'::text, 'committed'::text])))
+  constraint affiliate_mint_reservations_user_id_not_null NOT NULL user_id
+  constraint affiliate_mint_reservations_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  index affiliate_mint_reservation_safe_expiry_v3 CREATE INDEX affiliate_mint_reservation_safe_expiry_v3 ON <schema>.affiliate_mint_reservations USING btree (expires_at) WHERE (status = ANY (ARRAY['reserved'::text, 'committed'::text, 'pre_mint_failed'::text, 'provider_rejected'::text]))
+  index affiliate_mint_reservation_stuck_sweep_v1 CREATE INDEX affiliate_mint_reservation_stuck_sweep_v1 ON <schema>.affiliate_mint_reservations USING btree (status, lease_expires_at, ops_alerted_at)
+  index affiliate_mint_reservations_pkey CREATE UNIQUE INDEX affiliate_mint_reservations_pkey ON <schema>.affiliate_mint_reservations USING btree (id)
 table app_open_popup_sets
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column key text COLLATE "C" NOT NULL
