@@ -1,0 +1,5 @@
+# An insert-once upsert on a timestamped model still stamps the row it matches
+
+- Lesson: Before a move turns a `$setOnInsert`-only upsert through a Mongoose model into a port's insert-once method, read what a match writes today. On a schema with `timestamps` (the Point schema has them), Mongoose adds `$set: { updatedAt }`, so the upsert that inserts nothing on a match still moves the stored row's `updatedAt`. Record a matched step and pin the same in the port contract, then keep it or change it on purpose: an adapter that switches to `insertOne` or `timestamps: false` changes that row and fails the recording.
+- Why: `reverseQuestTaskAdDouble` (`src/ads/ad-double-reversal.ts`), which the quest outbox drain runs after its commit, upserts the double's reversal key with `$setOnInsert` only, and `docs/migration/point-port-design.md` (M5) reads a match as "matches the upsert and raises nothing, as today". Step 66 of `quest-outbox-consumer-p3` (the double already taken back) records no new row and no warning, but the stored reversal row's `updatedAt` set to the drain's clock.
+- Source: #6403 Part 3 (local slice C, `quest-outbox-consumer-p3.recorded.mongo.spec.ts`)

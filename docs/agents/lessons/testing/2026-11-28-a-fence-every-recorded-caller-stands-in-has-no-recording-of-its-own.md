@@ -1,0 +1,5 @@
+# A fence every recorded caller stands in has no recording of its own
+
+- Lesson: Before a Part moves a helper that other modules call inside their own transactions, grep the recorded specs for the helper's name and `recorded/` for its collection. When every caller's spec replaces it with a stand-in, its commands were never recorded: record it through its own entry points, inside a transaction the step opens the way the callers do, with a decoy per predicate, a row on each bound, and a rival write at each read-to-write seam.
+- Why: `account-registration.recorded.mongo.spec.ts` and `involve/testing/conversion-ingest-recording.ts` both stand in `freezeMatchingInSession`, and no recording named `quest_source_config_fence`. The 53 steps of `quest-config-fence-p3` pinned behaviour nothing else held: a quest with no stored `config_revision` never freezes (the hydrated default 0 matches no stored value), a quest id in capitals reads progress but no award, and a rival write during an edit re-runs its operation with the new state.
+- Source: #6403 Part 3 (local slice, `quest-config-fence-p3.recorded.mongo.spec.ts`)
