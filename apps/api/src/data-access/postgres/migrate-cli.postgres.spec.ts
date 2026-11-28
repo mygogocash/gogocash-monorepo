@@ -61,6 +61,10 @@ const REAL_TABLES = [
   'scheduled_flow_health',
   // 0014 (#6416 Part 1d): one shop-orders watch run per Bangkok day.
   'shop_orders_watch_runs',
+  // 0015 (#6414 Part 4d): the legacy MyCashBack accounts, one per buyer id,
+  // and one row per element of an account's balance.
+  'user_mycashbacks',
+  'user_mycashback_balances',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
