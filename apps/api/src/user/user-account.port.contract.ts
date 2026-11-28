@@ -18,6 +18,9 @@
  *   hydrated answer is main's row (`Model.hydrate(row).toJSON()`, the
  *   schema's defaults and casts, no `id` virtual), a lean answer the stored
  *   row itself.
+ * Fix round 2 (NH1) adds the id order: every id-keyed read and write stores
+ * a decoy on each side of its target's id, and has a miss whose id sorts
+ * between stored ids, so an id match that seeks to the nearest row fails.
  * Every value is synthetic.
  */
 
@@ -34,10 +37,21 @@ import type {
 
 type Row = Record<string, unknown>;
 
-const MEMBER = new Types.ObjectId('639907a00000000000000001');
-const OTHER = new Types.ObjectId('639907a00000000000000002');
-const THIRD = new Types.ObjectId('639907a00000000000000003');
-const NOBODY = new Types.ObjectId('639907a000000000000000ff');
+/*
+ * Fix round 2 (NH1): the ids leave a stored row on each side of every target
+ * and of every miss. THIRD sorts below MEMBER and OTHER above it, and each
+ * id-keyed case stores both before MEMBER. NOBODY, the miss, sorts between
+ * MEMBER and OTHER. So an id match that seeks to the nearest row, at or after
+ * the id or at or before it, reaches a decoy and fails by an answer. A
+ * compare-and-set's expected address can sit on one row only (it is a unique
+ * key), so those cases run once with its holder below the id and once above.
+ */
+const THIRD = new Types.ObjectId('639907a00000000000000010');
+const MEMBER = new Types.ObjectId('639907a00000000000000020');
+const NOBODY = new Types.ObjectId('639907a00000000000000025');
+const OTHER = new Types.ObjectId('639907a00000000000000030');
+/** The id order the cases rely on, read back by the first case. */
+const ID_ORDER = [THIRD, MEMBER, NOBODY, OTHER];
 const RETIRED_HINT = RETIRED_PASSWORD_UIDS_INDEX.name;
 const LOGIN_FIELDS = [
   'id_firebase',
@@ -147,6 +161,11 @@ export function describeUserAccountPortContract(
   describe(`UserAccountPort (${name})`, () => {
     beforeEach(() => harness.reset());
 
+    it('keeps THIRD below MEMBER, NOBODY between MEMBER and OTHER, and OTHER above them (the premise of every id-keyed case)', () => {
+      const hex = ID_ORDER.map((id) => id.toHexString());
+      expect([...hex].sort()).toStrictEqual(hex);
+    });
+
     describe('findOne', () => {
       it('answers the member in full and not the decoy stored before it', async () => {
         const other = {
@@ -189,15 +208,31 @@ export function describeUserAccountPortContract(
         ).toBeNull();
       });
 
-      it('matches an _id given as an ObjectId or as its hex text', async () => {
+      it('matches an _id given as an ObjectId or as its hex text, with a decoy on each side stored first', async () => {
         const member = { _id: MEMBER, id_firebase: 'fb-member' };
-        await seedAll({ _id: OTHER, id_firebase: 'fb-other' }, member);
+        await seedAll(
+          { _id: OTHER, id_firebase: 'fb-other' },
+          { _id: THIRD, id_firebase: 'fb-third' },
+          member,
+        );
         expect(await harness.port().findOne({ _id: MEMBER })).toStrictEqual(
           hydratedRow(member),
         );
         expect(
           await harness.port().findOne({ _id: MEMBER.toHexString() }),
         ).toStrictEqual(hydratedRow(member));
+      });
+
+      it('an _id no row holds is null, as an ObjectId or as hex text, though stored ids sort on each side of it', async () => {
+        await seedAll(
+          { _id: OTHER, id_firebase: 'fb-other' },
+          { _id: THIRD, id_firebase: 'fb-third' },
+          { _id: MEMBER, id_firebase: 'fb-member' },
+        );
+        expect(await harness.port().findOne({ _id: NOBODY })).toBeNull();
+        expect(
+          await harness.port().findOne({ _id: NOBODY.toHexString() }),
+        ).toBeNull();
       });
 
       it('null matches a row that lacks the field, as MongoDB reads it', async () => {
@@ -220,7 +255,7 @@ export function describeUserAccountPortContract(
     });
 
     describe('findById', () => {
-      it('answers the member in full, by ObjectId or hex text, and null for a missing id', async () => {
+      it('answers the member in full, by ObjectId or hex text, with a decoy on each side stored first, and null for an id between stored ids', async () => {
         const member = {
           _id: MEMBER,
           id_firebase: 'fb-avatar-member',
@@ -232,6 +267,11 @@ export function describeUserAccountPortContract(
             id_firebase: 'fb-avatar-other',
             avatar_url: 'local-media:other.jpg',
           },
+          {
+            _id: THIRD,
+            id_firebase: 'fb-avatar-third',
+            avatar_url: 'local-media:third.jpg',
+          },
           member,
         );
         const found = await harness.port().findById(MEMBER);
@@ -241,6 +281,7 @@ export function describeUserAccountPortContract(
           await harness.port().findById(MEMBER.toHexString()),
         ).toStrictEqual(hydratedRow(member));
         expect(await harness.port().findById(NOBODY)).toBeNull();
+        expect(await harness.port().findById(NOBODY.toHexString())).toBeNull();
       });
 
       it('a bad id fails with the cast Mongoose throws', async () => {
@@ -295,16 +336,31 @@ export function describeUserAccountPortContract(
           [field]: { $eq: uid, $type: 'string' },
         }));
 
-      it.each(LOGIN_FIELDS)(
-        'finds another account through %s alone, and never the asking member',
-        async (field) => {
-          const holder: Row = { _id: OTHER, id_firebase: 'fb-holder' };
+      // Fix round 2 (NH1): the holder sits below the asking member in one
+      // case and above it in the other, with the decoy on the other side, so
+      // `$ne` read as `$gt` or as `$lt` misses the holder in one of them.
+      const sides = [
+        { side: 'a higher', holderId: OTHER, decoyId: THIRD },
+        { side: 'a lower', holderId: THIRD, decoyId: OTHER },
+      ] as const;
+
+      it.each(
+        LOGIN_FIELDS.flatMap((field) =>
+          sides.map(
+            ({ side, holderId, decoyId }) =>
+              [field, side, holderId, decoyId] as const,
+          ),
+        ),
+      )(
+        'finds another account through %s alone, at %s id than the asking member, and never the asking member',
+        async (field, _side, holderId, decoyId) => {
+          const holder: Row = { _id: holderId, id_firebase: 'fb-holder' };
           if (field === 'id_firebase') holder.id_firebase = 'uid-1';
           else holder[field] = 'uid-1';
           await seedAll(
             {
-              _id: THIRD,
-              id_firebase: 'fb-third',
+              _id: decoyId,
+              id_firebase: 'fb-decoy',
               id_google: 'uid-2',
               id_facebook: 'uid-2',
               id_password: 'uid-2',
@@ -323,7 +379,7 @@ export function describeUserAccountPortContract(
           await expect(
             harness
               .port()
-              .exists({ _id: { $ne: OTHER }, $or: clauses('uid-1') }),
+              .exists({ _id: { $ne: holderId }, $or: clauses('uid-1') }),
           ).resolves.toBe(false);
         },
       );
@@ -360,31 +416,39 @@ export function describeUserAccountPortContract(
         retired_password_uids: { $eq: uid, $type: 'string' },
       });
 
-      it('finds a uid held second in another account’s list, and not the asking member’s', async () => {
-        await seedAll(
-          {
-            _id: OTHER,
-            id_firebase: 'fb-other',
-            retired_password_uids: ['pw-first', 'pw-asked'],
-          },
-          {
-            _id: MEMBER,
-            id_firebase: 'fb-member',
-            retired_password_uids: ['pw-asked'],
-          },
-        );
-        await expect(
-          harness
-            .port()
-            .exists(
-              { _id: { $ne: MEMBER }, ...retired('pw-asked') },
-              RETIRED_HINT,
-            ),
-        ).resolves.toBe(true);
-        await expect(
-          harness.port().exists(retired('pw-asked'), RETIRED_HINT),
-        ).resolves.toBe(true);
-      });
+      // Fix round 2 (NH1): the holder sits above the asking member in one
+      // case and below it in the other.
+      it.each([
+        ['a higher', OTHER],
+        ['a lower', THIRD],
+      ] as const)(
+        'finds a uid held second in the list of an account at %s id than the asking member, and not the asking member’s',
+        async (_side, holderId) => {
+          await seedAll(
+            {
+              _id: holderId,
+              id_firebase: 'fb-holder',
+              retired_password_uids: ['pw-first', 'pw-asked'],
+            },
+            {
+              _id: MEMBER,
+              id_firebase: 'fb-member',
+              retired_password_uids: ['pw-asked'],
+            },
+          );
+          await expect(
+            harness
+              .port()
+              .exists(
+                { _id: { $ne: MEMBER }, ...retired('pw-asked') },
+                RETIRED_HINT,
+              ),
+          ).resolves.toBe(true);
+          await expect(
+            harness.port().exists(retired('pw-asked'), RETIRED_HINT),
+          ).resolves.toBe(true);
+        },
+      );
 
       it('answers false for a uid only the asking member retired, a uid nobody holds, and a row without the list', async () => {
         await seedAll(
@@ -446,10 +510,25 @@ export function describeUserAccountPortContract(
         ...MARKS,
         ...extra,
       });
+      /** The decoy below MEMBER's id (fix round 2, NH1); OTHER is above it. */
+      const third = (): Row => ({
+        _id: THIRD,
+        id_firebase: 'fb-third',
+        email: 'third@example.test',
+        country: 'TH',
+        session_version: 3,
+        id_facebook: 'fb-login-third',
+        ...MARKS,
+      });
+      /** Both decoys, one on each side of MEMBER's id, read back unchanged. */
+      const expectDecoysKept = (rows: Row[], otherRow: Row = other()) => {
+        expect(rowOf(rows, OTHER)).toStrictEqual(otherRow);
+        expect(rowOf(rows, THIRD)).toStrictEqual(third());
+      };
 
-      it('claims a verified email: $set, and $unset of the marks it holds; the decoy stored first keeps its own', async () => {
+      it('claims a verified email: $set, and $unset of the marks it holds; the decoys stored first keep their own', async () => {
         const seeded = member(MARKS);
-        await seedAll(other(), seeded);
+        await seedAll(other(), third(), seeded);
         const update = {
           $set: {
             email: 'claimed@example.test',
@@ -475,11 +554,11 @@ export function describeUserAccountPortContract(
           hydratedRow(rowOf(done.rows, MEMBER)!),
         );
         expect(done.answer?._id).toBeInstanceOf(Types.ObjectId);
-        expect(rowOf(done.rows, OTHER)).toStrictEqual(other());
+        expectDecoysKept(done.rows);
       });
 
       it('an $unset of marks the member lacks changes nothing else', async () => {
-        await seedAll(other(), member());
+        await seedAll(other(), third(), member());
         const done = await write((port) =>
           port.modifyById(
             MEMBER,
@@ -501,12 +580,13 @@ export function describeUserAccountPortContract(
           }),
           done,
         );
-        expect(rowOf(done.rows, OTHER)).toStrictEqual(other());
+        expectDecoysKept(done.rows);
       });
 
       it('claims a verified phone: $set and $addToSet on a phone list the member lacks, then on one it holds', async () => {
         await seedAll(
           other({ firebase_phone_uids: ['phone-other'] }),
+          third(),
           member(),
         );
         const claim = (login: string) =>
@@ -547,13 +627,14 @@ export function describeUserAccountPortContract(
           }),
           again,
         );
-        expect(rowOf(again.rows, OTHER)).toStrictEqual(
+        expectDecoysKept(
+          again.rows,
           other({ firebase_phone_uids: ['phone-other'] }),
         );
       });
 
       it('claims a social login with $set', async () => {
-        await seedAll(other(), member());
+        await seedAll(other(), third(), member());
         const done = await write((port) =>
           port.modifyById(
             MEMBER,
@@ -569,11 +650,15 @@ export function describeUserAccountPortContract(
         expect(done.answer).toStrictEqual(
           hydratedRow(rowOf(done.rows, MEMBER)!),
         );
-        expect(rowOf(done.rows, OTHER)).toStrictEqual(other());
+        expectDecoysKept(done.rows);
       });
 
       it('releases a social login with $unset, leaving no empty value, and a missing one changes nothing else', async () => {
-        await seedAll(other(), member({ id_facebook: 'fb-login-member' }));
+        await seedAll(
+          other(),
+          third(),
+          member({ id_facebook: 'fb-login-member' }),
+        );
         const done = await write((port) =>
           port.modifyById(MEMBER, { $unset: { id_facebook: '' } }, AFTER),
         );
@@ -582,7 +667,7 @@ export function describeUserAccountPortContract(
         expect(done.answer).toStrictEqual(
           hydratedRow(rowOf(done.rows, MEMBER)!),
         );
-        expect(rowOf(done.rows, OTHER)).toStrictEqual(other());
+        expectDecoysKept(done.rows);
         const again = await write((port) =>
           port.modifyById(MEMBER, { $unset: { id_facebook: '' } }, AFTER),
         );
@@ -590,7 +675,7 @@ export function describeUserAccountPortContract(
       });
 
       it('ends sessions on a lean write: $inc from the stored version, and from zero when it is missing', async () => {
-        await seedAll(other(), member());
+        await seedAll(other(), third(), member());
         const bump = await write((port) =>
           port.modifyById(
             MEMBER,
@@ -608,12 +693,12 @@ export function describeUserAccountPortContract(
         );
         expect(bump.answer).toStrictEqual(rowOf(bump.rows, MEMBER));
         expect(bump.answer?._id).toBeInstanceOf(Types.ObjectId);
-        expect(rowOf(bump.rows, OTHER)).toStrictEqual(other());
+        expectDecoysKept(bump.rows);
 
         await harness.reset();
         const missing = member();
         delete missing.session_version;
-        await seedAll(other(), missing);
+        await seedAll(other(), third(), missing);
         const first = await write((port) =>
           port.modifyById(
             MEMBER,
@@ -626,10 +711,11 @@ export function describeUserAccountPortContract(
         );
         expect(first.answer?.session_version).toBe(1);
         expect(first.answer).toStrictEqual(rowOf(first.rows, MEMBER));
+        expectDecoysKept(first.rows);
       });
 
       it('writes plain fields beside $unset (update with a blank contact) and a plain update alone', async () => {
-        await seedAll(other(), member({ username: 'Old Name' }));
+        await seedAll(other(), third(), member({ username: 'Old Name' }));
         const mixed = await write((port) =>
           port.modifyById(
             MEMBER,
@@ -651,12 +737,12 @@ export function describeUserAccountPortContract(
           { ...expected, avatar_url: 'local-media:new.jpg' },
           plain,
         );
-        expect(rowOf(plain.rows, OTHER)).toStrictEqual(other());
+        expectDecoysKept(plain.rows);
       });
 
       it('answers the row from before the write when not asked for the one after', async () => {
         const seeded = member();
-        await seedAll(other(), seeded);
+        await seedAll(other(), third(), seeded);
         const done = await write((port) =>
           port.modifyById(MEMBER, { $set: { country: 'VN' } }, {}),
         );
@@ -666,20 +752,23 @@ export function describeUserAccountPortContract(
           member({ country: 'VN' }),
           done,
         );
+        expectDecoysKept(done.rows);
       });
 
-      it('a missing id is null and writes nothing', async () => {
-        await seedAll(other(), member());
+      it('an id no row holds is null and writes nothing, as an ObjectId or as hex text, though stored ids sort on each side of it', async () => {
+        await seedAll(other(), third(), member());
         const before = await harness.stored();
-        const missed = await harness
-          .port()
-          .modifyById(NOBODY, { $set: { country: 'VN' } }, AFTER);
-        expect(missed).toBeNull();
-        expect(await harness.stored()).toStrictEqual(before);
+        for (const id of [NOBODY, NOBODY.toHexString()]) {
+          const missed = await harness
+            .port()
+            .modifyById(id, { $set: { country: 'VN' } }, AFTER);
+          expect(missed).toBeNull();
+          expect(await harness.stored()).toStrictEqual(before);
+        }
       });
 
       it('a bad id fails with the cast Mongoose throws and writes nothing', async () => {
-        await seedAll(other(), member());
+        await seedAll(other(), third(), member());
         const before = await harness.stored();
         await expect(
           harness
@@ -695,10 +784,10 @@ export function describeUserAccountPortContract(
         ['LINE handle', 'id_line', 'U-taken'],
         ['Google login', 'id_google', 'google-taken'],
       ])(
-        'refuses a second %s and leaves both rows',
+        'refuses a second %s and leaves every row',
         async (_label, field, value) => {
           const holder = other({ [field]: value });
-          await seedAll(holder, member());
+          await seedAll(holder, third(), member());
           await expect(
             harness
               .port()
@@ -711,6 +800,7 @@ export function describeUserAccountPortContract(
           const rows = await harness.stored();
           expect(rowOf(rows, MEMBER)).toStrictEqual(member());
           expect(rowOf(rows, OTHER)).toStrictEqual(holder);
+          expect(rowOf(rows, THIRD)).toStrictEqual(third());
         },
       );
     });
@@ -736,6 +826,42 @@ export function describeUserAccountPortContract(
           retired_password_uids: { $each: ['pw-old-a', 'pw-old-b'] },
         },
       };
+      /** The decoy below MEMBER's id (fix round 2, NH1); OTHER is above it. */
+      const thirdRow = {
+        _id: THIRD,
+        id_firebase: 'fb-third',
+        email: 'third@example.test',
+        email_verified: true,
+      };
+      /*
+       * Fix round 2 (NH1): the expected address is a unique key, so one row
+       * holds it: below the asked id in one case and above it in the other,
+       * with a decoy holding its own verified address on the other side.
+       */
+      const holderSides = [
+        { side: 'a lower', holderId: THIRD, decoyId: OTHER },
+        { side: 'a higher', holderId: OTHER, decoyId: THIRD },
+      ] as const;
+      const sideRows = (holderId: Types.ObjectId, decoyId: Types.ObjectId) => [
+        {
+          _id: holderId,
+          id_firebase: 'fb-holder',
+          email: 'old@example.test',
+          email_verified: true,
+        },
+        {
+          _id: decoyId,
+          id_firebase: 'fb-decoy',
+          email: 'decoy@example.test',
+          email_verified: true,
+        },
+        {
+          _id: MEMBER,
+          id_firebase: 'fb-member',
+          email: 'mine@example.test',
+          email_verified: true,
+        },
+      ];
 
       it('replaces a verified email in one compare-and-set: $set, $unset, $inc on a missing version, $addToSet with $each', async () => {
         const otherRow = {
@@ -746,7 +872,7 @@ export function describeUserAccountPortContract(
           retired_password_uids: ['pw-other'],
           ...MARKS,
         };
-        await seedAll(otherRow, {
+        await seedAll(otherRow, thirdRow, {
           _id: MEMBER,
           id_firebase: 'fb-member',
           email: 'old@example.test',
@@ -781,32 +907,44 @@ export function describeUserAccountPortContract(
           hydratedRow(rowOf(done.rows, MEMBER)!),
         );
         expect(rowOf(done.rows, OTHER)).toStrictEqual(otherRow);
+        expect(rowOf(done.rows, THIRD)).toStrictEqual(thirdRow);
       });
 
-      it('misses when another member holds the expected verified address: the _id holds', async () => {
-        const otherRow = {
-          _id: OTHER,
-          id_firebase: 'fb-other',
-          email: 'old@example.test',
-          email_verified: true,
-        };
-        const memberRow = {
-          _id: MEMBER,
-          id_firebase: 'fb-member',
-          email: 'mine@example.test',
-          email_verified: true,
-        };
-        await seedAll(otherRow, memberRow);
-        const missed = await harness
-          .port()
-          .modifyOne(
-            casFilter('old@example.test'),
+      it.each(holderSides)(
+        'misses when a member at $side id holds the expected verified address: the _id holds',
+        async ({ holderId, decoyId }) => {
+          const rows = sideRows(holderId, decoyId);
+          await seedAll(...rows);
+          const missed = await harness
+            .port()
+            .modifyOne(
+              casFilter('old@example.test'),
+              replaceUpdate,
+              AFTER_VALIDATED,
+            );
+          expect(missed).toBeNull();
+          expect(await harness.stored()).toStrictEqual(rows);
+        },
+      );
+
+      it.each(holderSides)(
+        'misses an unknown member while a member at $side id than it holds the expected verified address, and changes nothing',
+        async ({ holderId, decoyId }) => {
+          const rows = sideRows(holderId, decoyId);
+          await seedAll(...rows);
+          const missed = await harness.port().modifyOne(
+            {
+              _id: NOBODY,
+              email: 'old@example.test',
+              email_verified: true,
+            },
             replaceUpdate,
             AFTER_VALIDATED,
           );
-        expect(missed).toBeNull();
-        expect(await harness.stored()).toStrictEqual([otherRow, memberRow]);
-      });
+          expect(missed).toBeNull();
+          expect(await harness.stored()).toStrictEqual(rows);
+        },
+      );
 
       it.each([
         [
@@ -833,7 +971,7 @@ export function describeUserAccountPortContract(
             id_firebase: 'fb-member',
             ...fields,
           };
-          await seedAll(decoy, memberRow);
+          await seedAll(decoy, thirdRow, memberRow);
           const missed = await harness
             .port()
             .modifyOne(
@@ -842,11 +980,15 @@ export function describeUserAccountPortContract(
               AFTER_VALIDATED,
             );
           expect(missed).toBeNull();
-          expect(await harness.stored()).toStrictEqual([decoy, memberRow]);
+          expect(await harness.stored()).toStrictEqual([
+            decoy,
+            thirdRow,
+            memberRow,
+          ]);
         },
       );
 
-      it('refuses an address another member holds and leaves both rows', async () => {
+      it('refuses an address another member holds and leaves every row', async () => {
         const otherRow = {
           _id: OTHER,
           id_firebase: 'fb-other',
@@ -859,7 +1001,7 @@ export function describeUserAccountPortContract(
           email: 'mine@example.test',
           email_verified: true,
         };
-        await seedAll(otherRow, memberRow);
+        await seedAll(otherRow, thirdRow, memberRow);
         await expect(
           harness
             .port()
@@ -869,7 +1011,11 @@ export function describeUserAccountPortContract(
               AFTER_VALIDATED,
             ),
         ).rejects.toBeInstanceOf(DuplicateKeyError);
-        expect(await harness.stored()).toStrictEqual([otherRow, memberRow]);
+        expect(await harness.stored()).toStrictEqual([
+          otherRow,
+          thirdRow,
+          memberRow,
+        ]);
       });
 
       it('writes the locale (lean) and the country of the member named by _id only', async () => {
@@ -879,7 +1025,13 @@ export function describeUserAccountPortContract(
           country: 'TH',
           locale: 'en',
         };
-        await seedAll(otherRow, {
+        const lowerRow = {
+          _id: THIRD,
+          id_firebase: 'fb-third',
+          country: 'TH',
+          locale: 'en',
+        };
+        await seedAll(otherRow, lowerRow, {
           _id: MEMBER,
           id_firebase: 'fb-member',
           country: 'TH',
@@ -920,11 +1072,36 @@ export function describeUserAccountPortContract(
           hydratedRow(rowOf(country.rows, MEMBER)!),
         );
         expect(rowOf(country.rows, OTHER)).toStrictEqual(otherRow);
+        expect(rowOf(country.rows, THIRD)).toStrictEqual(lowerRow);
+      });
+
+      it('an _id-only write to an id no row holds is null and writes nothing, though stored ids sort on each side of it', async () => {
+        await seedAll(
+          { _id: OTHER, id_firebase: 'fb-other', country: 'TH', locale: 'en' },
+          { _id: THIRD, id_firebase: 'fb-third', country: 'TH', locale: 'en' },
+          {
+            _id: MEMBER,
+            id_firebase: 'fb-member',
+            country: 'TH',
+            locale: 'en',
+          },
+        );
+        const before = await harness.stored();
+        expect(
+          await harness
+            .port()
+            .modifyOne(
+              { _id: NOBODY },
+              { $set: { locale: 'th' } },
+              { returnDocument: 'after', lean: true },
+            ),
+        ).toBeNull();
         expect(
           await harness
             .port()
             .modifyOne({ _id: NOBODY }, { country: 'VN' }, AFTER),
         ).toBeNull();
+        expect(await harness.stored()).toStrictEqual(before);
       });
 
       it('upserts a new firebase id with the schema defaults, then updates the same row', async () => {
