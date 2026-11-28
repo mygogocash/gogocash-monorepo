@@ -87,6 +87,7 @@ export class PostgresSearchTermsAdapter extends SearchTermsPort {
 
   async addFeaturedTerm(fields: FeaturedTermFields): Promise<FeaturedTermRow> {
     refuseEmptyTerm(fields.term);
+    refuseNul(fields.term as string);
     const at = new Date();
     const id = new Types.ObjectId().toHexString();
     const doc: Doc = {
@@ -114,28 +115,39 @@ export class PostgresSearchTermsAdapter extends SearchTermsPort {
     id: string,
     fields: FeaturedTermFields,
   ): Promise<FeaturedTermRow | null> {
-    const found = await this.prisma.$queryRaw<IdDoc[]>(
-      sql`SELECT doc FROM ${this.featured} WHERE id = ${id} ORDER BY id`,
-    );
-    const current = found[0];
-    if (current === undefined) return null;
-    const next = reviveTermDocument(current.doc);
-    if (fields.term !== undefined) next.term = fields.term;
-    if (fields.sort_order !== undefined) next.sort_order = fields.sort_order;
-    if (fields.is_active !== undefined) next.is_active = fields.is_active;
-    next.updatedAt = new Date();
-    const written = await this.prisma.$queryRaw<IdDoc[]>(
-      sql`UPDATE ${this.featured}
-          SET term = ${textOrNull(next, 'term')},
-              sort_order = ${numberOrNull(next, 'sort_order')}::double precision,
-              created_at = ${timeOrNull(next, 'createdAt')}::timestamptz,
-              updated_at = ${timeOrNull(next, 'updatedAt')}::timestamptz,
-              doc = ${JSON.stringify(plainDocument(next))}::json
-          WHERE id = ${id}
-          RETURNING doc`,
-    );
-    const row = written[0];
-    return row ? (reviveTermDocument(row.doc) as FeaturedTermRow) : null;
+    if (typeof fields.term === 'string') refuseNul(fields.term);
+    // Read, change only the given fields, write back if `doc` is still the
+    // text we read. One retry covers a write that landed between them.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const found = await this.prisma.$queryRaw<Array<{ doc_text: string }>>(
+        sql`SELECT doc::text AS doc_text
+            FROM ${this.featured}
+            WHERE id = ${id}
+            ORDER BY id`,
+      );
+      const current = found[0];
+      if (current === undefined) return null;
+      const next = reviveTermDocument(JSON.parse(current.doc_text) as Doc);
+      if (fields.term !== undefined) next.term = fields.term;
+      if (fields.sort_order !== undefined) next.sort_order = fields.sort_order;
+      if (fields.is_active !== undefined) next.is_active = fields.is_active;
+      next.updatedAt = new Date();
+      const written = await this.prisma.$queryRaw<IdDoc[]>(
+        sql`UPDATE ${this.featured}
+            SET term = ${textOrNull(next, 'term')},
+                sort_order = ${numberOrNull(next, 'sort_order')}::double precision,
+                created_at = ${timeOrNull(next, 'createdAt')}::timestamptz,
+                updated_at = ${timeOrNull(next, 'updatedAt')}::timestamptz,
+                doc = ${JSON.stringify(plainDocument(next))}::json
+            WHERE id = ${id} AND doc::text = ${current.doc_text}
+            RETURNING doc`,
+      );
+      const row = written[0];
+      if (row !== undefined) {
+        return reviveTermDocument(row.doc) as FeaturedTermRow;
+      }
+    }
+    return null;
   }
 
   async deleteFeaturedTerm(id: string): Promise<void> {
@@ -146,23 +158,24 @@ export class PostgresSearchTermsAdapter extends SearchTermsPort {
 
   async reorderFeaturedTerms(ids: readonly string[]): Promise<void> {
     if (ids.length === 0) return;
-    const at = new Date().toISOString();
+    const at = new Date();
+    const iso = at.toISOString();
     for (let index = 0; index < ids.length; index += 1) {
       const sortPosition = index;
       const id = ids[index];
+      const found = await this.prisma.$queryRaw<IdDoc[]>(
+        sql`SELECT doc FROM ${this.featured} WHERE id = ${id} ORDER BY id`,
+      );
+      const current = found[0];
+      if (current === undefined) continue;
+      const next = reviveTermDocument(current.doc);
+      next.sort_order = sortPosition;
+      next.updatedAt = at;
       await this.prisma.$queryRaw(
         sql`UPDATE ${this.featured}
             SET sort_order = ${sortPosition}::double precision,
-                updated_at = ${at}::timestamptz,
-                doc = jsonb_set(
-                  jsonb_set(
-                    doc::jsonb,
-                    '{sort_order}',
-                    to_jsonb(${sortPosition}::double precision)
-                  ),
-                  '{updatedAt}',
-                  to_jsonb(${at}::text)
-                )::json
+                updated_at = ${iso}::timestamptz,
+                doc = ${JSON.stringify(plainDocument(next))}::json
             WHERE id = ${id}`,
       );
     }
@@ -178,6 +191,7 @@ export class PostgresSearchTermsAdapter extends SearchTermsPort {
 
   async addBlacklistEntry(fields: BlacklistEntryFields): Promise<BlacklistRow> {
     refuseEmptyTerm(fields.term);
+    refuseNul(fields.term);
     const at = new Date();
     const id = new Types.ObjectId().toHexString();
     const doc: Doc = { term: fields.term };
@@ -211,7 +225,8 @@ export class PostgresSearchTermsAdapter extends SearchTermsPort {
     if (terms.length === 0) return { inserted: 0, touched: 0 };
     let inserted = 0;
     let touched = 0;
-    for (const term of terms) {
+    for (const raw of terms) {
+      const term = coerceImportTerm(raw as unknown);
       const outcome = await this.importOne(term, reason);
       if (outcome === 'inserted') inserted += 1;
       else if (outcome === 'touched') touched += 1;
@@ -237,7 +252,7 @@ export class PostgresSearchTermsAdapter extends SearchTermsPort {
     );
     const current = found[0];
     if (current === undefined) {
-      const id = randomBytes(12).toString('hex');
+      const id = mintedImportId(at);
       const doc: Doc = {
         term,
         reason,
@@ -296,6 +311,44 @@ function refuseEmptyTerm(term: string | undefined): void {
   if (term === undefined || term === null || term === '') {
     throw new Error('Path `term` is required.');
   }
+}
+
+/** PostgreSQL text refuses U+0000. The route's string check does not. */
+function refuseNul(term: string): void {
+  if (term.includes('\u0000')) {
+    throw new Error('a term cannot contain a NUL character');
+  }
+}
+
+/**
+ * Mongoose casts a string path before the blacklist upsert. A number, boolean
+ * or bigint becomes its text. An object or an array does not.
+ */
+function coerceImportTerm(value: unknown): string {
+  if (
+    typeof value === 'number' ||
+    typeof value === 'boolean' ||
+    typeof value === 'bigint'
+  ) {
+    return String(value);
+  }
+  if (typeof value === 'string') {
+    refuseNul(value);
+    return value;
+  }
+  throw new Error('Cast to string failed');
+}
+
+/**
+ * An id that sorts like a MongoDB ObjectId (seconds, then random bytes) and
+ * does not move the ObjectId counter the recorded spec pins.
+ */
+function mintedImportId(at: Date): string {
+  return (
+    Math.floor(at.getTime() / 1000)
+      .toString(16)
+      .padStart(8, '0') + randomBytes(8).toString('hex')
+  );
 }
 
 function textOrNull(row: Doc, key: string): string | null {

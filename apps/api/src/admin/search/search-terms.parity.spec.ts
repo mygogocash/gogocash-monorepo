@@ -52,23 +52,23 @@ const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
   {
     id: 'generated-id',
     reason:
-      'A row the port creates gets a new id from that store. MongoDB uses an ObjectId counter; an import on PostgreSQL uses random bytes so the audit row that follows still gets the counter MongoDB would have used.',
+      'A row the port creates gets a new id from that store. MongoDB uses an ObjectId counter. An import on PostgreSQL mints an ObjectId-shaped id (seconds, then 8 random bytes) and does not move that counter, so the audit row that follows still gets the id the recording expects. The two ids differ.',
     serviceCanSend:
-      'The service reads the id the port returns. It does not choose it. Parity compares those rows without `_id`.',
+      'The service reads the id the port returns. It does not choose it.',
   },
   {
     id: 'nul-in-text',
     reason:
-      'A string with a NUL character (U+0000) is stored by MongoDB. PostgreSQL text refuses it and the write throws.',
+      'A string with a NUL character (U+0000) is stored by MongoDB. The PostgreSQL adapter refuses it before the write, so the route answers 500.',
     serviceCanSend:
-      'No. Featured terms and blacklist words are admin text. The port is not given a NUL by SearchService.',
+      'Yes. The route checks that term is a string and does not strip U+0000.',
   },
   {
     id: 'many-null-terms',
     reason:
       "UNIQUE (term) allows many NULL terms. MongoDB's unique index allows one missing or null term.",
     serviceCanSend:
-      'No. addBlacklistEntry refuses a missing term, and importBlacklist is given the strings the admin sent, including an empty string, which is not NULL.',
+      'No missing term. addBlacklistEntry refuses one. importBlacklist turns a number, boolean or bigint into text and throws on an object or an array. A legacy row can still omit term, and then several SQL NULLs are allowed.',
   },
 ];
 
@@ -524,11 +524,226 @@ describeBoth('SearchTermsPort parity, MongoDB and PostgreSQL (#6417)', () => {
     }
   });
 
-  it('names the known differences', () => {
-    expect(KNOWN_DIFFERENCES.map((item) => item.id)).toEqual([
-      'generated-id',
-      'nul-in-text',
-      'many-null-terms',
+  it('stores a number and a boolean keyword as text, and a second number touches the same row', async () => {
+    const firstMongo = await mongo.importBlacklist(
+      [5] as unknown as string[],
+      'bulk import',
+    );
+    const firstPg = await postgres.importBlacklist(
+      [5] as unknown as string[],
+      'bulk import',
+    );
+    expect(firstMongo).toEqual({ inserted: 1, touched: 0 });
+    expect(firstPg).toEqual({ inserted: 1, touched: 0 });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const secondMongo = await mongo.importBlacklist(
+      [5] as unknown as string[],
+      'bulk import',
+    );
+    const secondPg = await postgres.importBlacklist(
+      [5] as unknown as string[],
+      'bulk import',
+    );
+    expect(secondMongo).toEqual({ inserted: 0, touched: 1 });
+    expect(secondPg).toEqual({ inserted: 0, touched: 1 });
+    const [mongoWords, pgWords] = await bothBlacklist();
+    expect(mongoWords.map((row) => row.term)).toEqual(['5']);
+    expect(pgWords.map((row) => row.term)).toEqual(['5']);
+    expect(mongoWords.map((row) => typeof row.term)).toEqual(['string']);
+    expect(pgWords.map((row) => typeof row.term)).toEqual(['string']);
+    const column = await pool.query<{ term: string }>(
+      `SELECT term FROM "${schema}".search_blacklists ORDER BY id`,
+    );
+    expect(column.rows.map((row) => row.term)).toEqual(['5']);
+
+    const trueMongo = await mongo.importBlacklist(
+      [true] as unknown as string[],
+      'bulk import',
+    );
+    const truePg = await postgres.importBlacklist(
+      [true] as unknown as string[],
+      'bulk import',
+    );
+    expect(trueMongo).toEqual({ inserted: 1, touched: 0 });
+    expect(truePg).toEqual({ inserted: 1, touched: 0 });
+    const listed = await postgres.listBlacklist();
+    expect(listed.find((row) => row.term === 'true')?.term).toBe('true');
+    const trueColumn = await pool.query<{ term: string }>(
+      `SELECT term FROM "${schema}".search_blacklists WHERE term = 'true'`,
+    );
+    expect(trueColumn.rows).toEqual([{ term: 'true' }]);
+    await expect(
+      postgres.importBlacklist(
+        [{ a: 1 }] as unknown as string[],
+        'bulk import',
+      ),
+    ).rejects.toThrow('Cast to string failed');
+    await expect(
+      mongo.importBlacklist([{ a: 1 }] as unknown as string[], 'bulk import'),
+    ).rejects.toThrow();
+  });
+
+  it('reorder: an equal and an earlier instant both win', async () => {
+    jest.useFakeTimers({
+      doNotFake: [
+        'nextTick',
+        'queueMicrotask',
+        'setImmediate',
+        'setInterval',
+        'setTimeout',
+        'clearTimeout',
+        'clearInterval',
+      ],
+      now: JUNE,
+    });
+    try {
+      const a = id('dd11', 1);
+      const b = id('dd11', 2);
+      await seedFeatured(
+        {
+          _id: a,
+          term: 'synthetic a',
+          sort_order: 0,
+          is_active: true,
+          createdAt: DAY,
+          updatedAt: JUNE,
+          __v: 0,
+        },
+        {
+          _id: b,
+          term: 'synthetic b',
+          sort_order: 1,
+          is_active: true,
+          createdAt: DAY,
+          updatedAt: JUNE,
+          __v: 0,
+        },
+      );
+      await mongo.reorderFeaturedTerms([b.toHexString(), a.toHexString()]);
+      await postgres.reorderFeaturedTerms([b.toHexString(), a.toHexString()]);
+      const [equalMongo, equalPg] = await bothFeatured();
+      expect(equalMongo.map((row) => row.term)).toEqual([
+        'synthetic b',
+        'synthetic a',
+      ]);
+      expect(equalPg.map((row) => row.term)).toEqual([
+        'synthetic b',
+        'synthetic a',
+      ]);
+      expect(iso(equalMongo[0]?.updatedAt)).toBe(JUNE.toISOString());
+      expect(iso(equalPg[0]?.updatedAt)).toBe(JUNE.toISOString());
+
+      jest.setSystemTime(MAY);
+      await mongo.reorderFeaturedTerms([a.toHexString(), b.toHexString()]);
+      await postgres.reorderFeaturedTerms([a.toHexString(), b.toHexString()]);
+      const [earlierMongo, earlierPg] = await bothFeatured();
+      expect(earlierMongo.map((row) => row.term)).toEqual([
+        'synthetic a',
+        'synthetic b',
+      ]);
+      expect(earlierPg.map((row) => row.term)).toEqual([
+        'synthetic a',
+        'synthetic b',
+      ]);
+      expect(iso(earlierMongo[0]?.updatedAt)).toBe(MAY.toISOString());
+      expect(iso(earlierPg[0]?.updatedAt)).toBe(MAY.toISOString());
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('touches the exact blacklist word when a longer word has the lower id', async () => {
+    await seedBlacklist(
+      {
+        _id: id('ee11', 1),
+        term: 'synthetic casino extra',
+        reason: 'longer',
+        createdAt: DAY,
+        updatedAt: DAY,
+        __v: 0,
+      },
+      {
+        _id: id('ee11', 2),
+        term: 'synthetic casino',
+        reason: 'exact',
+        createdAt: DAY,
+        updatedAt: DAY,
+        __v: 0,
+      },
+    );
+    const mongoResult = await mongo.importBlacklist(
+      ['synthetic casino'],
+      'bulk import',
+    );
+    const pgResult = await postgres.importBlacklist(
+      ['synthetic casino'],
+      'bulk import',
+    );
+    expect(mongoResult).toEqual({ inserted: 0, touched: 1 });
+    expect(pgResult).toEqual({ inserted: 0, touched: 1 });
+    const [mongoWords, pgWords] = await bothBlacklist();
+    expect(
+      mongoWords.find((row) => row.term === 'synthetic casino extra')?.reason,
+    ).toBe('longer');
+    expect(
+      pgWords.find((row) => row.term === 'synthetic casino extra')?.updatedAt,
+    ).toEqual(DAY);
+    expect(
+      mongoWords.find((row) => row.term === 'synthetic casino')?.reason,
+    ).toBe('exact');
+    expect(pgWords.find((row) => row.term === 'synthetic casino')?.reason).toBe(
+      'exact',
+    );
+    expect(
+      mongoWords.find((row) => row.term === 'synthetic casino')?.updatedAt,
+    ).not.toEqual(DAY);
+    expect(
+      pgWords.find((row) => row.term === 'synthetic casino')?.updatedAt,
+    ).not.toEqual(DAY);
+  });
+
+  it('pins the known differences by what each store does', async () => {
+    expect(KNOWN_DIFFERENCES.map((item) => item.serviceCanSend)).toEqual([
+      'The service reads the id the port returns. It does not choose it.',
+      'Yes. The route checks that term is a string and does not strip U+0000.',
+      'No missing term. addBlacklistEntry refuses one. importBlacklist turns a number, boolean or bigint into text and throws on an object or an array. A legacy row can still omit term, and then several SQL NULLs are allowed.',
     ]);
+    const mongoAdded = await mongo.addFeaturedTerm({
+      term: 'synthetic minted',
+    });
+    const pgAdded = await postgres.addFeaturedTerm({
+      term: 'synthetic minted',
+    });
+    expect(mongoAdded._id).toMatch(/^[0-9a-f]{24}$/);
+    expect(pgAdded._id).toMatch(/^[0-9a-f]{24}$/);
+    expect(mongoAdded._id).not.toBe(pgAdded._id);
+    const mongoFields = canonical(mongoAdded, true);
+    const pgFields = canonical(pgAdded, true);
+    delete mongoFields.createdAt;
+    delete pgFields.createdAt;
+    delete mongoFields.updatedAt;
+    delete pgFields.updatedAt;
+    expect(mongoFields).toEqual(pgFields);
+
+    await expect(
+      postgres.addFeaturedTerm({ term: 'a\u0000b' }),
+    ).rejects.toThrow('NUL');
+    const storedNul = await mongo.addFeaturedTerm({ term: 'a\u0000b' });
+    expect(storedNul.term).toBe('a\u0000b');
+
+    const nullTerm = async (n: number) => {
+      const rowId = id('ff11', n).toHexString();
+      await pool.query(
+        `INSERT INTO "${schema}".search_blacklists (id, term, doc)
+         VALUES ($1, NULL, $2::json)`,
+        [rowId, JSON.stringify({ _id: rowId, term: null })],
+      );
+    };
+    await nullTerm(1);
+    await nullTerm(2);
+    const nulls = await pool.query(
+      `SELECT count(*)::text AS count FROM "${schema}".search_blacklists WHERE term IS NULL`,
+    );
+    expect(nulls.rows[0].count).toBe('2');
   });
 });

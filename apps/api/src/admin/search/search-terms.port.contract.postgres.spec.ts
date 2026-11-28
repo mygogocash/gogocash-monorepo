@@ -299,6 +299,23 @@ describePostgres('PostgresSearchTermsAdapter on PostgreSQL (#6417)', () => {
       expect(await readRows(pool, schema, 'blacklist')).toEqual([]);
     });
 
+    it('importBlacklist throws when the touch fails after the read, and the stored row stays', async () => {
+      await insertRow(pool, schema, 'blacklist', {
+        _id: new Types.ObjectId('6425b2000000000000000001'),
+        term: 'synthetic spam',
+        reason: 'kept',
+        createdAt: new Date('2026-04-01T00:00:00.000Z'),
+        updatedAt: new Date('2026-04-01T00:00:00.000Z'),
+        __v: 0,
+      });
+      const before = await readRows(pool, schema, 'blacklist');
+      const port = new PostgresSearchTermsAdapter(failOnCall(2), schema);
+      await expect(
+        port.importBlacklist(['synthetic spam'], 'bulk import'),
+      ).rejects.toThrow('store down');
+      expect(await readRows(pool, schema, 'blacklist')).toEqual(before);
+    });
+
     it('reorderFeaturedTerms throws when a later id fails, and does not answer', async () => {
       await insertRow(pool, schema, 'featured', {
         _id: new Types.ObjectId(id),
@@ -319,6 +336,167 @@ describePostgres('PostgresSearchTermsAdapter on PostgreSQL (#6417)', () => {
       await expect(port.reorderFeaturedTerms([id, second])).rejects.toThrow(
         'store down',
       );
+    });
+  });
+
+  describe('the sort columns stay equal to doc', () => {
+    const port = () => new PostgresSearchTermsAdapter(prisma, schema);
+
+    beforeEach(async () => {
+      await pool.query(
+        `TRUNCATE "${schema}".${FEATURED}, "${schema}".${BLACKLIST}`,
+      );
+    });
+
+    async function expectNoDrift(kind: TermsStore): Promise<void> {
+      const sort =
+        kind === 'featured'
+          ? `, sort_order IS DISTINCT FROM (doc->>'sort_order')::double precision AS sort_drift`
+          : '';
+      const result = await pool.query(
+        `SELECT id,
+                term IS DISTINCT FROM (doc->>'term') AS term_drift,
+                created_at IS DISTINCT FROM (doc->>'createdAt')::timestamptz AS created_drift,
+                updated_at IS DISTINCT FROM (doc->>'updatedAt')::timestamptz AS updated_drift
+                ${sort}
+         FROM "${schema}".${tableOf(kind)}`,
+      );
+      expect(result.rows.length).toBeGreaterThan(0);
+      for (const row of result.rows as Array<Record<string, boolean>>) {
+        expect(row.term_drift).toBe(false);
+        expect(row.created_drift).toBe(false);
+        expect(row.updated_drift).toBe(false);
+        if (kind === 'featured') expect(row.sort_drift).toBe(false);
+      }
+    }
+
+    it('lists featured terms in the order a reorder wrote', async () => {
+      await insertRow(pool, schema, 'featured', {
+        _id: new Types.ObjectId('6425a1000000000000000001'),
+        term: 'synthetic a',
+        sort_order: 5,
+        is_active: true,
+        __v: 0,
+      });
+      await insertRow(pool, schema, 'featured', {
+        _id: new Types.ObjectId('6425a1000000000000000002'),
+        term: 'synthetic b',
+        sort_order: 1,
+        is_active: true,
+        __v: 0,
+      });
+      await port().reorderFeaturedTerms([
+        '6425a1000000000000000002',
+        '6425a1000000000000000001',
+      ]);
+      const listed = await port().listFeaturedTerms();
+      expect(listed.map((row) => row.term)).toEqual([
+        'synthetic b',
+        'synthetic a',
+      ]);
+      await expectNoDrift('featured');
+    });
+
+    it('lists an updated sort_order of 30 last', async () => {
+      await insertRow(pool, schema, 'featured', {
+        _id: new Types.ObjectId('6425a1000000000000000001'),
+        term: 'synthetic a',
+        sort_order: 1,
+        is_active: true,
+        __v: 0,
+      });
+      await insertRow(pool, schema, 'featured', {
+        _id: new Types.ObjectId('6425a1000000000000000002'),
+        term: 'synthetic b',
+        sort_order: 2,
+        is_active: true,
+        __v: 0,
+      });
+      await port().updateFeaturedTerm('6425a1000000000000000001', {
+        sort_order: 30,
+      });
+      const listed = await port().listFeaturedTerms();
+      expect(listed.map((row) => row.term)).toEqual([
+        'synthetic b',
+        'synthetic a',
+      ]);
+      await expectNoDrift('featured');
+    });
+
+    it('lists a new featured term between sort_order 1 and 5', async () => {
+      await insertRow(pool, schema, 'featured', {
+        _id: new Types.ObjectId('6425a1000000000000000001'),
+        term: 'synthetic low',
+        sort_order: 1,
+        is_active: true,
+        __v: 0,
+      });
+      await insertRow(pool, schema, 'featured', {
+        _id: new Types.ObjectId('6425a1000000000000000002'),
+        term: 'synthetic high',
+        sort_order: 5,
+        is_active: true,
+        __v: 0,
+      });
+      await port().addFeaturedTerm({ term: 'synthetic mid', sort_order: 3 });
+      const listed = await port().listFeaturedTerms();
+      expect(listed.map((row) => row.term)).toEqual([
+        'synthetic low',
+        'synthetic mid',
+        'synthetic high',
+      ]);
+      await expectNoDrift('featured');
+    });
+
+    it('lists a new blacklist entry before an older one', async () => {
+      await insertRow(pool, schema, 'blacklist', {
+        _id: new Types.ObjectId('6425b2000000000000000001'),
+        term: 'synthetic older',
+        reason: 'old',
+        createdAt: new Date('2026-04-01T00:00:00.000Z'),
+        updatedAt: new Date('2026-04-01T00:00:00.000Z'),
+        __v: 0,
+      });
+      await port().addBlacklistEntry({ term: 'synthetic newer' });
+      const listed = await port().listBlacklist();
+      expect(listed.map((row) => row.term)).toEqual([
+        'synthetic newer',
+        'synthetic older',
+      ]);
+      await expectNoDrift('blacklist');
+    });
+
+    it('keeps the columns equal to doc after an import inserts one word and touches another', async () => {
+      await insertRow(pool, schema, 'blacklist', {
+        _id: new Types.ObjectId('6425b2000000000000000001'),
+        term: 'synthetic listed',
+        reason: 'kept',
+        createdAt: new Date('2026-04-01T00:00:00.000Z'),
+        updatedAt: new Date('2026-04-01T00:00:00.000Z'),
+        __v: 0,
+      });
+      await port().importBlacklist(
+        ['synthetic listed', 'synthetic fresh'],
+        'bulk import',
+      );
+      await expectNoDrift('blacklist');
+    });
+
+    it('allows more than one blacklist row whose term is null', async () => {
+      const doc = (n: string) => JSON.stringify({ _id: n });
+      await pool.query(
+        `INSERT INTO "${schema}".${BLACKLIST} (id, term, doc) VALUES ($1, NULL, $2::json), ($3, NULL, $4::json)`,
+        [
+          '6425b2000000000000000001',
+          doc('6425b2000000000000000001'),
+          '6425b2000000000000000002',
+          doc('6425b2000000000000000002'),
+        ],
+      );
+      const result = await pool.query(
+        `SELECT count(*)::text AS count FROM "${schema}".${BLACKLIST} WHERE term IS NULL`,
+      );
+      expect(result.rows[0].count).toBe('2');
     });
   });
 });

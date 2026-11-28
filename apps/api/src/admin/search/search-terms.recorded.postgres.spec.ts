@@ -222,7 +222,7 @@ const order = (...ids: Array<Types.ObjectId | string>) => ({
 const words = (...keywords: unknown[]) => importWords({ keywords });
 
 type World = { terms?: Row[]; entries?: Row[] };
-type Opts = { world?: World; as?: Row; around?: Around; serverIds?: boolean };
+type Opts = { world?: World; as?: Row; around?: Around };
 type Step = StepOf<Opts>;
 
 const GATED: Array<[string, () => RecordedRequest]> = [
@@ -242,18 +242,17 @@ const gateSteps = (): Step[] =>
   GATED.flatMap(([, req], index): Step[] => {
     const route = GATED[index][0];
     const first = 10 + index * 3;
-    const serverIds = route === 'import-entries';
     return [
       [`${first}-viewer-is-refused-on-${route}`, req(), { as: VIEWER }],
       [
         `${first + 1}-support-role-is-let-in-on-${route}`,
         req(),
-        { as: SUPPORT, serverIds },
+        { as: SUPPORT },
       ],
       [
         `${first + 2}-custom-role-with-the-permission-is-let-in-on-${route}`,
         req(),
-        { as: CUSTOM_WITH, serverIds },
+        { as: CUSTOM_WITH },
       ],
     ];
   });
@@ -515,39 +514,26 @@ const importSteps = (): Step[] =>
     [
       'new-words-are-added-with-the-bulk-import-reason-and-counted',
       words('synthetic fresh one', 'synthetic fresh two'),
-      { serverIds: true },
     ],
     [
       'listed-word-is-counted-as-existing-and-only-its-update-time-moves',
       words('synthetic spam'),
-      { serverIds: true },
     ],
     [
       'new-and-listed-words-together',
       words('synthetic fresh one', 'synthetic spam', 'synthetic casino'),
-      { serverIds: true },
     ],
     [
       'word-repeated-in-the-list-is-added-once',
       words('synthetic fresh one', 'synthetic fresh one'),
-      { serverIds: true },
     ],
-    [
-      'empty-list-sends-no-write-and-answers-zero',
-      words(),
-      { serverIds: true },
-    ],
+    ['empty-list-sends-no-write-and-answers-zero', words()],
     [
       'words-are-added-as-typed-with-no-trimming-or-case-change',
       words('  Mixed Case  '),
-      { serverIds: true },
     ],
-    ['empty-word-is-added-as-an-empty-term', words(''), { serverIds: true }],
-    [
-      'word-that-is-a-number-is-added-as-its-text',
-      words(5),
-      { serverIds: true },
-    ],
+    ['empty-word-is-added-as-an-empty-term', words('')],
+    ['word-that-is-a-number-is-added-as-its-text', words(5)],
     [
       'keywords-that-are-not-a-list-are-refused',
       importWords({ keywords: 'x' }),
@@ -557,14 +543,10 @@ const importSteps = (): Step[] =>
     [
       'caller-with-no-subject-imports-and-writes-no-audit-row',
       words('synthetic fresh one'),
-      { as: NO_SUBJECT, serverIds: true },
+      { as: NO_SUBJECT },
     ],
     ['country-team-is-refused', words('synthetic fresh one'), { as: THAILAND }],
-    [
-      'region-team-imports',
-      words('synthetic fresh one'),
-      { as: REGION, serverIds: true },
-    ],
+    ['region-team-imports', words('synthetic fresh one'), { as: REGION }],
     [
       'region-with-no-market-is-refused',
       words('synthetic fresh one'),
