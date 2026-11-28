@@ -151,29 +151,24 @@ export async function holdInvolveDuplicates(
   return true;
 }
 
+/** A duplicate row as `duplicateHeldElsewhereOf` reads it (`offer_id brand_id`). */
+export type InvolveDuplicateRead = {
+  _id?: unknown;
+  offer_id?: unknown;
+  brand_id?: unknown;
+};
+
 /**
  * #5549 review: which of `rows` would be split from its duplicate in
  * `brandId`, and where that duplicate is, as ids for a refusal's words
- * (ObjectIds only). Null when none is.
+ * (ObjectIds only). Null when none is. `duplicates` are the rows
+ * `involveDuplicateFilter(rows)` found; the read itself is the caller's.
  */
-export async function duplicateHeldElsewhere(
-  offerModel: InvolveOfferModel,
+export function duplicateHeldElsewhereOf(
   rows: readonly InvolveRow[],
+  duplicates: readonly InvolveDuplicateRead[],
   brandId: Types.ObjectId,
-  session?: ClientSession,
-): Promise<{ row: string; duplicate: string; brand: string } | null> {
-  const filter = involveDuplicateFilter(rows);
-  if (!filter) return null;
-  const duplicates = (await offerModel
-    .find(filter)
-    .select('offer_id brand_id')
-    .session(session ?? null)
-    .lean()
-    .exec()) as unknown as Array<{
-    _id: unknown;
-    offer_id?: unknown;
-    brand_id?: unknown;
-  }>;
+): { row: string; duplicate: string; brand: string } | null {
   for (const duplicate of duplicates) {
     if (duplicate.brand_id === undefined || duplicate.brand_id === null) {
       continue;
