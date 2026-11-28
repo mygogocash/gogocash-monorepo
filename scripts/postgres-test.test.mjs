@@ -12,10 +12,18 @@ import path from "node:path";
 import { test } from "node:test";
 
 const postgresSpec = "src/sample/sample.port.contract.postgres.spec.ts";
+const cleanSpec = "src/sample/clean.spec.ts";
 const mongoSpec = "src/sample/sample.port.contract.mongo.spec.ts";
 const e2eSpec = "test/sample.postgres.e2e-spec.ts";
+const legacySpecs = [
+  "src/app-chrome/app-chrome.postgres.prisma.spec.ts",
+  "src/data-access/postgres/postgres-pool.spec.ts",
+  "src/data-access/postgres/prisma-client.spec.ts",
+  "src/data-access/postgres/prisma-pg-leak.spec.ts",
+  "src/data-access/postgres/transaction.postgres.adapter.spec.ts",
+];
 
-function fixture(t) {
+function fixture(t, { missingLegacySpec } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "gogocash-pg-runner-spec-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
 
@@ -39,8 +47,12 @@ function fixture(t) {
   );
   create("bin/initdb");
   create(`apps/api/${postgresSpec}`);
+  create(`apps/api/${cleanSpec}`);
   create(`apps/api/${mongoSpec}`);
   create(`apps/api/${e2eSpec}`);
+  for (const spec of legacySpecs) {
+    if (spec !== missingLegacySpec) create(`apps/api/${spec}`);
+  }
   create("apps/api/src/daily-checkin/daily-checkin-claim.postgres.spec.ts");
   create(
     "bin/npm",
@@ -53,10 +65,10 @@ console.log(JSON.stringify(args.slice(0, args.indexOf("-w"))), JSON.stringify(sp
 const output = args.find(arg => arg.startsWith("--outputFile="));
 const scenario = process.env.PG_RUNNER_SPEC_SCENARIO;
 if (output && scenario !== "no-report") {
-  const testResults = specs.map(spec => {
+  const testResults = specs.filter((_, index) => scenario !== "omitted-file" || index !== 0).map((spec, index) => {
     const assertions = [{ status: "passed", fullName: "ran test" }];
-    if (scenario === "skipped-file") assertions[0].status = "pending";
-    if (scenario === "skipped-test") {
+    if (index === 0 && scenario === "skipped-file") assertions[0].status = "pending";
+    if (index === 0 && scenario === "skipped-test") {
       assertions.push({ status: "pending", fullName: "skipped assertion" });
     }
     return {
@@ -67,9 +79,10 @@ if (output && scenario !== "no-report") {
   });
   fs.writeFileSync(
     output.slice("--outputFile=".length),
-    JSON.stringify({ testResults: scenario === "omitted-file" ? [] : testResults }),
+    scenario === "truncated-report" ? '{"testResults": [' : JSON.stringify({ testResults }),
   );
 }
+if (scenario === "nonzero-exit") process.exitCode = 1;
 `,
     0o755,
   );
@@ -96,9 +109,18 @@ if (output && scenario !== "no-report") {
 test("discovers Postgres unit and E2E specs while leaving dual-store specs to test:mongo", (t) => {
   const { status, output } = fixture(t)();
   assert.equal(status, 0, output);
-  assert.ok(output.includes(JSON.stringify([postgresSpec])), output);
+  const unitSpecs = [...legacySpecs, postgresSpec].sort();
+  assert.ok(output.includes(`["test"] ${JSON.stringify(unitSpecs)}`), output);
   assert.ok(output.includes(`["run","test:e2e"] ["${e2eSpec}"]`), output);
   assert.doesNotMatch(output, /contract\.mongo|daily-checkin-claim\.postgres/);
+});
+
+test("fails before launching Jest when an original Postgres spec disappears", (t) => {
+  const missingLegacySpec = legacySpecs[3];
+  const { status, output } = fixture(t, { missingLegacySpec })();
+  assert.equal(status, 1, output);
+  assert.ok(output.includes(missingLegacySpec), output);
+  assert.doesNotMatch(output, /\["test"\]|\["run","test:e2e"\]/);
 });
 
 test("dispatches explicit spec paths once to their Jest setup", (t) => {
@@ -130,10 +152,20 @@ for (const [scenario, expected] of [
   ],
   ["omitted-file", /sample\.port\.contract\.postgres\.spec\.ts.*did not run/],
   ["no-report", /Jest report could not be read/],
+  ["truncated-report", /Jest report could not be read/],
 ]) {
   test(`fails on a zero-exit Jest run with ${scenario}`, (t) => {
-    const { status, output } = fixture(t)([postgresSpec], scenario);
+    const { status, output } = fixture(t)([postgresSpec, cleanSpec], scenario);
     assert.equal(status, 1, output);
     assert.match(output, expected);
+    assert.doesNotMatch(output, /FAIL: src\/sample\/clean\.spec\.ts/);
+    assert.doesNotMatch(output, /\["run","test:e2e"\]/);
   });
 }
+
+test("preserves a failed Jest exit with a complete passing report", (t) => {
+  const { status, output } = fixture(t)([e2eSpec], "nonzero-exit");
+  assert.equal(status, 1, output);
+  assert.match(output, /1 passed across 1 spec files/);
+  assert.doesNotMatch(output, /\["test"\]/);
+});

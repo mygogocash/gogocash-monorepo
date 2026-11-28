@@ -13,6 +13,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -45,6 +46,16 @@ const dualStoreSpecs = new Set([
 ]);
 
 function discoverSpecs(apiDir) {
+  const missingLegacySpecs = legacySpecs.filter(
+    (spec) =>
+      !statSync(path.join(apiDir, spec), { throwIfNoEntry: false })?.isFile(),
+  );
+  if (missingLegacySpecs.length) {
+    throw new Error(
+      `required Postgres spec missing: ${missingLegacySpecs.join(", ")}. Restore it or update the legacy spec list when moving it.`,
+    );
+  }
+
   function filesIn(folder, suffix) {
     const root = path.join(apiDir, folder);
     if (!existsSync(root)) return [];
@@ -60,7 +71,7 @@ function discoverSpecs(apiDir) {
       ...filesIn("src", ".postgres.spec.ts").filter(
         (spec) => !dualStoreSpecs.has(spec),
       ),
-      ...legacySpecs.filter((spec) => existsSync(path.join(apiDir, spec))),
+      ...legacySpecs,
     ].sort(),
     e2e: filesIn("test", ".postgres.e2e-spec.ts").sort(),
   };
