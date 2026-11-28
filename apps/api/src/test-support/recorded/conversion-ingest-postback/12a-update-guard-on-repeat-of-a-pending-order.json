@@ -400,6 +400,225 @@
                         "$literal": 37.55
                       }
                     ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$conversion_id",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": 7001
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$offer_name",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "Synthetic Shop"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$aff_sub2",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$aff_sub3",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$aff_sub4",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$aff_sub5",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$adv_sub1",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$adv_sub3",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$adv_sub4",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$adv_sub5",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$datetime_conversion",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": {
+                          "$date": "2026-11-15T05:00:00.000Z"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$currency",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "THB"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$sale_amount",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": 1250.5
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$raw",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": {
+                          "conversion_id": "7001",
+                          "offer_id": "10",
+                          "offer_name": "Synthetic Shop",
+                          "datetime_conversion": "local-stamp:2026-11-15T05:00:00.000Z",
+                          "payout": "37.55",
+                          "sale_amount": "1250.5",
+                          "aff_sub": "user_id:0fa100000000000000000001",
+                          "source": "involve_postback"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$market",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": "TH"
+                      }
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ifNull": [
+                          "$order_number_keys",
+                          null
+                        ]
+                      },
+                      {
+                        "$literal": []
+                      }
+                    ]
                   }
                 ]
               }

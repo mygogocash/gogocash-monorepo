@@ -322,7 +322,7 @@
 
 {"file":"apps/api/src/involve/unattributed-click-match.ts","countedUses":[{"kind":"array-match","enclosing":"memberClickQuery","count":1},{"kind":"array-match","enclosing":"xtraClickQuery","count":1}]}
 
-{"file":"apps/api/src/involve-xtra/commissions-xtra-sync.service.ts","countedUses":[{"kind":"upsert","enclosing":"CommissionsXtraSyncService.syncCampaigns","count":1},{"kind":"upsert","enclosing":"CommissionsXtraSyncService.syncShopeeXtra","count":1}]}
+{"file":"apps/api/src/involve-xtra/involve-xtra.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoInvolveXtraAdapter.upsertCampaign","count":1},{"kind":"upsert","enclosing":"MongoInvolveXtraAdapter.upsertShop","count":1}]}
 
 {"file":"apps/api/src/legal-documents/legal-document.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"LegalDocumentService.acceptTerms","count":1},{"kind":"upsert","enclosing":"LegalDocumentService.acceptTerms","count":2}]}
 
@@ -443,6 +443,8 @@
 {"file":"apps/api/src/play-integrity/schemas/play-integrity-challenge.schema.ts","expiryIndexes":[{"enclosing":"(module)","ordinal":1,"on":"PlayIntegrityChallengeSchema","fields":["expires_at"],"time":"0","resolvedTime":"0","partialFilter":""}]}
 
 {"file":"apps/api/src/play-integrity/schemas/play-integrity-verdict.schema.ts","expiryIndexes":[{"enclosing":"(module)","ordinal":1,"on":"PlayIntegrityVerdictSchema","fields":["expires_at"],"time":"0","resolvedTime":"0","partialFilter":""}]}
+
+{"file":"apps/api/src/point/admin-point-grant-index.migration.ts","rawDriverCalls":[{"enclosing":"migrateAdminPointGrantIndexes","ordinal":1,"via":"collection()","target":"ADMIN_POINT_GRANT_COLLECTION"}]}
 
 {"file":"apps/api/src/point/daily-points.mongo.adapter.ts","countedUses":[{"kind":"pattern-match","enclosing":"MongoDailyPointsAdapter.purchasesDueForPoints","count":1}]}
 

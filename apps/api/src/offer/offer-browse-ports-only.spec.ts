@@ -10,6 +10,7 @@ import type {
   OfferBrowseRow,
 } from './offer-browse-read.port';
 import type { OfferCategoryReadPort } from './offer-category-read.port';
+import { MongoOfferSearchCatalogueReadAdapter } from './offer-search-catalogue-read.mongo.adapter';
 import { OfferService } from './offer.service';
 
 /**
@@ -19,7 +20,8 @@ import { OfferService } from './offer.service';
  * offer model and no category model, so a read that skipped its port fails on
  * the missing model (a bypass that sent the same query and answered the same
  * JSON could not be told apart by any recording). The rule models stand in for
- * the three named exceptions (#6402): the ranking still reads them.
+ * the three named exceptions (#6402): the ranking reads them through the
+ * search-catalogue adapter.
  */
 const id = (n: number) => `64c0${String(n).padStart(20, '0')}`;
 
@@ -59,24 +61,27 @@ function serviceOver(
     logger: { warn },
     // A registry that knows every source, so `can_mint` is the live ids alone.
     affiliateProviders: { providerFor: () => ({}) },
-    searchBlacklistModel: {
-      find: () => {
-        ruleReads('blacklist');
-        return { lean: async () => rules.blacklist ?? [] };
-      },
-    },
-    searchBoostModel: {
-      find: () => {
-        ruleReads('boost');
-        return { lean: async () => rules.boosts ?? [] };
-      },
-    },
-    featuredSearchModel: {
-      find: () => {
-        ruleReads('featured');
-        return { sort: () => ({ lean: async () => rules.featured ?? [] }) };
-      },
-    },
+    searchCatalogue: new MongoOfferSearchCatalogueReadAdapter(
+      {
+        find: () => {
+          ruleReads('blacklist');
+          return { lean: async () => rules.blacklist ?? [] };
+        },
+      } as never,
+      {
+        find: () => {
+          ruleReads('boost');
+          return { lean: async () => rules.boosts ?? [] };
+        },
+      } as never,
+      {
+        find: () => {
+          ruleReads('featured');
+          return { sort: () => ({ lean: async () => rules.featured ?? [] }) };
+        },
+      } as never,
+      {} as never,
+    ),
   });
   return { service, warn, ruleReads };
 }

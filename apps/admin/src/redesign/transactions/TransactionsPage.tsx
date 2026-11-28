@@ -185,11 +185,12 @@ export default function TransactionsPage() {
   const mayExport = canExportTransactions(apiRole);
 
   // Type, status, filed range, flagged-only, page and Show are in the address
-  // (#5707 S13). A search stays here: it can be a User ID, an account or a
-  // bank name. Every write patches the current address, so a key this page
-  // does not own stays. The open transaction is not in the address yet.
+  // (#5707 S13), and so is the open transaction's ID. A search stays here: it
+  // can be a User ID, an account or a bank name. Every write patches the
+  // current address, so a key this page does not own stays.
   const address = useAddressView();
-  const { replace } = address;
+  const { replace, openRecord, closeRecord, dropRecord } = address;
+  const openId = address.openId;
   const { type, status, range, flaggedOnly, pageSize } = parseTransactionsView(
     address.params,
   );
@@ -209,7 +210,17 @@ export default function TransactionsPage() {
   const page = pageSearch === search ? address.page : 1;
 
   // The row as it was opened, or as the server answered a flag write on it.
-  const [opened, setOpened] = useState<AdminV2TransactionRow | null>(null);
+  // It is kept while the address names it, so a re-read that takes it off the
+  // list (Remove flag on a flagged-only list) leaves the panel open until the
+  // admin closes it. A click renders once before its address lands, so the
+  // kept row also stands in while `openId` is still the previous one. The
+  // address naming another transaction or none forgets it.
+  const [kept, setKept] = useState<AdminV2TransactionRow | null>(null);
+  const [shownOpenId, setShownOpenId] = useState(openId);
+  if (openId !== shownOpenId) {
+    setShownOpenId(openId);
+    if (kept !== null && kept._id !== openId) setKept(null);
+  }
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   useEffect(() => {
@@ -286,6 +297,20 @@ export default function TransactionsPage() {
   // screen while this one loads.
   const settled = listQ.isSuccess && !listQ.isPlaceholderData;
 
+  // A deep link or a Back opens a row the list on screen has. No other record
+  // is read for an ID in the address: one the list does not have is dropped
+  // once the list has answered. A bad `open` leaves through `useAddressView`.
+  const fromList =
+    openId === null ? null : (rows.find((row) => row._id === openId) ?? null);
+  if (fromList !== null && kept === null) setKept(fromList);
+  const keptHere = kept !== null && (openId === null || kept._id === openId);
+  const opened = keptHere ? kept : fromList;
+  const missingOpen =
+    settled && openId !== null && opened === null ? openId : null;
+  useEffect(() => {
+    if (missingOpen !== null) dropRecord(missingOpen);
+  }, [missingOpen, dropRecord]);
+
   // A page past the end (a removed flag took the last row out of the
   // flagged-only list): step back to the last page that has rows.
   const lastPage = Math.max(1, Math.ceil(total / pageSize));
@@ -328,7 +353,7 @@ export default function TransactionsPage() {
     },
     onSuccess: (answer, { row, request }) => {
       const saved = savedRow(answer, row, request.flagged, request.note);
-      setOpened((was) => (was?._id === row._id ? saved : was));
+      setKept((was) => (was?._id === row._id ? saved : was));
       setToast(
         request.flagged
           ? {
@@ -380,11 +405,13 @@ export default function TransactionsPage() {
   };
   const open = (row: AdminV2TransactionRow) => {
     forgetFinishedWrite();
-    setOpened(row);
+    setKept(row);
+    openRecord(row._id);
   };
   const close = () => {
     forgetFinishedWrite();
-    setOpened(null);
+    setKept(null);
+    closeRecord();
   };
   const pickType = (next: TypeFilter) => {
     replace(transactionsTypePatch(next));

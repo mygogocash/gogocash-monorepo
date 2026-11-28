@@ -1,0 +1,98 @@
+{
+  "call": {
+    "method": "getThread",
+    "threadId": "64c000000000000000000070"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "thread": {
+        "id": "64c000000000000000000070",
+        "channel": "line_oa",
+        "channelUserId": "U-made-up-70",
+        "gogocashUserId": "64a1000000000000000000a1",
+        "linked": true,
+        "linkedHow": "admin",
+        "status": "open",
+        "lastInboundAt": {
+          "$date": "2026-11-15T03:00:00.000Z"
+        },
+        "messagingWindowEndsAt": null,
+        "lastMessageAt": {
+          "$date": "2026-11-15T03:00:00.000Z"
+        },
+        "memberLastReadAt": null,
+        "staffLastReadAt": null,
+        "closedAt": null,
+        "resolvedVia": null,
+        "csat": null,
+        "supportBlockedUntil": null,
+        "memberName": {
+          "displayName": "made-up-a1",
+          "source": "username"
+        },
+        "lastMessage": {
+          "direction": "inbound",
+          "kind": "text",
+          "preview": "made up message 70",
+          "hasPhotos": false,
+          "at": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          }
+        },
+        "topic": null,
+        "unread": true,
+        "following": false,
+        "alertsMuted": false,
+        "block": null
+      },
+      "messages": [
+        {
+          "id": "64d000000000000000000070",
+          "direction": "inbound",
+          "body": "made up message 70",
+          "createdAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "sentByAdminId": null,
+          "kind": "text",
+          "systemCode": null,
+          "systemVars": null,
+          "topic": null,
+          "context": null,
+          "outcome": null,
+          "attachmentIds": [],
+          "senderDisplayName": null,
+          "deliveryKind": null,
+          "deliveryState": "sent"
+        }
+      ],
+      "snapshot": {
+        "linked": true,
+        "country": "VN",
+        "lastConversion": {
+          "status": "pending",
+          "at": {
+            "$date": "2026-11-13T05:00:00.000Z"
+          }
+        },
+        "openMissingOrders": 1
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "notes": [],
+    "commands": [
+      "{\"aggregate\":\"missionorders\",\"pipeline\":[{\"$match\":{\"user_id\":\"64a1000000000000000000a1\",\"status\":{\"$in\":[\"pending\",\"under_review\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"_id\":{\"$in\":[{\"$oid\":\"64c000000000000000000070\"}]}}},{\"$lookup\":{\"from\":\"support_messages\",\"localField\":\"_id\",\"foreignField\":\"thread_id\",\"pipeline\":[{\"$match\":{\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]}}},{\"$sort\":{\"createdAt\":-1,\"_id\":-1}},{\"$limit\":1},{\"$project\":{\"_id\":0,\"direction\":1,\"kind\":1,\"body\":1,\"topic\":1,\"attachment_ids\":1,\"createdAt\":1}}],\"as\":\"_latest\"}},{\"$project\":{\"_latest\":1}}],\"cursor\":{}}",
+      "{\"find\":\"conversions\",\"filter\":{\"user_id\":\"64a1000000000000000000a1\"},\"sort\":{\"datetime_conversion\":-1,\"createdAt\":-1},\"projection\":{\"conversion_status\":1,\"datetime_conversion\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"thread_id\":{\"$oid\":\"64c000000000000000000070\"},\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]}},\"sort\":{\"createdAt\":1}}",
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64c000000000000000000070\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64a1000000000000000000a1\"}]}},\"projection\":{\"username\":1}}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64a1000000000000000000a1\"}},\"projection\":{\"country\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

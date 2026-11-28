@@ -73,6 +73,8 @@
     "backfill:referral-codes": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-referral-codes.ts",
     "backfill:referral-codes:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-referral-codes.ts --dry-run",
     "sync:payout-records": "node -r ./scripts/register-swc-runtime.cjs scripts/sync-payout-records.ts",
+    "migrate:admin-point-grant-indexes:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-admin-point-grant-indexes.ts --dry-run",
+    "migrate:admin-point-grant-indexes:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-admin-point-grant-indexes.ts --apply",
     "migrate:gototrack-screenshot-job-index:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-gototrack-screenshot-job-index.ts --dry-run",
     "migrate:gototrack-screenshot-job-index:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-gototrack-screenshot-job-index.ts --apply",
     "migrate:gototrack-shopee-offer:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-gototrack-shopee-offer.ts --dry-run",

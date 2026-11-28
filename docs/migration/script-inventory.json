@@ -1,12 +1,12 @@
 {
   "counts": {
-    "rows": 184,
-    "apiScripts": 149,
+    "rows": 185,
+    "apiScripts": 150,
     "rootScripts": 35,
-    "keepAndPort": 184,
+    "keepAndPort": 185,
     "keepAndPortReadOnly": 56,
-    "keepAndPortWriting": 128,
-    "keepAndPortWritingOnlyThroughImports": 56,
+    "keepAndPortWriting": 129,
+    "keepAndPortWritingOnlyThroughImports": 57,
     "retire": 0,
     "ask": 0
   },
@@ -966,6 +966,19 @@
       ],
       "verdict": "keep-and-port",
       "reason": "Named by: API source or test, package script."
+    },
+    {
+      "file": "apps/api/scripts/migrate-admin-point-grant-indexes.ts",
+      "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
+      "writesOnlyThroughImports": true,
+      "callers": [
+        "package script"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: package script."
     },
     {
       "file": "apps/api/scripts/migrate-auth-provider-availability-market-index.ts",
@@ -2094,10 +2107,11 @@
       "writesOnlyThroughImports": false,
       "callers": [
         "another script",
+        "document",
         "workflow"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: another script, workflow."
+      "reason": "Named by: another script, document, workflow."
     },
     {
       "file": "scripts/e2e-init-mongo-rs.sh",

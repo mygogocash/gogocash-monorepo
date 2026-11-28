@@ -1,0 +1,57 @@
+{
+  "call": {
+    "method": "ingestFacebookWebhook",
+    "events": [
+      {
+        "psid": "PSID-made-up-41",
+        "mid": "made-up-echo-text-chat",
+        "text": "made up page echo made-up-echo-text-chat",
+        "at": "2026-11-15T04:59:00.000Z",
+        "echo": true,
+        "metadata": "out:64c000000000000000000041:made-up-65"
+      }
+    ]
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "accepted": 0
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64d000000000000000000065"
+          },
+          "thread_id": "64c000000000000000000041",
+          "channel": "messenger",
+          "provider_message_id": "out:64c000000000000000000041:made-up-65",
+          "direction": "outbound",
+          "body": "made up staff reply 65",
+          "sent_by_admin_id": "admin-made-up",
+          "kind": "text",
+          "createdAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "delivery_kind": "messenger",
+          "delivery_state": "sent",
+          "provider_retry_key": "made-up-retry-65"
+        }
+      }
+    ],
+    "notes": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"messenger\",\"channel_user_id\":\"PSID-made-up-41\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"channel\":\"messenger\",\"provider_message_id\":\"out:64c000000000000000000041:made-up-65\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"update\":\"support_messages\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64d000000000000000000065\"}},\"u\":{\"$set\":{\"delivery_state\":\"sent\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}"
+    ]
+  }
+}

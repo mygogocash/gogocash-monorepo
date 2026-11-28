@@ -36,12 +36,6 @@ export type McbFilters = {
   sort: McbSort;
 };
 
-export const NO_FILTERS: McbFilters = {
-  search: "",
-  status: "",
-  sort: "newest",
-};
-
 export const SORT_OPTIONS: readonly { value: McbSort; label: string }[] = [
   { value: "newest", label: "Newest first" },
   { value: "balance", label: "Biggest balance" },
