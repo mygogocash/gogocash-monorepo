@@ -1,0 +1,35 @@
+{
+  "call": {
+    "method": "adminStatus",
+    "questId": "6403a5010000000000000063"
+  },
+  "output": {
+    "thrown": {
+      "name": "NotFoundException",
+      "message": "Quest not found",
+      "status": 404
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "quests",
+        "command": {
+          "find": "quests",
+          "filter": {
+            "_id": {
+              "$oid": "6403a5010000000000000063"
+            }
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      }
+    ],
+    "logs": [],
+    "jobs": [],
+    "states": [],
+    "events": [],
+    "projections": []
+  }
+}
