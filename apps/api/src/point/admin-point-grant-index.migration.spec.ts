@@ -321,6 +321,19 @@ describe('migrateAdminPointGrantIndexes', () => {
     expect(createIndex).not.toHaveBeenCalled();
   });
 
+  it('treats error code 26 alone as a missing collection', async () => {
+    const { database } = fakeDatabase(
+      [],
+      Object.assign(new Error('gone'), { code: 26 }),
+    );
+    const report = await migrateAdminPointGrantIndexes(database, {
+      apply: false,
+    });
+    expect(report.indexes.map((row) => row.action)).toEqual(
+      NAMES.map(() => 'missing'),
+    );
+  });
+
   it('treats NamespaceNotFound by name as a missing collection too', async () => {
     const { database } = fakeDatabase(
       [],

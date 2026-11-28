@@ -121,6 +121,21 @@ describe('AdminPointGrant indexes', () => {
     ]);
   });
 
+  it('keeps the field order of every compound key', () => {
+    const order = (keys: Record<string, unknown>[]) =>
+      keys.map((key) => Object.keys(key));
+    expect(order(ADMIN_POINT_GRANT_INDEXES.map((index) => index.key))).toEqual([
+      ['idempotency_key'],
+      ['ledger_point_id'],
+      ['status', 'give_at', '_id'],
+      ['created_at', '_id'],
+      ['created_at', '_id'],
+    ]);
+    expect(
+      order(AdminPointGrantSchema.indexes().map(([key]) => ({ ...key }))),
+    ).toEqual(order(ADMIN_POINT_GRANT_INDEXES.map((index) => index.key)));
+  });
+
   it('declares on the schema the same five indexes and no other', () => {
     const declared = AdminPointGrantSchema.indexes().map(([key, options]) => ({
       key,
@@ -248,6 +263,16 @@ describe('AdminPointGrant fields', () => {
     expect(await errorPaths(laterGrant({ point_name: 'bad\nname' }))).toContain(
       'point_name',
     );
+    for (const bad of ['\u001f', '\u007f', '\u0080', '\u009f']) {
+      expect(
+        await errorPaths(laterGrant({ point_name: `bad${bad}name` })),
+      ).toContain('point_name');
+    }
+    for (const fine of ['\u0020', '\u00a0', '\u00e9']) {
+      expect(
+        await errorPaths(laterGrant({ point_name: `ok${fine}name` })),
+      ).toEqual([]);
+    }
   });
 
   it('keeps the command key to the Give now charset and 128 characters', async () => {
