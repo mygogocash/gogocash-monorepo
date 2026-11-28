@@ -321,6 +321,18 @@ describe('migrateAdminPointGrantIndexes', () => {
     expect(createIndex).not.toHaveBeenCalled();
   });
 
+  it('rethrows a read failure that carries no error object', async () => {
+    const database: AdminPointGrantIndexDatabase = {
+      collection: () => ({
+        indexes: () => Promise.reject(null),
+        createIndex: jest.fn(),
+      }),
+    };
+    await expect(
+      migrateAdminPointGrantIndexes(database, { apply: false }),
+    ).rejects.toBeNull();
+  });
+
   it('treats error code 26 alone as a missing collection', async () => {
     const { database } = fakeDatabase(
       [],
@@ -414,6 +426,20 @@ describe('resolveAdminPointGrantIndexRun', () => {
         URI,
       ),
     ).toThrow(/either --dry-run or --apply/);
+  });
+
+  it('refuses text before the scheme and reads a padded URI', () => {
+    expect(() =>
+      resolveAdminPointGrantIndexRun([], 'see mongodb://host/db'),
+    ).toThrow('MONGO_URI is not a valid MongoDB URI.');
+    expect(
+      resolveAdminPointGrantIndexRun([], '  mongodb://Host/grants  ')
+        .expectedTarget,
+    ).toBe('host/grants');
+    expect(
+      resolveAdminPointGrantIndexRun([], 'mongodb://host/%20grants%20')
+        .expectedTarget,
+    ).toBe('host/grants');
   });
 
   it('needs a MongoDB URI and never echoes credentials', () => {
