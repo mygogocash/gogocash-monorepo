@@ -51,6 +51,7 @@ const dualStoreSpecs = new Set([
   "src/home-layout/home-layout.recorded.postgres.spec.ts", // #6410 Part 1a
   "src/ops-alert/ops-alert-delivery.recorded.postgres.spec.ts", // #6416 Part 1a
   "src/ops-alert/partner-order-notice.recorded.postgres.spec.ts", // #6416 Part 1b
+  "src/ops-alert/scheduler-health.recorded.postgres.spec.ts", // #6416 Part 1c
 ]);
 
 function discoverSpecs(apiDir) {

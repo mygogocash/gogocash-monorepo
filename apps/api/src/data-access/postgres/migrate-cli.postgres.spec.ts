@@ -56,6 +56,9 @@ const REAL_TABLES = [
   'ops_alert_deliveries',
   // 0012 (#6416 Part 1b): one row per partner order notice.
   'partner_order_notices',
+  // 0013 (#6416 Part 1c): one heartbeat per service, one health row per flow.
+  'scheduler_heartbeats',
+  'scheduled_flow_health',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
