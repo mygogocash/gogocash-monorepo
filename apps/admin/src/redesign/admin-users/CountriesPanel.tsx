@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import type { AdminGeoScopeKind, AdminRegionRecord } from "@/lib/rbac/geoScope";
 
 import Button from "../ui/Button";
@@ -20,7 +22,8 @@ type Props = {
   allowedKinds: readonly AdminGeoScopeKind[];
   allowedCountryCodes?: readonly string[];
   busy?: boolean;
-  error?: string | null;
+  /** The failure line, mounted for the panel's life (`FailureLine`). */
+  failure?: ReactNode;
   onChange: (draft: CountriesDraft) => void;
   onClose: () => void;
   onSubmit: () => void;
@@ -37,7 +40,7 @@ export default function CountriesPanel({
   allowedKinds,
   allowedCountryCodes,
   busy = false,
-  error = null,
+  failure = null,
   onChange,
   onClose,
   onSubmit,
@@ -79,11 +82,7 @@ export default function CountriesPanel({
           }
         />
       </DetailPanelSection>
-      {error ? (
-        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-          {error}
-        </p>
-      ) : null}
+      {failure}
     </DetailPanel>
   );
 }
