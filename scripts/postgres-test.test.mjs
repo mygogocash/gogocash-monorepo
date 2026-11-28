@@ -24,6 +24,7 @@ const legacySpecs = [
 ];
 const dualStoreSpecs = [
   "src/app-chrome/app-chrome.recorded.postgres.spec.ts",
+  "src/app-open-popup/app-open-popup.recorded.postgres.spec.ts",
   "src/daily-checkin/daily-checkin-claim.mutants.postgres.spec.ts",
   "src/daily-checkin/daily-checkin-claim.postgres.spec.ts",
   "src/home-layout/home-layout.recorded.postgres.spec.ts",
@@ -32,6 +33,7 @@ const dualStoreSpecs = [
 // exclusion by folder instead of by file fails the discovery test.
 const siblingPostgresSpecs = [
   "src/app-chrome/app-chrome.port.contract.postgres.spec.ts",
+  "src/app-open-popup/app-open-popup.port.contract.postgres.spec.ts",
   "src/daily-checkin/daily-checkin.port.contract.postgres.spec.ts",
   "src/home-layout/home-layout.port.contract.postgres.spec.ts",
 ];
