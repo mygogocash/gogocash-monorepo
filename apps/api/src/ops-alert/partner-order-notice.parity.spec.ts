@@ -199,7 +199,7 @@ describeBoth(
       schema = await server.createSchema('parity');
       pool = server.newPool(4);
       prisma = await prismaOnPool(pool);
-      await applyMigrationFile(pool, '0010_partner_order_notices.sql', schema);
+      await applyMigrationFile(pool, '0012_partner_order_notices.sql', schema);
       postgresPort = new PostgresPartnerOrderNoticeAdapter(prisma, schema);
     });
 

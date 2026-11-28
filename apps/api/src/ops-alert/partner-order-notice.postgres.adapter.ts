@@ -29,7 +29,7 @@ export type PartnerOrderNoticePrisma = Pick<
 
 /**
  * `PartnerOrderNoticePort` on PostgreSQL through Prisma's raw client (#6416
- * Part 1b), from `data-access/postgres/migrations/0010_partner_order_notices.sql`.
+ * Part 1b), from `data-access/postgres/migrations/0012_partner_order_notices.sql`.
  * It does the same as `MongoPartnerOrderNoticeAdapter`: one insert, one
  * newest-notice read, and the two aggregates. Today only tests build it: no
  * module provides it.

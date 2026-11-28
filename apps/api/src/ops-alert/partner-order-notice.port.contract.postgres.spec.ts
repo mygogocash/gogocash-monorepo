@@ -134,7 +134,7 @@ describePostgres(
       brokenSchema = await server.createSchema('broken');
       pool = server.newPool();
       prisma = await prismaOnPool(pool);
-      await applyMigrationFile(pool, '0010_partner_order_notices.sql', schema);
+      await applyMigrationFile(pool, '0012_partner_order_notices.sql', schema);
       // A view every read of which fails (division by zero on each column
       // the adapter selects, so the planner cannot drop the failure) and
       // which takes no write. Each method is one statement.

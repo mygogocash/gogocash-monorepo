@@ -410,10 +410,11 @@ function gapScanLease(
     renew,
     release: jest.fn().mockResolvedValue(true),
   };
+  // A hydrated lease document, as Mongoose answers `findOne` (the queue
+  // adapter answers its `toObject()`, #6403 Part 5).
   const leaseModel = {
     findOne: jest.fn().mockResolvedValue({
-      owner_token: lease.ownerToken,
-      ...cursor,
+      toObject: () => ({ owner_token: lease.ownerToken, ...cursor }),
     }),
     updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
   };

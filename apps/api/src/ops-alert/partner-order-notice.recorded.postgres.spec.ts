@@ -364,7 +364,7 @@ describeBoth(
       schema = await server.createSchema('recorded');
       pool = server.newPool(4);
       prisma = await prismaOnPool(pool);
-      await applyMigrationFile(pool, '0010_partner_order_notices.sql', schema);
+      await applyMigrationFile(pool, '0012_partner_order_notices.sql', schema);
       adapter = new PostgresPartnerOrderNoticeAdapter(prisma, schema);
     }, 60_000);
 
