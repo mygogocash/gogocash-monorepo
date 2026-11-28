@@ -256,10 +256,9 @@ export class CommissionsXtraSyncService {
       );
       return 0;
     }
-    return this.store.softDeleteShops(
-      buildXtraShopSweepFilter(seenShopIds),
-      { $set: { active: false, syncedAt: now } },
-    );
+    return this.store.softDeleteShops(buildXtraShopSweepFilter(seenShopIds), {
+      $set: { active: false, syncedAt: now },
+    });
   }
 
   private async softDeleteMissingCampaigns(

@@ -250,7 +250,8 @@ function matches(doc: Doc, filter: Doc): boolean {
             if (!Array.isArray(operand)) {
               throw new Error('Mem: $in expects an array');
             }
-            if (!operand.some((item) => valuesEqual(actual, item))) return false;
+            if (!operand.some((item) => valuesEqual(actual, item)))
+              return false;
             break;
           }
           case '$nin': {

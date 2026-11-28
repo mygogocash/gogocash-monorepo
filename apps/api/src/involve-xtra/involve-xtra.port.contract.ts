@@ -796,7 +796,13 @@ export function describeInvolveXtraPortContract(
         await expect(h.port().countCampaigns(filter)).resolves.toBe(1);
         const rows = await h
           .port()
-          .findCampaigns(filter, PUBLIC_CAMPAIGN_FIELDS, { dateEnd: -1 }, 0, 10);
+          .findCampaigns(
+            filter,
+            PUBLIC_CAMPAIGN_FIELDS,
+            { dateEnd: -1 },
+            0,
+            10,
+          );
         expect(rows.map((row) => row.campaignBannerId)).toEqual([813]);
       });
     });
@@ -1002,10 +1008,11 @@ export function describeInvolveXtraPortContract(
         const otherBefore = await shopShot(h, SHOP_OTHER_SOURCE);
         const missingSourceBefore = await shopShot(h, idFor('65e', 64));
 
-        const modified = await h.port().softDeleteShops(
-          buildXtraShopSweepFilter([4001]),
-          { $set: { active: false, syncedAt: NOW } },
-        );
+        const modified = await h
+          .port()
+          .softDeleteShops(buildXtraShopSweepFilter([4001]), {
+            $set: { active: false, syncedAt: NOW },
+          });
         expect(modified).toBe(3);
 
         const rows = await h.shops();
@@ -1074,16 +1081,17 @@ export function describeInvolveXtraPortContract(
         const otherBefore = await campaignShot(h, idFor('65f', 64));
         const missingSourceBefore = await campaignShot(h, idFor('65f', 65));
 
-        const modified = await h.port().softDeleteCampaigns(
-          buildXtraCampaignSweepFilter([601]),
-          { $set: { active: false, syncedAt: NOW } },
-        );
+        const modified = await h
+          .port()
+          .softDeleteCampaigns(buildXtraCampaignSweepFilter([601]), {
+            $set: { active: false, syncedAt: NOW },
+          });
         expect(modified).toBe(3);
 
         const rows = await h.campaigns();
-        expect(
-          rows.find((row) => String(row._id) === CAMPAIGN_A)?.active,
-        ).toBe(true);
+        expect(rows.find((row) => String(row._id) === CAMPAIGN_A)?.active).toBe(
+          true,
+        );
         expect(
           rows.find((row) => String(row._id) === CAMPAIGN_DECOY)?.active,
         ).toBe(false);
@@ -1277,11 +1285,9 @@ export function describeInvolveXtraPortContract(
         active: true,
       });
       const seen = [1];
-      await h
-        .port()
-        .softDeleteShops(buildXtraShopSweepFilter(seen), {
-          $set: { active: false },
-        });
+      await h.port().softDeleteShops(buildXtraShopSweepFilter(seen), {
+        $set: { active: false },
+      });
       expect(
         (await h.shops()).find((row) => String(row._id) === SHOP_A)?.active,
       ).toBe(true);

@@ -279,12 +279,11 @@ describeLocalMongo('Involve Xtra formal mutants (#6398 Part 8)', () => {
     await runMutant(
       'offer $or dropped',
       () => {
-        MongoInvolveXtraAdapter.prototype.resolveOfferObjectId = async function (
-          filter,
-        ) {
-          void filter;
-          return original.call(this, { offer_name: 'Shopee Thailand' });
-        };
+        MongoInvolveXtraAdapter.prototype.resolveOfferObjectId =
+          async function (filter) {
+            void filter;
+            return original.call(this, { offer_name: 'Shopee Thailand' });
+          };
       },
       () => {
         MongoInvolveXtraAdapter.prototype.resolveOfferObjectId = original;

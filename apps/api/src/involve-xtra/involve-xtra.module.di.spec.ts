@@ -100,11 +100,17 @@ describe('InvolveXtraModule DI compilation (#6398 Part 8)', () => {
       expect(adapter.feeRateModel?.modelName).toBe(FeeRate.name);
 
       await port.countShops({});
-      expect(connection.models[InvolveShop.name].countDocuments).toHaveBeenCalledTimes(1);
-      expect(connection.models[InvolveCampaign.name].countDocuments).not.toHaveBeenCalled();
+      expect(
+        connection.models[InvolveShop.name].countDocuments,
+      ).toHaveBeenCalledTimes(1);
+      expect(
+        connection.models[InvolveCampaign.name].countDocuments,
+      ).not.toHaveBeenCalled();
 
       await port.countCampaigns({});
-      expect(connection.models[InvolveCampaign.name].countDocuments).toHaveBeenCalledTimes(1);
+      expect(
+        connection.models[InvolveCampaign.name].countDocuments,
+      ).toHaveBeenCalledTimes(1);
 
       await port.resolveOfferObjectId({});
       expect(connection.models[Offer.name].findOne).toHaveBeenCalledTimes(1);

@@ -1,6 +1,10 @@
 import 'reflect-metadata';
 import { Global, Module } from '@nestjs/common';
-import { getConnectionToken, getModelToken, MongooseModule } from '@nestjs/mongoose';
+import {
+  getConnectionToken,
+  getModelToken,
+  MongooseModule,
+} from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { JwtModule } from '@nestjs/jwt';
 

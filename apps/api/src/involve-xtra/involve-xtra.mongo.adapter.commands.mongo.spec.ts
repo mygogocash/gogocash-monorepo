@@ -242,8 +242,7 @@ describeLocalMongo(
             .limit(1)
             .lean()
             .exec(),
-        () =>
-          adapter().findShops(filter, coverageFields, sort, undefined, 1),
+        () => adapter().findShops(filter, coverageFields, sort, undefined, 1),
       );
     });
 
