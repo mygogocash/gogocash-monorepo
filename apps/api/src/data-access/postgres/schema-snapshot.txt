@@ -221,6 +221,43 @@ table daily_checkins
   constraint uniq_daily_checkin_user_day UNIQUE (user_id, day_key)
   index daily_checkins_pkey CREATE UNIQUE INDEX daily_checkins_pkey ON <schema>.daily_checkins USING btree (id)
   index uniq_daily_checkin_user_day CREATE UNIQUE INDEX uniq_daily_checkin_user_day ON <schema>.daily_checkins USING btree (user_id, day_key)
+table deeplinks
+  column id text COLLATE "C" NOT NULL
+  column offer_id bigint
+  column offer_id_text text COLLATE "C"
+  column offer_id_kind text COLLATE "C"
+  column merchant_id bigint
+  column user_id text COLLATE "C"
+  column user_id_kind text COLLATE "C"
+  column deeplink text COLLATE "C"
+  column click_date timestamp with time zone[]
+  column click_date_kind text COLLATE "C"
+  column click_date_scalar text COLLATE "C"
+  column source text COLLATE "C"
+  column source_kind text COLLATE "C"
+  column source_number double precision
+  column destination_url text COLLATE "C"
+  column destination_url_kind text COLLATE "C"
+  column destination_hash text COLLATE "C"
+  column destination_hash_kind text COLLATE "C"
+  column destination_hash_number double precision
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint deeplinks_click_date_kind_agrees CHECK (click_date_kind IS NULL AND click_date IS NULL AND click_date_scalar IS NULL OR click_date_kind = 'array'::text AND click_date IS NOT NULL AND click_date_scalar IS NULL OR click_date_kind = 'null'::text AND click_date IS NULL AND click_date_scalar IS NULL OR click_date_kind = 'date'::text AND click_date IS NULL AND click_date_scalar IS NOT NULL OR click_date_kind = 'text'::text AND click_date IS NULL AND click_date_scalar IS NOT NULL)
+  constraint deeplinks_destination_hash_kind_agrees CHECK (destination_hash_kind IS NULL AND destination_hash IS NULL AND destination_hash_number IS NULL OR destination_hash_kind = 'string'::text AND destination_hash IS NOT NULL AND destination_hash_number IS NULL OR destination_hash_kind = 'null'::text AND destination_hash IS NULL AND destination_hash_number IS NULL OR destination_hash_kind = 'number'::text AND destination_hash IS NULL AND destination_hash_number IS NOT NULL)
+  constraint deeplinks_destination_hash_number_finite CHECK (destination_hash_number IS NULL OR destination_hash_number <> 'NaN'::double precision)
+  constraint deeplinks_destination_url_kind_agrees CHECK (destination_url_kind IS NULL AND destination_url IS NULL OR destination_url_kind = 'null'::text AND destination_url IS NULL OR destination_url_kind = 'string'::text AND destination_url IS NOT NULL)
+  constraint deeplinks_id_not_null NOT NULL id
+  constraint deeplinks_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint deeplinks_offer_id_kind_agrees CHECK (offer_id_kind IS NULL AND offer_id IS NULL AND offer_id_text IS NULL OR offer_id_kind = 'null'::text AND offer_id IS NULL AND offer_id_text IS NULL OR offer_id_kind = 'number'::text AND offer_id IS NOT NULL AND offer_id_text IS NULL OR offer_id_kind = 'string'::text AND offer_id IS NULL AND offer_id_text IS NOT NULL)
+  constraint deeplinks_pkey PRIMARY KEY (id)
+  constraint deeplinks_source_kind_agrees CHECK (source_kind IS NULL AND source IS NULL AND source_number IS NULL OR source_kind = 'string'::text AND source IS NOT NULL AND source_number IS NULL OR source_kind = 'null'::text AND source IS NULL AND source_number IS NULL OR source_kind = 'number'::text AND source IS NULL AND source_number IS NOT NULL)
+  constraint deeplinks_source_number_finite CHECK (source_number IS NULL OR source_number <> 'NaN'::double precision)
+  constraint deeplinks_user_id_hex CHECK (user_id IS NULL OR user_id ~ '^[0-9a-f]{24}$'::text)
+  constraint deeplinks_user_id_kind_agrees CHECK (user_id_kind IS NULL AND user_id IS NULL OR user_id_kind = 'null'::text AND user_id IS NULL OR user_id_kind = 'objectid'::text AND user_id IS NOT NULL OR user_id_kind = 'string'::text AND user_id IS NOT NULL)
+  index affiliate_destination_identity_unique_v1 CREATE UNIQUE INDEX affiliate_destination_identity_unique_v1 ON <schema>.deeplinks USING btree (source, user_id, offer_id, merchant_id, destination_hash) NULLS NOT DISTINCT WHERE ((destination_hash IS NOT NULL) AND (source IS NOT NULL))
+  index deeplink_owner_offer_merchant_v1 CREATE INDEX deeplink_owner_offer_merchant_v1 ON <schema>.deeplinks USING btree (user_id, offer_id, merchant_id)
+  index deeplinks_pkey CREATE UNIQUE INDEX deeplinks_pkey ON <schema>.deeplinks USING btree (id)
 table gogopass_benefit_redemptions
   column id text COLLATE "C" NOT NULL
   column user_id text COLLATE "C" NOT NULL
