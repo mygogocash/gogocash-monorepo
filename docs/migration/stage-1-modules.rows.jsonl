@@ -6,7 +6,7 @@
 
 {"module":"admin/affiliate-catalog","calls":1,"passingSession":0,"movedCalls":1,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":1,"files":1,"models":[{"model":"Offer","calls":1,"passingSession":0}]}
 
-{"module":"admin/brand-grouping","calls":53,"passingSession":3,"movedCalls":49,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":6,"files":3,"models":[{"model":"Offer","calls":18,"passingSession":0},{"model":"Brand","calls":13,"passingSession":0},{"model":"BrandGrouping","calls":8,"passingSession":0},{"model":"BrandJoin","calls":6,"passingSession":0},{"model":"BrandRoute","calls":4,"passingSession":0},{"model":"offerModel","calls":4,"passingSession":3}]}
+{"module":"admin/brand-grouping","calls":53,"passingSession":2,"movedCalls":50,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":6,"files":3,"models":[{"model":"Offer","calls":19,"passingSession":0},{"model":"Brand","calls":13,"passingSession":0},{"model":"BrandGrouping","calls":8,"passingSession":0},{"model":"BrandJoin","calls":6,"passingSession":0},{"model":"BrandRoute","calls":4,"passingSession":0},{"model":"offerModel","calls":3,"passingSession":2}]}
 
 {"module":"admin/brand-match","calls":3,"passingSession":0,"movedCalls":3,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":2,"files":1,"models":[{"model":"Offer","calls":2,"passingSession":0},{"model":"Brand","calls":1,"passingSession":0}]}
 

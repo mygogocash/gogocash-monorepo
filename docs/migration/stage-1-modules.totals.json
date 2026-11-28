@@ -9,7 +9,7 @@
   },
   "counts": {
     "model calls": 2517,
-    "model calls that pass a session": 427,
+    "model calls that pass a session": 426,
     "module folders": 98,
     "distinct models": 210,
     "files with a model call": 306
@@ -19,27 +19,27 @@
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 1214,
-        "passingSession": 247,
+        "calls": 1213,
+        "passingSession": 246,
         "lockedCalls": 707,
-        "lockedPercent": "58.2",
+        "lockedPercent": "58.3",
         "parts": [
-          "206.9",
-          "213.3",
-          "460.1"
+          "206.7",
+          "213.0",
+          "459.5"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 507,
-        "passingSession": 95,
+        "calls": 506,
+        "passingSession": 94,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "85.6",
-          "88.2",
-          "190.3"
+          "85.3",
+          "87.9",
+          "189.7"
         ]
       },
       {
@@ -71,14 +71,14 @@
       {
         "option": "c2. Remaining, in folders with a session call",
         "scope": "Folders with at least one call that passes a session",
-        "calls": 1068,
-        "passingSession": 247,
+        "calls": 1067,
+        "passingSession": 246,
         "lockedCalls": 698,
         "lockedPercent": "65.4",
         "parts": [
-          "185.1",
-          "190.7",
-          "411.5"
+          "184.8",
+          "190.5",
+          "410.9"
         ]
       }
     ],
