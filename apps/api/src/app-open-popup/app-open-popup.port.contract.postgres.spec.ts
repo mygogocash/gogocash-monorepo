@@ -351,15 +351,120 @@ describePostgres('PostgresAppOpenPopupAdapter on PostgreSQL (#6410)', () => {
       expect(stored.rows).toEqual([{ count: '1', link: 'third' }]);
     });
 
+    // The bound instant is frozen. A newer-only conflict keeps pop-old when
+    // the stored updated_at is equal to that instant or later than it.
+    it('a replace wins when its bound instant equals the stored updated_at and when it is earlier', async () => {
+      const bound = '2026-06-01T12:00:00.000Z';
+      const later = '2099-01-01T00:00:00.000Z';
+      const oldPopup = popup({ popup_id: 'pop-old', link: 'old' });
+      const next = popup({ popup_id: 'pop-new', link: 'new' });
+      const seedMarket = (updatedAt: string) =>
+        pool.query(
+          `INSERT INTO "${schema}".${TABLE}
+             (key, market, popups, created_at, updated_at)
+           VALUES ('VN', 'VN', $1::jsonb, $2::timestamptz, $2::timestamptz)`,
+          [JSON.stringify([oldPopup]), updatedAt],
+        );
+      const seedLegacy = (updatedAt: string) =>
+        pool.query(
+          `INSERT INTO "${schema}".${TABLE}
+             (key, popups, created_at, updated_at)
+           VALUES ('default', $1::jsonb, $2::timestamptz, $2::timestamptz)`,
+          [JSON.stringify([oldPopup]), updatedAt],
+        );
+      jest.useFakeTimers({
+        now: new Date(bound),
+        doNotFake: [
+          'hrtime',
+          'nextTick',
+          'performance',
+          'queueMicrotask',
+          'setImmediate',
+          'clearImmediate',
+          'setInterval',
+          'clearInterval',
+          'setTimeout',
+          'clearTimeout',
+        ],
+      });
+      try {
+        await seedMarket(bound);
+        await expect(port().replaceMarketSet('VN', [next])).resolves.toEqual(
+          expect.objectContaining({
+            key: 'VN',
+            market: 'VN',
+            popups: [next],
+          }),
+        );
+        await pool.query(`TRUNCATE "${schema}".${TABLE}`);
+        await seedMarket(later);
+        await expect(port().replaceMarketSet('VN', [next])).resolves.toEqual(
+          expect.objectContaining({
+            key: 'VN',
+            market: 'VN',
+            popups: [next],
+          }),
+        );
+        await pool.query(`TRUNCATE "${schema}".${TABLE}`);
+        await seedLegacy(bound);
+        await expect(port().replaceThSet([next])).resolves.toEqual({
+          key: 'default',
+          popups: [next],
+        });
+        await pool.query(`TRUNCATE "${schema}".${TABLE}`);
+        await seedLegacy(later);
+        await expect(port().replaceThSet([next])).resolves.toEqual({
+          key: 'default',
+          popups: [next],
+        });
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    // THX and th sit in front of both replaceThSet writes. A widened lookup
+    // or update returns one of those keys where default was written.
+    it('replaceThSet writes the legacy singleton, then only the TH set, and leaves THX and th', async () => {
+      const thx = popup({ popup_id: 'pop-thx', link: 'longer' });
+      const lower = popup({ popup_id: 'pop-lower', link: 'lower' });
+      const legacy = popup({ popup_id: 'pop-legacy', link: 'legacy' });
+      const named = popup({ popup_id: 'pop-th', link: 'th' });
+      const replaced = popup({ popup_id: 'pop-replaced', link: 'replaced' });
+      const rows = harness(prisma, pool, schema, brokenSchema).stored;
+      await port().replaceMarketSet('THX', [thx]);
+      await port().replaceMarketSet('th', [lower]);
+      await expect(port().replaceThSet([legacy])).resolves.toEqual({
+        key: 'default',
+        popups: [legacy],
+      });
+      expect(await rows()).toEqual([
+        { key: 'THX', market: 'THX', popups: [thx] },
+        { key: 'th', market: 'th', popups: [lower] },
+        { key: 'default', popups: [legacy] },
+      ]);
+      await port().replaceMarketSet('TH', [named]);
+      await expect(port().replaceThSet([replaced])).resolves.toEqual({
+        key: 'TH',
+        market: 'TH',
+        popups: [replaced],
+      });
+      expect(await rows()).toEqual([
+        { key: 'THX', market: 'THX', popups: [thx] },
+        { key: 'th', market: 'th', popups: [lower] },
+        { key: 'default', popups: [legacy] },
+        { key: 'TH', market: 'TH', popups: [replaced] },
+      ]);
+    });
+
     it('writes the store timestamp as a UTC instant', async () => {
       const before = Date.now();
       await port().replaceMarketSet('VN', [popup()]);
       const after = Date.now();
-      const result = await pool.query<{ updated_at: Date }>(
-        `SELECT updated_at AT TIME ZONE 'UTC' AS updated_at
+      const result = await pool.query<{ updated_at: string }>(
+        `SELECT to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS updated_at
          FROM "${schema}".${TABLE} WHERE key = 'VN'`,
       );
-      const instant = result.rows[0].updated_at.getTime();
+      const instant = new Date(result.rows[0].updated_at).getTime();
       expect(instant).toBeGreaterThanOrEqual(before - 1000);
       expect(instant).toBeLessThanOrEqual(after + 1000);
     });
@@ -402,13 +507,32 @@ describePostgres('PostgresAppOpenPopupAdapter on PostgreSQL (#6410)', () => {
         schema,
       ).replaceMarketSet('ZONE', [popup({ popup_id: 'pop-zone' })]);
       const after = Date.now();
-      const result = await zonePool.query<{ updated_at: Date }>(
-        `SELECT updated_at AT TIME ZONE 'UTC' AS updated_at
+      const result = await zonePool.query<{ updated_at: string }>(
+        `SELECT to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS updated_at
          FROM "${schema}".${TABLE} WHERE key = 'ZONE'`,
       );
-      const instant = result.rows[0].updated_at.getTime();
+      const instant = new Date(result.rows[0].updated_at).getTime();
       expect(instant).toBeGreaterThanOrEqual(before - 1000);
       expect(instant).toBeLessThanOrEqual(after + 1000);
     });
+  });
+
+  // The failing view throws on the first read, so it never reaches this one.
+  // The first read answers no row; the second rejects.
+  it('findThSet throws when the legacy read fails after the TH read answers no row', async () => {
+    let reads = 0;
+    const stub = {
+      $queryRaw: () => {
+        reads += 1;
+        if (reads === 1) return Promise.resolve([]);
+        return Promise.reject(new Error('legacy read failed'));
+      },
+      $executeRaw: () => Promise.resolve(0),
+    };
+    const adapter = new PostgresAppOpenPopupAdapter(
+      stub as unknown as SpecPrismaClient,
+    );
+    await expect(adapter.findThSet()).rejects.toThrow('legacy read failed');
+    expect(reads).toBe(2);
   });
 });
