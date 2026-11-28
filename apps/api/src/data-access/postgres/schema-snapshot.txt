@@ -221,6 +221,43 @@ table daily_checkins
   constraint uniq_daily_checkin_user_day UNIQUE (user_id, day_key)
   index daily_checkins_pkey CREATE UNIQUE INDEX daily_checkins_pkey ON <schema>.daily_checkins USING btree (id)
   index uniq_daily_checkin_user_day CREATE UNIQUE INDEX uniq_daily_checkin_user_day ON <schema>.daily_checkins USING btree (user_id, day_key)
+table fee_rates
+  column id text COLLATE "C" NOT NULL
+  column system exact_decimal
+  column system_stored boolean
+  column store exact_decimal
+  column minimum_withdraw exact_decimal
+  column minimum_withdraw_thb exact_decimal
+  column minimum_withdraw_usd exact_decimal
+  column fee_withdraw_thb exact_decimal
+  column fee_withdraw_usd exact_decimal
+  column max_cap exact_decimal
+  column max_cap_stored boolean
+  column withdraw_regions jsonb
+  column global_max_cap_mode text COLLATE "C"
+  column global_max_cap_percent exact_decimal
+  column global_max_cap_amount exact_decimal
+  column global_max_cap_currency text COLLATE "C"
+  column global_withdraw_fee exact_decimal
+  column global_minimum_withdraw exact_decimal
+  column global_withdraw_currency text COLLATE "C"
+  column withdraw_processing_days_min integer
+  column withdraw_processing_days_max integer
+  column referral_bonus_percent exact_decimal
+  column referral_bonus_percent_stored boolean
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint fee_rates_id_not_null NOT NULL id
+  constraint fee_rates_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint fee_rates_max_cap_stored_flag CHECK (max_cap_stored IS NOT FALSE)
+  constraint fee_rates_max_cap_stored_with_value CHECK (max_cap IS NULL OR max_cap_stored IS TRUE)
+  constraint fee_rates_pkey PRIMARY KEY (id)
+  constraint fee_rates_referral_bonus_percent_stored_flag CHECK (referral_bonus_percent_stored IS NOT FALSE)
+  constraint fee_rates_referral_bonus_percent_stored_with_value CHECK (referral_bonus_percent IS NULL OR referral_bonus_percent_stored IS TRUE)
+  constraint fee_rates_system_stored_flag CHECK (system_stored IS NOT FALSE)
+  constraint fee_rates_system_stored_with_value CHECK (system IS NULL OR system_stored IS TRUE)
+  constraint fee_rates_withdraw_regions_array CHECK (withdraw_regions IS NULL OR jsonb_typeof(withdraw_regions) = 'array'::text)
+  index fee_rates_pkey CREATE UNIQUE INDEX fee_rates_pkey ON <schema>.fee_rates USING btree (id)
 table gogopass_benefit_redemptions
   column id text COLLATE "C" NOT NULL
   column user_id text COLLATE "C" NOT NULL

@@ -46,6 +46,8 @@ const REAL_FILES = fs
   .sort();
 const REAL_TABLES = [
   'market_app_chrome',
+  // 0014 (#6420 Part 1a): the fee singleton. No unique key besides id.
+  'fee_rates',
   // 0008 (#6410 Part 1a): one home layout per market.
   'market_home_layout',
   // 0009 (#6410 Part 2a): one popup set per key, and one per market when set.
