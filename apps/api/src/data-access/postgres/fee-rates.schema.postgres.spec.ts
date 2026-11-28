@@ -666,9 +666,9 @@ describeLive('fee_rates on PostgreSQL (#6420 Part 1a)', () => {
     const bare = (
       rows[0].withdraw_regions as Array<Record<string, unknown>>
     )[1];
-    expect(Object.hasOwn(bare, 'max_cap_mode')).toBe(false);
-    expect(Object.hasOwn(bare, 'max_cap_percent')).toBe(false);
-    expect(Object.hasOwn(bare, 'max_cap_amount')).toBe(false);
+    expect('max_cap_mode' in bare).toBe(false);
+    expect('max_cap_percent' in bare).toBe(false);
+    expect('max_cap_amount' in bare).toBe(false);
   });
 
   it('keeps a stored null apart from a missing field for system, max_cap and the referral share', async () => {
