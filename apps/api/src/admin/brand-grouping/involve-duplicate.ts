@@ -1,4 +1,4 @@
-import type { ClientSession, Types } from 'mongoose';
+import type { Types } from 'mongoose';
 
 /**
  * #5549: one Involve campaign can be stored twice: the synced row
@@ -13,29 +13,6 @@ import type { ClientSession, Types } from 'mongoose';
  * row in a brand would make it one of the brand's links (counted, shown and
  * able to become a country's main link), which customers would feel.
  */
-
-/**
- * brand-grouping injects `Model<Offer>`. brand.service injects
- * `Model<OfferDocument>`. Mongoose 9.11's projection generics made those
- * two model types invariant, so a union of them is not callable. This is
- * only the chain these helpers use: find, select, session, lean, exec,
- * and an updatedAt touch.
- */
-type InvolveOfferQuery = {
-  select(fields: string): InvolveOfferQuery;
-  session(session: ClientSession | null): InvolveOfferQuery;
-  lean(): InvolveOfferQuery;
-  exec(): Promise<unknown>;
-};
-
-type InvolveOfferModel = {
-  find(filter: Record<string, unknown>): InvolveOfferQuery;
-  updateOne(
-    filter: Record<string, unknown>,
-    update: { $set: { updatedAt: Date } },
-    options?: { session: ClientSession },
-  ): PromiseLike<{ matchedCount: number }>;
-};
 
 /** An offer row as these checks read it. */
 export type InvolveRow = {
@@ -77,24 +54,25 @@ export function involveDuplicateFilter(
   };
 }
 
+/** A duplicate row as the brand reads select it (`offer_id brand_id`). */
+export type InvolveDuplicateRead = {
+  _id?: unknown;
+  offer_id?: unknown;
+  brand_id?: unknown;
+};
+
 /**
- * The ids of `rows` whose duplicate row is in a brand other than
- * `brandId` (any brand when `brandId` is null). Read only: the preview's
- * blocker. Apply and Attach then hold the duplicates in their write unit
- * (`holdInvolveDuplicates`).
+ * The ids of `rows` whose duplicate row, among `duplicates` (the rows
+ * `involveDuplicateFilter(rows)` found), is in a brand other than `brandId`
+ * (any brand when `brandId` is null). The decision of the preview's blocker;
+ * the read itself is the caller's. Apply and Attach then hold the duplicates
+ * in their write unit.
  */
-export async function rowsSplitFromDuplicate(
-  offerModel: InvolveOfferModel,
+export function rowsSplitFromDuplicates(
   rows: readonly InvolveRow[],
+  duplicates: readonly InvolveDuplicateRead[],
   brandId: Types.ObjectId | string | null,
-): Promise<Set<string>> {
-  const filter = involveDuplicateFilter(rows);
-  if (!filter) return new Set();
-  const duplicates = (await offerModel
-    .find(filter)
-    .select('offer_id brand_id')
-    .lean()
-    .exec()) as unknown as Array<{ offer_id?: unknown; brand_id?: unknown }>;
+): Set<string> {
   const held = new Set(
     duplicates
       .filter(
@@ -116,64 +94,16 @@ export async function rowsSplitFromDuplicate(
 }
 
 /**
- * Holds every duplicate row of `rows` for `brandId` in the caller's write
- * unit: a write that matches only while the duplicate is in no brand or in
- * `brandId`. Writing it, not just reading it, makes a racing grouping,
- * Attach or join of the duplicate conflict with this unit, so the campaign
- * is never split. Only `updatedAt` changes. False when a duplicate is held
- * by another brand (nothing is written to it).
- */
-export async function holdInvolveDuplicates(
-  offerModel: InvolveOfferModel,
-  rows: readonly InvolveRow[],
-  brandId: Types.ObjectId,
-  session?: ClientSession,
-): Promise<boolean> {
-  const filter = involveDuplicateFilter(rows);
-  if (!filter) return true;
-  const duplicates = (await offerModel
-    .find(filter)
-    .select('_id')
-    .session(session ?? null)
-    .lean()
-    .exec()) as unknown as Array<{ _id: Types.ObjectId }>;
-  for (const duplicate of duplicates) {
-    const res = await offerModel.updateOne(
-      { _id: duplicate._id, brand_id: { $in: [null, brandId] } } as Record<
-        string,
-        unknown
-      >,
-      { $set: { updatedAt: new Date() } },
-      session ? { session } : undefined,
-    );
-    if (res.matchedCount !== 1) return false;
-  }
-  return true;
-}
-
-/**
  * #5549 review: which of `rows` would be split from its duplicate in
  * `brandId`, and where that duplicate is, as ids for a refusal's words
- * (ObjectIds only). Null when none is.
+ * (ObjectIds only). Null when none is. `duplicates` are the rows
+ * `involveDuplicateFilter(rows)` found.
  */
-export async function duplicateHeldElsewhere(
-  offerModel: InvolveOfferModel,
+export function duplicateHeldElsewhereOf(
   rows: readonly InvolveRow[],
+  duplicates: readonly InvolveDuplicateRead[],
   brandId: Types.ObjectId,
-  session?: ClientSession,
-): Promise<{ row: string; duplicate: string; brand: string } | null> {
-  const filter = involveDuplicateFilter(rows);
-  if (!filter) return null;
-  const duplicates = (await offerModel
-    .find(filter)
-    .select('offer_id brand_id')
-    .session(session ?? null)
-    .lean()
-    .exec()) as unknown as Array<{
-    _id: unknown;
-    offer_id?: unknown;
-    brand_id?: unknown;
-  }>;
+): { row: string; duplicate: string; brand: string } | null {
   for (const duplicate of duplicates) {
     if (duplicate.brand_id === undefined || duplicate.brand_id === null) {
       continue;
