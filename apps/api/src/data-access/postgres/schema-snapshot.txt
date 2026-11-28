@@ -5,6 +5,7 @@
 domain exact_decimal numeric
   constraint exact_decimal_finite CHECK (VALUE > '-Infinity'::numeric AND VALUE < 'Infinity'::numeric)
 relation app_open_popup_sets_id_seq kind S
+relation discover_sections_seq_seq kind S
 relation market_app_chrome_id_seq kind S
 relation market_home_layout_id_seq kind S
 table app_open_popup_sets
@@ -217,6 +218,37 @@ table daily_checkins
   constraint uniq_daily_checkin_user_day UNIQUE (user_id, day_key)
   index daily_checkins_pkey CREATE UNIQUE INDEX daily_checkins_pkey ON <schema>.daily_checkins USING btree (id)
   index uniq_daily_checkin_user_day CREATE UNIQUE INDEX uniq_daily_checkin_user_day ON <schema>.daily_checkins USING btree (user_id, day_key)
+table discover_sections
+  column seq bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column id text COLLATE "C" NOT NULL
+  column type text COLLATE "C" NOT NULL
+  column title text COLLATE "C" NOT NULL
+  column sort_order integer NOT NULL
+  column is_active boolean NOT NULL
+  column items json NOT NULL
+  column version integer
+  column created_at timestamp with time zone NOT NULL
+  column updated_at timestamp with time zone NOT NULL
+  constraint discover_sections_created_at_not_null NOT NULL created_at
+  constraint discover_sections_id_not_null NOT NULL id
+  constraint discover_sections_id_present CHECK (id <> ''::text)
+  constraint discover_sections_is_active_not_null NOT NULL is_active
+  constraint discover_sections_items_array CHECK (json_typeof(items) = 'array'::text)
+  constraint discover_sections_items_not_null NOT NULL items
+  constraint discover_sections_pkey PRIMARY KEY (id)
+  constraint discover_sections_seq_key UNIQUE (seq)
+  constraint discover_sections_seq_not_null NOT NULL seq
+  constraint discover_sections_sort_order_not_null NOT NULL sort_order
+  constraint discover_sections_title_not_null NOT NULL title
+  constraint discover_sections_title_present CHECK (title <> ''::text)
+  constraint discover_sections_type_not_null NOT NULL type
+  constraint discover_sections_type_present CHECK (type <> ''::text)
+  constraint discover_sections_updated_at_not_null NOT NULL updated_at
+  constraint discover_sections_version_nonneg CHECK (version IS NULL OR version >= 0)
+  constraint uniq_discover_sections_type UNIQUE (type)
+  index discover_sections_pkey CREATE UNIQUE INDEX discover_sections_pkey ON <schema>.discover_sections USING btree (id)
+  index discover_sections_seq_key CREATE UNIQUE INDEX discover_sections_seq_key ON <schema>.discover_sections USING btree (seq)
+  index uniq_discover_sections_type CREATE UNIQUE INDEX uniq_discover_sections_type ON <schema>.discover_sections USING btree (type)
 table gogopass_benefit_redemptions
   column id text COLLATE "C" NOT NULL
   column user_id text COLLATE "C" NOT NULL
