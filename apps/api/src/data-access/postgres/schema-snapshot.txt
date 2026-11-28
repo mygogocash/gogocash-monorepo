@@ -5,6 +5,7 @@
 domain exact_decimal numeric
   constraint exact_decimal_finite CHECK (VALUE > '-Infinity'::numeric AND VALUE < 'Infinity'::numeric)
 relation market_app_chrome_id_seq kind S
+relation market_home_layout_id_seq kind S
 table conversions
   column id text COLLATE "C" NOT NULL
   column conversion_id bigint NOT NULL
@@ -249,6 +250,21 @@ table market_app_chrome
   constraint uniq_market_slot UNIQUE (market, slot)
   index market_app_chrome_pkey CREATE UNIQUE INDEX market_app_chrome_pkey ON <schema>.market_app_chrome USING btree (id)
   index uniq_market_slot CREATE UNIQUE INDEX uniq_market_slot ON <schema>.market_app_chrome USING btree (market, slot)
+table market_home_layout
+  column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column market text COLLATE "C" NOT NULL
+  column modules jsonb NOT NULL
+  column updated_at timestamp with time zone NOT NULL
+  column updated_by text NOT NULL
+  constraint market_home_layout_id_not_null NOT NULL id
+  constraint market_home_layout_market_not_null NOT NULL market
+  constraint market_home_layout_modules_not_null NOT NULL modules
+  constraint market_home_layout_pkey PRIMARY KEY (id)
+  constraint market_home_layout_updated_at_not_null NOT NULL updated_at
+  constraint market_home_layout_updated_by_not_null NOT NULL updated_by
+  constraint uniq_market_home_layout UNIQUE (market)
+  index market_home_layout_pkey CREATE UNIQUE INDEX market_home_layout_pkey ON <schema>.market_home_layout USING btree (id)
+  index uniq_market_home_layout CREATE UNIQUE INDEX uniq_market_home_layout ON <schema>.market_home_layout USING btree (market)
 table payout_records
   column id text COLLATE "C" NOT NULL
   column record_type text NOT NULL

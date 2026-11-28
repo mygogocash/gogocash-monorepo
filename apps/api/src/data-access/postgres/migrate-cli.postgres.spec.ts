@@ -46,6 +46,8 @@ const REAL_FILES = fs
   .sort();
 const REAL_TABLES = [
   'market_app_chrome',
+  // 0008 (#6410 Part 1a): one home layout per market.
+  'market_home_layout',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
