@@ -23,7 +23,10 @@ const legacySpecs = [
   "src/data-access/postgres/transaction.postgres.adapter.spec.ts",
 ];
 
-function fixture(t, { missingLegacySpec } = {}) {
+function fixture(
+  t,
+  { missingLegacySpec, directoryLegacySpec, postgresMajor = 19, env = {} } = {},
+) {
   const root = mkdtempSync(path.join(tmpdir(), "gogocash-pg-runner-spec-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
 
@@ -42,7 +45,7 @@ function fixture(t, { missingLegacySpec } = {}) {
   }
   create(
     "bin/postgres",
-    "#!/bin/sh\nprintf 'postgres (PostgreSQL) 19.0\\n'\n",
+    `#!/bin/sh\nprintf 'postgres (PostgreSQL) ${postgresMajor}.0\\n'\n`,
     0o755,
   );
   create("bin/initdb");
@@ -51,7 +54,12 @@ function fixture(t, { missingLegacySpec } = {}) {
   create(`apps/api/${mongoSpec}`);
   create(`apps/api/${e2eSpec}`);
   for (const spec of legacySpecs) {
-    if (spec !== missingLegacySpec) create(`apps/api/${spec}`);
+    if (spec === missingLegacySpec) continue;
+    if (spec === directoryLegacySpec) {
+      mkdirSync(path.join(root, "apps/api", spec), { recursive: true });
+    } else {
+      create(`apps/api/${spec}`);
+    }
   }
   create("apps/api/src/daily-checkin/daily-checkin-claim.postgres.spec.ts");
   create(
@@ -66,14 +74,15 @@ const output = args.find(arg => arg.startsWith("--outputFile="));
 const scenario = process.env.PG_RUNNER_SPEC_SCENARIO;
 if (output && scenario !== "no-report") {
   const testResults = specs.filter((_, index) => scenario !== "omitted-file" || index !== 0).map((spec, index) => {
-    const assertions = [{ status: "passed", fullName: "ran test" }];
+    const failedBeforeTests = index === 0 && scenario === "failed-file";
+    const assertions = failedBeforeTests ? [] : [{ status: "passed", fullName: "ran test" }];
     if (index === 0 && scenario === "skipped-file") assertions[0].status = "pending";
     if (index === 0 && scenario === "skipped-test") {
       assertions.push({ status: "pending", fullName: "skipped assertion" });
     }
     return {
       name: path.resolve("apps/api", spec),
-      status: "passed",
+      status: failedBeforeTests ? "failed" : "passed",
       assertionResults: assertions,
     };
   });
@@ -98,6 +107,7 @@ if (scenario === "nonzero-exit") process.exitCode = 1;
           PATH: `${path.join(root, "bin")}${path.delimiter}${process.env.PATH}`,
           POSTGRES_TEST_BIN: path.join(root, "bin"),
           PG_RUNNER_SPEC_SCENARIO: scenario,
+          ...env,
         },
       },
     );
@@ -115,12 +125,35 @@ test("discovers Postgres unit and E2E specs while leaving dual-store specs to te
   assert.doesNotMatch(output, /contract\.mongo|daily-checkin-claim\.postgres/);
 });
 
-test("fails before launching Jest when an original Postgres spec disappears", (t) => {
-  const missingLegacySpec = legacySpecs[3];
-  const { status, output } = fixture(t, { missingLegacySpec })();
+for (const [condition, options] of [
+  ["disappears", { missingLegacySpec: legacySpecs[3] }],
+  ["is a directory", { directoryLegacySpec: legacySpecs[3] }],
+]) {
+  test(`fails before launching Jest when an original Postgres spec ${condition}`, (t) => {
+    const { status, output } = fixture(t, options)();
+    assert.equal(status, 1, output);
+    assert.ok(
+      output.includes(`required Postgres spec missing: ${legacySpecs[3]}`),
+      output,
+    );
+    assert.doesNotMatch(output, /\["test"\]|\["run","test:e2e"\]/);
+  });
+}
+
+test("refuses the legacy PG18_BIN variable even when the current binaries are configured", (t) => {
+  const run = fixture(t, { env: { PG18_BIN: "/unused" } });
+  const { status, output } = run([postgresSpec]);
   assert.equal(status, 1, output);
-  assert.ok(output.includes(missingLegacySpec), output);
-  assert.doesNotMatch(output, /\["test"\]|\["run","test:e2e"\]/);
+  assert.match(output, /PG18_BIN is set.*unset PG18_BIN/);
+  assert.doesNotMatch(output, /\["test"\]/);
+});
+
+test("refuses a Postgres binary with the wrong major version", (t) => {
+  const run = fixture(t, { postgresMajor: 18 });
+  const { status, output } = run([postgresSpec]);
+  assert.equal(status, 1, output);
+  assert.match(output, /holds PostgreSQL 18, not version 19/);
+  assert.doesNotMatch(output, /\["test"\]/);
 });
 
 test("dispatches explicit spec paths once to their Jest setup", (t) => {
@@ -145,6 +178,10 @@ test("rejects flags and nonexistent paths before launching Jest", (t) => {
 });
 
 for (const [scenario, expected] of [
+  [
+    "failed-file",
+    /sample\.port\.contract\.postgres\.spec\.ts.*failed before any test ran/,
+  ],
   ["skipped-file", /sample\.port\.contract\.postgres\.spec\.ts.*ran no test/],
   [
     "skipped-test",
