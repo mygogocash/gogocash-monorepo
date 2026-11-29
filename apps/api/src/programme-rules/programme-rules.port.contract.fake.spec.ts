@@ -1,3 +1,5 @@
+import { Types } from 'mongoose';
+
 import { MongoProgrammeRulesAdapter } from './programme-rules.mongo.adapter';
 import { describeProgrammeRulesPortContract } from './programme-rules.port.contract';
 
@@ -245,9 +247,12 @@ class FakeProgrammeModel {
     );
   }
 
-  findById(id: unknown): FindQuery {
+  findById(id: string): FindQuery {
+    const objectId = new Types.ObjectId(id);
     return new FindQuery(
-      this.rows.filter((row) => String(row._id) === String(id)),
+      this.rows.filter(
+        ({ _id }) => _id instanceof Types.ObjectId && _id.equals(objectId),
+      ),
       true,
     );
   }
@@ -305,6 +310,20 @@ function brokenModel(): unknown {
 describe('MongoProgrammeRulesAdapter on the fake store (CI)', () => {
   let model: FakeProgrammeModel;
   let offers: FakeProgrammeModel;
+
+  it('matches the ObjectId offer over a string with the same hex value', async () => {
+    const id = new Types.ObjectId('a00000000000000000000021');
+    const offerModel = new FakeProgrammeModel();
+    offerModel.insertRaw({ _id: id.toHexString(), offer_name: 'String decoy' });
+    offerModel.insertRaw({ _id: id, offer_name: 'ObjectId target' });
+    const port = new MongoProgrammeRulesAdapter(
+      new FakeProgrammeModel() as never,
+      offerModel as never,
+    );
+    await expect(port.findOfferById(id.toHexString())).resolves.toMatchObject({
+      offer_name: 'ObjectId target',
+    });
+  });
 
   describeProgrammeRulesPortContract('fake store', () => ({
     port: () => new MongoProgrammeRulesAdapter(model as never, offers as never),

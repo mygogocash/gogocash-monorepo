@@ -41,6 +41,27 @@ const MIDDLE = new Date('2026-11-14T17:00:00.000Z');
 const NEWER = new Date('2026-11-15T05:00:00.000Z');
 const OFFER = 'aaaaaaaaaaaaaaaaaaaaaaaa';
 
+// Pin the port's projection independently of the adapter's select list.
+const PROJECTED_OFFER_KEYS = new Set([
+  '_id',
+  'source',
+  'offer_id',
+  'offer_name',
+  'offer_name_display',
+  'partner_display_name',
+  'partner_description',
+  'description',
+  'countries',
+  'countries_iso',
+  'cashback_allowed',
+]);
+
+function expectProjectedOffer(row: object | null): void {
+  expectPlainRow(row);
+  const keys = Object.keys(row ?? {});
+  expect(keys.filter((key) => !PROJECTED_OFFER_KEYS.has(key))).toEqual([]);
+}
+
 function record(
   overrides: Partial<ProgrammeRulesWrite> = {},
 ): ProgrammeRulesWrite {
@@ -308,19 +329,6 @@ export function describeProgrammeRulesPortContract(
     });
 
     describe('findLiveForReport', () => {
-      const OFFER_KEYS = [
-        '_id',
-        'source',
-        'offer_id',
-        'offer_name',
-        'countries_iso',
-        'cashback_allowed',
-        'disabled',
-        'status',
-        'partner_availability',
-        'is_global',
-      ];
-
       function offerId(n: number): Types.ObjectId {
         return new Types.ObjectId(n.toString(16).padStart(24, '0'));
       }
@@ -351,23 +359,7 @@ export function describeProgrammeRulesPortContract(
 
       async function names(countrySet: 'all' | readonly string[]) {
         const rows = await h.port().findLiveForReport(countrySet);
-        for (const row of rows) {
-          expectPlainRow(row);
-          expect('status' in row).toBe(false);
-          expect('merchant_id' in row).toBe(false);
-          expect('disabled' in row).toBe(false);
-          expect(
-            Object.keys(row).every(
-              (key) =>
-                OFFER_KEYS.includes(key) ||
-                key === 'offer_name_display' ||
-                key === 'partner_display_name' ||
-                key === 'partner_description' ||
-                key === 'description' ||
-                key === 'countries',
-            ),
-          ).toBe(true);
-        }
+        rows.forEach(expectProjectedOffer);
         return rows.map((row) => row.offer_name);
       }
 
@@ -506,6 +498,13 @@ export function describeProgrammeRulesPortContract(
       it('returns the asked offer when another was stored first', async () => {
         const decoy = new Types.ObjectId('b00000000000000000000021');
         const target = new Types.ObjectId('a00000000000000000000021');
+        const displayFields = {
+          offer_name_display: 'Target Display Name',
+          partner_display_name: 'Target Partner Name',
+          partner_description: 'Target partner description',
+          description: 'Target description',
+          countries: 'Thailand',
+        };
         await h.storeOffer({
           _id: decoy,
           offer_id: 41,
@@ -521,15 +520,18 @@ export function describeProgrammeRulesPortContract(
           source: 'involve',
           status: 'approved',
           merchant_id: 9,
+          disabled: false,
+          partner_availability: 'available',
+          is_global: false,
+          ...displayFields,
         });
         const row = await h.port().findOfferById(String(target));
-        expectPlainRow(row);
+        expectProjectedOffer(row);
         expect(row).toMatchObject({
           offer_name: 'Target Shop',
           offer_id: 42,
+          ...displayFields,
         });
-        expect(row && 'status' in row).toBe(false);
-        expect(row && 'merchant_id' in row).toBe(false);
       });
 
       it('returns null for an id no offer has, even when another offer is stored', async () => {
