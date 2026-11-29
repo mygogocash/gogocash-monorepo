@@ -1,0 +1,190 @@
+{
+  "call": {
+    "method": "02-report-country-scope-keeps-each-branch"
+  },
+  "output": {
+    "generated_at": "2026-11-15T05:00:00.000Z",
+    "truncated": false,
+    "rows": [
+      {
+        "offer_id": "a00000000000000000000011",
+        "name": "A global japan",
+        "source": "involve",
+        "programme_id": "31",
+        "countries": [
+          "JP"
+        ],
+        "cashback_allowed": true,
+        "checked_on": null,
+        "rules_cashback": "unknown",
+        "partner_terms_cashback": null,
+        "partner_terms_from": null,
+        "prohibited_methods": [],
+        "has_rules": false,
+        "go_live_block": "PROGRAMME_RULES_MISSING",
+        "terms_changed_since_check": false,
+        "recheck_due": false,
+        "prohibits_cashback": false
+      },
+      {
+        "offer_id": "a00000000000000000000013",
+        "name": "A global token",
+        "source": "involve",
+        "programme_id": "33",
+        "countries": [
+          "GLOBAL"
+        ],
+        "cashback_allowed": true,
+        "checked_on": null,
+        "rules_cashback": "unknown",
+        "partner_terms_cashback": null,
+        "partner_terms_from": null,
+        "prohibited_methods": [],
+        "has_rules": false,
+        "go_live_block": "PROGRAMME_RULES_MISSING",
+        "terms_changed_since_check": false,
+        "recheck_due": false,
+        "prohibits_cashback": false
+      },
+      {
+        "offer_id": "a00000000000000000000014",
+        "name": "A international token",
+        "source": "involve",
+        "programme_id": "34",
+        "countries": [
+          "INTERNATIONAL"
+        ],
+        "cashback_allowed": true,
+        "checked_on": null,
+        "rules_cashback": "unknown",
+        "partner_terms_cashback": null,
+        "partner_terms_from": null,
+        "prohibited_methods": [],
+        "has_rules": false,
+        "go_live_block": "PROGRAMME_RULES_MISSING",
+        "terms_changed_since_check": false,
+        "recheck_due": false,
+        "prohibits_cashback": false
+      },
+      {
+        "offer_id": "a00000000000000000000015",
+        "name": "A missing countries global",
+        "source": "involve",
+        "programme_id": "35",
+        "countries": [],
+        "cashback_allowed": true,
+        "checked_on": null,
+        "rules_cashback": "unknown",
+        "partner_terms_cashback": null,
+        "partner_terms_from": null,
+        "prohibited_methods": [],
+        "has_rules": false,
+        "go_live_block": "PROGRAMME_RULES_MISSING",
+        "terms_changed_since_check": false,
+        "recheck_due": false,
+        "prohibits_cashback": false
+      },
+      {
+        "offer_id": "a00000000000000000000016",
+        "name": "A missing global flag",
+        "source": "involve",
+        "programme_id": "36",
+        "countries": [
+          "TH"
+        ],
+        "cashback_allowed": true,
+        "checked_on": null,
+        "rules_cashback": "unknown",
+        "partner_terms_cashback": null,
+        "partner_terms_from": null,
+        "prohibited_methods": [],
+        "has_rules": false,
+        "go_live_block": "PROGRAMME_RULES_MISSING",
+        "terms_changed_since_check": false,
+        "recheck_due": false,
+        "prohibits_cashback": false
+      },
+      {
+        "offer_id": "a00000000000000000000012",
+        "name": "A thailand",
+        "source": "involve",
+        "programme_id": "32",
+        "countries": [
+          "TH"
+        ],
+        "cashback_allowed": true,
+        "checked_on": null,
+        "rules_cashback": "unknown",
+        "partner_terms_cashback": null,
+        "partner_terms_from": null,
+        "prohibited_methods": [],
+        "has_rules": false,
+        "go_live_block": "PROGRAMME_RULES_MISSING",
+        "terms_changed_since_check": false,
+        "recheck_due": false,
+        "prohibits_cashback": false
+      }
+    ],
+    "counts": {
+      "live": 6,
+      "prohibits_cashback": 0,
+      "no_rules": 6,
+      "terms_changed": 0,
+      "recheck_due": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {
+          "$or": [
+            {
+              "is_global": true
+            },
+            {
+              "countries_iso": {
+                "$in": [
+                  "TH",
+                  "INTERNATIONAL",
+                  "GLOBAL"
+                ]
+              }
+            }
+          ],
+          "cashback_allowed": {
+            "$ne": false
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          }
+        },
+        "find": "offers",
+        "limit": 2001,
+        "projection": {
+          "_id": 1,
+          "cashback_allowed": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "description": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "partner_description": 1,
+          "partner_display_name": 1,
+          "source": 1
+        },
+        "sort": {}
+      }
+    ]
+  }
+}

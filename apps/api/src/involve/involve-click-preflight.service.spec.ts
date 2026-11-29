@@ -19,6 +19,7 @@ import type {
 import type { InvolveStorageIndexPort } from './involve-storage-index.port';
 import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapter';
 import { InvolveService } from './involve.service';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 
 /**
  * #6465 Part 5a: what `InvolveService` does with the reads that moved behind
@@ -148,6 +149,7 @@ function build(
       deeplinkModel as never,
       untouchable('the user model') as never,
     ),
+    new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
   );
   return {
     service,

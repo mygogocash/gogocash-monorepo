@@ -20,6 +20,7 @@ import type { InvolveStorageIndexPort } from './involve-storage-index.port';
 import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapter';
 import { InvolveService } from './involve.service';
 import { AFFILIATE_MINT_RESERVATION_COLLECTION } from './schemas/affiliate-mint-reservation.schema';
+import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 
 /**
  * #6465 Part 5b: what `InvolveService` does with the reads that moved behind
@@ -210,6 +211,7 @@ function build(
       deeplinkModel as never,
       untouchable('the user model') as never,
     ),
+    new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
   );
   const warn = jest
     .spyOn(

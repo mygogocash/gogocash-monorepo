@@ -16,6 +16,8 @@ import { ConversionIngestService } from './conversion-ingest.service';
 import { CONVERSION_INGEST_PORT_PROVIDER } from './conversion-ingest.mongo.adapter';
 import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
 import { Deeplink } from './schemas/deeplink.schema';
+import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
 
 /*
  * #5438 slice 2 (founder decision C, 4 Nov 2026): a new purchase in a
@@ -207,7 +209,14 @@ describe('ConversionIngestService holds a new purchase in another currency from 
         useValue: { dispatch: jest.fn(async () => undefined) },
       },
     ];
-    if (options.reader ?? true) providers.push(FlaggedProgrammeHoldService);
+    if (options.reader ?? true) {
+      // #6398 Part 7a: the hold read goes through the catalogue port.
+      providers.push(
+        FlaggedProgrammeHoldService,
+        AFFILIATE_CATALOGUE_PORT_PROVIDER,
+        { provide: getModelToken(PartnerFeedBaseline.name), useValue: {} },
+      );
+    }
     if (options.lifecycle) {
       providers.push({
         provide: QuestConversionLifecycleService,

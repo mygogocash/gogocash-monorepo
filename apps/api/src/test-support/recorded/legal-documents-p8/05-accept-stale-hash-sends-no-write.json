@@ -1,0 +1,72 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/legal-documents/terms/acceptances",
+    "member": "000000000000000000000001",
+    "payload": {
+      "version": "9.9",
+      "contentSha256": "2222222222222222222222222222222222222222222222222222222222222222"
+    }
+  },
+  "output": {
+    "status": 409,
+    "body": {
+      "statusCode": 409,
+      "message": "The Terms changed. Review the current version before deciding.",
+      "timestamp": "2026-11-29T05:00:00.000Z",
+      "path": "/legal-documents/terms/acceptances"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "fields": {
+          "find": "legal_document_revisions",
+          "filter": {
+            "type": "terms_of_service",
+            "slug": {
+              "$not": {
+                "$regex": "-(th|vn|ph|la)$",
+                "$options": ""
+              }
+            },
+            "publication_status": {
+              "$in": [
+                "published",
+                "scheduled"
+              ]
+            },
+            "effective_at": {
+              "$lte": {
+                "$date": "2026-11-29T05:00:00.000Z"
+              }
+            }
+          },
+          "sort": {
+            "$sort": [
+              [
+                "effective_at",
+                -1
+              ],
+              [
+                "_id",
+                -1
+              ]
+            ]
+          },
+          "projection": {
+            "version": 1,
+            "content_sha256": 1,
+            "effective_at": 1
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      }
+    ],
+    "users": [],
+    "terms_acceptances": [],
+    "terms_decisions": []
+  }
+}
