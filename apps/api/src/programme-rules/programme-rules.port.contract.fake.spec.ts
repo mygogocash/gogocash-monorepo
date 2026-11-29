@@ -79,21 +79,13 @@ function missingField(row: Row, key: string): boolean {
   return !Object.prototype.hasOwnProperty.call(row, key);
 }
 
-/** MongoDB equality, including ObjectId hex text and `null` matching a missing field. */
+/** Equality for stored values after any query input casting. */
 function sameValue(stored: unknown, expected: unknown): boolean {
   if (stored instanceof Date && expected instanceof Date) {
     return stored.getTime() === expected.getTime();
   }
-  if (
-    stored !== null &&
-    expected !== null &&
-    typeof stored === 'object' &&
-    typeof (stored as { toHexString?: unknown }).toHexString === 'function'
-  ) {
-    return (
-      (stored as { toHexString: () => string }).toHexString() ===
-      String(expected)
-    );
+  if (stored instanceof Types.ObjectId) {
+    return expected instanceof Types.ObjectId && stored.equals(expected);
   }
   return stored === expected;
 }
@@ -310,6 +302,23 @@ function brokenModel(): unknown {
 describe('MongoProgrammeRulesAdapter on the fake store (CI)', () => {
   let model: FakeProgrammeModel;
   let offers: FakeProgrammeModel;
+
+  it('matches ObjectIds by value without matching their hex strings', async () => {
+    const id = new Types.ObjectId('a00000000000000000000021');
+    const text = id.toHexString();
+    const offerModel = new FakeProgrammeModel();
+    const objectIdOffer = { _id: id, offer_name: 'ObjectId offer' };
+    const textIdOffer = { _id: text, offer_name: 'String offer' };
+    offerModel.insertRaw(objectIdOffer);
+    offerModel.insertRaw(textIdOffer);
+
+    await expect(
+      offerModel.find({ _id: new Types.ObjectId(text) }).exec(),
+    ).resolves.toStrictEqual([objectIdOffer]);
+    await expect(offerModel.find({ _id: text }).exec()).resolves.toStrictEqual([
+      textIdOffer,
+    ]);
+  });
 
   it('matches the ObjectId offer over a string with the same hex value', async () => {
     const id = new Types.ObjectId('a00000000000000000000021');

@@ -477,6 +477,55 @@ export function describeProgrammeRulesPortContract(
         ]);
       });
 
+      it('keeps offers from both assigned countries and drops the third country', async () => {
+        await h.storeOffer(liveOffer(21, 'Japan', { countries_iso: ['JP'] }));
+        await h.storeOffer(
+          liveOffer(22, 'Thailand', { countries_iso: ['TH'] }),
+        );
+        await h.storeOffer(liveOffer(23, 'Vietnam', { countries_iso: ['VN'] }));
+
+        await expect(names(['TH', 'VN'])).resolves.toStrictEqual([
+          'Thailand',
+          'Vietnam',
+        ]);
+      });
+
+      it('returns no live offers for an empty country assignment', async () => {
+        await h.storeOffer(liveOffer(21, 'Worldwide', { is_global: true }));
+        await h.storeOffer(liveOffer(22, 'Thailand'));
+
+        await expect(h.port().findLiveForReport([])).resolves.toStrictEqual([]);
+      });
+
+      it('returns every projected field for live offers with true and null cashback flags', async () => {
+        const allowed = {
+          _id: offerId(41),
+          source: 'optimise',
+          offer_id: 410,
+          offer_name: 'Allowed Shop',
+          offer_name_display: 'Allowed Display Name',
+          partner_display_name: 'Allowed Partner Name',
+          partner_description: 'Allowed partner description',
+          description: 'Allowed description',
+          countries: 'Vietnam',
+          countries_iso: ['VN'],
+          cashback_allowed: true,
+        };
+        const unknown = {
+          ...allowed,
+          _id: offerId(42),
+          offer_id: 420,
+          offer_name: 'Unspecified Shop',
+          cashback_allowed: null,
+        };
+        await h.storeOffer(liveOffer(41, allowed.offer_name, allowed));
+        await h.storeOffer(liveOffer(42, unknown.offer_name, unknown));
+
+        const rows = await h.port().findLiveForReport('all');
+        rows.forEach(expectProjectedOffer);
+        expect(rows).toStrictEqual([allowed, unknown]);
+      });
+
       it('returns the lower id first when the higher id was stored first', async () => {
         await h.storeOffer(liveOffer(50, 'Later'));
         await h.storeOffer(liveOffer(40, 'Earlier'));
@@ -495,15 +544,20 @@ export function describeProgrammeRulesPortContract(
     });
 
     describe('findOfferById', () => {
-      it('returns the asked offer when another was stored first', async () => {
+      it('returns every projected field for the requested offer after a decoy', async () => {
         const decoy = new Types.ObjectId('b00000000000000000000021');
-        const target = new Types.ObjectId('a00000000000000000000021');
-        const displayFields = {
+        const target = {
+          _id: new Types.ObjectId('a00000000000000000000021'),
+          source: 'optimise',
+          offer_id: 42,
+          offer_name: 'Target Shop',
           offer_name_display: 'Target Display Name',
           partner_display_name: 'Target Partner Name',
           partner_description: 'Target partner description',
           description: 'Target description',
           countries: 'Thailand',
+          countries_iso: ['TH'],
+          cashback_allowed: false,
         };
         await h.storeOffer({
           _id: decoy,
@@ -514,24 +568,16 @@ export function describeProgrammeRulesPortContract(
           merchant_id: 9,
         });
         await h.storeOffer({
-          _id: target,
-          offer_id: 42,
-          offer_name: 'Target Shop',
-          source: 'involve',
+          ...target,
           status: 'approved',
           merchant_id: 9,
           disabled: false,
           partner_availability: 'available',
           is_global: false,
-          ...displayFields,
         });
-        const row = await h.port().findOfferById(String(target));
+        const row = await h.port().findOfferById(target._id.toHexString());
         expectProjectedOffer(row);
-        expect(row).toMatchObject({
-          offer_name: 'Target Shop',
-          offer_id: 42,
-          ...displayFields,
-        });
+        expect(row).toStrictEqual(target);
       });
 
       it('returns null for an id no offer has, even when another offer is stored', async () => {
