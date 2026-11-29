@@ -41,7 +41,19 @@ const TIME_COLUMNS = new Set([
   'updated_at',
 ]);
 
-const JSON_COLUMNS = new Set(['customer_snapshot', 'offer_snapshot', 'notes']);
+const JSON_COLUMNS = new Set([
+  'customer_snapshot',
+  'offer_snapshot',
+  'notes',
+  'user_id_raw',
+  'offer_id_raw',
+  'tap_id_raw',
+  'purchase_date_raw',
+  'partner_submitted_at_raw',
+  'created_at_raw',
+  'evidence_refs_raw',
+  'partner_record_conversion_ids_raw',
+]);
 
 const INSTANT = 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"';
 
@@ -58,16 +70,22 @@ function bare(id: string): Row {
     id,
     user_id: null,
     user_id_kind: null,
+    user_id_raw: null,
     offer_id: null,
     offer_id_kind: null,
+    offer_id_raw: null,
     customer_snapshot: null,
     offer_snapshot: null,
     order_id: null,
     purchase_date: null,
+    purchase_date_kind: null,
+    purchase_date_raw: null,
     order_amount: null,
     currency: 'THB',
     remarks: '',
     evidence_refs: [],
+    evidence_refs_kind: 'array',
+    evidence_refs_raw: null,
     notes: [],
     assigned_to: null,
     resolution_note: null,
@@ -83,12 +101,13 @@ function bare(id: string): Row {
     migrated_at: null,
     seed_marker: null,
     seed_record_key: null,
-    attachments: null,
+    attachments: [],
     order_id_legacy: null,
     purchase_date_legacy: null,
     note: null,
     tap_id: null,
     tap_id_kind: null,
+    tap_id_raw: null,
     tap_occurred_at: null,
     tap_partner: null,
     tap_flow: null,
@@ -97,14 +116,20 @@ function bare(id: string): Row {
     status: 'pending',
     amount: null,
     partner_submitted_at: null,
+    partner_submitted_at_kind: null,
+    partner_submitted_at_raw: null,
     partner_submitted_by: null,
     partner_submitted_by_name: null,
     partner_submitted_to: null,
     partner_record_conversion_ids: null,
+    partner_record_conversion_ids_kind: null,
+    partner_record_conversion_ids_raw: null,
     partner_record_status: null,
     partner_record_linked_at: null,
     resolved_by: null,
     created_at: null,
+    created_at_kind: null,
+    created_at_raw: null,
     updated_at: null,
   };
 }
@@ -255,8 +280,10 @@ describeLive('mission_orders on PostgreSQL (#6412 Part 5i)', () => {
       currency: null,
       remarks: null,
       evidence_refs: null,
+      evidence_refs_kind: null,
       notes: null,
       schema_version: null,
+      attachments: null,
     });
 
     expect(await count()).toBe(2);
@@ -268,8 +295,10 @@ describeLive('mission_orders on PostgreSQL (#6412 Part 5i)', () => {
         currency: null,
         remarks: null,
         evidence_refs: null,
+        evidence_refs_kind: null,
         notes: null,
         schema_version: null,
+        attachments: null,
       },
     ]);
   });
@@ -285,8 +314,10 @@ describeLive('mission_orders on PostgreSQL (#6412 Part 5i)', () => {
       id: idAt(2),
       user_id: idAt(20),
       user_id_kind: 'objectid',
+      user_id_raw: null,
       offer_id: idAt(21),
       offer_id_kind: 'objectid',
+      offer_id_raw: null,
       customer_snapshot: {
         name: 'name-sentinel',
         email: 'email-sentinel',
@@ -299,10 +330,14 @@ describeLive('mission_orders on PostgreSQL (#6412 Part 5i)', () => {
       },
       order_id: 'order-id-sentinel',
       purchase_date: '2024-01-02T03:04:05.006Z',
+      purchase_date_kind: 'date',
+      purchase_date_raw: null,
       order_amount: '010.50',
       currency: 'ZZZ',
       remarks: 'remarks-sentinel',
       evidence_refs: ['evidence-sentinel'],
+      evidence_refs_kind: 'array',
+      evidence_refs_raw: null,
       notes: [note],
       assigned_to: 'assigned-sentinel',
       resolution_note: 'resolution-sentinel',
@@ -324,6 +359,7 @@ describeLive('mission_orders on PostgreSQL (#6412 Part 5i)', () => {
       note: 'note-sentinel',
       tap_id: idAt(22),
       tap_id_kind: 'objectid',
+      tap_id_raw: null,
       tap_occurred_at: '2024-06-07T08:09:10.012Z',
       tap_partner: 'tap-partner-sentinel',
       tap_flow: 'tap-flow-sentinel',
@@ -332,14 +368,20 @@ describeLive('mission_orders on PostgreSQL (#6412 Part 5i)', () => {
       status: 'approved',
       amount: 'amount-sentinel',
       partner_submitted_at: '2024-07-08T09:10:11.013Z',
+      partner_submitted_at_kind: 'date',
+      partner_submitted_at_raw: null,
       partner_submitted_by: 'submitted-by-sentinel',
       partner_submitted_by_name: 'submitted-by-name-sentinel',
       partner_submitted_to: 'submitted-to-sentinel',
       partner_record_conversion_ids: ['conversion-sentinel'],
+      partner_record_conversion_ids_kind: 'array',
+      partner_record_conversion_ids_raw: null,
       partner_record_status: 'rejected',
       partner_record_linked_at: '2024-08-09T10:11:12.014Z',
       resolved_by: 'resolved-by-sentinel',
       created_at: '2024-09-10T11:12:13.015Z',
+      created_at_kind: 'date',
+      created_at_raw: null,
       updated_at: '2024-10-11T12:13:14.016Z',
     };
     await insert(written);
@@ -620,11 +662,17 @@ describeLive('mission_orders on PostgreSQL (#6412 Part 5i)', () => {
       ['offer_id', 'string', null],
       ['offer_id', 'null', idAt(50)],
       ['offer_id', 'nope', null],
+      ['offer_id', null, idAt(52)],
       ['user_id', 'objectid', 'not-an-object-id'],
+      ['user_id', 'objectid', 'BBBBBBBBBBBBBBBBBBBBBBBB'],
       ['user_id', 'string', null],
-      ['user_id', null, idAt(51)],
+      ['user_id', 'null', idAt(51)],
+      ['user_id', null, idAt(53)],
       ['tap_id', 'objectid', 'not-an-object-id'],
+      ['tap_id', 'objectid', 'CCCCCCCCCCCCCCCCCCCCCCCC'],
       ['tap_id', 'string', null],
+      ['tap_id', 'null', idAt(54)],
+      ['tap_id', null, idAt(55)],
       ['tap_id', 'nope', 'text'],
     ] as const)(
       'refuses %s kind %s value %s with 23514 on its shape check',
@@ -643,33 +691,28 @@ describeLive('mission_orders on PostgreSQL (#6412 Part 5i)', () => {
   });
 
   describe('checks', () => {
-    it.each(['Pending', 'nope', ''])(
-      'refuses status %s with 23514 mission_orders_status_known',
-      async (status) => {
-        await expectRefused(
-          { id: idAt(90), status },
-          '23514',
-          'mission_orders_status_known',
-        );
-      },
-    );
+    it.each([
+      'pending',
+      'under_review',
+      'approved',
+      'rejected',
+      'investigating',
+      'open',
+      'Pending',
+      '',
+    ])('stores status %s', async (status) => {
+      await expectKept({ id: idAt(2), status });
+      expect(await count()).toBe(2);
+      expect((await rows())[1].status).toBe(status);
+    });
 
-    it.each(['pending', 'under_review', 'approved', 'rejected'])(
-      'stores status %s',
-      async (status) => {
-        await insert({ id: idAt(2), status });
-        expect(await count()).toBe(2);
-        expect((await rows())[1].status).toBe(status);
-      },
-    );
-
-    it.each(['Approved', 'nope', ''])(
-      'refuses partner_record_status %s with 23514 mission_orders_partner_record_status_known',
+    it.each(['pending', 'approved', 'rejected', 'confirmed', 'Approved', ''])(
+      'stores partner_record_status %s',
       async (partner_record_status) => {
-        await expectRefused(
-          { id: idAt(90), partner_record_status },
-          '23514',
-          'mission_orders_partner_record_status_known',
+        await expectKept({ id: idAt(2), partner_record_status });
+        expect(await count()).toBe(2);
+        expect((await rows())[1].partner_record_status).toBe(
+          partner_record_status,
         );
       },
     );
@@ -694,17 +737,14 @@ describeLive('mission_orders on PostgreSQL (#6412 Part 5i)', () => {
       },
     );
 
-    it('refuses a customer_snapshot that is not the object, with 23514 mission_orders_customer_snapshot_object', async () => {
+    it('stores a negative order_amount as the same text', async () => {
+      await expectKept({ id: idAt(2), order_amount: '-12.50' });
+      expect((await rows())[1].order_amount).toBe('-12.50');
+    });
+
+    it('refuses a customer_snapshot whose known keys have the wrong type, with 23514 mission_orders_customer_snapshot_object', async () => {
       await expectRefused(
         { id: idAt(90), customer_snapshot: ['name-sentinel'] },
-        '23514',
-        'mission_orders_customer_snapshot_object',
-      );
-      await expectRefused(
-        {
-          id: idAt(90),
-          customer_snapshot: { name: 'n', extra: 'x' },
-        },
         '23514',
         'mission_orders_customer_snapshot_object',
       );
@@ -713,9 +753,29 @@ describeLive('mission_orders on PostgreSQL (#6412 Part 5i)', () => {
         '23514',
         'mission_orders_customer_snapshot_object',
       );
+      await expectRefused(
+        { id: idAt(90), customer_snapshot: { email: 1 } },
+        '23514',
+        'mission_orders_customer_snapshot_object',
+      );
+      await expectRefused(
+        { id: idAt(90), customer_snapshot: { phone: 1 } },
+        '23514',
+        'mission_orders_customer_snapshot_object',
+      );
     });
 
-    it('refuses an offer_snapshot that is not the object, with 23514 mission_orders_offer_snapshot_object', async () => {
+    it('stores a customer snapshot of nulls, and one with an extra key', async () => {
+      const nulls = { name: null, email: null, phone: null };
+      const extra = { name: 'n', extra: 'x' };
+      await expectKept({ id: idAt(2), customer_snapshot: nulls });
+      await expectKept({ id: idAt(3), customer_snapshot: extra });
+      const stored = await rows();
+      expect(stored[1].customer_snapshot).toEqual(nulls);
+      expect(stored[2].customer_snapshot).toEqual(extra);
+    });
+
+    it('refuses an offer_snapshot whose known keys have the wrong type, with 23514 mission_orders_offer_snapshot_object', async () => {
       await expectRefused(
         { id: idAt(90), offer_snapshot: 'involve' },
         '23514',
@@ -727,25 +787,151 @@ describeLive('mission_orders on PostgreSQL (#6412 Part 5i)', () => {
         'mission_orders_offer_snapshot_object',
       );
       await expectRefused(
-        {
-          id: idAt(90),
-          offer_snapshot: { source: 'involve', extra: true },
-        },
+        { id: idAt(90), offer_snapshot: { source: 1 } },
+        '23514',
+        'mission_orders_offer_snapshot_object',
+      );
+      await expectRefused(
+        { id: idAt(90), offer_snapshot: { name: 1 } },
         '23514',
         'mission_orders_offer_snapshot_object',
       );
     });
 
-    it('refuses notes that are not an array, with 23514 mission_orders_notes_array', async () => {
-      await expectRefused(
-        {
-          id: idAt(90),
-          notes: { admin_id: 'a', admin_name: 'b', text: 'c' },
-        },
-        '23514',
-        'mission_orders_notes_array',
-      );
+    it('stores an offer snapshot that also has logo and commission', async () => {
+      const snapshot = {
+        source: 'involve',
+        name: 'Shop',
+        provider_offer_id: 501,
+        logo: 'logo-sentinel',
+        commission: '9%',
+      };
+      await expectKept({ id: idAt(2), offer_snapshot: snapshot });
+      expect((await rows())[1].offer_snapshot).toEqual(snapshot);
     });
+
+    it('stores notes that are a string, the shape a recording seeds', async () => {
+      await expectKept({ id: idAt(2), notes: 'not a list' });
+      expect((await rows())[1].notes).toBe('not a list');
+    });
+
+    it('stores the mixed id, list and date shapes the reader contracts seed', async () => {
+      const userObject = { _id: idAt(70) };
+      const offerPair = [idAt(71), idAt(72)];
+      const offerObject = { _id: idAt(73) };
+      const offerOther = { a: 1 };
+      await expectKept({
+        id: idAt(2),
+        user_id_kind: 'json',
+        user_id_raw: userObject,
+      });
+      await expectKept({
+        id: idAt(3),
+        offer_id_kind: 'json',
+        offer_id_raw: offerPair,
+      });
+      await expectKept({
+        id: idAt(4),
+        offer_id_kind: 'json',
+        offer_id_raw: [],
+      });
+      await expectKept({
+        id: idAt(5),
+        offer_id_kind: 'json',
+        offer_id_raw: offerObject,
+      });
+      await expectKept({
+        id: idAt(6),
+        offer_id_kind: 'json',
+        offer_id_raw: offerOther,
+      });
+      await expectKept({
+        id: idAt(7),
+        evidence_refs: null,
+        evidence_refs_kind: 'json',
+        evidence_refs_raw: 'not a list',
+      });
+      await expectKept({
+        id: idAt(8),
+        partner_record_conversion_ids_kind: 'json',
+        partner_record_conversion_ids_raw: 'not a list',
+      });
+      await expectKept({
+        id: idAt(9),
+        purchase_date_kind: 'text',
+        purchase_date_raw: 'not a date',
+      });
+      await expectKept({
+        id: idAt(10),
+        purchase_date_kind: 'text',
+        purchase_date_raw: '2026-10-30T05:00:00.000Z',
+      });
+      await expectKept({
+        id: idAt(11),
+        purchase_date_kind: 'number',
+        purchase_date_raw: 1762836000000,
+      });
+      await expectKept({
+        id: idAt(12),
+        partner_submitted_at_kind: 'text',
+        partner_submitted_at_raw: 'a long time ago',
+      });
+      await expectKept({
+        id: idAt(13),
+        partner_submitted_at_kind: 'text',
+        partner_submitted_at_raw: '2026-01-01T00:00:00.000Z',
+      });
+      await expectKept({
+        id: idAt(14),
+        created_at_kind: 'text',
+        created_at_raw: 'not a date',
+      });
+
+      const stored = await rows();
+      expect(stored).toHaveLength(14);
+      expect(stored[1].user_id).toBeNull();
+      expect(stored[1].user_id_raw).toEqual(userObject);
+      expect(stored[2].offer_id_raw).toEqual(offerPair);
+      expect(stored[3].offer_id_raw).toEqual([]);
+      expect(stored[4].offer_id_raw).toEqual(offerObject);
+      expect(stored[5].offer_id_raw).toEqual(offerOther);
+      expect(stored[6].evidence_refs).toBeNull();
+      expect(stored[6].evidence_refs_raw).toBe('not a list');
+      expect(stored[7].partner_record_conversion_ids).toBeNull();
+      expect(stored[7].partner_record_conversion_ids_raw).toBe('not a list');
+      expect(stored[8].purchase_date).toBeNull();
+      expect(stored[8].purchase_date_raw).toBe('not a date');
+      expect(stored[9].purchase_date).toBeNull();
+      expect(stored[9].purchase_date_raw).toBe('2026-10-30T05:00:00.000Z');
+      expect(stored[10].purchase_date).toBeNull();
+      expect(stored[10].purchase_date_raw).toBe(1762836000000);
+      expect(stored[11].partner_submitted_at).toBeNull();
+      expect(stored[11].partner_submitted_at_raw).toBe('a long time ago');
+      expect(stored[12].partner_submitted_at).toBeNull();
+      expect(stored[12].partner_submitted_at_raw).toBe(
+        '2026-01-01T00:00:00.000Z',
+      );
+      expect(stored[13].created_at).toBeNull();
+      expect(stored[13].created_at_raw).toBe('not a date');
+    });
+  });
+
+  it('lists every column, so a dropped column fails by the name', async () => {
+    const result = await pool.query(
+      `SELECT a.attname AS name
+         FROM pg_attribute a
+         JOIN pg_class t ON t.oid = a.attrelid
+         JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = $1
+          AND t.relname = 'mission_orders'
+          AND a.attnum > 0
+          AND NOT a.attisdropped
+        ORDER BY a.attname`,
+      [schema],
+    );
+    expect(
+      (result.rows as Array<{ name: string }>).map((row) => row.name),
+    ).toEqual(Object.keys(bare('x')).sort());
   });
 
   it('builds only the three partial unique keys, NULLS NOT DISTINCT, with their filters', async () => {

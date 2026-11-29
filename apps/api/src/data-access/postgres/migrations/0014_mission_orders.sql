@@ -9,23 +9,37 @@
 -- Departures from the money-core null rule (0005_core_users.sql):
 -- - A column a claim document can omit is nullable, including paths Mongoose
 --   marks required (`user_id`, `offer_id`, `status`, `schema_version`). The
---   claim contract stores legacy rows that lack them, and stores `offer_id`
---   as a real id, as null, as absent, or as text that is not an id.
--- - `user_id`, `offer_id` and `tap_id` are Mixed id paths. The kind column
---   beside each one tells an ObjectId, a string, and a stored null apart.
---   A null kind and a null id together mean the field is absent. This is the
---   marker `0003_points.sql` uses for `user_id_kind`.
--- - The Mongoose defaults are SQL defaults, so an insert that omits the
---   column stores them. An insert that names the column and passes null
---   stores null: that is a field the document does not have. No default
---   calls `now()`. The application clock writes every instant.
--- - `order_amount` is exact decimal text. `numeric` would drop a leading
---   zero, and `double precision` would not keep the digits as written.
+--   claim contract stores legacy rows that lack them.
+-- - `user_id`, `offer_id` and `tap_id` are Mixed. The kind column tells an
+--   ObjectId, a string, a stored null, and a JSON object or array apart.
+--   The raw jsonb column holds the object or array. Both the text and the
+--   raw null, with a null kind, means the field is absent.
+-- - `purchase_date`, `partner_submitted_at` and `created_at` are the same
+--   shape. A real Date is kind `date` in the timestamptz column. Text and
+--   numbers stay in the raw jsonb column and are not cast to an instant:
+--   a date-range read must not match text, which is what MongoDB does.
+-- - `evidence_refs` and `partner_record_conversion_ids` are text[] when the
+--   stored value is a list of strings (kind `array`). Any other JSON value
+--   is kind `json` in the raw column. `evidence_refs` defaults to an empty
+--   list, with kind `array`, because Mongoose stores `[]`.
+-- - `status` and `partner_record_status` are unconstrained text. Production
+--   and the reader contracts store values outside the Mongoose enum
+--   (`investigating`, `open`, `confirmed`). No closed set is complete.
+-- - Snapshot objects may hold keys the Mongoose class does not declare.
+--   The known keys still have to be a string, a number, or null.
+-- - `notes` is jsonb with no array check. A recording stores a string.
+-- - The Mongoose defaults are SQL defaults. An insert that names the column
+--   and passes null stores null. No default calls `now()`.
+-- - `order_amount` is exact decimal text, including a leading minus and a
+--   leading zero. `numeric` would drop the zero.
+-- - `attachments` defaults to `{}` because every array path Mongoose creates
+--   stores `[]`, even without `default` in the decorator.
 -- - `__v` is not stored. Nothing in the claim row type reads it.
 --
 -- The non-unique MongoDB index on `status` (`status_1`) is not built here.
--- The reader that filters on status adds it. The three partial unique keys
--- are the integrity keys, under the MongoDB names.
+-- Several readers filter on status (the member list, the admin lists, the
+-- claim window, support retention, the unsent-submitted migration, and the
+-- daily report). The reader slice that needs the index adds it.
 
 SET LOCAL lock_timeout = '4s';
 SET LOCAL statement_timeout = '4s';
@@ -33,22 +47,27 @@ SET LOCAL statement_timeout = '4s';
 CREATE TABLE mission_orders (
   -- MongoDB `_id`, 24 lowercase hex characters.
   id text COLLATE "C" PRIMARY KEY,
-  -- Mixed id. Kind null and id null: the field is absent.
   user_id text COLLATE "C",
   user_id_kind text COLLATE "C",
+  user_id_raw jsonb,
   offer_id text COLLATE "C",
   offer_id_kind text COLLATE "C",
-  -- Absent when the document has no snapshot. Keys inside may themselves
-  -- be absent. jsonb may reorder keys; a reader compares by key.
+  offer_id_raw jsonb,
+  -- Absent when the document has no snapshot. Extra keys are kept.
+  -- jsonb may reorder keys; a reader compares by key.
   customer_snapshot jsonb,
   offer_snapshot jsonb,
   order_id text COLLATE "C",
   purchase_date timestamptz,
+  purchase_date_kind text COLLATE "C",
+  purchase_date_raw jsonb,
   -- Exact decimal text, or null when the document has no amount.
   order_amount text COLLATE "C",
   currency text COLLATE "C" DEFAULT 'THB',
   remarks text COLLATE "C" DEFAULT '',
   evidence_refs text[] COLLATE "C" DEFAULT '{}',
+  evidence_refs_kind text COLLATE "C" DEFAULT 'array',
+  evidence_refs_raw jsonb,
   notes jsonb DEFAULT '[]'::jsonb,
   assigned_to text COLLATE "C",
   resolution_note text COLLATE "C",
@@ -64,13 +83,14 @@ CREATE TABLE mission_orders (
   migrated_at timestamptz,
   seed_marker text COLLATE "C",
   seed_record_key text COLLATE "C",
-  attachments text[] COLLATE "C",
+  attachments text[] COLLATE "C" DEFAULT '{}',
   -- Legacy camelCase paths, distinct from order_id and purchase_date.
   order_id_legacy text COLLATE "C",
   purchase_date_legacy text COLLATE "C",
   note text COLLATE "C",
   tap_id text COLLATE "C",
   tap_id_kind text COLLATE "C",
+  tap_id_raw jsonb,
   tap_occurred_at timestamptz,
   tap_partner text COLLATE "C",
   tap_flow text COLLATE "C",
@@ -80,53 +100,124 @@ CREATE TABLE mission_orders (
   -- Legacy string amount, distinct from order_amount.
   amount text COLLATE "C",
   partner_submitted_at timestamptz,
+  partner_submitted_at_kind text COLLATE "C",
+  partner_submitted_at_raw jsonb,
   partner_submitted_by text COLLATE "C",
   partner_submitted_by_name text COLLATE "C",
   partner_submitted_to text COLLATE "C",
   partner_record_conversion_ids text[] COLLATE "C",
+  partner_record_conversion_ids_kind text COLLATE "C",
+  partner_record_conversion_ids_raw jsonb,
   partner_record_status text COLLATE "C",
   partner_record_linked_at timestamptz,
   resolved_by text COLLATE "C",
   -- Mongoose `timestamps: true` (`createdAt`, `updatedAt`). Nullable: a
-  -- legacy document can omit both. A stray `created_at` key on a legacy
-  -- document is not a schema path and is not this column.
+  -- legacy document can omit both. Text in `createdAt` stays in
+  -- `created_at_raw` and is not this timestamptz. A stray `created_at` key
+  -- that is not `createdAt` is not a schema path and is not stored.
   created_at timestamptz,
+  created_at_kind text COLLATE "C",
+  created_at_raw jsonb,
   updated_at timestamptz,
   CONSTRAINT mission_orders_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'),
   -- CASE, not OR. A NULL comparison in an OR makes the whole CHECK
-  -- unknown, and a CHECK that is unknown passes. An unknown kind, or a
-  -- kind that does not match the stored id, has to be false.
+  -- unknown, and a CHECK that is unknown passes.
   CONSTRAINT mission_orders_user_id_shape CHECK (
     CASE user_id_kind
-      WHEN 'objectid' THEN user_id IS NOT NULL AND user_id ~ '^[0-9a-f]{24}$'
-      WHEN 'string' THEN user_id IS NOT NULL
-      WHEN 'null' THEN user_id IS NULL
-      ELSE user_id_kind IS NULL AND user_id IS NULL
+      WHEN 'objectid' THEN user_id IS NOT NULL
+        AND user_id ~ '^[0-9a-f]{24}$'
+        AND user_id_raw IS NULL
+      WHEN 'string' THEN user_id IS NOT NULL AND user_id_raw IS NULL
+      WHEN 'null' THEN user_id IS NULL AND user_id_raw IS NULL
+      WHEN 'json' THEN user_id IS NULL AND user_id_raw IS NOT NULL
+      ELSE user_id_kind IS NULL AND user_id IS NULL AND user_id_raw IS NULL
     END
   ),
   CONSTRAINT mission_orders_offer_id_shape CHECK (
     CASE offer_id_kind
-      WHEN 'objectid' THEN offer_id IS NOT NULL AND offer_id ~ '^[0-9a-f]{24}$'
-      WHEN 'string' THEN offer_id IS NOT NULL
-      WHEN 'null' THEN offer_id IS NULL
-      ELSE offer_id_kind IS NULL AND offer_id IS NULL
+      WHEN 'objectid' THEN offer_id IS NOT NULL
+        AND offer_id ~ '^[0-9a-f]{24}$'
+        AND offer_id_raw IS NULL
+      WHEN 'string' THEN offer_id IS NOT NULL AND offer_id_raw IS NULL
+      WHEN 'null' THEN offer_id IS NULL AND offer_id_raw IS NULL
+      WHEN 'json' THEN offer_id IS NULL AND offer_id_raw IS NOT NULL
+      ELSE offer_id_kind IS NULL AND offer_id IS NULL AND offer_id_raw IS NULL
     END
   ),
   CONSTRAINT mission_orders_tap_id_shape CHECK (
     CASE tap_id_kind
-      WHEN 'objectid' THEN tap_id IS NOT NULL AND tap_id ~ '^[0-9a-f]{24}$'
-      WHEN 'string' THEN tap_id IS NOT NULL
-      WHEN 'null' THEN tap_id IS NULL
-      ELSE tap_id_kind IS NULL AND tap_id IS NULL
+      WHEN 'objectid' THEN tap_id IS NOT NULL
+        AND tap_id ~ '^[0-9a-f]{24}$'
+        AND tap_id_raw IS NULL
+      WHEN 'string' THEN tap_id IS NOT NULL AND tap_id_raw IS NULL
+      WHEN 'null' THEN tap_id IS NULL AND tap_id_raw IS NULL
+      WHEN 'json' THEN tap_id IS NULL AND tap_id_raw IS NOT NULL
+      ELSE tap_id_kind IS NULL AND tap_id IS NULL AND tap_id_raw IS NULL
     END
   ),
-  CONSTRAINT mission_orders_status_known CHECK (
-    status IS NULL
-    OR status IN ('pending', 'under_review', 'approved', 'rejected')
+  CONSTRAINT mission_orders_purchase_date_shape CHECK (
+    CASE purchase_date_kind
+      WHEN 'date' THEN purchase_date IS NOT NULL AND purchase_date_raw IS NULL
+      WHEN 'text' THEN purchase_date IS NULL
+        AND jsonb_typeof(purchase_date_raw) = 'string'
+      WHEN 'number' THEN purchase_date IS NULL
+        AND jsonb_typeof(purchase_date_raw) = 'number'
+      WHEN 'null' THEN purchase_date IS NULL AND purchase_date_raw IS NULL
+      ELSE purchase_date_kind IS NULL
+        AND purchase_date IS NULL
+        AND purchase_date_raw IS NULL
+    END
   ),
-  CONSTRAINT mission_orders_partner_record_status_known CHECK (
-    partner_record_status IS NULL
-    OR partner_record_status IN ('pending', 'approved', 'rejected')
+  CONSTRAINT mission_orders_partner_submitted_at_shape CHECK (
+    CASE partner_submitted_at_kind
+      WHEN 'date' THEN partner_submitted_at IS NOT NULL
+        AND partner_submitted_at_raw IS NULL
+      WHEN 'text' THEN partner_submitted_at IS NULL
+        AND jsonb_typeof(partner_submitted_at_raw) = 'string'
+      WHEN 'number' THEN partner_submitted_at IS NULL
+        AND jsonb_typeof(partner_submitted_at_raw) = 'number'
+      WHEN 'null' THEN partner_submitted_at IS NULL
+        AND partner_submitted_at_raw IS NULL
+      ELSE partner_submitted_at_kind IS NULL
+        AND partner_submitted_at IS NULL
+        AND partner_submitted_at_raw IS NULL
+    END
+  ),
+  CONSTRAINT mission_orders_created_at_shape CHECK (
+    CASE created_at_kind
+      WHEN 'date' THEN created_at IS NOT NULL AND created_at_raw IS NULL
+      WHEN 'text' THEN created_at IS NULL
+        AND jsonb_typeof(created_at_raw) = 'string'
+      WHEN 'number' THEN created_at IS NULL
+        AND jsonb_typeof(created_at_raw) = 'number'
+      WHEN 'null' THEN created_at IS NULL AND created_at_raw IS NULL
+      ELSE created_at_kind IS NULL
+        AND created_at IS NULL
+        AND created_at_raw IS NULL
+    END
+  ),
+  CONSTRAINT mission_orders_evidence_refs_shape CHECK (
+    CASE evidence_refs_kind
+      WHEN 'array' THEN evidence_refs IS NOT NULL AND evidence_refs_raw IS NULL
+      WHEN 'json' THEN evidence_refs IS NULL AND evidence_refs_raw IS NOT NULL
+      WHEN 'null' THEN evidence_refs IS NULL AND evidence_refs_raw IS NULL
+      ELSE evidence_refs_kind IS NULL
+        AND evidence_refs IS NULL
+        AND evidence_refs_raw IS NULL
+    END
+  ),
+  CONSTRAINT mission_orders_partner_record_conversion_ids_shape CHECK (
+    CASE partner_record_conversion_ids_kind
+      WHEN 'array' THEN partner_record_conversion_ids IS NOT NULL
+        AND partner_record_conversion_ids_raw IS NULL
+      WHEN 'json' THEN partner_record_conversion_ids IS NULL
+        AND partner_record_conversion_ids_raw IS NOT NULL
+      WHEN 'null' THEN partner_record_conversion_ids IS NULL
+        AND partner_record_conversion_ids_raw IS NULL
+      ELSE partner_record_conversion_ids_kind IS NULL
+        AND partner_record_conversion_ids IS NULL
+        AND partner_record_conversion_ids_raw IS NULL
+    END
   ),
   CONSTRAINT mission_orders_order_amount_text CHECK (
     order_amount IS NULL
@@ -136,7 +227,6 @@ CREATE TABLE mission_orders (
     customer_snapshot IS NULL
     OR (
       jsonb_typeof(customer_snapshot) = 'object'
-      AND (customer_snapshot - 'name' - 'email' - 'phone') = '{}'::jsonb
       AND (
         NOT jsonb_exists(customer_snapshot, 'name')
         OR jsonb_typeof(customer_snapshot -> 'name') IN ('string', 'null')
@@ -155,7 +245,6 @@ CREATE TABLE mission_orders (
     offer_snapshot IS NULL
     OR (
       jsonb_typeof(offer_snapshot) = 'object'
-      AND (offer_snapshot - 'source' - 'provider_offer_id' - 'name') = '{}'::jsonb
       AND (
         NOT jsonb_exists(offer_snapshot, 'source')
         OR jsonb_typeof(offer_snapshot -> 'source') = 'string'
@@ -169,9 +258,6 @@ CREATE TABLE mission_orders (
         OR jsonb_typeof(offer_snapshot -> 'name') = 'string'
       )
     )
-  ),
-  CONSTRAINT mission_orders_notes_array CHECK (
-    notes IS NULL OR jsonb_typeof(notes) = 'array'
   )
 );
 
