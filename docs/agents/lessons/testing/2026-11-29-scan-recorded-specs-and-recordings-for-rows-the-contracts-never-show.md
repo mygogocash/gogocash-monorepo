@@ -1,5 +1,0 @@
-# Scan the readers' recorded specs and recordings for rows the contracts never show
-
-- Lesson: For a DDL slice, scan the module's recorded specs for raw `collection.insertOne` and `insertMany` seeds into the new tables as well as the contracts, and list each NOT NULL column a fixture leaves out. Also scan the readers' recorded responses (a short script over each recording's `response.body`) for a key answered as null, `[]` or `{}` beside an account that lacks it.
-- Why: In the #7224 review (F1, a Low) the contracts always store states `status`, but the p6 recorded spec seeds about 30 states without it, which Part 7a replays on PostgreSQL against the new table's NOT NULL `status` (numbered 0015 in that review, 0018 after the renumber). In #7231 the admin contract kept no stored null apart, but 31 admin-mycashback-users recordings answer `banned: null` and `balance: []` beside a missing key, which the new table folds. In #7223 a nameless row shows only in a recording's effects where a step updates it.
-- Source: #7224 (`notes/reviews/7224-c9664df.md`); also #7231 (`notes/reviews/7231-2fde9db.md`) and #7223 (`notes/reviews/7223-4fd0c5f.md`)
