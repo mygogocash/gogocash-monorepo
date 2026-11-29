@@ -7,6 +7,7 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
+import { SESSION_TIME_ZONES } from 'src/test-support/session-time-zone';
 
 import { GototrackActivationEventSchema } from './schemas/gototrack-activation-event.schema';
 import { GototrackDetectionEventSchema } from './schemas/gototrack-detection-event.schema';
@@ -1050,7 +1051,8 @@ describeLive('the five GoGoSense tables on PostgreSQL (#6413 Part 2b)', () => {
           'gogosense_activations_null_fields',
         );
       }
-      for (const null_fields of [['unknown'], [null]]) {
+      // A known key beside an unknown one: the list must hold only known keys.
+      for (const null_fields of [['unknown'], [null], ['source', 'unknown']]) {
         await refused(
           ACTIVATIONS,
           row(ACTIVATIONS, 135, { null_fields }),
@@ -1105,7 +1107,8 @@ describeLive('the five GoGoSense tables on PostgreSQL (#6413 Part 2b)', () => {
           'gogosense_detections_null_fields',
         );
       }
-      for (const null_fields of [['unknown'], [null]]) {
+      // A known key beside an unknown one: the list must hold only known keys.
+      for (const null_fields of [['unknown'], [null], ['url', 'unknown']]) {
         await refused(
           DETECTIONS,
           row(DETECTIONS, 185, { null_fields }),
@@ -1188,7 +1191,7 @@ describeLive('the five GoGoSense tables on PostgreSQL (#6413 Part 2b)', () => {
       },
     );
 
-    it.each(['Asia/Bangkok', 'UTC', 'America/New_York'])(
+    it.each(SESSION_TIME_ZONES)(
       'preserves instant and timeline member scope in a %s SQL session',
       async (zone) => {
         await client.query("SELECT set_config('TimeZone', $1, true)", [zone]);
