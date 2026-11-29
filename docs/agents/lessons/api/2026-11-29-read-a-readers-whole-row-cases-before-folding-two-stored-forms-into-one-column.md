@@ -1,0 +1,5 @@
+# Read a reader's whole-row cases before folding two stored forms into one column
+
+- Lesson: Before deciding that two stored forms fold into one column or one marker, read every reader contract's harness doc and its whole-row `toStrictEqual` cases (new row versus legacy row). Check whether a reader answers whole lean rows (a contract that seeds `__v: 0` beside recordings that seed none pins both forms, so the table must keep `__v` per row, as 0016's nullable `version` does), and look for one id stored both as text and as an ObjectId (a text id column with a unique index refuses the second row with 23505, and 0005's deliberate fold does not cover a reader whose answer depends on the kind).
+- Why: #7227 folded 11 `support_threads` columns that the store contract compares whole and keeps apart. #7228 dropped `__v`, although MembershipPort's contract expects `__v: 0` back and its admin-membership recordings expect none; pdpa-gather step 01 stores both forms of one member id, `uniq_membership_user_id` refused the ObjectId row, and the first review missed it.
+- Source: #7227 (`notes/reviews/7227-b7d95fb.md`); also #7228 (`notes/reviews/7228-977be55.md`)
