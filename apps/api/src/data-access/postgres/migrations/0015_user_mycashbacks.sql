@@ -23,6 +23,13 @@
 -- - Null is a field that is not stored, and no column has a default: every
 --   Mongoose default (`balance` [], `metadata` and `flags` {}, the false
 --   flags, the '' texts, the 0 numbers, the null times) stays the API's.
+-- - Departure: two presence markers, `banned_stored` and `balance_stored`.
+--   The admin MyCashback users reader (#6417 Part 10b) answers a stored
+--   `banned: null` apart from no `banned` (27 recordings) and a stored
+--   `balance: []` apart from no `balance` (4 recordings), so NULL, or no
+--   entry row, cannot stand for both. Each marker is true when the document
+--   holds the key. Like 0003's `user_id_kind`, each is NOT NULL with no
+--   default, so a write must say which state it stores.
 -- - Departure: nullable although Mongoose says `required`, because a
 --   reader's tests store rows without them (the seeds rule of the #6414 Plan
 --   addendum) or the legacy rows lack them: `buyerId`, `buyerToken`, and a
@@ -67,6 +74,12 @@ CREATE TABLE user_mycashbacks (
   phone_number text COLLATE "C",
   email text COLLATE "C",
   publisher_id text COLLATE "C",
+  -- True when the document holds a `balance` array, empty or not; its
+  -- elements are the rows of user_mycashback_balances. So `balance: []` is
+  -- true with no entry row, and no `balance` field is false. A stored null,
+  -- which no reader's test or recording holds, is false too, as 0005 folds a
+  -- null. The entries' foreign key ties it to the entries (see below).
+  balance_stored boolean NOT NULL,
   binded boolean,
   first_name text,
   last_name text,
@@ -86,7 +99,12 @@ CREATE TABLE user_mycashbacks (
   address text,
   city text,
   zip_code text,
+  -- `banned_stored` is true when the document holds a `banned` key, so the
+  -- four states MongoDB keeps apart are (banned_stored, banned) = (false,
+  -- NULL) for no field, (true, NULL) for a stored null, (true, false) and
+  -- (true, true).
   banned boolean,
+  banned_stored boolean NOT NULL,
   banned_note text,
   note text,
   -- COLLATE "C" so the CHECK below is the schema's enum, byte for byte.
@@ -112,22 +130,36 @@ CREATE TABLE user_mycashbacks (
     CHECK (publisher_id ~ '^[0-9a-f]{24}$'),
   CONSTRAINT user_mycashbacks_buyer_id_present CHECK (buyer_id <> ''),
   CONSTRAINT user_mycashbacks_gender_known
-    CHECK (gender IN ('M', 'F', 'O', ''))
+    CHECK (gender IN ('M', 'F', 'O', '')),
+  -- A row that says `banned` is not stored holds no value. The marker is NOT
+  -- NULL because a CHECK passes on NULL.
+  CONSTRAINT user_mycashbacks_banned_stored
+    CHECK (banned_stored OR banned IS NULL),
+  -- True of every row, as `id` is the key: the target of the entries'
+  -- foreign key, which ties `balance_stored` to the entries.
+  CONSTRAINT user_mycashbacks_id_balance_stored_key
+    UNIQUE (id, balance_stored)
 );
 
--- `balance`, one row per element, in array order. MongoDB's empty array, a
--- missing `balance` and a stored null all read as no row: every reader sums
--- them as 0, as 0005 does for `user_mycashback_links`. `Balance` keeps
--- Mongoose's `_id` and `timestamps: true`, so an entry stores six keys:
+-- `balance`, one row per element, in array order. A CHECK cannot read
+-- another table, so the foreign key carries the tie: each entry holds its
+-- account's `balance_stored`, which must be true. The table so refuses an
+-- entry under an account whose `balance` is not stored (23503), and refuses
+-- to mark an account not stored while it has an entry (23503). `Balance`
+-- keeps Mongoose's `_id` and `timestamps: true`, so an entry stores six keys:
 -- `_id`, `amount`, `currency`, `lastUpdated`, `createdAt` and `updatedAt`.
 CREATE TABLE user_mycashback_balances (
   user_mycashback_id text COLLATE "C" NOT NULL,
+  -- The account's `balance_stored`: always true. NOT NULL, because a NULL
+  -- would pass the CHECK and skip the foreign key.
+  balance_stored boolean NOT NULL,
   -- The element's place in the array, from 0.
   array_index integer NOT NULL,
   -- The entry's own `_id`. Absent on an entry written without Mongoose.
   entry_id text COLLATE "C",
-  -- Departure: nullable. The admin MyCashback users contract stores an
-  -- entry without an amount; every reader counts it as 0.
+  -- Departure: nullable. The admin MyCashback users contract and recordings
+  -- store an entry without an amount: a sum counts it as 0, and the admin
+  -- lists answer the entry without the key.
   amount exact_decimal,
   -- Departure: nullable. Legacy rows often omit it, and the readers count a
   -- missing currency as THB (mycashback-link-gaps.ts, sumMyCashbackThb).
@@ -139,8 +171,10 @@ CREATE TABLE user_mycashback_balances (
   CONSTRAINT user_mycashback_balances_pkey
     PRIMARY KEY (user_mycashback_id, array_index),
   CONSTRAINT user_mycashback_balances_user_mycashback_id_fkey
-    FOREIGN KEY (user_mycashback_id) REFERENCES user_mycashbacks (id)
+    FOREIGN KEY (user_mycashback_id, balance_stored)
+    REFERENCES user_mycashbacks (id, balance_stored)
     ON DELETE CASCADE,
+  CONSTRAINT user_mycashback_balances_balance_stored CHECK (balance_stored),
   CONSTRAINT user_mycashback_balances_array_index_min
     CHECK (array_index >= 0),
   CONSTRAINT user_mycashback_balances_entry_id_objectid
@@ -159,8 +193,10 @@ CREATE UNIQUE INDEX uniq_user_mycashback_buyer_id
 
 -- The schema's `index: true` on `email` and on `phoneNumber`. Both MyCashBack
 -- claim flows look an account up by exact email and by exact phone number
--- (`$in`). Every other index on production (#6348) is left to the reader
--- whose query needs it.
+-- (`$in`). Every other index on production (#6348) waits until a reader
+-- slice records the query that needs it as a decision in its PR body; #6414,
+-- which owns this table, then builds it (the #6414 Plan addendum's "Tables
+-- owned elsewhere").
 CREATE INDEX user_mycashbacks_email_idx ON user_mycashbacks (email);
 CREATE INDEX user_mycashbacks_phone_number_idx
   ON user_mycashbacks (phone_number);

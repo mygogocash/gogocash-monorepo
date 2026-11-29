@@ -634,6 +634,7 @@ table tracking_test_orders
   index tracking_test_orders_pkey CREATE UNIQUE INDEX tracking_test_orders_pkey ON <schema>.tracking_test_orders USING btree (id)
 table user_mycashback_balances
   column user_mycashback_id text COLLATE "C" NOT NULL
+  column balance_stored boolean NOT NULL
   column array_index integer NOT NULL
   column entry_id text COLLATE "C"
   column amount exact_decimal
@@ -643,9 +644,11 @@ table user_mycashback_balances
   column updated_at timestamp with time zone
   constraint user_mycashback_balances_array_index_min CHECK (array_index >= 0)
   constraint user_mycashback_balances_array_index_not_null NOT NULL array_index
+  constraint user_mycashback_balances_balance_stored CHECK (balance_stored)
+  constraint user_mycashback_balances_balance_stored_not_null NOT NULL balance_stored
   constraint user_mycashback_balances_entry_id_objectid CHECK (entry_id ~ '^[0-9a-f]{24}$'::text)
   constraint user_mycashback_balances_pkey PRIMARY KEY (user_mycashback_id, array_index)
-  constraint user_mycashback_balances_user_mycashback_id_fkey FOREIGN KEY (user_mycashback_id) REFERENCES user_mycashbacks(id) ON DELETE CASCADE
+  constraint user_mycashback_balances_user_mycashback_id_fkey FOREIGN KEY (user_mycashback_id, balance_stored) REFERENCES user_mycashbacks(id, balance_stored) ON DELETE CASCADE
   constraint user_mycashback_balances_user_mycashback_id_not_null NOT NULL user_mycashback_id
   index user_mycashback_balances_pkey CREATE UNIQUE INDEX user_mycashback_balances_pkey ON <schema>.user_mycashback_balances USING btree (user_mycashback_id, array_index)
 table user_mycashback_links
@@ -668,6 +671,7 @@ table user_mycashbacks
   column phone_number text COLLATE "C"
   column email text COLLATE "C"
   column publisher_id text COLLATE "C"
+  column balance_stored boolean NOT NULL
   column binded boolean
   column first_name text
   column last_name text
@@ -687,6 +691,7 @@ table user_mycashbacks
   column city text
   column zip_code text
   column banned boolean
+  column banned_stored boolean NOT NULL
   column banned_note text
   column note text
   column gender text COLLATE "C"
@@ -701,14 +706,19 @@ table user_mycashbacks
   column withdrawal_password text
   column created_at timestamp with time zone
   column updated_at timestamp with time zone
+  constraint user_mycashbacks_balance_stored_not_null NOT NULL balance_stored
+  constraint user_mycashbacks_banned_stored CHECK (banned_stored OR banned IS NULL)
+  constraint user_mycashbacks_banned_stored_not_null NOT NULL banned_stored
   constraint user_mycashbacks_buyer_id_present CHECK (buyer_id <> ''::text)
   constraint user_mycashbacks_gender_known CHECK (gender = ANY (ARRAY['M'::text, 'F'::text, 'O'::text, ''::text]))
+  constraint user_mycashbacks_id_balance_stored_key UNIQUE (id, balance_stored)
   constraint user_mycashbacks_id_not_null NOT NULL id
   constraint user_mycashbacks_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
   constraint user_mycashbacks_pkey PRIMARY KEY (id)
   constraint user_mycashbacks_publisher_id_objectid CHECK (publisher_id ~ '^[0-9a-f]{24}$'::text)
   index uniq_user_mycashback_buyer_id CREATE UNIQUE INDEX uniq_user_mycashback_buyer_id ON <schema>.user_mycashbacks USING btree (buyer_id) NULLS NOT DISTINCT
   index user_mycashbacks_email_idx CREATE INDEX user_mycashbacks_email_idx ON <schema>.user_mycashbacks USING btree (email)
+  index user_mycashbacks_id_balance_stored_key CREATE UNIQUE INDEX user_mycashbacks_id_balance_stored_key ON <schema>.user_mycashbacks USING btree (id, balance_stored)
   index user_mycashbacks_phone_number_idx CREATE INDEX user_mycashbacks_phone_number_idx ON <schema>.user_mycashbacks USING btree (phone_number)
   index user_mycashbacks_pkey CREATE UNIQUE INDEX user_mycashbacks_pkey ON <schema>.user_mycashbacks USING btree (id)
 table users

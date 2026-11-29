@@ -30,10 +30,16 @@ import { uniqueViolationName } from './unique-violation-name';
  * balance entries and both sub-documents walked) to one column, or names it
  * left out (`__v`). It is checked against the Mongoose schema with no
  * database, and against the built catalog. Every CHECK, the unique buyer id
- * key, every NOT NULL and the absence of defaults are pinned by answers: the
- * SQLSTATE, the constraint name and the stored rows. Each refusal first
- * stores a full account and reads it back, and after every write every stored
- * row is asserted, decoys included.
+ * key, the entries' foreign key, every NOT NULL and the absence of defaults
+ * are pinned by answers: the SQLSTATE, the constraint name and the stored
+ * rows. Each refusal first stores a full account and reads it back, and after
+ * every write every stored row is asserted, decoys included.
+ *
+ * Two presence markers keep what the admin MyCashback users recordings answer
+ * apart (#7231 review, M1): `banned_stored` holds a stored `banned: null`
+ * apart from no `banned`, and `balance_stored` holds a stored `balance: []`
+ * apart from no `balance`. Every account row names both, so every fixture
+ * below does.
  *
  * Times are bound as `toISOString()` cast to timestamptz and read with
  * `to_char(... AT TIME ZONE 'UTC', ...)`, never parsed by node-pg. Values are
@@ -152,6 +158,17 @@ const ENTRY_KEY: readonly Column[] = [
   entry('array_index', 'integer'),
 ];
 
+/**
+ * The presence markers: true when the document holds the key. An entry
+ * carries its account's `balance_stored` for the foreign key that ties the
+ * two. No MongoDB path of their own.
+ */
+const MARKERS: readonly Column[] = [
+  account('balance_stored', 'boolean'),
+  account('banned_stored', 'boolean'),
+  entry('balance_stored', 'boolean'),
+];
+
 /** The Mongoose types each column type may hold. */
 const HOLDS: Readonly<Record<string, readonly ColumnType[]>> = {
   String: ['text'],
@@ -183,6 +200,7 @@ function storedPaths(
 
 const columnsOf = (table: Table): Column[] => [
   ...(table === ENTRIES ? ENTRY_KEY : []),
+  ...MARKERS.filter((column) => column.table === table),
   ...Object.values(PATHS).filter((column) => column.table === table),
 ];
 
@@ -192,10 +210,13 @@ const CHECKS = [
   'user_mycashbacks_publisher_id_objectid',
   'user_mycashbacks_buyer_id_present',
   'user_mycashbacks_gender_known',
+  'user_mycashbacks_banned_stored',
+  'user_mycashback_balances_balance_stored',
   'user_mycashback_balances_entry_id_objectid',
   'user_mycashback_balances_array_index_min',
 ].sort();
 const BUYER_ID_KEY = 'uniq_user_mycashback_buyer_id';
+const ENTRIES_FKEY = 'user_mycashback_balances_user_mycashback_id_fkey';
 
 /** The D11 money vectors (docs/migration/money-rule.md), as money-vectors.postgres.spec.ts reads them. */
 const VECTORS: string[] = (
@@ -225,6 +246,7 @@ const FULL: Row = {
   phone_number: '+66 800 4D 001',
   email: 'Synthetic.Buyer@Example.Invalid',
   publisher_id: hex24(0x901),
+  balance_stored: true,
   binded: true,
   first_name: 'Synthetic',
   last_name: 'Buyer',
@@ -244,6 +266,7 @@ const FULL: Row = {
   city: 'Synthetic City',
   zip_code: '00000',
   banned: false,
+  banned_stored: true,
   banned_note: 'synthetic ban note',
   note: 'synthetic note',
   gender: 'F',
@@ -260,10 +283,14 @@ const FULL: Row = {
   updated_at: '2026-11-01T02:02:02.002Z',
 };
 
+/** An entry's half of the foreign key to an account that stores `balance`. */
+const IN_BALANCE: Row = { balance_stored: true };
+
 /** The full account's balance: two entries, one THB and one MYR. */
 const FULL_ENTRIES: Row[] = [
   {
     user_mycashback_id: hex24(1),
+    ...IN_BALANCE,
     array_index: 0,
     entry_id: hex24(0x801),
     amount: '100.50',
@@ -274,6 +301,7 @@ const FULL_ENTRIES: Row[] = [
   },
   {
     user_mycashback_id: hex24(1),
+    ...IN_BALANCE,
     array_index: 1,
     entry_id: hex24(0x802),
     amount: '-0.019',
@@ -284,7 +312,10 @@ const FULL_ENTRIES: Row[] = [
   },
 ];
 
-/** Every boolean of the full account the other way round, and new text. */
+/**
+ * Every boolean of the full account the other way round, and new text. Not
+ * `banned_stored`: a stored `banned` keeps it true.
+ */
 const FLIPPED: Row = {
   ...FULL,
   id: hex24(2),
@@ -292,6 +323,7 @@ const FLIPPED: Row = {
   buyer_token: 'tok-tok-tok-4e',
   email: 'other.buyer@example.invalid',
   gender: 'M',
+  balance_stored: false,
   binded: false,
   metadata_got_first_time_bonus: false,
   metadata_joined_stair_sequence_bonus: true,
@@ -304,9 +336,20 @@ const FLIPPED: Row = {
   flags_is_redirected_from_browser: true,
 };
 
-/** An account with nothing but its id and buyer id. */
+/** The markers of a document that holds neither `banned` nor `balance`. */
+const NEITHER: Row = { balance_stored: false, banned_stored: false };
+
+/** An account with nothing but its id, its buyer id and its two markers. */
 const bare = (n: number, buyerId: string | null): Row =>
-  buyerId === null ? { id: hex24(n) } : { id: hex24(n), buyer_id: buyerId };
+  buyerId === null
+    ? { id: hex24(n), ...NEITHER }
+    : { id: hex24(n), buyer_id: buyerId, ...NEITHER };
+
+/** A bare account whose document holds a `balance` array, so it may hold entries. */
+const holding = (n: number, buyerId: string): Row => ({
+  ...bare(n, buyerId),
+  balance_stored: true,
+});
 
 const blank = (table: Table): Row =>
   Object.fromEntries(columnsOf(table).map((column) => [column.column, null]));
@@ -340,7 +383,7 @@ const codeOf = (error: unknown): unknown =>
   error === null ? 'accepted' : (error as { code?: unknown }).code;
 
 describe('the user_mycashbacks path map (#6414 Part 4d)', () => {
-  it('maps every stored path of UserMyCashbackSchema once, the balance entries and both sub-documents walked, and names __v as left out', () => {
+  it('maps every stored path of UserMyCashbackSchema once, the balance entries and both sub-documents walked, names __v as left out, and gives no column twice, markers and entry key included', () => {
     const schemaPaths = [
       ...storedPaths(UserMyCashbackSchema).map((path) => path.path),
       UserMyCashbackSchema.get('versionKey') as string,
@@ -349,7 +392,7 @@ describe('the user_mycashbacks path map (#6414 Part 4d)', () => {
     expect(schemaPaths).toEqual(
       [...Object.keys(PATHS), ...Object.keys(LEFT_OUT)].sort(),
     );
-    const columns = Object.values(PATHS).map(
+    const columns = [...ENTRY_KEY, ...MARKERS, ...Object.values(PATHS)].map(
       (column) => `${column.table}.${column.column}`,
     );
     expect(new Set(columns).size).toBe(columns.length);
@@ -515,27 +558,30 @@ describeLive(
     }
 
     describe('the catalog', () => {
-      it('builds exactly the mapped columns, each with its mapped type, and the two entry bookkeeping columns', async () => {
+      it('builds exactly the mapped columns, each with its mapped type, the two entry bookkeeping columns and the three presence marker columns', async () => {
         const built = (await catalogColumns())
           .map(
             (column) =>
               `${column.table}.${column.column} ${column.type.replace('timestamp with time zone', 'timestamptz')}`,
           )
           .sort();
-        const mapped = [...ENTRY_KEY, ...Object.values(PATHS)]
+        const mapped = [...ENTRY_KEY, ...MARKERS, ...Object.values(PATHS)]
           .map((column) => `${column.table}.${column.column} ${column.type}`)
           .sort();
         expect(built).toEqual(mapped);
       });
 
-      it('makes NOT NULL only the account id and the entry key: every other column, required or not, is nullable', async () => {
+      it('makes NOT NULL only the account id, the entry key and the presence markers: every Mongoose path, required or not, is nullable', async () => {
         const notNull = (await catalogColumns())
           .filter((column) => column.notnull)
           .map((column) => `${column.table}.${column.column}`)
           .sort();
         expect(notNull).toEqual([
           `${ENTRIES}.array_index`,
+          `${ENTRIES}.balance_stored`,
           `${ENTRIES}.user_mycashback_id`,
+          `${ACCOUNTS}.balance_stored`,
+          `${ACCOUNTS}.banned_stored`,
           `${ACCOUNTS}.id`,
         ]);
       });
@@ -576,7 +622,7 @@ describeLive(
         );
       });
 
-      it('builds exactly the primary keys, the unique buyer id key and the email and phone number indexes', async () => {
+      it('builds exactly the primary keys, the unique buyer id key, the email and phone number indexes and the foreign key target on (id, balance_stored)', async () => {
         const result = await pool.query(
           `SELECT c.relname::text AS name, pg_get_indexdef(i.indexrelid) AS def
            FROM pg_index i
@@ -602,12 +648,36 @@ describeLive(
             def: `CREATE INDEX ${ACCOUNTS}_email_idx ${on(ACCOUNTS)} (email)`,
           },
           {
+            name: `${ACCOUNTS}_id_balance_stored_key`,
+            def: `CREATE UNIQUE INDEX ${ACCOUNTS}_id_balance_stored_key ${on(ACCOUNTS)} (id, balance_stored)`,
+          },
+          {
             name: `${ACCOUNTS}_phone_number_idx`,
             def: `CREATE INDEX ${ACCOUNTS}_phone_number_idx ${on(ACCOUNTS)} (phone_number)`,
           },
           {
             name: `${ACCOUNTS}_pkey`,
             def: `CREATE UNIQUE INDEX ${ACCOUNTS}_pkey ${on(ACCOUNTS)} (id)`,
+          },
+        ]);
+      });
+
+      it('builds exactly one foreign key: an entry names its account and the account balance marker, and goes with the account', async () => {
+        const result = await pool.query(
+          `SELECT c.conname::text AS name, t.relname::text AS table,
+                  pg_get_constraintdef(c.oid) AS def
+           FROM pg_constraint c
+           JOIN pg_class t ON t.oid = c.conrelid
+           JOIN pg_namespace n ON n.oid = t.relnamespace
+          WHERE n.nspname = $1 AND t.relname::text = ANY($2::text[])
+            AND c.contype = 'f'`,
+          [schema, [ACCOUNTS, ENTRIES]],
+        );
+        expect(result.rows).toEqual([
+          {
+            name: ENTRIES_FKEY,
+            table: ENTRIES,
+            def: `FOREIGN KEY (user_mycashback_id, balance_stored) REFERENCES ${schema}.${ACCOUNTS}(id, balance_stored) ON DELETE CASCADE`,
           },
         ]);
       });
@@ -668,10 +738,11 @@ describeLive(
       });
 
       it('stores every D11 vector as a balance amount and reads it back as the same text', async () => {
-        await store(ACCOUNTS, bare(10, PLAIN));
+        await store(ACCOUNTS, holding(10, PLAIN));
         await accepted(
-          `INSERT INTO "${schema}".${ENTRIES} (user_mycashback_id, array_index, amount)
-         SELECT $1, t.i - 1, t.v::numeric
+          `INSERT INTO "${schema}".${ENTRIES}
+                (user_mycashback_id, balance_stored, array_index, amount)
+         SELECT $1, true, t.i - 1, t.v::numeric
            FROM unnest($2::text[]) WITH ORDINALITY AS t(v, i)`,
           [hex24(10), VECTORS],
         );
@@ -689,9 +760,10 @@ describeLive(
         async (column) => {
           await accepted(
             // Each account its own buyer id: the key lets one account lack it.
-            `INSERT INTO "${schema}".${ACCOUNTS} (id, buyer_id, ${column})
+            `INSERT INTO "${schema}".${ACCOUNTS}
+                  (id, buyer_id, balance_stored, banned_stored, ${column})
            SELECT '64d1' || lpad(to_hex(t.i), 20, '0'), 'vector-' || t.i,
-                  t.v::numeric
+                  false, false, t.v::numeric
              FROM unnest($1::text[]) WITH ORDINALITY AS t(v, i)`,
             [VECTORS],
           );
@@ -719,7 +791,9 @@ describeLive(
         'refuses an account id that is not 24 lowercase hex: %s',
         async (_why, id) => {
           await storeFull();
-          const error = await outcome(insert(ACCOUNTS, { id, buyer_id: 'b1' }));
+          const error = await outcome(
+            insert(ACCOUNTS, { ...NEITHER, id, buyer_id: 'b1' }),
+          );
           expect(answerOf(error)).toEqual({
             code: '23514',
             constraint: 'user_mycashbacks_id_objectid',
@@ -733,7 +807,7 @@ describeLive(
         async (_why, publisherId) => {
           await storeFull();
           const error = await outcome(
-            insert(ACCOUNTS, { id: hex24(7), publisher_id: publisherId }),
+            insert(ACCOUNTS, { ...bare(7, null), publisher_id: publisherId }),
           );
           expect(answerOf(error)).toEqual({
             code: '23514',
@@ -750,6 +824,7 @@ describeLive(
           const error = await outcome(
             insert(ENTRIES, {
               user_mycashback_id: hex24(1),
+              ...IN_BALANCE,
               array_index: 2,
               entry_id: entryId,
             }),
@@ -766,12 +841,14 @@ describeLive(
 
       it('refuses an account with no id: the primary key', async () => {
         await storeFull();
-        const error = await outcome(insert(ACCOUNTS, { buyer_id: 'b1' }));
+        const error = await outcome(
+          insert(ACCOUNTS, { ...NEITHER, buyer_id: 'b1' }),
+        );
         expect(codeOf(error)).toBe('23502');
         expect((await stored()).accounts).toEqual([asStored(ACCOUNTS, FULL)]);
       });
 
-      it('refuses an empty buyer id, and stores every class the hash script names: plain, hashed, look-alike, other prefix, tmn other and other', async () => {
+      it('refuses an empty buyer id, and stores every class the hash script names: plain, hashed, look-alike, other prefix, tmn other and other, a blank id among them', async () => {
         await storeFull();
         const error = await outcome(insert(ACCOUNTS, bare(20, '')));
         expect(answerOf(error)).toEqual({
@@ -784,6 +861,9 @@ describeLive(
           ['other_prefix', 'abc.0812'],
           ['tmn_other', 'tmn.08-12'],
           ['other', 'synthetic-buyer-1'],
+          // Blank but not empty: Mongoose's `required` lets it through, and
+          // the rule here is "not empty", not "not blank".
+          ['other', '   '],
         ];
         expect(classifyBuyerId(PLAIN)).toBe('plain');
         for (const [index, [kind, buyerId]] of classes.entries()) {
@@ -834,7 +914,11 @@ describeLive(
       it('refuses a negative entry index, by its CHECK', async () => {
         await storeFull();
         const error = await outcome(
-          insert(ENTRIES, { user_mycashback_id: hex24(1), array_index: -1 }),
+          insert(ENTRIES, {
+            user_mycashback_id: hex24(1),
+            ...IN_BALANCE,
+            array_index: -1,
+          }),
         );
         expect(answerOf(error)).toEqual({
           code: '23514',
@@ -860,6 +944,7 @@ describeLive(
             where === 'balance amount'
               ? insert(ENTRIES, {
                   user_mycashback_id: hex24(1),
+                  ...IN_BALANCE,
                   array_index: 2,
                   amount: value,
                 })
@@ -887,7 +972,7 @@ describeLive(
     });
 
     describe('the unique buyer id (user-my-cashback.schema.ts:54-55)', () => {
-      it('refuses a second account with the same buyer id, twice, by its key, and keeps the first; the refusal never carries the buyer id', async () => {
+      it('refuses a second account with the same buyer id, twice, by its key, and keeps the first; the test pool redacts the refusal, so it never carries the buyer id', async () => {
         await storeFull();
         for (const n of [50, 51]) {
           const error = await outcome(insert(ACCOUNTS, bare(n, PLAIN)));
@@ -955,11 +1040,15 @@ describeLive(
       it('refuses an entry for an account that is not stored', async () => {
         await storeFull();
         const error = await outcome(
-          insert(ENTRIES, { user_mycashback_id: hex24(70), array_index: 0 }),
+          insert(ENTRIES, {
+            user_mycashback_id: hex24(70),
+            ...IN_BALANCE,
+            array_index: 0,
+          }),
         );
         expect(answerOf(error)).toEqual({
           code: '23503',
-          constraint: 'user_mycashback_balances_user_mycashback_id_fkey',
+          constraint: ENTRIES_FKEY,
         });
         expect((await stored()).entries).toEqual(
           FULL_ENTRIES.map((row) => asStored(ENTRIES, row)),
@@ -969,7 +1058,11 @@ describeLive(
       it('refuses a second entry at one place of one account, and an entry with no place or no account', async () => {
         await storeFull();
         const repeated = await outcome(
-          insert(ENTRIES, { user_mycashback_id: hex24(1), array_index: 1 }),
+          insert(ENTRIES, {
+            user_mycashback_id: hex24(1),
+            ...IN_BALANCE,
+            array_index: 1,
+          }),
         );
         expect(answerOf(repeated)).toEqual({
           code: '23505',
@@ -977,12 +1070,16 @@ describeLive(
         });
         expect(
           codeOf(
-            await outcome(insert(ENTRIES, { user_mycashback_id: hex24(1) })),
+            await outcome(
+              insert(ENTRIES, { user_mycashback_id: hex24(1), ...IN_BALANCE }),
+            ),
           ),
         ).toBe('23502');
-        expect(codeOf(await outcome(insert(ENTRIES, { array_index: 3 })))).toBe(
-          '23502',
-        );
+        expect(
+          codeOf(
+            await outcome(insert(ENTRIES, { ...IN_BALANCE, array_index: 3 })),
+          ),
+        ).toBe('23502');
         expect((await stored()).entries).toEqual(
           FULL_ENTRIES.map((row) => asStored(ENTRIES, row)),
         );
@@ -990,10 +1087,11 @@ describeLive(
 
       it('keeps the entries in array order, and deletes an account with its entries and no other account entries', async () => {
         await storeFull();
-        await store(ACCOUNTS, bare(71, 'b71'));
+        await store(ACCOUNTS, holding(71, 'b71'));
         for (const index of [2, 0, 1]) {
           await store(ENTRIES, {
             user_mycashback_id: hex24(71),
+            ...IN_BALANCE,
             array_index: index,
             amount: String(index + 1),
           });
@@ -1002,10 +1100,11 @@ describeLive(
           hex24(1),
         ]);
         expect(await stored()).toEqual({
-          accounts: [asStored(ACCOUNTS, bare(71, 'b71'))],
+          accounts: [asStored(ACCOUNTS, holding(71, 'b71'))],
           entries: [0, 1, 2].map((index) =>
             asStored(ENTRIES, {
               user_mycashback_id: hex24(71),
+              ...IN_BALANCE,
               array_index: index,
               amount: String(index + 1),
             }),
@@ -1015,7 +1114,7 @@ describeLive(
     });
 
     describe('the rows the readers store (the seeds rule)', () => {
-      it('stores an account with nothing but an id: no default fills a column', async () => {
+      it('stores an account with nothing but an id and its two markers: no default fills a column', async () => {
         await storeFull();
         await store(ACCOUNTS, bare(80, null));
         expect((await stored()).accounts).toEqual([
@@ -1045,10 +1144,11 @@ describeLive(
 
       it('stores the entries the readers store: no amount (admin), only an amount and a currency (PDPA gather), no currency (legacy rows)', async () => {
         await storeFull();
-        await store(ACCOUNTS, bare(83, 'b83'));
+        await store(ACCOUNTS, holding(83, 'b83'));
         const rows: Row[] = [
           {
             user_mycashback_id: hex24(83),
+            ...IN_BALANCE,
             array_index: 0,
             entry_id: hex24(0x803),
             currency: 'THB',
@@ -1056,11 +1156,17 @@ describeLive(
           },
           {
             user_mycashback_id: hex24(83),
+            ...IN_BALANCE,
             array_index: 1,
             amount: '5',
             currency: 'MYR',
           },
-          { user_mycashback_id: hex24(83), array_index: 2, amount: '7' },
+          {
+            user_mycashback_id: hex24(83),
+            ...IN_BALANCE,
+            array_index: 2,
+            amount: '7',
+          },
         ];
         for (const row of rows) await store(ENTRIES, row);
         expect((await stored()).entries).toEqual([
@@ -1080,6 +1186,204 @@ describeLive(
           ' TMN.0899 ',
           'MIXED.Case@Example.Invalid',
         ]);
+      });
+    });
+
+    describe('a stored null and an empty list, kept apart from a missing field (#7231 review, M1)', () => {
+      /** The four `banned` states the admin recordings answer, as (banned_stored, banned). */
+      const BANNED_STATES: Row[] = [
+        { banned_stored: false, banned: null },
+        { banned_stored: true, banned: null },
+        { banned_stored: true, banned: false },
+        { banned_stored: true, banned: true },
+      ];
+
+      /** A bare account without one of its columns. */
+      const without = (row: Row, column: string): Row =>
+        Object.fromEntries(
+          Object.entries(row).filter(([key]) => key !== column),
+        );
+
+      it('stores the four banned states (no field, null, false and true) and gives each back as stored', async () => {
+        await storeFull();
+        const rows = BANNED_STATES.map((state, index) => ({
+          ...bare(90 + index, `b${90 + index}`),
+          ...state,
+        }));
+        for (const row of rows) await store(ACCOUNTS, row);
+        expect(await stored()).toEqual({
+          accounts: [
+            asStored(ACCOUNTS, FULL),
+            ...rows.map((row) => asStored(ACCOUNTS, row)),
+          ],
+          entries: FULL_ENTRIES.map((row) => asStored(ENTRIES, row)),
+        });
+        expect(
+          (await stored()).accounts
+            .slice(1)
+            .map((row) => [row.banned_stored, row.banned]),
+        ).toEqual([
+          [false, null],
+          [true, null],
+          [true, false],
+          [true, true],
+        ]);
+      });
+
+      it.each([false, true])(
+        'refuses an account that says banned is not stored yet holds banned %p, by user_mycashbacks_banned_stored',
+        async (banned) => {
+          await storeFull();
+          const error = await outcome(
+            insert(ACCOUNTS, { ...bare(94, 'b94'), banned }),
+          );
+          expect(answerOf(error)).toEqual({
+            code: '23514',
+            constraint: 'user_mycashbacks_banned_stored',
+          });
+          expect((await stored()).accounts).toEqual([asStored(ACCOUNTS, FULL)]);
+        },
+      );
+
+      const NO_ACCOUNT_MARKER: Array<[string, Row]> = [
+        ['banned_stored left out', without(bare(95, 'b95'), 'banned_stored')],
+        ['banned_stored NULL', { ...bare(95, 'b95'), banned_stored: null }],
+        [
+          'banned_stored NULL beside banned true, which the CHECK alone would pass',
+          { ...bare(95, 'b95'), banned_stored: null, banned: true },
+        ],
+        ['balance_stored left out', without(bare(95, 'b95'), 'balance_stored')],
+        ['balance_stored NULL', { ...bare(95, 'b95'), balance_stored: null }],
+      ];
+
+      it.each(NO_ACCOUNT_MARKER)(
+        'refuses an account with %s: each marker is NOT NULL with no default (23502)',
+        async (_why, row) => {
+          await storeFull();
+          const error = await outcome(insert(ACCOUNTS, row));
+          expect(answerOf(error)).toEqual({
+            code: '23502',
+            constraint: undefined,
+          });
+          expect((await stored()).accounts).toEqual([asStored(ACCOUNTS, FULL)]);
+        },
+      );
+
+      it('stores balance [] apart from no balance field and gives each back as stored: [] is true with no entry, no field is false with no entry', async () => {
+        await storeFull();
+        await store(ACCOUNTS, holding(96, 'b96'));
+        await store(ACCOUNTS, bare(97, 'b97'));
+        expect(await stored()).toEqual({
+          accounts: [
+            asStored(ACCOUNTS, FULL),
+            asStored(ACCOUNTS, holding(96, 'b96')),
+            asStored(ACCOUNTS, bare(97, 'b97')),
+          ],
+          entries: FULL_ENTRIES.map((row) => asStored(ENTRIES, row)),
+        });
+        expect(
+          (await stored()).accounts.map((row) => [row.id, row.balance_stored]),
+        ).toEqual([
+          [hex24(1), true],
+          [hex24(96), true],
+          [hex24(97), false],
+        ]);
+      });
+
+      it('refuses an entry under an account whose balance is not stored, by the entries foreign key, and keeps every row', async () => {
+        await storeFull();
+        await store(ACCOUNTS, bare(97, 'b97'));
+        const error = await outcome(
+          insert(ENTRIES, {
+            user_mycashback_id: hex24(97),
+            ...IN_BALANCE,
+            array_index: 0,
+            amount: '1',
+          }),
+        );
+        expect(answerOf(error)).toEqual({
+          code: '23503',
+          constraint: ENTRIES_FKEY,
+        });
+        expect(await stored()).toEqual({
+          accounts: [
+            asStored(ACCOUNTS, FULL),
+            asStored(ACCOUNTS, bare(97, 'b97')),
+          ],
+          entries: FULL_ENTRIES.map((row) => asStored(ENTRIES, row)),
+        });
+      });
+
+      it('refuses an entry that says its account stores no balance, by user_mycashback_balances_balance_stored, even under such an account', async () => {
+        await storeFull();
+        await store(ACCOUNTS, bare(97, 'b97'));
+        const error = await outcome(
+          insert(ENTRIES, {
+            user_mycashback_id: hex24(97),
+            balance_stored: false,
+            array_index: 0,
+          }),
+        );
+        expect(answerOf(error)).toEqual({
+          code: '23514',
+          constraint: 'user_mycashback_balances_balance_stored',
+        });
+        expect((await stored()).entries).toEqual(
+          FULL_ENTRIES.map((row) => asStored(ENTRIES, row)),
+        );
+      });
+
+      // hex24(70) is not stored: were the marker nullable, its NULL would pass
+      // the CHECK and skip the foreign key, and the entry would stand alone.
+      const NO_ENTRY_MARKER: Array<[string, Row]> = [
+        ['left out', { user_mycashback_id: hex24(70), array_index: 0 }],
+        [
+          'NULL',
+          {
+            user_mycashback_id: hex24(70),
+            balance_stored: null,
+            array_index: 0,
+          },
+        ],
+      ];
+
+      it.each(NO_ENTRY_MARKER)(
+        'refuses an entry whose balance marker is %s: NOT NULL with no default (23502)',
+        async (_why, entryRow) => {
+          await storeFull();
+          const error = await outcome(insert(ENTRIES, entryRow));
+          expect(answerOf(error)).toEqual({
+            code: '23502',
+            constraint: undefined,
+          });
+          expect((await stored()).entries).toEqual(
+            FULL_ENTRIES.map((row) => asStored(ENTRIES, row)),
+          );
+        },
+      );
+
+      it('refuses to mark an account that holds entries as storing no balance, by the entries foreign key, and allows it once its entries are gone', async () => {
+        await storeFull();
+        const markNotStored = `UPDATE "${schema}".${ACCOUNTS}
+                                  SET balance_stored = false WHERE id = $1`;
+        const refused = await outcome(pool.query(markNotStored, [hex24(1)]));
+        expect(answerOf(refused)).toEqual({
+          code: '23503',
+          constraint: ENTRIES_FKEY,
+        });
+        expect(await stored()).toEqual({
+          accounts: [asStored(ACCOUNTS, FULL)],
+          entries: FULL_ENTRIES.map((row) => asStored(ENTRIES, row)),
+        });
+        await accepted(
+          `DELETE FROM "${schema}".${ENTRIES} WHERE user_mycashback_id = $1`,
+          [hex24(1)],
+        );
+        await accepted(markNotStored, [hex24(1)]);
+        expect(await stored()).toEqual({
+          accounts: [asStored(ACCOUNTS, { ...FULL, balance_stored: false })],
+          entries: [],
+        });
       });
     });
   },
