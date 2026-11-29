@@ -304,18 +304,18 @@ table mission_orders
   column purchase_date_kind text COLLATE "C"
   column purchase_date_raw jsonb
   column order_amount text COLLATE "C"
-  column currency text COLLATE "C" DEFAULT 'THB'::text
-  column remarks text COLLATE "C" DEFAULT ''::text
-  column evidence_refs text[] COLLATE "C" DEFAULT '{}'::text[]
-  column evidence_refs_kind text COLLATE "C" DEFAULT 'array'::text
+  column currency text COLLATE "C"
+  column remarks text COLLATE "C"
+  column evidence_refs text[] COLLATE "C"
+  column evidence_refs_kind text COLLATE "C"
   column evidence_refs_raw jsonb
-  column notes jsonb DEFAULT '[]'::jsonb
+  column notes jsonb
   column assigned_to text COLLATE "C"
   column resolution_note text COLLATE "C"
   column rejection_reason text COLLATE "C"
   column rejection_reason_type text COLLATE "C"
   column resolved_at timestamp with time zone
-  column schema_version integer DEFAULT 2
+  column schema_version integer
   column legacy_collection text COLLATE "C"
   column legacy_id text COLLATE "C"
   column dedupe_key text COLLATE "C"
@@ -324,7 +324,7 @@ table mission_orders
   column migrated_at timestamp with time zone
   column seed_marker text COLLATE "C"
   column seed_record_key text COLLATE "C"
-  column attachments text[] COLLATE "C" DEFAULT '{}'::text[]
+  column attachments text[] COLLATE "C"
   column order_id_legacy text COLLATE "C"
   column purchase_date_legacy text COLLATE "C"
   column note text COLLATE "C"
@@ -336,7 +336,7 @@ table mission_orders
   column tap_flow text COLLATE "C"
   column tap_client_platform text COLLATE "C"
   column tap_client_version text COLLATE "C"
-  column status text COLLATE "C" DEFAULT 'pending'::text
+  column status text COLLATE "C"
   column amount text COLLATE "C"
   column partner_submitted_at timestamp with time zone
   column partner_submitted_at_kind text COLLATE "C"
@@ -361,7 +361,7 @@ CASE created_at_kind
     WHEN 'number'::text THEN created_at IS NULL AND jsonb_typeof(created_at_raw) = 'number'::text
     WHEN 'null'::text THEN created_at IS NULL AND created_at_raw IS NULL
     ELSE created_at_kind IS NULL AND created_at IS NULL AND created_at_raw IS NULL
-END)
+END IS TRUE)
   constraint mission_orders_customer_snapshot_object CHECK (customer_snapshot IS NULL OR jsonb_typeof(customer_snapshot) = 'object'::text AND (NOT jsonb_exists(customer_snapshot, 'name'::text) OR (jsonb_typeof(customer_snapshot -> 'name'::text) = ANY (ARRAY['string'::text, 'null'::text]))) AND (NOT jsonb_exists(customer_snapshot, 'email'::text) OR (jsonb_typeof(customer_snapshot -> 'email'::text) = ANY (ARRAY['string'::text, 'null'::text]))) AND (NOT jsonb_exists(customer_snapshot, 'phone'::text) OR (jsonb_typeof(customer_snapshot -> 'phone'::text) = ANY (ARRAY['string'::text, 'null'::text]))))
   constraint mission_orders_evidence_refs_shape CHECK (
 CASE evidence_refs_kind
@@ -369,7 +369,7 @@ CASE evidence_refs_kind
     WHEN 'json'::text THEN evidence_refs IS NULL AND evidence_refs_raw IS NOT NULL
     WHEN 'null'::text THEN evidence_refs IS NULL AND evidence_refs_raw IS NULL
     ELSE evidence_refs_kind IS NULL AND evidence_refs IS NULL AND evidence_refs_raw IS NULL
-END)
+END IS TRUE)
   constraint mission_orders_id_not_null NOT NULL id
   constraint mission_orders_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
   constraint mission_orders_offer_id_shape CHECK (
@@ -377,9 +377,9 @@ CASE offer_id_kind
     WHEN 'objectid'::text THEN offer_id IS NOT NULL AND offer_id ~ '^[0-9a-f]{24}$'::text AND offer_id_raw IS NULL
     WHEN 'string'::text THEN offer_id IS NOT NULL AND offer_id_raw IS NULL
     WHEN 'null'::text THEN offer_id IS NULL AND offer_id_raw IS NULL
-    WHEN 'json'::text THEN offer_id IS NULL AND offer_id_raw IS NOT NULL
+    WHEN 'json'::text THEN offer_id IS NULL AND (jsonb_typeof(offer_id_raw) = ANY (ARRAY['object'::text, 'array'::text]))
     ELSE offer_id_kind IS NULL AND offer_id IS NULL AND offer_id_raw IS NULL
-END)
+END IS TRUE)
   constraint mission_orders_offer_snapshot_object CHECK (offer_snapshot IS NULL OR jsonb_typeof(offer_snapshot) = 'object'::text AND (NOT jsonb_exists(offer_snapshot, 'source'::text) OR jsonb_typeof(offer_snapshot -> 'source'::text) = 'string'::text) AND (NOT jsonb_exists(offer_snapshot, 'provider_offer_id'::text) OR jsonb_typeof(offer_snapshot -> 'provider_offer_id'::text) = 'number'::text) AND (NOT jsonb_exists(offer_snapshot, 'name'::text) OR jsonb_typeof(offer_snapshot -> 'name'::text) = 'string'::text))
   constraint mission_orders_order_amount_text CHECK (order_amount IS NULL OR order_amount ~ '^-?([0-9]+(\.[0-9]*)?|\.[0-9]+)$'::text)
   constraint mission_orders_partner_record_conversion_ids_shape CHECK (
@@ -388,7 +388,7 @@ CASE partner_record_conversion_ids_kind
     WHEN 'json'::text THEN partner_record_conversion_ids IS NULL AND partner_record_conversion_ids_raw IS NOT NULL
     WHEN 'null'::text THEN partner_record_conversion_ids IS NULL AND partner_record_conversion_ids_raw IS NULL
     ELSE partner_record_conversion_ids_kind IS NULL AND partner_record_conversion_ids IS NULL AND partner_record_conversion_ids_raw IS NULL
-END)
+END IS TRUE)
   constraint mission_orders_partner_submitted_at_shape CHECK (
 CASE partner_submitted_at_kind
     WHEN 'date'::text THEN partner_submitted_at IS NOT NULL AND partner_submitted_at_raw IS NULL
@@ -396,7 +396,7 @@ CASE partner_submitted_at_kind
     WHEN 'number'::text THEN partner_submitted_at IS NULL AND jsonb_typeof(partner_submitted_at_raw) = 'number'::text
     WHEN 'null'::text THEN partner_submitted_at IS NULL AND partner_submitted_at_raw IS NULL
     ELSE partner_submitted_at_kind IS NULL AND partner_submitted_at IS NULL AND partner_submitted_at_raw IS NULL
-END)
+END IS TRUE)
   constraint mission_orders_pkey PRIMARY KEY (id)
   constraint mission_orders_purchase_date_shape CHECK (
 CASE purchase_date_kind
@@ -405,23 +405,23 @@ CASE purchase_date_kind
     WHEN 'number'::text THEN purchase_date IS NULL AND jsonb_typeof(purchase_date_raw) = 'number'::text
     WHEN 'null'::text THEN purchase_date IS NULL AND purchase_date_raw IS NULL
     ELSE purchase_date_kind IS NULL AND purchase_date IS NULL AND purchase_date_raw IS NULL
-END)
+END IS TRUE)
   constraint mission_orders_tap_id_shape CHECK (
 CASE tap_id_kind
     WHEN 'objectid'::text THEN tap_id IS NOT NULL AND tap_id ~ '^[0-9a-f]{24}$'::text AND tap_id_raw IS NULL
     WHEN 'string'::text THEN tap_id IS NOT NULL AND tap_id_raw IS NULL
     WHEN 'null'::text THEN tap_id IS NULL AND tap_id_raw IS NULL
-    WHEN 'json'::text THEN tap_id IS NULL AND tap_id_raw IS NOT NULL
+    WHEN 'json'::text THEN tap_id IS NULL AND (jsonb_typeof(tap_id_raw) = ANY (ARRAY['object'::text, 'array'::text]))
     ELSE tap_id_kind IS NULL AND tap_id IS NULL AND tap_id_raw IS NULL
-END)
+END IS TRUE)
   constraint mission_orders_user_id_shape CHECK (
 CASE user_id_kind
     WHEN 'objectid'::text THEN user_id IS NOT NULL AND user_id ~ '^[0-9a-f]{24}$'::text AND user_id_raw IS NULL
     WHEN 'string'::text THEN user_id IS NOT NULL AND user_id_raw IS NULL
     WHEN 'null'::text THEN user_id IS NULL AND user_id_raw IS NULL
-    WHEN 'json'::text THEN user_id IS NULL AND user_id_raw IS NOT NULL
+    WHEN 'json'::text THEN user_id IS NULL AND (jsonb_typeof(user_id_raw) = ANY (ARRAY['object'::text, 'array'::text]))
     ELSE user_id_kind IS NULL AND user_id IS NULL AND user_id_raw IS NULL
-END)
+END IS TRUE)
   index mission_orders_pkey CREATE UNIQUE INDEX mission_orders_pkey ON <schema>.mission_orders USING btree (id)
   index missionorder_dedupe_key_unique CREATE UNIQUE INDEX missionorder_dedupe_key_unique ON <schema>.mission_orders USING btree (dedupe_key) NULLS NOT DISTINCT WHERE (dedupe_key IS NOT NULL)
   index missionorder_migration_provenance_unique CREATE UNIQUE INDEX missionorder_migration_provenance_unique ON <schema>.mission_orders USING btree (legacy_collection, legacy_id) NULLS NOT DISTINCT WHERE ((legacy_collection IS NOT NULL) AND (legacy_id IS NOT NULL))

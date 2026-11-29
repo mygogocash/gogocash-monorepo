@@ -61,9 +61,8 @@ const INSTANT = 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"';
 const idAt = (n: number): string => n.toString(16).padStart(24, '0');
 
 /**
- * What an id-only insert stores. Omitted columns take the SQL default.
- * A column named and set to null stores null, which is a field the document
- * does not have.
+ * What an id-only insert stores. The table has no SQL default, so an omitted
+ * column is null: a field the document does not have.
  */
 function bare(id: string): Row {
   return {
@@ -81,18 +80,18 @@ function bare(id: string): Row {
     purchase_date_kind: null,
     purchase_date_raw: null,
     order_amount: null,
-    currency: 'THB',
-    remarks: '',
-    evidence_refs: [],
-    evidence_refs_kind: 'array',
+    currency: null,
+    remarks: null,
+    evidence_refs: null,
+    evidence_refs_kind: null,
     evidence_refs_raw: null,
-    notes: [],
+    notes: null,
     assigned_to: null,
     resolution_note: null,
     rejection_reason: null,
     rejection_reason_type: null,
     resolved_at: null,
-    schema_version: 2,
+    schema_version: null,
     legacy_collection: null,
     legacy_id: null,
     dedupe_key: null,
@@ -101,7 +100,7 @@ function bare(id: string): Row {
     migrated_at: null,
     seed_marker: null,
     seed_record_key: null,
-    attachments: [],
+    attachments: null,
     order_id_legacy: null,
     purchase_date_legacy: null,
     note: null,
@@ -113,7 +112,7 @@ function bare(id: string): Row {
     tap_flow: null,
     tap_client_platform: null,
     tap_client_version: null,
-    status: 'pending',
+    status: null,
     amount: null,
     partner_submitted_at: null,
     partner_submitted_at_kind: null,
@@ -273,34 +272,20 @@ describeLive('mission_orders on PostgreSQL (#6412 Part 5i)', () => {
     expect(await rows()).toEqual([bare(idAt(1)), bare(idAt(2))]);
   });
 
-  it('stores null over a default when the insert names the column', async () => {
-    await insert({
-      id: idAt(2),
-      status: null,
-      currency: null,
-      remarks: null,
-      evidence_refs: null,
-      evidence_refs_kind: null,
-      notes: null,
-      schema_version: null,
-      attachments: null,
-    });
-
-    expect(await count()).toBe(2);
-    expect(await rows()).toEqual([
-      bare(idAt(1)),
-      {
-        ...bare(idAt(2)),
-        status: null,
-        currency: null,
-        remarks: null,
-        evidence_refs: null,
-        evidence_refs_kind: null,
-        notes: null,
-        schema_version: null,
-        attachments: null,
-      },
-    ]);
+  it('has no column default, so an omitted field stays null', async () => {
+    const result = await pool.query(
+      `SELECT a.attname AS name
+         FROM pg_attrdef d
+         JOIN pg_attribute a
+           ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+         JOIN pg_class t ON t.oid = a.attrelid
+         JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = $1 AND t.relname = 'mission_orders'
+        ORDER BY a.attname`,
+      [schema],
+    );
+    expect(result.rows).toEqual([]);
+    expect(await rows()).toEqual([bare(idAt(1))]);
   });
 
   it('reads every column back, each with a value no neighbour holds, and keeps every instant', async () => {
@@ -742,6 +727,11 @@ describeLive('mission_orders on PostgreSQL (#6412 Part 5i)', () => {
       expect((await rows())[1].order_amount).toBe('-12.50');
     });
 
+    it('stores a bare fraction order_amount as the same text', async () => {
+      await expectKept({ id: idAt(2), order_amount: '.5' });
+      expect((await rows())[1].order_amount).toBe('.5');
+    });
+
     it('refuses a customer_snapshot whose known keys have the wrong type, with 23514 mission_orders_customer_snapshot_object', async () => {
       await expectRefused(
         { id: idAt(90), customer_snapshot: ['name-sentinel'] },
@@ -914,14 +904,216 @@ describeLive('mission_orders on PostgreSQL (#6412 Part 5i)', () => {
       expect(stored[13].created_at).toBeNull();
       expect(stored[13].created_at_raw).toBe('not a date');
     });
+
+    const DATE_PATHS = [
+      'purchase_date',
+      'partner_submitted_at',
+      'created_at',
+    ] as const;
+    const INSTANT_TEXT = '2024-01-02T03:04:05.006Z';
+
+    it.each(
+      DATE_PATHS.flatMap((column) => [
+        {
+          column,
+          why: 'text with no raw value',
+          row: { [`${column}_kind`]: 'text' },
+        },
+        {
+          column,
+          why: 'number with no raw value',
+          row: { [`${column}_kind`]: 'number' },
+        },
+        {
+          column,
+          why: 'text with a number',
+          row: { [`${column}_kind`]: 'text', [`${column}_raw`]: 5 },
+        },
+        {
+          column,
+          why: 'number with text',
+          row: { [`${column}_kind`]: 'number', [`${column}_raw`]: 'x' },
+        },
+        {
+          column,
+          why: 'date with no instant',
+          row: { [`${column}_kind`]: 'date' },
+        },
+        {
+          column,
+          why: 'date that also keeps a raw value',
+          row: {
+            [`${column}_kind`]: 'date',
+            [column]: INSTANT_TEXT,
+            [`${column}_raw`]: 'x',
+          },
+        },
+        {
+          column,
+          why: 'an instant with no kind',
+          row: { [column]: INSTANT_TEXT },
+        },
+        {
+          column,
+          why: 'an unknown kind',
+          row: { [`${column}_kind`]: 'nope' },
+        },
+        {
+          column,
+          why: 'null kind with an instant',
+          row: { [`${column}_kind`]: 'null', [column]: INSTANT_TEXT },
+        },
+      ]),
+    )(
+      'refuses $column $why with 23514 mission_orders_$column_shape',
+      async ({ column, row }) => {
+        await expectRefused(
+          { id: idAt(90), ...row },
+          '23514',
+          `mission_orders_${column}_shape`,
+        );
+      },
+    );
+
+    it.each([
+      {
+        why: 'array that also keeps a raw value',
+        row: {
+          evidence_refs: ['a'],
+          evidence_refs_kind: 'array',
+          evidence_refs_raw: 'x',
+        },
+      },
+      {
+        why: 'json that also keeps a list',
+        row: {
+          evidence_refs: ['a'],
+          evidence_refs_kind: 'json',
+          evidence_refs_raw: 'x',
+        },
+      },
+      {
+        why: 'json with no raw value',
+        row: { evidence_refs: null, evidence_refs_kind: 'json' },
+      },
+      {
+        why: 'null kind with a list',
+        row: { evidence_refs: ['a'], evidence_refs_kind: 'null' },
+      },
+      {
+        why: 'no kind with a list',
+        row: { evidence_refs: ['a'] },
+      },
+    ])(
+      'refuses evidence_refs $why with 23514 mission_orders_evidence_refs_shape',
+      async ({ row }) => {
+        await expectRefused(
+          { id: idAt(90), ...row },
+          '23514',
+          'mission_orders_evidence_refs_shape',
+        );
+      },
+    );
+
+    it.each([
+      {
+        why: 'array that also keeps a raw value',
+        row: {
+          partner_record_conversion_ids: ['a'],
+          partner_record_conversion_ids_kind: 'array',
+          partner_record_conversion_ids_raw: 'x',
+        },
+      },
+      {
+        why: 'json that also keeps a list',
+        row: {
+          partner_record_conversion_ids: ['a'],
+          partner_record_conversion_ids_kind: 'json',
+          partner_record_conversion_ids_raw: 'x',
+        },
+      },
+      {
+        why: 'json with no raw value',
+        row: { partner_record_conversion_ids_kind: 'json' },
+      },
+    ])(
+      'refuses partner_record_conversion_ids $why with 23514 mission_orders_partner_record_conversion_ids_shape',
+      async ({ row }) => {
+        await expectRefused(
+          { id: idAt(90), ...row },
+          '23514',
+          'mission_orders_partner_record_conversion_ids_shape',
+        );
+      },
+    );
+
+    it.each([
+      {
+        column: 'user_id',
+        why: 'json that also keeps a text id',
+        row: {
+          user_id: idAt(3),
+          user_id_kind: 'json',
+          user_id_raw: { a: 1 },
+        },
+      },
+      {
+        column: 'user_id',
+        why: 'json with no raw value',
+        row: { user_id_kind: 'json' },
+      },
+      {
+        column: 'user_id',
+        why: 'json that holds text',
+        row: { user_id_kind: 'json', user_id_raw: 'abc' },
+      },
+      {
+        column: 'user_id',
+        why: 'string that also keeps a raw value',
+        row: { user_id: 'abc', user_id_kind: 'string', user_id_raw: { a: 1 } },
+      },
+      {
+        column: 'user_id',
+        why: 'objectid that also keeps a raw value',
+        row: {
+          user_id: idAt(3),
+          user_id_kind: 'objectid',
+          user_id_raw: { a: 1 },
+        },
+      },
+      {
+        column: 'offer_id',
+        why: 'json with no raw value',
+        row: { offer_id_kind: 'json' },
+      },
+      {
+        column: 'tap_id',
+        why: 'json with no raw value',
+        row: { tap_id_kind: 'json' },
+      },
+    ])(
+      'refuses $column $why with 23514 mission_orders_$column_shape',
+      async ({ column, row }) => {
+        await expectRefused(
+          { id: idAt(90), ...row },
+          '23514',
+          `mission_orders_${column}_shape`,
+        );
+      },
+    );
   });
 
-  it('lists every column, so a dropped column fails by the name', async () => {
+  it('lists every column, with its type, null rule and collation', async () => {
     const result = await pool.query(
-      `SELECT a.attname AS name
+      `SELECT a.attname AS name,
+              format_type(a.atttypid, a.atttypmod) AS type,
+              a.attnotnull AS not_null,
+              co.collname AS collation
          FROM pg_attribute a
          JOIN pg_class t ON t.oid = a.attrelid
          JOIN pg_namespace n ON n.oid = t.relnamespace
+         JOIN pg_type ty ON ty.oid = a.atttypid
+         LEFT JOIN pg_collation co ON co.oid = a.attcollation
         WHERE n.nspname = $1
           AND t.relname = 'mission_orders'
           AND a.attnum > 0
@@ -929,9 +1121,103 @@ describeLive('mission_orders on PostgreSQL (#6412 Part 5i)', () => {
         ORDER BY a.attname`,
       [schema],
     );
-    expect(
-      (result.rows as Array<{ name: string }>).map((row) => row.name),
-    ).toEqual(Object.keys(bare('x')).sort());
+    const text = (name: string) => ({
+      name,
+      type: 'text',
+      not_null: false,
+      collation: 'C',
+    });
+    const texts = (name: string) => ({
+      name,
+      type: 'text[]',
+      not_null: false,
+      collation: 'C',
+    });
+    const json = (name: string) => ({
+      name,
+      type: 'jsonb',
+      not_null: false,
+      collation: null,
+    });
+    const time = (name: string) => ({
+      name,
+      type: 'timestamp with time zone',
+      not_null: false,
+      collation: null,
+    });
+    expect(result.rows).toEqual(
+      [
+        text('amount'),
+        text('assigned_to'),
+        texts('attachments'),
+        time('created_at'),
+        text('created_at_kind'),
+        json('created_at_raw'),
+        text('currency'),
+        json('customer_snapshot'),
+        text('dedupe_key'),
+        texts('evidence_refs'),
+        text('evidence_refs_kind'),
+        json('evidence_refs_raw'),
+        { name: 'id', type: 'text', not_null: true, collation: 'C' },
+        text('legacy_collection'),
+        text('legacy_id'),
+        time('migrated_at'),
+        text('migration_checksum'),
+        text('note'),
+        json('notes'),
+        text('offer_id'),
+        text('offer_id_kind'),
+        json('offer_id_raw'),
+        json('offer_snapshot'),
+        text('order_amount'),
+        text('order_id'),
+        text('order_id_legacy'),
+        time('partner_record_linked_at'),
+        texts('partner_record_conversion_ids'),
+        text('partner_record_conversion_ids_kind'),
+        json('partner_record_conversion_ids_raw'),
+        text('partner_record_status'),
+        time('partner_submitted_at'),
+        text('partner_submitted_by'),
+        text('partner_submitted_by_name'),
+        text('partner_submitted_at_kind'),
+        json('partner_submitted_at_raw'),
+        text('partner_submitted_to'),
+        time('purchase_date'),
+        text('purchase_date_kind'),
+        text('purchase_date_legacy'),
+        json('purchase_date_raw'),
+        text('rejection_reason'),
+        text('rejection_reason_type'),
+        text('remarks'),
+        text('resolution_note'),
+        time('resolved_at'),
+        text('resolved_by'),
+        {
+          name: 'schema_version',
+          type: 'integer',
+          not_null: false,
+          collation: null,
+        },
+        text('seed_marker'),
+        text('seed_record_key'),
+        time('source_updated_at'),
+        text('status'),
+        text('tap_client_platform'),
+        text('tap_client_version'),
+        text('tap_flow'),
+        text('tap_id'),
+        text('tap_id_kind'),
+        json('tap_id_raw'),
+        time('tap_occurred_at'),
+        text('tap_partner'),
+        time('updated_at'),
+        text('user_id'),
+        text('user_id_kind'),
+        json('user_id_raw'),
+      ].sort((left, right) => left.name.localeCompare(right.name)),
+    );
   });
 
   it('builds only the three partial unique keys, NULLS NOT DISTINCT, with their filters', async () => {

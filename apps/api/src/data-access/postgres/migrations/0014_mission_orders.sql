@@ -20,20 +20,24 @@
 --   a date-range read must not match text, which is what MongoDB does.
 -- - `evidence_refs` and `partner_record_conversion_ids` are text[] when the
 --   stored value is a list of strings (kind `array`). Any other JSON value
---   is kind `json` in the raw column. `evidence_refs` defaults to an empty
---   list, with kind `array`, because Mongoose stores `[]`.
+--   is kind `json` in the raw column. Mongoose stores `[]` for
+--   `evidence_refs`; the API writes that list. This table has no SQL default.
 -- - `status` and `partner_record_status` are unconstrained text. Production
 --   and the reader contracts store values outside the Mongoose enum
 --   (`investigating`, `open`, `confirmed`). No closed set is complete.
 -- - Snapshot objects may hold keys the Mongoose class does not declare.
 --   The known keys still have to be a string, a number, or null.
 -- - `notes` is jsonb with no array check. A recording stores a string.
--- - The Mongoose defaults are SQL defaults. An insert that names the column
---   and passes null stores null. No default calls `now()`.
--- - `order_amount` is exact decimal text, including a leading minus and a
---   leading zero. `numeric` would drop the zero.
--- - `attachments` defaults to `{}` because every array path Mongoose creates
---   stores `[]`, even without `default` in the decorator.
+-- - No SQL DEFAULT. `0005_core_users.sql` keeps a Mongoose default in the
+--   API. An omitted column is NULL, which is a field that is not stored.
+--   An explicit NULL is the same stored value here: readers on main tell a
+--   missing `remarks`, `evidence_refs` or `schema_version` from the value
+--   Mongoose would have filled, so a default would change a recorded answer.
+-- - `order_amount` is exact decimal text, including a leading minus, a
+--   leading zero and a bare fraction such as `.5`. `numeric` would drop the
+--   zero.
+-- - `attachments` is an array path Mongoose fills with `[]` on create. The
+--   API writes that list. The column has no default.
 -- - `__v` is not stored. Nothing in the claim row type reads it.
 --
 -- The non-unique MongoDB index on `status` (`status_1`) is not built here.
@@ -63,18 +67,18 @@ CREATE TABLE mission_orders (
   purchase_date_raw jsonb,
   -- Exact decimal text, or null when the document has no amount.
   order_amount text COLLATE "C",
-  currency text COLLATE "C" DEFAULT 'THB',
-  remarks text COLLATE "C" DEFAULT '',
-  evidence_refs text[] COLLATE "C" DEFAULT '{}',
-  evidence_refs_kind text COLLATE "C" DEFAULT 'array',
+  currency text COLLATE "C",
+  remarks text COLLATE "C",
+  evidence_refs text[] COLLATE "C",
+  evidence_refs_kind text COLLATE "C",
   evidence_refs_raw jsonb,
-  notes jsonb DEFAULT '[]'::jsonb,
+  notes jsonb,
   assigned_to text COLLATE "C",
   resolution_note text COLLATE "C",
   rejection_reason text COLLATE "C",
   rejection_reason_type text COLLATE "C",
   resolved_at timestamptz,
-  schema_version integer DEFAULT 2,
+  schema_version integer,
   legacy_collection text COLLATE "C",
   legacy_id text COLLATE "C",
   dedupe_key text COLLATE "C",
@@ -83,7 +87,7 @@ CREATE TABLE mission_orders (
   migrated_at timestamptz,
   seed_marker text COLLATE "C",
   seed_record_key text COLLATE "C",
-  attachments text[] COLLATE "C" DEFAULT '{}',
+  attachments text[] COLLATE "C",
   -- Legacy camelCase paths, distinct from order_id and purchase_date.
   order_id_legacy text COLLATE "C",
   purchase_date_legacy text COLLATE "C",
@@ -96,7 +100,7 @@ CREATE TABLE mission_orders (
   tap_flow text COLLATE "C",
   tap_client_platform text COLLATE "C",
   tap_client_version text COLLATE "C",
-  status text COLLATE "C" DEFAULT 'pending',
+  status text COLLATE "C",
   -- Legacy string amount, distinct from order_amount.
   amount text COLLATE "C",
   partner_submitted_at timestamptz,
@@ -114,7 +118,8 @@ CREATE TABLE mission_orders (
   -- Mongoose `timestamps: true` (`createdAt`, `updatedAt`). Nullable: a
   -- legacy document can omit both. Text in `createdAt` stays in
   -- `created_at_raw` and is not this timestamptz. A stray `created_at` key
-  -- that is not `createdAt` is not a schema path and is not stored.
+  -- that is not `createdAt` is not a schema path. Admin and PDPA readers
+  -- fall back to it. The reader slice adds that column. It is not stored here.
   created_at timestamptz,
   created_at_kind text COLLATE "C",
   created_at_raw jsonb,
@@ -122,40 +127,43 @@ CREATE TABLE mission_orders (
   CONSTRAINT mission_orders_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'),
   -- CASE, not OR. A NULL comparison in an OR makes the whole CHECK
   -- unknown, and a CHECK that is unknown passes.
-  CONSTRAINT mission_orders_user_id_shape CHECK (
+  CONSTRAINT mission_orders_user_id_shape CHECK ((
     CASE user_id_kind
       WHEN 'objectid' THEN user_id IS NOT NULL
         AND user_id ~ '^[0-9a-f]{24}$'
         AND user_id_raw IS NULL
       WHEN 'string' THEN user_id IS NOT NULL AND user_id_raw IS NULL
       WHEN 'null' THEN user_id IS NULL AND user_id_raw IS NULL
-      WHEN 'json' THEN user_id IS NULL AND user_id_raw IS NOT NULL
+      WHEN 'json' THEN user_id IS NULL
+        AND jsonb_typeof(user_id_raw) IN ('object', 'array')
       ELSE user_id_kind IS NULL AND user_id IS NULL AND user_id_raw IS NULL
     END
-  ),
-  CONSTRAINT mission_orders_offer_id_shape CHECK (
+  ) IS TRUE),
+  CONSTRAINT mission_orders_offer_id_shape CHECK ((
     CASE offer_id_kind
       WHEN 'objectid' THEN offer_id IS NOT NULL
         AND offer_id ~ '^[0-9a-f]{24}$'
         AND offer_id_raw IS NULL
       WHEN 'string' THEN offer_id IS NOT NULL AND offer_id_raw IS NULL
       WHEN 'null' THEN offer_id IS NULL AND offer_id_raw IS NULL
-      WHEN 'json' THEN offer_id IS NULL AND offer_id_raw IS NOT NULL
+      WHEN 'json' THEN offer_id IS NULL
+        AND jsonb_typeof(offer_id_raw) IN ('object', 'array')
       ELSE offer_id_kind IS NULL AND offer_id IS NULL AND offer_id_raw IS NULL
     END
-  ),
-  CONSTRAINT mission_orders_tap_id_shape CHECK (
+  ) IS TRUE),
+  CONSTRAINT mission_orders_tap_id_shape CHECK ((
     CASE tap_id_kind
       WHEN 'objectid' THEN tap_id IS NOT NULL
         AND tap_id ~ '^[0-9a-f]{24}$'
         AND tap_id_raw IS NULL
       WHEN 'string' THEN tap_id IS NOT NULL AND tap_id_raw IS NULL
       WHEN 'null' THEN tap_id IS NULL AND tap_id_raw IS NULL
-      WHEN 'json' THEN tap_id IS NULL AND tap_id_raw IS NOT NULL
+      WHEN 'json' THEN tap_id IS NULL
+        AND jsonb_typeof(tap_id_raw) IN ('object', 'array')
       ELSE tap_id_kind IS NULL AND tap_id IS NULL AND tap_id_raw IS NULL
     END
-  ),
-  CONSTRAINT mission_orders_purchase_date_shape CHECK (
+  ) IS TRUE),
+  CONSTRAINT mission_orders_purchase_date_shape CHECK ((
     CASE purchase_date_kind
       WHEN 'date' THEN purchase_date IS NOT NULL AND purchase_date_raw IS NULL
       WHEN 'text' THEN purchase_date IS NULL
@@ -167,8 +175,8 @@ CREATE TABLE mission_orders (
         AND purchase_date IS NULL
         AND purchase_date_raw IS NULL
     END
-  ),
-  CONSTRAINT mission_orders_partner_submitted_at_shape CHECK (
+  ) IS TRUE),
+  CONSTRAINT mission_orders_partner_submitted_at_shape CHECK ((
     CASE partner_submitted_at_kind
       WHEN 'date' THEN partner_submitted_at IS NOT NULL
         AND partner_submitted_at_raw IS NULL
@@ -182,8 +190,8 @@ CREATE TABLE mission_orders (
         AND partner_submitted_at IS NULL
         AND partner_submitted_at_raw IS NULL
     END
-  ),
-  CONSTRAINT mission_orders_created_at_shape CHECK (
+  ) IS TRUE),
+  CONSTRAINT mission_orders_created_at_shape CHECK ((
     CASE created_at_kind
       WHEN 'date' THEN created_at IS NOT NULL AND created_at_raw IS NULL
       WHEN 'text' THEN created_at IS NULL
@@ -195,8 +203,8 @@ CREATE TABLE mission_orders (
         AND created_at IS NULL
         AND created_at_raw IS NULL
     END
-  ),
-  CONSTRAINT mission_orders_evidence_refs_shape CHECK (
+  ) IS TRUE),
+  CONSTRAINT mission_orders_evidence_refs_shape CHECK ((
     CASE evidence_refs_kind
       WHEN 'array' THEN evidence_refs IS NOT NULL AND evidence_refs_raw IS NULL
       WHEN 'json' THEN evidence_refs IS NULL AND evidence_refs_raw IS NOT NULL
@@ -205,8 +213,8 @@ CREATE TABLE mission_orders (
         AND evidence_refs IS NULL
         AND evidence_refs_raw IS NULL
     END
-  ),
-  CONSTRAINT mission_orders_partner_record_conversion_ids_shape CHECK (
+  ) IS TRUE),
+  CONSTRAINT mission_orders_partner_record_conversion_ids_shape CHECK ((
     CASE partner_record_conversion_ids_kind
       WHEN 'array' THEN partner_record_conversion_ids IS NOT NULL
         AND partner_record_conversion_ids_raw IS NULL
@@ -218,7 +226,7 @@ CREATE TABLE mission_orders (
         AND partner_record_conversion_ids IS NULL
         AND partner_record_conversion_ids_raw IS NULL
     END
-  ),
+  ) IS TRUE),
   CONSTRAINT mission_orders_order_amount_text CHECK (
     order_amount IS NULL
     OR order_amount ~ '^-?([0-9]+(\.[0-9]*)?|\.[0-9]+)$'
