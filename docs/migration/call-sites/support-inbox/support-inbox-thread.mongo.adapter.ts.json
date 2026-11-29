@@ -1,14 +1,14 @@
 {
   "file": "support-inbox/support-inbox-thread.mongo.adapter.ts",
   "module": "support-inbox",
-  "calls": 15,
+  "calls": 16,
   "inTransaction": 0,
   "moved": true,
   "locked": false,
   "models": [
     {
       "model": "SupportThread",
-      "calls": 10,
+      "calls": 11,
       "passingSession": 0
     },
     {

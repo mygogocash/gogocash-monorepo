@@ -77,6 +77,13 @@ const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     serviceCanSend:
       'Yes. `ScheduledFlowHealthService` omits `last_ok_at` on a failure on purpose, including the first time that flow fails.',
   },
+  {
+    id: 'check-constraints',
+    reason:
+      'PostgreSQL CHECK constraints refuse an empty heartbeat id, an empty owner_token and an empty flow id. The write throws (SQLSTATE 23514) and stores nothing. A last_outcome other than ok or failed does not reach that CHECK through this adapter: last_ok_at is bound only for those two outcomes, so the write throws SQLSTATE 22007 and stores nothing. MongoDB updateOne upsert stores all four: Mongoose required and enum run on save(), not on updateOne.',
+    serviceCanSend:
+      'No. scheduledBeat returns before beat() when the service name is empty. The owner token is a UUID drawn once per process. The flow key and the outcome are the literal unions the recorder sends.',
+  },
 ];
 
 externalPostgresConfigured();
@@ -340,6 +347,7 @@ describeBoth(
         'mongo-store-fields',
         'nul-character',
         'absent-last-ok',
+        'check-constraints',
       ]);
       for (const difference of KNOWN_DIFFERENCES) {
         expect(difference.reason).not.toBe('');
@@ -600,6 +608,69 @@ describeBoth(
       expect(mongo[0]).not.toHaveProperty('last_ok_at');
       expect(postgres[0]).not.toHaveProperty('last_ok_at');
       compareLists(mongo, postgres);
+    });
+
+    it('check-constraints: MongoDB stores values the CHECKs refuse, and PostgreSQL throws', async () => {
+      const emptyId = beat({ _id: '', owner_token: 'token-empty-id' });
+      await mongoPort.recordBeat(emptyId);
+      const mongoEmptyId = await mongoPort.listHeartbeats();
+      expect(mongoEmptyId).toHaveLength(1);
+      expect(mongoEmptyId[0]._id).toBe('');
+      expect(mongoEmptyId[0].owner_token).toBe('token-empty-id');
+      const emptyIdFailure = await postgresPort.recordBeat(emptyId).then(
+        () => undefined,
+        (caught: unknown) => caught,
+      );
+      expect(emptyIdFailure).toBeInstanceOf(Error);
+      expect(sqlStateOf(emptyIdFailure)).toBe('23514');
+      await expect(postgresPort.listHeartbeats()).resolves.toEqual([]);
+
+      const emptyToken = beat({ _id: 'svc-empty-token', owner_token: '' });
+      await mongoPort.recordBeat(emptyToken);
+      const mongoEmptyToken = (await mongoPort.listHeartbeats()).find(
+        (row) => row._id === 'svc-empty-token',
+      );
+      expect(mongoEmptyToken?.owner_token).toBe('');
+      const emptyTokenFailure = await postgresPort.recordBeat(emptyToken).then(
+        () => undefined,
+        (caught: unknown) => caught,
+      );
+      expect(emptyTokenFailure).toBeInstanceOf(Error);
+      expect(sqlStateOf(emptyTokenFailure)).toBe('23514');
+      await expect(postgresPort.listHeartbeats()).resolves.toEqual([]);
+
+      await mongoPort.stampFlow('' as ScheduledFlowKey, OK);
+      const mongoEmptyFlow = await mongoPort.listFlows();
+      expect(mongoEmptyFlow.map((row) => row._id)).toContain('');
+      const emptyFlowFailure = await postgresPort
+        .stampFlow('' as ScheduledFlowKey, OK)
+        .then(
+          () => undefined,
+          (caught: unknown) => caught,
+        );
+      expect(emptyFlowFailure).toBeInstanceOf(Error);
+      expect(sqlStateOf(emptyFlowFailure)).toBe('23514');
+      await expect(postgresPort.listFlows()).resolves.toEqual([]);
+
+      const badOutcome = {
+        last_run_at: T0,
+        last_outcome: 'other',
+        last_error: 'not-an-enum',
+      } as unknown as FlowHealthStamp;
+      await mongoPort.stampFlow('daily_points', badOutcome);
+      const mongoBad = (await mongoPort.listFlows()).find(
+        (row) => row._id === 'daily_points',
+      );
+      expect(mongoBad?.last_outcome).toBe('other');
+      const badOutcomeFailure = await postgresPort
+        .stampFlow('daily_points', badOutcome)
+        .then(
+          () => undefined,
+          (caught: unknown) => caught,
+        );
+      expect(badOutcomeFailure).toBeInstanceOf(Error);
+      expect(sqlStateOf(badOutcomeFailure)).toBe('22007');
+      await expect(postgresPort.listFlows()).resolves.toEqual([]);
     });
   },
 );

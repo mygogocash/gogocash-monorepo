@@ -64,6 +64,14 @@ export type SupportInboxMemberThread = {
   gogocash_user_id: string | null;
 };
 
+/** A member's LINE chat, as a late Messenger reply reads it (#4273). */
+export type SupportInboxLineChat = {
+  /** The chat, as hex. */
+  _id: string;
+  /** The LINE user the chat belongs to. */
+  channel_user_id: string;
+};
+
 /** A staff block of an in-app chat. */
 export type SupportInboxThreadBlock = {
   reason: string;
@@ -157,6 +165,16 @@ export abstract class SupportInboxThreadPort {
   abstract findMemberThread(
     memberId: string,
   ): Promise<SupportInboxMemberThread | null>;
+
+  /**
+   * The newest LINE chat (channel `line_oa`) linked to `memberId`: the latest
+   * `last_inbound_at`, then the larger id. A chat of another member, another
+   * channel, no link, or a link stored as text is not it. `null` when there
+   * is none. Nothing is written.
+   */
+  abstract findNewestLineChat(
+    memberId: string,
+  ): Promise<SupportInboxLineChat | null>;
 
   /**
    * Closes chat `threadId` when it is there and not closed: status `closed`,
