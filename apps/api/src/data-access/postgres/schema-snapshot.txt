@@ -1131,6 +1131,73 @@ END IS TRUE)
   index missionorder_dedupe_key_unique CREATE UNIQUE INDEX missionorder_dedupe_key_unique ON <schema>.mission_orders USING btree (dedupe_key) NULLS NOT DISTINCT WHERE (dedupe_key IS NOT NULL)
   index missionorder_migration_provenance_unique CREATE UNIQUE INDEX missionorder_migration_provenance_unique ON <schema>.mission_orders USING btree (legacy_collection, legacy_id) NULLS NOT DISTINCT WHERE ((legacy_collection IS NOT NULL) AND (legacy_id IS NOT NULL))
   index missionorder_seed_record_key_unique CREATE UNIQUE INDEX missionorder_seed_record_key_unique ON <schema>.mission_orders USING btree (seed_record_key) NULLS NOT DISTINCT WHERE (seed_record_key IS NOT NULL)
+table notification_campaigns
+  column id text COLLATE "C" NOT NULL
+  column name text
+  column market text COLLATE "C"
+  column status text COLLATE "C"
+  column copy jsonb
+  column audience jsonb
+  column channels text[] COLLATE "C"
+  column path text
+  column scheduled_at timestamp with time zone
+  column scheduled_at_is_null boolean
+  column scheduled_recipient_count exact_decimal
+  column schedule_actual_recipient_count bigint
+  column schedule_review_reason text COLLATE "C"
+  column schedule_lease_token text COLLATE "C"
+  column schedule_lease_expires_at timestamp with time zone
+  column schedule_lease_expires_at_is_null boolean
+  column schedule_attempts bigint
+  column send_token text COLLATE "C"
+  column send_started_at timestamp with time zone
+  column send_started_at_is_null boolean
+  column sent_at timestamp with time zone
+  column sent_at_is_null boolean
+  column cancelled_at timestamp with time zone
+  column cancelled_at_is_null boolean
+  column recipient_count bigint
+  column dispatched_count bigint
+  column sent_by text COLLATE "C"
+  column category text COLLATE "C"
+  column expires_at timestamp with time zone
+  column retracted_at timestamp with time zone
+  column retracted_at_is_null boolean
+  column retracted_by text COLLATE "C"
+  column retract_reason text
+  column created_by text COLLATE "C"
+  column updated_by text COLLATE "C"
+  column approved_by text COLLATE "C"
+  column approved_at timestamp with time zone
+  column approved_content_hash text COLLATE "C"
+  column send_back_note text
+  column send_back_by text COLLATE "C"
+  column send_back_at timestamp with time zone
+  column approval_required boolean
+  column audience_audit jsonb
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  column version integer
+  constraint notification_campaigns_cancelled_at_null_marker CHECK (cancelled_at_is_null IS NULL OR cancelled_at_is_null IS TRUE AND cancelled_at IS NULL)
+  constraint notification_campaigns_category_valid CHECK (category = ANY (ARRAY['service'::text, 'promotional'::text]))
+  constraint notification_campaigns_channels_valid CHECK (channels <@ ARRAY['push'::text, 'email'::text, 'inbox'::text])
+  constraint notification_campaigns_dispatched_count_min CHECK (dispatched_count >= 0)
+  constraint notification_campaigns_id_not_null NOT NULL id
+  constraint notification_campaigns_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint notification_campaigns_pkey PRIMARY KEY (id)
+  constraint notification_campaigns_recipient_count_min CHECK (recipient_count >= 0)
+  constraint notification_campaigns_retracted_at_null_marker CHECK (retracted_at_is_null IS NULL OR retracted_at_is_null IS TRUE AND retracted_at IS NULL)
+  constraint notification_campaigns_schedule_actual_recipient_count_min CHECK (schedule_actual_recipient_count >= 0)
+  constraint notification_campaigns_schedule_attempts_min CHECK (schedule_attempts >= 0)
+  constraint notification_campaigns_schedule_lease_expires_at_null_marker CHECK (schedule_lease_expires_at_is_null IS NULL OR schedule_lease_expires_at_is_null IS TRUE AND schedule_lease_expires_at IS NULL)
+  constraint notification_campaigns_scheduled_at_null_marker CHECK (scheduled_at_is_null IS NULL OR scheduled_at_is_null IS TRUE AND scheduled_at IS NULL)
+  constraint notification_campaigns_scheduled_recipient_count_min CHECK (scheduled_recipient_count::numeric >= 0::numeric)
+  constraint notification_campaigns_scheduled_recipient_count_whole CHECK (scheduled_recipient_count::numeric = trunc(scheduled_recipient_count::numeric))
+  constraint notification_campaigns_send_started_at_null_marker CHECK (send_started_at_is_null IS NULL OR send_started_at_is_null IS TRUE AND send_started_at IS NULL)
+  constraint notification_campaigns_sent_at_null_marker CHECK (sent_at_is_null IS NULL OR sent_at_is_null IS TRUE AND sent_at IS NULL)
+  index notification_campaigns_market_recent CREATE INDEX notification_campaigns_market_recent ON <schema>.notification_campaigns USING btree (market, created_at DESC NULLS LAST)
+  index notification_campaigns_pkey CREATE UNIQUE INDEX notification_campaigns_pkey ON <schema>.notification_campaigns USING btree (id)
+  index notification_campaigns_schedule_due CREATE INDEX notification_campaigns_schedule_due ON <schema>.notification_campaigns USING btree (status, scheduled_at, schedule_lease_expires_at)
 table offers
   column id text COLLATE "C" NOT NULL
   column offer_id bigint
