@@ -43,6 +43,8 @@ const legacySpecs = [
 // The *.parity.spec.ts files need both stores too, but discovery never takes
 // them, because their names do not end in .postgres.spec.ts.
 const dualStoreSpecs = new Set([
+  "src/admin/discover/discover.recorded.postgres.spec.ts", // #6417 Part 1a
+  "src/admin/search/search-terms.recorded.postgres.spec.ts", // #6417 Part 4b
   "src/admin/tracking-test-orders/tracking-test-orders.recorded.postgres.spec.ts", // #6417 Part 4a
   "src/app-chrome/app-chrome.recorded.postgres.spec.ts",
   "src/app-open-popup/app-open-popup.recorded.postgres.spec.ts", // #6410 Part 2a
@@ -53,6 +55,7 @@ const dualStoreSpecs = new Set([
   "src/ops-alert/partner-order-notice.recorded.postgres.spec.ts", // #6416 Part 1b
   "src/ops-alert/scheduler-health.recorded.postgres.spec.ts", // #6416 Part 1c
   "src/ops-alert/shop-orders-watch-runs.recorded.postgres.spec.ts", // #6416 Part 1d
+  "src/ops-alert/untagged-order-alert-settings.recorded.postgres.spec.ts", // #6416 Part 1e
 ]);
 
 function discoverSpecs(apiDir) {
