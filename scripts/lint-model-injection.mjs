@@ -382,6 +382,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // compensating path still reads 11000 (the exceptions below). The rest of
   // quest-task-engine has not moved.
   'quest-task-engine/account-registration.service.ts',
+  // #6403 Part 3 PR B, slice A: the source fence and config inspection.
+  'quest-task-engine/quest-revision-fence.service.ts',
+  'quest-task-engine/quest-task-state-inspector.service.ts',
   // #6403 Part 6: the provisional-score engine. Quest, Conversion, Point and
   // Offer are owned by other modules and injected only inside the engine
   // adapter. The read service, the worker and the prize confirmation stay
@@ -771,6 +774,12 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "A password reset writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the reset's transaction (appendResetActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  {
+    file: 'quest-task-engine/quest-task-state-inspector.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6403',
+    why: 'The revision fence and the PointModule config mutation callback still accept the same native session. The callback must commit or roll back with the inspection, as in the PR A recordings.',
   },
   // #6403 Part 5
   {

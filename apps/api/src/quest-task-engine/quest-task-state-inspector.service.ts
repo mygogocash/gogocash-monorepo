@@ -1,41 +1,27 @@
-import { Injectable } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { Connection, isValidObjectId, Model, Types } from 'mongoose';
-import {
+import { Inject, Injectable } from '@nestjs/common';
+import { isValidObjectId, Types, type ClientSession } from 'mongoose';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { TransactionPort } from 'src/data-access/transaction.port';
+import type {
   QuestTaskCandidateWindow,
   QuestTaskStateInspection,
   QuestTaskStateInspector,
 } from 'src/point/quest-task.contract';
-import { Point } from 'src/point/schemas/point.schema';
-import { Quest, QuestDocument } from 'src/point/schemas/quest.schema';
 
-import { QuestTaskTransactionService } from './quest-task-transaction.service';
+import {
+  QUEST_CONFIG_TRANSACTION_PORT,
+  QuestConfigFencePort,
+} from './quest-config-fence.port';
 import { QuestRevisionFenceService } from './quest-revision-fence.service';
-import {
-  QuestAccountTransition,
-  QuestAccountTransitionDocument,
-} from './schemas/quest-account-transition.schema';
-import {
-  QuestConversionTransition,
-  QuestConversionTransitionDocument,
-} from './schemas/quest-conversion-transition.schema';
-import {
-  QuestTaskProgress,
-  QuestTaskProgressDocument,
-} from './schemas/quest-task-progress.schema';
+import { QuestTaskTransactionService } from './quest-task-transaction.service';
 
 @Injectable()
 export class QuestTaskStateInspectorService implements QuestTaskStateInspector {
   constructor(
-    @InjectConnection() private readonly connection: Connection,
-    @InjectModel(Quest.name) private readonly questModel: Model<QuestDocument>,
-    @InjectModel(QuestTaskProgress.name)
-    private readonly progressModel: Model<QuestTaskProgressDocument>,
-    @InjectModel(Point.name) private readonly pointModel: Model<Point>,
-    @InjectModel(QuestAccountTransition.name)
-    private readonly accountTransitionModel: Model<QuestAccountTransitionDocument>,
-    @InjectModel(QuestConversionTransition.name)
-    private readonly conversionTransitionModel: Model<QuestConversionTransitionDocument>,
+    @Inject(QUEST_CONFIG_TRANSACTION_PORT)
+    private readonly transaction: TransactionPort,
+    private readonly fencePort: QuestConfigFencePort,
     private readonly transactions: QuestTaskTransactionService,
     private readonly revisionFence: QuestRevisionFenceService,
   ) {}
@@ -44,7 +30,7 @@ export class QuestTaskStateInspectorService implements QuestTaskStateInspector {
     questId: string,
     operation: (
       state: QuestTaskStateInspection,
-      session: import('mongoose').ClientSession,
+      session: ClientSession,
     ) => Promise<T>,
     candidateWindow?: QuestTaskCandidateWindow,
   ): Promise<T> {
@@ -57,16 +43,16 @@ export class QuestTaskStateInspectorService implements QuestTaskStateInspector {
     }
 
     const id = new Types.ObjectId(questId);
-    const session = await this.connection.startSession();
-    let result!: T;
-    let completed = false;
+    let operationError: unknown;
     try {
-      await session.withTransaction(async () => {
+      return await this.transaction.run(async (tx) => {
+        operationError = undefined;
+        const session = mongoSessionOf(tx);
         // Source transactions write this same singleton row. MongoDB therefore
         // serializes source commits and config inspection/CAS without freezing
         // unrelated future quests.
         await this.revisionFence.touchSourceConfigFenceInSession(session);
-        const quest = await this.questModel.findById(id, null, { session });
+        const quest = await this.fencePort.readConfigWindow(id, tx);
         if (!quest) throw new Error(`Quest ${questId} disappeared.`);
         const start = new Date(candidateWindow?.start_at ?? quest.start_date);
         const end = new Date(candidateWindow?.end_at ?? quest.end_date);
@@ -79,27 +65,10 @@ export class QuestTaskStateInspectorService implements QuestTaskStateInspector {
         }
         const [hasProgress, hasAward, accountSource, conversionSource] =
           await Promise.all([
-            this.progressModel.findOne({ quest_id: id }, '_id', { session }),
-            this.pointModel.findOne(
-              {
-                idempotency_key: new RegExp(`^quest:${questId}:task:`),
-              },
-              '_id',
-              { session },
-            ),
-            this.accountTransitionModel.findOne(
-              { occurred_at: { $gte: start, $lte: end } },
-              '_id',
-              { session },
-            ),
-            this.conversionTransitionModel.findOne(
-              {
-                quarantined: { $ne: true },
-                'current.datetime_conversion': { $gte: start, $lte: end },
-              },
-              '_id',
-              { session },
-            ),
+            this.fencePort.hasProgress(id, tx),
+            this.fencePort.hasAward(questId, tx),
+            this.fencePort.hasAccountSource(start, end, tx),
+            this.fencePort.hasConversionSource(start, end, tx),
           ]);
         const state: QuestTaskStateInspection = {
           has_outbox: Boolean(
@@ -108,18 +77,27 @@ export class QuestTaskStateInspectorService implements QuestTaskStateInspector {
             accountSource ||
             conversionSource,
           ),
-          has_progress: Boolean(hasProgress),
-          has_award: Boolean(hasAward),
+          has_progress: hasProgress,
+          has_award: hasAward,
         };
-        result = await operation(state, session);
-        completed = true;
+        try {
+          return await operation(state, session);
+        } catch (error) {
+          operationError = error;
+          throw error;
+        }
       });
-    } finally {
-      await session.endSession();
+    } catch (error) {
+      // Native-session callers receive the same error the edit raised, after
+      // the transaction runner has finished rolling back.
+      if (
+        error instanceof DuplicateKeyError &&
+        operationError !== undefined &&
+        error.cause === operationError
+      ) {
+        throw operationError;
+      }
+      throw error;
     }
-    if (!completed) {
-      throw new Error('Quest task-v2 config transaction produced no outcome.');
-    }
-    return result;
   }
 }
