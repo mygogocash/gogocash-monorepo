@@ -2220,8 +2220,9 @@ function readInboxThread(segments: string[], path: string): MockApiResult {
  * Today's `send`, through the classic store (201, as the API's POST). A
  * `client_request_id` that is not a UUID v4 is refused first, as the API's
  * pipe refuses it. D10: a Messenger chat past its reply window that is linked
- * to a member answers as sent to the member's in-app chat; the mock does not
- * store that reply and does not model the LINE route.
+ * to a member answers `deliveredVia: "in_app"` and records the reply on the
+ * Messenger chat (#4273 call 2B), as the API does; the mock does not create
+ * the member's in-app chat and does not model the LINE route.
  */
 function sendInboxReply(
   segments: string[],
@@ -2236,7 +2237,14 @@ function sendInboxReply(
   const threadId = decodeId(segments[2] ?? "");
   const view = classicView(threadId);
   if (!view) return threadMissing(path);
-  const res = mockCustomerInboxWrite(segments, body);
+  const first = mockCustomerInboxWrite(segments, body);
+  const late =
+    first?.status === 403 &&
+    view.thread.channel === "messenger" &&
+    view.thread.linked;
+  const res = late
+    ? mockCustomerInboxWrite(segments, body, { lateMessengerRoute: true })
+    : first;
   if (res?.status === 200) {
     const sent = res.body as ClassicSent;
     const claim = typeof requestId === "string" ? requestId : sent.messageId;
@@ -2246,24 +2254,7 @@ function sendInboxReply(
       messageId: sent.messageId,
       deliveryState: sent.deliveryState,
       duplicate: sent.duplicate,
-      deliveredVia: view.thread.channel,
-    };
-    return ok(answer, 201);
-  }
-  const late =
-    res?.status === 403 &&
-    view.thread.channel === "messenger" &&
-    view.thread.linked;
-  if (late) {
-    inboxSequence += 1;
-    const id = `mock-fallback-${inboxSequence}`;
-    const answer: AdminV2InboxSendResult = {
-      ok: true,
-      providerMessageId: id,
-      messageId: id,
-      deliveryState: "sent",
-      duplicate: false,
-      deliveredVia: "in_app",
+      ...(late ? { deliveredVia: "in_app" as const } : {}),
     };
     return ok(answer, 201);
   }

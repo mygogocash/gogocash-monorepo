@@ -23,6 +23,8 @@ const legacySpecs = [
   "src/data-access/postgres/transaction.postgres.adapter.spec.ts",
 ];
 const dualStoreSpecs = [
+  "src/admin/discover/discover.recorded.postgres.spec.ts",
+  "src/admin/search/search-terms.recorded.postgres.spec.ts",
   "src/admin/tracking-test-orders/tracking-test-orders.recorded.postgres.spec.ts",
   "src/app-chrome/app-chrome.recorded.postgres.spec.ts",
   "src/app-open-popup/app-open-popup.recorded.postgres.spec.ts",
@@ -32,10 +34,14 @@ const dualStoreSpecs = [
   "src/ops-alert/ops-alert-delivery.recorded.postgres.spec.ts",
   "src/ops-alert/partner-order-notice.recorded.postgres.spec.ts",
   "src/ops-alert/scheduler-health.recorded.postgres.spec.ts",
+  "src/ops-alert/shop-orders-watch-runs.recorded.postgres.spec.ts",
+  "src/ops-alert/untagged-order-alert-settings.recorded.postgres.spec.ts",
 ];
 // Real Postgres specs in the same folders as the dual-store ones, so that an
 // exclusion by folder instead of by file fails the discovery test.
 const siblingPostgresSpecs = [
+  "src/admin/discover/discover-section.port.contract.postgres.spec.ts",
+  "src/admin/search/search-terms.port.contract.postgres.spec.ts",
   "src/admin/tracking-test-orders/tracking-test-orders.port.contract.postgres.spec.ts",
   "src/app-chrome/app-chrome.port.contract.postgres.spec.ts",
   "src/app-open-popup/app-open-popup.port.contract.postgres.spec.ts",
@@ -44,6 +50,8 @@ const siblingPostgresSpecs = [
   "src/ops-alert/ops-alert-delivery.port.contract.postgres.spec.ts",
   "src/ops-alert/partner-order-notice.port.contract.postgres.spec.ts",
   "src/ops-alert/scheduler-health.port.contract.postgres.spec.ts",
+  "src/ops-alert/shop-orders-watch-runs.port.contract.postgres.spec.ts",
+  "src/ops-alert/untagged-order-alert-settings.port.contract.postgres.spec.ts",
 ];
 // Names a widened suffix would take: no dot before "postgres", and an e2e
 // spec that is not a Postgres one.

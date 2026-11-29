@@ -196,6 +196,46 @@ describe('admin-activity-read', () => {
     expect(JSON.stringify(metadata)).not.toContain('alice@example.com');
   });
 
+  it('sanitizeReadMetadata > given thread_ids > then keeps hex ids only, deduped and capped, and drops anything else (#4273 call 5A)', () => {
+    const hex = (n: number) => n.toString(16).padStart(24, '0');
+    expect(
+      sanitizeReadMetadata({
+        thread_ids: [
+          hex(1),
+          hex(1),
+          'U1234567890abcdef1234567890abcdef',
+          '0812345678',
+          'hello world',
+          hex(2),
+        ],
+      }),
+    ).toEqual({ thread_ids: [hex(1), hex(2)] });
+    expect(
+      (
+        sanitizeReadMetadata({
+          thread_ids: Array.from({ length: 250 }, (_, i) => hex(i + 1)),
+        }).thread_ids as string[]
+      ).length,
+    ).toBe(200);
+    expect(sanitizeReadMetadata({ thread_ids: 'not-a-list' })).toEqual({});
+    expect(sanitizeReadMetadata({ thread_ids: [] })).toEqual({});
+  });
+
+  it('buildReadMetadata > given thread_ids > then records them beside the subjects, never the search words (#4273 call 5A)', () => {
+    const metadata = buildReadMetadata({
+      search: 'U1234567890abcdef1234567890abcdef',
+      result: [{ user_id: 'aaaaaaaaaaaaaaaaaaaaaaaa' }],
+      subjectField: 'user_id',
+      threadIds: ['cccccccccccccccccccccccc'],
+    });
+    expect(metadata).toMatchObject({
+      subject_ids: ['aaaaaaaaaaaaaaaaaaaaaaaa'],
+      thread_ids: ['cccccccccccccccccccccccc'],
+    });
+    expect(JSON.stringify(metadata)).not.toContain('U1234567890abcdef');
+    expect(buildReadMetadata({ result: [] })).not.toHaveProperty('thread_ids');
+  });
+
   it('isAdminReadAction > accepts the closed list and rejects mutation actions', () => {
     expect(isAdminReadAction('user.list_viewed')).toBe(true);
     expect(isAdminReadAction('notification.email_list_viewed')).toBe(true);

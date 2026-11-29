@@ -485,6 +485,8 @@ describeBoth(
     });
 
     it('make recorded-worker heartbeat stale', async () => {
+      // Copied from the Mongo spec. This replay never writes that collection,
+      // so the update matches nothing. The next step reads the PostgreSQL row.
       await connection()
         .collection('scheduler_heartbeats')
         .updateOne(
@@ -813,6 +815,7 @@ describeBoth(
       play('40-ops-daily-report-sending', job('daily-report')));
 
     it('refresh the heartbeat so the next digest still has one live owner', async () => {
+      // Same as the stale seed: the Mongo update matches nothing here.
       await connection()
         .collection('scheduler_heartbeats')
         .updateOne(
@@ -826,6 +829,7 @@ describeBoth(
       play('46-healthy-digest-failed-flow', job('healthy-digest')));
 
     it('seed a second fresh heartbeat', async () => {
+      // The Mongo insert is unread. The watchdog reads the PostgreSQL row.
       await connection()
         .collection('scheduler_heartbeats')
         .insertOne({

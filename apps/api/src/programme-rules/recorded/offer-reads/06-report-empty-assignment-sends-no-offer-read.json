@@ -1,0 +1,20 @@
+{
+  "call": {
+    "method": "06-report-empty-assignment-sends-no-offer-read"
+  },
+  "output": {
+    "generated_at": "2026-11-15T05:00:00.000Z",
+    "truncated": false,
+    "counts": {
+      "live": 0,
+      "prohibits_cashback": 0,
+      "no_rules": 0,
+      "terms_changed": 0,
+      "recheck_due": 0
+    },
+    "rows": []
+  },
+  "effects": {
+    "commands": []
+  }
+}
