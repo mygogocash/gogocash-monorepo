@@ -405,20 +405,13 @@ type Stored = Record<TextColumn, string | null> & {
 type Cell = string | boolean | null;
 type Written = Record<string, Cell>;
 
-/** What an omitted column stores: the Mongoose write-time default, or null. */
+/** An omitted FeeRate column is missing: null. `extra` defaults to `{}`. */
 function blank(overrides: Partial<Stored> = {}): Stored {
   const row = Object.fromEntries(
     TEXT_COLUMNS.map((column) => [column, null]),
   ) as Stored;
-  row.withdraw_regions = [];
+  row.withdraw_regions = null;
   row.extra = {};
-  row.global_max_cap_mode = 'percent';
-  row.global_max_cap_percent = '0';
-  row.global_max_cap_amount = '0';
-  row.global_max_cap_currency = 'THB';
-  row.withdraw_processing_days_min = '3';
-  row.withdraw_processing_days_max = '5';
-  row.referral_bonus_percent = '10';
   return { ...row, ...overrides };
 }
 
@@ -513,7 +506,7 @@ describeLive('fee_rates on PostgreSQL (#6420 Part 1a)', () => {
     );
   });
 
-  it('pins each Mongoose write default, and an explicit null stays null', async () => {
+  it('has no column default: a Mongoose default is not stored for an omitted column', async () => {
     const defaults = await pool.query<{ column: string; expression: string }>(
       `SELECT a.attname AS column, pg_get_expr(d.adbin, d.adrelid) AS expression
          FROM pg_attribute a
@@ -527,44 +520,9 @@ describeLive('fee_rates on PostgreSQL (#6420 Part 1a)', () => {
     );
     expect(defaults.rows).toEqual([
       { column: 'extra', expression: "'{}'::jsonb" },
-      { column: 'global_max_cap_amount', expression: '0' },
-      { column: 'global_max_cap_currency', expression: "'THB'::text" },
-      { column: 'global_max_cap_mode', expression: "'percent'::text" },
-      { column: 'global_max_cap_percent', expression: '0' },
-      { column: 'referral_bonus_percent', expression: '10' },
-      { column: 'withdraw_processing_days_max', expression: '5' },
-      { column: 'withdraw_processing_days_min', expression: '3' },
-      { column: 'withdraw_regions', expression: "'[]'::jsonb" },
     ]);
     await insert(pool, schema, { id: ID_LOW });
     expect(await readRows(pool, schema)).toEqual([blank({ id: ID_LOW })]);
-    await pool.query(`DELETE FROM ${q(schema)}.fee_rates`);
-    await insert(pool, schema, {
-      id: ID_LOW,
-      withdraw_regions: null,
-      global_max_cap_mode: null,
-      global_max_cap_percent: null,
-      global_max_cap_amount: null,
-      global_max_cap_currency: null,
-      withdraw_processing_days_min: null,
-      withdraw_processing_days_max: null,
-      referral_bonus_percent: null,
-      referral_bonus_percent_stored: true,
-    });
-    expect(await readRows(pool, schema)).toEqual([
-      blank({
-        id: ID_LOW,
-        withdraw_regions: null,
-        global_max_cap_mode: null,
-        global_max_cap_percent: null,
-        global_max_cap_amount: null,
-        global_max_cap_currency: null,
-        withdraw_processing_days_min: null,
-        withdraw_processing_days_max: null,
-        referral_bonus_percent: null,
-        referral_bonus_percent_stored: 'true',
-      }),
-    ]);
   });
 
   it('has the id primary key and the row_id unique key, and no other index', async () => {

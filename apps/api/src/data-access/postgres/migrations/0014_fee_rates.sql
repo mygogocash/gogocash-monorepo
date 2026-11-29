@@ -15,13 +15,13 @@
 --   `admin-offer-review` stores a lower id after the first row and expects
 --   the first row. The copy from MongoDB inserts rows in natural order.
 -- - Every FeeRate path is `required: false`, so every one of those columns
---   is nullable. An explicit NULL stays NULL.
--- - A Mongoose default that the schema fills at write time is a SQL DEFAULT:
---   `withdraw_regions` [], `global_max_cap_mode` 'percent', the two global
---   Max cap numbers 0, `global_max_cap_currency` 'THB', processing days 3
---   and 5, and `referral_bonus_percent` 10. Omitting the column stores the
---   default. A region rule's `max_cap_*` defaults live inside the jsonb
---   array; the column default does not fill them.
+--   is nullable. Null is a field that is not stored (0005). An explicit
+--   NULL stays NULL. A Mongoose default stays with the writer: omitting
+--   `withdraw_regions`, `global_max_cap_mode`, the two global Max cap
+--   numbers, `global_max_cap_currency`, the processing-day bounds or
+--   `referral_bonus_percent` stores null, not [], 'percent', 0, 'THB',
+--   3, 5 or 10. The API fills those. A region rule's `max_cap_*` defaults
+--   stay with the writer too.
 -- - `system`, `max_cap` and `referral_bonus_percent` keep a presence marker
 --   and a kind plus a raw text column. The marker is true when the field
 --   was stored, including a stored null, and null when the field is missing.
@@ -75,15 +75,15 @@ CREATE TABLE fee_rates (
   max_cap_stored boolean,
   max_cap_kind text,
   max_cap_raw text,
-  withdraw_regions jsonb DEFAULT '[]'::jsonb,
-  global_max_cap_mode text COLLATE "C" DEFAULT 'percent',
-  global_max_cap_percent exact_decimal DEFAULT 0,
+  withdraw_regions jsonb,
+  global_max_cap_mode text COLLATE "C",
+  global_max_cap_percent exact_decimal,
   global_max_cap_percent_kind text,
   global_max_cap_percent_raw text,
-  global_max_cap_amount exact_decimal DEFAULT 0,
+  global_max_cap_amount exact_decimal,
   global_max_cap_amount_kind text,
   global_max_cap_amount_raw text,
-  global_max_cap_currency text COLLATE "C" DEFAULT 'THB',
+  global_max_cap_currency text COLLATE "C",
   global_withdraw_fee exact_decimal,
   global_withdraw_fee_kind text,
   global_withdraw_fee_raw text,
@@ -91,9 +91,9 @@ CREATE TABLE fee_rates (
   global_minimum_withdraw_kind text,
   global_minimum_withdraw_raw text,
   global_withdraw_currency text COLLATE "C",
-  withdraw_processing_days_min integer DEFAULT 3,
-  withdraw_processing_days_max integer DEFAULT 5,
-  referral_bonus_percent exact_decimal DEFAULT 10,
+  withdraw_processing_days_min integer,
+  withdraw_processing_days_max integer,
+  referral_bonus_percent exact_decimal,
   referral_bonus_percent_stored boolean,
   referral_bonus_percent_kind text,
   referral_bonus_percent_raw text,
@@ -234,7 +234,7 @@ CREATE TABLE fee_rates (
       referral_bonus_percent_stored IS NULL
       AND referral_bonus_percent_kind IS NULL
       AND referral_bonus_percent_raw IS NULL
-      AND referral_bonus_percent = 10
+      AND referral_bonus_percent IS NULL
     )
     OR (
       referral_bonus_percent_stored IS TRUE

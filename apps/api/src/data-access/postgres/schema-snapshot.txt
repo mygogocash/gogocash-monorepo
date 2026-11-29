@@ -251,15 +251,15 @@ table fee_rates
   column max_cap_stored boolean
   column max_cap_kind text
   column max_cap_raw text
-  column withdraw_regions jsonb DEFAULT '[]'::jsonb
-  column global_max_cap_mode text COLLATE "C" DEFAULT 'percent'::text
-  column global_max_cap_percent exact_decimal DEFAULT 0
+  column withdraw_regions jsonb
+  column global_max_cap_mode text COLLATE "C"
+  column global_max_cap_percent exact_decimal
   column global_max_cap_percent_kind text
   column global_max_cap_percent_raw text
-  column global_max_cap_amount exact_decimal DEFAULT 0
+  column global_max_cap_amount exact_decimal
   column global_max_cap_amount_kind text
   column global_max_cap_amount_raw text
-  column global_max_cap_currency text COLLATE "C" DEFAULT 'THB'::text
+  column global_max_cap_currency text COLLATE "C"
   column global_withdraw_fee exact_decimal
   column global_withdraw_fee_kind text
   column global_withdraw_fee_raw text
@@ -267,9 +267,9 @@ table fee_rates
   column global_minimum_withdraw_kind text
   column global_minimum_withdraw_raw text
   column global_withdraw_currency text COLLATE "C"
-  column withdraw_processing_days_min integer DEFAULT 3
-  column withdraw_processing_days_max integer DEFAULT 5
-  column referral_bonus_percent exact_decimal DEFAULT 10
+  column withdraw_processing_days_min integer
+  column withdraw_processing_days_max integer
+  column referral_bonus_percent exact_decimal
   column referral_bonus_percent_stored boolean
   column referral_bonus_percent_kind text
   column referral_bonus_percent_raw text
@@ -293,7 +293,7 @@ table fee_rates
   constraint fee_rates_minimum_withdraw_usd_text CHECK (minimum_withdraw_usd_raw IS NULL AND minimum_withdraw_usd_kind IS DISTINCT FROM 'text'::text OR minimum_withdraw_usd_kind = 'text'::text AND minimum_withdraw_usd IS NULL AND minimum_withdraw_usd_raw IS NOT NULL)
   constraint fee_rates_pkey PRIMARY KEY (id)
   constraint fee_rates_referral_bonus_percent_stored_flag CHECK (referral_bonus_percent_stored IS NOT FALSE)
-  constraint fee_rates_referral_bonus_percent_stored_with_value CHECK (referral_bonus_percent_stored IS NULL AND referral_bonus_percent_kind IS NULL AND referral_bonus_percent_raw IS NULL AND referral_bonus_percent::numeric = 10::numeric OR referral_bonus_percent_stored IS TRUE AND referral_bonus_percent IS NOT NULL AND referral_bonus_percent_raw IS NULL AND (referral_bonus_percent_kind IS NULL OR referral_bonus_percent_kind = 'number'::text) OR referral_bonus_percent_stored IS TRUE AND referral_bonus_percent IS NULL AND referral_bonus_percent_raw IS NULL AND (referral_bonus_percent_kind IS NULL OR referral_bonus_percent_kind = 'null'::text) OR referral_bonus_percent_stored IS TRUE AND referral_bonus_percent_kind = 'text'::text AND referral_bonus_percent IS NULL AND referral_bonus_percent_raw IS NOT NULL)
+  constraint fee_rates_referral_bonus_percent_stored_with_value CHECK (referral_bonus_percent_stored IS NULL AND referral_bonus_percent_kind IS NULL AND referral_bonus_percent_raw IS NULL AND referral_bonus_percent IS NULL OR referral_bonus_percent_stored IS TRUE AND referral_bonus_percent IS NOT NULL AND referral_bonus_percent_raw IS NULL AND (referral_bonus_percent_kind IS NULL OR referral_bonus_percent_kind = 'number'::text) OR referral_bonus_percent_stored IS TRUE AND referral_bonus_percent IS NULL AND referral_bonus_percent_raw IS NULL AND (referral_bonus_percent_kind IS NULL OR referral_bonus_percent_kind = 'null'::text) OR referral_bonus_percent_stored IS TRUE AND referral_bonus_percent_kind = 'text'::text AND referral_bonus_percent IS NULL AND referral_bonus_percent_raw IS NOT NULL)
   constraint fee_rates_row_id_not_null NOT NULL row_id
   constraint fee_rates_store_text CHECK (store_raw IS NULL AND store_kind IS DISTINCT FROM 'text'::text OR store_kind = 'text'::text AND store IS NULL AND store_raw IS NOT NULL)
   constraint fee_rates_system_stored_flag CHECK (system_stored IS NOT FALSE)
