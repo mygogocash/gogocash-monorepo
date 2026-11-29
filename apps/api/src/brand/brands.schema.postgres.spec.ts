@@ -12,8 +12,8 @@ import {
  *
  * Every refusal is an answer: SQLSTATE, constraint name, and the rows still
  * stored (a decoy included). A partial unique key keeps two explicit nulls.
- * Defaults are what an omitted column stores. Times are read with to_char
- * in UTC, never as a node-pg Date.
+ * Mongoose defaults stay in the API; omitted columns store NULL. Times are
+ * read with to_char in UTC, never as a node-pg Date.
  */
 const skipReason = postgresTestSkipReason();
 if (process.env.GOGOCASH_TEST_PG === '1' && skipReason !== null) {
@@ -72,8 +72,8 @@ const ROUTE_COLUMNS = [
 
 type BrandColumn = (typeof BRAND_COLUMNS)[number];
 type RouteColumn = (typeof ROUTE_COLUMNS)[number];
-type BrandRow = Partial<Record<BrandColumn, unknown>> & { id: string };
-type RouteRow = Partial<Record<RouteColumn, unknown>> & { id: string };
+type BrandRow = Partial<Record<BrandColumn, unknown>> & { id: string | null };
+type RouteRow = Partial<Record<RouteColumn, unknown>> & { id: string | null };
 type SqlAnswer = { code: string; constraint: string };
 
 const JSONB = new Set<string>([
@@ -518,7 +518,7 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
     );
   });
 
-  it('names the not-null constraints, including brand_routes.priority', async () => {
+  it('names only the required identity and country not-null constraints', async () => {
     const result = await pool.query(
       `SELECT t.relname AS table, c.conname AS name
          FROM pg_constraint c
@@ -533,10 +533,8 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
     expect(result.rows).toEqual([
       { table: 'brand_routes', name: 'brand_routes_brand_id_not_null' },
       { table: 'brand_routes', name: 'brand_routes_country_not_null' },
-      { table: 'brand_routes', name: 'brand_routes_enabled_not_null' },
       { table: 'brand_routes', name: 'brand_routes_id_not_null' },
       { table: 'brand_routes', name: 'brand_routes_integration_id_not_null' },
-      { table: 'brand_routes', name: 'brand_routes_priority_not_null' },
       { table: 'brands', name: 'brands_id_not_null' },
     ]);
   });
@@ -585,14 +583,16 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
     ]);
   });
 
-  it('fills the Mongoose defaults when the column is omitted, and leaves every other column null', async () => {
-    await insert('brands', { id: hex(2) });
-    await insert('brand_routes', {
-      id: hex(101),
-      brand_id: hex(201),
-      integration_id: hex(301),
-      country: 'TH',
-    });
+  it('stores NULL for every omitted optional column, without applying API defaults', async () => {
+    await kept(() => insert('brands', { id: hex(2) }));
+    await kept(() =>
+      insert('brand_routes', {
+        id: hex(101),
+        brand_id: hex(201),
+        integration_id: hex(301),
+        country: 'TH',
+      }),
+    );
     expect(await counts()).toEqual({ brands: 1, brand_routes: 1 });
     expect((await brands())[0]).toEqual({
       id: hex(2),
@@ -600,7 +600,7 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       brand_slug: null,
       former_slugs: null,
       default_country: null,
-      is_global: false,
+      is_global: null,
       countries: null,
       logo: null,
       logo_asset: null,
@@ -609,17 +609,17 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       banner: null,
       banner_asset: null,
       description: null,
-      categories: [],
+      categories: null,
       shop_slug: null,
-      shop_status: 'draft',
-      shop_visible: false,
-      fulfillment_owner: 'gogocash',
+      shop_status: null,
+      shop_visible: null,
+      fulfillment_owner: null,
       support_email: null,
       support_url: null,
       return_policy: null,
       shipping_policy: null,
-      disabled: false,
-      route_mode: 'legacy',
+      disabled: null,
+      route_mode: null,
       main_links: null,
       program_orders: null,
       switched_off: null,
@@ -631,14 +631,14 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       brand_id: hex(201),
       integration_id: hex(301),
       country: 'TH',
-      priority: 100,
-      enabled: true,
+      priority: null,
+      enabled: null,
       created_at: null,
       updated_at: null,
     });
   });
 
-  it('keeps an explicit null where a default would have filled a value', async () => {
+  it('keeps explicit NULL for API-defaulted brand and route fields', async () => {
     await insert('brands', {
       id: hex(2),
       is_global: null,
@@ -649,7 +649,21 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       disabled: null,
       route_mode: null,
     });
-    expect(await counts()).toEqual({ brands: 1, brand_routes: 0 });
+    await kept(() =>
+      insert('brand_routes', {
+        id: hex(101),
+        brand_id: hex(201),
+        integration_id: hex(301),
+        country: 'TH',
+        priority: null,
+        enabled: null,
+      }),
+    );
+    expect(await counts()).toEqual({ brands: 1, brand_routes: 1 });
+    expect((await routes())[0]).toMatchObject({
+      priority: null,
+      enabled: null,
+    });
     expect((await brands())[0]).toMatchObject({
       is_global: null,
       categories: null,
@@ -671,21 +685,6 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       'an uppercase brand id',
       () => insert('brands', { id: 'AAAAAAAAAAAAAAAAAAAAAAAA' }),
       { code: '23514', constraint: 'brands_id_objectid' },
-    ],
-    [
-      'a shop_status outside the enum',
-      () => insert('brands', { id: hex(2), shop_status: 'live' }),
-      { code: '23514', constraint: 'brands_shop_status' },
-    ],
-    [
-      'a fulfillment_owner outside the enum',
-      () => insert('brands', { id: hex(2), fulfillment_owner: 'merchant' }),
-      { code: '23514', constraint: 'brands_fulfillment_owner' },
-    ],
-    [
-      'a route_mode outside the enum',
-      () => insert('brands', { id: hex(2), route_mode: 'priority' }),
-      { code: '23514', constraint: 'brands_route_mode' },
     ],
     [
       'a main_links value that is not an array',
@@ -786,59 +785,319 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       { code: '23514', constraint: 'brand_routes_integration_id_objectid' },
     ],
     [
-      'a country longer than 120 characters',
-      () =>
-        insert('brand_routes', {
-          id: hex(101),
-          brand_id: hex(201),
-          integration_id: hex(301),
-          country: 'x'.repeat(121),
-        }),
-      { code: '23514', constraint: 'brand_routes_country_length' },
+      'a null main_links offer_id',
+      () => insert('brands', { id: hex(2), main_links: [{ offer_id: null }] }),
+      { code: '23514', constraint: 'brands_main_links_shape' },
     ],
     [
-      'an empty country',
-      () =>
-        insert('brand_routes', {
-          id: hex(101),
-          brand_id: hex(201),
-          integration_id: hex(301),
-          country: '',
-        }),
-      { code: '23514', constraint: 'brand_routes_country_length' },
+      'an array as a main_links entry',
+      () => insert('brands', { id: hex(2), main_links: [[]] }),
+      { code: '23514', constraint: 'brands_main_links_shape' },
     ],
     [
-      'a negative priority',
+      'a null program_orders offer_ids element',
+      () =>
+        insert('brands', {
+          id: hex(2),
+          program_orders: [{ offer_ids: [null] }],
+        }),
+      { code: '23514', constraint: 'brands_program_orders_shape' },
+    ],
+    [
+      'a non-array program_orders offer_ids',
+      () =>
+        insert('brands', {
+          id: hex(2),
+          program_orders: [{ offer_ids: 'not-an-array' }],
+        }),
+      { code: '23514', constraint: 'brands_program_orders_shape' },
+    ],
+    [
+      'an array as a program_orders entry',
+      () => insert('brands', { id: hex(2), program_orders: [[]] }),
+      { code: '23514', constraint: 'brands_program_orders_shape' },
+    ],
+    [
+      'a scalar program_orders entry',
+      () => insert('brands', { id: hex(2), program_orders: [7] }),
+      { code: '23514', constraint: 'brands_program_orders_shape' },
+    ],
+    // jsonb renders 1e23 as 24 digits, which satisfies the id regex.
+    // These numbers isolate the string-type guards from the regex guards.
+    [
+      'a 24-digit numeric main_links offer_id',
+      () => insert('brands', { id: hex(2), main_links: [{ offer_id: 1e23 }] }),
+      { code: '23514', constraint: 'brands_main_links_shape' },
+    ],
+    [
+      'a 24-digit numeric program_orders offer_ids element',
+      () =>
+        insert('brands', {
+          id: hex(2),
+          program_orders: [{ offer_ids: [1e23] }],
+        }),
+      { code: '23514', constraint: 'brands_program_orders_shape' },
+    ],
+    [
+      'a 24-digit numeric in_use_offer_id',
+      () =>
+        insert('brands', {
+          id: hex(2),
+          program_orders: [{ in_use_offer_id: 1e23 }],
+        }),
+      { code: '23514', constraint: 'brands_program_orders_shape' },
+    ],
+    [
+      'a numeric in_use_offer_id',
+      () =>
+        insert('brands', {
+          id: hex(2),
+          program_orders: [{ in_use_offer_id: 7 }],
+        }),
+      { code: '23514', constraint: 'brands_program_orders_shape' },
+    ],
+    [
+      'a prefixed brand id',
+      () => insert('brands', { id: 'x' + hex(311) }),
+      { code: '23514', constraint: 'brands_id_objectid' },
+    ],
+    [
+      'a prefixed route id',
       () =>
         insert('brand_routes', {
-          id: hex(101),
+          id: 'x' + hex(311),
           brand_id: hex(201),
           integration_id: hex(301),
           country: 'TH',
-          priority: -1,
         }),
-      { code: '23514', constraint: 'brand_routes_priority_min' },
+      { code: '23514', constraint: 'brand_routes_id_objectid' },
     ],
     [
-      'a null priority',
+      'a prefixed route brand_id',
+      () =>
+        insert('brand_routes', {
+          id: hex(101),
+          brand_id: 'x' + hex(311),
+          integration_id: hex(301),
+          country: 'TH',
+        }),
+      { code: '23514', constraint: 'brand_routes_brand_id_objectid' },
+    ],
+    [
+      'a prefixed route integration_id',
       () =>
         insert('brand_routes', {
           id: hex(101),
           brand_id: hex(201),
+          integration_id: 'x' + hex(311),
+          country: 'TH',
+        }),
+      { code: '23514', constraint: 'brand_routes_integration_id_objectid' },
+    ],
+    [
+      'a prefixed main_links offer_id',
+      () =>
+        insert('brands', {
+          id: hex(2),
+          main_links: [{ offer_id: 'x' + hex(311) }],
+        }),
+      { code: '23514', constraint: 'brands_main_links_shape' },
+    ],
+    [
+      'a prefixed program_orders offer_ids',
+      () =>
+        insert('brands', {
+          id: hex(2),
+          program_orders: [{ offer_ids: ['x' + hex(311)] }],
+        }),
+      { code: '23514', constraint: 'brands_program_orders_shape' },
+    ],
+    [
+      'a prefixed program_orders in_use_offer_id',
+      () =>
+        insert('brands', {
+          id: hex(2),
+          program_orders: [{ in_use_offer_id: 'x' + hex(311) }],
+        }),
+      { code: '23514', constraint: 'brands_program_orders_shape' },
+    ],
+    [
+      'a suffixed brand id',
+      () => insert('brands', { id: hex(311) + 'x' }),
+      { code: '23514', constraint: 'brands_id_objectid' },
+    ],
+    [
+      'a suffixed route id',
+      () =>
+        insert('brand_routes', {
+          id: hex(311) + 'x',
+          brand_id: hex(201),
           integration_id: hex(301),
           country: 'TH',
-          priority: null,
         }),
-      // Not-null puts the column on `column`, which the test pool drops, so
-      // the driver answer has the SQLSTATE and no constraint name. The name
-      // is pinned from the catalog below.
-      { code: '23502', constraint: '' },
+      { code: '23514', constraint: 'brand_routes_id_objectid' },
+    ],
+    [
+      'a suffixed route brand_id',
+      () =>
+        insert('brand_routes', {
+          id: hex(101),
+          brand_id: hex(311) + 'x',
+          integration_id: hex(301),
+          country: 'TH',
+        }),
+      { code: '23514', constraint: 'brand_routes_brand_id_objectid' },
+    ],
+    [
+      'a suffixed route integration_id',
+      () =>
+        insert('brand_routes', {
+          id: hex(101),
+          brand_id: hex(201),
+          integration_id: hex(311) + 'x',
+          country: 'TH',
+        }),
+      { code: '23514', constraint: 'brand_routes_integration_id_objectid' },
+    ],
+    [
+      'a suffixed main_links offer_id',
+      () =>
+        insert('brands', {
+          id: hex(2),
+          main_links: [{ offer_id: hex(311) + 'x' }],
+        }),
+      { code: '23514', constraint: 'brands_main_links_shape' },
+    ],
+    [
+      'a suffixed program_orders offer_ids',
+      () =>
+        insert('brands', {
+          id: hex(2),
+          program_orders: [{ offer_ids: [hex(311) + 'x'] }],
+        }),
+      { code: '23514', constraint: 'brands_program_orders_shape' },
+    ],
+    [
+      'a suffixed program_orders in_use_offer_id',
+      () =>
+        insert('brands', {
+          id: hex(2),
+          program_orders: [{ in_use_offer_id: hex(311) + 'x' }],
+        }),
+      { code: '23514', constraint: 'brands_program_orders_shape' },
     ],
   ])('refuses %s', async (_label, run, answer) => {
     await withDecoy();
     expect(await caught(run)).toEqual(answer);
     expect(await counts()).toEqual({ brands: 1, brand_routes: 0 });
     expect((await brands())[0]?.id).toBe(decoy.id);
+  });
+
+  it.each([
+    ['shop_status', 'live'],
+    ['fulfillment_owner', 'merchant'],
+    ['route_mode', 'priority'],
+  ] as const)('keeps %s outside the API enum', async (column, value) => {
+    await withDecoy();
+    await kept(() => insert('brands', { id: hex(2), [column]: value }));
+    expect(await counts()).toEqual({ brands: 2, brand_routes: 0 });
+    expect((await brands()).find((row) => row.id === hex(2))?.[column]).toBe(
+      value,
+    );
+    expect((await brands()).find((row) => row.id === decoy.id)).toMatchObject(
+      decoy,
+    );
+  });
+
+  it.each([
+    ['a country longer than 120 characters', 'x'.repeat(121), 100],
+    ['an empty country', '', 100],
+    ['a negative priority', 'TH', -1],
+    ['a fractional legacy priority', 'TH', 0.5],
+    ['a priority above the integer range', 'TH', 2147483648],
+    ['a priority at the largest finite Number', 'TH', Number.MAX_VALUE],
+  ] as const)(
+    'keeps %s with validation left to the API',
+    async (_label, country, priority) => {
+      await withDecoy();
+      await kept(() =>
+        insert('brand_routes', {
+          id: hex(101),
+          brand_id: hex(201),
+          integration_id: hex(301),
+          country,
+          priority,
+        }),
+      );
+      expect(await counts()).toEqual({ brands: 1, brand_routes: 1 });
+      expect((await routes())[0]).toMatchObject({
+        country,
+        priority,
+        enabled: null,
+      });
+      expect((await brands())[0]).toMatchObject(decoy);
+    },
+  );
+
+  it('leaves omitted switch flags outside equality-filtered readers', async () => {
+    await kept(() => insert('brands', { id: hex(2) }));
+    await kept(() => insert('brands', { id: hex(3), disabled: false }));
+    await kept(() =>
+      insert('brand_routes', {
+        id: hex(101),
+        brand_id: hex(2),
+        integration_id: hex(301),
+        country: 'TH',
+      }),
+    );
+    await kept(() =>
+      insert('brand_routes', {
+        id: hex(102),
+        brand_id: hex(2),
+        integration_id: hex(302),
+        country: 'TH',
+        enabled: true,
+      }),
+    );
+    expect(await counts()).toEqual({ brands: 2, brand_routes: 2 });
+    expect(
+      (
+        await pool.query(
+          `SELECT id FROM ${quoteIdent(schema)}.brands WHERE disabled = false ORDER BY id`,
+        )
+      ).rows,
+    ).toEqual([{ id: hex(3) }]);
+    expect(
+      (
+        await pool.query(
+          `SELECT id FROM ${quoteIdent(schema)}.brand_routes WHERE enabled = true ORDER BY id`,
+        )
+      ).rows,
+    ).toEqual([{ id: hex(102) }]);
+  });
+
+  it.each([
+    ['brands', 'id'],
+    ['brand_routes', 'id'],
+    ['brand_routes', 'brand_id'],
+    ['brand_routes', 'integration_id'],
+    ['brand_routes', 'country'],
+  ] as const)('refuses NULL in %s.%s with 23502', async (table, column) => {
+    await withDecoy();
+    const row =
+      table === 'brands'
+        ? { id: hex(2) }
+        : {
+            id: hex(101),
+            brand_id: hex(201),
+            integration_id: hex(301),
+            country: 'TH',
+          };
+    expect(
+      await caught(() => insert(table, { ...row, [column]: null })),
+    ).toEqual({ code: '23502', constraint: '' });
+    expect(await counts()).toEqual({ brands: 1, brand_routes: 0 });
+    expect((await brands())[0]).toMatchObject(decoy);
   });
 
   it('keeps a null main_links entry, a null program order, and a null in_use_offer_id', async () => {
@@ -868,15 +1127,16 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
     expect((await brands())[0]).toMatchObject({ shop_status: 'archived' });
   });
 
-  it("records each column's type, null rule and default", async () => {
+  it("records each column's type, null rule, collation and lack of default", async () => {
     const result = await pool.query(
       `SELECT t.relname AS table, a.attname AS column,
               format_type(a.atttypid, a.atttypmod) AS type,
-              a.attnotnull AS not_null,
+              a.attnotnull AS not_null, coll.collname AS collation,
               pg_get_expr(d.adbin, d.adrelid) AS "default"
          FROM pg_attribute a
          JOIN pg_class t ON t.oid = a.attrelid
          JOIN pg_namespace n ON n.oid = t.relnamespace
+         LEFT JOIN pg_collation coll ON coll.oid = a.attcollation
          LEFT JOIN pg_attrdef d
            ON d.adrelid = a.attrelid AND d.adnum = a.attnum
         WHERE n.nspname = $1
@@ -897,6 +1157,7 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       column: name,
       type,
       not_null: notNull,
+      collation: type === 'text' || type === 'text[]' ? 'C' : null,
       default: fallback,
     });
     expect(result.rows).toEqual([
@@ -904,8 +1165,8 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       column('brand_routes', 'brand_id', 'text', true),
       column('brand_routes', 'integration_id', 'text', true),
       column('brand_routes', 'country', 'text', true),
-      column('brand_routes', 'priority', 'integer', true, '100'),
-      column('brand_routes', 'enabled', 'boolean', true, 'true'),
+      column('brand_routes', 'priority', 'double precision', false),
+      column('brand_routes', 'enabled', 'boolean', false),
       column('brand_routes', 'created_at', 'timestamp with time zone', false),
       column('brand_routes', 'updated_at', 'timestamp with time zone', false),
       column('brands', 'id', 'text', true),
@@ -913,7 +1174,7 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       column('brands', 'brand_slug', 'text', false),
       column('brands', 'former_slugs', 'text[]', false),
       column('brands', 'default_country', 'text', false),
-      column('brands', 'is_global', 'boolean', false, 'false'),
+      column('brands', 'is_global', 'boolean', false),
       column('brands', 'countries', 'text[]', false),
       column('brands', 'logo', 'text', false),
       column('brands', 'logo_asset', 'jsonb', false),
@@ -922,17 +1183,17 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       column('brands', 'banner', 'text', false),
       column('brands', 'banner_asset', 'jsonb', false),
       column('brands', 'description', 'text', false),
-      column('brands', 'categories', 'text[]', false, "'{}'::text[]"),
+      column('brands', 'categories', 'text[]', false),
       column('brands', 'shop_slug', 'text', false),
-      column('brands', 'shop_status', 'text', false, "'draft'::text"),
-      column('brands', 'shop_visible', 'boolean', false, 'false'),
-      column('brands', 'fulfillment_owner', 'text', false, "'gogocash'::text"),
+      column('brands', 'shop_status', 'text', false),
+      column('brands', 'shop_visible', 'boolean', false),
+      column('brands', 'fulfillment_owner', 'text', false),
       column('brands', 'support_email', 'text', false),
       column('brands', 'support_url', 'text', false),
       column('brands', 'return_policy', 'text', false),
       column('brands', 'shipping_policy', 'text', false),
-      column('brands', 'disabled', 'boolean', false, 'false'),
-      column('brands', 'route_mode', 'text', false, "'legacy'::text"),
+      column('brands', 'disabled', 'boolean', false),
+      column('brands', 'route_mode', 'text', false),
       column('brands', 'main_links', 'jsonb', false),
       column('brands', 'program_orders', 'jsonb', false),
       column('brands', 'switched_off', 'jsonb', false),
@@ -943,14 +1204,16 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
 
   it('keeps a country of 120 characters and a priority of 0', async () => {
     const country = 'y'.repeat(120);
-    await insert('brand_routes', {
-      id: hex(101),
-      brand_id: hex(201),
-      integration_id: hex(301),
-      country,
-      priority: 0,
-      enabled: false,
-    });
+    await kept(() =>
+      insert('brand_routes', {
+        id: hex(101),
+        brand_id: hex(201),
+        integration_id: hex(301),
+        country,
+        priority: 0,
+        enabled: false,
+      }),
+    );
     expect(await counts()).toEqual({ brands: 0, brand_routes: 1 });
     expect((await routes())[0]).toMatchObject({
       country,

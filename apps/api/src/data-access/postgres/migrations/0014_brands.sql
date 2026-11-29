@@ -16,16 +16,14 @@
 -- does not name (`leak`, `legacy_note`, `brand_description`, `market`) are
 -- not columns either.
 --
--- Departures from the 0005 null rule, named so a later reader can seed the
--- rows its contract already stores:
+-- Stored-shape decisions, named so a later reader can seed the rows its
+-- contract already stores. Mongoose defaults and validators stay in the API;
+-- every optional column is nullable with no SQL default (the 0005 rule):
 -- - `brand_name` and `brand_slug` are nullable even though Mongoose marks
 --   them required. Reader contracts store a brand with no slug
 --   (offer-public-cms-read, quest-task-awards) and a brand with no name
 --   (admin-top-brands). Null is a field that is not stored, and an explicit
 --   null is the same SQL NULL: no reader asserts those two shapes apart.
--- - The Mongoose defaults are SQL defaults (0005 left them to the API).
---   Omitting the column stores the default. Writing NULL keeps NULL, so a
---   seed can still record "not set" where the contract does.
 -- - `switched_off` is unconstrained jsonb. Contracts store an object, a
 --   boolean, a string or null (brand-join, brand-match). A CHECK that
 --   required the schema's object would refuse those seeds.
@@ -128,7 +126,7 @@ CREATE TABLE brands (
   brand_slug text COLLATE "C",
   former_slugs text[] COLLATE "C",
   default_country text COLLATE "C",
-  is_global boolean DEFAULT false,
+  is_global boolean,
   countries text[] COLLATE "C",
   logo text COLLATE "C",
   logo_asset jsonb,
@@ -137,17 +135,17 @@ CREATE TABLE brands (
   banner text COLLATE "C",
   banner_asset jsonb,
   description text COLLATE "C",
-  categories text[] COLLATE "C" DEFAULT '{}'::text[],
+  categories text[] COLLATE "C",
   shop_slug text COLLATE "C",
-  shop_status text COLLATE "C" DEFAULT 'draft',
-  shop_visible boolean DEFAULT false,
-  fulfillment_owner text COLLATE "C" DEFAULT 'gogocash',
+  shop_status text COLLATE "C",
+  shop_visible boolean,
+  fulfillment_owner text COLLATE "C",
   support_email text COLLATE "C",
   support_url text COLLATE "C",
   return_policy text COLLATE "C",
   shipping_policy text COLLATE "C",
-  disabled boolean DEFAULT false,
-  route_mode text COLLATE "C" DEFAULT 'legacy',
+  disabled boolean,
+  route_mode text COLLATE "C",
   main_links jsonb,
   program_orders jsonb,
   switched_off jsonb,
@@ -155,16 +153,6 @@ CREATE TABLE brands (
   updated_at timestamptz,
   CONSTRAINT brands_pkey PRIMARY KEY (id),
   CONSTRAINT brands_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'),
-  CONSTRAINT brands_shop_status CHECK (
-    shop_status IS NULL
-    OR shop_status IN ('draft', 'published', 'archived')
-  ),
-  CONSTRAINT brands_fulfillment_owner CHECK (
-    fulfillment_owner IS NULL OR fulfillment_owner IN ('gogocash')
-  ),
-  CONSTRAINT brands_route_mode CHECK (
-    route_mode IS NULL OR route_mode IN ('legacy', 'route-priority')
-  ),
   CONSTRAINT brands_logo_asset_object CHECK (
     logo_asset IS NULL OR jsonb_typeof(logo_asset) = 'object'
   ),
@@ -195,23 +183,17 @@ CREATE TABLE brand_routes (
   brand_id text COLLATE "C" NOT NULL,
   integration_id text COLLATE "C" NOT NULL,
   country text COLLATE "C" NOT NULL,
-  -- Mongoose default 100, minimum 0. `integer` refuses a value above
-  -- 2147483647 with SQLSTATE 22003. The route DTO is `@IsInt()` `@Min(0)`
-  -- with no upper bound, so the service can send one.
-  priority integer NOT NULL DEFAULT 100,
-  -- Mongoose does not mark `enabled` required. NOT NULL departs from the
-  -- 0005 rule. The service sends `dto.enabled ?? true`.
-  enabled boolean NOT NULL DEFAULT true,
+  -- Mongoose Number, with no DTO upper bound: an integer would refuse a
+  -- priority the service can write. API defaults/min/IsInt stay in the API.
+  priority double precision,
+  enabled boolean,
   created_at timestamptz,
   updated_at timestamptz,
   CONSTRAINT brand_routes_pkey PRIMARY KEY (id),
   CONSTRAINT brand_routes_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'),
   CONSTRAINT brand_routes_brand_id_objectid CHECK (brand_id ~ '^[0-9a-f]{24}$'),
   CONSTRAINT brand_routes_integration_id_objectid
-    CHECK (integration_id ~ '^[0-9a-f]{24}$'),
-  CONSTRAINT brand_routes_country_length
-    CHECK (char_length(country) BETWEEN 1 AND 120),
-  CONSTRAINT brand_routes_priority_min CHECK (priority >= 0)
+    CHECK (integration_id ~ '^[0-9a-f]{24}$')
 );
 
 -- `brand-route.schema.ts`. Not partial: every column of the key is required,
