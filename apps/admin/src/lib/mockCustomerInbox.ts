@@ -347,9 +347,15 @@ function touch(
   );
 }
 
+export type MockCustomerInboxWriteOptions = {
+  /** #4273 call 2B: a linked Messenger chat's late reply is recorded here. */
+  lateMessengerRoute?: boolean;
+};
+
 export function mockCustomerInboxWrite(
   path: string[],
   body: unknown,
+  options: MockCustomerInboxWriteOptions = {},
 ): MockResult | null {
   const [, , threadId, verb] = path;
   if (path.length !== 4 || !threadId) return null;
@@ -388,10 +394,10 @@ export function mockCustomerInboxWrite(
         message: ["body must be shorter than or equal to 5000 characters"],
       });
     }
-    if (
+    const windowClosed =
       thread.channel === "messenger" &&
-      Date.now() >= Date.parse(thread.lastInboundAt) + 24 * 60 * 60 * 1000
-    ) {
+      Date.now() >= Date.parse(thread.lastInboundAt) + 24 * 60 * 60 * 1000;
+    if (windowClosed && !options.lateMessengerRoute) {
       return err(403, { message: "Messenger 24-hour window has closed." });
     }
     const requestId = stringField(body, "client_request_id");
@@ -428,7 +434,7 @@ export function mockCustomerInboxWrite(
           deliveryKind:
             thread.channel === "line_oa"
               ? "line_push"
-              : thread.channel === "messenger"
+              : thread.channel === "messenger" && !windowClosed
                 ? "messenger_send"
                 : "in_app",
           deliveryState: "sent",
