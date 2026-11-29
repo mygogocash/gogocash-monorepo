@@ -1643,7 +1643,6 @@ describe("Admin v2 Phase 6 mock: the Customer inbox (#4380, #4273)", () => {
         messageId: "mock-out-1",
         deliveryState: "sent",
         duplicate: false,
-        deliveredVia: "line_oa",
       },
     });
     expect(
@@ -1699,9 +1698,9 @@ describe("Admin v2 Phase 6 mock: the Customer inbox (#4380, #4273)", () => {
       ),
     );
     expect(long.body).toMatchObject({
-      deliveredVia: "in_app",
       providerMessageId: `out:${SELF_SERVE}:mock-out-2`,
     });
+    expect(long.body).not.toHaveProperty("deliveredVia");
     expect(rowOf(SELF_SERVE).lastMessage).toMatchObject({
       preview: "a".repeat(120),
     });
@@ -1723,28 +1722,45 @@ describe("Admin v2 Phase 6 mock: the Customer inbox (#4380, #4273)", () => {
     expect(thread(LINE).messages).toHaveLength(1);
   });
 
-  it("I11 send (D10): a linked Messenger chat past its window goes to the in-app chat; an unlinked one is refused", () => {
-    expect(
-      answer(
-        call(
-          "POST",
-          `${INBOX}/${MESSENGER}/send`,
-          {},
-          { body: "Open Wallet, then Withdraw." },
-        ),
+  it("I11 send (D10, #4273 call 2B): a linked Messenger chat past its window goes to the in-app chat and is recorded on the Messenger chat, which leaves Waiting; an unlinked one is refused", () => {
+    const KEY = "3f6c2a1e-5b7d-4c8e-9a0b-1c2d3e4f5a6b";
+    const before = thread(MESSENGER).messages.length;
+    const late = answer(
+      call(
+        "POST",
+        `${INBOX}/${MESSENGER}/send`,
+        {},
+        { body: "Open Wallet, then Withdraw.", client_request_id: KEY },
       ),
-    ).toEqual({
+    );
+    expect(late).toEqual({
       status: 201,
       body: {
         ok: true,
-        providerMessageId: "mock-fallback-1",
-        messageId: "mock-fallback-1",
+        providerMessageId: `out:${MESSENGER}:${KEY}`,
+        messageId: expect.stringMatching(/^mock-out-/),
         deliveryState: "sent",
         duplicate: false,
         deliveredVia: "in_app",
       },
     });
-    expect(thread(MESSENGER).messages).toHaveLength(2);
+    expect(thread(MESSENGER).messages).toHaveLength(before + 1);
+    expect(thread(MESSENGER).messages.at(-1)).toMatchObject({
+      direction: "outbound",
+      body: "Open Wallet, then Withdraw.",
+      deliveryKind: "in_app",
+    });
+    expect(rowOf(MESSENGER).status).toBe("waiting_customer");
+    const retry = answer(
+      call(
+        "POST",
+        `${INBOX}/${MESSENGER}/send`,
+        {},
+        { body: "Open Wallet, then Withdraw.", client_request_id: KEY },
+      ),
+    );
+    expect(retry.body).toMatchObject({ duplicate: true });
+    expect(thread(MESSENGER).messages).toHaveLength(before + 1);
     // Only the window's 403 takes the D10 route; an empty reply is refused as today.
     expectRefusal(
       call("POST", `${INBOX}/${MESSENGER}/send`, {}, { body: "   " }),
@@ -1771,10 +1787,10 @@ describe("Admin v2 Phase 6 mock: the Customer inbox (#4380, #4273)", () => {
     );
     expect(inWindow.status).toBe(201);
     expect(inWindow.body).toMatchObject({
-      deliveredVia: "messenger",
-      messageId: "mock-out-1",
+      messageId: expect.stringMatching(/^mock-out-/),
       duplicate: false,
     });
+    expect(inWindow.body).not.toHaveProperty("deliveredVia");
   });
 
   it("I12 photo: a 300 s link for a photo in that chat; anything else 404", () => {

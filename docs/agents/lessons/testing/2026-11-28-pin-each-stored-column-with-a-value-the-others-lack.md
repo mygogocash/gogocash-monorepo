@@ -1,0 +1,5 @@
+# Pin each stored column with a value the others lack
+
+- Lesson: A parity or contract write that sets two columns to the same number cannot see a swap, and a write that leaves a column at 0 cannot see a constant 0. Give every column the service stores its own value, read each one back through every read the caller uses, then write the row again without an optional field and expect that field gone. When a recorded replay moves one collection to another store, seed the row the next step deletes through that store's port. A seed in the original database leaves the new store empty, so a delete that removes nothing still matches the recording.
+- Why: On #7189 the shop-orders watch specs wrote `programmes` and `judged` as 1, and `near_misses`, `shops_left_out` and `tap_read_reason` as empty. Swapping the two counts, zeroing either leftover count, or dropping the tap reason all passed. The retention row was inserted into MongoDB while the replay read PostgreSQL, so a prune that deleted nothing still matched step 36.
+- Source: #7189

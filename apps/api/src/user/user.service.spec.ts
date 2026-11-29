@@ -2225,7 +2225,9 @@ describe('UserService', () => {
       updated: Record<string, unknown> | null,
     ): Promise<{ service: UserService; findOneAndUpdate: jest.Mock }> {
       const findOneAndUpdate = jest.fn().mockReturnValue({
-        lean: jest.fn().mockResolvedValue(updated),
+        lean: jest.fn().mockReturnValue({
+          exec: jest.fn().mockResolvedValue(updated),
+        }),
       });
       const moduleRef = await Test.createTestingModule({
         providers: [
