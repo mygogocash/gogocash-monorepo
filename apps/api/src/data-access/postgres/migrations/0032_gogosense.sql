@@ -36,16 +36,18 @@
 --   `user_id_kind` (an owner stored as an ObjectId, as 0003 keeps it), the
 --   settings `<flag>_present` markers (a stored null flag), `null_fields`
 --   (the keys a row stores as an explicit null), and the activation expiry
---   kind and partner offer text. Each marker CHECK is `(...) IS TRUE`.
+--   kind and partner offer text. A marker CHECK that a NULL could reach
+--   is written `(...) IS TRUE`.
 -- - `version` is `__v`: NULL when the row has none (raw seeds, the manual
---   receipt, a settings upsert), never a default of 0.
+--   receipt), never a default of 0.
 -- - `extra` holds the top-level keys the schema does not declare, as one
 --   JSON object in MongoDB Extended JSON (canonical), so a Date or an
 --   ObjectId inside it keeps its type. The PDPA export answers whole rows.
 -- - Exact-text keys and ids are COLLATE "C", the byte order in which MongoDB
 --   compares strings.
--- - Unique keys keep their MongoDB names and are NULLS NOT DISTINCT where a
---   MongoDB unique index finds two missing values equal.
+-- - Unique keys keep their MongoDB names. The activation key is NULLS NOT
+--   DISTINCT, as MongoDB finds two missing owners equal; the other two are on
+--   NOT NULL columns.
 
 SET LOCAL lock_timeout = '4s';
 SET LOCAL statement_timeout = '4s';
