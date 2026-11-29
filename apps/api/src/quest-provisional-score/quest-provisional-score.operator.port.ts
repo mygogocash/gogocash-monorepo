@@ -22,14 +22,18 @@ export type QuestScoreMoneyBoundarySnapshot = {
 
 /** Read the stored evidence the operator compares before and after a batch. */
 export abstract class QuestProvisionalScoreOperatorPort {
-  /** Project only the hashed fields, keeping their stored types and absence. Sort each set by id. */
+  /**
+   * Project only the hashed fields, keeping their stored types and absence.
+   * Read cashbacks named in the listed users' `mycashback_linked_ids` arrays.
+   * A non-array value contributes no ids. Return each matching row once, by ascending id.
+   */
   abstract readMoneyBoundary(
     conversionIds: Types.ObjectId[],
     userIds: Types.ObjectId[],
     tx?: TransactionToken,
   ): Promise<QuestScoreMoneyBoundarySnapshot>;
 
-  /** Read eligible fallback offers with the fields used by the scoring economics hash. */
+  /** Read eligible fallback offers in unspecified order with the scoring economics hash fields. */
   abstract readFallbackOffers(
     tx?: TransactionToken,
   ): Promise<QuestScoreFallbackOfferEvidenceRow[]>;

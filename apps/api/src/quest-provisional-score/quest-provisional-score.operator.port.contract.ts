@@ -269,6 +269,34 @@ export function describeOperatorEvidenceContract(
       expect(await port.readRankedProjections(quest, version)).toEqual([]);
     });
 
+    it('links the cashbacks of every listed member, from arrays only', async () => {
+      const unlisted = id(30);
+      const legacyUser = id(31);
+      const unlistedCashback = { _id: id(40), balance: 1 };
+      const otherCashback = { _id: id(41), balance: 3 };
+      const legacyCashback = { _id: id(42), balance: 2 };
+      await store.seed({
+        users: [
+          { _id: unlisted, mycashback_linked_ids: [unlistedCashback._id] },
+          { _id: otherUser, mycashback_linked_ids: [otherCashback._id] },
+          { _id: user, mycashback_linked_ids: [cash] },
+          { _id: legacyUser, mycashback_linked_ids: legacyCashback._id },
+        ],
+        usermycashbacks: [
+          unlistedCashback,
+          legacyCashback,
+          otherCashback,
+          cashback,
+        ],
+      });
+
+      const snapshot = await store
+        .port()
+        .readMoneyBoundary([], [legacyUser, otherUser, user]);
+      expectPlainRow(snapshot.cashbacks);
+      expect(snapshot.cashbacks).toStrictEqual([cashback, otherCashback]);
+    });
+
     const failingReads = {
       money: (port: QuestProvisionalScoreOperatorPort) =>
         port.readMoneyBoundary([conversion], [user]),
