@@ -98,8 +98,18 @@ describeLocalMongo(
       seedBaseline: async (doc) => {
         await baselines.collection.insertOne({ ...doc } as never);
       },
-      offers: async () =>
-        (await offers.collection.find().toArray()) as Record<string, unknown>[],
+      patchOffer: async (_id, patch, session) => {
+        await offers.collection.updateOne(
+          { _id },
+          { $set: patch },
+          { session },
+        );
+      },
+      offers: async (session) =>
+        (await offers.collection.find({}, { session }).toArray()) as Record<
+          string,
+          unknown
+        >[],
       baselines: async () =>
         (await baselines.collection.find().toArray()) as Record<
           string,

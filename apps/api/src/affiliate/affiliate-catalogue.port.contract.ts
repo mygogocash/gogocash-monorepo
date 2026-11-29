@@ -31,8 +31,14 @@ export interface AffiliateCatalogueContractHarness {
   /** Stores a row exactly as given: no schema default, no cast. */
   seedOffer(doc: Record<string, unknown>): Promise<void>;
   seedBaseline(doc: Record<string, unknown>): Promise<void>;
-  /** Every stored row, as the store keeps it. */
-  offers(): Promise<Record<string, unknown>[]>;
+  /** Changes an offer on the caller's transaction before a port call. */
+  patchOffer(
+    id: Types.ObjectId,
+    patch: Record<string, unknown>,
+    session: ClientSession,
+  ): Promise<void>;
+  /** Every stored row visible to the caller, as the store keeps it. */
+  offers(session?: ClientSession): Promise<Record<string, unknown>[]>;
   baselines(): Promise<Record<string, unknown>[]>;
   /** False when the store cannot run transactions; the rollback cases skip. */
   transactions(): boolean;
@@ -95,8 +101,9 @@ function portFields(row: Record<string, unknown>): Record<string, unknown> {
 async function storedOffer(
   h: AffiliateCatalogueContractHarness,
   id: Types.ObjectId,
+  session?: ClientSession,
 ): Promise<Record<string, unknown>> {
-  const row = (await h.offers()).find(
+  const row = (await h.offers(session)).find(
     (each) => String(each._id) === String(id),
   );
   if (!row) throw new Error(`no stored offer ${String(id)}`);
@@ -543,6 +550,55 @@ export function describeAffiliateCataloguePortContract(
           });
         });
         expect(hidden).toHaveLength(7);
+        expect(byId(await h.offers())).toStrictEqual(byId(before));
+      });
+
+      it('sweeps the offers made available in the caller session and excludes the offers made unavailable there', async () => {
+        if (!h.transactions()) return;
+        const madeAvailable = {
+          ...ROWS.live,
+          partner_availability: 'unavailable',
+        };
+        const madeUnavailable = ROWS.pending;
+        await h.seedOffer(madeAvailable);
+        await h.seedOffer(madeUnavailable);
+        const before = await h.offers();
+
+        await h.abortedTransaction(async (session) => {
+          await h.patchOffer(
+            madeAvailable._id,
+            { partner_availability: 'available' },
+            session,
+          );
+          await h.patchOffer(
+            madeUnavailable._id,
+            { partner_availability: 'unavailable' },
+            session,
+          );
+          const hidden = await h.port().hideProgrammesMissingFromFeed({
+            filter: FILTER,
+            patch: PATCH,
+            actor: ACTOR,
+            now: NOW,
+            session,
+          });
+
+          expect(hidden).toStrictEqual([sweepRow(madeAvailable)]);
+          expect(
+            await storedOffer(h, madeAvailable._id, session),
+          ).toStrictEqual({
+            ...madeAvailable,
+            ...PATCH,
+            ...hiddenFields(true),
+          });
+          expect(
+            await storedOffer(h, madeUnavailable._id, session),
+          ).toStrictEqual({
+            ...madeUnavailable,
+            ...PATCH,
+          });
+        });
+
         expect(byId(await h.offers())).toStrictEqual(byId(before));
       });
 
@@ -1100,6 +1156,10 @@ export function describeAffiliateCataloguePortContract(
       });
 
       it('releases only the mark this call set, at its own time, and keeps the record and the other mark', async () => {
+        const sameRun = {
+          ...decoy,
+          [HELD]: { ...record, since: OLD, entry_at: NOW, reported_at: OLD },
+        };
         const marked = {
           _id: oid(0x125),
           offer_id: 85,
@@ -1110,7 +1170,7 @@ export function describeAffiliateCataloguePortContract(
           offer_id: 86,
           [HELD]: { ...record, since: OLD, entry_at: LATER },
         };
-        await h.seedOffer(decoy);
+        await h.seedOffer(sameRun);
         await h.seedOffer(marked);
         await h.seedOffer(otherRun);
         await h.port().releaseHeldMark(key(marked._id), 'entry_at', NOW);
@@ -1120,7 +1180,34 @@ export function describeAffiliateCataloguePortContract(
           [HELD]: { ...record, since: OLD, reported_at: OLD },
         });
         expect(await storedOffer(h, otherRun._id)).toStrictEqual(otherRun);
-        expect(await storedOffer(h, decoy._id)).toStrictEqual(decoy);
+        expect(await storedOffer(h, sameRun._id)).toStrictEqual(sameRun);
+      });
+
+      it.each([
+        ['currency', { ...record, currency: 'SGD' }],
+        ['kept', { ...record, kept: 'VND' }],
+      ])(
+        'keeps a same-time mark when its held %s differs',
+        async (_field, otherChange) => {
+          const marked = {
+            ...target,
+            [HELD]: { ...otherChange, since: OLD, entry_at: NOW },
+          };
+          await h.seedOffer(marked);
+          await h.port().releaseHeldMark(key(marked._id), 'entry_at', NOW);
+          expect(await storedOffer(h, marked._id)).toStrictEqual(marked);
+        },
+      );
+
+      it('leaves a program stored without a held record unchanged on claim and release', async () => {
+        const bare = { _id: target._id, offer_id: target.offer_id };
+        await h.seedOffer(bare);
+        await expect(
+          h.port().claimHeldMark(key(bare._id), 'entry_at', NOW),
+        ).resolves.toBe(false);
+        expect(await storedOffer(h, bare._id)).toStrictEqual(bare);
+        await h.port().releaseHeldMark(key(bare._id), 'entry_at', NOW);
+        expect(await storedOffer(h, bare._id)).toStrictEqual(bare);
       });
 
       it('rethrows a broken claim and a broken release', async () => {

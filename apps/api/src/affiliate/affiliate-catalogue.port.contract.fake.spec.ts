@@ -409,7 +409,11 @@ describeAffiliateCataloguePortContract(
       seedBaseline: async (doc) => {
         store.baselines.push(copy(doc));
       },
-      offers: async () => store.offers.map((row) => copy(row)),
+      patchOffer: async (_id, patch, session) => {
+        updateOne(store.rows('offers', session), { _id }, { $set: patch });
+      },
+      offers: async (session) =>
+        store.rows('offers', session).map((row) => copy(row)),
       baselines: async () => store.baselines.map((row) => copy(row)),
       transactions: () => true,
       abortedTransaction: async (work) => {
