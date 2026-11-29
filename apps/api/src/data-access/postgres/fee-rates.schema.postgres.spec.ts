@@ -16,9 +16,8 @@ import { applyAllMigrations } from './money-core.testing';
  * by the SQLSTATE, the constraint name and the rows left behind. There is
  * no port in this Part, so there is no sentinel and no second store.
  *
- * A reader of the bare MongoDB `findOne()` takes the lowest id. ObjectId
- * order is creation order only when ids were minted in time order, so the
- * order is `ORDER BY id`, and this spec stores the higher id first.
+ * A bare MongoDB `findOne()` returns the oldest stored row. `row_id` is
+ * that order. This spec stores the higher id first and expects that row.
  */
 const skipReason = postgresTestSkipReason();
 if (process.env.GOGOCASH_TEST_PG === '1' && skipReason !== null) {
@@ -259,7 +258,7 @@ const PATHS: readonly PathRow[] = [
     collation: null,
     key: null,
     reason:
-      'Mongoose version key. No fee reader uses it, so the table has no column for it.',
+      'Mongoose version key. GET admin/get-fee-rate returns it, and Part 12 lists that as a known difference. No port on main reads it, so this table has no column for it.',
   },
 ];
 
@@ -349,25 +348,51 @@ const TEXT_COLUMNS = [
   'id',
   'system',
   'system_stored',
+  'system_kind',
+  'system_raw',
   'store',
+  'store_kind',
+  'store_raw',
   'minimum_withdraw',
+  'minimum_withdraw_kind',
+  'minimum_withdraw_raw',
   'minimum_withdraw_thb',
+  'minimum_withdraw_thb_kind',
+  'minimum_withdraw_thb_raw',
   'minimum_withdraw_usd',
+  'minimum_withdraw_usd_kind',
+  'minimum_withdraw_usd_raw',
   'fee_withdraw_thb',
+  'fee_withdraw_thb_kind',
+  'fee_withdraw_thb_raw',
   'fee_withdraw_usd',
+  'fee_withdraw_usd_kind',
+  'fee_withdraw_usd_raw',
   'max_cap',
   'max_cap_stored',
+  'max_cap_kind',
+  'max_cap_raw',
   'global_max_cap_mode',
   'global_max_cap_percent',
+  'global_max_cap_percent_kind',
+  'global_max_cap_percent_raw',
   'global_max_cap_amount',
+  'global_max_cap_amount_kind',
+  'global_max_cap_amount_raw',
   'global_max_cap_currency',
   'global_withdraw_fee',
+  'global_withdraw_fee_kind',
+  'global_withdraw_fee_raw',
   'global_minimum_withdraw',
+  'global_minimum_withdraw_kind',
+  'global_minimum_withdraw_raw',
   'global_withdraw_currency',
   'withdraw_processing_days_min',
   'withdraw_processing_days_max',
   'referral_bonus_percent',
   'referral_bonus_percent_stored',
+  'referral_bonus_percent_kind',
+  'referral_bonus_percent_raw',
   'created_at',
   'updated_at',
 ] as const;
@@ -375,15 +400,25 @@ const TEXT_COLUMNS = [
 type TextColumn = (typeof TEXT_COLUMNS)[number];
 type Stored = Record<TextColumn, string | null> & {
   withdraw_regions: unknown;
+  extra: unknown;
 };
 type Cell = string | boolean | null;
 type Written = Record<string, Cell>;
 
+/** What an omitted column stores: the Mongoose write-time default, or null. */
 function blank(overrides: Partial<Stored> = {}): Stored {
   const row = Object.fromEntries(
     TEXT_COLUMNS.map((column) => [column, null]),
   ) as Stored;
-  row.withdraw_regions = null;
+  row.withdraw_regions = [];
+  row.extra = {};
+  row.global_max_cap_mode = 'percent';
+  row.global_max_cap_percent = '0';
+  row.global_max_cap_amount = '0';
+  row.global_max_cap_currency = 'THB';
+  row.withdraw_processing_days_min = '3';
+  row.withdraw_processing_days_max = '5';
+  row.referral_bonus_percent = '10';
   return { ...row, ...overrides };
 }
 
@@ -440,6 +475,7 @@ describeLive('fee_rates on PostgreSQL (#6420 Part 1a)', () => {
       [schema],
     );
     const expected = [
+      { column: 'row_id', type: 'bigint', notnull: true, collation: null },
       ...PATHS.filter((row) => row.kind === 'column').map((row) => ({
         column: row.column,
         type: row.type,
@@ -452,6 +488,21 @@ describeLive('fee_rates on PostgreSQL (#6420 Part 1a)', () => {
         notnull: false,
         collation: null,
       })),
+      ...EXACT_COLUMNS.flatMap((column) => [
+        {
+          column: `${column}_kind`,
+          type: 'text',
+          notnull: false,
+          collation: null,
+        },
+        {
+          column: `${column}_raw`,
+          type: 'text',
+          notnull: false,
+          collation: null,
+        },
+      ]),
+      { column: 'extra', type: 'jsonb', notnull: true, collation: null },
     ];
     const byColumn = (
       left: { column: string | null },
@@ -462,23 +513,61 @@ describeLive('fee_rates on PostgreSQL (#6420 Part 1a)', () => {
     );
   });
 
-  it('has no column default: a Mongoose default is not stored for an omitted column', async () => {
-    const defaults = await pool.query(
-      `SELECT a.attname AS column
+  it('pins each Mongoose write default, and an explicit null stays null', async () => {
+    const defaults = await pool.query<{ column: string; expression: string }>(
+      `SELECT a.attname AS column, pg_get_expr(d.adbin, d.adrelid) AS expression
          FROM pg_attribute a
          JOIN pg_class t ON t.oid = a.attrelid
          JOIN pg_namespace n ON n.oid = t.relnamespace
          JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
         WHERE n.nspname = $1 AND t.relname = 'fee_rates'
-          AND a.attnum > 0 AND NOT a.attisdropped`,
+          AND a.attnum > 0 AND NOT a.attisdropped
+        ORDER BY a.attname`,
       [schema],
     );
-    expect(defaults.rows).toEqual([]);
+    expect(defaults.rows).toEqual([
+      { column: 'extra', expression: "'{}'::jsonb" },
+      { column: 'global_max_cap_amount', expression: '0' },
+      { column: 'global_max_cap_currency', expression: "'THB'::text" },
+      { column: 'global_max_cap_mode', expression: "'percent'::text" },
+      { column: 'global_max_cap_percent', expression: '0' },
+      { column: 'referral_bonus_percent', expression: '10' },
+      { column: 'withdraw_processing_days_max', expression: '5' },
+      { column: 'withdraw_processing_days_min', expression: '3' },
+      { column: 'withdraw_regions', expression: "'[]'::jsonb" },
+    ]);
     await insert(pool, schema, { id: ID_LOW });
     expect(await readRows(pool, schema)).toEqual([blank({ id: ID_LOW })]);
+    await pool.query(`DELETE FROM ${q(schema)}.fee_rates`);
+    await insert(pool, schema, {
+      id: ID_LOW,
+      withdraw_regions: null,
+      global_max_cap_mode: null,
+      global_max_cap_percent: null,
+      global_max_cap_amount: null,
+      global_max_cap_currency: null,
+      withdraw_processing_days_min: null,
+      withdraw_processing_days_max: null,
+      referral_bonus_percent: null,
+      referral_bonus_percent_stored: true,
+    });
+    expect(await readRows(pool, schema)).toEqual([
+      blank({
+        id: ID_LOW,
+        withdraw_regions: null,
+        global_max_cap_mode: null,
+        global_max_cap_percent: null,
+        global_max_cap_amount: null,
+        global_max_cap_currency: null,
+        withdraw_processing_days_min: null,
+        withdraw_processing_days_max: null,
+        referral_bonus_percent: null,
+        referral_bonus_percent_stored: 'true',
+      }),
+    ]);
   });
 
-  it('has the primary key as its only index, under the name fee_rates_pkey', async () => {
+  it('has the id primary key and the row_id unique key, and no other index', async () => {
     const indexes = await pool.query(
       `SELECT c.relname AS name, i.indisunique AS unique, i.indisprimary AS primary
          FROM pg_index i
@@ -491,10 +580,11 @@ describeLive('fee_rates on PostgreSQL (#6420 Part 1a)', () => {
     );
     expect(indexes.rows).toEqual([
       { name: 'fee_rates_pkey', unique: true, primary: true },
+      { name: 'uniq_fee_rates_row_id', unique: true, primary: false },
     ]);
   });
 
-  it('reads the lowest id, and that row is not the one stored first', async () => {
+  it('reads the oldest stored row, which is the higher id when that row was stored first', async () => {
     const high = blank({
       id: ID_HIGH,
       system: '9',
@@ -517,15 +607,19 @@ describeLive('fee_rates on PostgreSQL (#6420 Part 1a)', () => {
     const byId = await pool.query<{ id: string }>(
       `SELECT id FROM ${q(schema)}.fee_rates ORDER BY id`,
     );
-    const byStorage = await pool.query<{ id: string }>(
-      `SELECT id FROM ${q(schema)}.fee_rates ORDER BY ctid`,
+    const byWrite = await pool.query<{ id: string; row_id: string }>(
+      `SELECT id, row_id::text AS row_id
+         FROM ${q(schema)}.fee_rates ORDER BY row_id`,
     );
-    expect(byStorage.rows.map((row) => row.id)).toEqual([ID_HIGH, ID_LOW]);
     expect(byId.rows.map((row) => row.id)).toEqual([ID_LOW, ID_HIGH]);
-    const rule = await pool.query<{ id: string }>(
-      `SELECT id FROM ${q(schema)}.fee_rates ORDER BY id LIMIT 1`,
+    expect(byWrite.rows.map((row) => row.id)).toEqual([ID_HIGH, ID_LOW]);
+    expect(Number(byWrite.rows[0].row_id)).toBeLessThan(
+      Number(byWrite.rows[1].row_id),
     );
-    expect(rule.rows).toEqual([{ id: ID_LOW }]);
+    const rule = await pool.query<{ id: string }>(
+      `SELECT id FROM ${q(schema)}.fee_rates ORDER BY row_id LIMIT 1`,
+    );
+    expect(rule.rows).toEqual([{ id: ID_HIGH }]);
     expect(await readRows(pool, schema)).toEqual([
       blank({
         id: ID_LOW,
@@ -687,6 +781,7 @@ describeLive('fee_rates on PostgreSQL (#6420 Part 1a)', () => {
         id: ID_LOW,
         system_stored: 'true',
         max_cap_stored: 'true',
+        referral_bonus_percent: null,
         referral_bonus_percent_stored: 'true',
       }),
       blank({ id: ID_HIGH }),
@@ -744,6 +839,75 @@ describeLive('fee_rates on PostgreSQL (#6420 Part 1a)', () => {
         withdraw_regions: ['not-an-object'],
       }),
     ]);
+  });
+
+  it('keeps text numbers and keys outside the schema', async () => {
+    await insert(pool, schema, {
+      id: ID_LOW,
+      system: null,
+      system_stored: true,
+      system_kind: 'text',
+      system_raw: '30',
+      max_cap: null,
+      max_cap_stored: true,
+      max_cap_kind: 'text',
+      max_cap_raw: '1000',
+      referral_bonus_percent: null,
+      referral_bonus_percent_stored: true,
+      referral_bonus_percent_kind: 'text',
+      referral_bonus_percent_raw: '20',
+      extra: JSON.stringify({ note: 'kept', user: 5 }),
+    });
+    const stored = (await readRows(pool, schema))[0];
+    expect(stored.system).toBeNull();
+    expect(stored.system_raw).toBe('30');
+    expect(stored.max_cap).toBeNull();
+    expect(stored.max_cap_raw).toBe('1000');
+    expect(stored.referral_bonus_percent).toBeNull();
+    expect(stored.referral_bonus_percent_raw).toBe('20');
+    expect(stored.extra).toEqual({ note: 'kept', user: 5 });
+  });
+
+  it('keeps text on every exact column in its raw column and leaves the number null', async () => {
+    for (const column of EXACT_COLUMNS) {
+      await pool.query(`DELETE FROM ${q(schema)}.fee_rates`);
+      const written: Written = {
+        id: ID_LOW,
+        [column]: null,
+        [`${column}_kind`]: 'text',
+        [`${column}_raw`]: 'kept',
+      };
+      const marker = MARKER_OF[column];
+      if (marker !== undefined) written[marker] = true;
+      await insert(pool, schema, written);
+      const stored = (await readRows(pool, schema))[0];
+      expect({
+        column,
+        number: stored[column],
+        raw: stored[`${column}_raw`],
+        kind: stored[`${column}_kind`],
+      }).toEqual({
+        column,
+        number: null,
+        raw: 'kept',
+        kind: 'text',
+      });
+    }
+  });
+
+  it('refuses a system number stored beside its raw text with fee_rates_system_text (23514)', async () => {
+    await seedDecoy(pool, schema);
+    const before = await readRows(pool, schema);
+    expect(
+      await tryInsert(pool, schema, {
+        id: ID_LOW,
+        system: '10.5',
+        system_stored: true,
+        system_kind: 'text',
+        system_raw: '30',
+      }),
+    ).toEqual({ code: '23514', constraint: 'fee_rates_system_text' });
+    expect(await readRows(pool, schema)).toEqual(before);
   });
 
   it('folds the digits 30 into numeric text, on system', async () => {
@@ -973,6 +1137,7 @@ const CAST: Record<string, string> = {
   created_at: '::timestamptz',
   updated_at: '::timestamptz',
   withdraw_regions: '::jsonb',
+  extra: '::jsonb',
 };
 
 async function insert(pool: Pool, schema: string, row: Written): Promise<void> {
@@ -1039,7 +1204,8 @@ async function readRows(pool: Pool, schema: string): Promise<Stored[]> {
       }
       return `${column}::text AS ${column}`;
     }).join(', ')},
-            withdraw_regions::text AS withdraw_regions
+            withdraw_regions::text AS withdraw_regions,
+            extra::text AS extra
        FROM ${q(schema)}.fee_rates
       ORDER BY id`,
   );
@@ -1048,6 +1214,7 @@ async function readRows(pool: Pool, schema: string): Promise<Stored[]> {
     for (const column of TEXT_COLUMNS) stored[column] = row[column];
     stored.withdraw_regions =
       row.withdraw_regions === null ? null : JSON.parse(row.withdraw_regions);
+    stored.extra = row.extra === null ? null : JSON.parse(row.extra);
     return stored;
   });
 }
