@@ -20,6 +20,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { buildPlan } from "./ci/mongo-specs.mjs";
 
 import {
   MEMORY_STORAGE_BYTES,
@@ -1483,6 +1484,22 @@ function writeTree(t, files) {
   }
   return root;
 }
+
+test("a change to the shared Jest setup selects every MongoDB shard spec", (t) => {
+  const root = writeTree(t, {
+    [`apps/api/${FIXTURE_SPEC}`]: "process.env.QA_LOCAL_MONGO_URI;\n",
+    [`apps/api/${FIXTURE_E2E_SPEC}`]: "process.env.QA_LOCAL_MONGO_URI;\n",
+  });
+  const helper = "scripts/api-jest-specs.mjs";
+  const plan = buildPlan({
+    apiDir: path.join(root, "apps/api"),
+    mode: "affected",
+    shards: 1,
+    changed: { files: [helper] },
+  });
+  assert.deepEqual(plan.selected.map(({ spec }) => spec), [FIXTURE_SPEC, FIXTURE_E2E_SPEC]);
+  assert.equal(plan.fullList[0]?.file, helper);
+});
 
 test("findMongoSpecs > takes the specs of the three families that read a URI variable, by path, and lists the rest", (t) => {
   const apiDir = writeTree(t, {

@@ -1,0 +1,3215 @@
+{
+  "call": {
+    "method": "scheduledReconcile"
+  },
+  "output": {
+    "ok": {
+      "$undefined": true
+    }
+  },
+  "effects": {
+    "readiness": [
+      [
+        "assertReady"
+      ],
+      [
+        "assertReady"
+      ]
+    ],
+    "lifecycle": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "quest_reconciliation_cursors",
+        "filter": {
+          "_id": "quest-task-v2:outbox-reconciliation:v1",
+          "$or": [
+            {
+              "lease_expires_at": {
+                "$lte": {
+                  "$date": "2026-07-17T06:25:00.000Z"
+                }
+              }
+            },
+            {
+              "lease_expires_at": {
+                "$exists": false
+              }
+            }
+          ]
+        },
+        "update": {
+          "$set": {
+            "owner_token": "00000000-0000-4000-8000-000000000001",
+            "lease_expires_at": {
+              "$date": "2026-07-17T06:30:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "sort": null,
+        "fields": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_account_transitions",
+        "filter": {
+          "_id": {
+            "$lt": {
+              "$oid": "6a59ca440000000000000000"
+            }
+          }
+        },
+        "limit": 100,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": {
+            "$in": [
+              "account:64030000000000000000b001:created:v1",
+              "account:64030000000000000000b002:created:v1",
+              "account:64030000000000000000b003:created:v1",
+              "account:64030000000000000000b004:created:v1",
+              "account:64030000000000000000b005:created:v1",
+              "account:64030000000000000000b006:created:v1",
+              "account:64030000000000000000b007:created:v1",
+              "account:64030000000000000000b008:created:v1",
+              "account:64030000000000000000b009:created:v1",
+              "account:64030000000000000000b010:created:v1",
+              "account:64030000000000000000b011:created:v1",
+              "account:64030000000000000000b012:created:v1",
+              "account:64030000000000000000b013:created:v1",
+              "account:64030000000000000000b014:created:v1",
+              "account:64030000000000000000b015:created:v1",
+              "account:64030000000000000000b016:created:v1",
+              "account:64030000000000000000b017:created:v1",
+              "account:64030000000000000000b018:created:v1",
+              "account:64030000000000000000b019:created:v1",
+              "account:64030000000000000000b020:created:v1",
+              "account:64030000000000000000b021:created:v1",
+              "account:64030000000000000000b022:created:v1",
+              "account:64030000000000000000b023:created:v1",
+              "account:64030000000000000000b024:created:v1",
+              "account:64030000000000000000b025:created:v1",
+              "account:64030000000000000000b026:created:v1",
+              "account:64030000000000000000b027:created:v1",
+              "account:64030000000000000000b028:created:v1",
+              "account:64030000000000000000b029:created:v1",
+              "account:64030000000000000000b030:created:v1",
+              "account:64030000000000000000b031:created:v1",
+              "account:64030000000000000000b032:created:v1",
+              "account:64030000000000000000b033:created:v1",
+              "account:64030000000000000000b034:created:v1",
+              "account:64030000000000000000b035:created:v1",
+              "account:64030000000000000000b036:created:v1",
+              "account:64030000000000000000b037:created:v1",
+              "account:64030000000000000000b038:created:v1",
+              "account:64030000000000000000b039:created:v1",
+              "account:64030000000000000000b040:created:v1",
+              "account:64030000000000000000b041:created:v1",
+              "account:64030000000000000000b042:created:v1",
+              "account:64030000000000000000b043:created:v1",
+              "account:64030000000000000000b044:created:v1",
+              "account:64030000000000000000b045:created:v1",
+              "account:64030000000000000000b046:created:v1",
+              "account:64030000000000000000b047:created:v1",
+              "account:64030000000000000000b048:created:v1",
+              "account:64030000000000000000b049:created:v1",
+              "account:64030000000000000000b050:created:v1",
+              "account:64030000000000000000b051:created:v1",
+              "account:64030000000000000000b052:created:v1",
+              "account:64030000000000000000b053:created:v1",
+              "account:64030000000000000000b054:created:v1",
+              "account:64030000000000000000b055:created:v1",
+              "account:64030000000000000000b056:created:v1",
+              "account:64030000000000000000b057:created:v1",
+              "account:64030000000000000000b058:created:v1",
+              "account:64030000000000000000b059:created:v1",
+              "account:64030000000000000000b060:created:v1",
+              "account:64030000000000000000b061:created:v1",
+              "account:64030000000000000000b062:created:v1",
+              "account:64030000000000000000b063:created:v1",
+              "account:64030000000000000000b064:created:v1",
+              "account:64030000000000000000b065:created:v1",
+              "account:64030000000000000000b066:created:v1",
+              "account:64030000000000000000b067:created:v1",
+              "account:64030000000000000000b068:created:v1",
+              "account:64030000000000000000b069:created:v1",
+              "account:64030000000000000000b070:created:v1",
+              "account:64030000000000000000b071:created:v1",
+              "account:64030000000000000000b072:created:v1",
+              "account:64030000000000000000b073:created:v1",
+              "account:64030000000000000000b074:created:v1",
+              "account:64030000000000000000b075:created:v1",
+              "account:64030000000000000000b076:created:v1",
+              "account:64030000000000000000b077:created:v1",
+              "account:64030000000000000000b078:created:v1",
+              "account:64030000000000000000b079:created:v1",
+              "account:64030000000000000000b080:created:v1",
+              "account:64030000000000000000b081:created:v1",
+              "account:64030000000000000000b082:created:v1",
+              "account:64030000000000000000b083:created:v1",
+              "account:64030000000000000000b084:created:v1",
+              "account:64030000000000000000b085:created:v1",
+              "account:64030000000000000000b086:created:v1",
+              "account:64030000000000000000b087:created:v1",
+              "account:64030000000000000000b088:created:v1",
+              "account:64030000000000000000b089:created:v1",
+              "account:64030000000000000000b090:created:v1",
+              "account:64030000000000000000b091:created:v1",
+              "account:64030000000000000000b092:created:v1",
+              "account:64030000000000000000b093:created:v1",
+              "account:64030000000000000000b094:created:v1",
+              "account:64030000000000000000b095:created:v1",
+              "account:64030000000000000000b096:created:v1",
+              "account:64030000000000000000b097:created:v1",
+              "account:64030000000000000000b098:created:v1",
+              "account:64030000000000000000b099:created:v1",
+              "account:64030000000000000000b100:created:v1"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "source_event_id": 1,
+          "_id": 0
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_reconciliation_cursors",
+        "filter": {
+          "_id": "quest-task-v2:outbox-reconciliation:v1",
+          "owner_token": "00000000-0000-4000-8000-000000000001"
+        },
+        "update": {
+          "$set": {
+            "account_high_water_id": {
+              "$oid": "6a59a8c0000000000000a100"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_account_transitions",
+        "filter": {
+          "_id": {
+            "$gt": {
+              "$oid": "6a59a8c0000000000000a100"
+            },
+            "$lt": {
+              "$oid": "6a59ca440000000000000000"
+            }
+          }
+        },
+        "limit": 100,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": {
+            "$in": [
+              "account:64030000000000000000b101:created:v1"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "source_event_id": 1,
+          "_id": 0
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_outbox",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": "account:64030000000000000000b101:created:v1"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-07-17T06:25:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "source_type": "account_registration",
+            "source_event_id": "account:64030000000000000000b101:created:v1",
+            "aggregate_id": "64030000000000000000b101",
+            "event_type": "account_created",
+            "transition_version": 1,
+            "occurred_at": {
+              "$date": "2026-07-12T01:00:00.000Z"
+            },
+            "payload": {
+              "user_id": "64030000000000000000b101",
+              "registration_source": "line",
+              "referrer_id": null
+            },
+            "status": "pending",
+            "attempts": 0,
+            "available_at": {
+              "$date": "2026-07-17T06:25:00.000Z"
+            },
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-07-17T06:25:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_reconciliation_cursors",
+        "filter": {
+          "_id": "quest-task-v2:outbox-reconciliation:v1",
+          "owner_token": "00000000-0000-4000-8000-000000000001"
+        },
+        "update": {
+          "$set": {
+            "account_high_water_id": {
+              "$oid": "6a59a8c0000000000000a101"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_transitions",
+        "filter": {
+          "quarantined": {
+            "$ne": true
+          },
+          "_id": {
+            "$lt": {
+              "$oid": "6a59ca440000000000000000"
+            }
+          }
+        },
+        "limit": 100,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_conversion_quarantine",
+        "filter": {
+          "status": "pending",
+          "authoritative_payload": {
+            "$type": "object"
+          },
+          "authoritative_verified_at": {
+            "$type": "date"
+          }
+        },
+        "limit": 25,
+        "sort": {
+          "createdAt": 1
+        },
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_reconciliation_cursors",
+        "filter": {
+          "_id": "quest-task-v2:outbox-reconciliation:v1",
+          "owner_token": "00000000-0000-4000-8000-000000000001"
+        },
+        "update": {
+          "$set": {
+            "lease_expires_at": {
+              "$date": "2026-07-17T06:25:00.000Z"
+            }
+          },
+          "$unset": {
+            "owner_token": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": false
+      }
+    ],
+    "rows": {
+      "quest_reconciliation_cursors": [
+        {
+          "_id": "quest-task-v2:outbox-reconciliation:v1",
+          "account_high_water_id": {
+            "$oid": "6a59a8c0000000000000a101"
+          },
+          "lease_expires_at": {
+            "$date": "2026-07-17T06:25:00.000Z"
+          }
+        }
+      ],
+      "quest_outbox": [
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e001"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b001:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e002"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b002:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e003"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b003:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e004"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b004:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e005"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b005:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e006"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b006:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e007"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b007:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e008"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b008:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e009"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b009:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e010"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b010:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e011"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b011:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e012"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b012:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e013"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b013:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e014"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b014:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e015"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b015:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e016"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b016:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e017"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b017:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e018"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b018:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e019"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b019:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e020"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b020:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e021"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b021:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e022"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b022:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e023"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b023:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e024"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b024:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e025"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b025:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e026"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b026:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e027"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b027:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e028"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b028:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e029"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b029:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e030"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b030:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e031"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b031:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e032"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b032:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e033"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b033:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e034"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b034:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e035"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b035:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e036"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b036:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e037"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b037:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e038"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b038:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e039"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b039:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e040"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b040:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e041"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b041:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e042"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b042:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e043"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b043:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e044"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b044:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e045"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b045:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e046"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b046:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e047"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b047:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e048"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b048:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e049"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b049:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e050"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b050:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e051"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b051:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e052"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b052:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e053"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b053:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e054"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b054:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e055"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b055:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e056"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b056:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e057"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b057:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e058"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b058:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e059"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b059:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e060"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b060:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e061"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b061:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e062"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b062:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e063"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b063:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e064"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b064:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e065"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b065:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e066"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b066:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e067"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b067:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e068"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b068:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e069"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b069:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e070"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b070:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e071"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b071:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e072"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b072:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e073"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b073:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e074"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b074:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e075"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b075:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e076"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b076:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e077"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b077:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e078"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b078:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e079"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b079:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e080"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b080:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e081"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b081:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e082"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b082:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e083"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b083:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e084"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b084:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e085"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b085:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e086"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b086:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e087"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b087:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e088"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b088:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e089"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b089:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e090"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b090:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e091"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b091:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e092"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b092:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e093"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b093:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e094"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b094:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e095"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b095:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e096"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b096:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e097"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b097:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e098"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b098:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e099"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b099:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "64030000000000000000e100"
+          },
+          "aggregate_id": "stored-aggregate",
+          "attempts": 1,
+          "available_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "event_type": "stored",
+          "occurred_at": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          },
+          "payload": {
+            "stored": true
+          },
+          "source_event_id": "account:64030000000000000000b100:created:v1",
+          "source_type": "account_registration",
+          "status": "completed",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T04:00:00.000Z"
+          }
+        },
+        {
+          "__v": 0,
+          "_id": {
+            "$oid": "<minted by the server>"
+          },
+          "aggregate_id": "64030000000000000000b101",
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-07-17T06:25:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-07-17T06:25:00.000Z"
+          },
+          "event_type": "account_created",
+          "occurred_at": {
+            "$date": "2026-07-12T01:00:00.000Z"
+          },
+          "payload": {
+            "referrer_id": null,
+            "registration_source": "line",
+            "user_id": "64030000000000000000b101"
+          },
+          "source_event_id": "account:64030000000000000000b101:created:v1",
+          "source_type": "account_registration",
+          "status": "pending",
+          "transition_version": 1,
+          "updatedAt": {
+            "$date": "2026-07-17T06:25:00.000Z"
+          }
+        }
+      ]
+    }
+  }
+}

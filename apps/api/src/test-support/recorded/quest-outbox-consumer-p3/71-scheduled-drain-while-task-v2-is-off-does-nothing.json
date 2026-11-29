@@ -1,0 +1,20 @@
+{
+  "call": {
+    "method": "scheduledDrain"
+  },
+  "output": {
+    "ok": {
+      "$undefined": true
+    }
+  },
+  "effects": {
+    "timeline": [
+      {
+        "gate": "enabled",
+        "answer": false
+      }
+    ],
+    "logs": [],
+    "rows": {}
+  }
+}
