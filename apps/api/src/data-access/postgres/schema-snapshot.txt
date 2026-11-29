@@ -695,7 +695,7 @@ table user_mycashbacks
   column banned_note text
   column note text
   column gender text COLLATE "C"
-  column credit_score_type integer
+  column credit_score_type exact_decimal
   column is_re_seller boolean
   column date_of_birth timestamp with time zone
   column email_verified boolean

@@ -13,9 +13,10 @@
 --
 -- The rules are those of 0005_core_users.sql (lines 10 to 39), with each
 -- departure named where it is made:
--- - Types. A String is text, a Date is timestamptz, a Boolean is boolean. A
---   Number that is an amount or a score is exact_decimal (0005); the small
---   code `creditScoreType` is integer.
+-- - Types. A String is text, a Date is timestamptz, a Boolean is boolean.
+--   Every Number is exact_decimal: an amount or a score as in 0005, and the
+--   small code `creditScoreType` too, because no DTO on main limits it to
+--   integers (the coordinator's ruling 1, corrected 29 Nov 2026).
 -- - Ids. `_id`, a balance entry's `_id` and `publisherId` (a Mixed id path,
 --   audit/mixed-object-id-paths.ts) hold an ObjectId's 24 character
 --   lowercase hex, checked. An ObjectId and the same 24 characters stored as
@@ -109,9 +110,9 @@ CREATE TABLE user_mycashbacks (
   note text,
   -- COLLATE "C" so the CHECK below is the schema's enum, byte for byte.
   gender text COLLATE "C",
-  -- A small code with no bound in the schema. A fraction is refused (the
-  -- 0005 rule for small bounded numbers); the copy counts any first.
-  credit_score_type integer,
+  -- A small code with no bound in the schema and no DTO on main, so a
+  -- legacy fraction is stored as it is, not refused.
+  credit_score_type exact_decimal,
   is_re_seller boolean,
   date_of_birth timestamptz,
   email_verified boolean,

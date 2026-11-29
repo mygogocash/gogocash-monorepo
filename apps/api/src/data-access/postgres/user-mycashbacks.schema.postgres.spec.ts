@@ -128,7 +128,7 @@ const PATHS: Readonly<Record<string, Column>> = {
   bannedNote: account('banned_note', 'text'),
   note: account('note', 'text'),
   gender: account('gender', 'text'),
-  creditScoreType: account('credit_score_type', 'integer'),
+  creditScoreType: account('credit_score_type', 'exact_decimal'),
   isReSeller: account('is_re_seller', 'boolean'),
   dateOfBirth: account('date_of_birth', 'timestamptz'),
   emailVerified: account('email_verified', 'boolean'),
@@ -178,7 +178,9 @@ const HOLDS: Readonly<Record<string, readonly ColumnType[]>> = {
   // audit/mixed-object-id-paths.ts): an ObjectId's 24 lowercase hex.
   ObjectId: ['text'],
   Mixed: ['text'],
-  Number: ['exact_decimal', 'integer'],
+  // Never integer: no DTO on main limits a Number path of this schema to
+  // integers (the coordinator's ruling 1, corrected 29 Nov 2026).
+  Number: ['exact_decimal'],
 };
 
 /** Every stored path of a schema, walking embedded sub-documents and arrays of them. */
@@ -270,7 +272,7 @@ const FULL: Row = {
   banned_note: 'synthetic ban note',
   note: 'synthetic note',
   gender: 'F',
-  credit_score_type: 3,
+  credit_score_type: '3',
   is_re_seller: true,
   date_of_birth: '1990-01-02T00:00:00.000Z',
   email_verified: false,
@@ -586,6 +588,57 @@ describeLive(
         ]);
       });
 
+      it('describes every column whole in one list: its name, type, NOT NULL and collation', async () => {
+        const notNull = new Set([
+          `${ENTRIES}.user_mycashback_id`,
+          `${ENTRIES}.balance_stored`,
+          `${ENTRIES}.array_index`,
+          `${ACCOUNTS}.id`,
+          `${ACCOUNTS}.balance_stored`,
+          `${ACCOUNTS}.banned_stored`,
+        ]);
+        const collated = new Set([
+          `${ACCOUNTS}.id`,
+          `${ACCOUNTS}.buyer_id`,
+          `${ACCOUNTS}.phone_number`,
+          `${ACCOUNTS}.email`,
+          `${ACCOUNTS}.publisher_id`,
+          `${ACCOUNTS}.gender`,
+          `${ENTRIES}.user_mycashback_id`,
+          `${ENTRIES}.entry_id`,
+          `${ENTRIES}.currency`,
+        ]);
+        const line = (
+          name: string,
+          type: string,
+          isNotNull: boolean,
+          collation: string | null,
+        ): string =>
+          `${name} ${type}${isNotNull ? ' NOT NULL' : ''}${collation === null ? '' : ` COLLATE ${collation}`}`;
+        const built = (await catalogColumns())
+          .map((column) =>
+            line(
+              `${column.table}.${column.column}`,
+              column.type.replace('timestamp with time zone', 'timestamptz'),
+              column.notnull,
+              column.collation,
+            ),
+          )
+          .sort();
+        const expected = [...ENTRY_KEY, ...MARKERS, ...Object.values(PATHS)]
+          .map((column) => {
+            const name = `${column.table}.${column.column}`;
+            return line(
+              name,
+              column.type,
+              notNull.has(name),
+              collated.has(name) ? 'C' : null,
+            );
+          })
+          .sort();
+        expect(built).toEqual(expected);
+      });
+
       it('gives no column a default: every Mongoose default stays the API one', async () => {
         const result = await pool.query(
           `SELECT t.relname::text || '.' || a.attname::text AS column
@@ -755,7 +808,11 @@ describeLive(
         );
       });
 
-      it.each(['rating', 'metadata_first_time_bonus_amount'])(
+      it.each([
+        'rating',
+        'metadata_first_time_bonus_amount',
+        'credit_score_type',
+      ])(
         'stores every D11 vector in %s and reads it back as the same text',
         async (column) => {
           await accepted(
@@ -848,6 +905,21 @@ describeLive(
         expect((await stored()).accounts).toEqual([asStored(ACCOUNTS, FULL)]);
       });
 
+      it('refuses a second account with the id of a stored one, by the primary key, and keeps the first', async () => {
+        await storeFull();
+        // Other buyer id and other balance marker: only the key on id is left
+        // to refuse it.
+        const error = await outcome(insert(ACCOUNTS, bare(1, 'b-same-id')));
+        expect(answerOf(error)).toEqual({
+          code: '23505',
+          constraint: `${ACCOUNTS}_pkey`,
+        });
+        expect(await stored()).toEqual({
+          accounts: [asStored(ACCOUNTS, FULL)],
+          entries: FULL_ENTRIES.map((row) => asStored(ENTRIES, row)),
+        });
+      });
+
       it('refuses an empty buyer id, and stores every class the hash script names: plain, hashed, look-alike, other prefix, tmn other and other, a blank id among them', async () => {
         await storeFull();
         const error = await outcome(insert(ACCOUNTS, bare(20, '')));
@@ -935,6 +1007,7 @@ describeLive(
           [value, 'balance amount'],
           [value, 'rating'],
           [value, 'metadata_first_time_bonus_amount'],
+          [value, 'credit_score_type'],
         ]),
       )(
         'refuses %s as a %s: exact_decimal holds finite decimals only',
@@ -961,13 +1034,13 @@ describeLive(
         },
       );
 
-      it('refuses a fraction in credit_score_type, a small code kept as integer', async () => {
+      it('stores a fraction in credit_score_type as written: no DTO on main limits the code to integers', async () => {
         await storeFull();
-        const error = await outcome(
-          insert(ACCOUNTS, { ...bare(41, 'b41'), credit_score_type: 1.5 }),
-        );
-        expect(codeOf(error)).toBe('22P02');
-        expect((await stored()).accounts).toEqual([asStored(ACCOUNTS, FULL)]);
+        await store(ACCOUNTS, { ...bare(41, 'b41'), credit_score_type: '1.5' });
+        expect((await stored()).accounts).toEqual([
+          asStored(ACCOUNTS, FULL),
+          asStored(ACCOUNTS, { ...bare(41, 'b41'), credit_score_type: '1.5' }),
+        ]);
       });
     });
 
