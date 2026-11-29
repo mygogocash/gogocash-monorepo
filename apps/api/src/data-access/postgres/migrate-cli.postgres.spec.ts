@@ -108,6 +108,13 @@ const REAL_TABLES = [
   'quests',
   // 0031 (#6412 Part 5i): one row per member missing-order claim.
   'mission_orders',
+  // 0032 (#6412 Part 3a): sponsor billing and attribution, DDL only.
+  'sponsor_accounts',
+  'sponsor_campaigns',
+  'sponsor_invoices',
+  'sponsor_links',
+  'sponsored_missions',
+  'attribution_events',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
