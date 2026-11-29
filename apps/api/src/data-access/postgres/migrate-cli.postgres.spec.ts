@@ -108,6 +108,8 @@ const REAL_TABLES = [
   'quests',
   // 0031 (#6412 Part 5i): one row per member missing-order claim.
   'mission_orders',
+  // 0032 (#6420 Part 1b): append-only brand terms history.
+  'brand_terms_versions',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',

@@ -203,6 +203,50 @@ table banners
   constraint banners_pkey PRIMARY KEY (id)
   index banners_pkey CREATE UNIQUE INDEX banners_pkey ON <schema>.banners USING btree (id)
   index uniq_banner_home_market CREATE UNIQUE INDEX uniq_banner_home_market ON <schema>.banners USING btree (market) WHERE (market IS NOT NULL)
+table brand_terms_versions
+  column id text COLLATE "C" NOT NULL
+  column scope text COLLATE "C"
+  column effective_from timestamp with time zone
+  column effective_from_kind text COLLATE "C"
+  column effective_from_raw jsonb
+  column before jsonb
+  column after jsonb
+  column actor_id text COLLATE "C"
+  column actor_id_is_null boolean
+  column actor_label jsonb
+  column actor_role jsonb
+  column fee_rate_id text COLLATE "C"
+  column offer_ref text COLLATE "C"
+  column offer_source text COLLATE "C"
+  column offer_id double precision
+  column offer_id_kind text COLLATE "C"
+  column offer_id_text text COLLATE "C"
+  column recorded_at timestamp with time zone
+  column version integer
+  column extra jsonb
+  constraint brand_terms_versions_actor_id_null_marker CHECK (actor_id_is_null IS NULL OR actor_id_is_null AND actor_id IS NULL)
+  constraint brand_terms_versions_effective_from_kind CHECK (
+CASE effective_from_kind
+    WHEN 'date'::text THEN effective_from IS NOT NULL AND effective_from_raw IS NULL
+    WHEN 'number'::text THEN effective_from IS NULL AND jsonb_typeof(effective_from_raw) = 'number'::text
+    WHEN 'string'::text THEN effective_from IS NULL AND jsonb_typeof(effective_from_raw) = 'string'::text
+    WHEN 'null'::text THEN effective_from IS NULL AND effective_from_raw IS NULL
+    ELSE effective_from_kind IS NULL AND effective_from IS NULL AND effective_from_raw IS NULL
+END IS TRUE)
+  constraint brand_terms_versions_fee_rate_id_hex CHECK (fee_rate_id ~ '^[0-9a-f]{24}$'::text)
+  constraint brand_terms_versions_id_hex CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint brand_terms_versions_id_not_null NOT NULL id
+  constraint brand_terms_versions_offer_id_kind CHECK (
+CASE offer_id_kind
+    WHEN 'number'::text THEN offer_id > '-Infinity'::double precision AND offer_id < 'Infinity'::double precision AND offer_id_text IS NULL
+    WHEN 'string'::text THEN offer_id IS NULL AND offer_id_text IS NOT NULL
+    WHEN 'null'::text THEN offer_id IS NULL AND offer_id_text IS NULL
+    ELSE offer_id_kind IS NULL AND offer_id IS NULL AND offer_id_text IS NULL
+END IS TRUE)
+  constraint brand_terms_versions_offer_ref_hex CHECK (offer_ref ~ '^[0-9a-f]{24}$'::text)
+  constraint brand_terms_versions_pkey PRIMARY KEY (id)
+  index brand_terms_versions_pkey CREATE UNIQUE INDEX brand_terms_versions_pkey ON <schema>.brand_terms_versions USING btree (id)
+  index scope_1_offer_source_1_offer_id_1_effective_from_1 CREATE INDEX scope_1_offer_source_1_offer_id_1_effective_from_1 ON <schema>.brand_terms_versions USING btree (scope, offer_source, offer_id, effective_from)
 table categories
   column id text COLLATE "C" NOT NULL
   column name text COLLATE "C"
