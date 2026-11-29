@@ -93,9 +93,12 @@ export class PostgresSchedulerHealthAdapter extends SchedulerHealthPort {
   /**
    * `INSERT ... ON CONFLICT (id) DO UPDATE` with no `WHERE`. Sets
    * `owner_token`, `beat_at`, `boot_at` and `updated_at`, as the Mongo `$set`
-   * does, and adds the row when the id has none. A unique violation that
-   * still escapes the conflict (two first inserts racing) is `'duplicate'`
-   * and leaves the stored row. Any other store failure throws.
+   * does, and adds the row when the id has none. A unique violation
+   * (SQLSTATE 23505, or Prisma `P2002`) is `'duplicate'` and leaves the
+   * stored row. `ON CONFLICT (id)` absorbs a second insert of the same id,
+   * so this branch is the answer when another unique key is the one that
+   * conflicts. Any other store failure throws. The stub in the PostgreSQL
+   * contract spec pins both answers.
    */
   async recordBeat(beat: HeartbeatBeat): Promise<HeartbeatBeatResult> {
     const now = new Date().toISOString();
