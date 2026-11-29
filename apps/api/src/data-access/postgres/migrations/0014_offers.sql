@@ -18,12 +18,11 @@
 -- that is not stored. An empty offer_name is stored; Mongoose's refusal of
 -- an empty required string stays in the API.
 --
--- SQL DEFAULTs are only the ten the task names: source, status,
--- partner_availability, partner_last_sync_state, flow_type,
+-- Mongoose defaults stay in the API. Every column has no SQL DEFAULT:
+-- an omitted field and an explicit NULL both store NULL. This includes
+-- source, status, partner_availability, partner_last_sync_state, flow_type,
 -- tracking_period_mode, extra_point, is_global, is_platform and
--- competitor_rates. Every other Mongoose default stays the API's.
--- Omitting one of those ten stores the default. An explicit NULL stays NULL.
--- `cashback_allowed` has none: null and a missing field are both unanswered.
+-- competitor_rates. `cashback_allowed` remains unanswered when null.
 -- No timestamptz column has DEFAULT now().
 --
 -- Network ids are bigint. Caps, rates, extra_point and the day counts
@@ -68,12 +67,12 @@ CREATE TABLE offers (
   lookup_value text,
   validation_terms exact_decimal,
   payment_terms exact_decimal,
-  tracking_period_mode text COLLATE "C" DEFAULT 'auto',
+  tracking_period_mode text COLLATE "C",
   tracking_mode text COLLATE "C",
   confirm_mode text COLLATE "C",
   tracking_days exact_decimal,
   confirm_days exact_decimal,
-  flow_type text COLLATE "C" DEFAULT 'three_step',
+  flow_type text COLLATE "C",
   tracking_subtitle text,
   confirm_subtitle text,
   datetime_updated timestamptz,
@@ -102,13 +101,13 @@ CREATE TABLE offers (
   disabled boolean,
   commission_store exact_decimal,
   fee_mode text COLLATE "C",
-  competitor_rates jsonb DEFAULT '[]'::jsonb,
+  competitor_rates jsonb,
   max_cap exact_decimal,
   banner_mobile text,
   "type" text,
   extra_store boolean,
   extra_store_sort integer,
-  extra_point exact_decimal DEFAULT 1,
+  extra_point exact_decimal,
   product_type jsonb,
   all_product_types boolean,
   upsize_start_date text,
@@ -120,14 +119,14 @@ CREATE TABLE offers (
   partner_currency_held jsonb,
   upsize_all_product_types boolean,
   upsize_product_types jsonb,
-  source text COLLATE "C" DEFAULT 'involve',
+  source text COLLATE "C",
   sync_mode text COLLATE "C",
   provider_external_id text COLLATE "C",
   partner_display_name text,
   partner_description text,
-  partner_availability text COLLATE "C" DEFAULT 'unknown',
+  partner_availability text COLLATE "C",
   partner_last_synced_at timestamptz,
-  partner_last_sync_state text COLLATE "C" DEFAULT 'never',
+  partner_last_sync_state text COLLATE "C",
   partner_last_sync_error text,
   partner_hidden_reason text COLLATE "C",
   partner_hidden_at timestamptz,
@@ -157,14 +156,14 @@ CREATE TABLE offers (
   mint_circuit_updated_at timestamptz,
   affiliate_network_id text,
   deeplink_store_id text,
-  status text COLLATE "C" DEFAULT 'approved',
+  status text COLLATE "C",
   reviewed_by text,
   reviewed_at timestamptz,
   rejection_reason text,
   ops_alerted_at timestamptz,
   brand_id text COLLATE "C",
-  is_global boolean DEFAULT false,
-  is_platform boolean DEFAULT false,
+  is_global boolean,
+  is_platform boolean,
   default_country text,
   policy_category_id text COLLATE "C",
   custom_terms text,

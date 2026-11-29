@@ -447,21 +447,11 @@ function instant(ms: number): string {
   return `2026-08-15T17:04:05.${String(ms).padStart(3, '0')}Z`;
 }
 
-/** One inserted id, every other column null, except the SQL defaults. */
+/** One inserted id, every other column null, including Mongoose defaults. */
 function bareRow(id: string): Record<string, unknown> {
   const row: Record<string, unknown> = {};
   for (const column of COLUMNS) row[column] = null;
   row.id = id;
-  row.tracking_period_mode = 'auto';
-  row.flow_type = 'three_step';
-  row.competitor_rates = [];
-  row.extra_point = '1';
-  row.source = 'involve';
-  row.partner_availability = 'unknown';
-  row.partner_last_sync_state = 'never';
-  row.status = 'approved';
-  row.is_global = false;
-  row.is_platform = false;
   return row;
 }
 
@@ -671,7 +661,7 @@ describeLive('the offers table (#6412 Part 5a)', () => {
     expect(defaults.rows).toEqual([]);
   });
 
-  it('pins each column name, type, nullability and collation', async () => {
+  it('pins each column name, type, nullability, collation and absence of defaults', async () => {
     const result = await pool.query(
       `SELECT a.attname AS column,
               CASE WHEN ty.typtype = 'd' AND ty.typnamespace = n.oid
@@ -679,12 +669,14 @@ describeLive('the offers table (#6412 Part 5a)', () => {
                    ELSE format_type(a.atttypid, a.atttypmod) END AS type,
               a.attnotnull AS notnull,
               CASE WHEN a.attcollation <> 0 AND a.attcollation <> ty.typcollation
-                   THEN co.collname ELSE '' END AS collation
+                   THEN co.collname ELSE '' END AS collation,
+              pg_get_expr(d.adbin, d.adrelid) AS default
          FROM pg_attribute a
          JOIN pg_class t ON t.oid = a.attrelid
          JOIN pg_namespace n ON n.oid = t.relnamespace
          JOIN pg_type ty ON ty.oid = a.atttypid
          LEFT JOIN pg_collation co ON co.oid = a.attcollation
+         LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
         WHERE n.nspname = $1 AND t.relname = 'offers'
           AND a.attnum > 0 AND NOT a.attisdropped
         ORDER BY a.attname`,
@@ -698,12 +690,13 @@ describeLive('the offers table (#6412 Part 5a)', () => {
           type: COLUMN_TYPES[column],
           notnull: column === 'id',
           collation: explicit.has(column) ? 'C' : '',
+          default: null,
         }))
         .sort((a, b) => a.column.localeCompare(b.column)),
     );
   });
 
-  it('stores an omitted default as the mongoose default, and an explicit null as null', async () => {
+  it('stores omitted fields and explicit nulls as null, leaving defaults to the API', async () => {
     const bareId = nextId();
     const before = await count();
     await insert({ id: bareId });

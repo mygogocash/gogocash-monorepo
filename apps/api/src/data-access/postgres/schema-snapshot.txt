@@ -307,12 +307,12 @@ table offers
   column lookup_value text
   column validation_terms exact_decimal
   column payment_terms exact_decimal
-  column tracking_period_mode text COLLATE "C" DEFAULT 'auto'::text
+  column tracking_period_mode text COLLATE "C"
   column tracking_mode text COLLATE "C"
   column confirm_mode text COLLATE "C"
   column tracking_days exact_decimal
   column confirm_days exact_decimal
-  column flow_type text COLLATE "C" DEFAULT 'three_step'::text
+  column flow_type text COLLATE "C"
   column tracking_subtitle text
   column confirm_subtitle text
   column datetime_updated timestamp with time zone
@@ -341,13 +341,13 @@ table offers
   column disabled boolean
   column commission_store exact_decimal
   column fee_mode text COLLATE "C"
-  column competitor_rates jsonb DEFAULT '[]'::jsonb
+  column competitor_rates jsonb
   column max_cap exact_decimal
   column banner_mobile text
   column type text
   column extra_store boolean
   column extra_store_sort integer
-  column extra_point exact_decimal DEFAULT 1
+  column extra_point exact_decimal
   column product_type jsonb
   column all_product_types boolean
   column upsize_start_date text
@@ -359,14 +359,14 @@ table offers
   column partner_currency_held jsonb
   column upsize_all_product_types boolean
   column upsize_product_types jsonb
-  column source text COLLATE "C" DEFAULT 'involve'::text
+  column source text COLLATE "C"
   column sync_mode text COLLATE "C"
   column provider_external_id text COLLATE "C"
   column partner_display_name text
   column partner_description text
-  column partner_availability text COLLATE "C" DEFAULT 'unknown'::text
+  column partner_availability text COLLATE "C"
   column partner_last_synced_at timestamp with time zone
-  column partner_last_sync_state text COLLATE "C" DEFAULT 'never'::text
+  column partner_last_sync_state text COLLATE "C"
   column partner_last_sync_error text
   column partner_hidden_reason text COLLATE "C"
   column partner_hidden_at timestamp with time zone
@@ -396,14 +396,14 @@ table offers
   column mint_circuit_updated_at timestamp with time zone
   column affiliate_network_id text
   column deeplink_store_id text
-  column status text COLLATE "C" DEFAULT 'approved'::text
+  column status text COLLATE "C"
   column reviewed_by text
   column reviewed_at timestamp with time zone
   column rejection_reason text
   column ops_alerted_at timestamp with time zone
   column brand_id text COLLATE "C"
-  column is_global boolean DEFAULT false
-  column is_platform boolean DEFAULT false
+  column is_global boolean
+  column is_platform boolean
   column default_country text
   column policy_category_id text COLLATE "C"
   column custom_terms text
