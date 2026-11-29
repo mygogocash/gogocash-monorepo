@@ -3,12 +3,9 @@ import type { Pool } from 'pg';
 
 import {
   SUPPORT_CHANNELS,
-  SUPPORT_CSAT_REASONS,
   SUPPORT_CSAT_SCORES,
-  SUPPORT_DELIVERY_KINDS,
   SUPPORT_DELIVERY_STATES,
   SUPPORT_MESSAGE_KINDS,
-  SUPPORT_RESOLVED_VIA,
   SUPPORT_SELF_SERVE_OUTCOMES,
   SUPPORT_THREAD_STATUSES,
   SUPPORT_TOPICS,
@@ -59,6 +56,7 @@ const THREAD_COLUMNS = [
   'gogocash_user_id_kind',
   'gogocash_user_id_is_null',
   'linked_how',
+  'linked_how_is_null',
   'status',
   'last_inbound_at',
   'messaging_window_ends_at',
@@ -73,23 +71,34 @@ const THREAD_COLUMNS = [
   'last_member_push_at',
   'last_member_push_at_is_null',
   'last_auto_ack_at',
+  'last_auto_ack_at_is_null',
   'closed_at',
+  'closed_at_is_null',
   'closed_by_admin_id',
+  'closed_by_admin_id_is_null',
   'resolved_via',
+  'resolved_via_is_null',
   'csat_score',
   'csat_reason',
   'csat_at',
+  'csat_is_null',
   'support_blocked_until',
   'support_blocked_until_is_null',
   'support_block_reason',
   'support_block_at',
   'support_block_by_admin_id',
   'support_block_by_label',
+  'support_block_present',
+  'support_block_is_null',
   'staff_marked_unread',
+  'staff_marked_unread_is_null',
   'staff_following',
+  'staff_following_is_null',
   'staff_alerts_muted',
+  'staff_alerts_muted_is_null',
   'retain_until',
   'assigned_admin_id',
+  'assigned_admin_id_is_null',
   'created_at',
   'updated_at',
 ] as const;
@@ -136,6 +145,7 @@ const MESSAGE_COLUMNS = [
   'delivery_state',
   'delivery_state_is_null',
   'created_at',
+  'created_at_is_null',
   'updated_at',
 ] as const;
 
@@ -176,6 +186,18 @@ const THREAD_EXTRAS = [
   'staff_last_read_at_is_null',
   'last_member_push_at_is_null',
   'support_blocked_until_is_null',
+  'linked_how_is_null',
+  'last_auto_ack_at_is_null',
+  'closed_at_is_null',
+  'closed_by_admin_id_is_null',
+  'resolved_via_is_null',
+  'csat_is_null',
+  'support_block_present',
+  'support_block_is_null',
+  'staff_marked_unread_is_null',
+  'staff_following_is_null',
+  'staff_alerts_muted_is_null',
+  'assigned_admin_id_is_null',
 ] as const satisfies readonly ThreadColumn[];
 
 const MESSAGE_EXTRAS = [
@@ -195,6 +217,7 @@ const MESSAGE_EXTRAS = [
   'sender_display_name_is_null',
   'delivery_kind_is_null',
   'delivery_state_is_null',
+  'created_at_is_null',
 ] as const satisfies readonly MessageColumn[];
 
 const THREAD_EXACT = [
@@ -245,7 +268,6 @@ const INDEX_DEFS = [
   'CREATE UNIQUE INDEX support_threads_pkey ON support_threads USING btree (id)',
   'CREATE UNIQUE INDEX channel_1_provider_message_id_1 ON support_messages USING btree (channel, provider_message_id) NULLS NOT DISTINCT',
   'CREATE INDEX "thread_id_1_createdAt_1__id_1" ON support_messages USING btree (thread_id NULLS FIRST, created_at NULLS FIRST, id NULLS FIRST)',
-  'CREATE INDEX "thread_id_1_createdAt_1" ON support_messages USING btree (thread_id NULLS FIRST, created_at NULLS FIRST)',
   'CREATE UNIQUE INDEX support_messages_pkey ON support_messages USING btree (id)',
 ];
 
@@ -267,33 +289,15 @@ interface EnumCase {
 const ENUM_CASES: EnumCase[] = [
   {
     table: 'support_threads',
-    column: 'channel',
-    constraint: 'support_threads_channel',
-    values: SUPPORT_CHANNELS,
-  },
-  {
-    table: 'support_threads',
     column: 'status',
     constraint: 'support_threads_status',
     values: SUPPORT_THREAD_STATUSES,
   },
   {
     table: 'support_threads',
-    column: 'resolved_via',
-    constraint: 'support_threads_resolved_via',
-    values: SUPPORT_RESOLVED_VIA,
-  },
-  {
-    table: 'support_threads',
     column: 'csat_score',
     constraint: 'support_threads_csat_score',
     values: SUPPORT_CSAT_SCORES,
-  },
-  {
-    table: 'support_threads',
-    column: 'csat_reason',
-    constraint: 'support_threads_csat_reason',
-    values: SUPPORT_CSAT_REASONS,
   },
   {
     table: 'support_messages',
@@ -324,12 +328,6 @@ const ENUM_CASES: EnumCase[] = [
     column: 'outcome',
     constraint: 'support_messages_outcome',
     values: SUPPORT_SELF_SERVE_OUTCOMES,
-  },
-  {
-    table: 'support_messages',
-    column: 'delivery_kind',
-    constraint: 'support_messages_delivery_kind',
-    values: SUPPORT_DELIVERY_KINDS,
   },
   {
     table: 'support_messages',
@@ -467,7 +465,11 @@ function columnType(column: string): string {
   if (column === 'system_vars') return 'jsonb';
   if (column === 'snapshot_amount_minor') return 'bigint';
   if (column === 'attachment_ids') return 'text[]';
-  if (column.endsWith('_is_null') || column.startsWith('staff_')) {
+  if (
+    column.endsWith('_is_null') ||
+    column.startsWith('staff_') ||
+    column === 'support_block_present'
+  ) {
     return 'boolean';
   }
   return 'text';
@@ -633,6 +635,7 @@ describeLive(
         support_block_at: instant(11),
         support_block_by_admin_id: 'block-admin:synthetic',
         support_block_by_label: 'block-label:synthetic',
+        support_block_present: true,
         staff_marked_unread: true,
         staff_following: false,
         staff_alerts_muted: true,
@@ -877,6 +880,25 @@ describeLive(
           [threadId(5), false],
           [threadId(6), null],
         ]);
+        const marker = `${column}_is_null`;
+        await insert('support_threads', openThread(7, { [marker]: true }));
+        expect(
+          (await stored('support_threads')).find(
+            (row) => row.id === threadId(7),
+          ),
+        ).toMatchObject({ [column]: null, [marker]: true });
+        await expectRefused(
+          'support_threads',
+          openThread(8, { [marker]: false }),
+          '23514',
+          `support_threads_${column}_null_marker`,
+        );
+        await expectRefused(
+          'support_threads',
+          openThread(9, { [column]: true, [marker]: true }),
+          '23514',
+          `support_threads_${column}_null_marker`,
+        );
       },
     );
 
@@ -886,6 +908,8 @@ describeLive(
       ['staff_last_read_at', 'staff_last_read_at_is_null', instant(32)],
       ['last_member_push_at', 'last_member_push_at_is_null', instant(33)],
       ['support_blocked_until', 'support_blocked_until_is_null', instant(34)],
+      ['last_auto_ack_at', 'last_auto_ack_at_is_null', instant(35)],
+      ['closed_at', 'closed_at_is_null', instant(36)],
     ] as const)(
       'keeps a %s value, a stored null and a missing %s apart',
       async (column, marker, value) => {
@@ -904,6 +928,18 @@ describeLive(
           [threadId(5), null, true],
           [threadId(6), null, null],
         ]);
+        await expectRefused(
+          'support_threads',
+          openThread(7, { [marker]: false }),
+          '23514',
+          `support_threads_${column}_null_marker`,
+        );
+        await expectRefused(
+          'support_threads',
+          openThread(8, { [column]: value, [marker]: true }),
+          '23514',
+          `support_threads_${column}_null_marker`,
+        );
       },
     );
 
@@ -1017,6 +1053,16 @@ describeLive(
         '23514',
         'support_threads_gogocash_user_id_null_marker',
       );
+      await expectRefused(
+        'support_threads',
+        openThread(12, {
+          gogocash_user_id: otherId(12),
+          gogocash_user_id_kind: 'objectid',
+          gogocash_user_id_is_null: true,
+        }),
+        '23514',
+        'support_threads_gogocash_user_id_null_marker',
+      );
     });
 
     it.each([
@@ -1057,6 +1103,12 @@ describeLive(
         await expectRefused(
           'support_messages',
           openMessage(7, { [marker]: false }),
+          '23514',
+          `support_messages_${column}_null_marker`,
+        );
+        await expectRefused(
+          'support_messages',
+          openMessage(8, { [column]: value, [marker]: true }),
           '23514',
           `support_messages_${column}_null_marker`,
         );
@@ -1245,7 +1297,46 @@ describeLive(
         '23514',
         'support_messages_context_ref_objectid',
       );
+      await expectRefused(
+        'support_messages',
+        openMessage(14, { context_ref_id: otherId(14) }),
+        '23514',
+        'support_messages_context_null_marker',
+      );
     });
+
+    it.each([
+      ['snapshot_shop_name', 'snapshot_shop_name_is_null', 'shop:refused'],
+      [
+        'snapshot_source_status',
+        'snapshot_source_status_is_null',
+        'source-status:refused',
+      ],
+      ['snapshot_amount_minor', 'snapshot_amount_minor_is_null', 99],
+      ['snapshot_currency', 'snapshot_currency_is_null', 'currency:refused'],
+      ['snapshot_occurred_at', 'snapshot_occurred_at_is_null', instant(70)],
+    ] as const)(
+      'refuses a %s marker that disagrees with the value',
+      async (column, marker, value) => {
+        await seedFull();
+        const context = {
+          context_type: 'missing_order',
+          context_ref_id: otherId(4),
+        };
+        await expectRefused(
+          'support_messages',
+          openMessage(4, { ...context, [marker]: false }),
+          '23514',
+          `support_messages_${column}_null_marker`,
+        );
+        await expectRefused(
+          'support_messages',
+          openMessage(5, { ...context, [column]: value, [marker]: true }),
+          '23514',
+          `support_messages_${column}_null_marker`,
+        );
+      },
+    );
 
     it('keeps a missing attachment list, a stored null, an empty list and a list apart', async () => {
       await seedFull();
@@ -1280,6 +1371,21 @@ describeLive(
         [messageId(6), [], null],
         [messageId(7), ['attachment:only'], null],
       ]);
+      await expectRefused(
+        'support_messages',
+        openMessage(8, { attachment_ids_is_null: false }),
+        '23514',
+        'support_messages_attachment_ids_null_marker',
+      );
+      await expectRefused(
+        'support_messages',
+        openMessage(9, {
+          attachment_ids: ['attachment:no'],
+          attachment_ids_is_null: true,
+        }),
+        '23514',
+        'support_messages_attachment_ids_null_marker',
+      );
     });
 
     it('refuses a second thread of one channel user and keeps the same user on another channel', async () => {
@@ -1515,13 +1621,43 @@ describeLive(
         '23505',
         'support_messages_pkey',
       );
+      await expectRefused(
+        'support_messages',
+        {
+          id: '6415B00000000000000000BB',
+          channel: 'line_oa',
+          provider_message_id: 'provider-message:capital-id',
+        },
+        '23514',
+        'support_messages_id_objectid',
+      );
+      await expectRefused(
+        'support_messages',
+        {
+          id: '6415b',
+          channel: 'line_oa',
+          provider_message_id: 'provider-message:short-id',
+        },
+        '23514',
+        'support_messages_id_objectid',
+      );
+      await expectRefused(
+        'support_messages',
+        {
+          id: `${messageId(8)} `,
+          channel: 'line_oa',
+          provider_message_id: 'provider-message:spaced-id',
+        },
+        '23514',
+        'support_messages_id_objectid',
+      );
       expect((await stored('support_threads')).map((row) => row.id)).toEqual([
         threadId(1),
         threadId(2),
       ]);
     });
 
-    it('refuses a rating that is missing its time, and a block that is missing a field', async () => {
+    it('refuses a rating that is missing its time or its score, and keeps a stored null apart from a missing rating', async () => {
       await seedFull();
       await expectRefused(
         'support_threads',
@@ -1531,7 +1667,13 @@ describeLive(
       );
       await expectRefused(
         'support_threads',
-        openThread(5, { csat_reason: 'unclear' }),
+        openThread(5, { csat_at: instant(61) }),
+        '23514',
+        'support_threads_csat_pair',
+      );
+      await expectRefused(
+        'support_threads',
+        openThread(8, { csat_reason: 'unclear' }),
         '23514',
         'support_threads_csat_pair',
       );
@@ -1539,19 +1681,220 @@ describeLive(
         'support_threads',
         openThread(6, { csat_score: 'not_helpful', csat_at: instant(60) }),
       );
+      await expectKept(
+        'support_threads',
+        openThread(9, { csat_is_null: true }),
+      );
+      await expectKept('support_threads', openThread(10));
       await expectRefused(
         'support_threads',
-        openThread(7, { support_block_reason: 'block-reason:only' }),
+        openThread(11, { csat_is_null: false }),
         '23514',
-        'support_threads_support_block_complete',
+        'support_threads_csat_null_marker',
       );
-      expect(
-        (await stored('support_threads')).find((row) => row.id === threadId(6)),
-      ).toMatchObject({
+      await expectRefused(
+        'support_threads',
+        openThread(12, {
+          csat_score: 'helpful',
+          csat_at: instant(62),
+          csat_is_null: true,
+        }),
+        '23514',
+        'support_threads_csat_null_marker',
+      );
+      const rows = await stored('support_threads');
+      expect(rows.find((row) => row.id === threadId(6))).toMatchObject({
         csat_score: 'not_helpful',
         csat_reason: null,
         csat_at: instant(60).toISOString(),
+        csat_is_null: null,
       });
+      expect(rows.find((row) => row.id === threadId(9))).toMatchObject({
+        csat_score: null,
+        csat_at: null,
+        csat_is_null: true,
+      });
+      expect(rows.find((row) => row.id === threadId(10))).toMatchObject({
+        csat_score: null,
+        csat_at: null,
+        csat_is_null: null,
+      });
+    });
+
+    it('keeps an empty block, a partial block, a stored null and a missing block apart', async () => {
+      await seedFull();
+      await expectKept(
+        'support_threads',
+        openThread(4, { support_block_present: true }),
+      );
+      await expectKept(
+        'support_threads',
+        openThread(5, {
+          support_block_present: true,
+          support_block_reason: 'block-reason:partial',
+        }),
+      );
+      await expectKept(
+        'support_threads',
+        openThread(6, { support_block_is_null: true }),
+      );
+      await expectKept('support_threads', openThread(7));
+      const rows = (await stored('support_threads')).filter((row) =>
+        [threadId(4), threadId(5), threadId(6), threadId(7)].includes(
+          String(row.id),
+        ),
+      );
+      expect(
+        rows.map((row) => [
+          row.id,
+          row.support_block_present,
+          row.support_block_is_null,
+          row.support_block_reason,
+        ]),
+      ).toEqual([
+        [threadId(4), true, null, null],
+        [threadId(5), true, null, 'block-reason:partial'],
+        [threadId(6), null, true, null],
+        [threadId(7), null, null, null],
+      ]);
+      await expectRefused(
+        'support_threads',
+        openThread(8, { support_block_reason: 'block-reason:only' }),
+        '23514',
+        'support_threads_support_block_present',
+      );
+      await expectRefused(
+        'support_threads',
+        openThread(9, { support_block_present: false }),
+        '23514',
+        'support_threads_support_block_present',
+      );
+      await expectRefused(
+        'support_threads',
+        openThread(10, { support_block_is_null: false }),
+        '23514',
+        'support_threads_support_block_null_marker',
+      );
+    });
+
+    it('stores the legacy values a closed enum list would refuse', async () => {
+      await seedFull();
+      await expectKept('support_threads', {
+        id: threadId(4),
+        channel: 'fax',
+        channel_user_id: 'channel-user:fax',
+      });
+      await expectKept(
+        'support_threads',
+        openThread(5, { resolved_via: 'admin' }),
+      );
+      await expectKept(
+        'support_threads',
+        openThread(6, { resolved_via: 'made-up-way' }),
+      );
+      await expectKept(
+        'support_threads',
+        openThread(7, {
+          csat_score: 'helpful',
+          csat_reason: 'made_up',
+          csat_at: instant(80),
+        }),
+      );
+      await expectKept(
+        'support_messages',
+        openMessage(4, { delivery_kind: 'messenger' }),
+      );
+      const threads = await stored('support_threads');
+      expect(threads.find((row) => row.id === threadId(4))?.channel).toBe(
+        'fax',
+      );
+      expect(
+        threads
+          .filter((row) => [threadId(5), threadId(6)].includes(String(row.id)))
+          .map((row) => row.resolved_via),
+      ).toEqual(['admin', 'made-up-way']);
+      expect(threads.find((row) => row.id === threadId(7))?.csat_reason).toBe(
+        'made_up',
+      );
+      expect(
+        (await stored('support_messages')).find(
+          (row) => row.id === messageId(4),
+        )?.delivery_kind,
+      ).toBe('messenger');
+    });
+
+    it.each([
+      ['linked_how', 'linked_how_is_null', 'linked:other'],
+      ['closed_by_admin_id', 'closed_by_admin_id_is_null', 'admin:other'],
+      ['resolved_via', 'resolved_via_is_null', 'staff'],
+      ['assigned_admin_id', 'assigned_admin_id_is_null', 'assigned:other'],
+    ] as const)(
+      'keeps a %s value, a stored null and a missing %s apart',
+      async (column, marker, value) => {
+        await seedFull();
+        await expectKept('support_threads', openThread(4, { [column]: value }));
+        await expectKept('support_threads', openThread(5, { [marker]: true }));
+        await expectKept('support_threads', openThread(6));
+        expect(
+          (await stored('support_threads'))
+            .filter((row) =>
+              [threadId(4), threadId(5), threadId(6)].includes(String(row.id)),
+            )
+            .map((row) => [row.id, row[column], row[marker]]),
+        ).toEqual([
+          [threadId(4), value, null],
+          [threadId(5), null, true],
+          [threadId(6), null, null],
+        ]);
+        await expectRefused(
+          'support_threads',
+          openThread(7, { [marker]: false }),
+          '23514',
+          `support_threads_${column}_null_marker`,
+        );
+        await expectRefused(
+          'support_threads',
+          openThread(8, { [column]: value, [marker]: true }),
+          '23514',
+          `support_threads_${column}_null_marker`,
+        );
+      },
+    );
+
+    it('keeps a created_at value, a stored null and a missing created_at apart', async () => {
+      await seedFull();
+      await expectKept(
+        'support_messages',
+        openMessage(4, { created_at: instant(40) }),
+      );
+      await expectKept(
+        'support_messages',
+        openMessage(5, { created_at_is_null: true }),
+      );
+      await expectKept('support_messages', openMessage(6));
+      expect(
+        (await stored('support_messages'))
+          .filter((row) =>
+            [messageId(4), messageId(5), messageId(6)].includes(String(row.id)),
+          )
+          .map((row) => [row.id, row.created_at, row.created_at_is_null]),
+      ).toEqual([
+        [messageId(4), instant(40).toISOString(), null],
+        [messageId(5), null, true],
+        [messageId(6), null, null],
+      ]);
+      await expectRefused(
+        'support_messages',
+        openMessage(7, { created_at_is_null: false }),
+        '23514',
+        'support_messages_created_at_null_marker',
+      );
+      await expectRefused(
+        'support_messages',
+        openMessage(8, { created_at: instant(41), created_at_is_null: true }),
+        '23514',
+        'support_messages_created_at_null_marker',
+      );
     });
 
     it('stores an ISO time as that instant and refuses a string that is not a time', async () => {

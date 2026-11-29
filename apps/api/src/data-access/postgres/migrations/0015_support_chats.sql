@@ -28,14 +28,22 @@
 -- `attachment_ids` null, an empty array and a missing list are three rows:
 -- the marker is the stored null, `'{}'` is the empty list.
 --
--- Enums are CHECKs (the plan for this part). A missing value stays NULL.
--- Mongoose defaults (`status` `open`, `kind` `text`) stay in the API.
+-- An enum is a CHECK only when nothing on main stores another value.
+-- `channel` on a thread, `resolved_via`, `csat_reason` and `delivery_kind`
+-- stay free text: contracts and recordings store values outside the lists.
+-- The closed lists (`status`, message `channel`, `direction`, `kind`,
+-- `topic`, `outcome`, `delivery_state`, `context_type`, `csat_score`) are
+-- CHECKs. A missing value stays NULL.
+-- Mongoose defaults (`status` `open`, `kind` `text`) stay in the API. A SQL
+-- DEFAULT would fill a raw row that omits the key, and that row has to stay
+-- omitted.
 --
 -- Indexes use the names MongoDB gives `SUPPORT_THREAD_INDEXES`,
--- `SUPPORT_MESSAGE_INDEXES`, and the extra `{ last_inbound_at: -1 }` and
--- `{ thread_id: 1, createdAt: 1 }` indexes. A descending key says NULLS LAST
--- and an ascending key says NULLS FIRST: MongoDB sorts a missing value as
--- the lowest, and PostgreSQL's default DESC puts nulls first.
+-- `SUPPORT_MESSAGE_INDEXES`, and the extra `{ last_inbound_at: -1 }`.
+-- `{ thread_id: 1, createdAt: 1 }` is not created: the three-key index's
+-- prefix serves it. A descending key says NULLS LAST and an ascending key
+-- says NULLS FIRST: MongoDB sorts a missing value as the lowest, and
+-- PostgreSQL's default DESC puts nulls first.
 
 SET LOCAL lock_timeout = '4s';
 SET LOCAL statement_timeout = '4s';
@@ -48,6 +56,7 @@ CREATE TABLE support_threads (
   gogocash_user_id_kind text COLLATE "C",
   gogocash_user_id_is_null boolean,
   linked_how text COLLATE "C",
+  linked_how_is_null boolean,
   status text COLLATE "C",
   last_inbound_at timestamptz,
   messaging_window_ends_at timestamptz,
@@ -62,30 +71,41 @@ CREATE TABLE support_threads (
   last_member_push_at timestamptz,
   last_member_push_at_is_null boolean,
   last_auto_ack_at timestamptz,
+  last_auto_ack_at_is_null boolean,
   closed_at timestamptz,
+  closed_at_is_null boolean,
   closed_by_admin_id text COLLATE "C",
+  closed_by_admin_id_is_null boolean,
   resolved_via text COLLATE "C",
+  resolved_via_is_null boolean,
   csat_score text COLLATE "C",
   csat_reason text COLLATE "C",
   csat_at timestamptz,
+  csat_is_null boolean,
   support_blocked_until timestamptz,
   support_blocked_until_is_null boolean,
   support_block_reason text,
   support_block_at timestamptz,
   support_block_by_admin_id text COLLATE "C",
   support_block_by_label text,
+  -- True when a block object is stored, including {} and a partial object.
+  -- MongoDB reads any stored object as blocked.
+  support_block_present boolean,
+  support_block_is_null boolean,
   staff_marked_unread boolean,
+  staff_marked_unread_is_null boolean,
   staff_following boolean,
+  staff_following_is_null boolean,
   staff_alerts_muted boolean,
+  staff_alerts_muted_is_null boolean,
   retain_until timestamptz,
   assigned_admin_id text COLLATE "C",
+  assigned_admin_id_is_null boolean,
   created_at timestamptz,
   updated_at timestamptz,
   CONSTRAINT support_threads_pkey PRIMARY KEY (id),
   CONSTRAINT support_threads_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'),
-  CONSTRAINT support_threads_channel CHECK (
-    channel IS NULL OR channel IN ('line_oa', 'messenger', 'in_app')
-  ),
+  -- `channel` is free text. Recordings store `fax`.
   CONSTRAINT support_threads_status CHECK (
     status IS NULL
     OR status IN (
@@ -97,30 +117,58 @@ CREATE TABLE support_threads (
       'self_serve'
     )
   ),
-  CONSTRAINT support_threads_resolved_via CHECK (
-    resolved_via IS NULL OR resolved_via IN ('staff', 'self_serve')
-  ),
+  -- `resolved_via` and `csat_reason` are free text. Contracts store
+  -- `admin`, `made-up-way` and `made_up`.
   CONSTRAINT support_threads_csat_score CHECK (
     csat_score IS NULL OR csat_score IN ('helpful', 'not_helpful')
   ),
-  CONSTRAINT support_threads_csat_reason CHECK (
-    csat_reason IS NULL OR csat_reason IN ('not_solved', 'too_slow', 'unclear')
-  ),
-  -- A rating has a score and a time together. A reason only sits on a rating.
-  -- A missing rating and a stored null rating are both every csat column null.
+  -- A present rating has a score and a time together. A reason only sits on
+  -- a rating. A stored null rating is the marker, with every csat column null.
   CONSTRAINT support_threads_csat_pair CHECK (
     ((csat_score IS NULL) = (csat_at IS NULL))
     AND (csat_reason IS NULL OR csat_score IS NOT NULL)
   ),
-  -- A block is all four fields or none. A missing block and a stored null
-  -- block are both none: both ports answer "not blocked".
-  CONSTRAINT support_threads_support_block_complete CHECK (
-    (
-      (support_block_reason IS NULL)::integer
-      + (support_block_at IS NULL)::integer
-      + (support_block_by_admin_id IS NULL)::integer
-      + (support_block_by_label IS NULL)::integer
-    ) IN (0, 4)
+  CONSTRAINT support_threads_csat_null_marker CHECK (
+    (csat_is_null IS NULL OR csat_is_null)
+    AND (
+      csat_is_null IS DISTINCT FROM TRUE
+      OR (csat_score IS NULL AND csat_reason IS NULL AND csat_at IS NULL)
+    )
+    AND (
+      (csat_score IS NULL AND csat_reason IS NULL AND csat_at IS NULL)
+      OR csat_is_null IS NULL
+    )
+  ),
+  -- {} and a partial object are present, so they stay blocked. A stored null
+  -- is the other marker. A missing block leaves both markers null.
+  CONSTRAINT support_threads_support_block_null_marker CHECK (
+    (support_block_is_null IS NULL OR support_block_is_null)
+    AND (
+      support_block_is_null IS DISTINCT FROM TRUE
+      OR (
+        support_block_present IS NULL
+        AND support_block_reason IS NULL
+        AND support_block_at IS NULL
+        AND support_block_by_admin_id IS NULL
+        AND support_block_by_label IS NULL
+      )
+    )
+  ),
+  CONSTRAINT support_threads_support_block_present CHECK (
+    (support_block_present IS NULL OR support_block_present)
+    AND (
+      support_block_present IS DISTINCT FROM TRUE
+      OR support_block_is_null IS NULL
+    )
+    AND (
+      (
+        support_block_reason IS NULL
+        AND support_block_at IS NULL
+        AND support_block_by_admin_id IS NULL
+        AND support_block_by_label IS NULL
+      )
+      OR support_block_present IS TRUE
+    )
   ),
   CONSTRAINT support_threads_gogocash_user_id_kind CHECK (
     gogocash_user_id_kind IS NULL
@@ -138,9 +186,6 @@ CREATE TABLE support_threads (
     AND (
       gogocash_user_id_is_null IS DISTINCT FROM TRUE
       OR (gogocash_user_id IS NULL AND gogocash_user_id_kind IS NULL)
-    )
-    AND (
-      gogocash_user_id IS NULL OR gogocash_user_id_is_null IS NULL
     )
   ),
   CONSTRAINT support_threads_member_last_read_id_objectid CHECK (
@@ -173,6 +218,42 @@ CREATE TABLE support_threads (
       support_blocked_until IS NULL
       OR support_blocked_until_is_null IS NULL
     )
+  ),
+  CONSTRAINT support_threads_linked_how_null_marker CHECK (
+    (linked_how_is_null IS NULL OR linked_how_is_null)
+    AND (linked_how IS NULL OR linked_how_is_null IS NULL)
+  ),
+  CONSTRAINT support_threads_last_auto_ack_at_null_marker CHECK (
+    (last_auto_ack_at_is_null IS NULL OR last_auto_ack_at_is_null)
+    AND (last_auto_ack_at IS NULL OR last_auto_ack_at_is_null IS NULL)
+  ),
+  CONSTRAINT support_threads_closed_at_null_marker CHECK (
+    (closed_at_is_null IS NULL OR closed_at_is_null)
+    AND (closed_at IS NULL OR closed_at_is_null IS NULL)
+  ),
+  CONSTRAINT support_threads_closed_by_admin_id_null_marker CHECK (
+    (closed_by_admin_id_is_null IS NULL OR closed_by_admin_id_is_null)
+    AND (closed_by_admin_id IS NULL OR closed_by_admin_id_is_null IS NULL)
+  ),
+  CONSTRAINT support_threads_resolved_via_null_marker CHECK (
+    (resolved_via_is_null IS NULL OR resolved_via_is_null)
+    AND (resolved_via IS NULL OR resolved_via_is_null IS NULL)
+  ),
+  CONSTRAINT support_threads_assigned_admin_id_null_marker CHECK (
+    (assigned_admin_id_is_null IS NULL OR assigned_admin_id_is_null)
+    AND (assigned_admin_id IS NULL OR assigned_admin_id_is_null IS NULL)
+  ),
+  CONSTRAINT support_threads_staff_marked_unread_null_marker CHECK (
+    (staff_marked_unread_is_null IS NULL OR staff_marked_unread_is_null)
+    AND (staff_marked_unread IS NULL OR staff_marked_unread_is_null IS NULL)
+  ),
+  CONSTRAINT support_threads_staff_following_null_marker CHECK (
+    (staff_following_is_null IS NULL OR staff_following_is_null)
+    AND (staff_following IS NULL OR staff_following_is_null IS NULL)
+  ),
+  CONSTRAINT support_threads_staff_alerts_muted_null_marker CHECK (
+    (staff_alerts_muted_is_null IS NULL OR staff_alerts_muted_is_null)
+    AND (staff_alerts_muted IS NULL OR staff_alerts_muted_is_null IS NULL)
   )
 );
 
@@ -238,6 +319,7 @@ CREATE TABLE support_messages (
   delivery_state text COLLATE "C",
   delivery_state_is_null boolean,
   created_at timestamptz,
+  created_at_is_null boolean,
   updated_at timestamptz,
   CONSTRAINT support_messages_pkey PRIMARY KEY (id),
   CONSTRAINT support_messages_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -275,10 +357,7 @@ CREATE TABLE support_messages (
   CONSTRAINT support_messages_outcome CHECK (
     outcome IS NULL OR outcome IN ('helped', 'need_help')
   ),
-  CONSTRAINT support_messages_delivery_kind CHECK (
-    delivery_kind IS NULL
-    OR delivery_kind IN ('line_push', 'line_reply', 'messenger_send', 'in_app')
-  ),
+  -- `delivery_kind` is free text. Recordings store `messenger`.
   CONSTRAINT support_messages_delivery_state CHECK (
     delivery_state IS NULL
     OR delivery_state IN ('pending', 'sent', 'failed')
@@ -430,6 +509,10 @@ CREATE TABLE support_messages (
       snapshot_occurred_at IS NULL
       OR snapshot_occurred_at_is_null IS NULL
     )
+  ),
+  CONSTRAINT support_messages_created_at_null_marker CHECK (
+    (created_at_is_null IS NULL OR created_at_is_null)
+    AND (created_at IS NULL OR created_at_is_null IS NULL)
   )
 );
 
@@ -442,6 +525,3 @@ CREATE INDEX "thread_id_1_createdAt_1__id_1"
     created_at NULLS FIRST,
     id NULLS FIRST
   );
-
-CREATE INDEX "thread_id_1_createdAt_1"
-  ON support_messages (thread_id NULLS FIRST, created_at NULLS FIRST);
