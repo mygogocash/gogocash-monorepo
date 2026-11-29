@@ -1,29 +1,69 @@
--- GoGoSense (#6413 Part 2b). These tables mirror the five gototrack schemas.
--- The migration runner selects the schema through search_path. The runtime
--- keeps using MongoDB until the reader and writer slices are wired.
+-- GoGoSense (#6413 Part 2b, DDL only). One table for each MongoDB collection
+-- of the five gototrack schemas (gototrack/schemas/gototrack-*.schema.ts,
+-- each `timestamps: true` with `__v`): gogosense_merchants,
+-- gogosense_user_settings, gogosense_detection_events,
+-- gogosense_activation_events and gogosense_screenshot_jobs. No adapter
+-- writes these tables yet: the runtime keeps MongoDB until the reader and
+-- writer slices (#6413 Part 2c) are wired.
 --
--- The API supplies timestamps, Mongoose defaults and normalized values.
--- Raw seeds and legacy writes may omit defaults, timestamps and __v. A
--- nullable version represents missing __v, including on raw manual receipts.
--- Exact text keys use C collation. MongoDB ObjectIds are stored as lowercase
--- hex. Other text ids retain their stored spelling.
+-- Names are not qualified: the runner (or the deploy step) picks the schema
+-- through search_path.
+--
+-- The rules are those of 0005_core_users.sql (lines 10 to 39), with each
+-- departure named where it is made:
+-- - Types. A String is text, a Date is timestamptz, a Boolean is boolean, a
+--   string array is text[]. A score or a cap is exact_decimal. A count with a
+--   validated bound is integer, and a policy id or version the receipt writer
+--   checks as a safe integer is bigint.
+-- - Departure: offer_id, network_merchant_id, provider_offer_id and
+--   provider_merchant_id are double precision, not bigint, as 0022 keeps the
+--   same Involve ids: the merchant map script checks them only with
+--   Number.isFinite, and the manual receipt writes network_merchant_id as
+--   Number(offer.merchant_id ?? offerId) unchecked, so MongoDB can hold a
+--   fraction or NaN there. A double holds every BSON double exactly.
+-- - Ids. `id` is the document `_id`, 24 lowercase hex, checked. Member,
+--   merchant, brand and detection ids keep the text the writers store
+--   (`detection-17`, `u1`, `merchant-shopee`, mixed-case hex): no hex CHECK.
+-- - Null is a field that is not stored, and no column has a default: every
+--   Mongoose default stays the API's, and so do the trim, lowercase and
+--   uppercase setters and the validators of the closed sets below.
+-- - Departure: nullable although Mongoose says `required`, because a reader's
+--   seeds or the legacy rows omit them: merchant offer_id and
+--   network_merchant_id; detection observed_at, platform and expires_at;
+--   activation user_id, merchant_id, offer_id, network_merchant_id and
+--   source; every created_at and updated_at.
+-- - Departure: shape markers where a reader keeps two MongoDB states apart:
+--   `user_id_kind` (an owner stored as an ObjectId, as 0003 keeps it), the
+--   settings `<flag>_present` markers (a stored null flag), `null_fields`
+--   (the keys a row stores as an explicit null), and the activation expiry
+--   kind and partner offer text. Each marker CHECK is `(...) IS TRUE`.
+-- - `version` is `__v`: NULL when the row has none (raw seeds, the manual
+--   receipt, a settings upsert), never a default of 0.
+-- - `extra` holds the top-level keys the schema does not declare, as one
+--   JSON object in MongoDB Extended JSON (canonical), so a Date or an
+--   ObjectId inside it keeps its type. The PDPA export answers whole rows.
+-- - Exact-text keys and ids are COLLATE "C", the byte order in which MongoDB
+--   compares strings.
+-- - Unique keys keep their MongoDB names and are NULLS NOT DISTINCT where a
+--   MongoDB unique index finds two missing values equal.
 
 SET LOCAL lock_timeout = '4s';
 SET LOCAL statement_timeout = '4s';
 
 CREATE TABLE gogosense_merchants (
   id text COLLATE "C" PRIMARY KEY,
-  -- listEnabledMerchants returns store order, and matchMerchant keeps the
-  -- first merchant at a tied score. ObjectId order is not a substitute.
+  -- Write order. listEnabledMerchants answers in store order and
+  -- matchMerchant keeps the first merchant of a tied score; the offer
+  -- scripts take the first merchant of a brand_slug. ObjectId order is not
+  -- a substitute: a writer may store a lower id after a higher one.
   seq bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
   merchant_id text COLLATE "C" NOT NULL,
   brand_id text COLLATE "C" NOT NULL,
   brand_slug text COLLATE "C" NOT NULL,
   merchant_name text NOT NULL,
+  -- NULL is no array; '{}' is an empty one.
   android_packages text[] COLLATE "C",
   domains text[] COLLATE "C",
-  -- Raw catalogue seeds can omit both numbers. The operator's approval
-  -- file accepts JS numbers without an integer restriction.
   offer_id double precision,
   network_merchant_id double precision,
   cashback_rate text,
@@ -38,6 +78,7 @@ CREATE TABLE gogosense_merchants (
   updated_at timestamptz,
   CONSTRAINT gogosense_merchants_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'),
   CONSTRAINT merchant_id_1 UNIQUE (merchant_id),
+  -- The schema's enum, a closed set: no writer or seed stores another value.
   CONSTRAINT gogosense_merchants_supply_status
     CHECK (supply_status IN ('catalog_offer', 'partner_required'))
 );
@@ -52,10 +93,13 @@ CREATE INDEX gogosense_merchants_domains_idx
 CREATE TABLE gogosense_user_settings (
   id text COLLATE "C" PRIMARY KEY,
   user_id text COLLATE "C" NOT NULL,
-  -- The PDPA harness stores an ObjectId owner as a decoy for text reads.
+  -- `string` or `objectid`. The PDPA seeds store an ObjectId owner beside
+  -- the text one; both readers match the text owner only.
   user_id_kind text COLLATE "C" NOT NULL,
-  -- getSettings spreads the stored row over defaults. A present SQL NULL
-  -- therefore means an explicit null, while an absent field takes the default.
+  -- getSettings spreads the stored row over the defaults, so a stored null
+  -- flag answers null and a missing one its default. `<flag>_present` is
+  -- true when the row holds the key: (false, NULL) is no key, (true, NULL)
+  -- a stored null. NOT NULL with no default, so a write says which.
   enabled boolean,
   enabled_present boolean NOT NULL,
   usage_stats_enabled boolean,
@@ -66,7 +110,6 @@ CREATE TABLE gogosense_user_settings (
   screenshot_recovery_enabled_present boolean NOT NULL,
   background_prompts_enabled boolean,
   background_prompts_enabled_present boolean NOT NULL,
-  -- PDPA's port returns whole rows and its contract seeds undeclared keys.
   extra jsonb,
   version integer,
   created_at timestamptz,
@@ -111,13 +154,16 @@ CREATE TABLE gogosense_detection_events (
   notification_text text,
   screenshot_job_id text,
   observed_at timestamptz,
-  -- Recorded raw seeds omit platform and older detections have no expiry.
   platform text,
   app_version text,
   recommended_action text NOT NULL,
   expires_at timestamptz,
-  -- The legacy backfill selects on field existence, including null-valued
-  -- observations and an explicit null expiry produced by an undated row.
+  -- The keys stored as an explicit null. The detect route stores a null
+  -- packageName, screenshotJobId or appVersion (each DTO field is
+  -- @IsOptional, which lets null through) and the timeline answers rows
+  -- whole. The retention backfill reads `$exists` on expires_at,
+  -- observed_at and the three observation fields, and stores a null
+  -- expires_at for a row with no observed_at and no createdAt.
   null_fields text[] COLLATE "C",
   version integer,
   created_at timestamptz,
@@ -125,17 +171,21 @@ CREATE TABLE gogosense_detection_events (
   CONSTRAINT gogosense_detection_events_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'),
   CONSTRAINT gogosense_detections_null_fields CHECK ((
     null_fields IS NULL OR (
-      null_fields <@ ARRAY['observed_at', 'expires_at', 'package_name', 'url', 'notification_text']::text[]
+      null_fields <@ ARRAY['observed_at', 'expires_at', 'package_name', 'url',
+        'notification_text', 'screenshot_job_id', 'app_version']::text[]
       AND (NOT ('observed_at' = ANY(null_fields)) OR observed_at IS NULL)
       AND (NOT ('expires_at' = ANY(null_fields)) OR expires_at IS NULL)
       AND (NOT ('package_name' = ANY(null_fields)) OR package_name IS NULL)
       AND (NOT ('url' = ANY(null_fields)) OR url IS NULL)
       AND (NOT ('notification_text' = ANY(null_fields)) OR notification_text IS NULL)
+      AND (NOT ('screenshot_job_id' = ANY(null_fields)) OR screenshot_job_id IS NULL)
+      AND (NOT ('app_version' = ANY(null_fields)) OR app_version IS NULL)
     )
   ) IS TRUE)
 );
 
--- The member prefix also serves the standalone MongoDB user_id index.
+-- A descending key is NULLS LAST: MongoDB sorts a missing value lowest.
+-- The member prefix also serves the schema's single user_id index.
 CREATE INDEX gogosense_detections_member_timeline_idx
   ON gogosense_detection_events (user_id, observed_at DESC NULLS LAST);
 CREATE INDEX gogosense_detections_merchant_idx
@@ -145,8 +195,9 @@ CREATE INDEX gogosense_detections_member_merchant_idx
 
 CREATE TABLE gogosense_activation_events (
   id text COLLATE "C" PRIMARY KEY,
-  -- Conversion ingest reads ObjectId and string ownership by text in its
-  -- linkage lookup. Missing orders, GoGoTrack and PDPA match only strings.
+  -- `string` or `objectid`, NULL only with no owner. Conversion ingest
+  -- reads an ObjectId owner by its text; the member lists, missing orders
+  -- and the PDPA export match the text owner only.
   user_id text COLLATE "C",
   user_id_kind text COLLATE "C",
   detection_event_id text COLLATE "C",
@@ -154,8 +205,9 @@ CREATE TABLE gogosense_activation_events (
   offer_id double precision,
   network_merchant_id double precision,
   provider_offer_id double precision,
-  -- The raw ingest contract also stores this as text. Equality against the
-  -- numeric partner offer must never match that BSON string.
+  -- A partner offer stored as text: the receipt lookup matches a number
+  -- only, so '4400' never matches 4400. Set only when the column above is
+  -- not.
   provider_offer_id_text text,
   provider_merchant_id double precision,
   catalog_offer_id bigint,
@@ -168,12 +220,12 @@ CREATE TABLE gogosense_activation_events (
   retention_days integer,
   source text COLLATE "C",
   deeplink text,
+  -- `date` (the column holds it), `text` (a string the `$gt` lookup never
+  -- matches, kept in expires_at_text) or `null` (a stored null); NULL is no
+  -- expiry at all.
   expires_at timestamptz,
-  -- A MongoDB date comparison excludes strings, including ISO-looking ones.
-  -- The text and explicit null forms never fill the timestamp column.
   expires_at_kind text COLLATE "C",
   expires_at_text text,
-  -- Raw reader seeds include explicit nulls beside missing fields.
   null_fields text[] COLLATE "C",
   extra jsonb,
   version integer,
@@ -190,6 +242,8 @@ CREATE TABLE gogosense_activation_events (
   ) IS TRUE),
   CONSTRAINT gogosense_activations_provider_offer_id_kind
     CHECK (provider_offer_id IS NULL OR provider_offer_id_text IS NULL),
+  -- The closed sets: the manual receipt writer validates each before its
+  -- raw insert (involve.service.ts), and no seed stores a value outside.
   CONSTRAINT gogosense_activations_catalog_offer_source
     CHECK (catalog_offer_source = 'manual'),
   CONSTRAINT gogosense_activations_catalog_max_cap CHECK (catalog_max_cap >= 0),
@@ -210,6 +264,11 @@ CREATE TABLE gogosense_activation_events (
       ELSE false
     END
   ) IS TRUE),
+  -- The keys stored as an explicit null: the receipt contracts store a null
+  -- source and partner offer, a raw insert of an undefined offer_id stores
+  -- null, and the conversion ingest read answers the row whole. A null
+  -- detection id stays outside the partial key, as MongoDB's `$type` keeps
+  -- it outside.
   CONSTRAINT gogosense_activations_null_fields CHECK ((
     null_fields IS NULL OR (
       null_fields <@ ARRAY['detection_event_id', 'offer_id', 'provider_offer_id', 'source']::text[]
@@ -224,8 +283,11 @@ CREATE TABLE gogosense_activation_events (
     CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object')
 );
 
--- The MongoDB partial key includes every string detection id, including ''.
--- Its non-sparse owner component treats missing and null owners as one key.
+-- MongoDB's partial filter (`$exists` and `$type: 'string'`) indexes every
+-- text detection id, '' included, and no null or missing one. The owner is
+-- not sparse: a missing and a null owner are one key, so NULLS NOT DISTINCT.
+-- The owner kind is part of the key: an ObjectId owner and the same hex as
+-- text are two owners in MongoDB.
 CREATE UNIQUE INDEX user_id_1_detection_event_id_1
   ON gogosense_activation_events (user_id, user_id_kind, detection_event_id)
   NULLS NOT DISTINCT WHERE detection_event_id IS NOT NULL;
@@ -256,5 +318,7 @@ CREATE INDEX gogosense_screenshots_member_timeline_idx
 CREATE INDEX gogosense_screenshots_member_expiry_idx
   ON gogosense_screenshot_jobs (user_id, expires_at);
 
--- MongoDB's three TTL indexes have no SQL counterpart in this migration.
--- #6421 owns the detection, manual activation and screenshot retention jobs.
+-- MongoDB's three TTL indexes (ttl_gototrack_detection_event,
+-- manual_offer_activation_expiry_v1, ttl_gototrack_screenshot_job) have no
+-- twin here, and no row is deleted. The expires_at columns and the read
+-- guards stay; the purges are #6421's.

@@ -1,3 +1,4 @@
+import type { Schema } from 'mongoose';
 import type { Pool, PoolClient } from 'pg';
 
 import { applyAllMigrations } from 'src/data-access/postgres/money-core.testing';
@@ -6,6 +7,12 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
+
+import { GototrackActivationEventSchema } from './schemas/gototrack-activation-event.schema';
+import { GototrackDetectionEventSchema } from './schemas/gototrack-detection-event.schema';
+import { GototrackMerchantSchema } from './schemas/gototrack-merchant.schema';
+import { GototrackScreenshotJobSchema } from './schemas/gototrack-screenshot-job.schema';
+import { GototrackUserSettingsSchema } from './schemas/gototrack-user-settings.schema';
 
 const skipReason = postgresTestSkipReason();
 if (process.env.GOGOCASH_TEST_PG === '1' && skipReason !== null) {
@@ -300,6 +307,108 @@ const badIds = [
   `${'a'.repeat(24)} `,
   `x${'a'.repeat(24)}y`,
 ];
+
+const SCHEMAS: Record<Table, Schema> = {
+  [MERCHANTS]: GototrackMerchantSchema,
+  [SETTINGS]: GototrackUserSettingsSchema,
+  [DETECTIONS]: GototrackDetectionEventSchema,
+  [ACTIVATIONS]: GototrackActivationEventSchema,
+  [SCREENSHOTS]: GototrackScreenshotJobSchema,
+};
+
+/** Every stored path of a schema and its Mongoose type, the version key
+ * included. None of the five has a sub-document: a string array is one path. */
+function storedPaths(schema: Schema): Array<[string, string]> {
+  const paths: Array<[string, string]> = [];
+  schema.eachPath((path, type) => {
+    paths.push([path, (type as unknown as { instance: string }).instance]);
+  });
+  const versionKey: unknown = schema.get('versionKey');
+  if (typeof versionKey === 'string') paths.push([versionKey, 'Number']);
+  return paths;
+}
+
+const PATH_COLUMN: Record<string, string> = {
+  _id: 'id',
+  createdAt: 'created_at',
+  updatedAt: 'updated_at',
+  __v: 'version',
+};
+const columnOf = (path: string): string => PATH_COLUMN[path] ?? path;
+
+/** Columns that hold no Mongoose path: write order and the shape markers. */
+const NOT_PATHS: Record<Table, string[]> = {
+  [MERCHANTS]: ['seq'],
+  [SETTINGS]: [
+    'user_id_kind',
+    ...settingsFlags.map((flag) => `${flag}_present`),
+    'extra',
+  ],
+  [DETECTIONS]: ['null_fields'],
+  [ACTIVATIONS]: [
+    'user_id_kind',
+    'provider_offer_id_text',
+    'expires_at_kind',
+    'expires_at_text',
+    'null_fields',
+    'extra',
+  ],
+  [SCREENSHOTS]: [],
+};
+
+/** The column types that hold each Mongoose type. */
+const HOLDS: Record<string, string[]> = {
+  ObjectId: [requiredKey.type],
+  String: [text.type],
+  Boolean: [boolean.type],
+  Date: [time.type],
+  Array: [array.type],
+  Number: [number.type, bigint.type, integer.type, decimal.type],
+};
+
+describe('the five GoGoSense schemas mapped to their tables (#6413 Part 2b)', () => {
+  it.each(tables)(
+    'gives every stored path of %s one column, __v included, and every other column a named marker',
+    (table) => {
+      const mapped = storedPaths(SCHEMAS[table]).map(([path]) =>
+        columnOf(path),
+      );
+      expect(new Set(mapped).size).toBe(mapped.length);
+      expect([...mapped, ...NOT_PATHS[table]].sort()).toEqual(
+        Object.keys(columns[table]).sort(),
+      );
+    },
+  );
+
+  it('walks the declared paths the schemas hold, plus _id, the two timestamps and __v', () => {
+    expect(
+      Object.fromEntries(
+        tables.map((table) => [table, storedPaths(SCHEMAS[table]).length]),
+      ),
+    ).toEqual({
+      [MERCHANTS]: 15 + 4,
+      [SETTINGS]: 6 + 4,
+      [DETECTIONS]: 19 + 4,
+      [ACTIVATIONS]: 18 + 4,
+      [SCREENSHOTS]: 7 + 4,
+    });
+  });
+
+  it.each(tables)(
+    'gives every path of %s a column type that holds its Mongoose type',
+    (table) => {
+      const declared: Record<string, Column> = columns[table];
+      const misfits = storedPaths(SCHEMAS[table])
+        .map(([path, type]) => ({
+          path,
+          type,
+          column: declared[columnOf(path)]?.type,
+        }))
+        .filter(({ type, column }) => !(HOLDS[type] ?? []).includes(column));
+      expect(misfits).toEqual([]);
+    },
+  );
+});
 
 type Answer = 'accepted' | { code: unknown; constraint: unknown };
 
@@ -958,13 +1067,15 @@ describeLive('the five GoGoSense tables on PostgreSQL (#6413 Part 2b)', () => {
       );
     });
 
-    it('keeps null detections distinct from missing fields for retention and redaction', async () => {
+    it('keeps a detection null apart from a missing field: the detect route stores a null packageName, screenshotJobId or appVersion, and the retention backfill reads the others', async () => {
       const values = {
         observed_at: observed,
         expires_at: expiry,
         package_name: 'org.example.backfill',
         url: 'https://example.test/detection-backfill',
         notification_text: 'Synthetic redaction example',
+        screenshot_job_id: 'screenshot-backfill',
+        app_version: '0.0.23',
       };
       const keys = Object.keys(values) as Array<keyof typeof values>;
       await accepted(
