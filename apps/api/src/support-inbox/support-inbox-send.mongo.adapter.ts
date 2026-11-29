@@ -35,6 +35,7 @@ type ClaimDocument = {
   direction: string;
   body: string;
   delivery_state?: string | null;
+  delivery_kind?: string | null;
 };
 
 function isDuplicateKey(error: unknown): boolean {
@@ -56,6 +57,7 @@ function claimRow(row: ClaimDocument): SupportClaimRow {
     body: row.body,
     deliveryState: (row.delivery_state ??
       null) as SupportClaimRow['deliveryState'],
+    deliveryKind: row.delivery_kind ?? null,
   };
 }
 

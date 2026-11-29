@@ -1112,15 +1112,17 @@ export interface AdminV2InboxSendResult {
   deliveryState: SupportDeliveryState;
   duplicate: boolean;
   /**
-   * NEW. Where the reply went: the chat's own channel, or, for a Messenger
-   * chat past Meta's reply window that is linked to a member (D10), the
-   * member's in-app chat while in-app chat is on (`SUPPORT_CHAT_ENABLED`),
-   * else the member's linked LINE chat (`"line_oa"`). Only when neither is
-   * possible (an unlinked chat, or in-app chat off and no linked LINE chat)
-   * is the reply refused with today's 403. The mock models the in-app route
-   * only.
+   * NEW, and present only when the reply did not go to the chat's own
+   * channel: for a Messenger chat past Meta's reply window that is linked to a
+   * member (D10), the member's in-app chat while in-app chat is on
+   * (`SUPPORT_CHAT_ENABLED`; made if the member has none), else the member's
+   * newest linked LINE chat (`"line_oa"`). The reply is also recorded on the
+   * Messenger chat, which leaves Waiting. Only when neither is possible (an
+   * unlinked chat, or in-app chat off and no linked LINE chat) is the reply
+   * refused with today's 403. An ordinary reply carries no `deliveredVia`.
+   * The mock models the in-app route only.
    */
-  deliveredVia: SupportChannel;
+  deliveredVia?: SupportChannel;
 }
 
 /** Today's `link` body. */

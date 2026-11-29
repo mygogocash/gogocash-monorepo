@@ -45,6 +45,7 @@ type StoredMessage = {
   delivery_state?: string;
   provider_retry_key?: string;
   sent_by_admin_id?: string | null;
+  delivery_kind?: string;
 };
 
 const THREAD = '64b100000000000000000001';
@@ -85,6 +86,7 @@ function message(id: string, over: Partial<StoredMessage> = {}): StoredMessage {
     delivery_state: 'pending',
     provider_retry_key: '00000000-0000-4000-8000-000000000001',
     sent_by_admin_id: 'recorder-admin',
+    delivery_kind: 'in_app',
     ...over,
   };
 }
@@ -193,9 +195,11 @@ export function describeSupportInboxSendPortContract(
         direction: 'outbound',
         body: 'made up reply',
         deliveryState: 'pending',
+        deliveryKind: 'in_app',
       });
       expect(Object.keys(found ?? {}).sort()).toEqual([
         'body',
+        'deliveryKind',
         'deliveryState',
         'direction',
         'id',
@@ -210,6 +214,19 @@ export function describeSupportInboxSendPortContract(
         message(MESSAGE, { provider_message_id: OTHER_KEY }),
       );
       await expect(box.port().findClaim('in_app', KEY)).resolves.toBeNull();
+    });
+
+    it('answers the delivery kind the row was claimed with, and null for a row that has none', async () => {
+      await box.storeMessage(message(MESSAGE, { delivery_kind: 'line_push' }));
+      const found = await box.port().findClaim('in_app', KEY);
+      expect(found?.deliveryKind).toBe('line_push');
+
+      const legacy = message(MESSAGE);
+      delete legacy.delivery_kind;
+      await box.reset();
+      await box.storeMessage(legacy);
+      const old = await box.port().findClaim('in_app', KEY);
+      expect(old?.deliveryKind).toBeNull();
     });
 
     it('a legacy claim with no delivery state and no version answers a null state', async () => {

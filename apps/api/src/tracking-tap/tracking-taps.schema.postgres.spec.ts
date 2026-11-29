@@ -11,7 +11,7 @@ import {
 
 /**
  * #6413 Part 1a: the `tracking_taps` table, DDL only. No port and no adapter.
- * The spec applies `0015_tracking_taps.sql` on a throwaway PostgreSQL 19 and
+ * The spec applies `0022_tracking_taps.sql` on a throwaway PostgreSQL 19 and
  * pins each CHECK, key and default by the SQLSTATE, the constraint name and
  * the rows that remain. It needs no MongoDB.
  *
@@ -29,7 +29,7 @@ if (skipReason !== null) {
 
 const MIGRATION = path.join(
   __dirname,
-  '../data-access/postgres/migrations/0015_tracking_taps.sql',
+  '../data-access/postgres/migrations/0022_tracking_taps.sql',
 );
 const TIME_FORMAT = 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"';
 
