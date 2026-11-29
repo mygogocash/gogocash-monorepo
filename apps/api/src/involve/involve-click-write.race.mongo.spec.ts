@@ -42,6 +42,8 @@ import { InvolveStorageIndexPort } from './involve-storage-index.port';
 import { InvolveService } from './involve.service';
 import { AFFILIATE_MINT_RESERVATION_COLLECTION } from './schemas/affiliate-mint-reservation.schema';
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
+import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
 
 /**
  * #6465 Part 6: what two calls that meet on one row leave behind, on a real
@@ -256,8 +258,11 @@ describeLocalMongo(
       const moduleRef = await Test.createTestingModule({
         providers: [
           InvolveService,
+          // #6398 Part 7a: InvolveService takes the catalogue port.
+          AFFILIATE_CATALOGUE_PORT_PROVIDER,
           { provide: CACHE_MANAGER, useValue: { get: async () => 'token' } },
           { provide: getModelToken(Offer.name), useValue: offers },
+          { provide: getModelToken(PartnerFeedBaseline.name), useValue: {} },
           { provide: getModelToken(Deeplink.name), useValue: deeplinks },
           { provide: getModelToken(User.name), useValue: users },
           { provide: getModelToken(Category.name), useValue: categories },

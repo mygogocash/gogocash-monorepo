@@ -1,0 +1,138 @@
+import mongoose, { type Connection, type Model } from 'mongoose';
+
+import {
+  PartnerFeedBaseline,
+  PartnerFeedBaselineSchema,
+} from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import {
+  localMongoDatabaseUri,
+  optionalLocalMongoUri,
+} from 'src/test-support/local-mongo-uri';
+import { createFailingView } from 'src/test-support/mongo-port-contract';
+
+import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
+import {
+  describeAffiliateCataloguePortContract,
+  type AffiliateCatalogueContractHarness,
+} from './affiliate-catalogue.port.contract';
+
+const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
+const describeLocalMongo = baseMongoUri ? describe : describe.skip;
+
+const ROLLBACK = 'contract rollback';
+
+/**
+ * #6398 Part 7a: the catalogue port contract on MongoDB. Rows are stored
+ * with `collection.insertOne`, so the Offer schema's defaults
+ * (`partner_availability`, `status`) never fill a field a case leaves out,
+ * and read back with the driver, as stored. The broken port reads and writes
+ * views whose every row fails.
+ */
+describeLocalMongo(
+  'MongoAffiliateCatalogueAdapter contract (#6398 Part 7a)',
+  () => {
+    jest.setTimeout(60_000);
+    const database = `affiliate_catalogue_p7a_${process.pid}_${Date.now()}`;
+    let connection: Connection;
+    let offers: Model<Offer>;
+    let baselines: Model<PartnerFeedBaseline>;
+    let brokenOffers: Model<Offer>;
+    let brokenBaselines: Model<PartnerFeedBaseline>;
+    let transactions = false;
+
+    beforeAll(async () => {
+      connection = await mongoose
+        .createConnection(localMongoDatabaseUri(baseMongoUri!, database), {
+          autoIndex: false,
+          autoCreate: false,
+        })
+        .asPromise();
+      const hello = await connection.db!.admin().command({ hello: 1 });
+      transactions = Boolean(hello.setName);
+      offers = connection.model(Offer.name, OfferSchema);
+      baselines = connection.model(
+        PartnerFeedBaseline.name,
+        PartnerFeedBaselineSchema,
+      );
+      await offers.createCollection();
+      await baselines.createCollection();
+      await createFailingView(
+        connection,
+        offers.collection.name,
+        'offers_contract_failing',
+      );
+      await createFailingView(
+        connection,
+        baselines.collection.name,
+        'partner_feed_baselines_fail',
+      );
+      brokenOffers = connection.model(
+        `${Offer.name}Failing`,
+        OfferSchema,
+        'offers_contract_failing',
+      );
+      brokenBaselines = connection.model(
+        `${PartnerFeedBaseline.name}Failing`,
+        PartnerFeedBaselineSchema,
+        'partner_feed_baselines_fail',
+      );
+    });
+
+    afterAll(async () => {
+      await connection?.db?.dropDatabase();
+      await connection?.close();
+    });
+
+    const harness = (): AffiliateCatalogueContractHarness => ({
+      port: () => new MongoAffiliateCatalogueAdapter(offers, baselines),
+      broken: () =>
+        new MongoAffiliateCatalogueAdapter(brokenOffers, brokenBaselines),
+      reset: async () => {
+        await offers.collection.deleteMany({});
+        await baselines.collection.deleteMany({});
+      },
+      seedOffer: async (doc) => {
+        await offers.collection.insertOne({ ...doc });
+      },
+      seedBaseline: async (doc) => {
+        await baselines.collection.insertOne({ ...doc } as never);
+      },
+      patchOffer: async (_id, patch, session) => {
+        await offers.collection.updateOne(
+          { _id },
+          { $set: patch },
+          { session },
+        );
+      },
+      offers: async (session) =>
+        (await offers.collection.find({}, { session }).toArray()) as Record<
+          string,
+          unknown
+        >[],
+      baselines: async () =>
+        (await baselines.collection.find().toArray()) as Record<
+          string,
+          unknown
+        >[],
+      transactions: () => transactions,
+      abortedTransaction: async (work) => {
+        const session = await connection.startSession();
+        try {
+          await session.withTransaction(async () => {
+            await work(session);
+            throw new Error(ROLLBACK);
+          });
+        } catch (error) {
+          if (!(error instanceof Error) || error.message !== ROLLBACK) {
+            throw error;
+          }
+        } finally {
+          await session.endSession();
+        }
+      },
+    });
+
+    describeAffiliateCataloguePortContract('mongo', harness);
+  },
+);
