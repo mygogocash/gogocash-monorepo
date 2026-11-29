@@ -6,6 +6,7 @@ domain exact_decimal numeric
   constraint exact_decimal_finite CHECK (VALUE > '-Infinity'::numeric AND VALUE < 'Infinity'::numeric)
 relation app_open_popup_sets_id_seq kind S
 relation discover_sections_seq_seq kind S
+relation flash_sale_campaigns_seq_seq kind S
 relation market_app_chrome_id_seq kind S
 relation market_home_layout_id_seq kind S
 relation ops_alert_deliveries_id_seq kind S
@@ -671,6 +672,46 @@ table featured_search_terms
   constraint featured_search_terms_id_not_null NOT NULL id
   constraint featured_search_terms_pkey PRIMARY KEY (id)
   index featured_search_terms_pkey CREATE UNIQUE INDEX featured_search_terms_pkey ON <schema>.featured_search_terms USING btree (id)
+table flash_sale_campaigns
+  column id text COLLATE "C" NOT NULL
+  column seq bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column market text COLLATE "C"
+  column title text NOT NULL
+  column subtitle text
+  column starts_at timestamp with time zone
+  column ends_at timestamp with time zone NOT NULL
+  column enabled boolean NOT NULL
+  column items jsonb
+  column appearance jsonb
+  column created_by text NOT NULL
+  column updated_by text NOT NULL
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  column version integer
+  constraint flash_sale_campaigns_created_by_not_null NOT NULL created_by
+  constraint flash_sale_campaigns_enabled_not_null NOT NULL enabled
+  constraint flash_sale_campaigns_ends_at_not_null NOT NULL ends_at
+  constraint flash_sale_campaigns_id_not_null NOT NULL id
+  constraint flash_sale_campaigns_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint flash_sale_campaigns_market_check CHECK (market ~ '^[A-Z]{2}$'::text)
+  constraint flash_sale_campaigns_pkey PRIMARY KEY (id)
+  constraint flash_sale_campaigns_seq_key UNIQUE (seq)
+  constraint flash_sale_campaigns_seq_not_null NOT NULL seq
+  constraint flash_sale_campaigns_subtitle_len CHECK (char_length(subtitle) <= 60)
+  constraint flash_sale_campaigns_title_len CHECK (char_length(title) <= 40)
+  constraint flash_sale_campaigns_title_not_null NOT NULL title
+  constraint flash_sale_campaigns_updated_by_not_null NOT NULL updated_by
+  constraint flash_sale_campaigns_window_check CHECK (starts_at < ends_at)
+  index flash_sale_campaigns_pkey CREATE UNIQUE INDEX flash_sale_campaigns_pkey ON <schema>.flash_sale_campaigns USING btree (id)
+  index flash_sale_campaigns_seq_key CREATE UNIQUE INDEX flash_sale_campaigns_seq_key ON <schema>.flash_sale_campaigns USING btree (seq)
+  index flash_sale_market_window CREATE INDEX flash_sale_market_window ON <schema>.flash_sale_campaigns USING btree (market, enabled, starts_at, ends_at)
+table flash_sale_market_locks
+  column id text COLLATE "C" NOT NULL
+  column rev double precision NOT NULL
+  constraint flash_sale_market_locks_id_not_null NOT NULL id
+  constraint flash_sale_market_locks_pkey PRIMARY KEY (id)
+  constraint flash_sale_market_locks_rev_not_null NOT NULL rev
+  index flash_sale_market_locks_pkey CREATE UNIQUE INDEX flash_sale_market_locks_pkey ON <schema>.flash_sale_market_locks USING btree (id)
 table gogopass_benefit_redemptions
   column id text COLLATE "C" NOT NULL
   column user_id text COLLATE "C" NOT NULL

@@ -113,6 +113,9 @@ const REAL_TABLES = [
   'brand_routes',
   // 0033 (#6412 Part 5a): the offer catalogue. Three unique keys, no other index.
   'offers',
+  // 0034 (#6411 Part 4a): the flash-sale campaigns and per-market locks.
+  'flash_sale_campaigns',
+  'flash_sale_market_locks',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
