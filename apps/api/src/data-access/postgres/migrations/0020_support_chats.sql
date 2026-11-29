@@ -59,6 +59,8 @@ CREATE TABLE support_threads (
   linked_how_is_null boolean,
   status text COLLATE "C",
   last_inbound_at timestamptz,
+  -- Set only when the stored value is a string. The time column stays null.
+  last_inbound_at_text text,
   messaging_window_ends_at timestamptz,
   last_message_at timestamptz,
   last_message_at_is_null boolean,
@@ -71,6 +73,8 @@ CREATE TABLE support_threads (
   last_member_push_at timestamptz,
   last_member_push_at_is_null boolean,
   last_auto_ack_at timestamptz,
+  -- Set only when the stored value is a string. The time column stays null.
+  last_auto_ack_at_text text,
   last_auto_ack_at_is_null boolean,
   closed_at timestamptz,
   closed_at_is_null boolean,
@@ -118,10 +122,8 @@ CREATE TABLE support_threads (
     )
   ),
   -- `resolved_via` and `csat_reason` are free text. Contracts store
-  -- `admin`, `made-up-way` and `made_up`.
-  CONSTRAINT support_threads_csat_score CHECK (
-    csat_score IS NULL OR csat_score IN ('helpful', 'not_helpful')
-  ),
+  -- `admin`, `made-up-way` and `made_up`. `csat_score` is free text too:
+  -- the task does not name that enum.
   -- A present rating has a score and a time together. A reason only sits on
   -- a rating. A stored null rating is the marker, with every csat column null.
   CONSTRAINT support_threads_csat_pair CHECK (
@@ -223,9 +225,17 @@ CREATE TABLE support_threads (
     (linked_how_is_null IS NULL OR linked_how_is_null)
     AND (linked_how IS NULL OR linked_how_is_null IS NULL)
   ),
+  CONSTRAINT support_threads_last_inbound_at_text CHECK (
+    last_inbound_at IS NULL OR last_inbound_at_text IS NULL
+  ),
   CONSTRAINT support_threads_last_auto_ack_at_null_marker CHECK (
     (last_auto_ack_at_is_null IS NULL OR last_auto_ack_at_is_null)
     AND (last_auto_ack_at IS NULL OR last_auto_ack_at_is_null IS NULL)
+    AND (last_auto_ack_at_text IS NULL OR last_auto_ack_at IS NULL)
+    AND (
+      last_auto_ack_at_text IS NULL
+      OR last_auto_ack_at_is_null IS DISTINCT FROM TRUE
+    )
   ),
   CONSTRAINT support_threads_closed_at_null_marker CHECK (
     (closed_at_is_null IS NULL OR closed_at_is_null)
@@ -362,9 +372,7 @@ CREATE TABLE support_messages (
     delivery_state IS NULL
     OR delivery_state IN ('pending', 'sent', 'failed')
   ),
-  CONSTRAINT support_messages_context_type CHECK (
-    context_type IS NULL OR context_type IN ('missing_order', 'withdrawal')
-  ),
+  -- `context_type` is free text. The task does not name that enum.
   CONSTRAINT support_messages_context_ref_objectid CHECK (
     context_ref_id IS NULL OR context_ref_id ~ '^[0-9a-f]{24}$'
   ),

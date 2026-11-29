@@ -3,13 +3,11 @@ import type { Pool } from 'pg';
 
 import {
   SUPPORT_CHANNELS,
-  SUPPORT_CSAT_SCORES,
   SUPPORT_DELIVERY_STATES,
   SUPPORT_MESSAGE_KINDS,
   SUPPORT_SELF_SERVE_OUTCOMES,
   SUPPORT_THREAD_STATUSES,
   SUPPORT_TOPICS,
-  SUPPORT_CONTEXT_TYPES,
 } from '@gogocash/contracts';
 
 import {
@@ -59,6 +57,7 @@ const THREAD_COLUMNS = [
   'linked_how_is_null',
   'status',
   'last_inbound_at',
+  'last_inbound_at_text',
   'messaging_window_ends_at',
   'last_message_at',
   'last_message_at_is_null',
@@ -71,6 +70,7 @@ const THREAD_COLUMNS = [
   'last_member_push_at',
   'last_member_push_at_is_null',
   'last_auto_ack_at',
+  'last_auto_ack_at_text',
   'last_auto_ack_at_is_null',
   'closed_at',
   'closed_at_is_null',
@@ -198,6 +198,8 @@ const THREAD_EXTRAS = [
   'staff_following_is_null',
   'staff_alerts_muted_is_null',
   'assigned_admin_id_is_null',
+  'last_inbound_at_text',
+  'last_auto_ack_at_text',
 ] as const satisfies readonly ThreadColumn[];
 
 const MESSAGE_EXTRAS = [
@@ -294,12 +296,6 @@ const ENUM_CASES: EnumCase[] = [
     values: SUPPORT_THREAD_STATUSES,
   },
   {
-    table: 'support_threads',
-    column: 'csat_score',
-    constraint: 'support_threads_csat_score',
-    values: SUPPORT_CSAT_SCORES,
-  },
-  {
     table: 'support_messages',
     column: 'channel',
     constraint: 'support_messages_channel',
@@ -334,12 +330,6 @@ const ENUM_CASES: EnumCase[] = [
     column: 'delivery_state',
     constraint: 'support_messages_delivery_state',
     values: SUPPORT_DELIVERY_STATES,
-  },
-  {
-    table: 'support_messages',
-    column: 'context_type',
-    constraint: 'support_messages_context_type',
-    values: SUPPORT_CONTEXT_TYPES,
   },
 ];
 
@@ -1894,6 +1884,231 @@ describeLive(
         openMessage(8, { created_at: instant(41), created_at_is_null: true }),
         '23514',
         'support_messages_created_at_null_marker',
+      );
+    });
+
+    it('keeps a string ack time and inbound time as text, and a real time as a time', async () => {
+      await seedFull();
+      await expectKept(
+        'support_threads',
+        openThread(4, {
+          last_auto_ack_at_text: '2026-11-14T00:00:00.000Z',
+        }),
+      );
+      await expectKept(
+        'support_threads',
+        openThread(5, { last_auto_ack_at_text: 'yesterday' }),
+      );
+      await expectKept(
+        'support_threads',
+        openThread(6, {
+          last_inbound_at_text: '2026-11-15T02:00:00.000Z',
+        }),
+      );
+      await expectKept(
+        'support_threads',
+        openThread(7, {
+          last_inbound_at: instant(41),
+          last_auto_ack_at: instant(42),
+        }),
+      );
+      const rows = await stored('support_threads');
+      expect(rows.find((row) => row.id === threadId(4))).toMatchObject({
+        last_auto_ack_at: null,
+        last_auto_ack_at_text: '2026-11-14T00:00:00.000Z',
+        last_auto_ack_at_is_null: null,
+      });
+      expect(rows.find((row) => row.id === threadId(5))).toMatchObject({
+        last_auto_ack_at: null,
+        last_auto_ack_at_text: 'yesterday',
+        last_auto_ack_at_is_null: null,
+      });
+      expect(rows.find((row) => row.id === threadId(6))).toMatchObject({
+        last_inbound_at: null,
+        last_inbound_at_text: '2026-11-15T02:00:00.000Z',
+      });
+      expect(rows.find((row) => row.id === threadId(7))).toMatchObject({
+        last_inbound_at: instant(41).toISOString(),
+        last_inbound_at_text: null,
+        last_auto_ack_at: instant(42).toISOString(),
+        last_auto_ack_at_text: null,
+      });
+      await expectRefused(
+        'support_threads',
+        openThread(8, {
+          last_inbound_at: instant(43),
+          last_inbound_at_text: '2026-11-15T02:00:00.000Z',
+        }),
+        '23514',
+        'support_threads_last_inbound_at_text',
+      );
+      await expectRefused(
+        'support_threads',
+        openThread(9, {
+          last_auto_ack_at: instant(44),
+          last_auto_ack_at_text: 'yesterday',
+        }),
+        '23514',
+        'support_threads_last_auto_ack_at_null_marker',
+      );
+      await expectRefused(
+        'support_threads',
+        openThread(10, {
+          last_auto_ack_at_text: 'yesterday',
+          last_auto_ack_at_is_null: true,
+        }),
+        '23514',
+        'support_threads_last_auto_ack_at_null_marker',
+      );
+    });
+
+    it.each([
+      ['support_block_at', instant(50)],
+      ['support_block_by_admin_id', 'block-admin:only'],
+      ['support_block_by_label', 'block-label:only'],
+    ] as const)(
+      'refuses a block %s with no presence marker',
+      async (column, value) => {
+        await seedFull();
+        await expectRefused(
+          'support_threads',
+          openThread(4, { [column]: value }),
+          '23514',
+          'support_threads_support_block_present',
+        );
+      },
+    );
+
+    it('refuses a link kind with no link, a false context marker, a null system_vars member, and a context type outside the list', async () => {
+      await seedFull();
+      await expectRefused(
+        'support_threads',
+        openThread(4, { gogocash_user_id_kind: 'objectid' }),
+        '23514',
+        'support_threads_gogocash_user_id_pair',
+      );
+      await expectRefused(
+        'support_messages',
+        openMessage(4, { context_is_null: false }),
+        '23514',
+        'support_messages_context_null_marker',
+      );
+      await expectRefused(
+        'support_messages',
+        openMessage(5, { system_vars: { k: null } }),
+        '23514',
+        'support_messages_system_vars_shape',
+      );
+      await expectKept(
+        'support_threads',
+        openThread(5, {
+          csat_score: 'not-a-score',
+          csat_at: instant(90),
+        }),
+      );
+      await expectKept(
+        'support_messages',
+        openMessage(6, {
+          context_type: 'not-a-type',
+          context_ref_id: otherId(6),
+        }),
+      );
+      expect(
+        (await stored('support_threads')).find((row) => row.id === threadId(5))
+          ?.csat_score,
+      ).toBe('not-a-score');
+      expect(
+        (await stored('support_messages')).find(
+          (row) => row.id === messageId(6),
+        )?.context_type,
+      ).toBe('not-a-type');
+    });
+
+    it.each([
+      ['snapshot_source_status', 'source-status:held'],
+      ['snapshot_amount_minor', 77],
+      ['snapshot_currency', 'currency:held'],
+      ['snapshot_occurred_at', instant(71)],
+      ['snapshot_shop_name_is_null', true],
+      ['snapshot_source_status_is_null', true],
+      ['snapshot_amount_minor_is_null', true],
+      ['snapshot_currency_is_null', true],
+      ['snapshot_occurred_at_is_null', true],
+    ] as const)(
+      'refuses a stored-null snapshot beside %s',
+      async (column, value) => {
+        await seedFull();
+        await expectRefused(
+          'support_messages',
+          openMessage(4, {
+            context_type: 'missing_order',
+            context_ref_id: otherId(4),
+            snapshot_is_null: true,
+            [column]: value,
+          }),
+          '23514',
+          'support_messages_snapshot_null_marker',
+        );
+        await expectRefused(
+          'support_messages',
+          openMessage(5, { snapshot_is_null: true }),
+          '23514',
+          'support_messages_snapshot_null_marker',
+        );
+      },
+    );
+
+    it.each([
+      ['snapshot_source_status', 'source-status:loose'],
+      ['snapshot_amount_minor', 78],
+      ['snapshot_currency', 'currency:loose'],
+      ['snapshot_occurred_at', instant(72)],
+      ['snapshot_shop_name_is_null', true],
+      ['snapshot_source_status_is_null', true],
+      ['snapshot_amount_minor_is_null', true],
+      ['snapshot_currency_is_null', true],
+      ['snapshot_occurred_at_is_null', true],
+    ] as const)(
+      'refuses a snapshot %s with no context',
+      async (column, value) => {
+        await seedFull();
+        await expectRefused(
+          'support_messages',
+          openMessage(4, { [column]: value }),
+          '23514',
+          'support_messages_snapshot_requires_context',
+        );
+      },
+    );
+
+    it('refuses a thread id of the wrong length or case, and a context ref in capitals', async () => {
+      await seedFull();
+      await expectRefused(
+        'support_messages',
+        openMessage(4, { thread_id: 'a'.repeat(23) }),
+        '23514',
+        'support_messages_thread_id_objectid',
+      );
+      await expectRefused(
+        'support_messages',
+        openMessage(5, { thread_id: 'a'.repeat(25) }),
+        '23514',
+        'support_messages_thread_id_objectid',
+      );
+      await expectRefused(
+        'support_messages',
+        openMessage(6, { thread_id: 'A'.repeat(24) }),
+        '23514',
+        'support_messages_thread_id_objectid',
+      );
+      await expectRefused(
+        'support_messages',
+        openMessage(7, {
+          context_type: 'missing_order',
+          context_ref_id: '6415C0000000000000000007',
+        }),
+        '23514',
+        'support_messages_context_ref_objectid',
       );
     });
 

@@ -910,7 +910,6 @@ table support_messages
   constraint support_messages_channel CHECK (channel IS NULL OR (channel = ANY (ARRAY['line_oa'::text, 'messenger'::text, 'in_app'::text])))
   constraint support_messages_context_null_marker CHECK ((context_is_null IS NULL OR context_is_null) AND (context_is_null IS DISTINCT FROM true OR context_type IS NULL AND context_ref_id IS NULL AND snapshot_is_null IS NULL AND snapshot_shop_name IS NULL AND snapshot_shop_name_is_null IS NULL AND snapshot_source_status IS NULL AND snapshot_source_status_is_null IS NULL AND snapshot_amount_minor IS NULL AND snapshot_amount_minor_is_null IS NULL AND snapshot_currency IS NULL AND snapshot_currency_is_null IS NULL AND snapshot_occurred_at IS NULL AND snapshot_occurred_at_is_null IS NULL) AND (context_type IS NULL OR context_is_null IS NULL AND context_ref_id IS NOT NULL) AND (context_ref_id IS NULL OR context_type IS NOT NULL))
   constraint support_messages_context_ref_objectid CHECK (context_ref_id IS NULL OR context_ref_id ~ '^[0-9a-f]{24}$'::text)
-  constraint support_messages_context_type CHECK (context_type IS NULL OR (context_type = ANY (ARRAY['missing_order'::text, 'withdrawal'::text])))
   constraint support_messages_created_at_null_marker CHECK ((created_at_is_null IS NULL OR created_at_is_null) AND (created_at IS NULL OR created_at_is_null IS NULL))
   constraint support_messages_delivery_kind_null_marker CHECK ((delivery_kind_is_null IS NULL OR delivery_kind_is_null) AND (delivery_kind IS NULL OR delivery_kind_is_null IS NULL))
   constraint support_messages_delivery_state CHECK (delivery_state IS NULL OR (delivery_state = ANY (ARRAY['pending'::text, 'sent'::text, 'failed'::text])))
@@ -951,6 +950,7 @@ table support_threads
   column linked_how_is_null boolean
   column status text COLLATE "C"
   column last_inbound_at timestamp with time zone
+  column last_inbound_at_text text
   column messaging_window_ends_at timestamp with time zone
   column last_message_at timestamp with time zone
   column last_message_at_is_null boolean
@@ -963,6 +963,7 @@ table support_threads
   column last_member_push_at timestamp with time zone
   column last_member_push_at_is_null boolean
   column last_auto_ack_at timestamp with time zone
+  column last_auto_ack_at_text text
   column last_auto_ack_at_is_null boolean
   column closed_at timestamp with time zone
   column closed_at_is_null boolean
@@ -998,14 +999,14 @@ table support_threads
   constraint support_threads_closed_by_admin_id_null_marker CHECK ((closed_by_admin_id_is_null IS NULL OR closed_by_admin_id_is_null) AND (closed_by_admin_id IS NULL OR closed_by_admin_id_is_null IS NULL))
   constraint support_threads_csat_null_marker CHECK ((csat_is_null IS NULL OR csat_is_null) AND (csat_is_null IS DISTINCT FROM true OR csat_score IS NULL AND csat_reason IS NULL AND csat_at IS NULL) AND (csat_score IS NULL AND csat_reason IS NULL AND csat_at IS NULL OR csat_is_null IS NULL))
   constraint support_threads_csat_pair CHECK ((csat_score IS NULL) = (csat_at IS NULL) AND (csat_reason IS NULL OR csat_score IS NOT NULL))
-  constraint support_threads_csat_score CHECK (csat_score IS NULL OR (csat_score = ANY (ARRAY['helpful'::text, 'not_helpful'::text])))
   constraint support_threads_gogocash_user_id_kind CHECK (gogocash_user_id_kind IS NULL OR (gogocash_user_id_kind = ANY (ARRAY['objectid'::text, 'string'::text])))
   constraint support_threads_gogocash_user_id_null_marker CHECK ((gogocash_user_id_is_null IS NULL OR gogocash_user_id_is_null) AND (gogocash_user_id_is_null IS DISTINCT FROM true OR gogocash_user_id IS NULL AND gogocash_user_id_kind IS NULL))
   constraint support_threads_gogocash_user_id_objectid CHECK (gogocash_user_id_kind IS DISTINCT FROM 'objectid'::text OR gogocash_user_id ~ '^[0-9a-f]{24}$'::text)
   constraint support_threads_gogocash_user_id_pair CHECK ((gogocash_user_id IS NULL) = (gogocash_user_id_kind IS NULL))
   constraint support_threads_id_not_null NOT NULL id
   constraint support_threads_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
-  constraint support_threads_last_auto_ack_at_null_marker CHECK ((last_auto_ack_at_is_null IS NULL OR last_auto_ack_at_is_null) AND (last_auto_ack_at IS NULL OR last_auto_ack_at_is_null IS NULL))
+  constraint support_threads_last_auto_ack_at_null_marker CHECK ((last_auto_ack_at_is_null IS NULL OR last_auto_ack_at_is_null) AND (last_auto_ack_at IS NULL OR last_auto_ack_at_is_null IS NULL) AND (last_auto_ack_at_text IS NULL OR last_auto_ack_at IS NULL) AND (last_auto_ack_at_text IS NULL OR last_auto_ack_at_is_null IS DISTINCT FROM true))
+  constraint support_threads_last_inbound_at_text CHECK (last_inbound_at IS NULL OR last_inbound_at_text IS NULL)
   constraint support_threads_last_member_push_at_null_marker CHECK ((last_member_push_at_is_null IS NULL OR last_member_push_at_is_null) AND (last_member_push_at IS NULL OR last_member_push_at_is_null IS NULL))
   constraint support_threads_last_message_at_null_marker CHECK ((last_message_at_is_null IS NULL OR last_message_at_is_null) AND (last_message_at IS NULL OR last_message_at_is_null IS NULL))
   constraint support_threads_linked_how_null_marker CHECK ((linked_how_is_null IS NULL OR linked_how_is_null) AND (linked_how IS NULL OR linked_how_is_null IS NULL))
