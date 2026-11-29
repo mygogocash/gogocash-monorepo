@@ -1,14 +1,14 @@
 {
   "file": "support-inbox/support-inbox.service.ts",
   "module": "support-inbox",
-  "calls": 4,
+  "calls": 5,
   "inTransaction": 0,
   "moved": false,
   "locked": false,
   "models": [
     {
       "model": "User",
-      "calls": 2,
+      "calls": 3,
       "passingSession": 0
     },
     {
